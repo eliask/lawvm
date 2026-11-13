@@ -43,7 +43,7 @@ def test_lookup_ee_act_identity_extracts_quoted_wrapper_title_surface() -> None:
     assert record.source_family == "title_relabel_alias"
 
 
-def test_target_resolution_module_uses_registry_evidence_before_title_heuristics(
+def test_registry_hit_does_not_make_title_match(
     monkeypatch,
 ) -> None:
     record = EEActIdentityRecord(
@@ -54,10 +54,12 @@ def test_target_resolution_module_uses_registry_evidence_before_title_heuristics
         source_family="target_resolution",
     )
     monkeypatch.setattr(target_resolution, "lookup_ee_act_identity", lambda **_kwargs: record)
+    target_resolution.title_matches_para.cache_clear()
+    target_resolution.strict_title_match_para.cache_clear()
 
-    assert target_resolution.title_matches_para("Seadus A", "Määrus B") is True
-    assert target_resolution.strict_title_match_para("Seadus A", "Määrus B") is True
-    assert target_resolution.matches_target_statute_header("Seadus A", "Määrus B") is True
+    assert target_resolution.title_matches_para("Seadus A", "Määrus B") is False
+    assert target_resolution.strict_title_match_para("Seadus A", "Määrus B") is False
+    assert target_resolution.matches_target_statute_header("Seadus A", "Määrus B") is False
 
 
 def test_target_resolution_matches_adjective_genitive_titles() -> None:
@@ -155,19 +157,23 @@ def test_self_referential_guard_does_not_skip_target_title_with_internal_ja() ->
     assert all(op.source is not None for op in ops)
 
 
-def test_registry_evidence_wins_for_matches_target_statute_header_when_heuristics_fail(
-    monkeypatch,
-) -> None:
-    monkeypatch.setattr(grafter, "_title_matches_para", lambda *_args, **_kwargs: False)
-    monkeypatch.setattr(grafter, "_strict_title_match_para", lambda *_args, **_kwargs: False)
-
-    assert _matches_target_statute_header(
+def test_registry_alias_does_not_match_statute_header() -> None:
+    konsulaar_new = (
+        "Konsulaarametniku ametitoimingute ja diplomaatiliste passide andmekogu põhimäärus"
+    )
+    konsulaar_old = (
+        "Konsulaarametniku ametitoimingute ja diplomaatiliste passide andmekogu pidamise kord"
+    )
+    assert _matches_target_statute_header(konsulaar_new, konsulaar_old) is False
+    assert target_resolution.strict_title_match_para(konsulaar_new, konsulaar_old) is False
+    assert target_resolution.title_matches_para(konsulaar_new, konsulaar_old) is False
+    assert target_resolution.matches_target_statute_header(
         "Ehitusseadus",
         "Ehitusseaduse muutmise seadus",
     ) is True
 
 
-def test_registry_evidence_wins_for_strict_title_match_when_heuristics_fail(
+def test_strict_title_match_ignores_registry_alias(
     monkeypatch,
 ) -> None:
     record = EEActIdentityRecord(
@@ -178,14 +184,24 @@ def test_registry_evidence_wins_for_strict_title_match_when_heuristics_fail(
         source_family="strict_title_match",
     )
     monkeypatch.setattr(target_resolution, "lookup_ee_act_identity", lambda **_kwargs: record)
+    target_resolution.strict_title_match_para.cache_clear()
+    target_resolution.title_matches_para.cache_clear()
 
     assert grafter._strict_title_match_para(
         "Ehitusseadus",
         "Määrus X",
+    ) is False
+    assert target_resolution.strict_title_match_para(
+        "Ehitusseaduse muutmise seadus",
+        "Ehitusseadus",
+    ) is False
+    assert target_resolution.strict_title_match_para(
+        "Ehitusseadus",
+        "Ehitusseaduse muutmise seadus",
     ) is True
 
 
-def test_registry_evidence_wins_for_old_format_section_header_when_heuristics_fail(
+def test_registry_hit_does_not_admit_old_format_section_header(
     monkeypatch,
 ) -> None:
     record = EEActIdentityRecord(
@@ -197,12 +213,25 @@ def test_registry_evidence_wins_for_old_format_section_header_when_heuristics_fa
     )
     monkeypatch.setattr(grafter, "lookup_ee_act_identity", lambda **_kwargs: record)
 
+    assert target_resolution.old_format_section_matches_target(
+        "Ehitusseadus",
+        "§ 1. Määrus X seaduses",
+        lookup_act_identity=lambda **_kwargs: record,
+    ) is False
+    assert target_resolution.old_format_section_matches_target(
+        "Ehitusseadus",
+        "§ 1. Ehitusseaduse muutmine",
+        lookup_act_identity=lambda **_kwargs: record,
+    ) is True
+
     xml = """
     <oigusakt>
       <sisu>
         <HTMLKonteiner><![CDATA[
           <p><b>§ 1. Määrus X seaduses</b></p>
           <p><b>1)</b> Ehitusseaduse § 5 lõiget 2 muudetakse ja sõnastatakse järgmiselt: "tekst".</p>
+          <p><b>§ 2. Teine seadus</b></p>
+          <p><b>1)</b> Teise seaduse § 1 jäetakse välja.</p>
         ]]></HTMLKonteiner>
       </sisu>
     </oigusakt>
@@ -214,46 +243,70 @@ def test_registry_evidence_wins_for_old_format_section_header_when_heuristics_fa
         target_title="Ehitusseadus",
     )
 
-    assert len(ops) == 1
-    assert dict(ops[0].target.path)["section"] == "5"
-    assert ops[0].action.value == "replace"
+    assert ops == []
 
 
-def test_registry_evidence_does_not_admit_unrelated_old_format_header() -> None:
-    target = (
+def test_old_format_registry_alias_does_not_match_section_header() -> None:
+    alias_target = (
         "Põllu- ja metsamajanduse taristu arendamise ning hoiu investeeringutoetus "
         "Maaeluministeeriumi valitsemisala riigiasutustele"
     )
+    morphological_target = (
+        "Põllu- ja metsamajanduse taristu arendamise ning hoiu investeeringutoetus "
+        "Regionaal- ja Põllumajandusministeeriumi valitsemisala riigiasutustele"
+    )
+    regionaal_header = (
+        "§ 26. Maaeluministri 7. mai 2018. a määruse nr 26 "
+        "„Põllu- ja metsamajanduse taristu arendamise ning hoiu investeeringutoetus "
+        "Regionaal- ja Põllumajandusministeeriumi valitsemisala riigiasutustele” muutmine"
+    )
+    similar_2015_header = (
+        "§ 25. Maaeluministri 29. juuli 2015. a määruse nr 76 "
+        "„Põllu- ja metsamajanduse taristu arendamise ja hoiu investeeringutoetus” muutmine"
+    )
 
     assert target_resolution.old_format_section_matches_target(
-        target,
+        alias_target,
         "§ 1. Keskkonnaministri 16. juuni 2021. a määruse nr 32 "
         "„Aadressiandmete süsteem” muutmine",
     ) is False
     assert target_resolution.old_format_section_matches_target(
-        target,
-        "§ 26. Maaeluministri 7. mai 2018. a määruse nr 26 "
-        "„Põllu- ja metsamajanduse taristu arendamise ning hoiu investeeringutoetus "
-        "Regionaal- ja Põllumajandusministeeriumi valitsemisala riigiasutustele” muutmine",
+        alias_target,
+        regionaal_header,
+    ) is False
+    assert target_resolution.old_format_section_matches_target(
+        alias_target,
+        similar_2015_header,
+    ) is False
+    assert target_resolution.old_format_section_matches_target(
+        morphological_target,
+        regionaal_header,
     ) is True
     assert target_resolution.old_format_section_matches_target(
-        target,
-        "§ 25. Maaeluministri 29. juuli 2015. a määruse nr 76 "
-        "„Põllu- ja metsamajanduse taristu arendamise ja hoiu investeeringutoetus” muutmine",
+        morphological_target,
+        similar_2015_header,
     ) is False
 
 
-def test_old_format_title_alias_routes_only_target_section_for_2024_013() -> None:
+def test_old_format_registry_alias_does_not_route_2024_013_section() -> None:
     from lawvm.estonia.fetch import fetch_rt_xml, open_rt_archive
 
     archive = open_rt_archive(readonly=True)
     source_xml = fetch_rt_xml("128122024013", archive=archive)
-    target = (
+    alias_target = (
         "Põllu- ja metsamajanduse taristu arendamise ning hoiu investeeringutoetus "
         "Maaeluministeeriumi valitsemisala riigiasutustele"
     )
+    morphological_target = (
+        "Põllu- ja metsamajanduse taristu arendamise ning hoiu investeeringutoetus "
+        "Regionaal- ja Põllumajandusministeeriumi valitsemisala riigiasutustele"
+    )
 
-    ops = parse_ee_amendment_ops(source_xml, "ee/128122024013", target_title=target)
+    alias_ops = parse_ee_amendment_ops(source_xml, "ee/128122024013", target_title=alias_target)
+    assert all("old_format_amendment_section:26" not in op.provenance_tags for op in alias_ops)
+    assert all("old_format_amendment_section:25" not in op.provenance_tags for op in alias_ops)
+
+    ops = parse_ee_amendment_ops(source_xml, "ee/128122024013", target_title=morphological_target)
 
     assert len(ops) == 2
     assert all("old_format_amendment_section:26" in op.provenance_tags for op in ops)
@@ -265,22 +318,47 @@ def test_old_format_title_alias_routes_only_target_section_for_2024_013() -> Non
     assert ops[1].payload.attrs["old_text"] == "Põllumajandus- ja Toiduamet"
 
 
-def test_registry_evidence_wins_for_title_match_when_heuristics_fail(
+def test_title_match_ignores_registry_alias(
     monkeypatch,
 ) -> None:
     record = EEActIdentityRecord(
         akt_viide="ee/test/title_match",
         canonical_title="Ehitusseadus",
         title_variants=("Ehitusseadus",),
-        aliases=("Ehitusseaduse muutmise seadus",),
+        aliases=("Määrus X",),
         source_family="title_match",
     )
-    monkeypatch.setattr(grafter, "lookup_ee_act_identity", lambda **_kwargs: record)
+    monkeypatch.setattr(target_resolution, "lookup_ee_act_identity", lambda **_kwargs: record)
+    target_resolution.title_matches_para.cache_clear()
+    target_resolution.strict_title_match_para.cache_clear()
 
-    assert grafter._title_matches_para(
+    assert grafter._title_matches_para("Ehitusseadus", "Määrus X") is False
+    assert target_resolution.title_matches_para(
         "Ehitusseadus",
         "Ehitusseaduse muutmise seadus",
     ) is True
+    vangla_old = (
+        "Vanglaametnikule või muule vanglatöötajale Justiitsministeeriumi ametniku poolt "
+        "korralduste andmise ja vanglas teenistusülesannete täitmise kord"
+    )
+    vangla_new = (
+        "Vanglaametnikule või muule vanglatöötajale Justiits- ja Digiministeeriumi "
+        "ametniku poolt korralduste andmise ja vanglas teenistusülesannete täitmise kord"
+    )
+    pollu_maaelu = (
+        "Põllu- ja metsamajanduse taristu arendamise ning hoiu investeeringutoetus "
+        "Maaeluministeeriumi valitsemisala riigiasutustele"
+    )
+    pollu_regionaal = (
+        "Põllu- ja metsamajanduse taristu arendamise ning hoiu investeeringutoetus "
+        "Regionaal- ja Põllumajandusministeeriumi valitsemisala riigiasutustele"
+    )
+    assert target_resolution.title_matches_para(vangla_old, vangla_new) is False
+    assert target_resolution.strict_title_match_para(vangla_old, vangla_new) is False
+    assert target_resolution.matches_target_statute_header(vangla_old, vangla_new) is False
+    assert target_resolution.title_matches_para(pollu_maaelu, pollu_regionaal) is False
+    assert target_resolution.strict_title_match_para(pollu_maaelu, pollu_regionaal) is False
+    assert target_resolution.matches_target_statute_header(pollu_maaelu, pollu_regionaal) is False
 
 
 def test_title_match_does_not_cross_match_kohtute_and_kohtutaituri() -> None:

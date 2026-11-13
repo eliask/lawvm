@@ -435,16 +435,16 @@ class NewFormatParagraphContext:
 
 @lru_cache(maxsize=8192)
 def title_matches_para(target_title: str, para_title: str) -> bool:
-    """Return True if para_title refers to the same statute as target_title."""
+    """Return True if para_title refers to the same statute as target_title.
+
+    Morphology decides the match. An act-identity registry hit does not.
+    """
     if not para_title:
         return False
     if not _title_numeric_measure_markers_compatible(target_title, para_title):
         return False
     if not _title_temporal_identity_markers_compatible(target_title, para_title):
         return False
-    registry_record = lookup_ee_act_identity(title=target_title, alias=para_title)
-    if registry_record is not None and _registry_record_matches_all(registry_record, target_title, para_title):
-        return True
     # Normalize: strip "muutmine", convert genitive endings
     para_norm = re.sub(r'\s+muutmine\s*$', '', para_title.strip(), flags=re.IGNORECASE)
     para_norm = re.sub(r'\bseaduse\b', 'seadus', para_norm)
@@ -484,16 +484,16 @@ def title_matches_para(target_title: str, para_title: str) -> bool:
 
 @lru_cache(maxsize=8192)
 def strict_title_match_para(target: str, para: str) -> bool:
-    """Strict title match for wrapper headers that must name the same statute."""
+    """Strict title match for wrapper headers that must name the same statute.
+
+    Morphology decides the match. An act-identity registry hit does not.
+    """
     if not para or not target:
         return False
     if not _title_numeric_measure_markers_compatible(target, para):
         return False
     if not _title_temporal_identity_markers_compatible(target, para):
         return False
-    registry_record = lookup_ee_act_identity(title=target, alias=para)
-    if registry_record is not None and _registry_record_matches_all(registry_record, target, para):
-        return True
 
     def _normalize_word(word: str) -> str:
         replacements = (
@@ -538,10 +538,10 @@ def strict_title_match_para(target: str, para: str) -> bool:
 
 
 def matches_target_statute_header(target_title: str, para_title: str) -> bool:
-    """Match statute-targeting paragraph headers without overfitting to nominative form."""
-    registry_record = lookup_ee_act_identity(title=para_title, alias=target_title)
-    if registry_record is not None and _registry_record_matches_all(registry_record, target_title, para_title):
-        return True
+    """Match statute-targeting paragraph headers without overfitting to nominative form.
+
+    Morphology decides the match. An act-identity registry hit does not.
+    """
     return strict_title_match_para(target_title, para_title) or title_matches_para(target_title, para_title)
 
 
@@ -1743,16 +1743,15 @@ def old_format_section_matches_target(
     *,
     lookup_act_identity: Callable[..., object | None] = lookup_ee_act_identity,
 ) -> bool:
-    """Return True when an old-format section header names the same statute."""
+    """Return True when an old-format section header names the same statute.
+
+    Morphology decides the match. An act-identity registry hit does not.
+    """
+    del lookup_act_identity
     if not target or not header:
         return False
     if not _title_numeric_measure_markers_compatible(target, header):
         return False
-
-    registry_record = lookup_act_identity(title=target, alias=header)
-    if registry_record is not None:
-        if _registry_record_matches_all(registry_record, target, header):
-            return True
 
     def _normalize_word(word: str) -> str:
         replacements = (

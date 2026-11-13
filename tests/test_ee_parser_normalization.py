@@ -666,25 +666,40 @@ def test_extract_ee_ops_targets_bare_chapter_replace_as_chapter() -> None:
     assert _payload(ops[0]).text.startswith("3. peatükk TOLLIDEKLARATSIOONI")
 
 
-def test_title_registry_matches_konsulaarametnik_renamed_basis() -> None:
+def test_title_match_does_not_treat_konsulaarametnik_alias_as_same_statute() -> None:
     assert _title_matches_para(
         "Konsulaarametniku ametitoimingute ja diplomaatiliste passide andmekogu põhimäärus",
         "Konsulaarametniku ametitoimingute ja diplomaatiliste passide andmekogu pidamise kord",
-    )
+    ) is False
 
 
-def test_parse_ee_amendment_ops_admits_konsulaarametnik_pre_rename_title() -> None:
+def test_parse_ee_amendment_ops_does_not_admit_konsulaarametnik_alias_title() -> None:
     archive = open_rt_archive(readonly=True)
     source_xml = fetch_rt_xml("114012025005", archive)
-
-    ops = parse_ee_amendment_ops(
-        source_xml,
-        "ee/114012025005",
-        "Konsulaarametniku ametitoimingute ja diplomaatiliste passide andmekogu põhimäärus",
+    source_title = (
+        "Konsulaarametniku ametitoimingute ja diplomaatiliste passide andmekogu pidamise kord"
+    )
+    renamed_title = (
+        "Konsulaarametniku ametitoimingute ja diplomaatiliste passide andmekogu põhimäärus"
     )
 
-    assert len(ops) == 10
-    assert any(op.target.path == (("section", "16"),) and op.action is StructuralAction.REPLACE for op in ops)
+    alias_ops = parse_ee_amendment_ops(
+        source_xml,
+        "ee/114012025005",
+        renamed_title,
+    )
+    source_ops = parse_ee_amendment_ops(
+        source_xml,
+        "ee/114012025005",
+        source_title,
+    )
+
+    assert alias_ops == []
+    assert len(source_ops) == 10
+    assert any(
+        op.target.path == (("section", "16"),) and op.action is StructuralAction.REPLACE
+        for op in source_ops
+    )
 
 
 def test_old_format_commencement_effects_parse_rakendussatted_item_slice() -> None:
