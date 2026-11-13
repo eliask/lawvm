@@ -41,6 +41,7 @@ from lawvm.finland.enactment_genesis.request import (
     FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
     FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1,
     FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
+    FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
     FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
     FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
     FinlandEnactmentGenesisRequest,
@@ -79,6 +80,15 @@ FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1 = (
     "fi_fragment_composition_profile_pairing_v1:"
     f"{FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0}+"
     f"{FI_PLAIN_DIRECT_SECTION_CONTENT_V1}+"
+    f"{FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1}+"
+    f"{FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1}+"
+    f"{FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1}+"
+    f"{FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1}"
+)
+FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_HEADING_OPTIONAL_V1 = (
+    "fi_fragment_composition_profile_pairing_heading_optional_v1:"
+    f"{FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0}+"
+    f"{FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1}+"
     f"{FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1}+"
     f"{FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1}+"
     f"{FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1}+"
@@ -2765,6 +2775,15 @@ def _original_body_profile_pairing() -> str:
     )
 
 
+def _plain_section_profile_pairing(request: FinlandEnactmentGenesisRequest) -> str:
+    if (
+        request.plain_direct_section_content_profile_id
+        == FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1
+    ):
+        return FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_HEADING_OPTIONAL_V1
+    return FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1
+
+
 def _expected_programme_profile(
     request: FinlandEnactmentGenesisRequest,
     checked_account_profile_id: str | None,
@@ -3874,7 +3893,11 @@ def _compute_finland_body_fragment_composition(
     body9 = expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
     modern = expected_profile in (FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5)
     composition_profile = FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1 if body9 else FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1
-    pairing = _original_body_profile_pairing() if body9 else FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1
+    pairing = (
+        _original_body_profile_pairing()
+        if body9
+        else _plain_section_profile_pairing(request)
+    )
     original_inputs = None
     if body9:
         from lawvm.finland.enactment_genesis.check import check_finland_enactment_genesis
@@ -4291,7 +4314,11 @@ def _check_finland_body_fragment_composition(
     body9 = expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
     modern = expected_profile in (FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5)
     composition_profile = FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1 if body9 else FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1
-    pairing = _original_body_profile_pairing() if body9 else FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1
+    pairing = (
+        _original_body_profile_pairing()
+        if body9
+        else _plain_section_profile_pairing(request)
+    )
     if body9 and not _original_body_header_species_holds(computation):
         return (FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH,)
     genesis = computation.observation_genesis

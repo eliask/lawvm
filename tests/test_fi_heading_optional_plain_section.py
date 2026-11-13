@@ -13,6 +13,9 @@ from lawvm.finland.enactment_genesis import (
 from lawvm.finland.enactment_genesis.compute import (
     compute_finland_enactment_genesis,
 )
+from lawvm.finland.enactment_genesis.body_fragment_composition import (
+    check_finland_body_fragment_composition,
+)
 from lawvm.finland.enactment_genesis.interpretation_check import (
     check_plain_direct_section_content,
 )
@@ -30,6 +33,9 @@ from lawvm.finland.original_enactment_source_completeness.universe import (
 )
 from lawvm.finland.source_model import content_digest_witness
 from lawvm.finland.transparent_store import TransparentCorpusStore
+from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+    WholeWorkOriginalConsumptionStatus,
+)
 
 
 def _request(work: str, profile_id: str):
@@ -158,3 +164,58 @@ def test_heading_optional_profile_keeps_2023_127_heading_frames() -> None:
         )
         == ()
     )
+
+
+def test_2022_368_heading_optional_composition_consumes_two_plain_sections() -> None:
+    store = get_corpus_store(readonly=True)
+    assert type(store) is TransparentCorpusStore
+    try:
+        main = store.read_source("2022/368")
+        assert main is not None
+        digest = content_digest_witness(main).digest
+        member = OriginalEnactmentUniverseMember(
+            work_id="2022/368",
+            revision_id=reviewed_farchive_revision_id(digest),
+            content_digest=digest,
+            expression_language="fi",
+            locator_witness="finlex://sd/2022/368/fin/main.xml",
+        )
+        universe = observed_original_enactment_universe(
+            original_enactment_requirements_for_work("2022/368"),
+            (member,),
+        )
+        captures = []
+        real = body.compute_finland_body_fragment_composition
+
+        def capture_composition(request, **kwargs):
+            value = real(request, **kwargs)
+            if kwargs.get("checked_account_profile_id") is None:
+                captures.append((request, value))
+            return value
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(
+                body,
+                "compute_finland_body_fragment_composition",
+                capture_composition,
+            )
+            result = original.compose_owned_whole_work_original(
+                work_id="2022/368",
+                payload=main,
+                source_universe=universe,
+                plain_direct_section_content_profile_id=(
+                    FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1
+                ),
+            )
+    finally:
+        store.close()
+    assert result.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert result.withhold_reason is None
+    assert [section.section_eid for section in result.sections] == [
+        "sec_1",
+        "sec_2",
+    ]
+    assert all(section.heading_text == "" for section in result.sections)
+    assert len(captures) == 1
+    request, composition = captures[0]
+    assert check_finland_body_fragment_composition(request, composition) == ()

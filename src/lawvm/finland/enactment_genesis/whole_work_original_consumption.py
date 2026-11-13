@@ -221,8 +221,18 @@ class ConsumedOriginalSection:
         if self.section_value is not None or self.contribution is not None:
             if type(self.number_text) is not str or not self.number_text:
                 raise ValueError("original section frame has no number")
-            if type(self.heading_text) is not str or not self.heading_text:
-                raise ValueError("original section frame has no heading")
+            if type(self.heading_text) is not str:
+                raise ValueError("original section frame heading must be text")
+            if not self.heading_text:
+                from lawvm.finland.enactment_genesis.request import (
+                    FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+                )
+
+                if (
+                    self.family_id
+                    != FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1
+                ):
+                    raise ValueError("original section frame has no heading")
             if type(self.source_order) is not int or self.source_order < 0:
                 raise ValueError("original section has no source order")
 
@@ -1368,11 +1378,14 @@ def _frame_texts(section_value: IRNode) -> tuple[str, str]:
     headings = tuple(
         child for child in section_value.children if child.kind is IRNodeKind.HEADING
     )
-    if len(numbers) != 1 or len(headings) != 1:
+    if len(numbers) != 1 or len(headings) > 1:
         raise ValueError("plain section value has no single number and heading")
-    if not numbers[0].text or not headings[0].text:
-        raise ValueError("plain section value has an empty number or heading")
-    return numbers[0].text, headings[0].text
+    if not numbers[0].text:
+        raise ValueError("plain section value has an empty number")
+    heading_text = "" if not headings else headings[0].text
+    if headings and not heading_text:
+        raise ValueError("plain section value has an empty heading")
+    return numbers[0].text, heading_text
 
 
 def _plain_reading_witness(section_value: IRNode) -> str:
@@ -3423,6 +3436,7 @@ def compose_owned_whole_work_original(
     work_id: str,
     payload: bytes,
     source_universe: OriginalEnactmentUniverse | None = None,
+    plain_direct_section_content_profile_id: str | None = None,
 ) -> WholeWorkOriginalConsumption:
     """Receive one original from owned bytes through the programme join.
 
@@ -3448,7 +3462,10 @@ def compose_owned_whole_work_original(
     from lawvm.finland.enactment_genesis.body_fragment_composition import (
         compute_finland_body_fragment_composition,
     )
-    from lawvm.finland.enactment_genesis.request import make_enactment_genesis_request
+    from lawvm.finland.enactment_genesis.request import (
+        FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
+        make_enactment_genesis_request,
+    )
     from lawvm.finland.exact_source_topology import (
         compute_finland_exact_source_topology,
         make_exact_source_topology_request,
@@ -3538,6 +3555,11 @@ def compose_owned_whole_work_original(
         tip_pin=_OWNED_ORIGINAL_TIP_PIN,
         base_source_set=base_source_set,
         exact_source_topology=topology,
+        plain_direct_section_content_profile_id=(
+            plain_direct_section_content_profile_id
+            if plain_direct_section_content_profile_id is not None
+            else FI_PLAIN_DIRECT_SECTION_CONTENT_V1
+        ),
     )
     composition = compute_finland_body_fragment_composition(genesis_request)
     received = composition.whole_work_original
