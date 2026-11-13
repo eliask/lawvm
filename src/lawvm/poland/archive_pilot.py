@@ -348,6 +348,15 @@ class PLArchiveReplayPilotReport:
                     ],
                     "replay_authorized": False,
                 },
+                "temporal_events": [
+                    {
+                        "event_id": event.event_id,
+                        "kind": event.kind,
+                        "effective": event.effective,
+                        "replay_authorized": False,
+                    }
+                    for event in self.compilation.temporal_events
+                ],
                 "replay_authorized": False,
             }
         return {
@@ -1182,6 +1191,30 @@ def extract_poland_amendment_clauses_from_archive(
     )
 
 
+def _commencement_candidate_clauses(
+    extraction: PLAmendmentExtractionReport,
+) -> tuple[PLSourceClause, ...]:
+    """Return non-amendment leaves for the proved-commencement check.
+
+    Amendment clauses stay on the replay path.  A benign leaf is only a
+    candidate here; the programme attaches a core event when temporal evidence
+    is already ``PROVED``.  Metadata dates are not candidates of this kind.
+    """
+
+    return tuple(
+        PLSourceClause(
+            source_work_id=extraction.source_work_id,
+            target_work_id=extraction.target_work_id,
+            text=unit.text,
+            article_label=unit.article_label,
+            scope=unit.scope,
+            source_heading=unit.source_heading,
+        )
+        for unit in extraction.units
+        if unit.disposition is PLExtractionUnitDisposition.BENIGN and unit.text
+    )
+
+
 def compile_poland_archive_pilot(
     archive: PLArchivePilotArchive,
     *,
@@ -1366,7 +1399,7 @@ def compile_poland_archive_pilot(
                 rule_id="POLAND.PILOT.METADATA_EFFECTIVE_DATE_CANDIDATE",
                 reason=(
                     "ELI entryIntoForce is retained as a temporal candidate but was not "
-                    "promoted to operation authority without a source commencement clause"
+                    "promoted to operation authority or to a commencement event"
                 ),
                 blocking=False,
                 snippet=extraction.source_entry_into_force,
@@ -1389,6 +1422,8 @@ def compile_poland_archive_pilot(
         context=context,
         source_article=extraction.clauses[0].article_label,
         strict=strict,
+        publication_date=extraction.source_publication_date,
+        commencement_clauses=_commencement_candidate_clauses(extraction),
     )
     if compilation.lowered.residuals:
         residuals.append(

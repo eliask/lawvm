@@ -1,5 +1,6 @@
 import json
 
+from lawvm.core.temporal import TemporalEvent
 from lawvm.poland.eli_api import official_journal_landing_locator
 from lawvm.poland.identifiers import PLPublicationRef
 from lawvm.poland.archive_pilot import (
@@ -417,6 +418,77 @@ def test_archive_pinned_keeps_nonblocking_metadata_candidate_out_of_error_dispos
         and not item.blocking
         for item in report.residuals
     )
+
+
+def test_proved_commencement_attaches_to_replayed_programme_without_promoting_candidate() -> None:
+    archive = _archive()
+    source = "DU/2011/676"
+    source_base = f"https://api.sejm.gov.pl/eli/acts/{source}"
+    metadata = json.loads(archive.payloads[source_base].decode("utf-8"))
+    metadata["entryIntoForce"] = "2024-02-01"
+    metadata["legalStatusDate"] = "1999-05-05"
+    archive.payloads[source_base] = json.dumps(metadata).encode("utf-8")
+    structure = json.loads(archive.payloads[source_base + "/struct"].decode("utf-8"))
+    structure[0]["children"].append(
+        {
+            "id": "arti_2",
+            "type": "arti",
+            "name": "2",
+            "title": "Art. 2.",
+            "children": [],
+        }
+    )
+    archive.payloads[source_base + "/struct"] = json.dumps(structure).encode("utf-8")
+    source_html = archive.payloads[source_base + "/text.html"].decode("utf-8")
+    archive.payloads[source_base + "/text.html"] = (
+        source_html + "<div id='arti_2'>Ustawa wchodzi w życie z dniem 1 stycznia 2025 r.</div>"
+    ).encode("utf-8")
+
+    report = compile_poland_archive_pilot(
+        archive,
+        source_work_id=source,
+        target_work_id="DU/2000/718",
+    )
+
+    assert report.disposition is PLArchivePilotDisposition.COMPILED
+    assert report.compilation is not None
+    assert report.replay_applied_count == 1
+    assert [node.label for node in report.compilation.replay.state.children] == ["2", "2a"]
+    assert len(report.compilation.temporal_events) == 1
+    event = report.compilation.temporal_events[0]
+    assert isinstance(event, TemporalEvent)
+    assert event.event_id == "DU/2011/676:commencement:0"
+    assert event.kind == "commence"
+    assert event.effective == "2025-01-01"
+    assert event.target_operation is None
+    assert event.scope.exact_addresses == ()
+    assert event.scope.target_statute == "DU/2011/676"
+    operation_effectives = [
+        "" if operation.source is None else operation.source.effective
+        for operation in report.compilation.lowered.operations
+    ]
+    assert operation_effectives == [""]
+    assert "2024-02-01" not in {event.effective, *operation_effectives}
+    assert "1999-05-05" not in {event.effective, *operation_effectives}
+    assert any(
+        item.rule_id == "POLAND.PILOT.METADATA_EFFECTIVE_DATE_CANDIDATE"
+        and not item.blocking
+        and item.snippet == "2024-02-01"
+        for item in report.residuals
+    )
+    compiled = report.to_jsonable()["compilation"]
+    assert isinstance(compiled, dict)
+    assert compiled["temporal_events"] == [
+        {
+            "event_id": "DU/2011/676:commencement:0",
+            "kind": "commence",
+            "effective": "2025-01-01",
+            "replay_authorized": False,
+        }
+    ]
+    assert compiled["replay_authorized"] is False
+    assert report.replay_authorized is False
+    assert report.compilation.replay_authorized is False
 
 
 def test_archive_pinned_blocks_html_only_source_admission() -> None:
