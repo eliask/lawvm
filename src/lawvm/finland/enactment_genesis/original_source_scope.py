@@ -1227,6 +1227,61 @@ def _source_scope_from_original(
                                 raise _DocumentarySourceMismatch(current.unit_id)
                             if checked is DocumentaryCheckResult.MATCHES:
                                 documentary = value
+                    if (
+                        documentary is None
+                        and revision_id is not None
+                        and channel is CoverageChannel.ELEMENT_TEXT
+                    ):
+                        # Reusable documentary slots (printed identity and
+                        # signing issuance) are not source-formula atoms, so
+                        # they must be offered independently of the atom
+                        # branch. The proposer returns None for every other
+                        # shape.
+                        document_section_eid = (
+                            None if atom is None else atom.section_eid
+                        )
+                        if _documentary_receiving is None:
+                            documentary = propose_documentary_evidence_in_units(
+                                units,
+                                unit_id=current.unit_id,
+                                section_eid=document_section_eid,
+                                channel=channel,
+                                text=text,
+                                work_id=original.work_id,
+                                revision_id=revision_id,
+                                _source_parents=source_parents,
+                            )
+                        else:
+                            proposed = submitted_documentary.get(
+                                (
+                                    locator,
+                                    language,
+                                    digest,
+                                    revision_id,
+                                    coordinate,
+                                    str(channel),
+                                )
+                            )
+                            value = (
+                                proposed
+                                if documentary_evidence_species_holds(proposed)
+                                else None
+                            )
+                            checked = check_documentary_evidence_in_units(
+                                units,
+                                value,
+                                unit_id=current.unit_id,
+                                section_eid=document_section_eid,
+                                channel=channel,
+                                text=text,
+                                work_id=original.work_id,
+                                revision_id=revision_id,
+                                _source_parents=source_parents,
+                            )
+                            if checked is DocumentaryCheckResult.MISMATCH:
+                                raise _DocumentarySourceMismatch(current.unit_id)
+                            if checked is DocumentaryCheckResult.MATCHES:
+                                documentary = value
                     if documentary is None and profile is not None and source_parents is not None:
                         # Remaining preface/preamble text is documentary source
                         # evidence; a tail belongs to its parent's context.
