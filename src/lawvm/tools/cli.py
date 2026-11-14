@@ -259,6 +259,50 @@ def _replay_section_address_is_supported(address: "LegalAddress") -> bool:
     )
 
 
+def _address_closed_section_matches(
+    value: object,
+    address: "LegalAddress",
+) -> tuple["IRNode", ...]:
+    """Resolve one section selector from the address-closed value index.
+
+    The walk uses ``index_address_closed_legal_value`` only. It does not
+    consult compiled timelines and does not broaden a missing path.
+    """
+
+    from lawvm.core.address_closed_legal_state import (
+        BODY_COMPARTMENT,
+        AddressClosedLegalStateValue,
+        address_closed_root_locus,
+        index_address_closed_legal_value,
+    )
+    from lawvm.core.ir import LegalAddress
+    from lawvm.core.semantic_types import IRNodeKind
+
+    if type(value) is not AddressClosedLegalStateValue:
+        raise TypeError("selected-state section resolution requires the served value")
+    if type(address) is not LegalAddress:
+        raise TypeError("selected-state section resolution requires a LegalAddress")
+    index = index_address_closed_legal_value(value)
+    matches: list = []
+
+    def visit(locus_id: str, depth: int) -> None:
+        if depth == len(address.path):
+            node = index.node_by_locus.get(locus_id)
+            if node is not None and node.kind is IRNodeKind.SECTION:
+                matches.append(node)
+            return
+        kind, label = address.path[depth]
+        for child_locus in index.children_by_locus.get(locus_id, ()):
+            child = index.node_by_locus.get(child_locus)
+            if child is None or type(child.kind) is not IRNodeKind:
+                continue
+            if child.kind.value == kind and (child.label or "") == label:
+                visit(child_locus, depth + 1)
+
+    visit(address_closed_root_locus(BODY_COMPARTMENT, 0), 0)
+    return tuple(matches)
+
+
 def _replay_section_error(code: str, message: str) -> NoReturn:
     print(f"ERROR: {code}: {message}", file=sys.stderr)
     raise SystemExit(2)
@@ -16915,9 +16959,45 @@ def _main_impl() -> None:
                         )
                     else:
                         print(f"Title: {result.title}")
-                    section_views = _replay_section_views(result.ir, result.timelines)
+                    if served_value is not None:
+                        from lawvm.core.address_closed_legal_state import (
+                            project_address_closed_value_to_ir_statute,
+                        )
+
+                        render_tree = project_address_closed_value_to_ir_statute(
+                            served_value
+                        ).body
+                        section_views = _replay_section_views(render_tree, None)
+                    else:
+                        section_views = _replay_section_views(
+                            result.ir, result.timelines
+                        )
                     print(f"Sections: {len(section_views)}")
-                    if section_selector is not None:
+                    if section_selector is not None and served_value is not None:
+                        if requested_section_address is None:
+                            _replay_section_error(
+                                "LAWVM_REPLAY_SECTION_ADDRESS_UNRESOLVED",
+                                "the selected-state section selector was not parsed",
+                            )
+                        selected_nodes = _address_closed_section_matches(
+                            served_value,
+                            requested_section_address,
+                        )
+                        if not selected_nodes:
+                            _replay_section_error(
+                                "LAWVM_REPLAY_SECTION_ADDRESS_NOT_FOUND",
+                                f"{section_selector!r} did not match a section in the "
+                                "selected legal-state projection; the selector was not broadened",
+                            )
+                        if len(selected_nodes) > 1:
+                            _replay_section_error(
+                                "LAWVM_REPLAY_SECTION_ADDRESS_AMBIGUOUS",
+                                f"{section_selector!r} matched {len(selected_nodes)} "
+                                "sections in the selected legal-state projection",
+                            )
+                        print(f"\nSelected section: {requested_section_address}")
+                        print(irnode_to_text(selected_nodes[0]))
+                    elif section_selector is not None:
                         if result.timelines is None:
                             _replay_section_error(
                                 "LAWVM_REPLAY_SECTION_TIMELINES_UNAVAILABLE",

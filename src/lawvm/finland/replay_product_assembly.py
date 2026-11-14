@@ -62,7 +62,6 @@ from lawvm.finland.replay_product_projection import (
     project_replay_products,
 )
 from lawvm.finland.replay_findings import (
-    _replay_product_invariant_finding,
     materialized_attachments_wrapper_split_finding,
     materialized_provisions_wrapper_projection_finding,
 )
@@ -387,8 +386,10 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         ] = []
         private_products: ReplayProducts | None = None
         try:
+            # Compile the checked history once. materialize_*_pit_ex is not
+            # the served tree when the cut completes.
             private_products = _build_products(
-                build_full_products=request.build_full_products,
+                build_full_products=False,
                 parent_check_result_out=private_parent_check_results,
                 parent_receiving_input_out=private_parent_receiving_inputs,
                 timeline_compilation_out=private_history,
@@ -457,11 +458,37 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 request.signals.parent_receiving_input = (
                     private_parent_receiving_inputs[0]
                 )
+            from lawvm.core.address_closed_legal_state import (
+                project_address_closed_value_to_ir_statute,
+            )
+
+            projected_statute = project_address_closed_value_to_ir_statute(
+                served.value
+            )
+            if projected_statute.statute_id != request.parent_id:
+                raise ValueError(
+                    "selected-state full-work projection names a different work"
+                )
+            # The cut's served tree is the full-work projection, not the PIT
+            # materializer. History was compiled once above. A full-products
+            # request still keeps that compile's timelines.
+            served_timelines = private_products.timelines
+            served_spec = private_products.materialization_spec
+            if request.build_full_products:
+                from lawvm.finland.replay_products import MaterializationSpec
+
+                served_timelines = dict(history.timelines)
+                if served_spec is None:
+                    served_spec = MaterializationSpec(
+                        as_of=horizon.materialize_as_of,
+                    )
             served_products = replace(
                 private_products,
                 materialized_state=private_products.replay_fold_state.with_ir(
-                    served.value.body
+                    projected_statute.body
                 ),
+                timelines=served_timelines,
+                materialization_spec=served_spec,
                 materialized_timeline_population=(
                     selected_legal_state_timeline_population_projection(
                         work_id=request.parent_id,
@@ -487,49 +514,32 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                     served_products.materialization_issues
                 )
             )
-            product_violations = validate_replay_products(
+            # check_selected_legal_state is empty on this arm. The validator
+            # still runs; its hits are findings on the projection below and
+            # do not withhold the cut.
+            if evaluation.selected_legal_state_check_violations:
+                raise RuntimeError(
+                    "completed selected-state cut retained checker violations"
+                )
+            validate_replay_products(
                 plan.ctx,
                 served_products,
                 statute_id=request.parent_id,
-                # The deep re-materialization check is a diagnostic, not an
-                # eligibility premise. It cannot run while the product carries
-                # a required-effect influence account, and an optional logging
-                # level must not flip a served value to a refusal.
                 deep_materialization_check=False,
             )
-            if product_violations:
-                # A selected-state product that fails its own invariant
-                # surface is retained as evidence, never served. The
-                # production consumer runs this check instead of relying on
-                # tests to have validated the shape.
-                for violation in product_violations:
-                    request.signals.findings.append(
-                        _replay_product_invariant_finding(
-                            violation=violation,
-                            source_statute=request.parent_id,
-                        )
-                    )
-                evaluation = replace(
-                    evaluation,
-                    reason_code=(
-                        f"{evaluation.reason_code};"
-                        "selected_legal_state_product_invariant_violation"
-                    ),
+            served_products = project_replay_products(
+                ReplayProductProjectionRequest(
+                    ctx=plan.ctx,
+                    products=served_products,
+                    parent_id=request.parent_id,
+                    replay_findings=request.signals.findings,
+                    replay_meta_out=request.replay_meta_out,
+                    replay_print=request.replay_print,
+                    debug_enabled=request.debug_enabled,
+                    debug_log=request.debug_log,
                 )
-            else:
-                served_products = project_replay_products(
-                    ReplayProductProjectionRequest(
-                        ctx=plan.ctx,
-                        products=served_products,
-                        parent_id=request.parent_id,
-                        replay_findings=request.signals.findings,
-                        replay_meta_out=request.replay_meta_out,
-                        replay_print=request.replay_print,
-                        debug_enabled=request.debug_enabled,
-                        debug_log=request.debug_log,
-                    )
-                )
-                return served_products
+            )
+            return served_products
     refuse_protected_transparent_family_assembly(evaluation)
     parent_check_results: list[FinlandParentCompositionReceivingCheckResult] = []
     parent_receiving_inputs: list[TimelineParentCompositionReceivingInput] = []

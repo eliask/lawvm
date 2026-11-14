@@ -853,7 +853,8 @@ class ReplayProducts:
     # The cut owner's completed outcome when the served value came from the
     # selected-state cut: the whole checked value (title, body, operative
     # attachments, value root) with its cut and relations. ``materialized_state``
-    # is then the body-only projection of ``selected_legal_state.value``.
+    # carries the body of the full-work projection; title and attachments stay
+    # on ``materialization_stage`` and ``selected_legal_state``.
     selected_legal_state: "MaterializationCompleted | None" = None
     # Evidence only: the transparent-family gate's outside-fragment population
     # for the served selected-state value. ``documentary`` rows are outside the
@@ -4937,6 +4938,10 @@ def selected_legal_state_materialization_stage(
         StageResult,
     )
 
+    from lawvm.core.address_closed_legal_state import (
+        project_address_closed_value_to_ir_statute,
+    )
+
     if type(outcome) is not MaterializationCompleted:
         raise TypeError(
             "selected-state materialization stage requires a completed outcome"
@@ -4944,6 +4949,11 @@ def selected_legal_state_materialization_stage(
     if outcome.value is not value:
         raise ValueError(
             "selected-state materialization stage value is not the outcome value"
+        )
+    projected = project_address_closed_value_to_ir_statute(value)
+    if projected.statute_id != work_id:
+        raise ValueError(
+            "selected-state full-work projection names a different work"
         )
     loci = outcome.cut.loci
     total = len(loci)
@@ -4954,11 +4964,7 @@ def selected_legal_state_materialization_stage(
         totality_claimed=True,
     )
     return StageResult(
-        value=IRStatute(
-            statute_id=work_id,
-            title="" if value.title is None else value.title.text,
-            body=value.body,
-        ),
+        value=projected,
         evidence=EMPTY_EVIDENCE,
         residuals=(),
         findings=(),
@@ -5489,14 +5495,14 @@ def build_replay_products(
     compiled_absence: (
         "TimelineCompilationResult | VerifiedTimelineCompilation | None"
     ) = None
-    # The raw parent profile has complete original custody and no requested
-    # address/scheduler projection. Its query consumes the required finish.
-    # Other projection profiles retain their explicit compatibility route.
+    # Once checked parent history is admitted, this is the only compiler.
+    # Oracle reflection and FI migration rekey stay projections after it.
+    # The verified entry refuses a nonempty migration tuple, so that
+    # emptiness conjunct stays; the oracle-reflected conjunct does not.
     if (
         parent_composition_receiving_input is not None
         and checked_transition_history_input is None
         and not storage_migration_events
-        and not oracle_reflected_section_versions
         and (parent_checked_history_composition is not None or parent_ordinary_history_composition is not None)
     ):
         admitted_parent_history = admit_history_compile_input(
@@ -5761,6 +5767,17 @@ def build_replay_products(
     if type(compiled_absence) is VerifiedTimelineCompilation:
         if parent_composition_receiving_input is None:
             raise RuntimeError("FI verified parent query lost separately retained original custody")
+        # Oracle reflection and migration rekey are projections of this compile.
+        # Nonempty migrations never reach it: the verified entry refuses them,
+        # and the fold rekey remains the projection on that other route.
+        if pit_input_adjustment == "oracle_reflected_section_versions":
+            timelines = materialize_timelines
+        elif storage_migration_events:
+            timelines = _rekey_timelines_with_migration_events(
+                raw_timelines,
+                storage_migration_events,
+                as_of=as_of,
+            )
         materialization_result = materialize_verified_parent_pit_ex(
             compiled_absence,
             parent_composition_receiving_input,

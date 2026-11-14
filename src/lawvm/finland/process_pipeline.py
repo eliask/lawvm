@@ -7186,124 +7186,133 @@ def _process_muutoslaki_resolved_body(
     ):
         apply_resolved = list(observer_selected_resolved)
         apply_ops = list(observer_selected_partition_ops)
-    final_state = _apply_ops_to_tree_typed(
-        ApplyOpsRequest(
-            state=state,
-            ctx=ctx,
-            resolved=apply_resolved,
-            ops=apply_ops,
-            source_model=source_model,
-            johto=johto,
-            amendment_id=amendment_id,
-            source_title=source_title,
-            amendment_issue_date=amendment_issue_date,
-            amendment_effective_date=amendment_effective_date,
-            amendment_expiry_date=amendment_expiry_date,
-            replay_mode=replay_mode,
-            strict_profile=strict_profile,
-            vts_ops_enrich_done=vts_ops_enrich_done,
-            future_repeals=future_repeals,
-            source_pathologies=tuple(compat_source_pathologies),
-            replay_history_ops=lo_ops_out,
-            temporal_events=apply_temporal_events,
-            temporal_target_statute=process_call.parent_id,
-            draft_prewrite_required=(
-                draft_prewrite_commit_results is not None
-            ),
-            draft_prewrite_resolved_op=(
-                observer_selected_resolved[0]
-                if (
+    if selected_family_blocks_predecessor:
+        # The checked consumer already published this state. The empty
+        # operation tail must not run chapter precreate or supplemental
+        # recovery, but the identity account stays for the cardinality check.
+        amendment_op_id_accounts.append(
+            AmendmentOpIdPopulationAccount.from_resolved(apply_resolved)
+        )
+        final_state = state
+    else:
+        final_state = _apply_ops_to_tree_typed(
+            ApplyOpsRequest(
+                state=state,
+                ctx=ctx,
+                resolved=apply_resolved,
+                ops=apply_ops,
+                source_model=source_model,
+                johto=johto,
+                amendment_id=amendment_id,
+                source_title=source_title,
+                amendment_issue_date=amendment_issue_date,
+                amendment_effective_date=amendment_effective_date,
+                amendment_expiry_date=amendment_expiry_date,
+                replay_mode=replay_mode,
+                strict_profile=strict_profile,
+                vts_ops_enrich_done=vts_ops_enrich_done,
+                future_repeals=future_repeals,
+                source_pathologies=tuple(compat_source_pathologies),
+                replay_history_ops=lo_ops_out,
+                temporal_events=apply_temporal_events,
+                temporal_target_statute=process_call.parent_id,
+                draft_prewrite_required=(
                     draft_prewrite_commit_results is not None
-                    and observer_selected_resolved is not None
-                    and len(observer_selected_resolved) == 1
-                )
-                else None
+                ),
+                draft_prewrite_resolved_op=(
+                    observer_selected_resolved[0]
+                    if (
+                        draft_prewrite_commit_results is not None
+                        and observer_selected_resolved is not None
+                        and len(observer_selected_resolved) == 1
+                    )
+                    else None
+                ),
+                draft_candidate_population_qualification=(
+                    draft_qualification_result
+                ),
+                draft_authorization_assessment=(
+                    draft_authorization_assessment_result
+                ),
+                draft_promotion_assessment_policy=(
+                    process_call.draft_promotion_assessment_policy
+                ),
+                draft_transition_context=draft_transition_context,
+                draft_transition_selection=draft_transition_selection,
+                draft_local_namespace_owner=(
+                    process_call.draft_local_namespace_owner
+                ),
+                ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
+                target_version_recovery_bindings=target_version_recovery_bindings,
+                expression_source_gap=process_call.expression_source_gap,
+                subsection_replace_compile_evidence=(
+                    subsection_context_compile_evidence[0]
+                    if len(subsection_context_compile_evidence) == 1
+                    else None
+                ),
+                subsection_replace_sealed_process_call_token=(
+                    subsection_context_compile_evidence[0].process_call_token
+                    if len(subsection_context_compile_evidence) == 1
+                    else None
+                ),
+                subsection_replace_sealed_compile_tree=(
+                    subsection_context_compile_evidence[0].compile_tree
+                    if len(subsection_context_compile_evidence) == 1
+                    else None
+                ),
+                subsection_replace_sealed_compile_revision=(
+                    subsection_context_compile_evidence[0].compile_revision
+                    if len(subsection_context_compile_evidence) == 1
+                    else None
+                ),
             ),
-            draft_candidate_population_qualification=(
-                draft_qualification_result
+            ApplyOpsSinks(
+                compiled_ops_out=compiled_ops_out,
+                lo_ops_out=amendment_timeline_candidates,
+                canonical_op_stages=canonical_op_stages,
+                failed_ops_out=compat_failed_ops,
+                source_pathologies_out=compat_source_pathologies,
+                mutation_events_out=apply_mutation_events,
+                migration_ledger=migration_ledger,
+                restructure_plans_out=effective_restructure_plans_out,
+                observations_out=compat_elaboration_observations,
+                findings_out=process_findings,
+                observed_touch_results_out=observed_touch_results,
+                primary_timeline_ownership_out=primary_timeline_ownership,
+                amendment_op_id_accounts_out=amendment_op_id_accounts,
+                # write_audits_out / write_receipts_out are NON-Optional on
+                # ApplyOpsSinks; pass the caller's concrete list when present,
+                # else a fresh one (the fold always accounts every landed
+                # write). Threading write_receipts_out up carries the landed
+                # WriteReceipts into ReplayResult so the certificate stage can
+                # cross-check covering-state transitions against them.
+                write_audits_out=apply_write_audits,
+                write_receipts_out=apply_write_receipts,
+                section_attempt_recorder=draft_section_attempt_recorder,
+                draft_prewrite_commit_results_out=(
+                    draft_prewrite_commit_results
+                ),
+                draft_main_fold_publications_out=(
+                    draft_main_fold_publications
+                ),
+                promotion_apply_occurrences_out=(
+                    promotion_apply_occurrences_out
+                ),
+                ordinary_apply_subject_crosswalk_rejections_out=(
+                    ordinary_apply_subject_crosswalk_rejections_out
+                ),
+                promotion_apply_terminal_residuals_out=(
+                    promotion_apply_terminal_residuals_out
+                    if promotion_apply_terminal_residuals_out is not None
+                    else []
+                ),
+                fi_creation_observations_out=fi_creation_observations_out,
+                group_member_evidence_out=composition_member_evidence,
+                member_emission_captures_out=(
+                    composition_member_emission_captures
+                ),
             ),
-            draft_authorization_assessment=(
-                draft_authorization_assessment_result
-            ),
-            draft_promotion_assessment_policy=(
-                process_call.draft_promotion_assessment_policy
-            ),
-            draft_transition_context=draft_transition_context,
-            draft_transition_selection=draft_transition_selection,
-            draft_local_namespace_owner=(
-                process_call.draft_local_namespace_owner
-            ),
-            ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
-            target_version_recovery_bindings=target_version_recovery_bindings,
-            expression_source_gap=process_call.expression_source_gap,
-            subsection_replace_compile_evidence=(
-                subsection_context_compile_evidence[0]
-                if len(subsection_context_compile_evidence) == 1
-                else None
-            ),
-            subsection_replace_sealed_process_call_token=(
-                subsection_context_compile_evidence[0].process_call_token
-                if len(subsection_context_compile_evidence) == 1
-                else None
-            ),
-            subsection_replace_sealed_compile_tree=(
-                subsection_context_compile_evidence[0].compile_tree
-                if len(subsection_context_compile_evidence) == 1
-                else None
-            ),
-            subsection_replace_sealed_compile_revision=(
-                subsection_context_compile_evidence[0].compile_revision
-                if len(subsection_context_compile_evidence) == 1
-                else None
-            ),
-        ),
-        ApplyOpsSinks(
-            compiled_ops_out=compiled_ops_out,
-            lo_ops_out=amendment_timeline_candidates,
-            canonical_op_stages=canonical_op_stages,
-            failed_ops_out=compat_failed_ops,
-            source_pathologies_out=compat_source_pathologies,
-            mutation_events_out=apply_mutation_events,
-            migration_ledger=migration_ledger,
-            restructure_plans_out=effective_restructure_plans_out,
-            observations_out=compat_elaboration_observations,
-            findings_out=process_findings,
-            observed_touch_results_out=observed_touch_results,
-            primary_timeline_ownership_out=primary_timeline_ownership,
-            amendment_op_id_accounts_out=amendment_op_id_accounts,
-            # write_audits_out / write_receipts_out are NON-Optional on
-            # ApplyOpsSinks; pass the caller's concrete list when present,
-            # else a fresh one (the fold always accounts every landed
-            # write). Threading write_receipts_out up carries the landed
-            # WriteReceipts into ReplayResult so the certificate stage can
-            # cross-check covering-state transitions against them.
-            write_audits_out=apply_write_audits,
-            write_receipts_out=apply_write_receipts,
-            section_attempt_recorder=draft_section_attempt_recorder,
-            draft_prewrite_commit_results_out=(
-                draft_prewrite_commit_results
-            ),
-            draft_main_fold_publications_out=(
-                draft_main_fold_publications
-            ),
-            promotion_apply_occurrences_out=(
-                promotion_apply_occurrences_out
-            ),
-            ordinary_apply_subject_crosswalk_rejections_out=(
-                ordinary_apply_subject_crosswalk_rejections_out
-            ),
-            promotion_apply_terminal_residuals_out=(
-                promotion_apply_terminal_residuals_out
-                if promotion_apply_terminal_residuals_out is not None
-                else []
-            ),
-            fi_creation_observations_out=fi_creation_observations_out,
-            group_member_evidence_out=composition_member_evidence,
-            member_emission_captures_out=(
-                composition_member_emission_captures
-            ),
-        ),
-    )
+        )
     if draft_main_fold_publications is not None:
         if len(draft_main_fold_publications) > 1:
             raise RuntimeError(
@@ -7668,7 +7677,10 @@ def _process_muutoslaki_resolved_body(
         parent_id=parent_id,
         amendment_id=amendment_id,
     )
-    if not original_operation_capture_refusal_active:
+    if (
+        not original_operation_capture_refusal_active
+        and not selected_family_blocks_predecessor
+    ):
         temporal_postprocess = ProcessTemporalPostprocessContext(
             amendment_id=amendment_id,
             parent_id=parent_id,
