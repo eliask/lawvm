@@ -10127,7 +10127,8 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
             "the archived oracle is what the replay is checked against, never the "
             "replay's payload authority. The actually-replayed transition count "
             "is reported separately from the fail-closed-blocked candidate rows. "
-            "This is the only NZ surface where replay_claims is True."
+            "replay_claims stays false. The report is candidate evidence checked "
+            "against the oracle, not in-force law."
         ),
     )
     nz_replay_actual_p.add_argument(
