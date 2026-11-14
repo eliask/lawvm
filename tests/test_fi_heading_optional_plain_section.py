@@ -1,5 +1,7 @@
 """Heading-optional plain-section profile for original provisions."""
 
+from pathlib import Path
+
 import pytest
 
 from lawvm.corpus_store import get_corpus_store
@@ -29,6 +31,7 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     reconstruct_coverage_atoms,
 )
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
+    FragmentCompositionOutcome,
     check_finland_body_fragment_composition,
 )
 from lawvm.finland.enactment_genesis.interpretation_check import (
@@ -38,6 +41,20 @@ from lawvm.finland.enactment_genesis.request import (
     FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
     FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
     make_enactment_genesis_request,
+)
+from lawvm.finland.enactment_genesis.original_source_scope import (
+    OriginalSourceScopeRequest,
+    SourceRegimeProductKind,
+    _source_scope_from_original,
+)
+from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+    consume_full_scope_whole_work_original,
+    plan_finland_genesis_origin,
+)
+from lawvm.finland.original_enactment_source_completeness.package import (
+    CapturedOriginalPackagePopulation,
+    original_package_url,
+    produced_original_package_read,
 )
 from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
     index_syntax_units,
@@ -432,6 +449,63 @@ def test_conditional_plain_body_commencement_remains_residual() -> None:
     temporal = rows[(atom.atom_id, TEMPORAL_APPLICABILITY_POPULATION)]
     assert temporal.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
     assert temporal.irrelevance_rule_id is None
+
+
+def test_2022_368_checked_origin_from_captured_publisher_package() -> None:
+    fixtures = Path(__file__).parent / "data" / "fi_original_packages"
+    reads = tuple(
+        produced_original_package_read(
+            original_package_url("2022/368", language),
+            (fixtures / f"2022_368_{language}.bin").read_bytes(),
+        )
+        for language in ("fin", "swe")
+    )
+    capture = CapturedOriginalPackagePopulation("2022/368", reads)
+    genesis_request = _request(
+        "2022/368",
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+    )
+    composition = body.compute_finland_body_fragment_composition(genesis_request)
+    assert composition.outcome is FragmentCompositionOutcome.PRODUCED
+    scope_request = OriginalSourceScopeRequest(
+        original=genesis_request,
+        capture=capture,
+        claimed_product=SourceRegimeProductKind.FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED,
+    )
+    source_scope = _source_scope_from_original(scope_request, composition)
+    assert source_scope.blockers == ()
+    result = consume_full_scope_whole_work_original(
+        scope_request,
+        composition,
+        source_scope,
+    )
+    assert result.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert result.withhold_reason is None
+    origin = result.full_work_checked_origin
+    assert origin is not None
+    assert origin.work_id == "2022/368"
+    assert (
+        origin.product
+        is SourceRegimeProductKind.FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED
+    )
+    assert origin.title == "Puolustusministeriön asetus varusrahasta"
+    assert [section.section_eid for section in origin.sections] == ["sec_1", "sec_2"]
+    assert origin.programme is not None
+    assert len(origin.programme.temporal_projections) == len(origin.sections)
+    assert result.qualified_source_regime is not None
+    closure = origin.source_owned_closure
+    assert closure.closed is True
+    assert closure.grouping_disposition == "evidenced_empty_na"
+    assert [fact.calendar_date for fact in closure.fixed_dates] == ["2022-06-01"]
+    planned = plan_finland_genesis_origin(
+        origin,
+        fpcp_account=composition.fpcp.account,
+        branch_id="test:2022/368",
+    )
+    assert planned.withheld_members == ()
+    assert len(planned.waves) == 1
+    assert planned.waves[0].instant == "2022-06-01"
+    assert len(planned.waves[0].member_refs) == len(origin.sections)
 
 
 def test_source_bytes_from_request_uses_the_bound_revision() -> None:

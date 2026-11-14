@@ -596,13 +596,19 @@ class FinlandBaseBodyFragmentComputation:
     def source_construction_account(self) -> "FragmentProgrammeClaimAccount | None":
         """The current source owner, shared with cut-4 and citation."""
         from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
             FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
             FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
         )
 
         if (
             self.fpcp is not None
-            and self.fpcp.profile_id in (FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5)
+            and self.fpcp.profile_id
+            in (
+                FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+                FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+                FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
+            )
         ):
             return self.fpcp.account
         return None
@@ -4201,7 +4207,16 @@ def _compute_finland_body_fragment_composition(
         fpcp=fpcp,
         whole_work_original=whole_work_original,
     )
-    if modern and not nested and fpcp is not None and not fpcp.check_violations:
+    checked_programme_profile = modern or (
+        expected_profile
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
+    )
+    if (
+        checked_programme_profile
+        and not nested
+        and fpcp is not None
+        and not fpcp.check_violations
+    ):
         from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import _citation_subject_from_received_composition, _reference_from_subject
         from lawvm.finland.enactment_genesis.whole_work_original_consumption import WholeWorkOriginalConsumptionStatus
 
@@ -4417,6 +4432,7 @@ def _check_finland_body_fragment_composition(
     violations: list[FragmentCompositionCheckViolation] = []
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
     )
@@ -4428,6 +4444,10 @@ def _check_finland_body_fragment_composition(
     )
     body9 = expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
     modern = expected_profile in (FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5)
+    plain_scope_profile = (
+        expected_profile
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
+    )
     composition_profile = FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1 if body9 else FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1
     pairing = (
         _original_body_profile_pairing()
@@ -4813,6 +4833,7 @@ def _check_finland_body_fragment_composition(
 
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumption,
+        WholeWorkOriginalConsumptionStatus,
         _modern_original_receipt_holds,
         _original_receipt_header_species_holds,
         _withheld_original_receipt_holds,
@@ -4824,7 +4845,12 @@ def _check_finland_body_fragment_composition(
         FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3,
     )
     expected_reference = None
-    if modern and ready_account is not None and not violations and _original_receipt_header_species_holds(received):
+    if (
+        (modern or plain_scope_profile)
+        and ready_account is not None
+        and not violations
+        and _original_receipt_header_species_holds(received)
+    ):
         from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import _citation_subject_from_received_composition, _reference_from_subject
         from lawvm.finland.enactment_genesis.whole_work_original_consumption import WholeWorkOriginalConsumptionStatus
 
@@ -4851,6 +4877,16 @@ def _check_finland_body_fragment_composition(
             violations.append(FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH)
     else:
         expected_work = consume_whole_work_original(genesis, content_profile_id=FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3)
+        if (
+            plain_scope_profile
+            and expected_work.consumption_status
+            is WholeWorkOriginalConsumptionStatus.CONSUMED
+            and computation.outcome is FragmentCompositionOutcome.PRODUCED
+        ):
+            expected_work = replace(
+                expected_work,
+                checked_programme=expected_reference,
+            )
         if type(received) is not WholeWorkOriginalConsumption or received != expected_work:
             violations.append(FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH)
 
