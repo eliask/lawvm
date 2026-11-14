@@ -2784,6 +2784,61 @@ def _plain_section_profile_pairing(request: FinlandEnactmentGenesisRequest) -> s
     return FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1
 
 
+def _plain_section_source_scope(request, genesis, cut2, cut3):
+    """Source scope for a plain-section programme, without a package capture.
+
+    Coverage atoms are the request horizon. Legal contribution still requires
+    the cut2 assignment and the cut3-produced whole-work section. Unclassified
+    atoms stay residual at the claim overlay.
+    """
+    from types import SimpleNamespace
+
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        reconstruct_coverage_atoms,
+    )
+    from lawvm.finland.enactment_genesis.original_source_scope import (
+        OriginalSourceScopeRequest,
+        _source_scope_from_original,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        consume_whole_work_original,
+    )
+
+    view = SimpleNamespace(
+        fpcp=None,
+        cut2=cut2,
+        cut3=cut3,
+        whole_work_original=consume_whole_work_original(genesis),
+    )
+    return _source_scope_from_original(
+        OriginalSourceScopeRequest(request, None),
+        view,
+        _coverage_atoms=reconstruct_coverage_atoms(request),
+    )
+
+
+def _plain_section_claim_profile(expected_profile: str, cut2, cut3, *, nested: bool) -> str:
+    """Use the source-scope profile when cut2 and cut3 produced plain sections.
+
+    Source5 stays on its own selector. This does not send another statute
+    through that programme or through operative relation recognition.
+    """
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+    )
+
+    if (
+        not nested
+        and expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+        and cut2.outcome is FragmentElaborationOutcome.PRODUCED
+        and cut3.outcome is ContributionConstructionOutcome.PRODUCED
+        and tuple(cut2.account.assignments)
+    ):
+        return FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
+    return expected_profile
+
+
 def _expected_programme_profile(
     request: FinlandEnactmentGenesisRequest,
     checked_account_profile_id: str | None,
@@ -2818,6 +2873,7 @@ def _receive_programme_claim_account(
     *,
     expected_profile_id: str,
     original_inputs: "_OriginalBodyInputs | None" = None,
+    cut3: "ContributionConstructionComputation | None" = None,
 ) -> "FragmentProgrammeClaimAccount | None":
     """Fresh full owning evaluation at this exact receiving boundary.
 
@@ -2851,7 +2907,15 @@ def _receive_programme_claim_account(
         return None
     if fpcp.check_violations:
         return None
-    received = _receive_exact_claim_account(request, genesis, cut2, fpcp.account, expected_profile_id=expected_profile_id, original_inputs=original_inputs)
+    received = _receive_exact_claim_account(
+        request,
+        genesis,
+        cut2,
+        fpcp.account,
+        expected_profile_id=expected_profile_id,
+        original_inputs=original_inputs,
+        cut3=cut3,
+    )
     if received is not None and expected_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
         subject = fpcp_checker_subject_root_for(
             account_root=received.account_root, request_root=request.request_root,
@@ -2870,6 +2934,7 @@ def _receive_exact_claim_account(
     *,
     expected_profile_id: str,
     original_inputs: "_OriginalBodyInputs | None" = None,
+    cut3: "ContributionConstructionComputation | None" = None,
 ) -> "FragmentProgrammeClaimAccount | None":
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FragmentProgrammeClaimAccount,
@@ -2891,10 +2956,22 @@ def _receive_exact_claim_account(
                 source_bytes=_source_bytes_from_request(request), original_inputs=original_inputs,
             )
         else:
+            from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+                FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+            )
+
+            source_scope = None
+            if expected_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE:
+                # A public checker must not reseal cut 3. The caller passes the
+                # already-computed subject it is checking.
+                if cut3 is None:
+                    return None
+                source_scope = _plain_section_source_scope(request, genesis, cut2, cut3)
             violations = check_fragment_programme_claims(
                 request, genesis, account, cut2_account_root=cut2.account.account_root,
                 ordered_contribution_keys=cut2.account.ordered_contribution_keys,
                 source_bytes=_source_bytes_from_request(request),
+                source_scope=source_scope,
             )
     finally:
         _source_owned_close_depth.reset(token)
@@ -2981,7 +3058,14 @@ def _build_expected_cut4_commitment(
     )
 
     expected = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
-    account = _receive_programme_claim_account(request, genesis, cut2, checked_account, expected_profile_id=expected)
+    account = _receive_programme_claim_account(
+        request,
+        genesis,
+        cut2,
+        checked_account,
+        expected_profile_id=expected,
+        cut3=cut3,
+    )
     ready = _ready_programme_account(
         account, ordered_contribution_keys=cut2.account.ordered_contribution_keys, expected_profile_id=expected
     )
@@ -3182,7 +3266,13 @@ def check_programme_closure(
         ):
             return (FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE,)
         received = _receive_programme_claim_account(
-            request, genesis, cut2, checked_account, expected_profile_id=expected, original_inputs=inputs,
+            request,
+            genesis,
+            cut2,
+            checked_account,
+            expected_profile_id=expected,
+            original_inputs=inputs,
+            cut3=cut3,
         )
         ready = _ready_programme_account(received, ordered_contribution_keys=cut2.account.ordered_contribution_keys, expected_profile_id=expected)
         return _check_programme_closure_from_account(
@@ -3194,7 +3284,12 @@ def check_programme_closure(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
     ):
         account = _receive_programme_claim_account(
-            request, genesis, cut2, checked_account, expected_profile_id=expected
+            request,
+            genesis,
+            cut2,
+            checked_account,
+            expected_profile_id=expected,
+            cut3=cut3,
         )
     ready_account = _ready_programme_account(
         account, ordered_contribution_keys=cut2.account.ordered_contribution_keys, expected_profile_id=expected
@@ -3747,7 +3842,14 @@ def _seal_cut4(
     )
 
     expected = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
-    account = _receive_programme_claim_account(request, genesis, cut2, checked_account, expected_profile_id=expected)
+    account = _receive_programme_claim_account(
+        request,
+        genesis,
+        cut2,
+        checked_account,
+        expected_profile_id=expected,
+        cut3=cut3,
+    )
     ready = _ready_programme_account(
         account, ordered_contribution_keys=cut2.account.ordered_contribution_keys, expected_profile_id=expected
     )
@@ -3881,6 +3983,7 @@ def _compute_finland_body_fragment_composition(
         genesis = observation_genesis
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
         _compute_original_body_claims,
@@ -3910,7 +4013,13 @@ def _compute_finland_body_fragment_composition(
             original_inputs = _OriginalBodyInputs(consume_whole_work_original(genesis), (), ())
     cut2 = _seal_cut2(request, genesis, original_inputs=original_inputs)
     cut3 = _seal_cut3(request, genesis, cut2, original_inputs=original_inputs)
+    expected_profile = _plain_section_claim_profile(
+        expected_profile, cut2, cut3, nested=nested,
+    )
     unavailable = None
+    plain_source_scope = None
+    if expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE:
+        plain_source_scope = _plain_section_source_scope(request, genesis, cut2, cut3)
     if expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST:
         cut4 = _seal_cut4_from_account(request, genesis, cut2, cut3, ready_account=None)
         fpcp = compute_fragment_programme_claims(
@@ -3933,6 +4042,7 @@ def _compute_finland_body_fragment_composition(
                     request, genesis, cut2_account_root=cut2.account.account_root,
                     ordered_contribution_keys=cut2.account.ordered_contribution_keys,
                     profile_id=expected_profile, source_bytes=_source_bytes_from_request(request),
+                    source_scope=plain_source_scope,
                 )
         except GridSourceUnavailableError as error:
             if not modern:
@@ -4310,7 +4420,12 @@ def _check_finland_body_fragment_composition(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
     )
-    expected_profile = _expected_programme_profile(request, checked_account_profile_id, nested=reentered)
+    expected_profile = _plain_section_claim_profile(
+        _expected_programme_profile(request, checked_account_profile_id, nested=reentered),
+        computation.cut2,
+        computation.cut3,
+        nested=reentered,
+    )
     body9 = expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
     modern = expected_profile in (FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5)
     composition_profile = FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1 if body9 else FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1
@@ -4433,7 +4548,15 @@ def _check_finland_body_fragment_composition(
 
     received_account = None
     if expected_profile != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST and (not body9 or not cut2_violations):
-        received_account = _receive_programme_claim_account(request, genesis, computation.cut2, computation.fpcp, expected_profile_id=expected_profile, original_inputs=original_inputs)
+        received_account = _receive_programme_claim_account(
+            request,
+            genesis,
+            computation.cut2,
+            computation.fpcp,
+            expected_profile_id=expected_profile,
+            original_inputs=original_inputs,
+            cut3=computation.cut3,
+        )
     ready_account = _ready_programme_account(received_account, ordered_contribution_keys=computation.cut2.account.ordered_contribution_keys, expected_profile_id=expected_profile)
     if modern and received_account is None and (not body9 or computation.cut2.outcome is FragmentElaborationOutcome.PRODUCED):
         violations.append(FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH)

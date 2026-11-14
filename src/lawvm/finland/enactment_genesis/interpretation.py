@@ -77,7 +77,6 @@ from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
 from lawvm.finland.enactment_genesis.request import (
     FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1,
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
-    FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
     FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
     FinlandEnactmentGenesisRequest,
     SUPPORTED_INTERPRETATION_OBSERVATION_POLICY_ID,
@@ -1356,6 +1355,209 @@ def _read_direct_section_frame(
     return frame, subsection_pairs
 
 
+def exclusion_subsection_ir(
+    label: str,
+    exclusion,
+) -> tuple[IRNode, tuple[tuple[str, PlainSectionComponentRole], ...]]:
+    """Declarative IR for one intro-plus-items subsection. Not a proposer."""
+    roles: list[tuple[str, PlainSectionComponentRole]] = [
+        (exclusion.subsection_occurrence_id, PlainSectionComponentRole.SUBSECTION),
+        (
+            exclusion.intro_occurrence_id,
+            PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER,
+        ),
+        (
+            exclusion.intro_paragraph_occurrence_id,
+            PlainSectionComponentRole.CONTENT_TEXT,
+        ),
+    ]
+    items: list[IRNode] = []
+    for item in exclusion.items:
+        roles.extend(
+            (
+                (
+                    item.paragraph_occurrence_id,
+                    PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER,
+                ),
+                (item.label_occurrence_id, PlainSectionComponentRole.CONTENT_TEXT),
+                (item.item_occurrence_id, PlainSectionComponentRole.CONTENT_TEXT),
+            )
+        )
+        items.append(
+            IRNode(
+                kind=IRNodeKind.ITEM,
+                children=(
+                    IRNode(kind=IRNodeKind.NUM, text=item.label_text),
+                    IRNode(kind=IRNodeKind.CONTENT, text=item.item_text),
+                ),
+            )
+        )
+    node = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label=label,
+        children=(IRNode(kind=IRNodeKind.INTRO, text=exclusion.intro_text), *items),
+    )
+    return node, tuple(roles)
+
+
+def table_subsection_ir(
+    label: str,
+    *,
+    subsection_occurrence_id: str,
+    content_occurrence_id: str,
+    table,
+) -> tuple[IRNode, tuple[tuple[str, PlainSectionComponentRole], ...]]:
+    """Declarative IR for one table-plus-prose subsection. Not a proposer."""
+    roles: list[tuple[str, PlainSectionComponentRole]] = [
+        (subsection_occurrence_id, PlainSectionComponentRole.SUBSECTION),
+        (content_occurrence_id, PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER),
+        (table.table_occurrence_id, PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER),
+    ]
+    seen_rows: set[str] = set()
+    for cell in table.cells:
+        if cell.row_occurrence_id not in seen_rows:
+            seen_rows.add(cell.row_occurrence_id)
+            roles.append(
+                (
+                    cell.row_occurrence_id,
+                    PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER,
+                )
+            )
+        roles.append((cell.cell_occurrence_id, PlainSectionComponentRole.CONTENT_TEXT))
+        if cell.content_occurrence_id is not None:
+            roles.append(
+                (cell.content_occurrence_id, PlainSectionComponentRole.CONTENT_TEXT)
+            )
+    for sibling in table.prose_siblings:
+        roles.append((sibling.occurrence_id, PlainSectionComponentRole.CONTENT_TEXT))
+    cells_by_row: dict[int, list] = {}
+    for cell in table.cells:
+        cells_by_row.setdefault(cell.row_index, []).append(cell)
+    table_node = IRNode(
+        kind=IRNodeKind.TABLE,
+        children=tuple(
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=tuple(
+                    IRNode(
+                        kind=(
+                            IRNodeKind.HEADER_CELL
+                            if cell.local_name == "th"
+                            else IRNodeKind.CELL
+                        ),
+                        text=cell.raw_text,
+                    )
+                    for cell in cells_by_row[row_index]
+                ),
+            )
+            for row_index in range(table.row_count)
+        ),
+    )
+    prose = {sibling.order: sibling.raw_text for sibling in table.prose_siblings}
+    node = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label=label,
+        children=tuple(
+            IRNode(kind=IRNodeKind.P, text=prose[index]) if index in prose else table_node
+            for index in range(len(prose) + 1)
+        ),
+    )
+    return node, tuple(roles)
+
+
+def _element_children_of(
+    occurrence: FinlandSourceStructuralOccurrence,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+) -> list[tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit]] | None:
+    found: list[tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit]] = []
+    for child_id in occurrence.ordered_child_ids:
+        child = by_id.get(child_id)
+        if child is None:
+            return None
+        child_unit = units.get(child.syntax_unit_id)
+        if child_unit is None or child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
+            return None
+        if not is_xml_boundary_whitespace_only(child_unit.tail):
+            return None
+        found.append((child, child_unit))
+    return found
+
+
+def _admit_plain_subsection(
+    *,
+    sub_occ: FinlandSourceStructuralOccurrence,
+    section_eid: str,
+    section_occurrence_id: str,
+    subsection_label: str,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    normalize_leaf,
+) -> tuple[IRNode, tuple[tuple[str, PlainSectionComponentRole], ...]] | None:
+    """One subsection: childless paragraph, intro list, or one table plus prose."""
+    from lawvm.finland.original_enactment_source_completeness.content_families import (
+        exclusion_from_subsection,
+        table_from_subsection,
+    )
+
+    children = _element_children_of(sub_occ, by_id, units)
+    if children is not None and len(children) == 1:
+        content_occ, content_unit = children[0]
+        if (
+            _is_akn_element(content_unit, CONTENT_LOCAL_NAME)
+            and _unit_has_no_attrs(content_unit)
+            and is_xml_boundary_whitespace_only(content_unit.text)
+        ):
+            paragraphs = _element_children_of(content_occ, by_id, units)
+            if paragraphs is not None and len(paragraphs) == 1:
+                p_occ, p_unit = paragraphs[0]
+                if (
+                    _is_akn_element(p_unit, P_LOCAL_NAME)
+                    and _unit_has_no_attrs(p_unit)
+                    and not p_unit.children
+                ):
+                    p_text = normalize_leaf(p_occ, p_unit.text or "")
+                    if p_text is not None:
+                        node = IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label=subsection_label,
+                            children=(IRNode(kind=IRNodeKind.CONTENT, text=p_text),),
+                        )
+                        roles = (
+                            (sub_occ.occurrence_id, PlainSectionComponentRole.SUBSECTION),
+                            (
+                                content_occ.occurrence_id,
+                                PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER,
+                            ),
+                            (p_occ.occurrence_id, PlainSectionComponentRole.CONTENT_TEXT),
+                        )
+                        return node, roles
+    exclusion = exclusion_from_subsection(
+        section_eid=section_eid,
+        section_occurrence_id=section_occurrence_id,
+        sub_occ=sub_occ,
+        by_id=by_id,
+        units=units,
+    )
+    if exclusion is not None:
+        return exclusion_subsection_ir(subsection_label, exclusion)
+    table = table_from_subsection(
+        section_eid=section_eid,
+        section_occurrence_id=section_occurrence_id,
+        sub_occ=sub_occ,
+        by_id=by_id,
+        units=units,
+    )
+    if table is None or children is None or len(children) != 1:
+        return None
+    return table_subsection_ir(
+        subsection_label,
+        subsection_occurrence_id=sub_occ.occurrence_id,
+        content_occurrence_id=children[0][0].occurrence_id,
+        table=table,
+    )
+
+
 def _try_build_plain_section(
     *,
     section_occ: FinlandSourceStructuralOccurrence,
@@ -1381,6 +1583,19 @@ def _try_build_plain_section(
     if read is None:
         return None
     frame, subsection_pairs = read
+    from lawvm.finland.original_enactment_source_completeness.content_families import (
+        section_level_content_family_owns,
+    )
+
+    # A heading plus one subsection already owned by the inline, list, or
+    # table reader stays on that path. Mixed subsections are not that shape.
+    if section_level_content_family_owns(
+        section_eid=frame.source_eid,
+        section=section_occ,
+        by_id=by_id,
+        units=units,
+    ):
+        return None
     eid = frame.source_eid
     section_n = frame.number
     num_occ = by_id[frame.num_occurrence_id]
@@ -1437,6 +1652,12 @@ def _try_build_plain_section(
 
     subsection_nodes: list[IRNode] = []
     mappings: list[PlainSectionMappingRow] = []
+    role_by_occ: dict[str, PlainSectionComponentRole] = {
+        section_occ.occurrence_id: PlainSectionComponentRole.SECTION,
+        num_occ.occurrence_id: PlainSectionComponentRole.NUM,
+    }
+    if heading_occ is not None:
+        role_by_occ[heading_occ.occurrence_id] = PlainSectionComponentRole.HEADING
     contrib_key = contribution_key_for(
         work_id=work_id,
         revision_id=section_occ.revision_id,
@@ -1460,75 +1681,22 @@ def _try_build_plain_section(
         sub_m = parse_subsection_eid_number(sub_eid, section_n)
         if sub_m is None or sub_m != ordinal:
             return None
-        # Exactly one content child.
-        sub_element_children: list[
-            tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit]
-        ] = []
-        for cid in sub_occ.ordered_child_ids:
-            child = by_id.get(cid)
-            if child is None:
-                return None
-            child_unit = units.get(child.syntax_unit_id)
-            if child_unit is None:
-                return None
-            if child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
-                return None
-            if not is_xml_boundary_whitespace_only(child_unit.tail):
-                return None
-            sub_element_children.append((child, child_unit))
-        if len(sub_element_children) != 1:
-            return None
-        content_occ, content_unit = sub_element_children[0]
-        if not _is_akn_element(content_unit, CONTENT_LOCAL_NAME):
-            return None
-        if not _unit_has_no_attrs(content_unit):
-            return None
-        if not is_xml_boundary_whitespace_only(content_unit.text):
-            return None
-        # Exactly one p child under content.
-        content_children: list[
-            tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit]
-        ] = []
-        for cid in content_occ.ordered_child_ids:
-            child = by_id.get(cid)
-            if child is None:
-                return None
-            child_unit = units.get(child.syntax_unit_id)
-            if child_unit is None:
-                return None
-            if child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
-                return None
-            if not is_xml_boundary_whitespace_only(child_unit.tail):
-                return None
-            content_children.append((child, child_unit))
-        if len(content_children) != 1:
-            return None
-        p_occ, p_unit = content_children[0]
-        if not _is_akn_element(p_unit, P_LOCAL_NAME):
-            return None
-        if not _unit_has_no_attrs(p_unit):
-            return None
-        if p_unit.children:
-            return None
-        p_raw = p_unit.text or ""
-        p_text = _normalize_leaf(p_occ, p_raw)
-        if p_text is None:
-            return None
-
-        owned_occurrence_ids.update(
-            {
-                sub_occ.occurrence_id,
-                content_occ.occurrence_id,
-                p_occ.occurrence_id,
-            }
+        admitted = _admit_plain_subsection(
+            sub_occ=sub_occ,
+            section_eid=eid,
+            section_occurrence_id=section_occ.occurrence_id,
+            subsection_label=str(sub_m),
+            by_id=by_id,
+            units=units,
+            normalize_leaf=_normalize_leaf,
         )
-        subsection_nodes.append(
-            IRNode(
-                kind=IRNodeKind.SUBSECTION,
-                label=str(sub_m),
-                children=(IRNode(kind=IRNodeKind.CONTENT, text=p_text),),
-            )
-        )
+        if admitted is None:
+            return None
+        node, roles = admitted
+        owned_occurrence_ids.update(occ_id for occ_id, _role in roles)
+        for occ_id, role in roles:
+            role_by_occ[occ_id] = role
+        subsection_nodes.append(node)
 
     section_value = IRNode(
         kind=IRNodeKind.SECTION,
@@ -1544,23 +1712,6 @@ def _try_build_plain_section(
         ),
     )
     content_value_root = plain_section_ir_value_root(section_value)
-
-    # Build mappings for every owned occurrence.
-    role_by_occ: dict[str, PlainSectionComponentRole] = {
-        section_occ.occurrence_id: PlainSectionComponentRole.SECTION,
-        num_occ.occurrence_id: PlainSectionComponentRole.NUM,
-    }
-    if heading_occ is not None:
-        role_by_occ[heading_occ.occurrence_id] = PlainSectionComponentRole.HEADING
-    # Re-walk to assign subsection/content/p roles.
-    for sub_occ, sub_unit in subsection_pairs:
-        role_by_occ[sub_occ.occurrence_id] = PlainSectionComponentRole.SUBSECTION
-        content_occ = by_id[sub_occ.ordered_child_ids[0]]
-        role_by_occ[content_occ.occurrence_id] = (
-            PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER
-        )
-        p_occ = by_id[content_occ.ordered_child_ids[0]]
-        role_by_occ[p_occ.occurrence_id] = PlainSectionComponentRole.CONTENT_TEXT
 
     mapping_roots: list[str] = []
     source_leaves: list[str] = []

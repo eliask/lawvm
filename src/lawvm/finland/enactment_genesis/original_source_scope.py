@@ -154,7 +154,11 @@ _DOCUMENTARY_COMPARTMENTS = frozenset({
     OriginalSourceCompartment.CONCLUSIONS,
 })
 # Compartments whose otherwise-unconstructed text is documentary by compartment.
-_TEXT_COMPARTMENTS = frozenset({OriginalSourceCompartment.PREFACE, OriginalSourceCompartment.PREAMBLE})
+_TEXT_COMPARTMENTS = frozenset({
+    OriginalSourceCompartment.PREFACE,
+    OriginalSourceCompartment.PREAMBLE,
+    OriginalSourceCompartment.CONCLUSIONS,
+})
 # Body element families whose identifier is legal-state value (ruling item 3),
 # with the canonical FI parse's node kind that carries it. A body identifier on
 # any other element has no value node.
@@ -370,12 +374,12 @@ class _DocumentarySourceMismatch(ValueError):
 
 
 # Reusable construction for the Finnish original expression as published
-# (root AGENTS.md §2.6c). The family is the package owner's six-member
-# publisher package: two produced reads, Finnish then Swedish, and the clean
-# members main.xml, main.pdf, and main_pdf-wrapper.xml in each language.
-# Their digests are that capture's own member digests. The Finnish main.xml
-# digest must equal the owned digest. No work id and no member digest is
-# pinned. A materially different enactment is admitted by the same operands.
+# (root AGENTS.md §2.6c). Sufficiency is the selected Finnish main XML
+# equalling the owned bytes, with that expression's FRBR context and the
+# manifestation roles resolved from component references, not from a fixed
+# ZIP-name set. Other physical members keep one terminal each. No work id
+# and no member digest is pinned. A materially different enactment is
+# admitted by the same operands.
 #
 # The four correction fields below are the shared as-published product witness
 # this carrier already documents. One publisher corrections-listing response
@@ -405,7 +409,6 @@ _SOURCE_REGIME_CORRECTION_LISTING_DIGEST = (
 _SOURCE_REGIME_CORRECTION_LEDGER_BASE = (
     "1cd528331a528c6f2ed6a9f137091842246a62cc"
 )
-_ORIGINAL_PACKAGE_MEMBER_NAMES = frozenset({"main.xml", "main.pdf", "main_pdf-wrapper.xml"})
 _ORIGINAL_PACKAGE_READ_LANGUAGES = ("fin", "swe")
 
 
@@ -544,13 +547,12 @@ def _finnish_original_expression_regime_holds(
     Every operand is recomputed from the original request, capture, and
     package absence assessment. Request, capture, and assessment must name
     the same non-empty work. The two produced reads must be that work's
-    package locators, Finnish then Swedish. The six clean members must be
-    the capture's own digests for main.xml, main.pdf, and
-    main_pdf-wrapper.xml in each language, and the Finnish main.xml digest
-    must be the owned digest. A contradictory work label with unchanged
-    bytes still fails closed. Only the package route may admit. Any type
-    surprise, population drift, digest disagreement, unbound Finnish main
-    or revision, or non-original horizon fails closed (blocker stays).
+    package locators, Finnish then Swedish. Every physical member must be
+    clean, and the owned digest must equal exactly one Finnish-read member.
+    Names are not roles and are not a closed six-member set. A contradictory
+    work label with unchanged bytes still fails closed. Only the package
+    route may admit. Any type surprise, digest disagreement, unbound Finnish
+    member or revision, or non-original horizon fails closed.
     """
     if type(work_id) is not str or not work_id:
         return False
@@ -567,9 +569,9 @@ def _finnish_original_expression_regime_holds(
         return False
     if type(read_produced) is not tuple or read_produced != (True, True):
         return False
-    if type(member_keys) is not tuple or len(member_keys) != 6:
+    if type(member_keys) is not tuple or not member_keys:
         return False
-    if type(member_clean) is not tuple or member_clean != (True,) * 6:
+    if type(member_clean) is not tuple or member_clean != (True,) * len(member_keys):
         return False
     observed: dict[tuple[int, str], str] = {}
     for key in member_keys:
@@ -582,17 +584,17 @@ def _finnish_original_expression_regime_holds(
             return False
         if language != _ORIGINAL_PACKAGE_READ_LANGUAGES[index] or locator != locators[index]:
             return False
-        if name not in _ORIGINAL_PACKAGE_MEMBER_NAMES or (index, name) in observed:
+        if (index, name) in observed:
             return False
         observed[(index, name)] = digest
-    if set(observed) != {
-        (index, name)
-        for index in (0, 1)
-        for name in _ORIGINAL_PACKAGE_MEMBER_NAMES
-    }:
-        return False
     if (type(fin_main_digest) is not str or type(owned_digest) is not str
-            or observed[(0, "main.xml")] != fin_main_digest or fin_main_digest != owned_digest):
+            or fin_main_digest != owned_digest):
+        return False
+    finnish_owned = [
+        name for (index, name), digest in observed.items()
+        if index == 0 and digest == fin_main_digest
+    ]
+    if len(finnish_owned) != 1:
         return False
     if type(fin_revision_id) is not str or not fin_revision_id:
         return False
@@ -1011,7 +1013,9 @@ def documentary_compartment_evidence(syntax: FinlandFrozenSourceSyntax) -> tuple
 def _source_scope_from_original(
     request: OriginalSourceScopeRequest,
     composition: FinlandBaseBodyFragmentComputation,
-    *, _documentary_receiving: tuple[OriginalSourceDisposition, ...] | None = None,
+    *,
+    _documentary_receiving: tuple[OriginalSourceDisposition, ...] | None = None,
+    _coverage_atoms: tuple[object, ...] | None = None,
 ) -> OriginalSourceScopeComputation:
     """Propose total source rows, keeping every currently missing legal premise.
 
@@ -1078,9 +1082,12 @@ def _source_scope_from_original(
         ):
             compartment_absence_unproved = True
     account = None if composition.fpcp is None else composition.fpcp.account
-    atom_by_slot = {} if account is None else {
+    coverage_atoms = _coverage_atoms if _coverage_atoms is not None else (
+        () if account is None else account.coverage_atoms
+    )
+    atom_by_slot = {
         (atom.revision_id, atom.unit_id, str(atom.channel)): atom
-        for atom in account.coverage_atoms
+        for atom in coverage_atoms
     }
     retained_by_atom = {} if account is None else {
         row.atom_id: row.retained_classification
@@ -1282,11 +1289,24 @@ def _source_scope_from_original(
                                 raise _DocumentarySourceMismatch(current.unit_id)
                             if checked is DocumentaryCheckResult.MATCHES:
                                 documentary = value
+                    if (
+                        documentary is None
+                        and profile is not None
+                        and channel is CoverageChannel.ELEMENT_TEXT
+                        and text
+                        and not text.isspace()
+                        and current.unit_id in profile.title_units
+                        and not current.children
+                        and current.local_name == "docTitle"
+                    ):
+                        # The profile already treats the preface title as
+                        # legal-state value. This is that leaf, not a pin.
+                        documentary = WorkTitleEvidence(text)
                     if documentary is None and profile is not None and source_parents is not None:
-                        # Remaining preface/preamble text is documentary source
-                        # evidence; a tail belongs to its parent's context.
-                        # Metadata and conclusions text needs its own typed
-                        # documentary construction.
+                        # Remaining preface, preamble, and conclusions text is
+                        # documentary source evidence; a tail belongs to its
+                        # parent's context. A finer furniture owner, when it
+                        # matches, has already classified the same text.
                         context = current if channel is CoverageChannel.ELEMENT_TEXT else source_parents.get(current.unit_id)
                         compartment = None if context is None else _documentary_compartment(profile, context.unit_id)
                         if compartment in _TEXT_COMPARTMENTS:

@@ -14,6 +14,8 @@ from lawvm.finland.enactment_genesis.compute import (
     compute_finland_enactment_genesis,
 )
 from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+    FragmentProgrammeClaimOutcome,
     _source_bytes_from_request,
 )
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
@@ -222,6 +224,103 @@ def test_2022_368_heading_optional_composition_consumes_two_plain_sections() -> 
     assert len(captures) == 1
     request, composition = captures[0]
     assert check_finland_body_fragment_composition(request, composition) == ()
+
+
+@pytest.mark.parametrize(
+    ("work", "section_eid"),
+    [
+        ("2020/1002", "sec_1"),
+        ("2023/1036", "sec_3"),
+        ("2024/1025", "sec_2"),
+        ("2024/1025", "sec_4"),
+        ("2024/716", "sec_3"),
+    ],
+)
+def test_mixed_subsection_shapes_admit_on_the_plain_section_owner(
+    work: str, section_eid: str
+) -> None:
+    request = _request(work, FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1)
+    genesis = compute_finland_enactment_genesis(request)
+    account = genesis.elaboration.account.plain_section_content
+    matched = [
+        row for row in account.contributions if row.source_section_eid == section_eid
+    ]
+    assert len(matched) == 1
+    section = matched[0].section_value
+    assert [child.kind.value for child in section.children if child.kind.value == "num"] == [
+        "num"
+    ]
+    assert any(child.kind.value == "subsection" for child in section.children)
+    assert (
+        check_plain_direct_section_content(
+            request,
+            account,
+            structural_occurrence_rows=(
+                genesis.elaboration.account.structural_occurrence_rows
+            ),
+        )
+        == ()
+    )
+
+
+def test_2021_186_and_2022_368_close_on_the_plain_section_source_scope() -> None:
+    store = get_corpus_store(readonly=True)
+    assert type(store) is TransparentCorpusStore
+    try:
+        for work, section_eids in (
+            ("2022/368", ["sec_1", "sec_2"]),
+            ("2021/186", ["sec_1", "sec_2", "sec_3", "sec_4"]),
+        ):
+            main = store.read_source(work)
+            if main is None:
+                pytest.skip(f"{work} is not in this archive")
+            digest = content_digest_witness(main).digest
+            member = OriginalEnactmentUniverseMember(
+                work_id=work,
+                revision_id=reviewed_farchive_revision_id(digest),
+                content_digest=digest,
+                expression_language="fi",
+                locator_witness=f"finlex://sd/{work}/fin/main.xml",
+            )
+            universe = observed_original_enactment_universe(
+                original_enactment_requirements_for_work(work),
+                (member,),
+            )
+            captures = []
+            real = body.compute_finland_body_fragment_composition
+
+            def capture_composition(request, _real=real, _captures=captures, **kwargs):
+                value = _real(request, **kwargs)
+                if kwargs.get("checked_account_profile_id") is None:
+                    _captures.append(value)
+                return value
+
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(
+                    body,
+                    "compute_finland_body_fragment_composition",
+                    capture_composition,
+                )
+                result = original.compose_owned_whole_work_original(
+                    work_id=work,
+                    payload=main,
+                    source_universe=universe,
+                )
+            assert len(captures) == 1
+            composition = captures[0]
+            assert result.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
+            assert [section.section_eid for section in result.sections] == section_eids
+            assert composition.fpcp is not None
+            assert (
+                composition.fpcp.profile_id
+                == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
+            )
+            assert composition.fpcp.account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
+            assert composition.fpcp.profile_id != (
+                "fi_fragment_programme_claim_population_v1/span_table_list_source_construction_v5"
+            )
+    finally:
+        store.close()
 
 
 def test_source_bytes_from_request_uses_the_bound_revision() -> None:

@@ -47,6 +47,7 @@ from lawvm.finland.base_source_set import (
     make_base_source_set_request,
     make_selected_base_source_use,
 )
+from lawvm.finland.base_source_set.request import BaseSourceSetClaimedScope
 from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
 from lawvm.finland.enactment_genesis import (
     EnactmentGenesisCheckFinding,
@@ -539,6 +540,7 @@ def evaluate_transparent_direct_section_family_assembly(
             tip_pin=_TIP_PIN,
             selected_uses=uses,
             read_bindings=read_bindings,
+            claimed_scope=BaseSourceSetClaimedScope.FINNISH_EXPRESSION,
         )
     )
     if bss.outcome is not BaseSourceSetOutcome.PRODUCED:

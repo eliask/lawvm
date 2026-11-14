@@ -4046,7 +4046,7 @@ def test_plain_direct_section_content_enters_bounded_bank() -> None:
     from lawvm.core.semantic_types import IRNodeKind
     from lawvm.finland.enactment_genesis import (
         BoundedContentBankClaim,
-        FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
     )
 
     payload = _plain_section_payload(
@@ -4058,7 +4058,7 @@ def test_plain_direct_section_content_enters_bounded_bank() -> None:
     computation = compute_finland_enactment_genesis(request)
     content = computation.elaboration.account.plain_section_content
     bank = computation.bounded_plain_section_content_bank
-    assert content.profile_id == FI_PLAIN_DIRECT_SECTION_CONTENT_V1
+    assert content.profile_id == FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1
     assert content.contribution_count == 2
     assert bank.claim is BoundedContentBankClaim.BOUNDED_UNPLACED_CONTENT_ONLY
     assert len(bank.contributions) == 2

@@ -504,17 +504,19 @@ def _try_inline(
     return contribution
 
 
-def _try_exclusion(
+def exclusion_from_subsection(
     *,
     section_eid: str,
-    section: FinlandSourceStructuralOccurrence,
+    section_occurrence_id: str,
+    sub_occ: FinlandSourceStructuralOccurrence,
     by_id: dict[str, FinlandSourceStructuralOccurrence],
     units: dict[str, FinlandFrozenSyntaxUnit],
 ) -> ExclusionListContribution | None:
-    subsection = _subsection(section, by_id, units)
-    if subsection is None:
-        return None
-    sub_occ, _sub_unit = subsection
+    """Intro plus numbered paragraphs of one subsection.
+
+    The section-level reader still requires one subsection and a heading.
+    A plain section dispatches this reader once per subsection.
+    """
     children = _element_children(sub_occ, by_id, units, boundary_comment_tails=True)
     if children is None or len(children) < 2:
         return None
@@ -583,7 +585,7 @@ def _try_exclusion(
     contribution = ExclusionListContribution(
         family_id=MULTI_PARAGRAPH_SUBSECTION_FAMILY_ID,
         section_eid=section_eid,
-        section_occurrence_id=section.occurrence_id,
+        section_occurrence_id=section_occurrence_id,
         subsection_occurrence_id=sub_occ.occurrence_id,
         intro_occurrence_id=intro_occ.occurrence_id,
         intro_paragraph_occurrence_id=intro_p_occ.occurrence_id,
@@ -596,6 +598,26 @@ def _try_exclusion(
     return contribution
 
 
+def _try_exclusion(
+    *,
+    section_eid: str,
+    section: FinlandSourceStructuralOccurrence,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+) -> ExclusionListContribution | None:
+    subsection = _subsection(section, by_id, units)
+    if subsection is None:
+        return None
+    sub_occ, _sub_unit = subsection
+    return exclusion_from_subsection(
+        section_eid=section_eid,
+        section_occurrence_id=section.occurrence_id,
+        sub_occ=sub_occ,
+        by_id=by_id,
+        units=units,
+    )
+
+
 def _span_extent_is_trivial(unit: FinlandFrozenSyntaxUnit) -> bool:
     """Absent or explicit 1. Any other rowspan or colspan cannot be checked here."""
     for key, value in unit.attributes:
@@ -604,17 +626,19 @@ def _span_extent_is_trivial(unit: FinlandFrozenSyntaxUnit) -> bool:
     return True
 
 
-def _try_table(
+def table_from_subsection(
     *,
     section_eid: str,
-    section: FinlandSourceStructuralOccurrence,
+    section_occurrence_id: str,
+    sub_occ: FinlandSourceStructuralOccurrence,
     by_id: dict[str, FinlandSourceStructuralOccurrence],
     units: dict[str, FinlandFrozenSyntaxUnit],
 ) -> OperativeTableContribution | None:
-    subsection = _subsection(section, by_id, units)
-    if subsection is None:
-        return None
-    sub_occ, _sub_unit = subsection
+    """One table plus prose siblings inside one subsection.
+
+    The section-level reader still requires one subsection and a heading.
+    A plain section dispatches this reader once per subsection.
+    """
     sub_children = _element_children(
         sub_occ, by_id, units, boundary_comment_tails=True
     )
@@ -703,7 +727,7 @@ def _try_table(
     contribution = OperativeTableContribution(
         family_id=OPERATIVE_TABLE_FAMILY_ID,
         section_eid=section_eid,
-        section_occurrence_id=section.occurrence_id,
+        section_occurrence_id=section_occurrence_id,
         table_occurrence_id=table_occ.occurrence_id,
         prose_siblings=tuple(prose),
         cells=tuple(cells),
@@ -714,6 +738,51 @@ def _try_table(
     if not table_contribution_is_checked(contribution):
         return None
     return contribution
+
+
+def _try_table(
+    *,
+    section_eid: str,
+    section: FinlandSourceStructuralOccurrence,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+) -> OperativeTableContribution | None:
+    subsection = _subsection(section, by_id, units)
+    if subsection is None:
+        return None
+    sub_occ, _sub_unit = subsection
+    return table_from_subsection(
+        section_eid=section_eid,
+        section_occurrence_id=section.occurrence_id,
+        sub_occ=sub_occ,
+        by_id=by_id,
+        units=units,
+    )
+
+
+def section_level_content_family_owns(
+    *,
+    section_eid: str,
+    section: FinlandSourceStructuralOccurrence,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+) -> bool:
+    """True when the heading-and-one-subsection readers already own the section.
+
+    Those sections stay on the rich path. Mixed and headingless sections do
+    not match here; the plain-section owner dispatches per subsection.
+    """
+    if _try_inline(
+        section_eid=section_eid, section=section, by_id=by_id, units=units
+    ) is not None:
+        return True
+    if _try_exclusion(
+        section_eid=section_eid, section=section, by_id=by_id, units=units
+    ) is not None:
+        return True
+    return _try_table(
+        section_eid=section_eid, section=section, by_id=by_id, units=units
+    ) is not None
 
 
 def _refusing_descendants(

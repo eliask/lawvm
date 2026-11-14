@@ -325,7 +325,7 @@ def make_enactment_genesis_request(
         FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1
     ),
     plain_direct_section_content_profile_id: str = (
-        FI_PLAIN_DIRECT_SECTION_CONTENT_V1
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1
     ),
     revision_syntax_bindings: tuple[FinlandRevisionSyntaxBinding, ...] | None = None,
 ) -> FinlandEnactmentGenesisRequest:

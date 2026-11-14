@@ -32,6 +32,9 @@ class BaseSourceHorizon(StrEnum):
 class BaseSourceSetClaimedScope(StrEnum):
     FULL_WORK = "full_work"
     BODY_ONLY = "body_only"
+    # The selected Finnish expression. Not a full-work claim and not a
+    # package-member terminal copied onto the three expression uses.
+    FINNISH_EXPRESSION = "finnish_original_expression_as_published"
 
 
 @dataclass(frozen=True, slots=True)

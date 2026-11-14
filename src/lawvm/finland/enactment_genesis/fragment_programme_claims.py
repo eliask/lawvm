@@ -103,6 +103,9 @@ if TYPE_CHECKING:
     from lawvm.finland.enactment_genesis.body_fragment_composition import (
         FragmentCandidateAssignmentRow, FragmentElaborationComputation,
     )
+    from lawvm.finland.enactment_genesis.original_source_scope import (
+        OriginalSourceScopeComputation,
+    )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumption, _OriginalBodyInputs,
     )
@@ -146,6 +149,9 @@ FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY = (
 # profile conjunct.
 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION = (
     "fi_fragment_programme_claim_population_v1/span_disposition_v1"
+)
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE = (
+    "fi_fragment_programme_claim_population_v1/plain_section_source_scope_v1"
 )
 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE = (
     "fi_fragment_programme_claim_population_v1/span_table_evidence_v1"
@@ -289,6 +295,7 @@ FPCP_IRREL_GROUPING_SECTION_LABEL_LEAF_V1 = "fpcp_irrel_grouping_section_label_l
 # Specified commencement/grouping lemma. Admitted only on the span-
 # disposition successor, grouping relation only, when §8 premises recompute.
 FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1 = "fpcp_irrel_grouping_admitted_fixed_date_commencement_v1"
+FPCP_IRREL_SOURCE_SCOPE_CLASSIFIED_V1 = "fpcp_irrel_source_scope_classified_v1"
 FPCP_EMPTY_NA_EQUIVALENCE_V1 = "fpcp_empty_na_equivalence_v1"
 _INLINE_DEFINITION_JOIN_GRAMMAR_ID = "fi.inline_definition_join.v1"
 _PLAN_MEMBERSHIP_ANTECEDENT_GRAMMAR_ID = "fi.plan_membership_antecedent.v1"
@@ -2749,6 +2756,88 @@ def _apply_f9_then_j2_profile_conjunction(
     )
 
 
+def _apply_plain_section_source_scope_overlay(
+    atoms: tuple[CoverageAtom, ...],
+    baseline_rows: tuple[AtomDispositionRow, ...] | list[AtomDispositionRow],
+    source_scope: "OriginalSourceScopeComputation",
+) -> list[AtomDispositionRow]:
+    """Mark source-scope-classified atoms irrelevant to temporal/grouping.
+
+    The source scope already decided whether an original unit is legal
+    contribution or documentary evidence. Those classifications are not
+    temporal or grouping claims; leaving them as unknown residuals would
+    withhold a programme that the source owner has fully classified. Any
+    atom the scope did not classify stays residual.
+    """
+    from lawvm.finland.enactment_genesis.original_source_scope import (
+        OriginalSourceDispositionKind,
+    )
+    from lawvm.finland.original_enactment_source_completeness.package import (
+        PackageSyntaxUnitCoordinate,
+    )
+
+    classified: set[tuple[str, str, str]] = set()
+    for disposition in source_scope.source_dispositions:
+        if disposition.revision_id is None:
+            continue
+        if disposition.terminal not in (
+            OriginalSourceDispositionKind.LEGAL_CONTRIBUTION,
+            OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE,
+        ):
+            continue
+        unit_id = (
+            disposition.unit_id.unit_id
+            if type(disposition.unit_id) is PackageSyntaxUnitCoordinate
+            else disposition.unit_id
+        )
+        if type(unit_id) is not str:
+            continue
+        classified.add(
+            (
+                disposition.revision_id,
+                unit_id,
+                str(disposition.channel),
+            )
+        )
+    atoms_by_id = {atom.atom_id: atom for atom in atoms}
+    rows: list[AtomDispositionRow] = []
+    for row in baseline_rows:
+        atom = atoms_by_id.get(row.atom_id)
+        if (
+            row.disposition
+            not in (
+                AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
+                AtomDispositionKind.RESIDUAL_UNCONSUMED,
+            )
+            or atom is None
+            or (atom.revision_id, atom.unit_id, str(atom.channel))
+            not in classified
+        ):
+            rows.append(row)
+            continue
+        witness = atom_disposition_witness_root_for(
+            atom_id=row.atom_id,
+            relation_id=row.relation_id,
+            disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+            irrelevance_rule_id=FPCP_IRREL_SOURCE_SCOPE_CLASSIFIED_V1,
+            residual_id=None,
+            consumed_span_start=None,
+            consumed_span_end=None,
+        )
+        rows.append(
+            replace(
+                row,
+                disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+                irrelevance_rule_id=FPCP_IRREL_SOURCE_SCOPE_CLASSIFIED_V1,
+                residual_id=None,
+                consumed_span_start=None,
+                consumed_span_end=None,
+                witness_root=witness,
+            )
+        )
+    return rows
+
+
 def _source_bytes_from_request(
     request: FinlandEnactmentGenesisRequest,
 ) -> bytes | None:
@@ -3664,6 +3753,7 @@ def produce_fragment_programme_claims(
     profile_id: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None" = None,
     source_bytes: bytes | None = None,
+    source_scope: "OriginalSourceScopeComputation | None" = None,
     body_cut2: "FragmentElaborationComputation | None" = None,
     body_original: "WholeWorkOriginalConsumption | None" = None,
 ) -> FragmentProgrammeClaimAccount:
@@ -3880,6 +3970,28 @@ def produce_fragment_programme_claims(
         span_records = span_overlay.span_records
         span_supersession = span_overlay.supersession
         active_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION
+    elif (
+        profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
+    ):
+        if source_scope is None:
+            raise ValueError(
+                "plain-section source-scope FPCP requires its qualified source scope"
+            )
+        dispositions = _apply_f9_then_j2_profile_conjunction(
+            request,
+            atoms,
+            dispositions,
+            tuple(occurrences),
+        )
+        dispositions = _apply_plain_section_source_scope_overlay(
+            atoms,
+            dispositions,
+            source_scope,
+        )
+        active_profile = (
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
+        )
     else:
         active_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
 
@@ -4170,6 +4282,7 @@ def check_fragment_programme_claims(
     ordered_contribution_keys: tuple[str, ...],
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None" = None,
     source_bytes: bytes | None = None,
+    source_scope: "OriginalSourceScopeComputation | None" = None,
     body_cut2: "FragmentElaborationComputation | None" = None,
     body_original: "WholeWorkOriginalConsumption | None" = None,
 ) -> tuple[FpcpCheckViolation, ...]:
@@ -4311,6 +4424,7 @@ def check_fragment_programme_claims(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
     ):
         violations.append(FpcpCheckViolation.PROFILE_MISMATCH)
 
@@ -4421,6 +4535,24 @@ def check_fragment_programme_claims(
             violations.append(FpcpCheckViolation.ATOM_TOTALITY)
         if account.span_supersession != span_overlay.supersession:
             violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+    elif (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
+    ):
+        if source_scope is None:
+            violations.append(FpcpCheckViolation.PROFILE_MISMATCH)
+        else:
+            baseline_rows = _apply_f9_then_j2_profile_conjunction(
+                request,
+                expected_atoms,
+                baseline_rows,
+                tuple(readmitted.values()),
+            )
+            baseline_rows = _apply_plain_section_source_scope_overlay(
+                expected_atoms,
+                baseline_rows,
+                source_scope,
+            )
     expected_dispositions: dict[tuple[str, str], AtomDispositionRow] = {}
     for row in baseline_rows:
         expected_dispositions[(row.atom_id, row.relation_id)] = row
@@ -4430,6 +4562,10 @@ def check_fragment_programme_claims(
     conjunction_profile = account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION
     successor_profile = account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
     span_profile = account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION
+    plain_scope_profile = (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
+    )
     for row in account.atom_dispositions:
         expected_row = expected_dispositions.get((row.atom_id, row.relation_id))
         # H-KIND-OLD: relation_span_accounted is successor-only.
@@ -4472,6 +4608,29 @@ def check_fragment_programme_claims(
                 and row.irrelevance_rule_id == FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1
             ):
                 # Lemma citation. Expected-row comparison is authority.
+                pass
+            elif (
+                plain_scope_profile
+                and _conjunction_firing_set_membership(row)
+            ):
+                # The plain-section profile inherits the F9/J2 firing set.
+                # Expected-row comparison remains authority.
+                pass
+            elif (
+                plain_scope_profile
+                and row.irrelevance_rule_id == FPCP_IRREL_SOURCE_SCOPE_CLASSIFIED_V1
+            ):
+                # Source-role classification. Expected-row comparison is
+                # authority; the rule alone does not qualify the atom.
+                pass
+            elif (
+                plain_scope_profile
+                and row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+                and row.irrelevance_rule_id
+                == FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1
+            ):
+                # The plain-section profile inherits the F9/J2 commencement
+                # grouping lemma. Expected-row comparison is authority.
                 pass
             else:
                 violations.append(FpcpCheckViolation.IRRELEVANCE_LEMMA)
@@ -5052,6 +5211,7 @@ def compute_fragment_programme_claims(
     profile_id: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None" = None,
     source_bytes: bytes | None = None,
+    source_scope: "OriginalSourceScopeComputation | None" = None,
     body_cut2: "FragmentElaborationComputation | None" = None,
     body_original: "WholeWorkOriginalConsumption | None" = None,
 ) -> FragmentProgrammeClaimComputation:
@@ -5076,6 +5236,7 @@ def compute_fragment_programme_claims(
         profile_id=profile_id,
         completeness_account=completeness_account,
         source_bytes=source_bytes,
+        source_scope=source_scope,
     )
     violations = check_fragment_programme_claims(
         request,
@@ -5085,6 +5246,7 @@ def compute_fragment_programme_claims(
         ordered_contribution_keys=ordered_contribution_keys,
         completeness_account=completeness_account,
         source_bytes=source_bytes,
+        source_scope=source_scope,
     )
     outcome = account.outcome
     if violations and outcome is FragmentProgrammeClaimOutcome.PRODUCED:

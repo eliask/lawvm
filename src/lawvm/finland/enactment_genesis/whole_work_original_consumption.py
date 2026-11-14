@@ -3463,7 +3463,7 @@ def compose_owned_whole_work_original(
         compute_finland_body_fragment_composition,
     )
     from lawvm.finland.enactment_genesis.request import (
-        FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
         make_enactment_genesis_request,
     )
     from lawvm.finland.exact_source_topology import (
@@ -3558,7 +3558,7 @@ def compose_owned_whole_work_original(
         plain_direct_section_content_profile_id=(
             plain_direct_section_content_profile_id
             if plain_direct_section_content_profile_id is not None
-            else FI_PLAIN_DIRECT_SECTION_CONTENT_V1
+            else FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1
         ),
     )
     composition = compute_finland_body_fragment_composition(genesis_request)

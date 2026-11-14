@@ -70,13 +70,11 @@ from lawvm.finland.enactment_genesis.interpretation import (
 from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
     ALLOWED_WRAPPER_ATTR_EXPANDED_NAMES,
     ATTACHMENTS_NAME_ATTR,
-    CONTENT_LOCAL_NAME,
     HEADING_LOCAL_NAME,
     NUM_LOCAL_NAME,
     POSITIVE_ELEMENT_NAMESPACES,
     PROVISIONS_WRAPPER_LOCAL_NAME,
     PROVISIONS_WRAPPER_NAME_ATTR,
-    P_LOCAL_NAME,
     SECTION_EID_ATTR,
     SECTION_LOCAL_NAME,
     SUBSECTION_LOCAL_NAME,
@@ -2137,6 +2135,17 @@ def _content_checker_try_plain_section(
     section_n = _checker_parse_section_eid_number(eid)
     if section_n is None:
         return None
+    from lawvm.finland.original_enactment_source_completeness.content_families import (
+        section_level_content_family_owns,
+    )
+
+    if section_level_content_family_owns(
+        section_eid=eid,
+        section=section_occ,
+        by_id=by_id,
+        units=units,
+    ):
+        return None
 
     element_children: list[
         tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit]
@@ -2250,91 +2259,41 @@ def _content_checker_try_plain_section(
         sub_m = _checker_parse_subsection_eid_number(sub_eid, section_n)
         if sub_m is None or sub_m != ordinal:
             return None
-        content_children: list[
-            tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit]
-        ] = []
-        for cid in sub_occ.ordered_child_ids:
-            child = by_id.get(cid)
-            if child is None:
+        from lawvm.finland.enactment_genesis.interpretation import (
+            _admit_plain_subsection,
+        )
+
+        def _checker_normalize(occ: FinlandSourceStructuralOccurrence, raw: str) -> str | None:
+            text, changed = _checker_trim_xml_ws(raw)
+            if not text:
                 return None
-            child_unit = units.get(child.syntax_unit_id)
-            if child_unit is None or child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
-                return None
-            if not _checker_is_xml_ws_only(child_unit.tail):
-                return None
-            content_children.append((child, child_unit))
-        if len(content_children) != 1:
-            return None
-        content_occ, content_unit = content_children[0]
-        if (
-            content_unit.local_name != CONTENT_LOCAL_NAME
-            or content_unit.namespace_uri not in POSITIVE_ELEMENT_NAMESPACES
-            or content_unit.attributes
-        ):
-            return None
-        if not _checker_is_xml_ws_only(content_unit.text):
-            return None
-        p_children: list[
-            tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit]
-        ] = []
-        for cid in content_occ.ordered_child_ids:
-            child = by_id.get(cid)
-            if child is None:
-                return None
-            child_unit = units.get(child.syntax_unit_id)
-            if child_unit is None or child_unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
-                return None
-            if not _checker_is_xml_ws_only(child_unit.tail):
-                return None
-            p_children.append((child, child_unit))
-        if len(p_children) != 1:
-            return None
-        p_occ, p_unit = p_children[0]
-        if (
-            p_unit.local_name != P_LOCAL_NAME
-            or p_unit.namespace_uri not in POSITIVE_ELEMENT_NAMESPACES
-            or p_unit.attributes
-            or p_unit.children
-        ):
-            return None
-        p_raw = p_unit.text or ""
-        p_text, p_changed = _checker_trim_xml_ws(p_raw)
-        if not p_text:
-            return None
-        if p_changed:
-            norms.append(
-                ExpectedPlainSectionNormalization(
-                    occurrence_id=p_occ.occurrence_id,
-                    revision_id=p_occ.revision_id,
-                    before_text=p_raw,
-                    after_text=p_text,
-                    rule_id=PlainSectionNormalizationRuleId.XML_BOUNDARY_WHITESPACE,
+            if changed:
+                norms.append(
+                    ExpectedPlainSectionNormalization(
+                        occurrence_id=occ.occurrence_id,
+                        revision_id=occ.revision_id,
+                        before_text=raw,
+                        after_text=text,
+                        rule_id=PlainSectionNormalizationRuleId.XML_BOUNDARY_WHITESPACE,
+                    )
                 )
-            )
-        owned.update(
-            {
-                sub_occ.occurrence_id,
-                content_occ.occurrence_id,
-                p_occ.occurrence_id,
-            }
+            return text
+
+        admitted = _admit_plain_subsection(
+            sub_occ=sub_occ,
+            section_eid=eid,
+            section_occurrence_id=section_occ.occurrence_id,
+            subsection_label=str(sub_m),
+            by_id=by_id,
+            units=units,
+            normalize_leaf=_checker_normalize,
         )
-        roles.extend(
-            (
-                (sub_occ.occurrence_id, PlainSectionComponentRole.SUBSECTION),
-                (
-                    content_occ.occurrence_id,
-                    PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER,
-                ),
-                (p_occ.occurrence_id, PlainSectionComponentRole.CONTENT_TEXT),
-            )
-        )
-        subsection_nodes.append(
-            IRNode(
-                kind=IRNodeKind.SUBSECTION,
-                label=str(sub_m),
-                children=(IRNode(kind=IRNodeKind.CONTENT, text=p_text),),
-            )
-        )
+        if admitted is None:
+            return None
+        node, admitted_roles = admitted
+        owned.update(occ_id for occ_id, _role in admitted_roles)
+        roles.extend(admitted_roles)
+        subsection_nodes.append(node)
 
     section_value = IRNode(
         kind=IRNodeKind.SECTION,
