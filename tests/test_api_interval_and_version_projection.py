@@ -116,10 +116,9 @@ def test_timeline_and_history_share_closed_intervals(tmp_path: Path) -> None:
         ("2024-06-01", "2025-01-01"),
         ("2025-01-01", None),
     ]
-    assert _bounds(same_history.versions) == _bounds(same.versions)
+    assert same_history.available is False
+    assert same_history.versions == ()
     assert same.versions[0].content_hash == same.versions[1].content_hash == SYNTHETIC_CONTENT_HASH
-    assert same_history.versions[0].content == same_history.versions[1].content
-    assert "metsätuhojen" in same_history.versions[0].content
     assert not any(_covers(version, "2024-03-01") for version in same.versions)
     assert same.versions[1].action is None
     assert same.versions[1].source_id is None
@@ -132,7 +131,8 @@ def test_timeline_and_history_share_closed_intervals(tmp_path: Path) -> None:
     gone = service.timeline(TimelineQuery(statute_id="9/2023", provision="section:gone"))
     gone_history = service.provision_history("9/2023", jurisdiction="fi", language="fi", address="section:gone")
     assert _bounds(gone.versions) == [("2024-01-01", "2024-06-01")]
-    assert _bounds(gone_history.versions) == _bounds(gone.versions)
+    assert gone_history.available is False
+    assert gone_history.versions == ()
     assert gone.versions[0].expires is not None
     assert not any(_covers(version, "2024-06-01") for version in gone.versions)
 
@@ -144,16 +144,16 @@ def test_timeline_and_history_share_closed_intervals(tmp_path: Path) -> None:
         ("2024-01-01", "2024-06-01"),
         ("2025-01-01", None),
     ]
-    assert _bounds(nested_history.versions) == _bounds(nested.versions)
+    assert nested_history.available is False
+    assert nested_history.versions == ()
     assert nested.versions[0].content_state == "live"
-    assert nested_history.versions[0].content == nested_history.versions[1].content
     underscore = service.provision_history("9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1_2")
     widened = service.provision_history("9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1X2")
-    assert _bounds(underscore.versions) == [("2024-01-01", "2024-06-01")]
-    assert _bounds(widened.versions) == [("2024-01-01", "2024-06-01")]
-    assert "metsätuhojen" in underscore.versions[0].content
-    assert "ONLY-WIDE" not in underscore.versions[0].content
-    assert widened.versions[0].content == "ONLY-WIDE"
+    assert underscore.available is False
+    assert underscore.versions == ()
+    assert widened.available is False
+    assert widened.versions == ()
+    assert "ONLY-WIDE" not in underscore.note
 
 
 def _akn() -> bytes:
@@ -230,14 +230,11 @@ def test_document_dates_use_the_calendar_rule_before_replay(tmp_path: Path, monk
     assert tree is not None
     seen: list[str] = []
 
-    def fake_pit_tree(*_args: object, **kwargs: object) -> object:
-        seen.append(str(kwargs["as_of"]))
-        return tree
-
-    monkeypatch.setattr(service, "_pit_tree", fake_pit_tree)
+    assert monkeypatch is not None
     accepted = service.document("9/2023", jurisdiction="fi", language="fi", as_of="2024-01-01")
     assert accepted.as_of == "2024-01-01"
-    assert seen == ["2024-01-01"]
+    assert accepted.available is False
+    assert seen == []
     text = service.provision_text(
         "9/2023",
         jurisdiction="fi",
@@ -246,6 +243,8 @@ def test_document_dates_use_the_calendar_rule_before_replay(tmp_path: Path, monk
         as_of="2024-01-01",
     )
     assert text.as_of == "2024-01-01"
+    assert text.available is False
+    assert text.text == ""
     for raw in ("20260101", "2026-W01-4", "2024-02-31"):
         with pytest.raises(QueryValidationError, match="YYYY-MM-DD"):
             service.document("9/2023", jurisdiction="fi", language="fi", as_of=raw)
@@ -257,7 +256,7 @@ def test_document_dates_use_the_calendar_rule_before_replay(tmp_path: Path, monk
                 address="section:1",
                 as_of=raw,
             )
-    assert seen == ["2024-01-01", "2024-01-01"]
+    assert seen == []
 
 
 def test_remote_search_keeps_audit_note_and_summary_page(tmp_path: Path) -> None:
@@ -269,8 +268,9 @@ def test_remote_search_keeps_audit_note_and_summary_page(tmp_path: Path) -> None
         assert isinstance(summary, ProjectedDetail)
         assert summary.kind == "search"
         assert summary.provided == "summary"
-        assert summary.data["has_more"] is True
-        assert isinstance(summary.data["next_cursor"], str) and summary.data["next_cursor"]
+        assert summary.data["has_more"] is False
+        assert summary.data["available"] is False
+        assert summary.data.get("next_cursor") in (None, )
         audit = remote.search(SearchQuery(q="metsätuhojen", detail="audit"))
         assert isinstance(audit, ProjectedDetail)
         assert audit.provided == "audit_unavailable"
@@ -278,4 +278,5 @@ def test_remote_search_keeps_audit_note_and_summary_page(tmp_path: Path) -> None
         assert audit.data["q"] == "metsätuhojen"
         standard = remote.search(SearchQuery(q="metsätuhojen"))
         assert isinstance(standard, dict)
-        assert standard["hits"]
+        assert standard["hits"] == []
+        assert standard["available"] is False

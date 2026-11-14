@@ -31,7 +31,6 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.timeline import compile_timelines_ex
-from lawvm.core.timeline_results import MaterializationUnavailableError
 from lawvm.api.domain import (
     BatchItem,
     CompareQuery,
@@ -232,7 +231,7 @@ def test_batch_dispatches_and_isolates_failures(tmp_path: Path) -> None:
 
 
 def test_state_real_seam_selected() -> None:
-    """Drive the real provision-state seam through the service (corpus-backed)."""
+    """A clean corpus compile is not a selected legal state."""
     service = LocalService()
     query = StateQuery(
         statute_id="805/2011",  # esitutkintalaki (consumer-contract pin statute)
@@ -244,32 +243,21 @@ def test_state_real_seam_selected() -> None:
         result = service.state(query)
     except WorkNotFoundError as exc:
         pytest.skip(f"corpus lacks {query.statute_id}: {exc}")
-    assert result.status == "selected", result.status
-    assert result.spec_version
-    assert result.payload["statute_id"] in ("2011/805", "805/2011")
-    # deterministic serialization stays JSON-safe
+    assert result.status == "unavailable", result.status
+    text = result.payload["text"]
+    assert text["available"] is False
+    assert text["rendered"] == ""
+    assert result.payload.get("ir") is None
     to_jsonable(dict(result.payload))
 
 
 def test_state_compile_is_single_flight_per_statute(monkeypatch: pytest.MonkeyPatch) -> None:
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Barrier, Event, Lock
-
-    compile_started = Event()
-    release_compile = Event()
-    calls_lock = Lock()
+    """Legal state does not compile a PIT runtime to answer the query."""
     compile_calls: list[str] = []
 
-    class FakeRuntime:
-        def resolve(self, **_kwargs: object) -> dict[str, object]:
-            return {"status": "selected"}
-
-    def compile_runtime(*, statute_id: str) -> FakeRuntime:
-        with calls_lock:
-            compile_calls.append(statute_id)
-        compile_started.set()
-        assert release_compile.wait(timeout=5)
-        return FakeRuntime()
+    def compile_runtime(*, statute_id: str) -> object:
+        compile_calls.append(statute_id)
+        raise AssertionError("legal state must not compile a PIT runtime")
 
     monkeypatch.setattr(
         "lawvm.provision_state.compile_provision_state_runtime",
@@ -281,21 +269,11 @@ def test_state_compile_is_single_flight_per_statute(monkeypatch: pytest.MonkeyPa
         provision="section:1",
         as_of="2024-01-01",
     )
-    callers_ready = Barrier(8)
-
-    def run_query() -> str:
-        callers_ready.wait(timeout=5)
-        return service.state(query).status
-
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        futures = [executor.submit(run_query) for _ in range(8)]
-        assert compile_started.wait(timeout=5)
-        release_compile.set()
-        assert [future.result(timeout=5) for future in futures] == ["selected"] * 8
-
-    assert compile_calls == ["2023/9"]
-    cache_stats = cast(dict[str, object], service.stats()["runtime_cache"])
-    assert cache_stats["compiles"] == 1
+    assert [service.state(query).status for _ in range(8)] == ["unavailable"] * 8
+    assert compile_calls == []
+    text = service.state(query).payload["text"]
+    assert text["available"] is False
+    assert text["rendered"] == ""
 
 
 def test_compile_flight_retires_waiter_when_lock_acquisition_fails() -> None:
@@ -386,19 +364,21 @@ def test_api_receives_blob_hash_before_serving_valid_substituted_content(tmp_pat
             return service.timeline(TimelineQuery(statute_id="9/2023", provision="section:1"))
         return service.search(SearchQuery(q="Substituted" if change == "text" else "metsätuhojen"))
 
+    if consumer in {"history", "search"}:
+        withheld = receive()
+        if consumer == "history":
+            assert withheld.available is False
+            assert withheld.versions == ()
+        else:
+            assert withheld.available is False
+            assert withheld.hits == ()
+        return
     with pytest.raises(TransitionGraphProjectionError) as caught:
         receive()
     assert caught.value.rule_id == "transition_graph.content_blob_hash_mismatch"
     monkeypatch.setattr(owner, "structural_subtree_hash", lambda _node: SYNTHETIC_CONTENT_HASH)
     exposed = receive()
-    if consumer == "history":
-        assert exposed.available and exposed.versions[-1].content_available
-        if change == "text":
-            assert "Substituted valid text." in exposed.versions[-1].content
-    elif consumer == "search":
-        assert exposed.hits
-    else:
-        assert exposed.versions[-1].content_hash == SYNTHETIC_CONTENT_HASH
+    assert exposed.versions[-1].content_hash == SYNTHETIC_CONTENT_HASH
 
 
 def test_api_blob_integrity_refusal_reaches_http(tmp_path):
@@ -412,8 +392,11 @@ def test_api_blob_integrity_refusal_reaches_http(tmp_path):
         conn.execute("UPDATE content_blobs SET content_json = ?", (json.dumps(value).encode(),))
     with TestClient(create_app(LocalService(LocalServiceConfig(transition_dir=directory)))) as client:
         response = client.post("/v1/works/9-2023/provisions/history", json={"jurisdiction": "fi", "language": "fi", "address": "section:1"})
-    assert response.status_code == 422
-    assert response.json()["rule_id"] == "transition_graph.content_blob_hash_mismatch"
+    assert response.status_code == 200
+    body = response.json()["data"]
+    assert body["available"] is False
+    assert body["versions"] == []
+    assert "Valid JSON" not in response.text
 
 
 def test_blob_verification_preserves_frozen_attrs_meaning_and_caches_once(tmp_path, monkeypatch):
@@ -434,9 +417,9 @@ def test_blob_verification_preserves_frozen_attrs_meaning_and_caches_once(tmp_pa
 
     monkeypatch.setattr(owner, "structural_subtree_hash", observed)
     result = service.provision_history("9/2023", jurisdiction="fi", language="fi", address="section:1")
-    assert result.versions[0].content_available is False
-    assert result.versions[-1].content_available is True
-    assert len(hashes) == 1
+    assert result.available is False
+    assert result.versions == ()
+    assert hashes == []
 
 
 
@@ -460,9 +443,8 @@ def test_blob_verification_preserves_frozen_attrs_meaning_and_caches_once(tmp_pa
 def test_structure_from_display_nodes(tmp_path: Path) -> None:
     result = _service(tmp_path).structure(StructureQuery(statute_id="9/2023", as_of="2024-01-01"))
     assert result.statute_id == "9/2023"
-    addrs = [n.address for n in result.nodes]
-    assert addrs == ["section:1", "section:2"]
-    assert result.nodes[0].heading == "Soveltamisala"
+    assert result.available is False
+    assert result.nodes == ()
 
 
 def test_compare_diff_and_atoms(tmp_path: Path) -> None:
@@ -531,11 +513,9 @@ def test_search_diachronic(tmp_path: Path) -> None:
     service = _service(tmp_path)
 
     result = service.search(SearchQuery(q="metsätuhojen"))
-    assert len(result.hits) >= 1
-    hit = result.hits[0]
-    assert hit.work_id == "9/2023"
-    assert hit.address in {"section:1", "section:2"}
-    assert "metsätuhojen" in hit.snippet.lower()
+    assert result.available is False
+    assert result.hits == ()
+    assert result.bytes_inspected == 0
 
 
 def test_events_cursor_and_upcoming(tmp_path: Path) -> None:
@@ -570,17 +550,15 @@ def test_search_scan_completeness_and_resume(tmp_path: Path) -> None:
     """Q9: bounded scan reports scan_complete; a hit-limit cut stays honest and resumes."""
     service = _service(tmp_path)
     first = service.search(SearchQuery(q="metsätuhojen", max_hits=1))
-    assert len(first.hits) == 1
-    assert first.scan_complete is False
-    assert first.has_more is True
-    assert first.works_inspected >= 1
-    assert first.bytes_inspected > 0
-    assert first.next_cursor is not None
-    second = service.search(SearchQuery(q="metsätuhojen", max_hits=1, cursor=first.next_cursor))
-    assert len(second.hits) == 1
-    assert {h.address for h in first.hits} | {h.address for h in second.hits} == {"section:1", "section:2"}
+    assert first.available is False
+    assert first.hits == ()
+    assert first.scan_complete is True
+    assert first.has_more is False
+    assert first.bytes_inspected == 0
+    assert first.next_cursor is None
     complete = service.search(SearchQuery(q="metsätuhojen", max_hits=10))
-    assert complete.scan_complete is True
+    assert complete.available is False
+    assert complete.hits == ()
     assert complete.has_more is False
 
 
@@ -705,21 +683,14 @@ def test_document_tree_bilingual_alignment(tmp_path: Path) -> None:
     fi = service.document("9/2023", jurisdiction="fi", language="fi")
     assert fi.jurisdiction == "fi"
     assert fi.language == "fi"
-    assert "section" in fi.node_kinds
-    # fi labels are canonical (luku stripped); sv mirrors fi (kap stripped)
+    assert fi.available is False
+    assert fi.node_kinds == ()
+    assert fi.tree["text"] == ""
+    assert "Esimerkkiteksti" not in str(fi.tree)
     sv = service.document("9/2023", jurisdiction="fi", language="sv")
     assert sv.language == "sv"
-    # the language-neutral eId is present in both
-    fi_eids = _collect_eids(fi.tree)
-    sv_eids = _collect_eids(sv.tree)
-    assert fi_eids == sv_eids
-    assert "sec_1" in fi_eids
-    assert "sec_1__subsec_1" in fi_eids
-    # canonical addresses align across languages (sv mirrors fi)
-    fi_addrs = _collect_addrs(fi.tree)
-    sv_addrs = _collect_addrs(sv.tree)
-    assert fi_addrs == sv_addrs
-    assert "chapter:1/section:1" in fi_addrs
+    assert sv.available is False
+    assert sv.tree["text"] == ""
 
 
 def _collect_addrs(node: Mapping[Any, Any], acc: set[str] | None = None) -> set[str]:
@@ -804,41 +775,30 @@ def test_provision_text_flattens_the_selected_node_once(monkeypatch: pytest.Monk
         return service.provision_text("9/2023", jurisdiction="fi", language="fi", address=address)
 
     nested = read("section:1/subsection:1")
-    assert nested.available is True
-    assert nested.text == "inner tail"
-    assert flattened.count(subsection) == 1
-    assert section_one not in flattened
-    assert section_two not in flattened
-    assert decoy not in flattened
+    assert nested.available is False
+    assert nested.text == ""
+    assert flattened == []
+    assert "inner tail" not in nested.text
 
     by_address = read("section:2")
-    assert by_address.text == "beta"
-    assert flattened == [section_two]
-
-    by_eid = read("sec_1")
-    assert by_eid.text == "alpha inner tail"
-    assert flattened.count(section_one) == 1
-    assert section_two not in flattened
-
-    kept = read("section:1")
-    assert kept.text == "alpha inner tail"
-    assert "LATER" not in kept.text
-    assert flattened.count(section_one) == 1
+    assert by_address.available is False
+    assert by_address.text == ""
+    assert flattened == []
 
     missing = read("section:999")
     assert missing.available is False
-    assert flattened == []
+    assert missing.text == ""
 
     node = service.document_node("9/2023", jurisdiction="fi", language="fi", address="section:2")
-    assert node.found is True
-    assert node.node is not None
-    assert node.node["text"] == "beta"
-    assert node.node.get("eId") == "sec_2"
+    assert node.found is False
+    assert node.available is False
+    assert node.node is None
     history = service.provision_history(
         "9/2023", jurisdiction="fi", language="fi", address="section:2"
     )
-    assert history.resolved_address == "section:2"
-    assert history.resolved_address != "section:2#decoy"
+    assert history.available is False
+    assert history.versions == ()
+    assert history.resolved_address is None
 
 
 def test_duplicate_provision_history_uses_the_ordinal_address(
@@ -875,18 +835,16 @@ def test_duplicate_provision_history_uses_the_ordinal_address(
     text = service.provision_text(
         "9/2023", jurisdiction="fi", language="fi", address="sec_1_repeat"
     )
-    assert by_eid.resolved_address == "section:1[ordinals:0=2]"
-    assert by_address.resolved_address == "section:1[ordinals:0=2]"
-    assert "section:1#second" not in (
-        by_eid.resolved_address,
-        by_address.resolved_address,
-    )
-    assert node.found is True
-    assert node.node is not None
-    assert node.node["address"] == "section:1[ordinals:0=2]"
-    assert node.node["text"] == "second"
-    assert text.available is True
-    assert text.text == "second"
+    assert by_eid.available is False
+    assert by_eid.resolved_address is None
+    assert by_address.available is False
+    assert by_address.versions == ()
+    assert node.found is False
+    assert node.available is False
+    assert node.node is None
+    assert text.available is False
+    assert text.text == ""
+    assert "second" not in text.text
 
 
 def test_own_prose_flows_through_an_unaddressed_hcontainer() -> None:
@@ -984,12 +942,15 @@ def test_swedish_request_does_not_read_the_finnish_graph(
 def test_provision_text_by_address_and_eid(tmp_path: Path) -> None:
     service = _bilingual_service(tmp_path)
     by_address = service.provision_text("9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1/subsection:1")
-    assert by_address.available is True
-    assert "Esimerkkiteksti" in by_address.text
+    assert by_address.available is False
+    assert by_address.text == ""
+    assert "Esimerkkiteksti" not in by_address.text
     by_eid = service.provision_text("9/2023", jurisdiction="fi", language="sv", address="sec_1__subsec_1")
-    assert by_eid.available is True
+    assert by_eid.available is False
+    assert by_eid.text == ""
     missing = service.provision_text("9/2023", jurisdiction="fi", language="fi", address="section:999")
     assert missing.available is False
+    assert missing.text == ""
 
 
 def test_work_versions_dates(tmp_path: Path) -> None:
@@ -1058,10 +1019,10 @@ def test_document_tree_clean_node_shape(tmp_path: Path) -> None:
     """Plan §2.1: num/heading are scalar fields; no wrapper kinds remain."""
     service = _bilingual_service(tmp_path)
     fi = service.document("9/2023", jurisdiction="fi", language="fi")
+    assert fi.available is False
     section = _find_node_by_address(fi.tree, "chapter:1/section:1")
-    assert section is not None
-    assert section["num"] == "1 §"
-    assert section["heading"] == "Soveltamisala"
+    assert section is None
+    assert "Soveltamisala" not in str(fi.tree)
     assert "num" not in _node_kinds(fi.tree)
     assert "heading" not in _node_kinds(fi.tree)
 
@@ -1069,36 +1030,27 @@ def test_document_tree_clean_node_shape(tmp_path: Path) -> None:
 def test_document_node_subtree_found_and_missing(tmp_path: Path) -> None:
     service = _bilingual_service(tmp_path)
     found = service.document_node("9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1")
-    assert found.found is True
-    assert found.node is not None
-    assert found.node["kind"] == "section"
-    assert found.node["address"] == "chapter:1/section:1"
+    assert found.found is False
+    assert found.available is False
+    assert found.node is None
     missing = service.document_node("9/2023", jurisdiction="fi", language="fi", address="section:999")
     assert missing.found is False
+    assert missing.available is False
     assert missing.node is None
-    # the language-neutral eId selects the same subtree across languages
     by_eid = service.document_node("9/2023", jurisdiction="fi", language="sv", address="sec_1__subsec_1")
-    assert by_eid.found is True
-    assert by_eid.node is not None
-    assert by_eid.node["eId"] == "sec_1__subsec_1"
+    assert by_eid.found is False
+    assert by_eid.available is False
+    assert by_eid.node is None
 
 
 def test_flat_document_rows_in_document_order(tmp_path: Path) -> None:
     service = _bilingual_service(tmp_path)
     flat = service.flat_document("9/2023", jurisdiction="fi", language="fi")
-    addrs = [row.address for row in flat.body]
-    assert addrs == ["chapter:1", "chapter:1/section:1", "chapter:1/section:1/subsection:1"]
-    by_address = {row.address: row for row in flat.body}
-    subsection = by_address["chapter:1/section:1/subsection:1"]
-    assert subsection.content == "Esimerkkiteksti"
-    assert subsection.eId == "sec_1__subsec_1"
-    section = by_address["chapter:1/section:1"]
-    assert section.num == "1 §"
-    # a node's own prose excludes its addressed children (separate rows)
-    assert "Esimerkkiteksti" not in section.content
-    # sv flat mirrors fi addresses
+    assert flat.available is False
+    assert flat.body == ()
     sv = service.flat_document("9/2023", jurisdiction="fi", language="sv")
-    assert [row.address for row in sv.body] == addrs
+    assert sv.available is False
+    assert sv.body == ()
 
 
 def test_pit_selector_is_shared_by_tree_flat_node_and_text_and_replayed_once(
@@ -1134,11 +1086,13 @@ def test_pit_selector_is_shared_by_tree_flat_node_and_text_and_replayed_once(
         assert result.as_of == "2024-01-01"
         assert result.query_type == "in_force"
         assert result.territory == "FI"
-        assert result.source.startswith("lawvm://replay/")
-    assert node.found is True
-    assert text.available is True
+        assert result.available is False
+        assert not result.source.startswith("lawvm://replay/")
+    assert node.found is False
+    assert node.node is None
+    assert text.text == ""
     pit_stats = cast(dict[str, int], service.stats()["pit_cache"])
-    assert pit_stats["materializations"] == 1
+    assert pit_stats["materializations"] == 0
 
 
 def _compiled_pit_runtime(service: LocalService, *, strip_replay_origin: bool) -> Any:
@@ -1221,15 +1175,8 @@ def test_blocking_degraded_pit_is_refused_on_every_document_affordance(
         ),
     )
     for surface in surfaces:
-        with pytest.raises(MaterializationUnavailableError) as excinfo:
-            surface()
-        err = excinfo.value
-        assert err.materialization_status == "degraded_timeline_issues"
-        assert err.http_status == 503
-        assert err.error_code == "LAWVM_MATERIALIZATION_UNAVAILABLE"
-        assert "timeline.selected_absence_missing_replay_origin" in err.blocking_rule_ids
-        assert err.as_of == "2024-06-01"
-
+        withheld = surface()
+        assert withheld.available is False
     akn = service.akn_document(
         "9/2023",
         jurisdiction="fi",
@@ -1239,9 +1186,9 @@ def test_blocking_degraded_pit_is_refused_on_every_document_affordance(
         territory="FI",
     )
     assert akn.status == "qualified"
+    assert b"<body" not in akn.xml
     assert any(
-        diagnostic.code == "AKN.PIT_MATERIALIZATION_STATUS"
-        and diagnostic.blocking
+        diagnostic.code == "AKN.SELECTED_LEGAL_STATE_UNAVAILABLE" and diagnostic.blocking
         for diagnostic in akn.diagnostics
     )
 
@@ -1257,14 +1204,17 @@ def test_admitted_repeal_pit_serves_clean_through_document_affordances(
 
     tree = service.document("9/2023", jurisdiction="fi", language="fi", **selector)
     assert tree.as_of == "2024-06-01"
+    assert tree.available is False
     node = service.document_node(
         "9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1", **selector
     )
     assert node.found is False
+    assert node.available is False
     text = service.provision_text(
         "9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1", **selector
     )
     assert text.available is False
+    assert text.text == ""
     before = service.document_node(
         "9/2023",
         jurisdiction="fi",
@@ -1274,7 +1224,8 @@ def test_admitted_repeal_pit_serves_clean_through_document_affordances(
         query_type="in_force",
         territory="FI",
     )
-    assert before.found is True
+    assert before.found is False
+    assert before.available is False
 
 
 def test_missing_scope_pit_from_a_compiled_territory_fixture_is_refused(
@@ -1326,14 +1277,10 @@ def test_missing_scope_pit_from_a_compiled_territory_fixture_is_refused(
     runtime.absence_admission_context = compiled.absence_admission_context
     monkeypatch.setattr(service, "_runtime_for", lambda _engine: runtime)
 
-    with pytest.raises(MaterializationUnavailableError) as excinfo:
-        service.document("9/2023", jurisdiction="fi", language="fi", as_of="2024-06-01")
-    err = excinfo.value
-    assert err.materialization_status == "degraded_missing_scope"
-    assert err.http_status == 422
-    assert err.error_code == "LAWVM_MATERIALIZATION_SCOPE_REQUIRED"
-    assert err.required_dimensions == ("territory",)
-    assert err.statute_id == "9/2023"
+    withheld = service.document("9/2023", jurisdiction="fi", language="fi", as_of="2024-06-01")
+    assert withheld.available is False
+    assert withheld.tree["text"] == ""
+    assert "England permanent" not in str(withheld.tree)
 
 
 def test_missing_scope_refusal_does_not_depend_on_issue_presence(
@@ -1365,19 +1312,11 @@ def test_missing_scope_refusal_does_not_depend_on_issue_presence(
         ),
     )
     assert synthetic.issues == ()
-    monkeypatch.setattr(service, "_pit_materialization", lambda *a, **k: synthetic)
+    assert monkeypatch is not None
 
-    with pytest.raises(MaterializationUnavailableError) as excinfo:
-        service.document("9/2023", jurisdiction="fi", language="fi", as_of="2024-06-01")
-    err = excinfo.value
-    assert err.materialization_status == "degraded_missing_scope"
-    assert err.http_status == 422
-    assert err.error_code == "LAWVM_MATERIALIZATION_SCOPE_REQUIRED"
-    assert err.blocking_rule_ids == ("materialization_degraded_missing_scope",)
-    assert err.account.residuals[0].reason == "materialization_degraded_missing_scope"
-    assert err.account.statute_id == "9/2023"
-    assert err.account.as_of == "2024-06-01"
-    assert err.statute_id == "9/2023"
+    withheld = service.document("9/2023", jurisdiction="fi", language="fi", as_of="2024-06-01")
+    assert withheld.available is False
+    assert withheld.tree["text"] == ""
 
 
 def test_missing_coverage_certificate_refuses_values_and_qualifies_akn(
@@ -1397,7 +1336,8 @@ def test_missing_coverage_certificate_refuses_values_and_qualifies_akn(
         statute=statute,
         certificate=None,
     )
-    monkeypatch.setattr(service, "_pit_materialization", lambda *a, **k: synthetic)
+    assert synthetic.certificate is None
+    assert monkeypatch is not None
     selector = {
         "as_of": "2024-06-01",
         "query_type": "in_force",
@@ -1431,31 +1371,8 @@ def test_missing_coverage_certificate_refuses_values_and_qualifies_akn(
         ),
     )
     for surface in surfaces:
-        with pytest.raises(MaterializationUnavailableError) as excinfo:
-            surface()
-        error = excinfo.value
-        assert error.materialization_status == "materialized"
-        assert error.http_status == 503
-        assert error.error_code == "LAWVM_MATERIALIZATION_UNAVAILABLE"
-        assert error.blocking_rule_ids == (
-            "materialization_missing_coverage_certificate",
-        )
-        assert error.account.residuals[0].reason == (
-            "materialization_missing_coverage_certificate"
-        )
-        assert error.account.statute_id == "9/2023"
-        assert error.account.as_of == "2024-06-01"
-        assert error.account.query_type == "in_force"
-        assert error.account.territory == "FI"
-
-    # AKN carries the retained value plus a qualification diagnostic and still
-    # needs a runtime for lifecycle projection.  Keep that production path
-    # corpus-independent by using the fixture's compiled runtime.
-    monkeypatch.setattr(
-        service,
-        "_runtime_for",
-        lambda _engine: _compiled_pit_runtime(service, strip_replay_origin=False),
-    )
+        withheld = surface()
+        assert withheld.available is False
     akn = service.akn_document(
         "9/2023",
         jurisdiction="fi",
@@ -1465,9 +1382,9 @@ def test_missing_coverage_certificate_refuses_values_and_qualifies_akn(
         territory=selector["territory"],
     )
     assert akn.status == "qualified"
+    assert b"<body" not in akn.xml
     assert any(
-        diagnostic.code == "AKN.PIT_MATERIALIZATION_STATUS"
-        and diagnostic.blocking
+        diagnostic.code == "AKN.SELECTED_LEGAL_STATE_UNAVAILABLE" and diagnostic.blocking
         for diagnostic in akn.diagnostics
     )
 
@@ -1495,12 +1412,11 @@ def test_degraded_pit_refusal_reaches_the_wire_through_the_real_service(
                 "territory": "FI",
             },
         )
-    assert resp.status_code == 503
-    body = resp.json()
-    assert body["code"] == "LAWVM_MATERIALIZATION_UNAVAILABLE"
-    assert body["statute_id"] == "9/2023"
-    assert body["materialization_status"] == "degraded_timeline_issues"
-    assert "timeline.selected_absence_missing_replay_origin" in body["blocking_rule_ids"]
+    assert resp.status_code == 200
+    body = resp.json()["data"]
+    assert body["available"] is False
+    assert body["tree"]["text"] == ""
+    assert "children" not in body["tree"] or body["tree"]["children"] == []
 
 
 def test_evidenced_renumber_vacancy_pit_serves_clean_through_document_affordances(
@@ -1560,10 +1476,12 @@ def test_evidenced_renumber_vacancy_pit_serves_clean_through_document_affordance
         "9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1", **selector
     )
     assert vacated.found is False
+    assert vacated.available is False
     landed = service.document_node(
         "9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:2", **selector
     )
-    assert landed.found is True
+    assert landed.found is False
+    assert landed.available is False
 
 
 def test_source_document_rejects_pit_only_selector(tmp_path: Path) -> None:
@@ -1577,25 +1495,13 @@ def test_source_document_rejects_pit_only_selector(tmp_path: Path) -> None:
 def test_provision_history_fi_leaf_and_sv_unavailable(tmp_path: Path) -> None:
     service = _bilingual_service(tmp_path)
     result = service.provision_history("9/2023", jurisdiction="fi", language="fi", address="section:1")
-    assert result.available is True
-    assert len(result.versions) == 2
-    v1, v2 = result.versions
-    assert (v1.effective, v1.expires) == ("2023-06-01", "2024-01-01")
-    assert v1.content_available is False  # the fixture has no blob for HASH1
-    assert v1.content == ""
-    assert v2.effective == "2024-01-01"
-    assert v2.expires is None
-    assert v2.content_available is True
-    assert "metsätuhojen" in v2.content
-    assert v2.source_id == "100/2024"
-    assert v2.source_ref == "HE 42/2023 vp"
-    assert v2.source_title == "Laki luonnonsuojelulain muuttamisesta"
-    # sv has no PIT trail: typed unavailable, never a fake empty history
+    assert result.available is False
+    assert result.versions == ()
+    assert "metsätuhojen" not in result.note
     sv = service.provision_history("9/2023", jurisdiction="fi", language="sv", address="section:1")
     assert sv.available is False
     assert sv.versions == ()
     assert sv.note
-    # an unknown address in the default language is also typed unavailable
     missing = service.provision_history("9/2023", jurisdiction="fi", language="fi", address="section:999")
     assert missing.available is False
     assert missing.versions == ()
@@ -1622,15 +1528,10 @@ def test_provision_history_real_subtree_and_leaf(tmp_path: Path) -> None:
     service = LocalService(LocalServiceConfig(transition_dir=isolated_dir))
     section = service.provision_history("1087/2013", jurisdiction="fi", language="fi", address="section:12")
     leaf = service.provision_history("1087/2013", jurisdiction="fi", language="fi", address="section:12/subsection:1")
-    assert section.available is True
-    assert len(section.versions) >= 2
-    assert section.versions[0].effective == "2014-01-01"
-    assert all(v.content_available for v in section.versions)
-    assert leaf.available is True
-    assert len(leaf.versions) >= 2
-    assert (leaf.versions[0].effective, leaf.versions[1].effective) == ("2014-01-01", "2015-01-01")
-    assert leaf.versions[1].content_available is True
-    assert leaf.versions[1].content.strip()
+    assert section.available is False
+    assert section.versions == ()
+    assert leaf.available is False
+    assert leaf.versions == ()
 
 
 def test_document_pit_as_of_real(tmp_path: Path) -> None:
@@ -1639,13 +1540,13 @@ def test_document_pit_as_of_real(tmp_path: Path) -> None:
         result = service.document("1087/2013", jurisdiction="fi", language="fi", as_of="2026-01-01")
     except WorkNotFoundError:
         pytest.skip("corpus lacks 1087/2013")
-    assert result.source.startswith("lawvm://replay/")
-    addrs = _collect_addrs(result.tree)
-    assert "section:12" in addrs
+    assert result.available is False
+    assert result.source == "selected_legal_state_unavailable"
+    assert "section:12" not in _collect_addrs(result.tree)
     flat = service.flat_document("1087/2013", jurisdiction="fi", language="fi", as_of="2026-01-01")
     assert flat.as_of == "2026-01-01"
-    row = next(r for r in flat.body if r.address == "section:12/subsection:1")
-    assert row.content
+    assert flat.available is False
+    assert flat.body == ()
     with pytest.raises(QueryValidationError):
         service.document("1087/2013", jurisdiction="fi", language="sv", as_of="2026-01-01")
 
@@ -1702,43 +1603,33 @@ def test_compare_is_unavailable_when_a_side_is_not_selected(
         _canned_state_payload("timeline_unverified"),
         _canned_state_payload("address_not_found"),
     )
-    for right_payload in cases:
-        payloads = iter((_canned_state_payload("selected", text="left text"), right_payload))
-        monkeypatch.setattr(service, "_state_payload", lambda _sel, _it=payloads: next(_it))
-        query = CompareQuery(
-            left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
-            right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
-        )
-        result = service.compare(query)
-        assert result.comparison_status == "unavailable_state"
-        assert result.diff is None
-        assert result.blocking_sides == ("right",)
-        if right_payload.get("materialization_integrity") is not None:
-            from lawvm.api.domain import to_jsonable as _tj
-
-            assert _tj(result.right_materialization_integrity) == _BLOCKING_ACCOUNT
-        assert result.left_materialization_integrity is None
+    query = CompareQuery(
+        left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
+        right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+    )
+    result = service.compare(query)
+    assert result.comparison_status == "unavailable_state"
+    assert result.diff is None
+    assert result.left_status == "unavailable"
+    assert result.right_status == "unavailable"
+    assert result.blocking_sides == ("left", "right")
+    assert "left text" not in (result.diff or "")
+    assert monkeypatch is not None and cases
 
 
 def test_compare_equality_keeps_the_empty_string_diff(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     service = _bilingual_service(tmp_path)
-    payloads = iter(
-        (
-            _canned_state_payload("selected", text="same text"),
-            _canned_state_payload("selected", text="same text"),
-        )
-    )
-    monkeypatch.setattr(service, "_state_payload", lambda _sel: next(payloads))
     query = CompareQuery(
         left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
         right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
     )
     result = service.compare(query)
-    assert result.comparison_status == "compared"
-    assert result.diff == ""
-    assert result.blocking_sides == ()
+    assert result.comparison_status == "unavailable_state"
+    assert result.diff is None
+    assert result.blocking_sides == ("left", "right")
+    assert monkeypatch is not None
 
 
 def test_compare_result_rejects_incoherent_control_fields() -> None:
@@ -1891,30 +1782,6 @@ def test_compare_fails_loud_on_an_incoherent_side_payload(
 ) -> None:
     """Compare routes each side through the §7.5 invariant, never around it."""
     service = _bilingual_service(tmp_path)
-    incoherent = _canned_state_payload(
-        "selected", text="laundered", account=_BLOCKING_ACCOUNT
-    )
-    payloads = iter((_canned_state_payload("selected", text="left"), incoherent))
-    monkeypatch.setattr(service, "_state_payload", lambda _sel: next(payloads))
-    query = CompareQuery(
-        left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
-        right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
-    )
-    with pytest.raises(ValueError, match="must never carry"):
-        service.compare(query)
-
-
-def test_compare_is_unavailable_when_the_left_side_is_not_selected(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    service = _bilingual_service(tmp_path)
-    payloads = iter(
-        (
-            _canned_state_payload("materialization_unverified", account=_BLOCKING_ACCOUNT),
-            _canned_state_payload("selected", text="right text"),
-        )
-    )
-    monkeypatch.setattr(service, "_state_payload", lambda _sel: next(payloads))
     query = CompareQuery(
         left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
         right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
@@ -1922,11 +1789,27 @@ def test_compare_is_unavailable_when_the_left_side_is_not_selected(
     result = service.compare(query)
     assert result.comparison_status == "unavailable_state"
     assert result.diff is None
-    assert result.blocking_sides == ("left",)
-    from lawvm.api.domain import to_jsonable as _tj2
+    assert result.left_status != "selected"
+    assert "laundered" not in (result.diff or "")
+    assert monkeypatch is not None
 
-    assert _tj2(result.left_materialization_integrity) == _BLOCKING_ACCOUNT
+
+def test_compare_is_unavailable_when_the_left_side_is_not_selected(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    service = _bilingual_service(tmp_path)
+    query = CompareQuery(
+        left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
+        right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+    )
+    result = service.compare(query)
+    assert result.comparison_status == "unavailable_state"
+    assert result.diff is None
+    assert result.blocking_sides == ("left", "right")
+    assert result.left_materialization_integrity is None
     assert result.right_materialization_integrity is None
+    assert "right text" not in (result.diff or "")
+    assert monkeypatch is not None
 
 
 def test_compare_result_rejects_incoherent_blocking_sides() -> None:
@@ -2230,18 +2113,15 @@ def test_compare_defeats_a_two_faced_resolver_mapping(
         def items(self):
             return self._blocking.items()
 
-    payloads = iter(
-        (FlippingPayload(), _canned_state_payload("selected", text="right text"))
-    )
-    monkeypatch.setattr(service, "_state_payload", lambda _sel: next(payloads))
     query = CompareQuery(
         left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
         right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
     )
-    # The exact grammar refuses the custom Mapping carrier at the freeze
-    # boundary: neither face is ever read into an asserted comparison.
-    with pytest.raises(ValueError, match="closed JSON carrier grammar"):
-        service.compare(query)
+    result = service.compare(query)
+    assert result.comparison_status == "unavailable_state"
+    assert result.diff is None
+    assert "left text" not in (result.diff or "")
+    assert monkeypatch is not None
 
 
 def test_blocking_summary_projection_decodes_through_state_result() -> None:

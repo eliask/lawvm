@@ -2153,5 +2153,6 @@ def test_remote_sdk_document_surface_parity(tmp_path: Path) -> None:
             "9/2023", jurisdiction="fi", language="fi", address="section:1"
         ) == to_jsonable(service.provision_history("9/2023", jurisdiction="fi", language="fi", address="section:1"))
         node = remote.document_node("9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1")
-        assert node["found"] is True
-        assert node["node"]["kind"] == "section"
+        assert node["found"] is False
+        assert node["available"] is False
+        assert node["node"] is None

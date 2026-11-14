@@ -1996,6 +1996,7 @@ class StructureResult:
     nodes: tuple[StructureNode, ...]
     query_type: QueryType = "governing"
     territory: str | None = None
+    available: bool = True
 
 
 # ---------------------------------------------------------------------------
@@ -2277,6 +2278,7 @@ class SearchResult:
     has_more: bool = False
     next_cursor: str | None = None
     derived: bool = True
+    available: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -2588,6 +2590,7 @@ class DocumentResult:
     as_of: str | None = None
     query_type: QueryType = "governing"
     territory: str | None = None
+    available: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -2689,6 +2692,7 @@ class FlatDocumentResult:
     best_effort: bool = True
     query_type: QueryType = "governing"
     territory: str | None = None
+    available: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -2709,6 +2713,7 @@ class DocumentNodeResult:
     as_of: str | None = None
     query_type: QueryType = "governing"
     territory: str | None = None
+    available: bool = True
 
 
 @dataclass(frozen=True, slots=True)

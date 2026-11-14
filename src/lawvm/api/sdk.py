@@ -227,6 +227,7 @@ def _document_result(data: object, *, work_id: str, jurisdiction: str, language:
         as_of=_str_or_none(value.get("as_of")),
         query_type=_query_type(value.get("query_type") or "governing"),
         territory=_str_or_none(value.get("territory")),
+        available=bool(value.get("available", True)),
     )
 
 
@@ -259,6 +260,7 @@ def _flat_document_result(data: object, *, work_id: str, jurisdiction: str, lang
         best_effort=bool(value.get("best_effort", True)),
         query_type=_query_type(value.get("query_type") or "governing"),
         territory=_str_or_none(value.get("territory")),
+        available=bool(value.get("available", True)),
     )
 
 
@@ -276,6 +278,7 @@ def _document_node_result(data: object, *, work_id: str, jurisdiction: str, lang
         as_of=_str_or_none(value.get("as_of")),
         query_type=_query_type(value.get("query_type") or "governing"),
         territory=_str_or_none(value.get("territory")),
+        available=bool(value.get("available", True)),
     )
 
 

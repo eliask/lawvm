@@ -62,11 +62,16 @@ def _state_summary(payload: Any) -> dict[str, JsonValue]:
         }
     text = payload.get("text")
     if isinstance(text, Mapping):
-        rendered = text.get("rendered")
-        out["text"] = {
-            "available": to_jsonable(text.get("available")),
-            "rendered": _truncate(str(rendered)) if isinstance(rendered, str) else None,
-        }
+        from lawvm.api.selected_read import summary_text_projection
+
+        projected_text = summary_text_projection(
+            text,
+            admitted_value_root=payload.get("admitted_value_root"),
+        )
+        receipt = projected_text.pop("projection_loss_receipt", None)
+        out["text"] = projected_text
+        if receipt is not None:
+            out["projection_loss_receipt"] = receipt
     selection = payload.get("selection")
     if isinstance(selection, Mapping):
         out["selection"] = {"status": to_jsonable(selection.get("status"))}
@@ -167,6 +172,8 @@ def _summarize(kind: str, result: Any) -> dict[str, JsonValue]:
         # RemoteService.search returns payload["data"] only.
         if value.get("has_more") is True:
             summary["next_cursor"] = value.get("next_cursor")
+        if "available" in value:
+            summary["available"] = value.get("available")
         return summary
     return value
 

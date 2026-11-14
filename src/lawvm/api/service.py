@@ -131,13 +131,20 @@ from lawvm.core.akn_projection import (
     AKN_SOURCE_PROFILE_URI,
     AknDiagnosticMode,
     AknDocumentMetadata,
-    AknLifecycleEvent,
-    AknProjectionDiagnostic,
     AknProjectionResult,
-    project_akn_statute,
 )
+from lawvm.api.selected_read import (
+    akn_for_selected_read,
+    empty_legal_tree,
+    legal_source,
+    read_is_admitted,
+    resolve_selected_legal_read,
+    state_payload_for_outcome,
+)
+from lawvm.core.address_closed_legal_state import LegalTitleText
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.ir_helpers import irnode_from_dict, structural_subtree_hash
+from lawvm.core.selected_legal_state_cut import MaterializationCompleted, SelectedLegalStateOutcome
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.transition_graph_replay import (
     TransitionGraphProjectionError,
@@ -146,10 +153,7 @@ from lawvm.substrate.transition_graph_replay import (
 )
 from lawvm.core.regime_history import RegimeValidationError
 from lawvm.core.statute_family import FamilyTransitionEffect
-from lawvm.core.timeline_results import (
-    MaterializationResult,
-    require_materialized_statute,
-)
+
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.provision_state import ProvisionStateRuntime
 
@@ -3153,92 +3157,6 @@ def _creation_dates(xml: bytes) -> tuple[str | None, str | None]:
     return date_for("dateIssued"), date_for("datePublished")
 
 
-def _pit_lifecycle_events(
-    runtime: Any,
-    *,
-    canonical: str,
-    engine_id: str,
-    as_of: str,
-) -> tuple[tuple[AknLifecycleEvent, ...], tuple[AknProjectionDiagnostic, ...]]:
-    """Collect source-owned lifecycle events for a materialized PIT.
-
-    AKN ``singleVersion`` is not merely a snapshot body: it has to explain the
-    lifecycle that produced the represented state.  The replay runtime already
-    carries this provenance on each ``ProvisionVersion.source``.  We collect
-    each dated source wave once, retain an explicit diagnostic when any version
-    lacks that provenance, and never infer an amendment from rendered text.
-    """
-
-    events_by_key: dict[tuple[str, str, str], AknLifecycleEvent] = {}
-    unsourced_versions = 0
-    for timeline in runtime.timelines.values():
-        for version in timeline.versions:
-            if version.effective > as_of:
-                continue
-            source = version.source
-            if source is None or not source.statute_id.strip():
-                unsourced_versions += 1
-                source_id = "lawvm"
-                event_type = "generation" if not events_by_key else "amendment"
-                href = None
-            else:
-                source_id = source.statute_id.strip()
-                event_type = "generation" if source_id in {canonical, engine_id} else "amendment"
-                href = f"lawvm://source/{source_id}"
-            event_date = (source.effective.strip() if source is not None and source.effective.strip() else version.effective)
-            if event_date > as_of:
-                continue
-            key = (event_date, source_id, event_type)
-            events_by_key.setdefault(
-                key,
-                AknLifecycleEvent(
-                    date=event_date,
-                    source_id=source_id,
-                    event_type=event_type,
-                    href=href,
-                ),
-            )
-
-    diagnostics: list[AknProjectionDiagnostic] = []
-    if unsourced_versions:
-        diagnostics.append(
-            AknProjectionDiagnostic(
-                code="AKN.LIFECYCLE_UNSOURCED_VERSION",
-                path="meta.lifecycle",
-                detail=(
-                    f"{unsourced_versions} replay version(s) before {as_of} lack a typed "
-                    "OperationSource; lifecycle coverage is qualified"
-                ),
-                blocking=True,
-            )
-        )
-    if not events_by_key:
-        # Keep the XML shape inspectable while making the absence of source
-        # authority explicit.  The event is a projection marker, not a legal
-        # claim; the blocking diagnostic prevents a complete-status reading.
-        events_by_key[(as_of, "lawvm", "generation")] = AknLifecycleEvent(
-            date=as_of,
-            source_id="lawvm",
-            event_type="generation",
-        )
-        diagnostics.append(
-            AknProjectionDiagnostic(
-                code="AKN.LIFECYCLE_NO_EVENTS",
-                path="meta.lifecycle",
-                detail="replay runtime exposed no source-owned versions through the requested PIT date",
-                blocking=True,
-            )
-        )
-    events = tuple(
-        event
-        for _key, event in sorted(
-            events_by_key.items(),
-            key=lambda item: (item[0][0], item[0][1], item[0][2]),
-        )
-    )
-    return events, tuple(diagnostics)
-
-
 class SourceDocumentReader:
     """Adapter-driven reader of official jurisdiction statute XML."""
 
@@ -3675,18 +3593,29 @@ class LocalService:
 
     def state(self, query: StateQuery) -> StateResult:
         engine_id = domain_statute_engine(query.statute_id)
+        if query.jurisdiction != "fi":
+            from lawvm.provision_state_response import unsupported_jurisdiction_payload
+
+            payload = unsupported_jurisdiction_payload(
+                jurisdiction=query.jurisdiction,
+                statute_id=engine_id,
+                provision=query.provision,
+                as_of=query.as_of,
+                query_type=query.query_type,
+            )
+            return StateResult(query=query, release=self._release, payload=payload)
         if not self._corpus_has(engine_id):
             raise WorkNotFoundError(engine_id, "source/oracle not present in the local corpus")
-        payload = self._state_resolver(
-            engine_id,
-            query.provision,
-            query.as_of,
-            query.jurisdiction,
-            query.query_type,
-            query.territory,
-            query.include_ir,
+        payload = self._legal_state_payload(
+            statute_id=domain_statute_canonical(query.statute_id),
+            provision=query.provision,
+            as_of=query.as_of,
+            jurisdiction=query.jurisdiction,
+            query_type=query.query_type,
+            territory=query.territory,
+            include_ir=query.include_ir,
         )
-        return StateResult(query=query, release=self._release, payload=dict(payload))
+        return StateResult(query=query, release=self._release, payload=payload)
 
     def timeline(self, query: TimelineQuery) -> TimelineResult | Any:
         if self._reader is None:
@@ -3728,45 +3657,40 @@ class LocalService:
             raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
         canonical = adapter.canonical_work_id(work_id)
         engine = adapter.engine_work_id(work_id)
-        if as_of is not None:
-            tree = self._pit_tree(
-                engine,
-                jurisdiction=jurisdiction,
-                language=language,
-                as_of=as_of,
-                query_type=query_type,
-                territory=territory,
-            )
+        if not self._expression_present(engine, jurisdiction, language):
+            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+        self._require_dated_language(jurisdiction, language, as_of)
+        admitted = self._admitted_statute(
+            canonical, instant=as_of, query_type=query_type, territory=territory
+        )
+        if admitted is None:
             return DocumentResult(
                 work_id=canonical,
                 jurisdiction=jurisdiction,
                 language=language,
-                title=self._work_title(canonical, jurisdiction),
-                node_kinds=tuple(sorted(_collect_node_kinds(tree))),
-                tree=_annotate_tree(tree),
-                source=f"lawvm://replay/{canonical}",
-                best_effort=True,
+                title="",
+                node_kinds=(),
+                tree=empty_legal_tree(),
+                source=legal_source(False),
+                best_effort=False,
                 as_of=as_of,
                 query_type=query_type,
                 territory=territory,
+                available=False,
             )
-        source = self._source_for(jurisdiction)
-        tree = source.tree(engine, language, release_id=self._release.release_id)
-        if tree is None:
-            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
-        title = self._work_title(canonical, jurisdiction)
         return DocumentResult(
             work_id=canonical,
             jurisdiction=jurisdiction,
             language=language,
-            title=title,
-            node_kinds=tuple(sorted(_collect_node_kinds(tree))),
-            tree=_annotate_tree(tree),
-            source="official_source",
-            best_effort=True,
-            as_of=None,
+            title=admitted.title,
+            node_kinds=tuple(sorted(_collect_node_kinds(admitted.body))),
+            tree=self._document_tree(admitted),
+            source=legal_source(True),
+            best_effort=False,
+            as_of=as_of,
             query_type=query_type,
             territory=territory,
+            available=True,
         )
 
     def document_node(
@@ -3787,22 +3711,27 @@ class LocalService:
             raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
         canonical = adapter.canonical_work_id(work_id)
         engine = adapter.engine_work_id(work_id)
-        if as_of is not None:
-            tree = self._pit_tree(
-                engine,
+        if not self._expression_present(engine, jurisdiction, language):
+            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+        self._require_dated_language(jurisdiction, language, as_of)
+        admitted = self._admitted_statute(
+            canonical, instant=as_of, query_type=query_type, territory=territory
+        )
+        if admitted is None:
+            return DocumentNodeResult(
+                work_id=canonical,
                 jurisdiction=jurisdiction,
                 language=language,
+                address=address,
+                found=False,
+                node=None,
+                source=legal_source(False),
                 as_of=as_of,
                 query_type=query_type,
                 territory=territory,
+                available=False,
             )
-            source_uri = f"lawvm://replay/{canonical}"
-        else:
-            tree = self._source_for(jurisdiction).tree(engine, language, release_id=self._release.release_id)
-            source_uri = "official_source"
-        if tree is None:
-            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
-        selected = _select_document_occurrence(tree, address)
+        selected = _select_document_occurrence(admitted.body, address)
         return DocumentNodeResult(
             work_id=canonical,
             jurisdiction=jurisdiction,
@@ -3810,10 +3739,11 @@ class LocalService:
             address=address,
             found=selected is not None,
             node=dict(selected.annotated) if selected is not None else None,
-            source=source_uri,
+            source=legal_source(True),
             as_of=as_of,
             query_type=query_type,
             territory=territory,
+            available=True,
         )
 
     def flat_document(
@@ -3833,41 +3763,38 @@ class LocalService:
             raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
         canonical = adapter.canonical_work_id(work_id)
         engine = adapter.engine_work_id(work_id)
-        if as_of is not None:
-            tree = self._pit_tree(
-                engine,
-                jurisdiction=jurisdiction,
-                language=language,
-                as_of=as_of,
-                query_type=query_type,
-                territory=territory,
-            )
+        if not self._expression_present(engine, jurisdiction, language):
+            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+        self._require_dated_language(jurisdiction, language, as_of)
+        admitted = self._admitted_statute(
+            canonical, instant=as_of, query_type=query_type, territory=territory
+        )
+        if admitted is None:
             return FlatDocumentResult(
                 work_id=canonical,
                 jurisdiction=jurisdiction,
                 language=language,
-                title=self._work_title(canonical, jurisdiction),
-                body=tuple(_flat_rows(tree)),
+                title="",
+                body=(),
                 as_of=as_of,
-                source=f"lawvm://replay/{canonical}",
-                best_effort=True,
+                source=legal_source(False),
+                best_effort=False,
                 query_type=query_type,
                 territory=territory,
+                available=False,
             )
-        tree = self._source_for(jurisdiction).tree(engine, language, release_id=self._release.release_id)
-        if tree is None:
-            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
         return FlatDocumentResult(
             work_id=canonical,
             jurisdiction=jurisdiction,
             language=language,
-            title=self._work_title(canonical, jurisdiction),
-            body=tuple(_flat_rows(tree)),
-            source="official_source",
-            best_effort=True,
-            as_of=None,
+            title=admitted.title,
+            body=tuple(_flat_rows(admitted.body)),
+            as_of=as_of,
+            source=legal_source(True),
+            best_effort=False,
             query_type=query_type,
             territory=territory,
+            available=True,
         )
 
     def provision_history(
@@ -3879,66 +3806,18 @@ class LocalService:
             raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
         canonical = adapter.canonical_work_id(work_id)
         requested_address = address.strip()
-        resolved_address: str | None = None
         if not requested_address:
             raise QueryValidationError("address: must be non-empty")
-        # A source eId is an occurrence selector within the requested
-        # expression.  Resolve it once through that source tree, then ask the
-        # transition graph for the canonical address it owns.  A canonical
-        # address is retained as-is so historical/rekeyed nodes that are
-        # absent from the original source remain queryable through the graph;
-        # no cross-language eId equivalence is inferred.
-        engine = adapter.engine_work_id(work_id)
-        source_tree = self._source_for(jurisdiction).tree(engine, language, release_id=self._release.release_id)
-        if source_tree is not None:
-            selected = _select_document_occurrence(source_tree, requested_address)
-            if selected is not None and selected.address:
-                resolved_address = selected.address
-        graph_address = resolved_address or requested_address
-        if self._reader is None:
-            return ProvisionHistoryResult(
-                work_id=canonical,
-                jurisdiction=jurisdiction,
-                language=language,
-                address=requested_address,
-                available=False,
-                note="no transition-graph export is configured",
-                resolved_address=resolved_address,
-            )
-        if language != adapter.default_language:
-            return ProvisionHistoryResult(
-                work_id=canonical,
-                jurisdiction=jurisdiction,
-                language=language,
-                address=requested_address,
-                available=False,
-                note="point-in-time history is only available in the default language",
-                resolved_address=resolved_address,
-            )
-        try:
-            versions, content_residuals = self._reader.provision_history(canonical, graph_address)
-        except WorkNotFoundError:
-            return ProvisionHistoryResult(
-                work_id=canonical,
-                jurisdiction=jurisdiction,
-                language=language,
-                address=requested_address,
-                available=False,
-                note="no transition-graph export for this work",
-                resolved_address=resolved_address,
-            )
-        note = ""
-        if content_residuals:
-            note = "content blob missing: " + "; ".join(content_residuals)
+        # History has no single query instant. Content blobs are not the cut.
         return ProvisionHistoryResult(
             work_id=canonical,
             jurisdiction=jurisdiction,
             language=language,
             address=requested_address,
-            available=bool(versions),
-            versions=versions,
-            note=note,
-            resolved_address=resolved_address or graph_address,
+            available=False,
+            versions=(),
+            note="selected legal state is not completed for this query; history text withheld",
+            resolved_address=None,
         )
 
     def _normalize_pit_selector(
@@ -3956,112 +3835,6 @@ class LocalService:
             raise QueryValidationError("as_of: must be YYYY-MM-DD")
         return as_of.strip(), normalized_type, normalized_territory
 
-    def _pit_materialization(
-        self,
-        engine: str,
-        *,
-        jurisdiction: str,
-        language: str,
-        as_of: str,
-        query_type: str,
-        territory: str | None,
-    ) -> MaterializationResult:
-        """Replay one PIT selector once and retain its owned result in a bounded LRU."""
-        adapter = self._adapter(jurisdiction)
-        if jurisdiction != "fi":
-            raise QueryValidationError(
-                "consolidated PIT document surface is currently available only for jurisdiction 'fi'"
-            )
-        if language != adapter.default_language:
-            raise QueryValidationError(
-                f"consolidated PIT document surface currently supports only language {adapter.default_language!r}"
-            )
-        normalized_type = normalize_query_type(query_type)
-        normalized_territory = normalize_territory(territory)
-        runtime = self._runtime_for(engine)
-        influence = getattr(runtime, "required_effect_influence_account", None)
-        key = pit_materialization_cache_key(
-            release_id=self._release.release_id,
-            jurisdiction=jurisdiction,
-            language=language,
-            engine=engine,
-            as_of=as_of,
-            query_type=normalized_type,
-            territory=normalized_territory,
-            influence_account_root=(
-                None
-                if influence is None
-                else getattr(influence, "influence_account_root", None)
-            ),
-        )
-        cached = self._pit_cache.get(key)
-        if cached is not None:
-            return cast(MaterializationResult, cached)
-        # The flight is per selector, so concurrent requests for the same
-        # statute/date/scope wait for one replay while unrelated selectors can
-        # still proceed under the global cold-compile slot.
-        with self._pit_cache.compile_flight(key):
-            cached = self._pit_cache.get(key)
-            if cached is not None:
-                return cast(MaterializationResult, cached)
-            from lawvm.core.timeline import materialize_pit_ex
-
-            from lawvm.core.timeline_results import Timelines
-
-            materialized = materialize_pit_ex(
-                cast(Timelines, runtime.timelines),
-                as_of,
-                base=runtime.base,
-                query_type=normalized_type,
-                territory=normalized_territory,
-                migration_events=runtime.migration_events,
-                admission_context=runtime.absence_admission_context,
-                required_effect_influence_account=influence,
-            )
-            self._pit_cache.put(key, materialized)
-            self._pit_cache.note_compile()
-            return materialized
-
-    def _pit_tree(
-        self,
-        engine: str,
-        *,
-        jurisdiction: str,
-        language: str,
-        as_of: str,
-        query_type: str = "governing",
-        territory: str | None = None,
-    ) -> Any:
-        """Replay-materialize the consolidated PIT IR body (fi default language).
-
-        The one shared waist for every value-only document affordance: a
-        blocking-degraded materialization is refused here with its status and
-        blocking rule ids, so no caller can present the retained base value as
-        a clean document. Callers that consume the full account (the AKN
-        projection) use :meth:`_pit_materialization` directly.
-        """
-        materialized = self._pit_materialization(
-            engine,
-            jurisdiction=jurisdiction,
-            language=language,
-            as_of=as_of,
-            query_type=query_type,
-            territory=territory,
-        )
-        # Replay engines use the engine-oriented year/number id; the shared
-        # Core refusal carries the jurisdiction-canonical id at this adapter
-        # boundary, exactly like successful document responses.
-        return require_materialized_statute(
-            materialized,
-            consumer="api._pit_tree",
-            as_of=as_of,
-            query_type=query_type,
-            territory=territory,
-            statute_id=self._adapter(jurisdiction).canonical_work_id(
-                materialized.statute.statute_id
-            ),
-        ).body
-
     def akn_document(
         self,
         work_id: str,
@@ -4076,11 +3849,10 @@ class LocalService:
         profile_uri: str = AKN_CANONICAL_PROFILE_URI,
         format: Literal["akn", "source"] = "akn",
     ) -> AknProjectionResult:
-        """Project either source XML or a replayed PIT state into AKN XML.
+        """Project AKN only from an admitted selected-legal-state value.
 
-        Source projection uses the adapter-owned parsed IR.  PIT projection
-        uses the cached replay runtime and core materialization directly; the
-        HTTP layer never replays or reparses XML.
+        A refusal is a qualified envelope with no body. Official source IR and
+        PIT materialization are not the answer.
         """
         if format not in {"akn", "source"}:
             raise QueryValidationError(f"unsupported AKN format: {format!r}")
@@ -4098,103 +3870,29 @@ class LocalService:
             raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
         canonical = adapter.canonical_work_id(work_id)
         engine = adapter.engine_work_id(work_id)
-        source = self._source_for(jurisdiction)
-        if as_of is None:
-            tree = source.tree(engine, language, release_id=self._release.release_id)
-            if tree is None:
-                raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
-            source_metadata = source.source_metadata(engine, language)
-            metadata = AknDocumentMetadata(
-                jurisdiction=jurisdiction,
-                language=language,
-                date_issued=source_metadata.date_issued,
-                date_published=source_metadata.date_published,
-                source_uri=source_metadata.source_uri,
-            )
-            return project_akn_statute(
-                IRStatute(statute_id=canonical, title=self._work_title(canonical, jurisdiction), body=tree),
-                metadata=metadata,
-                kind="source",
-                release_id=self._release.release_id,
-                profile=profile,
-                profile_uri=profile_uri,
-                diagnostic_mode=diagnostic_mode,
-                query_type=query_type,
-                territory=territory,
-            )
-
-        assert as_of is not None
-        materialized = self._pit_materialization(
-            engine,
-            jurisdiction=jurisdiction,
-            language=language,
-            as_of=as_of,
-            query_type=query_type,
-            territory=territory,
+        if not self._expression_present(engine, jurisdiction, language):
+            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+        self._require_dated_language(jurisdiction, language, as_of)
+        outcome = self._selected_outcome(
+            canonical, instant=as_of, query_type=query_type, territory=territory
         )
-        materialization_diagnostics = tuple(
-            AknProjectionDiagnostic(
-                code=f"AKN.PIT_{issue.rule_id}",
-                path="materialization",
-                detail=issue.message,
-                blocking=issue.blocking,
-            )
-            for issue in materialized.issues
+        admitted = None if not read_is_admitted(outcome) else self._admitted_statute(
+            canonical, instant=as_of, query_type=query_type, territory=territory
         )
-        if materialized.is_degraded:
-            account = materialized.account
-            materialization_diagnostics += (
-                AknProjectionDiagnostic(
-                    code="AKN.PIT_MATERIALIZATION_STATUS",
-                    path="materialization",
-                    detail=(
-                        "PIT materialization is not clean: "
-                        f"status={account.materialization_status}; "
-                        f"required_dimensions={account.required_dimensions!r}; "
-                        f"blocking_rule_ids={account.blocking_rule_ids!r}"
-                    ),
-                    blocking=True,
-                ),
-            )
-        lifecycle, lifecycle_diagnostics = _pit_lifecycle_events(
-            self._runtime_for(engine),
-            canonical=canonical,
-            engine_id=engine,
-            as_of=as_of,
-        )
-        materialized_metadata = AknDocumentMetadata(
-            jurisdiction=jurisdiction,
-            language=language,
-            date_issued=materialized.statute.metadata.get("dateIssued") if isinstance(materialized.statute.metadata.get("dateIssued"), str) else None,
-            date_published=materialized.statute.metadata.get("datePublished") if isinstance(materialized.statute.metadata.get("datePublished"), str) else None,
-            source_uri=f"lawvm://replay/{canonical}",
-        )
-        pit_statute = materialized.statute
-        if pit_statute.statute_id != canonical:
-            # Replay engines use the engine-oriented year/number id; the API
-            # projection must expose the jurisdiction-canonical work id and
-            # must do so by constructing a new immutable IR container, never
-            # by mutating the materializer's result.
-            pit_statute = IRStatute(
-                statute_id=canonical,
-                title=pit_statute.title,
-                body=pit_statute.body,
-                supplements=pit_statute.supplements,
-                metadata=pit_statute.metadata,
-            )
-        return project_akn_statute(
-            pit_statute,
-            metadata=materialized_metadata,
-            kind="pit",
+        metadata = AknDocumentMetadata(jurisdiction=jurisdiction, language=language)
+        return akn_for_selected_read(
+            outcome,
+            admitted,
+            statute_id=canonical,
+            metadata=metadata,
+            kind="source" if as_of is None else "pit",
             as_of=as_of,
             release_id=self._release.release_id,
             profile=profile,
             profile_uri=profile_uri,
-            diagnostics=materialization_diagnostics + lifecycle_diagnostics,
-            lifecycle=lifecycle,
-            diagnostic_mode=diagnostic_mode,
             query_type=query_type,
             territory=territory,
+            diagnostic_mode=diagnostic_mode,
         )
 
     def source_akn(
@@ -4292,22 +3990,13 @@ class LocalService:
         address = address.strip()
         if not address:
             raise QueryValidationError("address: must be non-empty")
-        if as_of is not None:
-            tree = self._pit_tree(
-                engine,
-                jurisdiction=jurisdiction,
-                language=language,
-                as_of=as_of,
-                query_type=query_type,
-                territory=territory,
-            )
-            source_uri = f"lawvm://replay/{canonical}"
-        else:
-            tree = self._source_for(jurisdiction).tree(engine, language, release_id=self._release.release_id)
-            source_uri = "official_source"
-        if tree is None:
+        if not self._expression_present(engine, jurisdiction, language):
             raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
-        text = _text_at_selector(tree, address)
+        self._require_dated_language(jurisdiction, language, as_of)
+        admitted = self._admitted_statute(
+            canonical, instant=as_of, query_type=query_type, territory=territory
+        )
+        text = None if admitted is None else _text_at_selector(admitted.body, address)
         return ProvisionTextResult(
             work_id=canonical,
             jurisdiction=jurisdiction,
@@ -4315,7 +4004,7 @@ class LocalService:
             address=address,
             available=text is not None,
             text=text or "",
-            source=source_uri,
+            source=legal_source(admitted is not None),
             as_of=as_of,
             query_type=query_type,
             territory=territory,
@@ -4403,61 +4092,51 @@ class LocalService:
             raise WorkNotFoundError(query.statute_id, "transition_dir not configured")
         if query.query_type == "governing" and query.territory is None:
             self._require_served_graph(query.statute_id, query.jurisdiction)
-        # The transition export's display_nodes lane is the cheap governing
-        # structure projection.  Non-default PIT selectors must use the same
-        # replay-owned tree as document/flat/node surfaces; otherwise a
-        # territory or in-force request would silently receive governing data.
-        if query.query_type != "governing" or query.territory is not None:
-            as_of, query_type, territory = self._normalize_pit_selector(
-                query.as_of, query.query_type, query.territory
-            )
-            assert as_of is not None
-            adapter = self._adapter(query.jurisdiction)
-            canonical = adapter.canonical_work_id(query.statute_id)
-            tree = self._pit_tree(
-                adapter.engine_work_id(query.statute_id),
-                jurisdiction=query.jurisdiction,
-                language=adapter.default_language,
-                as_of=as_of,
-                query_type=query_type,
-                territory=territory,
-            )
-            rows = _flat_rows(tree)
+        adapter = self._adapter(query.jurisdiction)
+        canonical = adapter.canonical_work_id(query.statute_id)
+        admitted = self._admitted_statute(
+            canonical,
+            instant=query.as_of,
+            query_type=query.query_type,
+            territory=query.territory,
+        )
+        if admitted is None:
             return StructureResult(
                 statute_id=canonical,
-                as_of=as_of,
-                nodes=tuple(
-                    StructureNode(
-                        address=row.address,
-                        kind=row.kind,
-                        label=row.label,
-                        num=row.num,
-                        heading=row.heading,
-                    )
-                    for row in rows
-                ),
-                query_type=query_type,
-                territory=territory,
-            )
-        projected = self._reader.structure(query.statute_id, query.as_of)
-        if projected.nodes or self._reader.is_change_date(query.statute_id, query.as_of):
-            return replace(
-                projected,
+                as_of=query.as_of,
+                nodes=(),
                 query_type=query.query_type,
                 territory=query.territory,
+                available=False,
             )
-        raise StructureDateNotCheckpoint(projected.statute_id, query.as_of)
+        rows = _flat_rows(admitted.body)
+        return StructureResult(
+            statute_id=canonical,
+            as_of=query.as_of,
+            nodes=tuple(
+                StructureNode(
+                    address=row.address,
+                    kind=row.kind,
+                    label=row.label,
+                    num=row.num,
+                    heading=row.heading,
+                )
+                for row in rows
+            ),
+            query_type=query.query_type,
+            territory=query.territory,
+            available=True,
+        )
 
     def compare(self, query: CompareQuery) -> CompareResult | Any:
         if query.left.statute_id != query.right.statute_id:
             raise QueryValidationError("compare: left/right must reference the same statute")
         if query.left.provision != query.right.provision:
             raise QueryValidationError("compare: left/right must reference the same provision")
-        # Freeze each side ONCE before validation, status selection, and text
-        # extraction: a live resolver Mapping cannot show one shape to the
-        # invariant and another to the comparison.
-        left_payload = frozen_state_payload_snapshot(self._state_payload(query.left))
-        right_payload = frozen_state_payload_snapshot(self._state_payload(query.right))
+        # Each side is the selected-legal-state read for that selector. A
+        # resolver payload is not a legal body.
+        left_payload = frozen_state_payload_snapshot(self._legal_state_payload_for_selector(query.left))
+        right_payload = frozen_state_payload_snapshot(self._legal_state_payload_for_selector(query.right))
         # Each side runs through the SAME §7.5 invariant as StateResult
         # construction: a forged account or a blocking account under selected
         # fails loud here instead of laundering into a clean-looking diff.
@@ -4565,9 +4244,6 @@ class LocalService:
         return EffectSetResult(items=tuple(items), unresolved=tuple(unresolved), coverage=coverage, derived=True)
 
     def search(self, query: SearchQuery) -> SearchResult:
-        if self._reader is None:
-            return SearchResult(q=query.q, hits=())
-        skip = 0
         if query.cursor:
             parsed = _parse_search_cursor(query.cursor)
             if (
@@ -4577,28 +4253,18 @@ class LocalService:
                 or str(parsed.get("q")) != query.q
             ):
                 raise QueryValidationError("search: cursor does not match this release/query; start a new search")
-            skip = int(cast(int, parsed["n"]))
-        hits, works, works_inspected, bytes_inspected, scan_complete, has_more = self._reader.diachronic_search(
-            query.q,
-            jurisdiction=query.jurisdiction,
-            max_hits=query.max_hits,
-            skip=skip,
-        )
-        next_cursor = (
-            _search_cursor(self._release.release_id, query.jurisdiction, query.q, skip + len(hits))
-            if has_more
-            else None
-        )
+        # Diachronic snippets are content blobs, not a selected legal state.
         return SearchResult(
             q=query.q,
-            hits=hits,
-            works=works,
-            works_inspected=works_inspected,
-            bytes_inspected=bytes_inspected,
-            scan_complete=scan_complete,
-            has_more=has_more,
-            next_cursor=next_cursor,
+            hits=(),
+            works=(),
+            works_inspected=0,
+            bytes_inspected=0,
+            scan_complete=True,
+            has_more=False,
+            next_cursor=None,
             derived=True,
+            available=False,
         )
 
     def events(self, query: EventsQuery) -> EventsResult:
@@ -4730,17 +4396,124 @@ class LocalService:
         raise WorkNotFoundError(export_id, "no such export")
 
     def _state_payload(self, selector: StateSelector) -> Mapping[str, object]:
+        return self._legal_state_payload_for_selector(selector)
+
+    def _legal_state_payload_for_selector(self, selector: StateSelector) -> Mapping[str, object]:
         engine_id = domain_statute_engine(selector.statute_id)
+        if selector.jurisdiction != "fi":
+            from lawvm.provision_state_response import unsupported_jurisdiction_payload
+
+            return unsupported_jurisdiction_payload(
+                jurisdiction=selector.jurisdiction,
+                statute_id=engine_id,
+                provision=selector.provision,
+                as_of=selector.as_of,
+                query_type=selector.query_type,
+            )
         if not self._corpus_has(engine_id):
             raise WorkNotFoundError(engine_id, "source/oracle not present in the local corpus")
-        return self._state_resolver(
-            engine_id,
-            selector.provision,
-            selector.as_of,
-            selector.jurisdiction,
-            selector.query_type,
-            selector.territory,
-            False,
+        return self._legal_state_payload(
+            statute_id=domain_statute_canonical(selector.statute_id),
+            provision=selector.provision,
+            as_of=selector.as_of,
+            jurisdiction=selector.jurisdiction,
+            query_type=selector.query_type,
+            territory=selector.territory,
+            include_ir=False,
+        )
+
+    def _selected_outcome(
+        self,
+        work_id: str,
+        *,
+        instant: str | None,
+        query_type: str,
+        territory: str | None,
+    ) -> SelectedLegalStateOutcome:
+        return resolve_selected_legal_read(
+            work_id=work_id,
+            instant=instant,
+            query_type=query_type,
+            territory=territory,
+        )
+
+    def _expression_present(self, engine: str, jurisdiction: str, language: str) -> bool:
+        """Whether an expression exists. Presence is not the legal answer."""
+
+        source = self._source_for(jurisdiction)
+        return source.tree(engine, language, release_id=self._release.release_id) is not None
+
+    def _require_dated_language(self, jurisdiction: str, language: str, as_of: str | None) -> None:
+        if as_of is None:
+            return
+        adapter = self._adapter(jurisdiction)
+        if language != adapter.default_language:
+            raise QueryValidationError(
+                "consolidated PIT document surface currently supports only "
+                f"language {adapter.default_language!r}"
+            )
+
+    def _admitted_statute(
+        self,
+        canonical: str,
+        *,
+        instant: str | None,
+        query_type: str,
+        territory: str | None,
+    ) -> IRStatute | None:
+        outcome = self._selected_outcome(
+            canonical, instant=instant, query_type=query_type, territory=territory
+        )
+        if type(outcome) is not MaterializationCompleted:
+            return None
+        value = outcome.value
+        title = value.title.text if type(value.title) is LegalTitleText else ""
+        return IRStatute(
+            statute_id=canonical,
+            title=title,
+            body=value.body,
+            supplements=value.attachments,
+        )
+
+    def _document_tree(self, statute: IRStatute) -> dict[str, Any]:
+        tree = _annotate_tree(statute.body)
+        if statute.supplements:
+            tree["attachments"] = [_annotate_tree(node) for node in statute.supplements]
+        return tree
+
+    def _legal_state_payload(
+        self,
+        *,
+        statute_id: str,
+        provision: str,
+        as_of: str,
+        jurisdiction: str,
+        query_type: str,
+        territory: str | None,
+        include_ir: bool,
+    ) -> dict[str, object]:
+        outcome = self._selected_outcome(
+            statute_id, instant=as_of, query_type=query_type, territory=territory
+        )
+        rendered = ""
+        admitted_ir: Mapping[str, object] | None = None
+        if type(outcome) is MaterializationCompleted:
+            selected = _select_document_occurrence(outcome.value.body, provision)
+            if selected is not None:
+                rendered = _flatten_text(selected.node)
+                if include_ir:
+                    admitted_ir = selected.node.to_jsonable_dict()
+        return state_payload_for_outcome(
+            outcome,
+            statute_id=statute_id,
+            jurisdiction=jurisdiction,
+            provision=provision,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+            rendered=rendered,
+            admitted_ir=admitted_ir,
+            include_ir=include_ir,
         )
 
     def batch(self, items: tuple[BatchItem, ...]) -> BatchResult:
@@ -4966,5 +4739,11 @@ def envelope_data(release: ReleaseIdentity, schema: str, data: Any) -> dict[str,
     }
 
 
+_ETAG_EXCLUDED = frozenset({"generated_at", "request_id"})
+
+
 def envelope_etag(body: dict[str, Any]) -> str:
-    return '"' + domain.sha256_hex(canonical_json(body)) + '"'
+    """Hash the response carrier. ``generated_at`` and ``request_id`` are not part of it."""
+
+    hashed = {key: value for key, value in body.items() if key not in _ETAG_EXCLUDED}
+    return '"' + domain.sha256_hex(canonical_json(hashed)) + '"'
