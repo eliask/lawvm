@@ -14,6 +14,7 @@ import argparse
 import csv
 import datetime as dt
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -745,10 +746,15 @@ def _read_cache_meta(meta_path: Path) -> dict[str, Any] | None:
     return None
 
 
-def _cache_meta_payload(source_fingerprint: dict[str, object] | None) -> dict[str, object]:
+def _cache_meta_payload(
+    source_fingerprint: dict[str, object] | None,
+    *,
+    csv_sha256: str,
+) -> dict[str, object]:
     return {
         "schema": list(_CSV_HEADER),
         "source": source_fingerprint,
+        "csv_sha256": csv_sha256,
     }
 
 
@@ -760,11 +766,17 @@ def _atomic_write_tmp_path(path: Path) -> Path:
 def _write_cache_meta_atomic(
     meta_path: Path,
     source_fingerprint: dict[str, object] | None,
+    *,
+    csv_sha256: str,
 ) -> None:
     meta_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = _atomic_write_tmp_path(meta_path)
     tmp_path.write_text(
-        json.dumps(_cache_meta_payload(source_fingerprint), sort_keys=True) + "\n",
+        json.dumps(
+            _cache_meta_payload(source_fingerprint, csv_sha256=csv_sha256),
+            sort_keys=True,
+        )
+        + "\n",
         encoding="utf-8",
     )
     os.replace(tmp_path, meta_path)
@@ -783,7 +795,10 @@ def _write_amendment_index_cache(
         writer.writerow(_CSV_HEADER)
         writer.writerows((*edge, _INDEX_SCHEMA_VERSION) for edge in edges)
     os.replace(csv_tmp_path, csv_path)
-    _write_cache_meta_atomic(meta_path, source_fingerprint)
+    # Digest the bytes just written by this build. A later freshness check
+    # trusts a header-only file only when those exact bytes are still on disk.
+    csv_sha256 = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+    _write_cache_meta_atomic(meta_path, source_fingerprint, csv_sha256=csv_sha256)
 
 
 @contextmanager
@@ -799,30 +814,61 @@ def _amendment_index_cache_lock(csv_path: Path):
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
+def _amendment_index_csv_is_header_only(csv_path: Path) -> bool:
+    """True when the CSV has the schema header and no amendment edge row."""
+    try:
+        with open(csv_path, newline="", encoding="utf-8") as handle:
+            reader = csv.reader(handle)
+            next(reader, None)
+            for row in reader:
+                if len(row) >= 2 and row[0] and row[0] != "amendment_id":
+                    return False
+    except (OSError, csv.Error):
+        return True
+    return True
+
+
+def _header_only_cache_matches_build(csv_path: Path, meta: dict[str, Any]) -> bool:
+    """A header-only CSV is current only when this build wrote those bytes.
+
+    Non-empty caches keep the fingerprint sidecar as their freshness key.
+    Header-only bytes are not evidence that ``build_amendment_index`` ran for
+    the current store unless the sidecar digest is the digest of this file.
+    """
+    if not _amendment_index_csv_is_header_only(csv_path):
+        return True
+    stored = meta.get("csv_sha256")
+    if not isinstance(stored, str):
+        return False
+    try:
+        actual = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+    except OSError:
+        return False
+    return stored == actual
+
+
 def _amendment_index_cache_is_current(
     csv_path: Path,
     source_fingerprint: dict[str, object] | None,
 ) -> bool:
-    """Return True when the cache can be used without rebuilding."""
-    if not csv_path.exists():
+    """Return True when the cache was built for this store and can be reused.
+
+    The CSV is a cache of ``build_amendment_index``, not a semantic owner.
+    A matching header does not make it current. A missing fingerprint, a
+    missing sidecar, or a header-only file whose bytes were not written for
+    the current store must be rebuilt.
+    """
+    if source_fingerprint is None or not csv_path.exists():
         return False
-    header = _read_csv_header(csv_path)
-    header_is_current = header == _CSV_HEADER
-    if not header_is_current:
+    if _read_csv_header(csv_path) != _CSV_HEADER:
         return False
-    if source_fingerprint is None:
-        return True
     meta_path = csv_path.with_suffix(".meta.json")
     if not meta_path.exists():
-        # Adopt an existing current-schema CSV as fresh on first sidecar
-        # rollout. The written fingerprint catches subsequent DB changes.
-        _write_cache_meta_atomic(meta_path, source_fingerprint)
-        return True
+        return False
     meta = _read_cache_meta(meta_path)
-    return bool(
-        meta is not None
-        and _fingerprints_equivalent(meta.get("source"), source_fingerprint)
-    )
+    if meta is None or not _fingerprints_equivalent(meta.get("source"), source_fingerprint):
+        return False
+    return _header_only_cache_matches_build(csv_path, meta)
 
 
 def _amendment_index_rebuild_reason(
@@ -830,13 +876,25 @@ def _amendment_index_rebuild_reason(
     source_fingerprint: dict[str, object] | None,
 ) -> str:
     """Return the user-facing rebuild reason for a stale or missing cache."""
+    if source_fingerprint is None:
+        return f"[amendment_index] {csv_path} source fingerprint is absent — rebuilding"
     if not csv_path.exists():
         return f"[amendment_index] Building {csv_path}..."
-    header = _read_csv_header(csv_path)
-    if header != _CSV_HEADER:
+    if _read_csv_header(csv_path) != _CSV_HEADER:
         return f"[amendment_index] {csv_path} schema is stale — rebuilding"
-    if source_fingerprint is None:
-        return f"[amendment_index] Building {csv_path}..."
+    meta_path = csv_path.with_suffix(".meta.json")
+    if not meta_path.exists():
+        return f"[amendment_index] {csv_path} freshness sidecar is absent — rebuilding"
+    meta = _read_cache_meta(meta_path)
+    if (
+        meta is not None
+        and _fingerprints_equivalent(meta.get("source"), source_fingerprint)
+        and _amendment_index_csv_is_header_only(csv_path)
+    ):
+        return (
+            f"[amendment_index] {csv_path} header-only bytes were not built "
+            "for this store — rebuilding"
+        )
     return f"[amendment_index] {csv_path} source fingerprint is stale — rebuilding"
 
 
@@ -844,15 +902,15 @@ def ensure_amendment_index(
     cs: CorpusStore | None = None,
     csv_path: Path | None = None,
 ) -> None:
-    """Ensure amendment_parents.csv exists and is fresh for the source farchive.
+    """Ensure amendment_parents.csv was built for this source store.
 
-    Transparent caching: rebuilds automatically when the farchive fingerprint
-    differs from the sidecar metadata, when the CSV is missing, or when the CSV
-    schema is stale.
+    Rebuilds when the farchive fingerprint is missing, when the freshness
+    sidecar is missing or disagrees, when the CSV is missing or schema-stale,
+    or when a header-only CSV was not written by ``build_amendment_index``
+    for this store. The CSV is a cache of that build, not a semantic owner.
 
     ``cs`` may be a CorpusStore (preferred) or None (auto-detects via
-    get_corpus_store()).  For unknown backends the source staleness check is
-    skipped and the CSV is used as long as it exists with the current schema.
+    get_corpus_store()).
     """
     if csv_path is None:
         csv_path = _default_cache_csv()

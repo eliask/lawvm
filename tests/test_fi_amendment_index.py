@@ -1,6 +1,7 @@
 from typing import override
 
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import pytest
 
 from lawvm.corpus_store import CorpusStore
 import lawvm.finland.amendment_index as amendment_index
+import lawvm.finland.amendment_selection as amendment_selection
 from lawvm.finland.amendment_index import build_amendment_index, ensure_amendment_index
 
 class _FakeArchive:
@@ -532,7 +534,7 @@ def test_amendment_index_cache_writes_use_per_writer_temp_paths(
     assert all(src.name != f".{dst.name}.tmp" for src, dst in replaced)
 
 
-def test_ensure_amendment_index_adopts_current_schema_csv_when_meta_missing(
+def test_ensure_amendment_index_rebuilds_when_sidecar_missing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -550,20 +552,25 @@ def test_ensure_amendment_index_adopts_current_schema_csv_when_meta_missing(
         source_map={},
         archive=_FakeArchive(db_path),
     )
-    calls: list[object] = []
+
+    ensure_amendment_index(cs=corpus, csv_path=csv_path)
+
+    text = csv_path.read_text(encoding="utf-8")
+    assert "1991/806" not in text
+    assert text.splitlines() == [",".join(amendment_index._CSV_HEADER)]
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    fingerprint = amendment_index._corpus_source_fingerprint(corpus)
+    assert meta["schema"] == amendment_index._CSV_HEADER
+    assert meta["source"] == fingerprint
+    assert meta["csv_sha256"] == hashlib.sha256(csv_path.read_bytes()).hexdigest()
 
     def fail_build(*args: object, **kwargs: object) -> list[tuple[str, str, str]]:
-        calls.append((args, kwargs))
-        raise AssertionError("existing current-schema CSV should be adopted without rebuild")
+        del args, kwargs
+        raise AssertionError("header-only cache built for this store must be reused")
 
     monkeypatch.setattr(amendment_index, "build_amendment_index", fail_build)
 
     ensure_amendment_index(cs=corpus, csv_path=csv_path)
-
-    assert calls == []
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    assert meta["schema"] == amendment_index._CSV_HEADER
-    assert meta["source"] == amendment_index._corpus_source_fingerprint(corpus)
 
 
 def test_ensure_amendment_index_rechecks_cache_after_acquiring_lock(
@@ -769,3 +776,137 @@ def test_ensure_amendment_index_skips_when_farchive_fingerprint_matches(
     ensure_amendment_index(cs=corpus, csv_path=csv_path)
 
     assert calls == []
+
+
+def _clear_amendment_index_mapping_caches() -> None:
+    amendment_index._get_amendment_mappings_for_source_key.cache_clear()
+    amendment_index._get_amendment_children_for_source_key.cache_clear()
+    amendment_index._get_amendment_child_edges_for_source_key.cache_clear()
+
+
+def _synthetic_named_parent_corpus(
+    *,
+    parent_id: str,
+    amendment_id: str,
+    archive_path: Path | None,
+) -> _FakeCorpus:
+    """Parent P whose consolidated oracle names amending act A."""
+    oracle_xml = f"""
+    <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+      <meta>
+        <references>
+          <amendedBy><ref href="/akn/fi/act/statute/{amendment_id}"/></amendedBy>
+        </references>
+      </meta>
+    </act>
+    """.encode()
+    source_xml = (
+        b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        b"<act><preface><docTitle>Laki esimerkista</docTitle></preface>"
+        b"<body><section><num>1 \xc2\xa7</num></section></body></act>"
+        b"</akomaNtoso>"
+    )
+    archive = _FakeArchive(archive_path) if archive_path is not None else None
+    return _FakeCorpus(
+        oracle_map={parent_id: oracle_xml},
+        source_map={amendment_id: source_xml},
+        archive=archive,
+    )
+
+
+@pytest.mark.parametrize(
+    "stale_cache",
+    ["missing_sidecar", "unbuilt_sidecar", "missing_fingerprint"],
+)
+def test_header_only_or_missing_fingerprint_does_not_hide_named_amendment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stale_cache: str,
+) -> None:
+    """A stale header-only cache must not hide A from the served selection.
+
+    Parent P is named by amending act A. The oracle for the edge is a cold
+    ``build_amendment_index`` of that store. ``check_finland_applicable_amendment_selection``
+    re-reads the same cache, so agreement with it is not proof.
+    """
+    parent_id = "2000/1"
+    amendment_id = "2001/10"
+    csv_path = tmp_path / "amendment_parents.csv"
+    csv_path.write_text(",".join(amendment_index._CSV_HEADER) + "\n", encoding="utf-8")
+    assert amendment_id not in csv_path.read_text(encoding="utf-8")
+    if stale_cache == "missing_fingerprint":
+        archive_path = tmp_path / "absent.farchive"
+        assert not archive_path.exists()
+    else:
+        archive_path = tmp_path / "finlex.farchive"
+        archive_path.write_bytes(b"synthetic-store")
+    corpus = _synthetic_named_parent_corpus(
+        parent_id=parent_id,
+        amendment_id=amendment_id,
+        archive_path=archive_path,
+    )
+    fingerprint = amendment_index._corpus_source_fingerprint(corpus)
+    if stale_cache == "missing_fingerprint":
+        assert fingerprint is None
+    else:
+        assert fingerprint is not None
+    if stale_cache == "unbuilt_sidecar":
+        # Adoption-shaped sidecar: path/size/mtime only, not builder bytes.
+        meta_path = csv_path.with_suffix(".meta.json")
+        meta_path.write_text(
+            json.dumps(
+                {
+                    "schema": amendment_index._CSV_HEADER,
+                    "source": fingerprint,
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    else:
+        assert not csv_path.with_suffix(".meta.json").exists()
+    assert amendment_index._amendment_index_cache_is_current(csv_path, fingerprint) is False
+
+    cold_edges = build_amendment_index(cs=corpus)
+    assert (amendment_id, parent_id, "oracle_amendedBy") in cold_edges
+    expected_pairs = {(edge[0], edge[1]) for edge in cold_edges}
+
+    check_calls: list[object] = []
+
+    def _check_is_not_oracle(*args: object, **kwargs: object) -> None:
+        check_calls.append((args, kwargs))
+        raise AssertionError(
+            "check_finland_applicable_amendment_selection is not the oracle for this test"
+        )
+
+    monkeypatch.setenv(amendment_index._DEFAULT_CACHE_ENV, str(csv_path))
+    # Selection reads the amendment index, and consolidated meta, through the
+    # process store. Point both at this synthetic store so the served path
+    # does not open the finlex archive.
+    monkeypatch.setattr(amendment_index, "get_corpus_store", lambda **_kwargs: corpus)
+    monkeypatch.setattr(
+        "lawvm.finland.corpus.get_corpus_store",
+        lambda **_kwargs: corpus,
+    )
+    monkeypatch.setattr(
+        amendment_selection,
+        "check_finland_applicable_amendment_selection",
+        _check_is_not_oracle,
+    )
+    _clear_amendment_index_mapping_caches()
+    try:
+        selection = amendment_selection.select_applicable_amendments(
+            parent_id,
+            "legal_pit",
+            corpus=corpus,
+        )
+    finally:
+        _clear_amendment_index_mapping_caches()
+
+    served_pairs = {
+        (record["statute_id"], record["source_parent_id"]) for record in selection.records
+    }
+    assert (amendment_id, parent_id) in served_pairs
+    assert served_pairs == expected_pairs
+    assert check_calls == []
+    assert f"{amendment_id},{parent_id}," in csv_path.read_text(encoding="utf-8")
