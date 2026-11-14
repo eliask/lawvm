@@ -315,6 +315,71 @@ def test_diff_ir_paths_pairs_anonymous_wrappers_by_stable_descendant_identity(
     assert diff_ir_paths_identity_pruned(before, after) == expected
 
 
+def test_exact_replace_diff_keeps_parent_for_same_path_siblings_differing_only_by_eid() -> None:
+    """Same-path siblings are not the same node because their eIds differ.
+
+    ``diff_ir_paths_identity_pruned`` is the diff the exact-replace seal
+    recomputes.  Duplicate ``(kind, label)`` keys stay at the parent.  A
+    uniquely labeled section slot still reports that section.
+    """
+
+    def same_path_sibling(eid: str, text: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            attrs={"eId": eid},
+            children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text=text),),
+        )
+
+    before = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(same_path_sibling("eid-a", "old"), same_path_sibling("eid-b", "same")),
+    )
+    after = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(same_path_sibling("eid-a", "new"), same_path_sibling("eid-b", "same")),
+    )
+    assert diff_ir_paths_identity_pruned(before, after) == ((),)
+
+    unique_before = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="1",
+                attrs={"eId": "eid-a"},
+                text="old",
+            ),
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="2",
+                attrs={"eId": "eid-b"},
+                text="same",
+            ),
+        ),
+    )
+    unique_after = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="1",
+                attrs={"eId": "eid-a"},
+                text="new",
+            ),
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="2",
+                attrs={"eId": "eid-b"},
+                text="same",
+            ),
+        ),
+    )
+    assert diff_ir_paths_identity_pruned(unique_before, unique_after) == (
+        (("section", "1"),),
+    )
+
+
 def test_diff_ir_paths_keeps_parent_when_duplicate_wrapper_ids_are_ambiguous() -> None:
     """A repeated descendant ID is not enough to authorize a narrower path."""
 
