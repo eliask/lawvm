@@ -298,6 +298,13 @@ FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1 = "fpcp_irrel_grouping_a
 FPCP_IRREL_DOCUMENT_IDENTITY_V1 = "fpcp_irrel_document_identity_v1"
 FPCP_IRREL_SIGNING_ISSUANCE_V1 = "fpcp_irrel_signing_issuance_v1"
 FPCP_IRREL_CONCLUSIONS_FRAME_V1 = "fpcp_irrel_conclusions_frame_v1"
+FPCP_IRREL_PLAIN_BODY_NO_META_CLAUSE_V1 = (
+    "fpcp_irrel_plain_body_no_meta_clause_v1"
+)
+FPCP_IRREL_PLAIN_BODY_NO_GROUPING_CUE_V1 = (
+    "fpcp_irrel_plain_body_no_grouping_cue_v1"
+)
+FPCP_IRREL_PREAMBLE_NO_META_CLAUSE_V1 = "fpcp_irrel_preamble_no_meta_clause_v1"
 FPCP_EMPTY_NA_EQUIVALENCE_V1 = "fpcp_empty_na_equivalence_v1"
 _INLINE_DEFINITION_JOIN_GRAMMAR_ID = "fi.inline_definition_join.v1"
 _PLAN_MEMBERSHIP_ANTECEDENT_GRAMMAR_ID = "fi.plan_membership_antecedent.v1"
@@ -2759,18 +2766,18 @@ def _apply_f9_then_j2_profile_conjunction(
 
 
 def _apply_plain_section_source_scope_overlay(
+    request: FinlandEnactmentGenesisRequest,
     atoms: tuple[CoverageAtom, ...],
     baseline_rows: tuple[AtomDispositionRow, ...] | list[AtomDispositionRow],
     source_scope: "OriginalSourceScopeComputation",
 ) -> list[AtomDispositionRow]:
-    """Consume only documentary units whose own construction excludes time/grouping.
+    """Consume a unit only under its own text or documentary construction rule.
 
-    Printed document identity, the signing-issuance line, and the conclusions
-    signature frame are named reusable documentary constructions. Their own
-    rules state that they are not legal time, commencement, or genesis member
-    edges. The source-scope label alone is not that premise: legal body text,
-    preface, and preamble stay residual unless an existing relation-specific
-    rule consumes them.
+    Printed identity, signing issuance, and conclusions are named reusable
+    documentary constructions. Plain body text and preamble are consumed only
+    when the temporal meta-clause observer and the grouping cue observer find
+    no cue for that exact relation. A recognized conditional or provision-
+    local clause stays residual. The source-scope label alone never decides.
     """
     from lawvm.finland.enactment_genesis.original_source_scope import (
         LegalStateProfileDisposition,
@@ -2785,6 +2792,27 @@ def _apply_plain_section_source_scope_overlay(
         ReusableDocumentIdentityEvidence,
         ReusableSigningIssuanceEvidence,
     )
+
+    units_by_revision = {
+        binding.revision_id: index_syntax_units(binding.syntax)
+        for binding in request.revision_syntax_bindings
+        if binding.syntax is not None
+    }
+    identity_number_texts: dict[str, set[str]] = {}
+    identity_title_texts: dict[str, set[str]] = {}
+    for disposition in source_scope.source_dispositions:
+        construction_ref = getattr(disposition, "construction_ref", None)
+        if (
+            disposition.revision_id is None
+            or type(construction_ref) is not ReusableDocumentIdentityEvidence
+        ):
+            continue
+        identity_number_texts.setdefault(disposition.revision_id, set()).update(
+            {construction_ref.number, f"{construction_ref.number}/{construction_ref.year}"}
+        )
+        identity_title_texts.setdefault(disposition.revision_id, set()).add(
+            construction_ref.title
+        )
 
     def _documentary_rule(disposition: object) -> str | None:
         construction_ref = getattr(disposition, "construction_ref", None)
@@ -2801,14 +2829,11 @@ def _apply_plain_section_source_scope_overlay(
             return FPCP_IRREL_CONCLUSIONS_FRAME_V1
         return None
 
-    classified: dict[tuple[str, str, str], str] = {}
+    dispositions_by_key: dict[
+        tuple[str, str, str], object
+    ] = {}
     for disposition in source_scope.source_dispositions:
         if disposition.revision_id is None:
-            continue
-        if disposition.terminal is not OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE:
-            continue
-        rule_id = _documentary_rule(disposition)
-        if rule_id is None:
             continue
         unit_id = (
             disposition.unit_id.unit_id
@@ -2817,24 +2842,17 @@ def _apply_plain_section_source_scope_overlay(
         )
         if type(unit_id) is not str:
             continue
-        classified[
+        dispositions_by_key[
             (
                 disposition.revision_id,
                 unit_id,
                 str(disposition.channel),
             )
-        ] = rule_id
+        ] = disposition
     atoms_by_id = {atom.atom_id: atom for atom in atoms}
     rows: list[AtomDispositionRow] = []
     for row in baseline_rows:
         atom = atoms_by_id.get(row.atom_id)
-        rule_id = (
-            None
-            if atom is None
-            else classified.get(
-                (atom.revision_id, atom.unit_id, str(atom.channel))
-            )
-        )
         if (
             row.disposition
             not in (
@@ -2842,8 +2860,62 @@ def _apply_plain_section_source_scope_overlay(
                 AtomDispositionKind.RESIDUAL_UNCONSUMED,
             )
             or atom is None
-            or rule_id is None
         ):
+            rows.append(row)
+            continue
+        disposition = dispositions_by_key.get(
+            (atom.revision_id, atom.unit_id, str(atom.channel))
+        )
+        if disposition is None:
+            rows.append(row)
+            continue
+        construction_ref = getattr(disposition, "construction_ref", None)
+        rule_id = _documentary_rule(disposition)
+        if rule_id is None:
+            text = _atom_text(request, atom)
+            if (
+                type(construction_ref) is LegalStateProfileDisposition
+                and construction_ref.family
+                is LegalStateProfileFamily.DOCUMENTARY_COMPARTMENT
+                and construction_ref.compartment is OriginalSourceCompartment.PREFACE
+                and disposition.terminal
+                is OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+                and text in identity_number_texts.get(atom.revision_id, set())
+            ):
+                rule_id = FPCP_IRREL_DOCUMENT_IDENTITY_V1
+            elif (
+                type(construction_ref) is WorkTitleEvidence
+                and text in identity_title_texts.get(atom.revision_id, set())
+            ):
+                rule_id = FPCP_IRREL_DOCUMENT_IDENTITY_V1
+            elif (
+                disposition.terminal
+                is OriginalSourceDispositionKind.LEGAL_CONTRIBUTION
+                and atom.section_eid is not None
+            ):
+                unit = units_by_revision.get(atom.revision_id, {}).get(atom.unit_id)
+                if unit is not None and unit.local_name in {"p", "content"}:
+                    clauses = _observe_meta_clauses(text)
+                    if (
+                        row.relation_id == TEMPORAL_APPLICABILITY_POPULATION
+                        and not clauses
+                    ):
+                        rule_id = FPCP_IRREL_PLAIN_BODY_NO_META_CLAUSE_V1
+                    elif (
+                        row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+                        and _first_cue_hit(atom.atom_id, text) is None
+                    ):
+                        rule_id = FPCP_IRREL_PLAIN_BODY_NO_GROUPING_CUE_V1
+            elif (
+                type(construction_ref) is LegalStateProfileDisposition
+                and construction_ref.family
+                is LegalStateProfileFamily.DOCUMENTARY_COMPARTMENT
+                and construction_ref.compartment is OriginalSourceCompartment.PREAMBLE
+                and not _observe_meta_clauses(text)
+                and _first_cue_hit(atom.atom_id, text) is None
+            ):
+                rule_id = FPCP_IRREL_PREAMBLE_NO_META_CLAUSE_V1
+        if rule_id is None:
             rows.append(row)
             continue
         witness = atom_disposition_witness_root_for(
@@ -4016,6 +4088,7 @@ def produce_fragment_programme_claims(
             tuple(occurrences),
         )
         dispositions = _apply_plain_section_source_scope_overlay(
+            request,
             atoms,
             dispositions,
             source_scope,
@@ -4580,6 +4653,7 @@ def check_fragment_programme_claims(
                 tuple(readmitted.values()),
             )
             baseline_rows = _apply_plain_section_source_scope_overlay(
+                request,
                 expected_atoms,
                 baseline_rows,
                 source_scope,
@@ -4654,6 +4728,9 @@ def check_fragment_programme_claims(
                     FPCP_IRREL_DOCUMENT_IDENTITY_V1,
                     FPCP_IRREL_SIGNING_ISSUANCE_V1,
                     FPCP_IRREL_CONCLUSIONS_FRAME_V1,
+                    FPCP_IRREL_PLAIN_BODY_NO_META_CLAUSE_V1,
+                    FPCP_IRREL_PLAIN_BODY_NO_GROUPING_CUE_V1,
+                    FPCP_IRREL_PREAMBLE_NO_META_CLAUSE_V1,
                 )
             ):
                 # Named documentary construction. Expected-row comparison is

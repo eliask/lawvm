@@ -17,6 +17,9 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
     FPCP_IRREL_CONCLUSIONS_FRAME_V1,
     FPCP_IRREL_DOCUMENT_IDENTITY_V1,
+    FPCP_IRREL_PLAIN_BODY_NO_GROUPING_CUE_V1,
+    FPCP_IRREL_PLAIN_BODY_NO_META_CLAUSE_V1,
+    FPCP_IRREL_PREAMBLE_NO_META_CLAUSE_V1,
     FPCP_IRREL_SIGNING_ISSUANCE_V1,
     GENESIS_GROUPING_DEPENDENCY_POPULATION,
     TEMPORAL_APPLICABILITY_POPULATION,
@@ -53,11 +56,20 @@ from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
 )
 
 
-def _request(work: str, profile_id: str):
+def _request(
+    work: str,
+    profile_id: str,
+    *,
+    payload_override: bytes | None = None,
+):
     store = get_corpus_store(readonly=True)
     assert type(store) is TransparentCorpusStore
     try:
-        main = store.read_source(work)
+        main = (
+            payload_override
+            if payload_override is not None
+            else store.read_source(work)
+        )
         if main is None:
             pytest.skip(f"{work} is not in this archive")
         digest = content_digest_witness(main).digest
@@ -273,7 +285,7 @@ def test_mixed_subsection_shapes_admit_on_the_plain_section_owner(
     )
 
 
-def test_2021_186_and_2022_368_keep_body_timing_and_grouping_residual() -> None:
+def test_2021_186_and_2022_368_produce_after_named_relation_rules() -> None:
     store = get_corpus_store(readonly=True)
     assert type(store) is TransparentCorpusStore
     try:
@@ -327,7 +339,6 @@ def test_2021_186_and_2022_368_keep_body_timing_and_grouping_residual() -> None:
                 == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
             )
             account = composition.fpcp.account
-            assert account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
             assert composition.fpcp.profile_id != (
                 "fi_fragment_programme_claim_population_v1/span_table_list_source_construction_v5"
             )
@@ -346,48 +357,81 @@ def test_2021_186_and_2022_368_keep_body_timing_and_grouping_residual() -> None:
                 and units[atom.unit_id].local_name == "p"
             )
             assert legal_body_atoms
-            residual_body_atoms = tuple(
-                atom
-                for atom in legal_body_atoms
-                if any(
+            if work == "2022/368":
+                assert account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
+                assert all(
                     rows[(atom.atom_id, relation)].disposition
-                    is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+                    is not AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+                    for atom in legal_body_atoms
                     for relation in (
                         TEMPORAL_APPLICABILITY_POPULATION,
                         GENESIS_GROUPING_DEPENDENCY_POPULATION,
                     )
                 )
-            )
-            assert residual_body_atoms
-            if work == "2022/368":
-                body_atom = next(
-                    atom
-                    for atom in legal_body_atoms
-                    if atom.unit_id == "u://0/3/0/0/1/0/0"
-                )
-                assert rows[
-                    (body_atom.atom_id, TEMPORAL_APPLICABILITY_POPULATION)
-                ].disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
-                assert rows[
-                    (body_atom.atom_id, GENESIS_GROUPING_DEPENDENCY_POPULATION)
-                ].disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
-                commencement_atom = next(
-                    atom
-                    for atom in legal_body_atoms
-                    if atom.unit_id == "u://0/3/0/1/1/0/0"
-                )
-                assert rows[
-                    (commencement_atom.atom_id, GENESIS_GROUPING_DEPENDENCY_POPULATION)
-                ].disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
                 assert {
                     FPCP_IRREL_DOCUMENT_IDENTITY_V1,
                     FPCP_IRREL_SIGNING_ISSUANCE_V1,
                     FPCP_IRREL_CONCLUSIONS_FRAME_V1,
+                    FPCP_IRREL_PLAIN_BODY_NO_META_CLAUSE_V1,
+                    FPCP_IRREL_PLAIN_BODY_NO_GROUPING_CUE_V1,
+                    FPCP_IRREL_PREAMBLE_NO_META_CLAUSE_V1,
                 } <= {
                     row.irrelevance_rule_id for row in account.atom_dispositions
                 }
+            else:
+                assert account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+                sec_4_atom = next(
+                    atom
+                    for atom in legal_body_atoms
+                    if atom.unit_id == "u://0/3/0/3/1/0/0"
+                )
+                temporal = rows[
+                    (sec_4_atom.atom_id, TEMPORAL_APPLICABILITY_POPULATION)
+                ]
+                assert temporal.disposition is AtomDispositionKind.RESIDUAL_UNCONSUMED
+                assert temporal.irrelevance_rule_id is None
     finally:
         store.close()
+
+
+def test_conditional_plain_body_commencement_remains_residual() -> None:
+    """A recognized non-fixed commencement clause is not consumed by the body rule."""
+
+    store = get_corpus_store(readonly=True)
+    assert type(store) is TransparentCorpusStore
+    try:
+        main = store.read_source("2022/368")
+    finally:
+        store.close()
+    assert main is not None
+    old_text = (
+        "Naisten vapaaehtoista asepalvelusta suorittavalle naiselle maksetaan "
+        "varusrahaa kultakin palvelusajaksi laskettavalta täydeltä "
+        "kalenterivuorokaudelta 0,50 euroa."
+    )
+    new_text = "Tämä asetus tulee voimaan valtioneuvoston päätöksellä."
+    modified = main.replace(old_text.encode(), new_text.encode())
+    assert modified != main
+    request = _request(
+        "2022/368",
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+        payload_override=modified,
+    )
+    composition = body.compute_finland_body_fragment_composition(request)
+    assert composition.fpcp is not None
+    assert composition.fpcp.account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    atom = next(
+        atom
+        for atom in reconstruct_coverage_atoms(request)
+        if atom.unit_id == "u://0/3/0/0/1/0/0"
+    )
+    rows = {
+        (row.atom_id, row.relation_id): row
+        for row in composition.fpcp.account.atom_dispositions
+    }
+    temporal = rows[(atom.atom_id, TEMPORAL_APPLICABILITY_POPULATION)]
+    assert temporal.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    assert temporal.irrelevance_rule_id is None
 
 
 def test_source_bytes_from_request_uses_the_bound_revision() -> None:
@@ -423,7 +467,7 @@ def test_generic_source_role_shortcut_is_refused_by_the_checker(
         FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
     )
 
-    def generic_source_role_shortcut(atoms, rows, source_scope):
+    def generic_source_role_shortcut(request, atoms, rows, source_scope):
         classified: set[tuple[str, str, str]] = set()
         for disposition in source_scope.source_dispositions:
             if disposition.revision_id is None or disposition.terminal not in (
