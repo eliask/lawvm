@@ -273,6 +273,7 @@ def _poland_frontier_rows() -> tuple[FrontierOwnership, ...]:
     _DEAD_POLAND_FRONTIER = frozenset(
         {
             "lawvm.poland.checkpoint_acquisition",
+            "lawvm.poland.html_struct",
             "lawvm.poland.source_stack_acquisition",
         }
     )

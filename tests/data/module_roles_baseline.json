@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 117,
-    "live": 1734,
-    "test_only_live": 87
+    "dead": 113,
+    "live": 1742,
+    "test_only_live": 86
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 415,
-    "in_scope": 656
+    "cold": 416,
+    "in_scope": 657
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -66,10 +66,7 @@
     "lawvm.finland.sv_source_corrections",
     "lawvm.new_zealand.commencement",
     "lawvm.poland.checkpoint_acquisition",
-    "lawvm.poland.consolidated_checkpoints",
-    "lawvm.poland.legal_structure",
-    "lawvm.poland.pdf_correspondence",
-    "lawvm.poland.relation_graph",
+    "lawvm.poland.html_struct",
     "lawvm.poland.source_stack_acquisition",
     "lawvm.substrate.eu_ingest",
     "lawvm.substrate.locus_links",
@@ -102,7 +99,6 @@
     "lawvm.tools.spec_ledger_discovery",
     "lawvm.tools.spec_ledger_ee_catalog",
     "lawvm.tools.spec_ledger_eu_catalog",
-    "lawvm.tools.spec_ledger_eu_catalog_meta",
     "lawvm.tools.spec_ledger_fi_catalog_meta",
     "lawvm.tools.spec_ledger_fi_catalog_supplement",
     "lawvm.tools.spec_ledger_glue",
@@ -184,7 +180,6 @@
     "lawvm.poland.eu_relations",
     "lawvm.poland.findings",
     "lawvm.poland.history",
-    "lawvm.poland.html_struct",
     "lawvm.poland.identifiers",
     "lawvm.poland.inventory",
     "lawvm.poland.payloads",
@@ -288,6 +283,7 @@
     "lawvm.finland.e2_index_projector",
     "lawvm.finland.e2_shadow_history",
     "lawvm.finland.effect_terminal_account",
+    "lawvm.finland.effective_time_programme_consumption",
     "lawvm.finland.enactment_genesis",
     "lawvm.finland.enactment_genesis.account",
     "lawvm.finland.enactment_genesis.body_fragment_composition",
@@ -295,13 +291,19 @@
     "lawvm.finland.enactment_genesis.compare",
     "lawvm.finland.enactment_genesis.compute",
     "lawvm.finland.enactment_genesis.elaboration",
+    "lawvm.finland.enactment_genesis.fragment_programme_checked_reference",
     "lawvm.finland.enactment_genesis.fragment_programme_claims",
     "lawvm.finland.enactment_genesis.furniture_source_construction",
     "lawvm.finland.enactment_genesis.interpretation",
     "lawvm.finland.enactment_genesis.interpretation_check",
     "lawvm.finland.enactment_genesis.operative_source_construction",
+    "lawvm.finland.enactment_genesis.original_content_membership",
+    "lawvm.finland.enactment_genesis.original_section_construction",
+    "lawvm.finland.enactment_genesis.original_source_scope",
     "lawvm.finland.enactment_genesis.plain_section_content_syntax",
     "lawvm.finland.enactment_genesis.request",
+    "lawvm.finland.enactment_genesis.reusable_documentary_slots",
+    "lawvm.finland.enactment_genesis.whole_work_original_consumption",
     "lawvm.finland.exact_node_replace_seal_adapter",
     "lawvm.finland.exact_prestate_binding",
     "lawvm.finland.exact_prestate_binding_check",
@@ -431,6 +433,7 @@
     "lawvm.finland.original_enactment_source_completeness.check",
     "lawvm.finland.original_enactment_source_completeness.compute",
     "lawvm.finland.original_enactment_source_completeness.content_families",
+    "lawvm.finland.original_enactment_source_completeness.package",
     "lawvm.finland.original_enactment_source_completeness.pins",
     "lawvm.finland.original_enactment_source_completeness.requirement",
     "lawvm.finland.original_enactment_source_completeness.selected_read",
@@ -635,6 +638,36 @@
     "replay_mode": "official_consolidation",
     "module_count": 468,
     "post_snapshot_cold_additions": {
+      "lawvm.finland.effective_time_programme_consumption": {
+        "reason": "Added 2026-11-04 after the pinned full replay artifact. Live: production imports reach it through actual_enacted_fixed_date_plan and process_result_builder. Whether replay-all executes it is unmeasured until the heavy refresh.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-11-04"
+      },
+      "lawvm.finland.enactment_genesis.original_content_membership": {
+        "reason": "Added 2026-11-04 after the pinned full replay artifact. Live: production imports reach it through enactment_genesis.check and compute. Whether replay-all executes it is unmeasured until the heavy refresh.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-11-04"
+      },
+      "lawvm.finland.enactment_genesis.original_section_construction": {
+        "reason": "Added 2026-11-04 after the pinned full replay artifact. Live: production imports reach it through whole_work_original_consumption and body_fragment_composition. Whether replay-all executes it is unmeasured until the heavy refresh.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-11-04"
+      },
+      "lawvm.finland.enactment_genesis.original_source_scope": {
+        "reason": "Added 2026-11-04 after the pinned full replay artifact. Live: production imports reach it through whole_work_original_consumption. Whether replay-all executes it is unmeasured until the heavy refresh.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-11-04"
+      },
+      "lawvm.finland.enactment_genesis.whole_work_original_consumption": {
+        "reason": "Added 2026-11-04 after the pinned full replay artifact. Live: production imports reach it through process_pipeline and effective_time_programme_consumption. Whether replay-all executes it is unmeasured until the heavy refresh.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-11-04"
+      },
+      "lawvm.finland.original_enactment_source_completeness.package": {
+        "reason": "Added 2026-11-04 after the pinned full replay artifact. Live: production imports reach it through finlex_api and enactment_genesis.original_source_scope. Whether replay-all executes it is unmeasured until the heavy refresh.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-11-04"
+      },
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
         "statement_count_method": "coverage.Coverage().analysis2",
@@ -920,6 +953,7 @@
     "lawvm.finland.enactment_genesis.original_source_scope": false,
     "lawvm.finland.enactment_genesis.plain_section_content_syntax": false,
     "lawvm.finland.enactment_genesis.request": false,
+    "lawvm.finland.enactment_genesis.reusable_documentary_slots": false,
     "lawvm.finland.enactment_genesis.whole_work_original_consumption": false,
     "lawvm.finland.evidence_projector": true,
     "lawvm.finland.exact_node_replace_seal_adapter": false,
