@@ -295,7 +295,9 @@ FPCP_IRREL_GROUPING_SECTION_LABEL_LEAF_V1 = "fpcp_irrel_grouping_section_label_l
 # Specified commencement/grouping lemma. Admitted only on the span-
 # disposition successor, grouping relation only, when §8 premises recompute.
 FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1 = "fpcp_irrel_grouping_admitted_fixed_date_commencement_v1"
-FPCP_IRREL_SOURCE_SCOPE_CLASSIFIED_V1 = "fpcp_irrel_source_scope_classified_v1"
+FPCP_IRREL_DOCUMENT_IDENTITY_V1 = "fpcp_irrel_document_identity_v1"
+FPCP_IRREL_SIGNING_ISSUANCE_V1 = "fpcp_irrel_signing_issuance_v1"
+FPCP_IRREL_CONCLUSIONS_FRAME_V1 = "fpcp_irrel_conclusions_frame_v1"
 FPCP_EMPTY_NA_EQUIVALENCE_V1 = "fpcp_empty_na_equivalence_v1"
 _INLINE_DEFINITION_JOIN_GRAMMAR_ID = "fi.inline_definition_join.v1"
 _PLAN_MEMBERSHIP_ANTECEDENT_GRAMMAR_ID = "fi.plan_membership_antecedent.v1"
@@ -2761,29 +2763,52 @@ def _apply_plain_section_source_scope_overlay(
     baseline_rows: tuple[AtomDispositionRow, ...] | list[AtomDispositionRow],
     source_scope: "OriginalSourceScopeComputation",
 ) -> list[AtomDispositionRow]:
-    """Mark source-scope-classified atoms irrelevant to temporal/grouping.
+    """Consume only documentary units whose own construction excludes time/grouping.
 
-    The source scope already decided whether an original unit is legal
-    contribution or documentary evidence. Those classifications are not
-    temporal or grouping claims; leaving them as unknown residuals would
-    withhold a programme that the source owner has fully classified. Any
-    atom the scope did not classify stays residual.
+    Printed document identity, the signing-issuance line, and the conclusions
+    signature frame are named reusable documentary constructions. Their own
+    rules state that they are not legal time, commencement, or genesis member
+    edges. The source-scope label alone is not that premise: legal body text,
+    preface, and preamble stay residual unless an existing relation-specific
+    rule consumes them.
     """
     from lawvm.finland.enactment_genesis.original_source_scope import (
+        LegalStateProfileDisposition,
+        LegalStateProfileFamily,
+        OriginalSourceCompartment,
         OriginalSourceDispositionKind,
     )
     from lawvm.finland.original_enactment_source_completeness.package import (
         PackageSyntaxUnitCoordinate,
     )
+    from lawvm.finland.enactment_genesis.reusable_documentary_slots import (
+        ReusableDocumentIdentityEvidence,
+        ReusableSigningIssuanceEvidence,
+    )
 
-    classified: set[tuple[str, str, str]] = set()
+    def _documentary_rule(disposition: object) -> str | None:
+        construction_ref = getattr(disposition, "construction_ref", None)
+        if type(construction_ref) is ReusableDocumentIdentityEvidence:
+            return FPCP_IRREL_DOCUMENT_IDENTITY_V1
+        if type(construction_ref) is ReusableSigningIssuanceEvidence:
+            return FPCP_IRREL_SIGNING_ISSUANCE_V1
+        if (
+            type(construction_ref) is LegalStateProfileDisposition
+            and construction_ref.family
+            is LegalStateProfileFamily.DOCUMENTARY_COMPARTMENT
+            and construction_ref.compartment is OriginalSourceCompartment.CONCLUSIONS
+        ):
+            return FPCP_IRREL_CONCLUSIONS_FRAME_V1
+        return None
+
+    classified: dict[tuple[str, str, str], str] = {}
     for disposition in source_scope.source_dispositions:
         if disposition.revision_id is None:
             continue
-        if disposition.terminal not in (
-            OriginalSourceDispositionKind.LEGAL_CONTRIBUTION,
-            OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE,
-        ):
+        if disposition.terminal is not OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE:
+            continue
+        rule_id = _documentary_rule(disposition)
+        if rule_id is None:
             continue
         unit_id = (
             disposition.unit_id.unit_id
@@ -2792,17 +2817,24 @@ def _apply_plain_section_source_scope_overlay(
         )
         if type(unit_id) is not str:
             continue
-        classified.add(
+        classified[
             (
                 disposition.revision_id,
                 unit_id,
                 str(disposition.channel),
             )
-        )
+        ] = rule_id
     atoms_by_id = {atom.atom_id: atom for atom in atoms}
     rows: list[AtomDispositionRow] = []
     for row in baseline_rows:
         atom = atoms_by_id.get(row.atom_id)
+        rule_id = (
+            None
+            if atom is None
+            else classified.get(
+                (atom.revision_id, atom.unit_id, str(atom.channel))
+            )
+        )
         if (
             row.disposition
             not in (
@@ -2810,8 +2842,7 @@ def _apply_plain_section_source_scope_overlay(
                 AtomDispositionKind.RESIDUAL_UNCONSUMED,
             )
             or atom is None
-            or (atom.revision_id, atom.unit_id, str(atom.channel))
-            not in classified
+            or rule_id is None
         ):
             rows.append(row)
             continue
@@ -2819,7 +2850,7 @@ def _apply_plain_section_source_scope_overlay(
             atom_id=row.atom_id,
             relation_id=row.relation_id,
             disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
-            irrelevance_rule_id=FPCP_IRREL_SOURCE_SCOPE_CLASSIFIED_V1,
+            irrelevance_rule_id=rule_id,
             residual_id=None,
             consumed_span_start=None,
             consumed_span_end=None,
@@ -2828,7 +2859,7 @@ def _apply_plain_section_source_scope_overlay(
             replace(
                 row,
                 disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
-                irrelevance_rule_id=FPCP_IRREL_SOURCE_SCOPE_CLASSIFIED_V1,
+                irrelevance_rule_id=rule_id,
                 residual_id=None,
                 consumed_span_start=None,
                 consumed_span_end=None,
@@ -4618,9 +4649,14 @@ def check_fragment_programme_claims(
                 pass
             elif (
                 plain_scope_profile
-                and row.irrelevance_rule_id == FPCP_IRREL_SOURCE_SCOPE_CLASSIFIED_V1
+                and row.irrelevance_rule_id
+                in (
+                    FPCP_IRREL_DOCUMENT_IDENTITY_V1,
+                    FPCP_IRREL_SIGNING_ISSUANCE_V1,
+                    FPCP_IRREL_CONCLUSIONS_FRAME_V1,
+                )
             ):
-                # Source-role classification. Expected-row comparison is
+                # Named documentary construction. Expected-row comparison is
                 # authority; the rule alone does not qualify the atom.
                 pass
             elif (

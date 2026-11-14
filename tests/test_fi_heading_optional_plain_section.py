@@ -15,8 +15,15 @@ from lawvm.finland.enactment_genesis.compute import (
 )
 from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+    FPCP_IRREL_CONCLUSIONS_FRAME_V1,
+    FPCP_IRREL_DOCUMENT_IDENTITY_V1,
+    FPCP_IRREL_SIGNING_ISSUANCE_V1,
+    GENESIS_GROUPING_DEPENDENCY_POPULATION,
+    TEMPORAL_APPLICABILITY_POPULATION,
+    AtomDispositionKind,
     FragmentProgrammeClaimOutcome,
     _source_bytes_from_request,
+    reconstruct_coverage_atoms,
 )
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
     check_finland_body_fragment_composition,
@@ -28,6 +35,9 @@ from lawvm.finland.enactment_genesis.request import (
     FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
     FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
     make_enactment_genesis_request,
+)
+from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
+    index_syntax_units,
 )
 from lawvm.finland.original_enactment_source_completeness.requirement import (
     original_enactment_requirements_for_work,
@@ -263,7 +273,7 @@ def test_mixed_subsection_shapes_admit_on_the_plain_section_owner(
     )
 
 
-def test_2021_186_and_2022_368_close_on_the_plain_section_source_scope() -> None:
+def test_2021_186_and_2022_368_keep_body_timing_and_grouping_residual() -> None:
     store = get_corpus_store(readonly=True)
     assert type(store) is TransparentCorpusStore
     try:
@@ -308,6 +318,7 @@ def test_2021_186_and_2022_368_close_on_the_plain_section_source_scope() -> None
                 )
             assert len(captures) == 1
             composition = captures[0]
+            request = composition.request
             assert result.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
             assert [section.section_eid for section in result.sections] == section_eids
             assert composition.fpcp is not None
@@ -315,10 +326,66 @@ def test_2021_186_and_2022_368_close_on_the_plain_section_source_scope() -> None
                 composition.fpcp.profile_id
                 == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
             )
-            assert composition.fpcp.account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
+            account = composition.fpcp.account
+            assert account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
             assert composition.fpcp.profile_id != (
                 "fi_fragment_programme_claim_population_v1/span_table_list_source_construction_v5"
             )
+            rows = {
+                (row.atom_id, row.relation_id): row
+                for row in account.atom_dispositions
+            }
+            binding = request.revision_syntax_bindings[0]
+            assert binding.syntax is not None
+            units = index_syntax_units(binding.syntax)
+            legal_body_atoms = tuple(
+                atom
+                for atom in reconstruct_coverage_atoms(request)
+                if atom.revision_id == binding.revision_id
+                and atom.section_eid is not None
+                and units[atom.unit_id].local_name == "p"
+            )
+            assert legal_body_atoms
+            residual_body_atoms = tuple(
+                atom
+                for atom in legal_body_atoms
+                if any(
+                    rows[(atom.atom_id, relation)].disposition
+                    is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+                    for relation in (
+                        TEMPORAL_APPLICABILITY_POPULATION,
+                        GENESIS_GROUPING_DEPENDENCY_POPULATION,
+                    )
+                )
+            )
+            assert residual_body_atoms
+            if work == "2022/368":
+                body_atom = next(
+                    atom
+                    for atom in legal_body_atoms
+                    if atom.unit_id == "u://0/3/0/0/1/0/0"
+                )
+                assert rows[
+                    (body_atom.atom_id, TEMPORAL_APPLICABILITY_POPULATION)
+                ].disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+                assert rows[
+                    (body_atom.atom_id, GENESIS_GROUPING_DEPENDENCY_POPULATION)
+                ].disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+                commencement_atom = next(
+                    atom
+                    for atom in legal_body_atoms
+                    if atom.unit_id == "u://0/3/0/1/1/0/0"
+                )
+                assert rows[
+                    (commencement_atom.atom_id, GENESIS_GROUPING_DEPENDENCY_POPULATION)
+                ].disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+                assert {
+                    FPCP_IRREL_DOCUMENT_IDENTITY_V1,
+                    FPCP_IRREL_SIGNING_ISSUANCE_V1,
+                    FPCP_IRREL_CONCLUSIONS_FRAME_V1,
+                } <= {
+                    row.irrelevance_rule_id for row in account.atom_dispositions
+                }
     finally:
         store.close()
 
@@ -333,4 +400,96 @@ def test_source_bytes_from_request_uses_the_bound_revision() -> None:
     assert (
         content_digest_witness(source).digest
         == request.revision_syntax_bindings[0].owned_bytes_digest
+    )
+
+
+def test_generic_source_role_shortcut_is_refused_by_the_checker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The checker's rule allowlist independently refuses the removed shortcut."""
+
+    from dataclasses import replace
+
+    import lawvm.finland.enactment_genesis.fragment_programme_claims as fpc
+    from lawvm.finland.enactment_genesis.original_source_scope import (
+        OriginalSourceDispositionKind,
+    )
+    from lawvm.finland.original_enactment_source_completeness.package import (
+        PackageSyntaxUnitCoordinate,
+    )
+
+    request = _request(
+        "2022/368",
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+    )
+
+    def generic_source_role_shortcut(atoms, rows, source_scope):
+        classified: set[tuple[str, str, str]] = set()
+        for disposition in source_scope.source_dispositions:
+            if disposition.revision_id is None or disposition.terminal not in (
+                OriginalSourceDispositionKind.LEGAL_CONTRIBUTION,
+                OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE,
+            ):
+                continue
+            unit_id = (
+                disposition.unit_id.unit_id
+                if type(disposition.unit_id) is PackageSyntaxUnitCoordinate
+                else disposition.unit_id
+            )
+            if type(unit_id) is str:
+                classified.add(
+                    (disposition.revision_id, unit_id, str(disposition.channel))
+                )
+        atoms_by_id = {atom.atom_id: atom for atom in atoms}
+        out = []
+        for row in rows:
+            atom = atoms_by_id.get(row.atom_id)
+            if (
+                row.disposition
+                not in (
+                    fpc.AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
+                    fpc.AtomDispositionKind.RESIDUAL_UNCONSUMED,
+                )
+                or atom is None
+                or (atom.revision_id, atom.unit_id, str(atom.channel))
+                not in classified
+            ):
+                out.append(row)
+                continue
+            rule_id = "test.generic_source_role_shortcut"
+            out.append(
+                replace(
+                    row,
+                    disposition=fpc.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+                    irrelevance_rule_id=rule_id,
+                    residual_id=None,
+                    consumed_span_start=None,
+                    consumed_span_end=None,
+                    witness_root=fpc.atom_disposition_witness_root_for(
+                        atom_id=row.atom_id,
+                        relation_id=row.relation_id,
+                        disposition=fpc.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+                        irrelevance_rule_id=rule_id,
+                        residual_id=None,
+                        consumed_span_start=None,
+                        consumed_span_end=None,
+                    ),
+                )
+            )
+        return out
+
+    monkeypatch.setattr(
+        fpc,
+        "_apply_plain_section_source_scope_overlay",
+        generic_source_role_shortcut,
+    )
+    composition = body.compute_finland_body_fragment_composition(request)
+    assert composition.fpcp is not None
+    assert (
+        composition.fpcp.account.outcome
+        is FragmentProgrammeClaimOutcome.CONTRADICTED
+    )
+    assert (
+        fpc.FpcpCheckViolation.IRRELEVANCE_LEMMA
+        in composition.fpcp.check_violations
     )
