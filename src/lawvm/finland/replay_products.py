@@ -5503,7 +5503,7 @@ def build_replay_products(
         parent_composition_receiving_input is not None
         and checked_transition_history_input is None
         and not storage_migration_events
-        and (parent_checked_history_composition is not None or parent_ordinary_history_composition is not None)
+        and parent_checked_history_composition is not None
     ):
         admitted_parent_history = admit_history_compile_input(
             entry="compile_timelines_ex",
