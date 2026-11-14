@@ -2759,15 +2759,19 @@ def test_unregistered_whole_section_replace_reaches_checked_history(
     Process still yields ``ParserOperationPartitionAgreement``. The selected
     operation is not an argument of ``compile_amendment_ops``. History
     receives the adapter's checked-transition account. The pre-occurrence
-    source rebuild is not the history input. The witnessed write is
-    contradicted because the Replace subject has no intrinsic eId.
+    source rebuild is not the history input. The subject has no intrinsic
+    eId. That surface token does not contradict the seal and is not
+    provision identity. Compiled lineage stays ``NOT_ASSERTED``.
     """
 
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping requested process path")
 
     import lawvm.finland.checked_transition_history_ingress as ingress
-    from lawvm.core.timeline_results import TimelineRequiredEffectUnresolvedInput
+    from lawvm.core.timeline_results import TimelineCommittedVersionInput
+    from lawvm.finland.compiled_exact_section_replace import (
+        FinlandCompiledLineageStatus,
+    )
     from lawvm.finland.compiler_source_selection.construct_process_handoff import (
         _MAINTAINED_SELECTED_FAMILY_REQUIREMENT_SETS,
         construct_selected_compiler_source_process_handoff,
@@ -2785,6 +2789,7 @@ def test_unregistered_whole_section_replace_reaches_checked_history(
     from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
         OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND,
     )
+    from lawvm.finland.structural_replace_transition import TransitionApplied
 
     amendment_id = "2000/1021"
     parent_id = "1995/283"
@@ -2881,7 +2886,7 @@ def test_unregistered_whole_section_replace_reaches_checked_history(
     history_terminals = tuple(
         terminal
         for terminal in evidence.account.member_terminals
-        if type(terminal) is TimelineRequiredEffectUnresolvedInput
+        if type(terminal) is TimelineCommittedVersionInput
     )
     assert len(history_terminals) == 1
     (history_terminal,) = history_terminals
@@ -2890,9 +2895,19 @@ def test_unregistered_whole_section_replace_reaches_checked_history(
     computations = bodies.checked_population.population.computations
     assert len(computations) == 1
     (computation,) = computations
-    assert history_terminal.reason_codes == computation.result.reason_codes
-    assert history_terminal.reason_codes == ("applied_seal_contradicted",)
-    assert "lacks intrinsic eId" in computation.result.outcome.detail
+    assert type(computation.result) is TransitionApplied
+    assert computation.result.reason_codes == ()
+    assert history_terminal.checked_postcondition_root == (
+        disposition.checked_postcondition_root
+    )
+    subject_eid = computation.subject.construction.payload.attrs.get("eId")
+    assert type(subject_eid) is not str or not subject_eid.strip()
+    assert (
+        computation.subject.compiled_occurrence.source_claims.lineage
+        is FinlandCompiledLineageStatus.NOT_ASSERTED
+    )
+    assert "eId" not in computation.result.outcome.detail
+    assert "identity" not in computation.result.outcome.detail.lower()
     assert len(run.result.parser_operation_partition_results) == 1
     partition = run.result.parser_operation_partition_results[0]
     assert type(partition) is ParserOperationPartitionAgreement
@@ -2920,6 +2935,9 @@ def test_draft_compile_gate_refuses_eligible_replace_and_keeps_outside_insert(
         pytest.skip("data/finlex.farchive not present; skipping requested process path")
 
     from lawvm.core.semantic_types import StructuralAction
+    from lawvm.finland.compiled_exact_section_replace import (
+        FinlandCompiledLineageStatus,
+    )
     from lawvm.finland.parser_denominator_eligibility import (
         EligibleExactWholeSectionReplace,
     )
@@ -2930,6 +2948,7 @@ def test_draft_compile_gate_refuses_eligible_replace_and_keeps_outside_insert(
     from lawvm.finland.process_result_builder import (
         FinlandCheckedTransitionHistoryProcessEvidence,
     )
+    from lawvm.finland.structural_replace_transition import TransitionApplied
 
     real_compile = process_pipeline.compile_amendment_ops
     compiled_inputs: list[tuple[Any, ...]] = []
@@ -2971,7 +2990,15 @@ def test_draft_compile_gate_refuses_eligible_replace_and_keeps_outside_insert(
     assert bodies is not None
     computations = bodies.checked_population.population.computations
     assert len(computations) == 1
-    assert computations[0].result.reason_codes == ("applied_seal_contradicted",)
+    assert type(computations[0].result) is TransitionApplied
+    assert computations[0].result.reason_codes == ()
+    subject_eid = computations[0].subject.construction.payload.attrs.get("eId")
+    assert type(subject_eid) is not str or not subject_eid.strip()
+    assert (
+        computations[0].subject.compiled_occurrence.source_claims.lineage
+        is FinlandCompiledLineageStatus.NOT_ASSERTED
+    )
+    assert "identity" not in computations[0].result.outcome.detail.lower()
 
     compiled_inputs.clear()
     outside = _run_process("2020/326", "2020/87", request_present=False)

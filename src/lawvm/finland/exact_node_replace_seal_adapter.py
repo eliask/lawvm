@@ -27,7 +27,6 @@ from lawvm.core.exact_node_replace_check import (
     ExactNodeReplaceCheckResult,
     ExactNodeReplaceTransition,
     ExactStateSnapshot,
-    IdentityAddressEffect,
     IdentityAddressEffects,
     MutationFootprint,
     ReplaceTransitionReceipt,
@@ -243,18 +242,6 @@ def _as_sha256_digest(structural_hex: str, *, field_name: str) -> str:
     ):
         return f"sha256:{structural_hex}"
     raise ValueError(f"{field_name} is not a structural sha256 digest")
-
-
-def _require_intrinsic_identity_token(node: IRNode, *, field_name: str) -> str:
-    """Require an intrinsic eId; never fall back to kind:label locator identity."""
-
-    eid = node.attrs.get("eId")
-    if type(eid) is str and eid.strip():
-        return eid.strip()
-    raise ValueError(
-        f"{field_name}: exact REPLACE subject lacks intrinsic eId "
-        "(identity not_computed; kind:label locator is not identity)"
-    )
 
 
 def _receipt_changed_paths(
@@ -705,12 +692,6 @@ def project_finland_exact_node_replace_transition(
     declared_paths = tuple(
         dict.fromkeys((normalized_subject, *receipt_declared, *receipt_paths))
     )
-    declared_identity = _require_intrinsic_identity_token(
-        before_node, field_name="before.subject_identity"
-    )
-    observed_identity = _require_intrinsic_identity_token(
-        after_node, field_name="after.subject_identity"
-    )
 
     operation = ClosedReplaceOperation(
         operation_id=operation_id,
@@ -749,20 +730,9 @@ def project_finland_exact_node_replace_transition(
             observed_paths=observed_paths,
             population_complete=population_complete,
         ),
-        identity_effects=IdentityAddressEffects(
-            declared=(
-                IdentityAddressEffect(
-                    path=normalized_subject,
-                    identity_token=declared_identity,
-                ),
-            ),
-            observed=(
-                IdentityAddressEffect(
-                    path=normalized_subject,
-                    identity_token=observed_identity,
-                ),
-            ),
-        ),
+        # Same address, label, text, or eId is not provision identity.
+        # A surface token does not supply this seal's continuity decision.
+        identity_effects=IdentityAddressEffects(declared=(), observed=()),
     )
 
 

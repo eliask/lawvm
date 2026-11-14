@@ -119,14 +119,7 @@ def _valid_transition() -> ExactNodeReplaceTransition:
             observed_paths=(_SUBJECT,),
             population_complete=True,
         ),
-        identity_effects=IdentityAddressEffects(
-            declared=(
-                IdentityAddressEffect(path=_SUBJECT, identity_token="id:section-3"),
-            ),
-            observed=(
-                IdentityAddressEffect(path=_SUBJECT, identity_token="id:section-3"),
-            ),
-        ),
+        identity_effects=IdentityAddressEffects(declared=(), observed=()),
     )
 
 
@@ -171,20 +164,14 @@ def _valid_no_write_transition() -> ExactNodeReplaceTransition:
             observed_paths=(),
             population_complete=True,
         ),
-        identity_effects=IdentityAddressEffects(
-            declared=(
-                IdentityAddressEffect(path=_SUBJECT, identity_token="id:section-3"),
-            ),
-            observed=(
-                IdentityAddressEffect(path=_SUBJECT, identity_token="id:section-3"),
-            ),
-        ),
+        identity_effects=IdentityAddressEffects(declared=(), observed=()),
     )
 
 
 def test_exact_node_replace_accepts_valid_transition() -> None:
     result = check_exact_node_replace_transition(_valid_transition())
     assert type(result) is Checked
+    assert "provision identity not computed" in result.detail
     assert result.replay_authorized is False
     assert result.authorizes_mutation is False
     assert result.grants_execution_permit is False
@@ -194,6 +181,7 @@ def test_idempotent_no_write_accepts_valid_claim() -> None:
     result = check_exact_node_replace_idempotent_no_write(_valid_no_write_transition())
     assert type(result) is Checked
     assert "idempotent no-write" in result.detail
+    assert "provision identity not computed" in result.detail
     assert result.replay_authorized is False
     assert result.authorizes_mutation is False
     assert result.grants_execution_permit is False
@@ -386,19 +374,82 @@ def test_exact_node_replace_rejects_receipt_claiming_unchanged_path() -> None:
     assert "not observed" in result.detail
 
 
-def test_exact_node_replace_rejects_identity_mismatch() -> None:
-    transition = _valid_transition()
-    broken = replace(
+def _with_surface_tokens(
+    transition: ExactNodeReplaceTransition,
+    *,
+    declared: str | None,
+    observed: str | None,
+) -> ExactNodeReplaceTransition:
+    def effects(token: str | None) -> tuple[IdentityAddressEffect, ...]:
+        if token is None:
+            return ()
+        return (IdentityAddressEffect(path=_SUBJECT, identity_token=token),)
+
+    return replace(
         transition,
         identity_effects=IdentityAddressEffects(
-            declared=transition.identity_effects.declared,
-            observed=(
-                IdentityAddressEffect(path=_SUBJECT, identity_token="id:forged"),
-            ),
+            declared=effects(declared),
+            observed=effects(observed),
         ),
     )
-    result = check_exact_node_replace_transition(broken)
-    assert type(result) is IdentityMismatch
+
+
+def test_equal_identity_tokens_are_not_checked() -> None:
+    """A surface token is not computed provision identity, equal or not."""
+
+    transition = _valid_transition()
+    absent = check_exact_node_replace_transition(transition)
+    reused = check_exact_node_replace_transition(
+        _with_surface_tokens(transition, declared="eid-reused", observed="eid-reused")
+    )
+    changed = check_exact_node_replace_transition(
+        _with_surface_tokens(transition, declared="eid-before", observed="eid-after")
+    )
+    assert type(absent) is Checked
+    assert "provision identity not computed" in absent.detail
+    assert type(reused) is InvalidInput
+    assert type(changed) is InvalidInput
+    assert type(reused) is not Checked
+    assert type(reused) is not IdentityMismatch
+    assert reused == changed
+    assert "not computed" in reused.detail
+
+
+def test_surface_token_does_not_weaken_payload_or_footprint() -> None:
+    transition = _valid_transition()
+    payload_broken = _with_surface_tokens(
+        replace(
+            transition,
+            after=replace(transition.after, subject_root=_digest("wrong-payload")),
+        ),
+        declared="eid-reused",
+        observed="eid-reused",
+    )
+    assert type(check_exact_node_replace_transition(payload_broken)) is PayloadMismatch
+    footprint_broken = _with_surface_tokens(
+        replace(
+            transition,
+            footprint=replace(
+                transition.footprint,
+                observed_paths=(_SUBJECT, _SIBLING),
+            ),
+        ),
+        declared="eid-reused",
+        observed="eid-reused",
+    )
+    footprint = check_exact_node_replace_transition(footprint_broken)
+    assert type(footprint) is UndeclaredMutation
+    assert footprint.undeclared_paths == (_SIBLING,)
+
+
+def test_no_write_equal_identity_tokens_are_not_checked() -> None:
+    transition = _valid_no_write_transition()
+    result = check_exact_node_replace_idempotent_no_write(
+        _with_surface_tokens(transition, declared="eid-reused", observed="eid-reused")
+    )
+    assert type(result) is InvalidInput
+    assert type(result) is not Checked
+    assert "not computed" in result.detail
 
 
 def test_exact_node_replace_rejects_missing_declared_subject() -> None:
@@ -581,19 +632,19 @@ def test_adversarial_duplicate_attempted_member_rejected_at_carrier() -> None:
 
 
 def test_adversarial_alter_an_identity_assignment() -> None:
-    """Observed identity token diverges from the declared assignment."""
+    """A changed surface token is the same non-match as a reused token."""
 
     transition = _valid_transition()
-    broken = replace(
-        transition,
-        identity_effects=IdentityAddressEffects(
-            declared=transition.identity_effects.declared,
-            observed=(
-                IdentityAddressEffect(path=_SUBJECT, identity_token="id:forged-assignment"),
-            ),
-        ),
+    reused = _with_surface_tokens(
+        transition, declared="id:section-3", observed="id:section-3"
     )
-    _assert_rejected(broken, IdentityMismatch)
+    changed = _with_surface_tokens(
+        transition, declared="id:section-3", observed="id:forged-assignment"
+    )
+    reused_result = _assert_rejected(reused, InvalidInput)
+    changed_result = _assert_rejected(changed, InvalidInput)
+    assert reused_result == changed_result
+    assert "not computed" in reused_result.detail
 
 
 def test_adversarial_change_the_before_state_subject() -> None:
@@ -1035,7 +1086,10 @@ def test_every_checker_reject_detail_literal_is_live() -> None:
         assert isinstance(detail, str) and detail
         observed_details.add(detail)
 
-    # The accepted no-write detail literal is live through the accept path.
+    # The accepted detail literals are live through the accept paths.
+    accepted = check_exact_node_replace_transition(transition)
+    assert type(accepted) is Checked
+    observed_details.add(accepted.detail)
     accepted_no_write = check_exact_node_replace_idempotent_no_write(no_write)
     assert type(accepted_no_write) is Checked
     observed_details.add(accepted_no_write.detail)

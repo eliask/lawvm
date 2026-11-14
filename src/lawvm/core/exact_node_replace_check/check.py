@@ -1,8 +1,9 @@
 """Deterministic exact whole-node REPLACE transition checker.
 
 Verifies the closed relation among a REPLACE operation, exact before/after
-snapshots, receipt, footprint, and identity/address effects without executing
-mutation or consulting a producer.
+snapshots, receipt, and footprint without executing mutation or consulting
+a producer. A surface identity token is not provision identity: equal,
+changed, or reused tokens are not a match.
 """
 
 from typing import TypeAlias
@@ -11,6 +12,7 @@ from lawvm.core.exact_node_replace_check.carriers import (
     AddressPath,
     Checked,
     ExactNodeReplaceTransition,
+    IdentityAddressEffects,
     IdentityMismatch,
     IncompletePopulation,
     InvalidInput,
@@ -74,6 +76,23 @@ def _recompute_receipt_root(transition: ExactNodeReplaceTransition) -> str:
             "changed_paths": _paths_json(receipt.changed_paths),
         },
     )
+
+
+def _surface_identity_token_result(
+    identity_effects: IdentityAddressEffects,
+) -> InvalidInput | None:
+    """Refuse a surface token. Do not treat token equality as continuity.
+
+    Same address, label, text, or eId is not provision identity. An empty
+    effect population leaves identity uncomputed and does not decide the
+    subject, payload, or footprint relation.
+    """
+
+    if identity_effects.declared or identity_effects.observed:
+        return InvalidInput(
+            detail="surface identity token is not computed provision identity"
+        )
+    return None
 
 
 def check_exact_node_replace_transition(
@@ -164,18 +183,16 @@ def check_exact_node_replace_transition(
             detail="receipt claims a path that was not observed as changed"
         )
 
-    declared_keys = frozenset(
-        (item.path, item.identity_token) for item in identity_effects.declared
-    )
-    observed_keys = frozenset(
-        (item.path, item.identity_token) for item in identity_effects.observed
-    )
-    if declared_keys != observed_keys:
-        return IdentityMismatch(
-            detail="declared and observed identity/address effects disagree"
-        )
+    surface_token = _surface_identity_token_result(identity_effects)
+    if surface_token is not None:
+        return surface_token
 
-    return Checked()
+    return Checked(
+        detail=(
+            "exact whole-node replace structural relation holds; "
+            "provision identity not computed"
+        )
+    )
 
 
 def check_exact_node_replace_idempotent_no_write(
@@ -246,15 +263,13 @@ def check_exact_node_replace_idempotent_no_write(
     if receipt.changed_paths:
         return ReceiptMismatch(detail="idempotent no-write receipt cannot claim changed paths")
 
-    declared_keys = frozenset(
-        (item.path, item.identity_token) for item in identity_effects.declared
-    )
-    observed_keys = frozenset(
-        (item.path, item.identity_token) for item in identity_effects.observed
-    )
-    if declared_keys != observed_keys:
-        return IdentityMismatch(
-            detail="declared and observed identity/address effects disagree"
-        )
+    surface_token = _surface_identity_token_result(identity_effects)
+    if surface_token is not None:
+        return surface_token
 
-    return Checked(detail="exact whole-node replace idempotent no-write holds")
+    return Checked(
+        detail=(
+            "exact whole-node replace idempotent no-write holds; "
+            "provision identity not computed"
+        )
+    )
