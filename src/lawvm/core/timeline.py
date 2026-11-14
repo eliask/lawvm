@@ -3316,6 +3316,12 @@ def _write_admitted_timelines(
             emit_warnings=emit_warnings,
         )
 
+    if executable_ops and _history_input_committed_terminal_count(history_input):
+        raise ValueError(
+            "checked history with committed terminals refuses a nonempty "
+            "executable operation population"
+        )
+
     temporal_event_authority_bindings = tuple(
         _select_temporal_event_authority(
             event,
@@ -6629,6 +6635,42 @@ class TimelineCheckedHistoryCompositionRefusal(ValueError):
             "TIMELINE_CHECKED_HISTORY_COMPOSITION_REFUSED: "
             f"{disagreement.code.value}:{disagreement.path}:{disagreement.detail}"
         )
+
+
+def _history_input_committed_terminal_count(history_input: object) -> int:
+    """Count committed-version terminals on the admitted history input."""
+
+    terminals: list[TimelineCommittedVersionInput] = []
+    if type(history_input) is TimelineCheckedTransitionHistoryInputAccount:
+        terminals.extend(
+            terminal
+            for terminal in (
+                *history_input.member_terminals,
+                *history_input.account_residual_terminals,
+            )
+            if type(terminal) is TimelineCommittedVersionInput
+        )
+    elif type(history_input) is TimelineParentCheckedCompositionRelation:
+        for wave in history_input.composition.waves:
+            terminals.extend(
+                terminal
+                for terminal in (
+                    *wave.account.member_terminals,
+                    *wave.account.account_residual_terminals,
+                )
+                if type(terminal) is TimelineCommittedVersionInput
+            )
+    elif type(history_input) is OrdinaryCompositionCompileInput:
+        for wave in history_input.relation.composition.waves:
+            terminals.extend(
+                terminal
+                for terminal in (
+                    *wave.account.member_terminals,
+                    *wave.account.account_residual_terminals,
+                )
+                if type(terminal) is TimelineCommittedVersionInput
+            )
+    return len(terminals)
 
 
 def _compile_timelines_ex_captured(

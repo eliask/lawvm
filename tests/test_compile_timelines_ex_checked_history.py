@@ -839,6 +839,39 @@ def test_core1_account_lands_through_accepted_w1() -> None:
     assert result.required_effect_influence_account is account.influence_account
 
 
+def test_checked_committed_history_refuses_a_nonempty_executable_operation_population() -> None:
+    from lawvm.core.ir import LegalAddress
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import StructuralAction
+
+    account = _positive_account()
+    executable = LegalOperation(
+        op_id="checked-history-executable-op",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=OperationSource(statute_id="test/checked-history-source"),
+    )
+    with pytest.raises(
+        ValueError,
+        match="committed terminals refuses a nonempty executable operation population",
+    ):
+        compile_timelines_ex(
+            _statute(statute_id=_AFFECTED),
+            [executable],
+            checked_transition_history_input=account,
+        )
+
+    # An authority-excluded proposal never becomes executable, so it does not
+    # trip the guard.
+    compile_timelines_ex(
+        _statute(statute_id=_AFFECTED),
+        [_authority_excluded_operation()],
+        checked_transition_history_input=account,
+    )
+
+
 @pytest.mark.parametrize(
     ("terminal", "expected_species", "expected_influence_count"),
     [
