@@ -17,6 +17,7 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
     FPCP_IRREL_CONCLUSIONS_FRAME_V1,
     FPCP_IRREL_DOCUMENT_IDENTITY_V1,
+    FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1,
     FPCP_IRREL_PLAIN_BODY_NO_GROUPING_CUE_V1,
     FPCP_IRREL_PLAIN_BODY_NO_META_CLAUSE_V1,
     FPCP_IRREL_PREAMBLE_NO_META_CLAUSE_V1,
@@ -768,4 +769,17 @@ def test_generic_source_role_shortcut_is_refused_by_the_checker(
     assert (
         fpc.FpcpCheckViolation.IRRELEVANCE_LEMMA
         in composition.fpcp.check_violations
+    )
+
+
+def test_2022_1169_plain_scope_applies_fixed_date_commencement_grouping_lemma() -> None:
+    request = _request("2022/1169", FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1)
+    composition = body.compute_finland_body_fragment_composition(request)
+    assert composition.fpcp is not None
+    assert composition.fpcp.account is not None
+    assert any(
+        row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+        and row.irrelevance_rule_id
+        == FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1
+        for row in composition.fpcp.account.atom_dispositions
     )

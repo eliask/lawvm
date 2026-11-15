@@ -4311,6 +4311,18 @@ def produce_fragment_programme_claims(
             dispositions,
             source_scope,
         )
+        # The plain-section source-scope profile still needs the §8
+        # commencement-grouping lemma: a simple act-wide fixed-date
+        # commencement is not a genesis grouping dependency. Without this
+        # call the grouping row stays residual and the plain-direct-section
+        # programme closure is withheld even though the temporal claim was
+        # admitted.
+        dispositions = _apply_commencement_grouping_lemma(
+            request,
+            atoms,
+            dispositions,
+            tuple(occurrences),
+        )
         active_profile = (
             FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
         )
@@ -4891,6 +4903,12 @@ def check_fragment_programme_claims(
                 expected_atoms,
                 baseline_rows,
                 source_scope,
+            )
+            baseline_rows = _apply_commencement_grouping_lemma(
+                request,
+                expected_atoms,
+                baseline_rows,
+                tuple(readmitted.values()),
             )
     expected_dispositions: dict[tuple[str, str], AtomDispositionRow] = {}
     for row in baseline_rows:
