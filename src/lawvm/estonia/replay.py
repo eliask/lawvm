@@ -26,6 +26,7 @@ from typing import Any
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.filter_result import FilterResult, RejectedItem, filter_result_from_parts
 from lawvm.core.phase_result import Finding
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.replay_adjudication import CompileAdjudication, SourceAdjudication
@@ -1056,6 +1057,19 @@ _EE_COMMENCEMENT_DAY_FIRST_RE = re.compile(
     r"(\d{1,2})\.\s*([A-Za-zÕÄÖÜŠŽõäöüšž]+)\s+(\d{4})\.\s*a",
     re.IGNORECASE,
 )
+# One left-to-right scan yields the union of both date orders. Neither date
+# form can overlap another match of its own form, so the two independent
+# finditer passes this replaces visited exactly these start positions. The
+# zero-width lookaheads let the single scan also reach one form when it begins
+# inside the other form's span (for example a day-first date sharing a
+# year-first date's day and month).
+_EE_COMMENCEMENT_DATE_RE = compile_classifier_regex(
+    r"(?=(?:" + _EE_COMMENCEMENT_YEAR_FIRST_RE.pattern + r"))|(?=(?:"
+    + _EE_COMMENCEMENT_DAY_FIRST_RE.pattern
+    + r"))",
+    re.IGNORECASE,
+    classifier_id="ee.commencement_date_union",
+)
 
 
 def _ee_iso_from_year_day_month(year: str, day: str, month_token: str) -> str:
@@ -1087,12 +1101,15 @@ def _ee_source_act_commencement_replacement_dates_from_root(
                 continue
             if _EE_COMMENCEMENT_REPLACEMENT_ITEM_RE.search(item_text) is None:
                 continue
-            for match in _EE_COMMENCEMENT_YEAR_FIRST_RE.finditer(item_text):
-                iso = _ee_iso_from_year_day_month(match.group(1), match.group(2), match.group(3))
-                if iso:
-                    found.add(iso)
-            for match in _EE_COMMENCEMENT_DAY_FIRST_RE.finditer(item_text):
-                iso = _ee_iso_from_year_day_month(match.group(3), match.group(1), match.group(2))
+            for match in _EE_COMMENCEMENT_DATE_RE.finditer(item_text):
+                if match.group(1) is not None:
+                    iso = _ee_iso_from_year_day_month(
+                        match.group(1), match.group(2), match.group(3)
+                    )
+                else:
+                    iso = _ee_iso_from_year_day_month(
+                        match.group(6), match.group(4), match.group(5)
+                    )
                 if iso:
                     found.add(iso)
     return tuple(sorted(found))

@@ -925,11 +925,11 @@ _SE_SECTION_LABEL_LIST = (
     r"\s{0,3}(?:,|\s{1,5}och\s{1,5})?\s{0,3})+)"
 )
 _SE_REPLACE_SECTION_LABELS_RE = re.compile(
-    rf"(?:den\s+nya\s+)?{_SE_SECTION_LABEL_LIST}\s*§{{1,2}}",
+    r"(?:den\s+nya\s+)?" + _SE_SECTION_LABEL_LIST + r"\s*§{1,2}",
     re.IGNORECASE,
 )
 _SE_REPEAL_SECTION_LABELS_RE = re.compile(
-    rf"{_SE_SECTION_LABEL_LIST}\s*§{{1,2}}",
+    _SE_SECTION_LABEL_LIST + r"\s*§{1,2}",
     re.IGNORECASE,
 )
 

@@ -12675,7 +12675,7 @@ def _redesignate_such_renumber(
 # "<kind> <label-list>" where the kind word introduces a member of the same
 # level. The kind word repeats for each group within a side.
 _MULTI_KIND_GROUP_HEAD_RE = re.compile(
-    rf"(?P<kind>{_KIND_WORDS})s?\s+", re.IGNORECASE
+    r"(?P<kind>" + _KIND_WORDS + r")s?\s+", re.IGNORECASE
 )
 
 
