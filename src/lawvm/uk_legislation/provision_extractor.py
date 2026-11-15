@@ -9,18 +9,21 @@ from typing import Any, NamedTuple, cast
 
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.uk_legislation.xml_helpers import _RootScopedCache, _tag, _text_content
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # lxml _Element objects do not support weak references; use _RootScopedCache
 # so eviction is O(keys-for-this-root) via evict_source_root_caches() (§2.7).
 _INSTRUCTION_TEXT_CACHE: _RootScopedCache = _RootScopedCache()
-_NON_ALNUM_RE = re.compile(r"[^0-9a-zA-Z]")
-_FOR_SUBSTITUTE_INSTRUCTION_RE = re.compile(r"\bfor\b.+\bsubstitute\b")
+_NON_ALNUM_RE = compile_classifier_regex(r"[^0-9a-zA-Z]", classifier_id="uk_legislation.provision_extractor.module.16", enable_prefilter=False)
+_FOR_SUBSTITUTE_INSTRUCTION_RE = compile_classifier_regex(r"\bfor\b.+\bsubstitute\b", classifier_id="uk_legislation.provision_extractor.module.17", enable_prefilter=True)
 _TRAILING_INSERT_OR_SUBSTITUTE_RE = re.compile(r"\b(?:insert|substitute)\s*[—-]?\s*$")
-_INSERT_BEFORE_AFTER_QUOTE_RE = re.compile(r"\binsert\s+(?:before|after)\s+[“\"']", re.I)
+_INSERT_BEFORE_AFTER_QUOTE_RE = compile_classifier_regex(r"\binsert\s+(?:before|after)\s+[“\"']", re.I, classifier_id="uk_legislation.provision_extractor.module.19", enable_prefilter=True)
 _LEADING_ZERO_LABEL_RE = re.compile(r"0+([0-9]+)([a-z]*)", re.I)
-_APPROPRIATE_PLACE_ALPHA_ORDER_RE = re.compile(
+_APPROPRIATE_PLACE_ALPHA_ORDER_RE = compile_classifier_regex(
     r"\bat\s+the\s+appropriate\s+place,?\s+in\s+alphabetical\s+order",
     re.I,
+    classifier_id="uk_legislation.provision_extractor.module.21",
+    enable_prefilter=True,
 )
 
 
@@ -203,31 +206,33 @@ def _norm_prov_ref(ref: str) -> str:
     return _NON_ALNUM_RE.sub("", ref).lower()
 
 
-_NUM_ALPHA_RE = re.compile(r"(\d+)([a-z]+)", flags=re.I)
-_REF_SPLIT_RE = re.compile(r"[\s.()]+")
-_REF_ABBREVIATION_DOT_RE = re.compile(
+_NUM_ALPHA_RE = compile_classifier_regex(r"(\d+)([a-z]+)", flags=re.I, classifier_id="uk_legislation.provision_extractor.module.206", enable_prefilter=True)
+_REF_SPLIT_RE = compile_classifier_regex(r"[\s.()]+", classifier_id="uk_legislation.provision_extractor.module.207", enable_prefilter=False)
+_REF_ABBREVIATION_DOT_RE = compile_classifier_regex(
     r"\b(Sch|paras?|ss?|s|Pt|Ch|arts?|regs?)\.(?=[0-9A-Za-z])",
     flags=re.I,
+    classifier_id="uk_legislation.provision_extractor.module.208",
+    enable_prefilter=False,
 )
 _REF_NORMALIZATION_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\bSch\.", re.I), "schedule"),
-    (re.compile(r"\bSch\b", re.I), "schedule"),
-    (re.compile(r"\bpara\.", re.I), "paragraph"),
-    (re.compile(r"\bparas\.", re.I), "paragraph"),
-    (re.compile(r"\bparas?\b", re.I), "paragraph"),
-    (re.compile(r"\bs\.", re.I), "section"),
-    (re.compile(r"\bss\.", re.I), "section"),
-    (re.compile(r"\bPt\.", re.I), "part"),
-    (re.compile(r"\bPt\b", re.I), "part"),
-    (re.compile(r"\bCh\.", re.I), "chapter"),
-    (re.compile(r"\barts\.", re.I), "article"),
-    (re.compile(r"\bart\.", re.I), "article"),
-    (re.compile(r"\bregs\.", re.I), "regulation"),
-    (re.compile(r"\breg\.", re.I), "regulation"),
-    (re.compile(r"\bannex\b", re.I), "schedule"),
-    (re.compile(r"\bpoints?\b", re.I), "paragraph"),
-    (re.compile(r"\bArticle\b", re.I), "article"),
-    (re.compile(r"\bRule\b", re.I), "rule"),
+    (compile_classifier_regex(r"\bSch\.", re.I, classifier_id="uk_legislation.provision_extractor.module.213", enable_prefilter=False), "schedule"),
+    (compile_classifier_regex(r"\bSch\b", re.I, classifier_id="uk_legislation.provision_extractor.module.214", enable_prefilter=False), "schedule"),
+    (compile_classifier_regex(r"\bpara\.", re.I, classifier_id="uk_legislation.provision_extractor.module.215", enable_prefilter=False), "paragraph"),
+    (compile_classifier_regex(r"\bparas\.", re.I, classifier_id="uk_legislation.provision_extractor.module.216", enable_prefilter=False), "paragraph"),
+    (compile_classifier_regex(r"\bparas?\b", re.I, classifier_id="uk_legislation.provision_extractor.module.217", enable_prefilter=False), "paragraph"),
+    (compile_classifier_regex(r"\bs\.", re.I, classifier_id="uk_legislation.provision_extractor.module.218", enable_prefilter=False), "section"),
+    (compile_classifier_regex(r"\bss\.", re.I, classifier_id="uk_legislation.provision_extractor.module.219", enable_prefilter=False), "section"),
+    (compile_classifier_regex(r"\bPt\.", re.I, classifier_id="uk_legislation.provision_extractor.module.220", enable_prefilter=False), "part"),
+    (compile_classifier_regex(r"\bPt\b", re.I, classifier_id="uk_legislation.provision_extractor.module.221", enable_prefilter=False), "part"),
+    (compile_classifier_regex(r"\bCh\.", re.I, classifier_id="uk_legislation.provision_extractor.module.222", enable_prefilter=False), "chapter"),
+    (compile_classifier_regex(r"\barts\.", re.I, classifier_id="uk_legislation.provision_extractor.module.223", enable_prefilter=False), "article"),
+    (compile_classifier_regex(r"\bart\.", re.I, classifier_id="uk_legislation.provision_extractor.module.224", enable_prefilter=False), "article"),
+    (compile_classifier_regex(r"\bregs\.", re.I, classifier_id="uk_legislation.provision_extractor.module.225", enable_prefilter=False), "regulation"),
+    (compile_classifier_regex(r"\breg\.", re.I, classifier_id="uk_legislation.provision_extractor.module.226", enable_prefilter=False), "regulation"),
+    (compile_classifier_regex(r"\bannex\b", re.I, classifier_id="uk_legislation.provision_extractor.module.227", enable_prefilter=False), "schedule"),
+    (compile_classifier_regex(r"\bpoints?\b", re.I, classifier_id="uk_legislation.provision_extractor.module.228", enable_prefilter=False), "paragraph"),
+    (compile_classifier_regex(r"\bArticle\b", re.I, classifier_id="uk_legislation.provision_extractor.module.229", enable_prefilter=False), "article"),
+    (compile_classifier_regex(r"\bRule\b", re.I, classifier_id="uk_legislation.provision_extractor.module.230", enable_prefilter=False), "rule"),
 )
 _SEQUENCE_KIND_TOKENS = {
     "schedule",

@@ -201,8 +201,8 @@ class SESourceBundle:
     official_artifacts: SEOfficialArtifacts | None = None
 
 
-_WS_RE = re.compile(r"\s+")
-_PAGE_NUMBER_RE = re.compile(r"^\d+$")
+_WS_RE = compile_classifier_regex(r"\s+", classifier_id="sweden.fetch.module.204", enable_prefilter=False)
+_PAGE_NUMBER_RE = compile_classifier_regex(r"^\d+$", classifier_id="sweden.fetch.module.205", enable_prefilter=True)
 _SFS_HEADER_RE = compile_classifier_regex(
     r"^SFS\s+\d{4}:\d+[a-zA-Z]?$",
     re.IGNORECASE,
@@ -215,7 +215,7 @@ _SE_TABLE_ROW_SIGNATURE_RE = compile_classifier_regex(
 _SE_LOWERING_SKIP_KIND = "se_official_effect_lowering_skipped"
 _SE_ZERO_EFFECT_KIND = "se_official_non_amending_act_ops_skipped"
 _PAGE_FURNITURE_RE = re.compile(r"^(Sida|Page)\s+\d+(\s+av\s+\d+)?$", re.IGNORECASE)
-_DIGIT_GARBAGE_RE = re.compile(r"^[0-9:;.,()\-\s]{8,}$")
+_DIGIT_GARBAGE_RE = compile_classifier_regex(r"^[0-9:;.,()\-\s]{8,}$", classifier_id="sweden.fetch.module.218", enable_prefilter=True)
 # Swedish SFS statute-citation reference line — the standard cross-reference
 # shape ``\((\d{4}:\d+)\)\.?`` as a bare standalone line: optional leading
 # opening parenthesis, the four-digit year, a colon, the running statute
@@ -227,19 +227,21 @@ _DIGIT_GARBAGE_RE = re.compile(r"^[0-9:;.,()\-\s]{8,}$")
 # provision's body (real witness: SFS 2001:223 §2a replacement text ended
 # "...i gymnasieförordningen\n(1992:394)." — that "(1992:394)." line was
 # treated as digit garbage and dropped).
-_SE_SFS_CITATION_REFERENCE_LINE_RE = re.compile(
+_SE_SFS_CITATION_REFERENCE_LINE_RE = compile_classifier_regex(
     r"^\(?\d{4}:\d+\)?\.?\s*$",
     re.IGNORECASE,
+    classifier_id="sweden.fetch.module.230",
+    enable_prefilter=True,
 )
-_RK_UTFARDAD_RE = re.compile(r"Utfärdad:</span>\s*([0-9]{4}-[0-9]{2}-[0-9]{2})", re.IGNORECASE)
-_SE_ATTRIBUTION_SFS_RE = re.compile(r"(?:Förordning|Lag)\s+\((\d{4}:\d+)\)\.?\s*$", re.IGNORECASE)
+_RK_UTFARDAD_RE = compile_classifier_regex(r"Utfärdad:</span>\s*([0-9]{4}-[0-9]{2}-[0-9]{2})", re.IGNORECASE, classifier_id="sweden.fetch.module.234", enable_prefilter=True)
+_SE_ATTRIBUTION_SFS_RE = compile_classifier_regex(r"(?:Förordning|Lag)\s+\((\d{4}:\d+)\)\.?\s*$", re.IGNORECASE, classifier_id="sweden.fetch.module.235", enable_prefilter=True)
 _SE_RENUMBER_PLACEHOLDER_SFS_RE = re.compile(
     r"Har betecknats\s+.+?\s+genom\s+(?:förordning|lag)\s+\((\d{4}:\d+)\)\.?",
     re.IGNORECASE,
 )
 _CLOUDFLARE_BLOCK_RE = re.compile(rb"(?:Attention Required|cloudflare|cf-browser-verification)", re.IGNORECASE)
-_LEGACY_SFSPDF_PDF_RE = re.compile(r'href="(?P<href>/SFSdoc/\d{2}/\d+\.PDF)"', re.IGNORECASE)
-_SE_DOC_URL_RE = re.compile(r"^https://svenskforfattningssamling\.se/doc/(?P<year>\d{4})(?P<number>\d+)\.html$")
+_LEGACY_SFSPDF_PDF_RE = compile_classifier_regex(r'href="(?P<href>/SFSdoc/\d{2}/\d+\.PDF)"', re.IGNORECASE, classifier_id="sweden.fetch.module.241", enable_prefilter=True)
+_SE_DOC_URL_RE = compile_classifier_regex(r"^https://svenskforfattningssamling\.se/doc/(?P<year>\d{4})(?P<number>\d+)\.html$", classifier_id="sweden.fetch.module.242", enable_prefilter=True)
 _SE_FETCH_RETRY_ATTEMPTS = 5
 _SE_FETCH_RETRY_INITIAL_DELAY_SECONDS = 0.5
 _SE_FETCH_RETRY_MAX_DELAY_SECONDS = 8.0
@@ -349,9 +351,11 @@ def se_rk_current_url(sfs_id: str) -> str:
     return f"https://rkrattsbaser.gov.se/sfst?bet={sfs_id}"
 
 
-_SE_SFST_BODY_RE = re.compile(
+_SE_SFST_BODY_RE = compile_classifier_regex(
     r'<div class="result-box-text body-text">(?P<body>.*?)</div>',
     re.DOTALL,
+    classifier_id="sweden.fetch.module.352",
+    enable_prefilter=True,
 )
 _SE_SFST_UTFARDAD_RE = re.compile(r"Utf\xe4rdad\s*:?\s*(\d{4}-\d{2}-\d{2})")
 _SE_SFST_ANDRING_RE = re.compile(r"\xc4ndring inf\xf6rd\s*:?\s*(t\.o\.m\. SFS [\d:]+)")
@@ -443,8 +447,10 @@ def ingest_se_rk_current_from_sfst_archive(
     return True
 
 
-_SE_OFFICIAL_OPS_LOCATOR_RE = re.compile(
-    r"^se://sfs/(?P<sfs_id>\d{4}:\d+[a-zA-Z]?)/official\.ops\.json$"
+_SE_OFFICIAL_OPS_LOCATOR_RE = compile_classifier_regex(
+    r"^se://sfs/(?P<sfs_id>\d{4}:\d+[a-zA-Z]?)/official\.ops\.json$",
+    classifier_id="sweden.fetch.module.446",
+    enable_prefilter=True,
 )
 
 
@@ -471,7 +477,7 @@ def _se_sfs_sort_key(sfs_id: str) -> tuple[int, int, str]:
 # EARLIER amendment, so when this stamp names an SFS strictly later than the
 # amendment being replayed, an oracle disagreement is a dating artifact (correct
 # replay vs a later consolidation), not a content error.
-_SE_ANDRING_INFORD_SFS_RE = re.compile(r"SFS\s+(\d{4}:\d+[a-zA-Z]?)")
+_SE_ANDRING_INFORD_SFS_RE = compile_classifier_regex(r"SFS\s+(\d{4}:\d+[a-zA-Z]?)", classifier_id="sweden.fetch.module.474", enable_prefilter=True)
 
 
 def _se_parse_andring_inford_sfs(stamp: str | None) -> str | None:
@@ -847,14 +853,14 @@ _SE_COMPARE_NORMALIZATION_RULES = (
         rule_class="presentation_cleanup",
         kind="regex",
         description="Ignore trailing Förordning attribution suffixes in comparison text.",
-        pattern=re.compile(r"\s*Förordning\s+\(\d{4}:\d+\)\.\s*$"),
+        pattern=compile_classifier_regex(r"\s*Förordning\s+\(\d{4}:\d+\)\.\s*$", classifier_id="sweden.fetch.module.850", enable_prefilter=False),
     ),
     ComparisonNormalizationRule(
         name="se_compare_leading_section_number",
         rule_class="presentation_cleanup",
         kind="regex",
         description="Ignore publisher-leading section numbers before capitalized text.",
-        pattern=re.compile(r"^\d+\s+(?=[A-ZÅÄÖ])"),
+        pattern=compile_classifier_regex(r"^\d+\s+(?=[A-ZÅÄÖ])", classifier_id="sweden.fetch.module.857", enable_prefilter=False),
     ),
     ComparisonNormalizationRule(
         name="se_compare_inline_list_numbering",
@@ -871,7 +877,7 @@ _SE_COMPARE_NORMALIZATION_RULES = (
             "body replayed as 'Väg En sådan väg...' while cached text kept "
             "'Väg 1. En sådan väg...')."
         ),
-        pattern=re.compile(r"(?<=\s)\d+\.\s+(?=[a-zåäöA-ZÅÄÖ])"),
+        pattern=compile_classifier_regex(r"(?<=\s)\d+\.\s+(?=[a-zåäöA-ZÅÄÖ])", classifier_id="sweden.fetch.module.874", enable_prefilter=False),
     ),
     # Mirror of the Förordning trailing-attribution rule for the Lag counterpart.
     # A consolidated RK surface tags each amended provision with the amending
@@ -884,7 +890,7 @@ _SE_COMPARE_NORMALIZATION_RULES = (
         rule_class="presentation_cleanup",
         kind="regex",
         description="Ignore trailing Lag attribution suffixes in comparison text.",
-        pattern=re.compile(r"\s*Lag\s+\(\d{4}:\d+\)\.\s*$"),
+        pattern=compile_classifier_regex(r"\s*Lag\s+\(\d{4}:\d+\)\.\s*$", classifier_id="sweden.fetch.module.887", enable_prefilter=False),
     ),
     # Trailing preparatory-work provenance citations ("Prop." / "Jfr prop."),
     # e.g. "... skall tillämpas. Prop. 2001/02:1." or "Jfr prop. 1999/2000:23.".
@@ -910,7 +916,7 @@ _SE_COMPARE_NORMALIZATION_RULES = (
         rule_class="presentation_cleanup",
         kind="regex",
         description="Normalize alphabetic list-enumerator label case/spacing (a)/A)) for comparison.",
-        pattern=re.compile(r"(?:(?<=\s)|^)([A-Za-z]{1,2})\)\s+"),
+        pattern=compile_classifier_regex(r"(?:(?<=\s)|^)([A-Za-z]{1,2})\)\s+", classifier_id="sweden.fetch.module.913", enable_prefilter=False),
         replacement=lambda m: f"{m.group(1).lower()}) ",
     ),
 )
@@ -930,9 +936,11 @@ def _normalize_compare_text(text: str) -> str:
 # genuine-mismatch rate without telling LawVM anything about replay quality —
 # the auditor just sees a stub-vs-empty diff for a section the official
 # consolidation decided to keep as a tombstone.
-_SE_REPEAL_STUB_RE = re.compile(
+_SE_REPEAL_STUB_RE = compile_classifier_regex(
     r"^\s*Har\s+upphävts\s+genom\s+(?:förordning|lag)\s+\(\d{4}:\d+\)\.?\s*$",
     re.IGNORECASE,
+    classifier_id="sweden.fetch.module.933",
+    enable_prefilter=True,
 )
 
 

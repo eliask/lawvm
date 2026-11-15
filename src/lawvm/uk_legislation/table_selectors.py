@@ -43,6 +43,7 @@ from lawvm.uk_legislation.xml_helpers import (
     _tag,
     _text_content,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 UK_TABLE_ENTRY_INLINE_TEXT_RULE_ID = "uk_effect_table_entry_inline_text_insertion"
 UK_TABLE_ENTRY_RELATING_TEXT_RULE_ID = "uk_effect_table_entry_relating_text_patch"
@@ -334,11 +335,13 @@ _UK_COLUMN_TOKEN_PATTERN = (
     r"(?:(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)"
     r"\s+column|column\s+\d+)"
 )
-_UK_QUOTED_PAYLOAD_RE = re.compile(r"[“\"'‘].*?[”\"'’]")
+_UK_QUOTED_PAYLOAD_RE = compile_classifier_regex(r"[“\"'‘].*?[”\"'’]", classifier_id="uk_legislation.table_selectors.module.337", enable_prefilter=False)
 _UK_NAMED_QUOTED_PAYLOAD_PATTERN = r"[“\"'‘](?P<{name}>.*?)[”\"'’]"
-_UK_THAT_ACT_SCHEDULE_COLUMN_RE = re.compile(
+_UK_THAT_ACT_SCHEDULE_COLUMN_RE = compile_classifier_regex(
     r"\bthat\s+(?:act|schedule|column)\b",
     re.I,
+    classifier_id="uk_legislation.table_selectors.module.339",
+    enable_prefilter=True,
 )
 _UK_EXPLICIT_NAMED_ACT_REFERENCE_RE = re.compile(
     r"\b(?:the\s+)?[A-Z][^;\n]{0,120}\bAct\s+\d{4}\b",
@@ -349,16 +352,20 @@ _UK_EXPLICIT_NAMED_SCHEDULE_REFERENCE_RE = re.compile(
     r"(?:FA|CTA|TMA|ICTA)\s+\d{4}\b))?",
     re.I,
 )
-_UK_ENTRIES_RE = re.compile(r"\bentries\b", re.I)
-_UK_ENTRY_OR_ENTRIES_RE = re.compile(r"\b(?:entry|entries)\b", re.I)
-_UK_TABLE_TEXT_MUTATION_VERB_RE = re.compile(
+_UK_ENTRIES_RE = compile_classifier_regex(r"\bentries\b", re.I, classifier_id="uk_legislation.table_selectors.module.352", enable_prefilter=True)
+_UK_ENTRY_OR_ENTRIES_RE = compile_classifier_regex(r"\b(?:entry|entries)\b", re.I, classifier_id="uk_legislation.table_selectors.module.353", enable_prefilter=True)
+_UK_TABLE_TEXT_MUTATION_VERB_RE = compile_classifier_regex(
     r"\b(?:omit|omitted|repeal|repealed|insert|substitut)\b",
     re.I,
+    classifier_id="uk_legislation.table_selectors.module.354",
+    enable_prefilter=True,
 )
-_UK_OMIT_REPEAL_VERB_RE = re.compile(r"\b(?:omit|omitted|repeal|repealed)\b", re.I)
-_UK_OMISSION_SUFFIX_RE = re.compile(
+_UK_OMIT_REPEAL_VERB_RE = compile_classifier_regex(r"\b(?:omit|omitted|repeal|repealed)\b", re.I, classifier_id="uk_legislation.table_selectors.module.358", enable_prefilter=True)
+_UK_OMISSION_SUFFIX_RE = compile_classifier_regex(
     r"\bshall\s+be\s+omitted\b|\bare\s+omitted\b|\bis\s+omitted\b",
     re.I,
+    classifier_id="uk_legislation.table_selectors.module.359",
+    enable_prefilter=True,
 )
 _UK_TABLE_COLUMN_REFERENCES_SUBSTITUTION_RE = re.compile(
     r"\bfor\s+(?:the\s+)?references?\s+to\s+(?P<original>.+?)\s+"
@@ -366,11 +373,13 @@ _UK_TABLE_COLUMN_REFERENCES_SUBSTITUTION_RE = re.compile(
     + _UK_NAMED_QUOTED_PAYLOAD_PATTERN.format(name="replacement"),
     re.I,
 )
-_UK_TABLE_EACH_COLUMN_FINAL_WORDS_INSERT_RE = re.compile(
+_UK_TABLE_EACH_COLUMN_FINAL_WORDS_INSERT_RE = compile_classifier_regex(
     r"\bwords\s+[“\"'‘](?P<payload>[^”\"'’]{1,400})[”\"'’]\s+"
     r"(?:shall\s+be|is|are)\s+(?:added|inserted)\s+at\s+the\s+end\s+"
     r"of\s+each\s+column\b",
     re.I,
+    classifier_id="uk_legislation.table_selectors.module.369",
+    enable_prefilter=True,
 )
 _UK_TABLE_FIRST_SECOND_COLUMNS_INSERT_RE = re.compile(
     r"\b(?:there\s+(?:shall\s+be|is|are)\s+inserted|insert(?:ed)?)\s+"
@@ -416,24 +425,30 @@ _UK_TABLE_ROW_COLUMN_CONTEXT_RE = re.compile(
     r"\s+column\b",
     re.I,
 )
-_UK_TABLE_CHILD_ANCHOR_INSERT_RE = re.compile(
+_UK_TABLE_CHILD_ANCHOR_INSERT_RE = compile_classifier_regex(
     r"\b(?P<direction>after|before)\s+"
     r"(?P<anchor_kind>paragraph|sub-?paragraph)\s*"
     r"\((?P<anchor>[0-9A-Za-z]+)\)\s+insert(?:\b|\s*[—-])",
     re.I,
+    classifier_id="uk_legislation.table_selectors.module.419",
+    enable_prefilter=True,
 )
-_UK_TABLE_OR_COLUMN_TOKEN_RE = re.compile(r"\b(?:table|column|columns)\b")
-_UK_TABLE_ENTRY_TOKEN_RE = re.compile(r"\b(?:entry|entries)\b")
+_UK_TABLE_OR_COLUMN_TOKEN_RE = compile_classifier_regex(r"\b(?:table|column|columns)\b", classifier_id="uk_legislation.table_selectors.module.436", enable_prefilter=True)
+_UK_TABLE_ENTRY_TOKEN_RE = compile_classifier_regex(r"\b(?:entry|entries)\b", classifier_id="uk_legislation.table_selectors.module.437", enable_prefilter=True)
 _UK_TABLE_AFTER_ENTRY_LABEL_RE = re.compile(
     r"\bafter\s+(?:that\s+)?entry\s+[0-9A-Za-z]+\b"
 )
-_UK_TABLE_AFTER_THAT_ENTRY_RE = re.compile(r"\bafter\s+that\s+entry\b")
-_UK_TABLE_AFTER_RELATING_ENTRY_RE = re.compile(
-    r"\bafter\s+the\s+entry\s+in\s+the\s+table\s+relating\s+to\b"
+_UK_TABLE_AFTER_THAT_ENTRY_RE = compile_classifier_regex(r"\bafter\s+that\s+entry\b", classifier_id="uk_legislation.table_selectors.module.441", enable_prefilter=True)
+_UK_TABLE_AFTER_RELATING_ENTRY_RE = compile_classifier_regex(
+    r"\bafter\s+the\s+entry\s+in\s+the\s+table\s+relating\s+to\b",
+    classifier_id="uk_legislation.table_selectors.module.442",
+    enable_prefilter=True,
 )
-_UK_TABLE_APPROPRIATE_PLACE_RE = re.compile(r"\bat\s+the\s+appropriate\s+place\b")
-_UK_TABLE_ENTRY_OR_COLUMN_TOKEN_RE = re.compile(
-    r"\b(?:table|column|columns|entry|entries)\b"
+_UK_TABLE_APPROPRIATE_PLACE_RE = compile_classifier_regex(r"\bat\s+the\s+appropriate\s+place\b", classifier_id="uk_legislation.table_selectors.module.445", enable_prefilter=True)
+_UK_TABLE_ENTRY_OR_COLUMN_TOKEN_RE = compile_classifier_regex(
+    r"\b(?:table|column|columns|entry|entries)\b",
+    classifier_id="uk_legislation.table_selectors.module.446",
+    enable_prefilter=True,
 )
 _UK_TABLE_STRUCTURAL_SUBSTITUTION_RE = re.compile(
     r"\bfor\s+(?P<kind>paragraph|subsection)\s+\(?[0-9A-Za-z]+\)?\s+"
@@ -537,10 +552,12 @@ _UK_SOURCE_PARENT_TABLE_ENTRY_FOLLOWING_REPLACEMENT_RE = re.compile(
     r"substitut(?:ed|e)\s+(?:the\s+)?following\s+entries\b",
     re.I,
 )
-_UK_TABLE_ENTRY_ROW_REPLACE_DIRECT_TEXT_ENTRY_RE = re.compile(
+_UK_TABLE_ENTRY_ROW_REPLACE_DIRECT_TEXT_ENTRY_RE = compile_classifier_regex(
     r"^(?:sections?|regulations?|paragraphs?|schedules?)\s+"
     r"[A-Za-z0-9][^—–-]{0,260}$",
     re.I,
+    classifier_id="uk_legislation.table_selectors.module.551",
+    enable_prefilter=True,
 )
 _SOURCE_PARENT_TABLE_COLUMN_END_INSERT_RE = re.compile(
     r"\bat\s+the\s+end\s+of\s+(?:the\s+)?"
@@ -1031,10 +1048,12 @@ def _source_instruction_surface(text: str) -> str:
     return _UK_QUOTED_PAYLOAD_RE.sub("", text)
 
 
-_UK_SOURCE_EXPLICIT_CARRIER_SECTION_RE = re.compile(
+_UK_SOURCE_EXPLICIT_CARRIER_SECTION_RE = compile_classifier_regex(
     r"\bin\s+(?:section|s\.|paragraph|para\.|schedule|sch\.|chapter|part|pt\.)\s+"
     r"[0-9]+[A-Z]*\b",
     re.I,
+    classifier_id="uk_legislation.table_selectors.module.1045",
+    enable_prefilter=True,
 )
 
 

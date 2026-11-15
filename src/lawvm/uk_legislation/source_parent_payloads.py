@@ -23,6 +23,7 @@ from lawvm.uk_legislation.target_parser import _parse_affected_target, _split_me
 from lawvm.uk_legislation.xml_helpers import _direct_structural_num, _tag
 from lawvm.uk_legislation.xml_helpers import _text_content
 from lawvm.uk_legislation.uk_grafter import _clean_num
+from lawvm.core.regex_safety import compile_classifier_regex
 
 UK_SOURCE_PARENT_SUBSTITUTION_RANGE_PAYLOAD_RULE_ID = (
     "uk_effect_source_parent_substitution_range_payload_lowered"
@@ -97,9 +98,11 @@ UK_SOURCE_CARRIED_INSERTED_SUBSECTION_CHILD_RANGE_SUBSTITUTION_PAYLOAD_SHAPE_REJ
     "uk_effect_source_carried_inserted_subsection_child_range_substitution_payload_shape_rejected"
 )
 
-_SOURCE_PREVIOUS_THAT_ENTRY_INSERT_RE = re.compile(
+_SOURCE_PREVIOUS_THAT_ENTRY_INSERT_RE = compile_classifier_regex(
     r"\bafter\s+that\s+entry\s+insert\b",
     flags=re.I,
+    classifier_id="uk_legislation.source_parent_payloads.module.100",
+    enable_prefilter=True,
 )
 _SOURCE_PREVIOUS_ENTRY_ANTECEDENT_RE = re.compile(
     r"\bbefore\s+(?:the\s+)?entry\s+(?:relating\s+to|relation\s+to|for)\s+"
@@ -226,19 +229,25 @@ SOURCE_PARENT_TABLE_FIRST_SECOND_COLUMNS_INSERT_RE = re.compile(
 # Includes ASCII space/dot and Unicode closing-quote chars that legislation PDFs use.
 _PAYLOAD_RSTRIP = " .\u201d\u2019"
 
-_SOURCE_PARENT_SUBSTITUTION_RANGE_RE = re.compile(
+_SOURCE_PARENT_SUBSTITUTION_RANGE_RE = compile_classifier_regex(
     r"\bfor\s+(?P<kind>sub-?paragraphs?|paragraphs?|subsections?)\s+"
     r"\((?P<start>[0-9A-Za-z]+)\)\s+to\s+\((?P<end>[0-9A-Za-z]+)\)\s+"
     r"(?:(?:there (?:is|are) )?substituted|substitute)\b",
     flags=re.I,
+    classifier_id="uk_legislation.source_parent_payloads.module.229",
+    enable_prefilter=True,
 )
-_SOURCE_PARENT_AT_END_ADDED_RE = re.compile(
+_SOURCE_PARENT_AT_END_ADDED_RE = compile_classifier_regex(
     r"\bat\s+the\s+end\b\s+(?:there (?:is|are) )?(?:added|inserted|insert)\b",
     flags=re.I,
+    classifier_id="uk_legislation.source_parent_payloads.module.235",
+    enable_prefilter=True,
 )
-_SOURCE_PARENT_WHOLE_SCHEDULE_INSERT_RE = re.compile(
+_SOURCE_PARENT_WHOLE_SCHEDULE_INSERT_RE = compile_classifier_regex(
     r"\b(?:following )?Schedule\s+is\s+inserted\s+after\s+Schedule\b",
     flags=re.I,
+    classifier_id="uk_legislation.source_parent_payloads.module.239",
+    enable_prefilter=True,
 )
 
 _UK_SOURCE_PAYLOAD_TAG_KIND = {
@@ -252,20 +261,24 @@ _UK_SOURCE_PAYLOAD_TAG_KIND = {
     "P4": "subparagraph",
 }
 
-_UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_REF_RE = re.compile(
+_UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_REF_RE = compile_classifier_regex(
     r"^\s*s\.\s*(?P<section>[0-9A-Za-z]+)\s*"
     r"\((?P<subsection>[0-9A-Za-z]+)\)\s*"
     r"\((?P<start>[a-z])\)\s*-\s*\((?P<end>[a-z])\)\s+and\s+semicolon\s*$",
     flags=re.I,
+    classifier_id="uk_legislation.source_parent_payloads.module.255",
+    enable_prefilter=True,
 )
 # Backreference (?P=row_label) replaced with [a-z]
 # (semantically equivalent — the row label is always a single letter);
 # \s+ inside the optional group replaced with literal ' ' (normalised text);
 # .+? bounded to .{0,2000} with terminal $ (payload stripped by caller).
-_UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_TEXT_RE = re.compile(
+_UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_TEXT_RE = compile_classifier_regex(
     r"^\s*(?P<row_label>[a-z]) (?:[a-z] )?after\s+paragraph\s+\((?P<anchor>[a-z])\),\s*"
     r"insert (?P<payload>.{0,2000})$",
     flags=re.I | re.S,
+    classifier_id="uk_legislation.source_parent_payloads.module.265",
+    enable_prefilter=True,
 )
 _UK_AT_END_PARAGRAPH_OMIT_FULL_STOP_INSERT_LABELLED_SERIES_TEXT_RE = re.compile(
     r"^\s*(?:(?:[0-9A-Za-z]+|[ivxlcdm]+)\s+){0,3}"
@@ -273,16 +286,20 @@ _UK_AT_END_PARAGRAPH_OMIT_FULL_STOP_INSERT_LABELLED_SERIES_TEXT_RE = re.compile(
     r"omit\s+the\s+full-stop\s+and\s+insert\s*[—–-]\s*(?P<payload>.{0,2000})$",
     flags=re.I | re.S,
 )
-_UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_REF_RE = re.compile(
+_UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_REF_RE = compile_classifier_regex(
     r"^\s*s\.\s*(?P<section>[0-9A-Za-z]+)\s*"
     r"\((?P<subsection>[0-9A-Za-z]+)\)\s*"
     r"\((?P<label>[a-z]+)\)\s*$",
     flags=re.I,
+    classifier_id="uk_legislation.source_parent_payloads.module.276",
+    enable_prefilter=True,
 )
-_UK_SECTION_SUBSECTION_REF_RE = re.compile(
+_UK_SECTION_SUBSECTION_REF_RE = compile_classifier_regex(
     r"^\s*s\.\s*(?P<section>[0-9A-Za-z]+)\s*"
     r"\((?P<subsection>[0-9A-Za-z]+)\)\s*$",
     flags=re.I,
+    classifier_id="uk_legislation.source_parent_payloads.module.282",
+    enable_prefilter=True,
 )
 # \s+ between label and text replaced with ' '
 # (normalised text); .+? bounded to .{0,2000} with terminal $ (caller strips).
@@ -303,10 +320,12 @@ _UK_AFTER_PARAGRAPH_INSERT_BLOCK_AMENDMENT_INSTRUCTION_RE = re.compile(
     r"\bafter\s+paragraph\s+\((?P<anchor>[a-z]+)\),?\s*insert\s*[—–-]?\s*$",
     flags=re.I | re.S,
 )
-_UK_AFTER_SECTION_SUBSECTION_RANGE_INSERT_REF_RE = re.compile(
+_UK_AFTER_SECTION_SUBSECTION_RANGE_INSERT_REF_RE = compile_classifier_regex(
     r"^\s*s\.\s*(?P<section>[0-9A-Za-z]+)\s*"
     r"\((?P<start>[0-9A-Za-z]+)\s*-\s*(?P<end>[0-9A-Za-z]+)\)\s*$",
     flags=re.I,
+    classifier_id="uk_legislation.source_parent_payloads.module.306",
+    enable_prefilter=True,
 )
 # \s+ inside optional group → literal ' ' (normalised
 # text); "shall be" written as literal to avoid nested \s+ inside optional.
@@ -324,17 +343,23 @@ _UK_AT_END_SECTION_SUBSECTION_BLOCK_AMENDMENT_INSTRUCTION_RE = re.compile(
 )
 # "or\s+" inside optional group → "or " (literal
 # space; normalised text).
-_UK_LABELLED_SERIES_ITEM_RE = re.compile(
+_UK_LABELLED_SERIES_ITEM_RE = compile_classifier_regex(
     r"(?:^|;\s+(?:or )?)(?P<label>[a-z])\s+",
     flags=re.I,
+    classifier_id="uk_legislation.source_parent_payloads.module.327",
+    enable_prefilter=True,
 )
-_UK_INLINE_LABELLED_SERIES_ITEM_RE = re.compile(
+_UK_INLINE_LABELLED_SERIES_ITEM_RE = compile_classifier_regex(
     r"(?:^|[,;]\s+(?:or )?)(?P<label>[a-z])\s+",
     flags=re.I,
+    classifier_id="uk_legislation.source_parent_payloads.module.331",
+    enable_prefilter=False,
 )
-_UK_INLINE_LABELLED_SERIES_FIRST_ITEM_RE = re.compile(
+_UK_INLINE_LABELLED_SERIES_FIRST_ITEM_RE = compile_classifier_regex(
     r"^\s*(?P<label>[a-z])\s+",
     flags=re.I,
+    classifier_id="uk_legislation.source_parent_payloads.module.335",
+    enable_prefilter=True,
 )
 
 
@@ -441,7 +466,7 @@ _UK_SOURCE_CARRIED_PARAGRAPH_FOLLOWING_TAIL_SUBSTITUTION_RE = re.compile(
 # Same fix strategy as CARRIED_TAIL above.
 # “of [^,]+” optional context → ( of [^,]{1,80}|) BRANCH;
 # anchor: .*? → [^””\”’’’]{0,300}; payload: .{0,1000}$.
-_UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_RE = re.compile(
+_UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_RE = compile_classifier_regex(
     r"^\s*(?:|(?:[0-9A-Za-z]+|[ivxlcdm]+) |(?:[0-9A-Za-z]+|[ivxlcdm]+) (?:[0-9A-Za-z]+|[ivxlcdm]+) )"
     r"in\s+section\s+(?P<section>[0-9A-Za-z]+)\s*"
     r"\((?P<subsection>[0-9A-Za-z]+)\)"
@@ -451,6 +476,8 @@ _UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_RE = re.compile(
     r"(?:there (?:shall be|is|are) substituted|substitute[d]?)"
     r"[”\"'’]? ?[—–-] ?(?P<payload>.{0,1000})$",
     flags=re.I | re.S,
+    classifier_id="uk_legislation.source_parent_payloads.module.444",
+    enable_prefilter=True,
 )
 _UK_SOURCE_CARRIED_INSERTED_SUBSECTION_CHILD_RANGE_SUBSTITUTION_RE = re.compile(
     r"^\s*(?:|(?:[0-9A-Za-z]+|[ivxlcdm]+) |(?:[0-9A-Za-z]+|[ivxlcdm]+) (?:[0-9A-Za-z]+|[ivxlcdm]+) )"
@@ -464,7 +491,7 @@ _UK_SOURCE_CARRIED_INSERTED_SUBSECTION_CHILD_RANGE_SUBSTITUTION_RE = re.compile(
 )
 # Same fix strategy. No captures needed (caller uses
 # this as a presence check). anchor: .*? → [^””\”’’’]{0,300}.
-_UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_PARENT_RE = re.compile(
+_UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_PARENT_RE = compile_classifier_regex(
     r"\bin\s+subsection\s+\([0-9A-Za-z]+\)"
     r"( of [^,]{1,120}|)"
     r"( \(.*?\)|),? "
@@ -472,10 +499,12 @@ _UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_PARENT_RE = re.compile(
     r"(?:to the end(| of the subsection)|onwards) "
     r"(?:there (?:shall be|is|are) substituted|substitute[d]?)\s*$",
     flags=re.I | re.S,
+    classifier_id="uk_legislation.source_parent_payloads.module.467",
+    enable_prefilter=False,
 )
 # Same fix strategy as CARRIED_TAIL.
 # paragraph qualifier: ( \(.*?\)|) BRANCH; prefix (|A |A A ); payload .{0,1000}$.
-_UK_SOURCE_CARRIED_STRUCTURED_SUBPARAGRAPH_TAIL_SUBSTITUTION_RE = re.compile(
+_UK_SOURCE_CARRIED_STRUCTURED_SUBPARAGRAPH_TAIL_SUBSTITUTION_RE = compile_classifier_regex(
     r"^\s*(?:|(?:[0-9A-Za-z]+|[ivxlcdm]+) |(?:[0-9A-Za-z]+|[ivxlcdm]+) (?:[0-9A-Za-z]+|[ivxlcdm]+) )"
     r"in\s+paragraph\s+(?P<paragraph>[0-9A-Za-z]+)( \(.*?\)|),? "
     r"in\s+sub-?paragraph\s+\((?P<subparagraph>[0-9A-Za-z]+)\),? "
@@ -483,11 +512,13 @@ _UK_SOURCE_CARRIED_STRUCTURED_SUBPARAGRAPH_TAIL_SUBSTITUTION_RE = re.compile(
     r"to the end,? "
     r"substitute ?[“\"'‘]?[—–-] ?(?P<payload>.{0,1000})$",
     flags=re.I | re.S,
+    classifier_id="uk_legislation.source_parent_payloads.module.478",
+    enable_prefilter=True,
 )
 # Backreference (?P=row_label) replaced with
 # [0-9A-Za-z]+ (equivalent in context — caller validates the groups explicitly);
 # \s+ inside optional → ‘ ‘; anchor → [^””\”’’’]{0,300}; payload .{0,1000}$.
-_UK_SOURCE_CARRIED_STRUCTURED_SUBPARAGRAPH_EFFECT_CONTEXT_TAIL_SUBSTITUTION_RE = re.compile(
+_UK_SOURCE_CARRIED_STRUCTURED_SUBPARAGRAPH_EFFECT_CONTEXT_TAIL_SUBSTITUTION_RE = compile_classifier_regex(
     r"^\s*(?P<row_label>[0-9A-Za-z]+|[ivxlcdm]+) "
     r"(|[0-9A-Za-z]+ )"
     r"in\s+sub-?paragraph\s+\((?P<subparagraph>[0-9A-Za-z]+)\),? "
@@ -495,10 +526,14 @@ _UK_SOURCE_CARRIED_STRUCTURED_SUBPARAGRAPH_EFFECT_CONTEXT_TAIL_SUBSTITUTION_RE =
     r"to the end,? "
     r"substitute ?[“\"'‘]?[—–-] ?(?P<payload>.{0,1000})$",
     flags=re.I | re.S,
+    classifier_id="uk_legislation.source_parent_payloads.module.490",
+    enable_prefilter=True,
 )
-_UK_AFFECTING_TERMINAL_LABEL_RE = re.compile(
+_UK_AFFECTING_TERMINAL_LABEL_RE = compile_classifier_regex(
     r"\((?P<label>[0-9A-Za-z]+|[ivxlcdm]+)\)\s*$",
     flags=re.I,
+    classifier_id="uk_legislation.source_parent_payloads.module.499",
+    enable_prefilter=True,
 )
 
 

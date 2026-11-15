@@ -110,20 +110,24 @@ _ORDINAL_OCCURRENCE_WORDS = (
 )
 
 _QUOTE_CHARS = "\"'\u201c\u201d\u2018\u2019"
-_QUOTED_TERM_RE = re.compile(r"“([^”]*)”|\"([^\"]*)\"|‘([^’]*)’|'([^']*)'")
-_RESPECTIVELY_ALL_OCCURRENCES_SIGNAL_RE = re.compile(
+_QUOTED_TERM_RE = compile_classifier_regex(r"“([^”]*)”|\"([^\"]*)\"|‘([^’]*)’|'([^']*)'", classifier_id="uk_legislation.nlp_parser.module.113", enable_prefilter=True)
+_RESPECTIVELY_ALL_OCCURRENCES_SIGNAL_RE = compile_classifier_regex(
     r"\bwherever\b|\bin\s+(?:each|both)\s+places?\b",
     re.I,
+    classifier_id="uk_legislation.nlp_parser.module.114",
+    enable_prefilter=True,
 )
 _DEFINITION_ENTRY_PAYLOAD_RE = re.compile(
     r"[“\"'‘].+?[”\"'’](?:\s*\([^;]*?\))*[^;]{0,240}?"
     r"\b(?:means|includes|has\s+the\s+(?:same\s+)?meaning|is\s+to\s+be\s+construed|shall\s+be\s+construed)\b",
     re.I | re.S,
 )
-_COMPOUND_LETTERED_TEXT_PATCH_SOURCE_RE = re.compile(
+_COMPOUND_LETTERED_TEXT_PATCH_SOURCE_RE = compile_classifier_regex(
     r"[—-]\s*[a-z]\s+(?:\bfor\b|\bafter\b).+?\band\s+[a-z]\s+"
     r"(?:\bafter\b|\bat\s+the\s+end\b|\bbefore\b)",
     re.I,
+    classifier_id="uk_legislation.nlp_parser.module.123",
+    enable_prefilter=True,
 )
 # Character class for "any char except a quote", used to bound the
 # `.*?` captures inside quote pairs in the substitution patterns. Without this
@@ -138,12 +142,14 @@ _NON_QUOTE = r"[^\"'\u201c\u201d\u2018\u2019]"
 # anchor. Patterns that hit this bound legitimately can be widened later.
 _MULTI_TERM_LIST_MAX = 5
 
-_EXCEPT_PHRASE_SUBSTITUTED_RE = re.compile(
+_EXCEPT_PHRASE_SUBSTITUTED_RE = compile_classifier_regex(
     rf"for\s+[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}})[”\"'’]\s*"
     rf"\(\s*except\s+in\s+the\s+phrase\s+[“\"'‘](?P<excluded>{_NON_QUOTE}{{1,500}})[”\"'’]\s*\)"
     r",?\s+there\s+(?:is|are|shall\s+be)\s+substituted\s+"
     rf"[“\"'‘](?P<replacement>{_NON_QUOTE}{{1,500}})[”\"'’]",
     re.I,
+    classifier_id="uk_legislation.nlp_parser.module.141",
+    enable_prefilter=True,
 )
 _EACH_PLACE_EXCEPT_REFERENCE_SUBSTITUTED_RE = re.compile(
     rf"for\s+(?:(?:the\s+)?words?\s+)?[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}})[”\"'’]\s*,?\s+"
@@ -265,12 +271,14 @@ _UNQUOTED_ANCHOR_QUOTED_SUBSTITUTION_RE = re.compile(
     rf"[“\"'‘](?P<replacement>{_NON_QUOTE}{{1,500}})[”\"'’]\s*[,.;]?",
     re.I,
 )
-_UNQUOTED_ANCHOR_STRUCTURAL_PREFIX_RE = re.compile(
+_UNQUOTED_ANCHOR_STRUCTURAL_PREFIX_RE = compile_classifier_regex(
     r"^(?:articles?|chapters?|paragraphs?|parts?|regulations?|rules?|"
     r"schedules?|sections?|sub-?paragraphs?|subsections?|"
     r"the\s+(?:amount\s+specified|opening\s+words|"
     r"words?\s+(?:after|before|following|from|in)\b))",
     re.I,
+    classifier_id="uk_legislation.nlp_parser.module.268",
+    enable_prefilter=True,
 )
 
 _UK_SOURCE_ASIDE_RE = r"(?:\s+\([^)]*(?:\([^)]*\)[^)]*)?\))?"
@@ -623,17 +631,21 @@ _UK_UNQUOTED_ALL_OCCURRENCES_SUBSTITUTION_RE = re.compile(
     rf"(?:(?:the\s+)?words?\s+)?[“”\"'‘](?P<replacement>{_NON_QUOTE}{{1,500}}?)[”\"'’]",
     re.I,
 )
-_BARE_QUOTED_SUBSTITUTION_RE = re.compile(
+_BARE_QUOTED_SUBSTITUTION_RE = compile_classifier_regex(
     rf"(?:^|[,;]\s+)[“\"'‘](?P<original>{_NON_QUOTE}{{1,700}})[”\"'’]\s+"
     rf"substitute\s+[“\"'‘](?P<replacement>{_NON_QUOTE}{{1,700}})[”\"'’]",
     re.I,
+    classifier_id="uk_legislation.nlp_parser.module.626",
+    enable_prefilter=True,
 )
-_IMPERATIVE_REPLACE_REFERENCE_SUBSTITUTION_RE = re.compile(
+_IMPERATIVE_REPLACE_REFERENCE_SUBSTITUTION_RE = compile_classifier_regex(
     r"\breplace\s+the\s+"
     rf"(?P<ordinal>{_ORDINAL_OCCURRENCE_WORDS})\s+reference\s+to\s+"
     rf"[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}})[”\"'’]\s+with\s+"
     rf"[“\"'‘](?P<replacement>{_NON_QUOTE}{{1,500}})[”\"'’]",
     re.I,
+    classifier_id="uk_legislation.nlp_parser.module.631",
+    enable_prefilter=True,
 )
 _IMPERATIVE_REPLACE_WITH_SUBSTITUTION_RE = re.compile(
     r"\breplace\s+(?:the\s+)?(?:words?\s+)?"
@@ -661,9 +673,11 @@ _ALTERNATE_PREIMAGE_SUBSTITUTION_RE = re.compile(
 # _ALTERNATE_PREIMAGE_SUBSTITUTION_RE, not a scope note.  The generic
 # scope-note rule must not also fire on it (would emit a spurious literal
 # substitution against the primary preimage alone).
-_ALTERNATE_PREIMAGE_SCOPE_NOTE_RE = re.compile(
+_ALTERNATE_PREIMAGE_SCOPE_NOTE_RE = compile_classifier_regex(
     rf"^\s*or\s+[“\"'‘]{_NON_QUOTE}{{1,500}}[”\"'’]\s*$",
     re.I,
+    classifier_id="uk_legislation.nlp_parser.module.664",
+    enable_prefilter=True,
 )
 _AFTER_ANCHOR_BEFORE_FINAL_WORD_SUBSTITUTED_RE = re.compile(
     rf"for\s+(?:the\s+)?words?\s+(?:after|following)\s+[“\"'‘]"
@@ -675,9 +689,11 @@ _AFTER_ANCHOR_BEFORE_FINAL_WORD_SUBSTITUTED_RE = re.compile(
     rf"[“\"'‘](?P<replacement>{_NON_QUOTE}{{1,500}})[”\"'’]",
     re.I,
 )
-_OCCURRENCE_SCOPE_NOTE_RE = re.compile(
+_OCCURRENCE_SCOPE_NOTE_RE = compile_classifier_regex(
     r"\b(?:each|both|first|second|third|fourth|fifth|wherever|occurr|appear|heading|body)\b",
     re.I,
+    classifier_id="uk_legislation.nlp_parser.module.678",
+    enable_prefilter=True,
 )
 _AFTER_QUOTED_ANCHOR_ORDINAL_BLOCK_INSERT_RE = re.compile(
     rf"after\s+(?:(?:the\s+)?words?\s+)?[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}})[”\"'’],?\s+"

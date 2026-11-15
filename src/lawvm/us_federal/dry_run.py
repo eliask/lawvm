@@ -49,7 +49,7 @@ from dataclasses import replace as _dc_replace
 from datetime import date
 from functools import lru_cache
 from enum import StrEnum
-from typing import Any, assert_never, cast
+from typing import Any, assert_never
 from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.core.agreement_residual import (
@@ -197,9 +197,11 @@ from lawvm.us_federal.us_write_receipts import emit_us_op_receipt
 # follow a closing parenthesis; that parenthesis is also a valid marker boundary,
 # so the scanner recognizes the nested marker without treating cross-references
 # such as ``section 761(a)`` as structural children.
-_BOUNDARY_MARKER_RE = re.compile(r"(?<![^\s)])\((?P<token>[0-9A-Za-z]+)\)")
-_HEADING_QUOTED_OPERAND_RE = re.compile(
-    r"[\"\u201c](?P<text>[^\"\u201c\u201d]{1,400})[\"\u201d]"
+_BOUNDARY_MARKER_RE = compile_classifier_regex(r"(?<![^\s)])\((?P<token>[0-9A-Za-z]+)\)", classifier_id="us_federal.dry_run.module.200", enable_prefilter=True)
+_HEADING_QUOTED_OPERAND_RE = compile_classifier_regex(
+    r"[\"\u201c](?P<text>[^\"\u201c\u201d]{1,400})[\"\u201d]",
+    classifier_id="us_federal.dry_run.module.201",
+    enable_prefilter=True,
 )
 # OLRC codification notes sometimes state that an unqualified substitution was
 # executed in multiple structural locations "to reflect the probable intent of
@@ -850,18 +852,18 @@ _EDITORIAL_QUOTE_CHARS = "“”‘’„‚«»\"'"
 # text wraps the inserted matter in quotes (``if—“(1) ...``) and, with the quotes
 # stripped, the published Code inserts a courtesy space after the introductory
 # dash/colon (``if— (1) ...``). Collapse that boundary space for classification.
-_EDITORIAL_DASH_PAREN_SPACE_RE = re.compile(r"([—–:])\s+\(")
+_EDITORIAL_DASH_PAREN_SPACE_RE = compile_classifier_regex(r"([—–:])\s+\(", classifier_id="us_federal.dry_run.module.853", enable_prefilter=False)
 # OLRC dash-to-word courtesy space (40:6121 witness): enacted through-tail
 # replacement joins the heading continuation directly after an em dash
 # (``Firearms—Duties``); the Code renders a courtesy space
 # (``Firearms— Duties``). Projection-only; never mutates materialized text.
-_EDITORIAL_DASH_WORD_SPACE_RE = re.compile(r"([—–])\s+(?=[A-Z])")
+_EDITORIAL_DASH_WORD_SPACE_RE = compile_classifier_regex(r"([—–])\s+(?=[A-Z])", classifier_id="us_federal.dry_run.module.858", enable_prefilter=False)
 # OLRC quotedContent block-boundary spacing (AIA chapter 32 witness): USLM wraps
 # inserted subsection/list markers in quotes, so after quote stripping the faithful
 # materialization has ``review.(b)`` or ``321;(2)`` while the Code surface uses
 # ``review. (b)`` / ``321; (2)``. Collapse only punctuation-to-parenthetical-marker
 # space; other parenthetical spacing remains visible.
-_EDITORIAL_PUNCT_PAREN_MARKER_SPACE_RE = re.compile(r"([.;])\s+(\([A-Za-z0-9]+[)\.])")
+_EDITORIAL_PUNCT_PAREN_MARKER_SPACE_RE = compile_classifier_regex(r"([.;])\s+(\([A-Za-z0-9]+[)\.])", classifier_id="us_federal.dry_run.module.864", enable_prefilter=False)
 # OLRC insert-after courtesy space (F1, §507(d) and the comma-anchor generalization):
 # the enacted instruction inserts matter directly after an anchor that ends in a
 # closing ``)`` (``inserting "excluding …" after "(a)(8)"`` -> faithful
@@ -876,15 +878,19 @@ _EDITORIAL_PUNCT_PAREN_MARKER_SPACE_RE = re.compile(r"([.;])\s+(\([A-Za-z0-9]+[)
 # BOTH sides symmetrically: it only erases the difference when that anchor-adjacent
 # space is the SOLE divergence — it never invents agreement between texts that
 # differ in any other character.
-_EDITORIAL_INSERT_AFTER_ANCHOR_SPACE_RE = re.compile(
-    r"([),])\s+(?=[\w“”‘’\"'(])"
+_EDITORIAL_INSERT_AFTER_ANCHOR_SPACE_RE = compile_classifier_regex(
+    r"([),])\s+(?=[\w“”‘’\"'(])",
+    classifier_id="us_federal.dry_run.module.879",
+    enable_prefilter=False,
 )
 # Same insert-after courtesy family for semicolon anchors, witnessed by AIA §25:
 # ``inserting "and" after the semicolon`` faithfully yields ``;and`` while OLRC
 # prints ``; and``. Keep this narrow to the conjunction token.
-_EDITORIAL_SEMICOLON_AND_SPACE_RE = re.compile(r";\s+(?=and\b)")
-_EDITORIAL_CONJ_PAREN_MARKER_SPACE_RE = re.compile(
-    r"(;\s*(?:and|or))\s+(\([A-Za-z0-9]+[)\.])"
+_EDITORIAL_SEMICOLON_AND_SPACE_RE = compile_classifier_regex(r";\s+(?=and\b)", classifier_id="us_federal.dry_run.module.885", enable_prefilter=False)
+_EDITORIAL_CONJ_PAREN_MARKER_SPACE_RE = compile_classifier_regex(
+    r"(;\s*(?:and|or))\s+(\([A-Za-z0-9]+[)\.])",
+    classifier_id="us_federal.dry_run.module.886",
+    enable_prefilter=False,
 )
 # USLM occasionally flattens a source phrase across an inline element boundary
 # (PL 114-22 §101(a) renders ``undersection 3013``), while OLRC restores the
@@ -1430,9 +1436,11 @@ def _probable_intent_oracle_finding(
     return None
 
 
-_SECTION_REFERENCE_REKEY_RE = re.compile(
+_SECTION_REFERENCE_REKEY_RE = compile_classifier_regex(
     r"\bsection\s+(?P<label>\d+[A-Za-z]?)\b",
     re.IGNORECASE,
+    classifier_id="us_federal.dry_run.module.1433",
+    enable_prefilter=True,
 )
 
 # A bounded source/reference surface parser for Act-relative section citations.
@@ -1449,8 +1457,10 @@ _ACT_SECTION_REFERENCE_SURFACE_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.dry_run.act_section_reference_projection",
 )
-_ACT_SECTION_REFERENCE_SEGMENT_RE = re.compile(
-    r"\s{0,3}\([A-Za-z0-9]{1,8}\)"
+_ACT_SECTION_REFERENCE_SEGMENT_RE = compile_classifier_regex(
+    r"\s{0,3}\([A-Za-z0-9]{1,8}\)",
+    classifier_id="us_federal.dry_run.module.1452",
+    enable_prefilter=True,
 )
 
 
@@ -1469,7 +1479,7 @@ _USC_REFERENCE_RE = re.compile(
     r"(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
-_USC_SECTION_DASH_SPACE_RE = re.compile(r"[ \t]{0,3}[-\u2010-\u2015][ \t]{0,3}")
+_USC_SECTION_DASH_SPACE_RE = compile_classifier_regex(r"[ \t]{0,3}[-\u2010-\u2015][ \t]{0,3}", classifier_id="us_federal.dry_run.module.1472", enable_prefilter=False)
 # Complete prose-form citation whose OLRC projection may drop the trailing
 # ``United States Code`` courtesy suffix.  This recognizer is a bounded source
 # predicate only; the typed operation payload and full-text equality proof below
@@ -3140,8 +3150,8 @@ def _source_tree_gap_rule_for_address(
 _SOURCE_TRUNCATED_CLAUSE_RE = re.compile(
     r"(?P<intro>[—–:])\s*\((?P<label>[a-z]+)\)\s*(?P<body>(?:[^\s()]+\s*){1,3})"
 )
-_STATUTORY_BODY_UNIT_RE = re.compile(r"^\s*\([A-Za-z0-9]+(?:[)\.])")
-_SOURCE_BODY_MARKER_RE = re.compile(r"[\"“]\s*\([A-Za-z0-9]+(?:[)\.])")
+_STATUTORY_BODY_UNIT_RE = compile_classifier_regex(r"^\s*\([A-Za-z0-9]+(?:[)\.])", classifier_id="us_federal.dry_run.module.3143", enable_prefilter=True)
+_SOURCE_BODY_MARKER_RE = compile_classifier_regex(r"[\"“]\s*\([A-Za-z0-9]+(?:[)\.])", classifier_id="us_federal.dry_run.module.3144", enable_prefilter=True)
 _HEADINGLESS_SUBSECTION_PAYLOAD_RE = re.compile(
     r"^\s*(?P<parent>\([A-Za-z0-9]+\))\s*"
     r"(?P<child>\([A-Za-z0-9]+\))\s+(?P<body>.+)$",
@@ -6382,13 +6392,15 @@ def _source_target_contains_text_anchor(
     return _token_in_text(resolved.text, match_text)
 
 
-_LEADING_STRUCTURAL_MARKER_RE = re.compile(
-    r"^\s*\((?P<label>[0-9A-Za-z]+)\)"
+_LEADING_STRUCTURAL_MARKER_RE = compile_classifier_regex(
+    r"^\s*\((?P<label>[0-9A-Za-z]+)\)",
+    classifier_id="us_federal.dry_run.module.6385",
+    enable_prefilter=True,
 )
 _LEADING_STRUCTURAL_MARKER_RUN_RE = re.compile(
     r"^\s*(?P<run>(?:\([0-9A-Za-z]+\)\s*)+)"
 )
-_STRUCTURAL_MARKER_TOKEN_RE = re.compile(r"\((?P<label>[0-9A-Za-z]+)\)")
+_STRUCTURAL_MARKER_TOKEN_RE = compile_classifier_regex(r"\((?P<label>[0-9A-Za-z]+)\)", classifier_id="us_federal.dry_run.module.6391", enable_prefilter=True)
 
 
 def _leading_structural_marker_label(text: str) -> str | None:
@@ -7253,21 +7265,15 @@ def _compile_whitespace_equivalent_pattern(text: str) -> re.Pattern[str]:
     """Compile a bounded whitespace-only locator for one typed live span."""
     words = tuple(re.findall(r"\S+", text))
     if not words:
-        return cast(
-            re.Pattern[str],
-            compile_classifier_regex(
-                r"(?!)",
-                classifier_id="us.dry_run.whitespace_equivalent_empty",
-                enable_prefilter=False,
-            ),
-        )
-    return cast(
-        re.Pattern[str],
-        compile_classifier_regex(
-            r"\s+".join(re.escape(word) for word in words),
-            classifier_id="us.dry_run.whitespace_equivalent_locator",
+        return compile_classifier_regex(
+            r"(?!)",
+            classifier_id="us.dry_run.whitespace_equivalent_empty",
             enable_prefilter=False,
-        ),
+        )
+    return compile_classifier_regex(
+        r"\s+".join(re.escape(word) for word in words),
+        classifier_id="us.dry_run.whitespace_equivalent_locator",
+        enable_prefilter=False,
     )
 
 
@@ -13839,7 +13845,7 @@ def build_us_dry_run_partial_from_archive(
     )
 
 
-_PUBLIC_LAW_ID_RE = re.compile(r"^PL\s+(?P<congress>\d+)-(?P<number>\d+)$")
+_PUBLIC_LAW_ID_RE = compile_classifier_regex(r"^PL\s+(?P<congress>\d+)-(?P<number>\d+)$", classifier_id="us_federal.dry_run.module.13842", enable_prefilter=True)
 
 
 def _archive_cross_act_effective_dates(

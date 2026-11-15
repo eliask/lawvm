@@ -126,6 +126,7 @@ from lawvm.core.totalization import (
     Reject,
 )
 from lawvm.sweden.totalization_table import SE_TOTALIZATION_TABLE
+from lawvm.core.regex_safety import compile_classifier_regex
 
 class SeCapabilityGap(NotImplementedError):
     """A named, non-billable Sweden replay/rebuild capability gap.
@@ -165,9 +166,9 @@ class SeCapabilityGap(NotImplementedError):
         super().__init__(f"[{gap_code}] {reason}")
 
 
-_SFS_ID_RE = re.compile(r"\b(\d{4}:\d+)\b")
-_DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
-_CHAPTER_RE = re.compile(r"^(?P<label>\d+[a-z]?|[IVXLC]+)\s{1,5}kap\.\s{0,5}(?P<title>.{0,500})$", re.IGNORECASE)
+_SFS_ID_RE = compile_classifier_regex(r"\b(\d{4}:\d+)\b", classifier_id="sweden.grafter.module.168", enable_prefilter=True)
+_DATE_RE = compile_classifier_regex(r"(\d{4}-\d{2}-\d{2})", classifier_id="sweden.grafter.module.169", enable_prefilter=True)
+_CHAPTER_RE = compile_classifier_regex(r"^(?P<label>\d+[a-z]?|[IVXLC]+)\s{1,5}kap\.\s{0,5}(?P<title>.{0,500})$", re.IGNORECASE, classifier_id="sweden.grafter.module.170", enable_prefilter=True)
 _SECTION_RE = re.compile(r"^(?P<label>\d+\s*[a-z]?)\s*§(?P<tail>.*)$", re.IGNORECASE)
 # Cross-reference continuation idiom — a Swedish drafting shape in which one
 # section's text wraps onto a new line that begins with ``<N> § <ordinal>
@@ -178,9 +179,11 @@ _SECTION_RE = re.compile(r"^(?P<label>\d+\s*[a-z]?)\s*§(?P<tail>.*)$", re.IGNOR
 # dict the replay-vs-oracle check consults (real corpus witness: 2001:606
 # §64, where the wrapping "64 § första stycket och 67 §." line displaced the
 # real §64 oracle text).
-_SE_CROSS_REFERENCE_STYCKET_RE = re.compile(
+_SE_CROSS_REFERENCE_STYCKET_RE = compile_classifier_regex(
     r"^(?:första|andra|tredje|fjärde|femte|sjätte|sjunde|åttonde|nionde|tionde)\s+stycket\b",
     re.IGNORECASE,
+    classifier_id="sweden.grafter.module.181",
+    enable_prefilter=True,
 )
 # Multi-section plural-citation continuation idiom: a Swedish drafting shape in
 # which a citation to several sections shares one ``§§`` symbol and wraps
@@ -193,7 +196,7 @@ _SE_CROSS_REFERENCE_STYCKET_RE = re.compile(
 # separate provision, displacing the actual §11 oracle text). The signal is the
 # leading additional ``§`` in the tail — a legitimate section start would
 # never carry that, because the section marker comes before the text, not after.
-_SE_CROSS_REFERENCE_PLURAL_SECTION_RE = re.compile(r"^\s*§", re.IGNORECASE)
+_SE_CROSS_REFERENCE_PLURAL_SECTION_RE = compile_classifier_regex(r"^\s*§", re.IGNORECASE, classifier_id="sweden.grafter.module.196", enable_prefilter=True)
 # A numbered transitional-provision list item — the SFS ``Övergångsbestämmelser``
 # shape that follows the last amended/inserted section, e.g.
 # ``1. Denna lag träder i kraft den 30 juni 2009 ...`` / ``2. Utgifter ...``. The
@@ -205,22 +208,26 @@ _SE_CROSS_REFERENCE_PLURAL_SECTION_RE = re.compile(r"^\s*§", re.IGNORECASE)
 # transitional list leaks into the last provision's body (was previously masked
 # because a truncating wrap-split spilled it into a since-removed ghost provision;
 # real witnesses: 2009:538 §9a, 2014:313 §42).
-_SE_TRANSITIONAL_LIST_ITEM_RE = re.compile(
+_SE_TRANSITIONAL_LIST_ITEM_RE = compile_classifier_regex(
     r"^\d+\.\s+Denna\s+(?:lag|förordning|balk)\b",
     re.IGNORECASE,
+    classifier_id="sweden.grafter.module.208",
+    enable_prefilter=True,
 )
-_ITEM_RE = re.compile(r"^(?P<label>\d+|[a-z])[\.\)]\s{1,5}(?P<text>.{1,2000})$", re.IGNORECASE)
-_APPENDIX_RE = re.compile(r"^(Bilaga)(\s{0,5}\*\s{0,5}|\s{1,5}|)(?P<label>\d+[a-z]|\d+|[A-Z]|)\s{0,5}(?P<title>.{0,500})$", re.IGNORECASE)
-_MARKER_RE = re.compile(r"/(?P<phrase>[^/\n]{1,200}) (?P<kind>[IU]):(?P<date>\d{4}-\d{2}-\d{2})/")
-_PROP_RE = re.compile(r"\bProp\. {0,5}([^,;]{1,200})")
-_BET_RE = re.compile(r"\bbet\. {0,5}([^,;]{1,200})", re.IGNORECASE)
-_RSKR_RE = re.compile(r"\brskr\. {0,5}([^,;]{1,200})", re.IGNORECASE)
-_PDF_HREF_RE = re.compile(r'href=["\']([^"\']+\.pdf(|\?[^"\']{0,500}))["\']', re.IGNORECASE)
-_FOOTNOTE_LINE_RE = re.compile(
+_ITEM_RE = compile_classifier_regex(r"^(?P<label>\d+|[a-z])[\.\)]\s{1,5}(?P<text>.{1,2000})$", re.IGNORECASE, classifier_id="sweden.grafter.module.212", enable_prefilter=True)
+_APPENDIX_RE = compile_classifier_regex(r"^(Bilaga)(\s{0,5}\*\s{0,5}|\s{1,5}|)(?P<label>\d+[a-z]|\d+|[A-Z]|)\s{0,5}(?P<title>.{0,500})$", re.IGNORECASE, classifier_id="sweden.grafter.module.213", enable_prefilter=True)
+_MARKER_RE = compile_classifier_regex(r"/(?P<phrase>[^/\n]{1,200}) (?P<kind>[IU]):(?P<date>\d{4}-\d{2}-\d{2})/", classifier_id="sweden.grafter.module.214", enable_prefilter=False)
+_PROP_RE = compile_classifier_regex(r"\bProp\. {0,5}([^,;]{1,200})", classifier_id="sweden.grafter.module.215", enable_prefilter=True)
+_BET_RE = compile_classifier_regex(r"\bbet\. {0,5}([^,;]{1,200})", re.IGNORECASE, classifier_id="sweden.grafter.module.216", enable_prefilter=True)
+_RSKR_RE = compile_classifier_regex(r"\brskr\. {0,5}([^,;]{1,200})", re.IGNORECASE, classifier_id="sweden.grafter.module.217", enable_prefilter=True)
+_PDF_HREF_RE = compile_classifier_regex(r'href=["\']([^"\']+\.pdf(|\?[^"\']{0,500}))["\']', re.IGNORECASE, classifier_id="sweden.grafter.module.218", enable_prefilter=True)
+_FOOTNOTE_LINE_RE = compile_classifier_regex(
     r"^\d+\s+"
     r"(?:Jfr\b|Senaste lydelse\b|Tidigare lydelse\b|Lydelse enligt\b|"
     r"Paragrafen\b|Rubriken\b|Förordningen omtryckt\b|Prop\.\s*\d{4}).+$",
     re.IGNORECASE,
+    classifier_id="sweden.grafter.module.219",
+    enable_prefilter=True,
 )
 # UNNUMBERED footnote-start lines. ``_FOOTNOTE_LINE_RE`` matches only the numbered
 # footnote shape (``<N> Senaste lydelse ...`` / ``<N> Prop. ...``), but the SFS PDF
@@ -261,16 +268,18 @@ def _is_se_body_footnote_line(line: str) -> bool:
     return bool(_SE_UNNUMBERED_FOOTNOTE_START_RE.match(line.strip()))
 
 
-_TITLE_BASE_SFS_RE = re.compile(r"\((\d{4}:\d+)\)")
-_SV_DATE_TEXT_RE = re.compile(
+_TITLE_BASE_SFS_RE = compile_classifier_regex(r"\((\d{4}:\d+)\)", classifier_id="sweden.grafter.module.264", enable_prefilter=True)
+_SV_DATE_TEXT_RE = compile_classifier_regex(
     r"\b(?P<day>\d{1,2})\s+"
     r"(?P<month>januari|februari|mars|april|maj|juni|juli|augusti|september|oktober|november|december)\s+"
     r"(?P<year>\d{4})\b",
     re.IGNORECASE,
+    classifier_id="sweden.grafter.module.272",
+    enable_prefilter=True,
 )
-_AMENDING_TITLE_RE = re.compile(r"\bom ändring i\b", re.IGNORECASE)
-_TABLE_COLUMN_SPLIT_RE = re.compile(r"\t+|\s{2,}")
-_TABLE_ROW_START_RE = re.compile(r"^\s{0,5}(\d+)\.\s{0,5}(.{1,2000}?) {0,5}$")
+_AMENDING_TITLE_RE = compile_classifier_regex(r"\bom ändring i\b", re.IGNORECASE, classifier_id="sweden.grafter.module.278", enable_prefilter=True)
+_TABLE_COLUMN_SPLIT_RE = compile_classifier_regex(r"\t+|\s{2,}", classifier_id="sweden.grafter.module.279", enable_prefilter=False)
+_TABLE_ROW_START_RE = compile_classifier_regex(r"^\s{0,5}(\d+)\.\s{0,5}(.{1,2000}?) {0,5}$", classifier_id="sweden.grafter.module.280", enable_prefilter=True)
 
 _SV_MONTHS = {
     "januari": "01",
@@ -593,15 +602,19 @@ _SE_MONTH_LAST_DAY = {
     "01": 31, "02": 28, "03": 31, "04": 30, "05": 31, "06": 30,
     "07": 31, "08": 31, "09": 30, "10": 31, "11": 30, "12": 31,
 }
-_SE_EXPIRY_END_OF_MONTH_RE = re.compile(
+_SE_EXPIRY_END_OF_MONTH_RE = compile_classifier_regex(
     r"vid\s+utgången\s+av\s+"
     r"(?P<month>januari|februari|mars|april|maj|juni|juli|augusti|september|oktober|november|december)\s+"
     r"(?P<year>\d{4})\b",
     re.IGNORECASE,
+    classifier_id="sweden.grafter.module.603",
+    enable_prefilter=True,
 )
-_SE_EXPIRY_END_OF_YEAR_RE = re.compile(
+_SE_EXPIRY_END_OF_YEAR_RE = compile_classifier_regex(
     r"vid\s+utgången\s+av\s+(?P<year>\d{4})\b",
     re.IGNORECASE,
+    classifier_id="sweden.grafter.module.609",
+    enable_prefilter=True,
 )
 
 
@@ -785,7 +798,7 @@ def _split_se_current_raw_blocks(text: str) -> list[list[str]]:
     return blocks
 
 
-_SE_SFS_ID_RE = re.compile(r"\b\d{4}:\d+\b")
+_SE_SFS_ID_RE = compile_classifier_regex(r"\b\d{4}:\d+\b", classifier_id="sweden.grafter.module.795", enable_prefilter=False)
 
 
 def _extract_section_labels_from_clause(clause: str) -> tuple[str, ...]:
@@ -820,11 +833,13 @@ def _extract_point_labels_from_clause(clause: str) -> tuple[str, ...]:
 # reversed, the span is not a list of endpoints. A same-base letter run
 # ``1a–1c`` is 1a, 1b, 1c, not the numeric span 1–3.
 _SE_PLAIN_RANGE_LIMIT = 200
-_SE_PLAIN_SECTION_RANGE_RE = re.compile(
+_SE_PLAIN_SECTION_RANGE_RE = compile_classifier_regex(
     r"(?<![:\d])(?P<start>\d+)\s{0,3}(?P<start_letter>[A-Za-z])?"
     r"\s{0,3}[-\u2013\u2014]\s{0,3}"
     r"(?<![:\d])(?P<end>\d+)\s{0,3}(?P<end_letter>[A-Za-z])?"
     r"(?![A-Za-z\d])",
+    classifier_id="sweden.grafter.module.830",
+    enable_prefilter=False,
 )
 
 
@@ -901,19 +916,25 @@ def _extract_labels_from_label_list(text: str) -> tuple[str, ...]:
 # the outer MAX_REPEAT group — a nested backtracking quantifier.
 # Using the literal "dels att" (single space) in the lookahead is safe for
 # normalised Swedish statutory text where multiple consecutive spaces are rare.
-_SE_REPLACE_CLAUSE_RE = re.compile(
+_SE_REPLACE_CLAUSE_RE = compile_classifier_regex(
     r"(?:dels\s+att|att)\s{1,50}((?:(?!dels att).){0,400}?)\s{1,50}ska(?:ll)? ha följande lydelse",
     re.IGNORECASE | re.DOTALL,
+    classifier_id="sweden.grafter.module.911",
+    enable_prefilter=True,
 )
-_SE_REPEAL_CLAUSE_RE = re.compile(
+_SE_REPEAL_CLAUSE_RE = compile_classifier_regex(
     r"(?:dels\s+att|att)\s{1,50}((?:(?!dels att).){0,400}?)\s{1,50}ska(?:ll)? upphöra att gälla",
     re.IGNORECASE | re.DOTALL,
+    classifier_id="sweden.grafter.module.915",
+    enable_prefilter=True,
 )
 # Renumber patterns: .+? lazy captures bounded to 200 chars per segment —
 # typical section-label lists are under 50 chars.
-_SE_RENUMBER_CLAUSE_RE = re.compile(
+_SE_RENUMBER_CLAUSE_RE = compile_classifier_regex(
     r"nuvarande\s{1,50}(.{1,200}?)\s{0,10}§{1,2}\s{0,10}ska(?:ll)? betecknas\s{1,50}(.{1,200}?)\s{0,10}§{1,2}",
     re.IGNORECASE | re.DOTALL,
+    classifier_id="sweden.grafter.module.921",
+    enable_prefilter=True,
 )
 # A colon binds the number to an SFS serial (``2015:284``). The lookbehind
 # also rejects a digit so ``284`` cannot shrink to ``84``. ``284 §`` still is.
@@ -976,9 +997,11 @@ def _extract_inserted_section_labels_from_clause(clause: str) -> tuple[str, ...]
 
 
 # ``bilaga 2015:284`` is an act serial, not appendix 2015. ``bilaga 2`` still is.
-_SE_INSERTED_APPENDIX_LABEL_RE = re.compile(
+_SE_INSERTED_APPENDIX_LABEL_RE = compile_classifier_regex(
     r"ny\s+bilaga,\s*bilaga\s+(\d+[a-z]?|[A-Z])\b(?!:)",
     re.IGNORECASE,
+    classifier_id="sweden.grafter.module.986",
+    enable_prefilter=True,
 )
 
 
@@ -1055,9 +1078,11 @@ def _section_renumber_arity_mismatch_diagnostics(clause: str, sfs_id: str) -> tu
 
 # A number glued to a colon is an SFS serial tail (``2015:284.``), not a
 # point. ``: 1.`` still starts a point because the digit is not glued.
-_SE_POINT_PROVISION_RE = re.compile(
+_SE_POINT_PROVISION_RE = compile_classifier_regex(
     r"(?:^|(?<=[\.\n\r:;,]))\s*(?<![:\d])(?P<label>\d+\s*[a-z]?)\.\s+",
     re.IGNORECASE,
+    classifier_id="sweden.grafter.module.1065",
+    enable_prefilter=True,
 )
 
 
@@ -2308,7 +2333,7 @@ def _is_cross_reference_continuation(tail: str) -> bool:
 # cross-referenced label. Folding the line back into the host reconstructs the
 # full provision text (real clean-corpus precedent: 2014:313 §42, whose
 # ``...enligt 3 kap.`` \n ``1 § lagen (2009:62)...`` wrap is the same shape).
-_SE_CROSS_REFERENCE_LOWERCASE_ONLY_RE = re.compile(r"^[a-zåäö]")
+_SE_CROSS_REFERENCE_LOWERCASE_ONLY_RE = compile_classifier_regex(r"^[a-zåäö]", classifier_id="sweden.grafter.module.2318", enable_prefilter=True)
 
 
 def _is_lowercase_wrapped_cross_reference(tail: str) -> bool:
@@ -3246,9 +3271,11 @@ def _classify_se_official_effects_plan_frontier_detail(
 # Bounded — two unbounded .*? / .* with DOTALL risked
 # O(N^2) backtracking.  400 chars per segment covers any realistic
 # word-substitution clause in Swedish legislation.
-_SE_WORD_SUBSTITUTION_RE = re.compile(
+_SE_WORD_SUBSTITUTION_RE = compile_classifier_regex(
     r"\b(?:ordet|orden)\b.{0,400}?(?:bytas ut mot|ersättas med).{0,400}",
     re.IGNORECASE | re.DOTALL,
+    classifier_id="sweden.grafter.module.3256",
+    enable_prefilter=True,
 )
 
 

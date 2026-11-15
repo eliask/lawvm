@@ -1527,7 +1527,7 @@ _FOLLOWING_SECTION_LIST_ITEM_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.following_section_list_item",
 )
-_FOLLOWING_SECTION_SEGMENT_RE = re.compile(r"\s*\([0-9A-Za-z]+\)")
+_FOLLOWING_SECTION_SEGMENT_RE = compile_classifier_regex(r"\s*\([0-9A-Za-z]+\)", classifier_id="us_federal.amendatory.module.1530", enable_prefilter=True)
 _FOLLOWING_SECTION_LIST_VERB_RE = compile_classifier_regex(
     r"\b(?:is|are)\s+amended\b",
     re.IGNORECASE,
@@ -2982,9 +2982,9 @@ _LEVEL_SUBITEM = 6
 # round-trip canonicality (only ``i``/``ii``/``iv``... accepted, not ``iiii``) MUST
 # match ``source_tree._ROMAN_RE`` so a target path types a token by the SAME roman
 # convention the subsection split uses to type the node it locates against.
-_CANON_ROMAN_RE = re.compile(r"^m{0,4}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$")
-_LOWER_ALPHA_RE = re.compile(r"^[a-z]+$")
-_UPPER_ALPHA_RE = re.compile(r"^[A-Z]+$")
+_CANON_ROMAN_RE = compile_classifier_regex(r"^m{0,4}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$", classifier_id="us_federal.amendatory.module.2985", enable_prefilter=True)
+_LOWER_ALPHA_RE = compile_classifier_regex(r"^[a-z]+$", classifier_id="us_federal.amendatory.module.2986", enable_prefilter=True)
+_UPPER_ALPHA_RE = compile_classifier_regex(r"^[A-Z]+$", classifier_id="us_federal.amendatory.module.2987", enable_prefilter=True)
 
 
 def _segment_level_candidates(label: str) -> tuple[int, ...]:
@@ -3394,7 +3394,11 @@ _PROSE_TARGET_RE = re.compile(
     r"(?P<segments>(?:\s*\([0-9A-Za-z]+\))*)"
     r"\s+of\s+title\s+(?P<title>\d+)",
 )
-_SEGMENT_RE = re.compile(r"\(([0-9A-Za-z]+)\)")
+_SEGMENT_RE = compile_classifier_regex(
+    r"\(([0-9A-Za-z]+)\)",
+    classifier_id="us_federal.amendatory.segment",
+    enable_prefilter=False,
+)
 # Source chapeaux sometimes disambiguate duplicate child labels with a bounded
 # ordinal: ``in the second subparagraph (W)—``.  The ordinal is a source witness
 # for target selection, not another LegalAddress level; the redesignation lane
@@ -3613,7 +3617,7 @@ _EXPLICIT_SCOPE_REDESIGNATION_SUFFIX_RE = compile_classifier_regex(
 )
 # Terminal action owned by the singular explicit-scope grammar.  Hoist this
 # reused recognizer so large Public Laws do not compile it once per instruction.
-_EXPLICIT_SCOPE_ACTION_RE = re.compile(r"\s+is\s+(?:amended|repealed)\b")
+_EXPLICIT_SCOPE_ACTION_RE = compile_classifier_regex(r"\s+is\s+(?:amended|repealed)\b", classifier_id="us_federal.amendatory.module.3616", enable_prefilter=True)
 _HEADING_FOR_SCOPE_PREFIX_RE = re.compile(
     r"(?:^|[—–-]\s*)(?:the\s+)?heading\s+for\s+",
     re.IGNORECASE,
@@ -5515,7 +5519,7 @@ def _quoted_content_structural_members_for_kind(
     return None
 
 
-_STRUCTURAL_QUOTE_MARKER_RE = re.compile(r"“(?=\([0-9A-Za-z]+\))")
+_STRUCTURAL_QUOTE_MARKER_RE = compile_classifier_regex(r"“(?=\([0-9A-Za-z]+\))", classifier_id="us_federal.amendatory.module.5518", enable_prefilter=False)
 _STRUCTURAL_MARKER_PREFIX_RE = compile_classifier_regex(
     r"^\s*[“\"]?\((?P<label>[0-9A-Za-z]+)\)",
     classifier_id="us.amendatory.structural_marker_prefix",
@@ -5802,7 +5806,7 @@ def _named_act_table3_child_scope_is_unproven(
 # Extract the PL section number from a USLM instruction_id path. The path
 # follows the pattern /us/pl/{congress}/{number}/[d{div}/][t{title}/]s{section}/[sub-units].
 # The PL section number is the integer after 's' (the enacted section number).
-_PL_SECTION_FROM_PATH_RE = re.compile(r"/s(\d+[A-Za-z]*)")
+_PL_SECTION_FROM_PATH_RE = compile_classifier_regex(r"/s(\d+[A-Za-z]*)", classifier_id="us_federal.amendatory.module.5805", enable_prefilter=True)
 
 
 def _extract_pl_section_from_instruction_id(instruction_id: str, statute_id: str) -> str:
@@ -7057,9 +7061,11 @@ def _parse_structured_end_punct_strike_insert(
         return None
     replacement = _peel_enclosing_quotes(_collapse_ws_strip(payload_node.text))
     return replacement or None
-_QUOTED_STRIKE_AT_END_RE = re.compile(
+_QUOTED_STRIKE_AT_END_RE = compile_classifier_regex(
     r"\bstriking\s+[\"“”'][^\"“”']{1,300}[\"“”']\s+at\s+the\s+end\b",
     re.IGNORECASE,
+    classifier_id="us_federal.amendatory.module.7060",
+    enable_prefilter=True,
 )
 # Source-language terminal strikes sometimes name the child whose endpoint is
 # edited (``striking "and" at the end of paragraph (4)``).  This is a routing
@@ -8346,11 +8352,13 @@ def _parse_insert_after_quoted_anchor(
     return _QuotedInsertAfterQuotedAnchor(anchor=anchor, replacement=replacement)
 
 
-_UNDESIGNATED_PARAGRAPH_SCOPE_RE = re.compile(
+_UNDESIGNATED_PARAGRAPH_SCOPE_RE = compile_classifier_regex(
     r"\bin\s+the\s+"
     r"(?P<ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)\s+"
     r"undesignated\s+paragraph\b",
     re.IGNORECASE,
+    classifier_id="us_federal.amendatory.module.8349",
+    enable_prefilter=True,
 )
 _EXPLICIT_TEXT_OCCURRENCE_RE = compile_classifier_regex(
     r"\b(?:the )?"
@@ -9268,13 +9276,15 @@ _REDESIGNATE_PAIRS_RE = re.compile(
 # called.  Keep the parser core suffix-free so the structural tail can be
 # checked deterministically below rather than weakening the classifier regex
 # safety gate with nested optional whitespace quantifiers.
-_REDESIGNATE_REPEATED_KIND_PAIRS_RE = re.compile(
+_REDESIGNATE_REPEATED_KIND_PAIRS_RE = compile_classifier_regex(
     r"redesignating\s+clause\s+"
     r"\((?P<from_label_1>[0-9A-Za-z]+)\)\s+and\s+clause\s+"
     r"\((?P<from_label_2>[0-9A-Za-z]+)\)\s+as\s+clauses\s+"
     r"\((?P<to_label_1>[0-9A-Za-z]+)\)\s+and\s+"
     r"\((?P<to_label_2>[0-9A-Za-z]+)\)",
     re.IGNORECASE,
+    classifier_id="us_federal.amendatory.module.9271",
+    enable_prefilter=True,
 )
 # Mixed range/list redesignation: a small surface router identifies the
 # redesignation head and the destination-kind marker.  Operand ownership is
@@ -9386,15 +9396,17 @@ _REDESIGNATE_NESTED_SIMPLE_PREFILTER_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_nested_simple",
 )
-_REDESIGNATE_NESTED_SIMPLE_RE = re.compile(
+_REDESIGNATE_NESTED_SIMPLE_RE = compile_classifier_regex(
     rf"redesignating\s+(?P<outer_kind>{_KIND_WORDS})\s+"
     r"\((?P<outer_label>[0-9A-Za-z]{1,16})\)"
     r"\((?P<inner_label>[0-9A-Za-z]{1,16})\)\s+as\s+"
     rf"(?P<destination_kind>{_KIND_WORDS})\s+"
     r"\((?P<destination_label>[0-9A-Za-z]{1,16})\)",
     re.IGNORECASE,
+    classifier_id="us_federal.amendatory.module.9389",
+    enable_prefilter=True,
 )
-_REDESIGNATE_NESTED_COMPOUND_HEAD_RE = re.compile(
+_REDESIGNATE_NESTED_COMPOUND_HEAD_RE = compile_classifier_regex(
     rf"redesignating\s+(?P<outer_kind>{_KIND_WORDS})\s+"
     r"\((?P<outer_label>[0-9A-Za-z]{1,16})\)"
     r"\((?P<inner_label>[0-9A-Za-z]{1,16})\)\s+as\s+"
@@ -9402,18 +9414,26 @@ _REDESIGNATE_NESTED_COMPOUND_HEAD_RE = re.compile(
     r"\((?P<destination_label>[0-9A-Za-z]{1,16})\)\s+and\s+"
     rf"(?P<child_kind>{_KIND_WORDS})s?\s+",
     re.IGNORECASE,
+    classifier_id="us_federal.amendatory.module.9397",
+    enable_prefilter=True,
 )
-_REDESIGNATE_NESTED_COMPOUND_PARENT_RE = re.compile(
+_REDESIGNATE_NESTED_COMPOUND_PARENT_RE = compile_classifier_regex(
     rf"\s+of\s+that\s+(?P<parent_kind>{_KIND_WORDS})\s+as\s+",
     re.IGNORECASE,
+    classifier_id="us_federal.amendatory.module.9406",
+    enable_prefilter=True,
 )
-_REDESIGNATE_NESTED_COMPOUND_DESTINATION_HEAD_RE = re.compile(
+_REDESIGNATE_NESTED_COMPOUND_DESTINATION_HEAD_RE = compile_classifier_regex(
     rf"(?P<child_destination_kind>{_KIND_WORDS})s?\s+",
     re.IGNORECASE,
+    classifier_id="us_federal.amendatory.module.9410",
+    enable_prefilter=True,
 )
-_REDESIGNATE_NESTED_COMPOUND_RESPECTIVELY_RE = re.compile(
+_REDESIGNATE_NESTED_COMPOUND_RESPECTIVELY_RE = compile_classifier_regex(
     r"\brespectively\b",
     re.IGNORECASE,
+    classifier_id="us_federal.amendatory.module.9414",
+    enable_prefilter=True,
 )
 _REDESIGNATE_SUCH_PARENT_RE = compile_classifier_regex(
     rf"\s+of\s+such\s+(?P<kind>{_KIND_WORDS})\s+"
@@ -12500,7 +12520,11 @@ def _redesignate_pairs(raw_text: str, target: LegalAddress) -> tuple[tuple[Legal
 # Bare-numeral section labels (no parens) used in ``redesignating section N as
 # section M`` — distinct from the paren-list ``_SEGMENT_RE`` used by the
 # subsection/paragraph/... recognizers.
-_SECTION_BARE_LABEL_RE = re.compile(r"\d{1,5}[A-Za-z]?")
+_SECTION_BARE_LABEL_RE = compile_classifier_regex(
+    r"\d{1,5}[A-Za-z]?",
+    classifier_id="us_federal.amendatory.section_bare_label",
+    enable_prefilter=False,
+)
 
 
 def _redesignate_section_renumber(
@@ -12674,8 +12698,10 @@ def _redesignate_such_renumber(
 # Group splitter for ``_REDESIGNATE_MULTI_KIND_PAIRS_RE``: a group is
 # "<kind> <label-list>" where the kind word introduces a member of the same
 # level. The kind word repeats for each group within a side.
-_MULTI_KIND_GROUP_HEAD_RE = re.compile(
-    r"(?P<kind>" + _KIND_WORDS + r")s?\s+", re.IGNORECASE
+_MULTI_KIND_GROUP_HEAD_RE = compile_classifier_regex(
+    r"(?P<kind>" + _KIND_WORDS + r")s?\s+", re.IGNORECASE,
+    classifier_id="us_federal.amendatory.module.12677",
+    enable_prefilter=True,
 )
 
 
@@ -19076,7 +19102,7 @@ def _unit_own_target(
 # migration, regex review M4) so the backtracking lint and required-literal
 # prefilter are enforced (AGENTS.md §2.4); ``_TITLE_ONLY_HREF_RE`` is a pure-lexical
 # URL-shape recognizer with a ``$``-anchored ``\d+`` title group, kept raw.
-_TITLE_ONLY_HREF_RE = re.compile(r"^/us/usc/t(?P<title>\d+)/?$")
+_TITLE_ONLY_HREF_RE = compile_classifier_regex(r"^/us/usc/t(?P<title>\d+)/?$", classifier_id="us_federal.amendatory.module.19079", enable_prefilter=True)
 _TITLE_ONLY_PROSE_RE = compile_classifier_regex(
     r"\btitle\s+(?P<title>\d+),?\s+United\s+States\s+Code\b",
     re.IGNORECASE,
@@ -19755,7 +19781,7 @@ def _prior_sibling_title_resolution(
 # OLRC's authoritative classification of the very section being amended — not a
 # guess: if the head's section is unclassified, multi-classified, or the law spans
 # several titles for that number, the unit stays unresolved (no silent hijack).
-_USC_CLASSIFY_REF_RE = re.compile(r"^/us/usc/t(?P<title>\d+)/s(?P<section>\d+[A-Za-z]*)")
+_USC_CLASSIFY_REF_RE = compile_classifier_regex(r"^/us/usc/t(?P<title>\d+)/s(?P<section>\d+[A-Za-z]*)", classifier_id="us_federal.amendatory.module.19758", enable_prefilter=True)
 # The section a unit head names, with no "of title": "Section 24(d) is amended",
 # "Paragraph (5) of section 48(a) is amended", "Subclause (II) of section
 # 48(a)(2)(A)(i) of the Internal Revenue Code of 1986 is amended". The section

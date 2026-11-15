@@ -17,68 +17,83 @@ from lawvm.core.comparison_normalization import (
 )
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
-_EE_QMARK_HYPHEN_RE = re.compile(
-    r"(?<=[A-Za-z0-9ÕÄÖÜõäöüŠŽšž])\?(?=[A-Za-z0-9ÕÄÖÜõäöüŠŽšž])"
+from lawvm.core.regex_safety import compile_classifier_regex
+_EE_QMARK_HYPHEN_RE = compile_classifier_regex(
+    r"(?<=[A-Za-z0-9ÕÄÖÜõäöüŠŽšž])\?(?=[A-Za-z0-9ÕÄÖÜõäöüŠŽšž])",
+    classifier_id="estonia.compare.module.20",
+    enable_prefilter=False,
 )
-_EE_SECTION_SIGN_DASH_RE = re.compile(r"§[‑‒–](?=[A-Za-zÕÄÖÜõäöüŠŽšž])")
-_EE_SECTION_SIGN_DIGIT_SPACE_RE = re.compile(r"§\s+(?=\d)")
-_EE_HYPHEN_SPACING_RE = re.compile(
-    r"(?<=[A-Za-z0-9ÕÄÖÜõäöüŠŽšž])\s*-\s*(?=[A-Za-z0-9ÕÄÖÜõäöüŠŽšž])"
+_EE_SECTION_SIGN_DASH_RE = compile_classifier_regex(r"§[‑‒–](?=[A-Za-zÕÄÖÜõäöüŠŽšž])", classifier_id="estonia.compare.module.23", enable_prefilter=False)
+_EE_SECTION_SIGN_DIGIT_SPACE_RE = compile_classifier_regex(r"§\s+(?=\d)", classifier_id="estonia.compare.module.24", enable_prefilter=False)
+_EE_HYPHEN_SPACING_RE = compile_classifier_regex(
+    r"(?<=[A-Za-z0-9ÕÄÖÜõäöüŠŽšž])\s*-\s*(?=[A-Za-z0-9ÕÄÖÜõäöüŠŽšž])",
+    classifier_id="estonia.compare.module.25",
+    enable_prefilter=False,
 )
-_EE_EN_DASH_DIGIT_SPACE_RE = re.compile(r"(?<=\d)[–‒]\s+(?=\d)")
-_EE_FIGURE_DASH_RE = re.compile(r"‒")
-_EE_NUMERIC_RANGE_HYPHEN_RE = re.compile(r"(?<=\d)-(?=\d)")
-_EE_NUMERIC_RANGE_DASH_SPACING_RE = re.compile(r"(?<=\d)\s+[–‒-]\s*(?=\d)")
-_EE_NUMERIC_MILLIMETER_HYPHEN_RE = re.compile(r"(?<=\d)-(?=millimeetri(?:se|st|ne|t|ga|ni)?\b)")
-_EE_EURO_SUFFIX_SPACING_RE = re.compile(r"(?<=\d)(?=eurot\b)")
-_EE_HTML_SECTION_SIGN_ENTITY_RE = re.compile(r"&#167;")
-_EE_HTML_QUOTE_ENTITY_RE = re.compile(r"&#(?:171|187);")
-_EE_SLASH_SPACING_RE = re.compile(r"(?<=\S)\s+/\s*(?=\S)")
-_EE_DEGREE_SPACING_RE = re.compile(r"(?<=\d)\s+(?=º)")
-_EE_DEGREE_SIGN_RE = re.compile(r"º")
-_EE_SQUARE_METER_RE = re.compile(r"\bm\s*(?:²|2)\b")
-_EE_CUBIC_METER_RE = re.compile(r"\bm\s*(?:³|3)\b")
-_EE_TERMINAL_REDAKTSIOON_PERIOD_RE = re.compile(r"(?<=redaktsiooni)$")
-_EE_SINGLE_LETTER_FORMULA_SUBSCRIPT_RE = re.compile(
-    r"(?:\b([A-Za-z])\s+(\d+)(?=/)|(?<=/)([A-Za-z])\s+(\d+)\b)"
+_EE_EN_DASH_DIGIT_SPACE_RE = compile_classifier_regex(r"(?<=\d)[–‒]\s+(?=\d)", classifier_id="estonia.compare.module.28", enable_prefilter=False)
+_EE_FIGURE_DASH_RE = compile_classifier_regex(r"‒", classifier_id="estonia.compare.module.29", enable_prefilter=False)
+_EE_NUMERIC_RANGE_HYPHEN_RE = compile_classifier_regex(r"(?<=\d)-(?=\d)", classifier_id="estonia.compare.module.30", enable_prefilter=False)
+_EE_NUMERIC_RANGE_DASH_SPACING_RE = compile_classifier_regex(r"(?<=\d)\s+[–‒-]\s*(?=\d)", classifier_id="estonia.compare.module.31", enable_prefilter=False)
+_EE_NUMERIC_MILLIMETER_HYPHEN_RE = compile_classifier_regex(r"(?<=\d)-(?=millimeetri(?:se|st|ne|t|ga|ni)?\b)", classifier_id="estonia.compare.module.32", enable_prefilter=False)
+_EE_EURO_SUFFIX_SPACING_RE = compile_classifier_regex(r"(?<=\d)(?=eurot\b)", classifier_id="estonia.compare.module.33", enable_prefilter=False)
+_EE_HTML_SECTION_SIGN_ENTITY_RE = compile_classifier_regex(r"&#167;", classifier_id="estonia.compare.module.34", enable_prefilter=False)
+_EE_HTML_QUOTE_ENTITY_RE = compile_classifier_regex(r"&#(?:171|187);", classifier_id="estonia.compare.module.35", enable_prefilter=False)
+_EE_SLASH_SPACING_RE = compile_classifier_regex(r"(?<=\S)\s+/\s*(?=\S)", classifier_id="estonia.compare.module.36", enable_prefilter=False)
+_EE_DEGREE_SPACING_RE = compile_classifier_regex(r"(?<=\d)\s+(?=º)", classifier_id="estonia.compare.module.37", enable_prefilter=False)
+_EE_DEGREE_SIGN_RE = compile_classifier_regex(r"º", classifier_id="estonia.compare.module.38", enable_prefilter=False)
+_EE_SQUARE_METER_RE = compile_classifier_regex(r"\bm\s*(?:²|2)\b", classifier_id="estonia.compare.module.39", enable_prefilter=False)
+_EE_CUBIC_METER_RE = compile_classifier_regex(r"\bm\s*(?:³|3)\b", classifier_id="estonia.compare.module.40", enable_prefilter=False)
+_EE_TERMINAL_REDAKTSIOON_PERIOD_RE = compile_classifier_regex(r"(?<=redaktsiooni)$", classifier_id="estonia.compare.module.41", enable_prefilter=False)
+_EE_SINGLE_LETTER_FORMULA_SUBSCRIPT_RE = compile_classifier_regex(
+    r"(?:\b([A-Za-z])\s+(\d+)(?=/)|(?<=/)([A-Za-z])\s+(\d+)\b)",
+    classifier_id="estonia.compare.module.42",
+    enable_prefilter=False,
 )
-_EE_LEADING_FOOTNOTE_MARKER_SPACE_RE = re.compile(r"^(\d+)\s+(?=[A-ZÕÄÖÜŠŽ])")
-_EE_INLINE_FOOTNOTE_MARKER_SPACE_RE = re.compile(r"(?<=\.)\s+(\d+)\s+(?=[A-ZÕÄÖÜŠŽ])")
-_EE_POST_PERIOD_JA_SPACE_RE = re.compile(r"(?<=\d\.)ja(?=\s+\d)")
-_EE_RT_BRACKET_SPACE_RE = re.compile(r"\[\s+RT")
-_EE_MISSING_JA_SPACE_RE = re.compile(r"(?<=\d)ja(?=\s+\d)")
-_EE_GA_NOUKOGU_SPACE_RE = re.compile(
-    r"(?<=[A-Za-zÕÄÖÜõäöüŠŽšž])ga(?=nõukogu\s+(?:määruse|direktiivi)\b)"
+_EE_LEADING_FOOTNOTE_MARKER_SPACE_RE = compile_classifier_regex(r"^(\d+)\s+(?=[A-ZÕÄÖÜŠŽ])", classifier_id="estonia.compare.module.45", enable_prefilter=False)
+_EE_INLINE_FOOTNOTE_MARKER_SPACE_RE = compile_classifier_regex(r"(?<=\.)\s+(\d+)\s+(?=[A-ZÕÄÖÜŠŽ])", classifier_id="estonia.compare.module.46", enable_prefilter=False)
+_EE_POST_PERIOD_JA_SPACE_RE = compile_classifier_regex(r"(?<=\d\.)ja(?=\s+\d)", classifier_id="estonia.compare.module.47", enable_prefilter=False)
+_EE_RT_BRACKET_SPACE_RE = compile_classifier_regex(r"\[\s+RT", classifier_id="estonia.compare.module.48", enable_prefilter=False)
+_EE_MISSING_JA_SPACE_RE = compile_classifier_regex(r"(?<=\d)ja(?=\s+\d)", classifier_id="estonia.compare.module.49", enable_prefilter=False)
+_EE_GA_NOUKOGU_SPACE_RE = compile_classifier_regex(
+    r"(?<=[A-Za-zÕÄÖÜõäöüŠŽšž])ga(?=nõukogu\s+(?:määruse|direktiivi)\b)",
+    classifier_id="estonia.compare.module.50",
+    enable_prefilter=False,
 )
-_EE_VAELJA_JAETUD_RE = re.compile(r"^\[\s*Välja\s+jäetud\s*\]$", re.IGNORECASE)
-_EE_TEXTIST_VAELJA_JAETUD_RE = re.compile(
+_EE_VAELJA_JAETUD_RE = compile_classifier_regex(r"^\[\s*Välja\s+jäetud\s*\]$", re.IGNORECASE, classifier_id="estonia.compare.module.53", enable_prefilter=False)
+_EE_TEXTIST_VAELJA_JAETUD_RE = compile_classifier_regex(
     r"^\[\s*Käesolevast\s+tekstist\s+välja\s+jäetud\.?\s*\]$",
     re.IGNORECASE,
+    classifier_id="estonia.compare.module.54",
+    enable_prefilter=False,
 )
-_EE_KEHTETU_MARKER_RE = re.compile(r"\s*\[\s*kehtetu-[^\]]+\]", re.IGNORECASE)
+_EE_KEHTETU_MARKER_RE = compile_classifier_regex(r"\s*\[\s*kehtetu-[^\]]+\]", re.IGNORECASE, classifier_id="estonia.compare.module.58", enable_prefilter=False)
 _EE_RT_CHANGE_NOTE_RE = re.compile(
     r"\s*\[\s*RT\s+[IVX]+\s*,\s*\d{1,2}\.\d{1,2}\.\d{4}\s*,\s*\d+"
     r"(?:\s*-\s*jõust\.\s*\d{1,2}\.\d{1,2}\.\d{4})?"
     r"(?:\s*,\s*rakendatakse[^\]]*)?\s*\]",
     re.IGNORECASE,
 )
-_EE_KUNI_DASH_RE = re.compile(r"(?<=[A-Za-zÕÄÖÜõäöüŠŽšž])-(?=kuni\b)")
-_EE_ASCII_THIRD_RE = re.compile(r"(?<=\d)\s+1/3(?=-list\b)")
-_EE_COMMITTEE_DASH_RE = re.compile(
+_EE_KUNI_DASH_RE = compile_classifier_regex(r"(?<=[A-Za-zÕÄÖÜõäöüŠŽšž])-(?=kuni\b)", classifier_id="estonia.compare.module.76", enable_prefilter=False)
+_EE_ASCII_THIRD_RE = compile_classifier_regex(r"(?<=\d)\s+1/3(?=-list\b)", classifier_id="estonia.compare.module.77", enable_prefilter=False)
+_EE_COMMITTEE_DASH_RE = compile_classifier_regex(
     r"konkursi-ja atesteerimiskomisjon\s*[–-]\s*(?=ministeeriumide\b)",
     re.IGNORECASE,
+    classifier_id="estonia.compare.module.78",
+    enable_prefilter=False,
 )
 _EE_STANDARD_IDENTIFIER_DASH_RE = re.compile(
     r"(\b(?:EVS|EN|ISO|IEC)(?:-[A-Z]+)*\s+\d+(?:-\d+)?)[‑‒–—−](\d+)"
 )
-_EE_PHRASE_DASH_RE = re.compile(
-    r"(?<=[A-Za-zÕÄÖÜõäöüŠŽšž])\s*[‑‒–—−]\s*(?=[A-Za-zÕÄÖÜõäöüŠŽšž])"
+_EE_PHRASE_DASH_RE = compile_classifier_regex(
+    r"(?<=[A-Za-zÕÄÖÜõäöüŠŽšž])\s*[‑‒–—−]\s*(?=[A-Za-zÕÄÖÜõäöüŠŽšž])",
+    classifier_id="estonia.compare.module.85",
+    enable_prefilter=False,
 )
-_EE_QUOTE_STYLE_RE = re.compile(r"[«»“”„]")
-_EE_LEADING_ORPHAN_SUBSECTION_PAREN_RE = re.compile(r"^\)\s+")
-_EE_INLINE_ORPHAN_SUBSECTION_PAREN_RE = re.compile(r"(?<=\.)\s+\)\s+(?=[A-ZÕÄÖÜŠŽ])")
+_EE_QUOTE_STYLE_RE = compile_classifier_regex(r"[«»“”„]", classifier_id="estonia.compare.module.88", enable_prefilter=False)
+_EE_LEADING_ORPHAN_SUBSECTION_PAREN_RE = compile_classifier_regex(r"^\)\s+", classifier_id="estonia.compare.module.89", enable_prefilter=False)
+_EE_INLINE_ORPHAN_SUBSECTION_PAREN_RE = compile_classifier_regex(r"(?<=\.)\s+\)\s+(?=[A-ZÕÄÖÜŠŽ])", classifier_id="estonia.compare.module.90", enable_prefilter=False)
 _EE_SUPERSCRIPT_DIGIT_TRANSLATION = str.maketrans("¹²³⁴⁵⁶⁷⁸⁹⁰", "1234567890")
-_EE_INLINE_SUPERSCRIPT_DIGIT_RE = re.compile(r"(?<=\d)([¹²³⁴⁵⁶⁷⁸⁹⁰])")
+_EE_INLINE_SUPERSCRIPT_DIGIT_RE = compile_classifier_regex(r"(?<=\d)([¹²³⁴⁵⁶⁷⁸⁹⁰])", classifier_id="estonia.compare.module.92", enable_prefilter=False)
 
 class EENormalizationRuleClass(StrEnum):
     encoding_layout = "encoding_layout"
@@ -106,7 +121,7 @@ _EE_NORMALIZATION_RULES = (
         rule_class=EENormalizationRuleClass.encoding_layout,
         kind="regex",
         description="Drop soft hyphen artifacts from the oracle surface.",
-        pattern=re.compile("\xad"),
+        pattern=compile_classifier_regex("\xad", classifier_id="estonia.compare.module.120", enable_prefilter=False),
     ),
     EENormalizationRule(
         name="question_mark_hyphen",
@@ -487,7 +502,7 @@ _EE_NORMALIZATION_RULES = (
         rule_class=EENormalizationRuleClass.placeholder_equivalence,
         kind="placeholder",
         description="Treat the bare en dash stub as empty in comparison.",
-        pattern=re.compile(r"^–$"),
+        pattern=compile_classifier_regex(r"^–$", classifier_id="estonia.compare.module.501", enable_prefilter=False),
         replacement="",
     ),
 )
