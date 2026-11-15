@@ -12,7 +12,7 @@ spans into that text, so a consumer can always recover the verbatim substring
 
 No Finnish (or any single-jurisdiction) tokenization rules live here — the
 category set is the shared closed vocabulary; the actual segmentation is done by
-a jurisdiction tokenizer (e.g. ``lawvm.finland.legal_surface.tokenize``) that
+a jurisdiction tokenizer (e.g. ``fi.frontend.legal_surface.tokenize``) that
 emits these types.
 """
 from dataclasses import dataclass
@@ -103,7 +103,7 @@ class ClauseSpan:
     ``raw_text`` plus a back-pointer to the index of the enclosing sentence in
     the same :class:`ClauseIndex`. The segmentation RULES (which characters/cues
     bound a clause) are a jurisdiction concern and live in the jurisdiction
-    segmenter (e.g. ``lawvm.finland.legal_surface.clause_segment``); this type
+    segmenter (e.g. ``fi.frontend.legal_surface.clause_segment``); this type
     only stores the result.
 
     Attributes:
@@ -309,7 +309,7 @@ class StructuralSegment:
     text and is labelled with a closed :data:`SEGMENT_KINDS` ``kind``. The
     segmentation RULES (which lines are headings / chapeaux / list items, how a
     list item is linked to its chapeau) are a jurisdiction concern and live in
-    the jurisdiction segmenter (e.g. ``lawvm.finland.legal_surface.clause_segment``);
+    the jurisdiction segmenter (e.g. ``fi.frontend.legal_surface.clause_segment``);
     this type only stores the result.
 
     Inheritance / continuation links are stored as an INDEX into the owning

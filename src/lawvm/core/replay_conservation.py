@@ -20,7 +20,7 @@ That single invariant subsumes three distinct silent-failure classes:
                       replay invented).
 
 The Finland johtolause five-bucket census
-(:mod:`lawvm.finland.johtolause.census_accounting`) is the canonical *instance*
+(:mod:`fi.frontend.johtolause.census_accounting`) is the canonical *instance*
 of the effect side of this law: every amendment clause lands in EXACTLY ONE of
 {owned-0delta / registered-fallback / unregistered / genuine-delta-*}, and the
 five buckets PARTITION the corpus. This module lifts that partition shape into a

@@ -3148,7 +3148,7 @@ def find_text_duplication_warnings(
 #
 # §2.3 firewall note: this kernel lint previously branched on the Finnish
 # ``tarkoitetaan`` idiom via hardcoded phrase constants. That fragment has been
-# moved to ``lawvm.finland.definition_introducer`` (the FI frontend). The kernel
+# moved to ``fi.frontend.definition_introducer`` (the FI frontend). The kernel
 # still applies the jurisdiction-neutral suffix-colon (``:``) drafting signal,
 # but the language-specific signal is supplied as a frontend-provided predicate
 # via ``find_flattened_sublist_warnings(definition_introducer_predicate=...)``.
@@ -3295,7 +3295,7 @@ def find_flattened_sublist_warnings(
     the kernel applies the jurisdiction-neutral suffix-colon (``:``) drafting
     check universally, and ORs in this predicate's verdict. Finland wires its
     ``fi_definition_list_introducer_predicate`` from
-    ``lawvm.finland.definition_introducer``; other callers omit the parameter
+    ``fi.frontend.definition_introducer``; other callers omit the parameter
     and get the suffix-colon-only default (AGENTS.md §2.3 — core does not
     interpret frontend-local values).
     """

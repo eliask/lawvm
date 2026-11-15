@@ -2,7 +2,7 @@
 
 This inverts the prior core→frontend import in
 ``compile_metadata_default._default_strict_profile`` (which did
-``from lawvm.finland.strict_profile import default_finland_strict_profile``
+``from fi.frontend.strict_profile import default_finland_strict_profile``
 — the only hard Python import from a frontend in ``core/``). Per AGENTS.md §2.3
 the core must not interpret frontend-local hooks; frontends register
 themselves here.

@@ -2480,7 +2480,7 @@ def make_bound_prefix_observation(
     PR2 of ``BOUND_TARGET_PATH_NORMALIZATION_DESIGN``: when a receipt's
     ``bound_target_path`` is a strict prefix of its ``landed_primary_path``
     (or vice versa), the receipt-boundary arm in
-    :func:`lawvm.finland.apply_replay_authorization._receipt_boundary_authorized`
+    :func:`fi.frontend.apply_replay_authorization._receipt_boundary_authorized`
     authorizes the write under the receipt-prefix-equivalence rule
     (``receipt_prefix_equivalence``, family ``presentation_cleanup``). The §0
     prime directive forbids an *invisible* heuristic: this helper mints the

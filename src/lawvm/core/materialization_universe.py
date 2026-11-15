@@ -11,7 +11,7 @@ strictly weaker — it does not see a single unit vanish.
 Why this module exists (the anti-overfitting move)
 ---------------------------------------------------
 The invariant was first built FI-namespaced
-(:mod:`lawvm.finland.materialization_totality`) against the ``1929/234``
+(:mod:`fi.frontend.materialization_totality`) against the ``1929/234``
 (rikoslaki) ``content=None`` part-replace masking witness. But nothing in the
 partition is Finland-specific: it ranges over the **shared** :class:`IRNode`
 tree, the **shared** provision-label index (:mod:`lawvm.core.tree_ops`), and the

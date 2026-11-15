@@ -3,7 +3,7 @@
 ``RecoveryKind`` is the single typed carrier for the ``recovery_kind`` /
 ``rebound_kind`` discriminant that flows through ``SourcePathology.detail`` and
 gates mutation-allowance authorization (see
-``lawvm.finland.apply_typed_dispatch._new_pathologies_include_recovery_kind``).
+``fi.frontend.apply_typed_dispatch._new_pathologies_include_recovery_kind``).
 
 Authority firewall rationale (``notes/LAWVM_PIPELINE_CONTRACT.md`` §7,
 ``AGENTS.md`` §1.9): the allowance decision keys on this value. When it was a

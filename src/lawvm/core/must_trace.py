@@ -24,7 +24,7 @@ lands in exactly one:
 * ``writer_refusal`` — a dotted ref to a constructor / producer that RAISES on
   the bad shape (the firewall pattern).
 * ``declared_non_guarantee`` — a stable handle into the AssumptionRegister set
-  (here, the FI register via :func:`lawvm.finland.fi_assumptions.
+  (here, the FI register via :func:`fi.frontend.fi_assumptions.
   build_fi_assumption_register`, matched by ``witness_rule_id`` or a scope
   substring) — the MUST is a declared BOUNDARY, not an enforced guarantee.
 * ``deferred_with_owner`` — **the honest finding bucket.** The MUST is currently

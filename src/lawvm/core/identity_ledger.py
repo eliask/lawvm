@@ -1,7 +1,7 @@
 """Immutable identity ledger over migration events (read-only lineage carrier).
 
 Runtime replay accumulates :class:`~lawvm.core.provenance.MigrationEvent`
-records in the mutable Finland :class:`~lawvm.finland.migration_ledger.MigrationLedger`.
+records in the mutable Finland :class:`~fi.frontend.migration_ledger.MigrationLedger`.
 This module owns the **frozen post-replay snapshot** used for audit, evidence
 projection, and cross-frontend lineage queries without mutating replay state.
 """

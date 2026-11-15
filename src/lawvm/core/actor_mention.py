@@ -15,7 +15,7 @@ Design principles (AGENTS.md §1.9, STRINGLY_TYPED_SURFACE_AUDIT.md):
   - Rejected candidates emit RejectedActorCandidate (AGENTS.md §1.8).
 
 This module has no Finland-specific imports. Finland extraction lives in
-``lawvm.finland.actor_mention_extractor``.
+``fi.frontend.actor_mention_extractor``.
 This module only holds the shared typed primitive and observation types.
 """
 from dataclasses import dataclass

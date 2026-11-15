@@ -25,7 +25,7 @@ This module is jurisdiction-NEUTRAL.  It operates on a small read-model
 (:class:`SourceObservation`) that any jurisdiction's source-record stream can
 be projected into.  In Finland the populated witness is the consolidated
 corrigendum source corpus (``data/finland/corrigendum_sources_fi.jsonl`` via
-``lawvm.finland.corrigendum_records.load_source_records``): 998 distinct
+``fi.frontend.corrigendum_records.load_source_records``): 998 distinct
 corrigendum-PDF locators, EVERY one carrying a real ``sha256`` digest — a fully
 populated, byte-monotonic KNOW-01 subject (no locator carries two distinct
 digests).  NB: the ``date_status == "xml_ref_without_date"`` subset (362

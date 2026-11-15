@@ -458,7 +458,7 @@ class CompiledOpProvenanceTags:
 class CompiledOpScopeSource(StrEnum):
     """Scope-source rail carried by a compiled-op transport row.
 
-    Mirrors ``lawvm.finland.ops.ScopeResolutionSource`` by value. It is
+    Mirrors ``fi.frontend.ops.ScopeResolutionSource`` by value. It is
     redeclared here (rather than imported) because ``finland`` depends on this
     core module; the values are the transport contract between the two layers.
     """
