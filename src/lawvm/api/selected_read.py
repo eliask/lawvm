@@ -6,8 +6,6 @@ owner's withheld or unavailable carrier. This module does not materialize a
 PIT, read official source as the answer, or mint a second cut.
 """
 
-from __future__ import annotations
-
 import hashlib
 from collections.abc import Mapping
 from typing import Literal
