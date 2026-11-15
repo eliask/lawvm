@@ -34,7 +34,7 @@ arithmetic, without calling the selector or the assembly.
 Nothing here grants mutation authority. ``CheckedBaseLegalState`` is the
 receiving slot for the checked base origin; its one src minter is the Finnish
 checked-origin adapter
-``lawvm.finland.enactment_genesis.whole_work_original_consumption.checked_base_legal_state``.
+``fi.frontend.checked_base_legal_state_origin``.
 """
 
 from collections.abc import Mapping
@@ -141,7 +141,7 @@ class CheckedBaseLegalState:
 
     The base-origin owner fills it; constructing it asserts that origin. The
     one src minter is the Finnish checked-origin adapter
-    ``lawvm.finland.enactment_genesis.whole_work_original_consumption.checked_base_legal_state``.
+    ``fi.frontend.checked_base_legal_state_origin``.
     """
 
     value: AddressClosedLegalStateValue
