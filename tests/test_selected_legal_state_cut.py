@@ -355,6 +355,44 @@ def test_exact_vacancy_withholds_the_completed_value(
     assert check_selected_legal_state(request, outcome) == ()
 
 
+def test_checker_rejects_a_forged_vacancy_for_a_non_exact_deletion(
+    single: _Subject,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    row = _repeal_row(action=StructuralAction.REPLACE)
+    monkeypatch.setattr(
+        owner,
+        "_subject",
+        lambda _request, _base, _history: owner._Subject(
+            loci=(row,),
+            active_influence_roots=(),
+        ),
+    )
+    request = _request(single, "2100-01-01")
+    real = compute_selected_legal_state(request)
+    assert type(real) is MaterializationUnavailable
+
+    selected = owner._select_locus(row, "2100-01-01")
+    forged_cut = owner.selected_legal_state_cut(
+        request_root=owner.selected_legal_state_request_root(request),
+        base_value_root=request.base.value.value_root,
+        loci=(
+            owner._cut_locus(
+                selected.address,
+                selected.state_locus,
+                LocusOutcome.VACANT,
+                selected.reasons,
+                selected.candidates,
+            ),
+        ),
+        active_influence_roots=(),
+    )
+    forged = MaterializationWithheld(cut=forged_cut, relations=None)
+
+    errors = check_selected_legal_state(request, forged)
+    assert "locus_decision" in errors
+
+
 def test_same_instant_committed_contribution_overrides_base_seed() -> None:
     """An explicit checked contribution outranks the base seed at its instant."""
 
