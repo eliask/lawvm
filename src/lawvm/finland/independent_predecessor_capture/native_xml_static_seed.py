@@ -10,12 +10,12 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 from lxml import etree
 
 from lawvm.contracts import to_wire_jsonable
-from lawvm.core.ir import IRStatute
+from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.source_read_result import (
     SourceReadProduced,
@@ -94,8 +94,17 @@ from lawvm.finland.source_normalize import SourceNormalizationProfile
 from lawvm.finland.statute import StatuteContext
 from lawvm.substrate.canonical_json import JsonValue
 
+if TYPE_CHECKING:
+    from farchive import Farchive
+
 
 _NOT_INVOKED = PROFILE_NOT_INVOKED_STAGES
+
+
+class _ArchiveBackedStore(Protocol):
+    """Store shape exposing the archive owner used for byte-custody binding."""
+
+    _archive: "Farchive | None"
 
 
 def _expected_digest_for(
@@ -316,7 +325,7 @@ def bind_precommit_record_digest(
 
 
 def project_retained_byte_custody(
-    store: object,
+    store: _ArchiveBackedStore,
     *,
     locator: str | None,
     retained_byte_digest: str,
@@ -328,13 +337,16 @@ def project_retained_byte_custody(
             "custody_locator_missing",
             "retained bytes require a member locator",
         )
-    archive = getattr(store, "_archive", None)
+    try:
+        archive = store._archive
+    except AttributeError:
+        archive = None
     if archive is None:
         return CustodyBindFailure(
             "custody_archive_missing",
             "store exposes no archive owner",
         )
-    archive_path = str(getattr(archive, "_db_path", "") or "")
+    archive_path = str(archive._db_path or "")
     if not archive_path:
         return CustodyBindFailure(
             "custody_archive_path_missing",
@@ -358,7 +370,7 @@ def project_retained_byte_custody(
             f"locator={locator!r} archive_path={archive_path!r}",
         )
     entry_name: str | None = None
-    metadata = getattr(resolved, "last_metadata", None) or {}
+    metadata = resolved.last_metadata or {}
     if isinstance(metadata, Mapping):
         raw_entry = metadata.get("entry_name")
         if isinstance(raw_entry, str) and raw_entry:
@@ -368,7 +380,7 @@ def project_retained_byte_custody(
             "custody_entry_name_missing",
             f"locator={locator!r}",
         )
-    archive_digest = getattr(resolved, "digest", None)
+    archive_digest = resolved.digest
     if not isinstance(archive_digest, str) or not archive_digest:
         return CustodyBindFailure(
             "custody_member_digest_missing",
@@ -439,7 +451,7 @@ def verify_retained_byte_custody(
                 f"archive_path={custody.archive_path!r}"
             ),
         )
-    metadata = getattr(resolved, "last_metadata", None) or {}
+    metadata = resolved.last_metadata or {}
     raw_entry = (
         metadata.get("entry_name") if isinstance(metadata, Mapping) else None
     )
@@ -456,7 +468,7 @@ def verify_retained_byte_custody(
                 f"archive={raw_entry!r}"
             ),
         )
-    archive_digest = getattr(resolved, "digest", None)
+    archive_digest = resolved.digest
     if not isinstance(archive_digest, str) or not archive_digest:
         return CustodyBindFailure(
             "custody_member_digest_missing",
@@ -682,16 +694,14 @@ def _node_eid(attrs: Mapping[str, object] | None) -> str | None:
     return None
 
 
-def _collect_tree_eids(node: object) -> tuple[str, ...]:
+def _collect_tree_eids(node: IRNode) -> tuple[str, ...]:
     found: list[str] = []
 
-    def walk(current: object) -> None:
-        attrs = getattr(current, "attrs", None)
-        eid = _node_eid(attrs if isinstance(attrs, Mapping) else None)
+    def walk(current: IRNode) -> None:
+        eid = _node_eid(current.attrs)
         if eid is not None:
             found.append(eid)
-        children = getattr(current, "children", ()) or ()
-        for child in children:
+        for child in current.children:
             walk(child)
 
     walk(node)
@@ -1094,7 +1104,7 @@ def capture_native_xml_static_seed(
     source_lane = claim.source_lane
 
     if not isinstance(staged.value, SourceReadProduced):
-        reason = getattr(staged.value, "reason", disposition)
+        reason = staged.value.reason
         snippet = str(reason)[:400]
         phases.append(
             CapturePhaseResult(
@@ -1136,7 +1146,7 @@ def capture_native_xml_static_seed(
     raw_bytes = staged.value.data
     observed_digest = sha256_hex(raw_bytes)
     custody_bind = project_retained_byte_custody(
-        store,
+        cast(_ArchiveBackedStore, store),
         locator=locator,
         retained_byte_digest=observed_digest,
     )

@@ -3055,9 +3055,9 @@ def check_subsection_replace_context_transition(
         return _unresolved(*fresh_residuals, prefix=prefix)
 
     rop = source_rop
-    if rop.op.op_type is not OpType.REPLACE and getattr(rop, "_op_type_seed", None) is not OpType.REPLACE:
+    if rop.op.op_type is not OpType.REPLACE and rop.resolved_action_type is not OpType.REPLACE:
         # Prefer typed intent / op_type when available.
-        op_type = getattr(rop.op, "op_type", None)
+        op_type = rop.op.op_type
         if op_type is not OpType.REPLACE:
             return _unresolved(
                 _residual(
@@ -3085,19 +3085,23 @@ def check_subsection_replace_context_transition(
         or "unassigned_sparse_payload_slots" not in tuple(witness.reasons or ())
     ):
         # Still allow when reasons carry the sparse witness under detail.
-        reasons = tuple(getattr(witness, "reasons", ()) or ()) if witness else ()
-        detail = dict(getattr(witness, "detail", {}) or {}) if witness else {}
+        reasons = tuple(witness.reasons) if witness is not None else ()
+        detail = dict(witness.detail) if witness is not None else {}
         sparse_ok = (
             "unassigned_sparse_payload_slots" in reasons
             or detail.get("unassigned_sparse_payload_slots")
             or detail.get("reason") == "unassigned_sparse_payload_slots"
         )
+        witness_kind = witness.kind if witness is not None else None
+        witness_tail_policy = (
+            witness.tail_policy if witness is not None else None
+        )
         if (
             witness is None
             or assignment is None
             or not assignment.unassigned_payload_slots
-            or getattr(witness, "kind", None) != "fragmentary"
-            or getattr(witness, "tail_policy", None) != "preserve_unstated_tail"
+            or witness_kind != "fragmentary"
+            or witness_tail_policy != "preserve_unstated_tail"
             or not sparse_ok
         ):
             return _unresolved(

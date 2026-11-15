@@ -50,10 +50,10 @@ for _rule_id in (
 def normalize_one_repeal_op_source(op: LegalOperation) -> LegalOperation:
     """Apply the narrow repeal-expires clear to one operation, or return it unchanged."""
 
-    payload = getattr(op, "payload", None)
+    payload = op.payload
     is_repeal_placeholder = bool(
         payload is not None
-        and getattr(payload, "attrs", {}).get("lawvm_repeal_placeholder") == "1"
+        and payload.attrs.get("lawvm_repeal_placeholder") == "1"
     )
     if not (
         op.source is not None

@@ -28,7 +28,7 @@ from datetime import date
 import hashlib
 import json
 from enum import StrEnum
-from typing import TYPE_CHECKING, Literal, TypeIs, cast
+from typing import TYPE_CHECKING, Literal, Protocol, TypedDict, TypeIs, cast
 
 from lawvm.core.preparatory_reference import PreparatoryReference, PreparatoryReferenceConfidence
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -6124,7 +6124,22 @@ def _grid_receipt_projection(row: GridCheckReceiptV1) -> dict[str, object]:
     }
 
 
-def grid_evidence_extension_projection(row: GridEvidenceExtensionV1) -> dict[str, object]:
+class GridEvidenceExtensionProjection(TypedDict):
+    version: str
+    candidate: dict[str, object]
+    source_binding_root: str
+    meaning_root: str
+    decision_roots: list[str]
+    producer_root: str
+    checker_subject_root: str
+    checker_receipt: dict[str, object]
+    checker_root: str
+    extension_root: str
+
+
+def grid_evidence_extension_projection(
+    row: GridEvidenceExtensionV1,
+) -> GridEvidenceExtensionProjection:
     """Exact closed hash/wire projection; no reflection or normalization."""
     _grid_require(type(row) is GridEvidenceExtensionV1)
     _grid_require(type(row.decision_roots) is tuple)
@@ -8180,7 +8195,42 @@ def table_evidence_crosswalk(
     )
 
 
-def table_evidence_crosswalk_projection(row: CrosswalkV1) -> dict[str, object]:
+class TableCrosswalkRowProjection(TypedDict):
+    revision_id: str
+    atom_id: str
+    unit_id: str
+    channel: str
+    relation_id: str
+    baseline_profile_id: str
+    successor_profile_id: str
+    baseline_disposition: dict[str, object]
+    successor_disposition: dict[str, object]
+    baseline_witness_root: str
+    successor_witness_root: str
+    baseline_span_records: list[dict[str, object]]
+    successor_span_records: list[dict[str, object]]
+    source_binding_root: str | None
+    meaning_root: str | None
+    producer_decision_root: str | None
+    checker_root: str | None
+    transition: str
+
+
+class TableEvidenceCrosswalkProjection(TypedDict):
+    version: str
+    baseline_coverage_root: str
+    baseline_account_root: str
+    successor_coverage_root: str
+    successor_account_root: str
+    selected_read_root: str
+    exact_topology_root: str
+    source_sha256: str
+    rows: list[TableCrosswalkRowProjection]
+
+
+def table_evidence_crosswalk_projection(
+    row: CrosswalkV1,
+) -> TableEvidenceCrosswalkProjection:
     return {
         "version": row.version,
         "baseline_coverage_root": row.baseline_coverage_root,
@@ -9022,7 +9072,22 @@ def _list_receipt_projection(r: ListCheckReceiptV1) -> dict[str, object]:
     }
 
 
-def payment_list_evidence_extension_projection(e: ListEvidenceExtensionV1) -> dict[str, object]:
+class PaymentListEvidenceExtensionProjection(TypedDict):
+    version: str
+    candidate: dict[str, object]
+    binding_root: str
+    meaning_root: str
+    decision_roots: list[str]
+    producer_root: str
+    checker_subject_root: str
+    checker_receipt: dict[str, object]
+    checker_root: str
+    extension_root: str
+
+
+def payment_list_evidence_extension_projection(
+    e: ListEvidenceExtensionV1,
+) -> PaymentListEvidenceExtensionProjection:
     _grid_require(type(e) is ListEvidenceExtensionV1)
     _grid_require(type(e.decision_roots) is tuple)
     return {
@@ -13466,9 +13531,46 @@ def combined_table_list_evidence_crosswalk(
     )
 
 
+class CombinedCrosswalkRowProjection(TypedDict):
+    revision_id: str
+    atom_id: str
+    unit_id: str
+    channel: str
+    relation_id: str
+    baseline_profile_id: str
+    successor_profile_id: str
+    baseline_disposition: dict[str, object]
+    successor_disposition: dict[str, object]
+    baseline_witness_root: str
+    successor_witness_root: str
+    baseline_span_records: list[dict[str, object]]
+    successor_span_records: list[dict[str, object]]
+    table_source_binding_root: str | None
+    table_meaning_root: str | None
+    table_producer_decision_root: str | None
+    table_checker_root: str | None
+    list_binding_root: str | None
+    list_meaning_root: str | None
+    list_producer_decision_root: str | None
+    list_checker_root: str | None
+    transition: str
+
+
+class CombinedTableListEvidenceCrosswalkProjection(TypedDict):
+    version: str
+    baseline_coverage_root: str
+    baseline_account_root: str
+    successor_coverage_root: str
+    successor_account_root: str
+    selected_read_root: str
+    exact_topology_root: str
+    source_sha256: str
+    rows: list[CombinedCrosswalkRowProjection]
+
+
 def combined_table_list_evidence_crosswalk_projection(
     row: CombinedCrosswalkV1,
-) -> dict[str, object]:
+) -> CombinedTableListEvidenceCrosswalkProjection:
     return {
         "version": row.version,
         "baseline_coverage_root": row.baseline_coverage_root,
@@ -13680,7 +13782,42 @@ def payment_list_evidence_crosswalk(
     )
 
 
-def payment_list_evidence_crosswalk_projection(row: ListCrosswalkV1) -> dict[str, object]:
+class PaymentListCrosswalkRowProjection(TypedDict):
+    revision_id: str
+    atom_id: str
+    unit_id: str
+    channel: str
+    relation_id: str
+    baseline_profile_id: str
+    successor_profile_id: str
+    baseline_disposition: dict[str, object]
+    successor_disposition: dict[str, object]
+    baseline_witness_root: str
+    successor_witness_root: str
+    baseline_span_records: list[dict[str, object]]
+    successor_span_records: list[dict[str, object]]
+    binding_root: str | None
+    meaning_root: str | None
+    producer_decision_root: str | None
+    checker_root: str | None
+    transition: str
+
+
+class PaymentListEvidenceCrosswalkProjection(TypedDict):
+    version: str
+    baseline_coverage_root: str
+    baseline_account_root: str
+    successor_coverage_root: str
+    successor_account_root: str
+    selected_read_root: str
+    exact_topology_root: str
+    source_sha256: str
+    rows: list[PaymentListCrosswalkRowProjection]
+
+
+def payment_list_evidence_crosswalk_projection(
+    row: ListCrosswalkV1,
+) -> PaymentListEvidenceCrosswalkProjection:
     return {
         "version": row.version,
         "baseline_coverage_root": row.baseline_coverage_root,
@@ -13919,7 +14056,13 @@ def _check_declared_documentary_field(
     return DocumentaryCheckResult.MATCHES if matches else DocumentaryCheckResult.MISMATCH
 
 
-def documentary_evidence_species_holds(value: object) -> TypeIs[DocumentaryEvidence]:
+class _UnvalidatedDocumentaryEvidence(Protocol):
+    """A supplied value at the documentary-evidence receiving boundary."""
+
+
+def documentary_evidence_species_holds(
+    value: _UnvalidatedDocumentaryEvidence,
+) -> TypeIs[DocumentaryEvidence]:
     """Close the supplied evidence graph before comparison or source checking."""
     try:
         if furniture_documentary_species_holds(value):

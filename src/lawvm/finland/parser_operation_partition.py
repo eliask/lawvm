@@ -1,7 +1,7 @@
 """Candidate joins from the maintained denominator to the retained first LO lowering."""
 
 from dataclasses import dataclass
-from typing import TypeGuard
+from typing import Protocol, TypeGuard
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.parse_witness import ParseWitness
@@ -15,14 +15,18 @@ from lawvm.finland.johtolause.source_expression_denominator import (
 from lawvm.finland.ops import AmendmentOp
 
 
+class _UnvalidatedSourceExpressionValue(Protocol):
+    """A runtime value received at an exact source-expression guard boundary."""
+
+
 def is_source_expression_denominator_account(
-    value: object,
+    value: _UnvalidatedSourceExpressionValue,
 ) -> TypeGuard[SourceExpressionDenominatorAccount]:
     return type(value) is SourceExpressionDenominatorAccount
 
 
 def is_source_expression_overflow_category(
-    value: object,
+    value: _UnvalidatedSourceExpressionValue,
 ) -> TypeGuard[SourceExpressionOverflowCategory]:
     return type(value) is SourceExpressionOverflowCategory
 

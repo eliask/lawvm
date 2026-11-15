@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, TypeIs
+from typing import TYPE_CHECKING, Protocol, TypeIs
 
 from lawvm.finland.base_source_set.request import BaseSourceHorizon
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
@@ -180,7 +180,13 @@ class LegalStateProfileDisposition:
     premise: str = FI_LEGAL_STATE_PROFILE_PREMISE
 
 
-def legal_state_profile_species_holds(value: object) -> TypeIs[LegalStateProfileDisposition]:
+class _UnvalidatedLegalStateProfileDisposition(Protocol):
+    """A supplied value at the legal-state profile disposition boundary."""
+
+
+def legal_state_profile_species_holds(
+    value: _UnvalidatedLegalStateProfileDisposition,
+) -> TypeIs[LegalStateProfileDisposition]:
     try:
         return (type(value) is LegalStateProfileDisposition
                 and any(value.family is item for item in LegalStateProfileFamily)

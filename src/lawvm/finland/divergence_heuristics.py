@@ -506,7 +506,11 @@ def replay_section_matches_text_at_cutoff(
     from lawvm.finland.section_keys import extract_ir_sections
 
     influence_account = replay_result.products.required_effect_influence_account
-    compilation = getattr(replay_result, "compilation_result", None)
+    compilation = (
+        replay_result.compilation_result
+        if hasattr(replay_result, "compilation_result")
+        else None
+    )
     if type(compilation) is TimelineCompilationResult:
         from dataclasses import replace
 

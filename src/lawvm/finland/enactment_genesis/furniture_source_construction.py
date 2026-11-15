@@ -35,7 +35,7 @@ occurrence.
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
-from typing import TypeIs
+from typing import Protocol, TypeIs
 
 from lawvm.finland.authority_basis import _classify_authority_kind
 from lawvm.finland.exact_source_topology.syntax import FinlandFrozenSyntaxUnit
@@ -526,6 +526,10 @@ def furniture_relation_in_units(
 FurnitureDocumentaryEvidence = DocumentIdentityEvidence | SigningIssuanceEvidence | EnactingAuthorityEvidence
 
 
+class _UnvalidatedFurnitureEvidence(Protocol):
+    """A supplied value at the furniture documentary-evidence boundary."""
+
+
 def _identity_source_holds(
     units: dict[str, FinlandFrozenSyntaxUnit],
     parents: dict[str, FinlandFrozenSyntaxUnit],
@@ -614,7 +618,9 @@ def propose_furniture_documentary_evidence(
     return None if parts is None else EnactingAuthorityEvidence(*parts)
 
 
-def furniture_documentary_species_holds(value: object) -> TypeIs[FurnitureDocumentaryEvidence]:
+def furniture_documentary_species_holds(
+    value: _UnvalidatedFurnitureEvidence,
+) -> TypeIs[FurnitureDocumentaryEvidence]:
     """Close supplied values before equality or parser-carrier field access."""
     try:
         if type(value) is DocumentIdentityEvidence:

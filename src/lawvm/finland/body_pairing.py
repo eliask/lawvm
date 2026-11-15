@@ -34,7 +34,7 @@ Design decisions (from PRO_FI_PEG_VPRI_2026-04-07c.md §2, §5):
 
 import copy
 from dataclasses import dataclass
-from typing import Literal, assert_never
+from typing import Literal, Protocol, assert_never
 
 import lxml.etree as etree
 
@@ -66,6 +66,16 @@ from lawvm.finland.structural_source import finlex_part_label_from_cross_heading
 # ---------------------------------------------------------------------------
 # Types
 # ---------------------------------------------------------------------------
+
+
+class _UnvalidatedAssignmentEvidence(Protocol):
+    """A runtime value received at a public pairing-evidence boundary.
+
+    Callers may supply any object. The helpers below first require an actual
+    list/tuple and then read only ``PayloadAssignment`` members, so the marker
+    names the unvalidated boundary without asserting a structural member the
+    caller must already have.
+    """
 
 
 @dataclass(frozen=True)
@@ -829,7 +839,7 @@ def explicit_chapter_subtree_claim(
 
 
 def section_has_explicit_chapter_insert_claim(
-    assignments: object,
+    assignments: _UnvalidatedAssignmentEvidence,
     *,
     label: str,
     chapter: str,
@@ -865,7 +875,7 @@ def section_has_explicit_chapter_insert_claim(
 
 
 def chapter_has_explicit_insert_claim(
-    assignments: object,
+    assignments: _UnvalidatedAssignmentEvidence,
     *,
     chapter: str,
     part: str | None,
@@ -888,7 +898,7 @@ def chapter_has_explicit_insert_claim(
 
 
 def section_claim_collides_with_chapter(
-    assignments: object,
+    assignments: _UnvalidatedAssignmentEvidence,
     *,
     chapter: str,
 ) -> bool:
@@ -916,7 +926,7 @@ def section_claim_collides_with_chapter(
 
 
 def owned_chapter_label_authorizes_children(
-    assignments: object,
+    assignments: _UnvalidatedAssignmentEvidence,
     *,
     chapter: str,
     part: str | None,

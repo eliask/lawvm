@@ -6,7 +6,7 @@ Does not enter ``FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0`` and does not widen
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from lawvm.finland.base_source_set.roles import BaseSourceRole
 from lawvm.finland.original_enactment_source_completeness.pins import (
@@ -81,11 +81,19 @@ class OriginalEnactmentSourceRequirementSet:
 _NOT_CURRENT: Literal[False] = False
 
 
-def requirement_ids_for_work(work_id: str) -> tuple[str, str, str]:
+class OriginalEnactmentRequirementIds(NamedTuple):
+    """The three base requirement ids for one work, in canonical order."""
+
+    metadata_id: str
+    structure_id: str
+    payload_text_id: str
+
+
+def requirement_ids_for_work(work_id: str) -> OriginalEnactmentRequirementIds:
     """The three base requirement ids for one work. The work is the only input."""
     if type(work_id) is not str or not work_id or any(ch.isspace() for ch in work_id):
         raise ValueError("original-enactment work id is required")
-    return (
+    return OriginalEnactmentRequirementIds(
         f"req:fi_base_metadata:{work_id}",
         f"req:fi_base_structure:{work_id}",
         f"req:fi_base_payload_text:{work_id}",

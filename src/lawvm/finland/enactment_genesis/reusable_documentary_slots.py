@@ -16,7 +16,7 @@ unsupported.
 
 from dataclasses import dataclass
 from datetime import date
-from typing import TYPE_CHECKING, TypeIs
+from typing import TYPE_CHECKING, Protocol, TypeIs
 
 from lawvm.finland.enactment_genesis.furniture_source_construction import (
     document_identity_agrees,
@@ -64,8 +64,12 @@ type ReusableDocumentaryEvidence = (
 )
 
 
+class _UnvalidatedReusableDocumentaryEvidence(Protocol):
+    """A supplied value at the reusable documentary-evidence boundary."""
+
+
 def reusable_documentary_evidence_species_holds(
-    value: object,
+    value: _UnvalidatedReusableDocumentaryEvidence,
 ) -> TypeIs[ReusableDocumentaryEvidence]:
     if type(value) is ReusableDocumentIdentityEvidence:
         return (
@@ -307,7 +311,7 @@ def propose_reusable_documentary_evidence_in_units(
 
 def check_reusable_documentary_evidence_in_units(
     units: dict[str, FinlandFrozenSyntaxUnit],
-    value: object,
+    value: _UnvalidatedReusableDocumentaryEvidence,
     *,
     unit_id: str,
     section_eid: str | None,

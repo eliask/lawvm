@@ -54,7 +54,7 @@ from datetime import date
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_plan import (
@@ -252,6 +252,10 @@ class SourceElementIdentifier:
 
 
 _CHECKED_BASE_ORIGIN_DOMAIN = "lawvm.fi.checked_base_origin.v1"
+
+
+class _UnvalidatedBaseOriginReceipt(Protocol):
+    """A supplied value at the checked base-origin receiving boundary."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1448,7 +1452,7 @@ def check_finland_base_origin(
     request: OriginalSourceScopeRequest,
     composition: FinlandBaseBodyFragmentComputation,
     source_scope: OriginalSourceScopeComputation,
-    origin: object,
+    origin: _UnvalidatedBaseOriginReceipt,
 ) -> bool:
     """Receive a checked origin: recompute it from the original operands.
 
@@ -3444,7 +3448,7 @@ def receive_checked_base_legal_state(
     request: OriginalSourceScopeRequest | None,
     composition: FinlandBaseBodyFragmentComputation,
     source_scope: OriginalSourceScopeComputation | None,
-    received: object,
+    received: _UnvalidatedBaseOriginReceipt,
     *,
     replay_base: "IRStatute | None" = None,
 ) -> "CheckedBaseLegalState | BaseOriginUnavailable":

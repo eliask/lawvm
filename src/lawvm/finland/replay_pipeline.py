@@ -2676,7 +2676,7 @@ def execute_replay_plan(
                             executable=False,
                             temporal_event=None,
                         )
-                        if getattr(event, "executable", False)
+                        if event.executable
                         and _represented_lifecycle_expiry(event)
                         else event
                     )
