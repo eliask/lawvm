@@ -4788,8 +4788,10 @@ def test_parent_receiving_live_singleton_uses_retained_fixed_selection(
     assert len(composition.waves) == len(expected_population.waves) == 1
     assert len(composition.waves[0].members) == 2
     assert len(composition.ordinary_intervals) == 2
+    binding = witness.compilation_result.checked_history_output_binding_agreement
+    assert type(binding) is TimelineCheckedHistoryOutputBindingAgreement
     assert (
-        witness.compilation_result.checked_history_output_binding_agreement.expected_history_composition_root
+        binding.expected_history_composition_root
         == composition.composition_root
     )
     product = witness.compilation_result.frozen_output_product
@@ -8244,20 +8246,52 @@ def two_wave_composition() -> _TwoWaveCompositionFixture:
         cache_only=True,
     )
 
+    from lawvm.finland import process_pipeline as process_pipeline_module
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+    )
+
+    captured_requests: list[ProcessAmendmentRequest] = []
+    real_process = process_pipeline_module.process_muutoslaki
+
+    def _capture_request(
+        request: ProcessAmendmentRequest,
+        sinks: ProcessAmendmentSinks | None = None,
+    ) -> PhaseResult[ReplayState]:
+        if request.amendment_id == "2026/87":
+            captured_requests.append(request)
+        return real_process(request, sinks)
+
+    with pytest.MonkeyPatch.context() as capture_patch:
+        capture_patch.setattr(
+            process_pipeline_module,
+            "process_muutoslaki",
+            _capture_request,
+        )
+        try:
+            replay_entrypoint_module.replay_xml(
+                request=ReplayXmlRequest(
+                    parent_id="2023/127",
+                    mode="legal_pit",
+                    as_of="2026-01-26",
+                    quiet=True,
+                    build_full_products=False,
+                )
+            )
+        except TransparentDirectSectionFamilyAssemblyRefusal:
+            # The protected route refuses after the real process call. The
+            # captured request is the production request we need here.
+            pass
+    assert len(captured_requests) == 1
+    real_request = dataclasses.replace(
+        captured_requests[0],
+        strict_profile=default_finland_strict_profile(),
+    )
+
     real_operations: list[LegalOperation] = []
     real_source_formula_results: list[FinlandSourceFormulaOccurrenceResult] = []
-    real_request = ProcessAmendmentRequest(
-        amendment_id="2026/87",
-        state=initial_state,
-        ctx=context,
-        replay_mode="legal_pit",
-        parent_id="2023/127",
-        corpus=source_store,
-        source_formula_occurrence_request=(
-            FinlandSourceFormulaOccurrenceRequest.exact_2026_87_to_2023_127()
-        ),
-    )
-    real_phase = process_muutoslaki(
+    real_phase = process_pipeline_module.process_muutoslaki(
         real_request,
         ProcessAmendmentSinks(
             lo_ops_out=real_operations,
@@ -8268,7 +8302,7 @@ def two_wave_composition() -> _TwoWaveCompositionFixture:
 
     captured_real_operations: list[LegalOperation] = []
     captured_real_source_formula_results: list[FinlandSourceFormulaOccurrenceResult] = []
-    real_capture_phase = process_muutoslaki(
+    real_capture_phase = process_pipeline_module.process_muutoslaki(
         dataclasses.replace(
             real_request,
             retain_history_composition_process_evidence=True,
@@ -8311,6 +8345,7 @@ def two_wave_composition() -> _TwoWaveCompositionFixture:
             replay_mode="legal_pit",
             parent_id="2023/127",
             corpus=source_store,
+            strict_profile=default_finland_strict_profile(),
             prior_temporal_events=real_phase.temporal_events,
             prior_migration_events=real_phase.migration_events,
             processed_amendment_titles={"2026/87": "retained real source"},
@@ -9754,7 +9789,9 @@ def test_checked_transition_evidence_reaches_independent_receiver_and_core_compi
         checked_transition_history_input=evidence.account,
     )
     assert compiled.checked_history_output_binding_agreement is not None
-    assert compiled.checked_history_output_binding_agreement.expected_history_input_account_root == (
+    binding = compiled.checked_history_output_binding_agreement
+    assert type(binding) is TimelineCheckedHistoryOutputBindingAgreement
+    assert binding.expected_history_input_account_root == (
         evidence.account.history_input_account_root
     )
     materialized = materialize_compiled_pit_ex(
@@ -9895,8 +9932,10 @@ def test_checked_history_composition_rejects_counterfeit_private_edge_at_core(
     assert type(compiled.frozen_output_product) is TimelineFrozenOutputProduct
     assert type(compiled.output_verification_agreement) is TimelineOutputVerificationAgreement
     assert compiled.checked_history_output_binding_agreement is not None
+    binding = compiled.checked_history_output_binding_agreement
+    assert type(binding) is TimelineCheckedHistoryOutputBindingAgreement
     assert (
-        compiled.checked_history_output_binding_agreement.expected_history_composition_root
+        binding.expected_history_composition_root
         == fixture.composition.composition_root
     )
 
@@ -10007,8 +10046,10 @@ def test_composition_pit_joins_all_retained_influence_and_rejects_result_erasure
     assert type(compiled.frozen_output_product) is TimelineFrozenOutputProduct
     assert type(compiled.output_verification_agreement) is TimelineOutputVerificationAgreement
     assert compiled.checked_history_output_binding_agreement is not None
+    binding = compiled.checked_history_output_binding_agreement
+    assert type(binding) is TimelineCheckedHistoryOutputBindingAgreement
     assert (
-        compiled.checked_history_output_binding_agreement.expected_history_composition_root
+        binding.expected_history_composition_root
         == fixture.composition.composition_root
     )
 
@@ -10100,8 +10141,10 @@ def test_blocked_consumer_preserves_private_positive_history_in_core_and_pit(
     assert type(compiled.frozen_output_product) is TimelineFrozenOutputProduct
     assert type(compiled.output_verification_agreement) is TimelineOutputVerificationAgreement
     assert compiled.checked_history_output_binding_agreement is not None
+    binding = compiled.checked_history_output_binding_agreement
+    assert type(binding) is TimelineCheckedHistoryOutputBindingAgreement
     assert (
-        compiled.checked_history_output_binding_agreement.expected_history_composition_root
+        binding.expected_history_composition_root
         == composition.composition_root
     )
 
