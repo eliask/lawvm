@@ -74,7 +74,10 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.exact_source_topology.syntax import FinlandFrozenSyntaxUnit
     from lawvm.core.ir import IRStatute
-    from lawvm.core.timeline_results import TimelineBaseSeedAccount
+    from lawvm.core.timeline_results import (
+        GenesisInitialHistory,
+        TimelineBaseSeedAccount,
+    )
     from lawvm.core.selected_legal_state_cut import BaseOriginUnavailable, CheckedBaseLegalState
     from lawvm.finland.enactment_genesis.body_fragment_composition import (
         FinlandBaseBodyFragmentComputation,
@@ -2794,6 +2797,84 @@ def build_finland_genesis_base_seed_crosswalk(
             rows,
         ),
         bindings=tuple(bindings),
+    )
+
+
+def make_finland_genesis_initial_history(
+    origin: "PlannedGenesisOrigin",
+    checked_origin: CheckedFinlandBaseOrigin,
+    fpcp_account: "FragmentProgrammeClaimAccount",
+    crosswalk: GenesisBaseSeedLocusCrosswalk,
+    *,
+    base: "IRStatute",
+    source_scope_request: OriginalSourceScopeRequest,
+    composition: FinlandBaseBodyFragmentComputation,
+    source_scope: OriginalSourceScopeComputation,
+    label_norm: Callable[[str], str] | None = fi_label_norm,
+) -> "GenesisInitialHistory":
+    """Build the core genesis initial-history input from checked FI operands."""
+
+    from lawvm.core.timeline_results import (
+        GENESIS_INITIAL_HISTORY_PROFILE_ID,
+        GenesisInitialHistory,
+    )
+    from lawvm.core.timeline_identity import timeline_identity_hash
+    from lawvm.core.timeline_occurrence import (
+        _timeline_base_seed_rows,
+        _timeline_input_rows_root,
+    )
+
+    if type(crosswalk) is not GenesisBaseSeedLocusCrosswalk:
+        raise TypeError("genesis initial history requires the exact crosswalk")
+    wave_instant = origin.single_wave_instant
+    if wave_instant is None:
+        raise ValueError(
+            "genesis initial history requires one wave and no withheld members"
+        )
+    violations = check_finland_genesis_base_seed_crosswalk(
+        crosswalk,
+        origin,
+        checked_origin,
+        fpcp_account,
+        base=base,
+        source_scope_request=source_scope_request,
+        composition=composition,
+        source_scope=source_scope,
+        label_norm=label_norm,
+    )
+    if violations:
+        raise ValueError(
+            "genesis initial history crosswalk failed: " + ",".join(violations)
+        )
+    rows = _timeline_base_seed_rows(base, label_norm=label_norm)
+    address_root = _timeline_input_rows_root(
+        _FI_GENESIS_BASE_SEED_ADDRESS_ROOT_DOMAIN,
+        rows,
+    )
+    if crosswalk.base_seed_address_root != address_root:
+        raise ValueError(
+            "genesis initial history crosswalk does not cover the base seed"
+        )
+    return GenesisInitialHistory(
+        profile_id=GENESIS_INITIAL_HISTORY_PROFILE_ID,
+        origin_root=origin.origin_root,
+        programme_reference_root=origin.programme_reference_root,
+        member_population_root=origin.member_population_root,
+        member_refs=origin.member_refs,
+        wave_instant=wave_instant,
+        branch_id=origin.branch_id,
+        applicability_root=origin.applicability_root,
+        policy_id=origin.policy_id,
+        policy_root=origin.policy_root,
+        checked_origin_root=checked_origin.origin_root,
+        fpcp_account_root=fpcp_account.account_root,
+        crosswalk_root=crosswalk.crosswalk_root,
+        base_statute_id=base.statute_id,
+        base_seed_address_root=address_root,
+        base_seed_address_count=len(rows),
+        base_seed_occurrence_roots=tuple(
+            timeline_identity_hash(row) for row in rows
+        ),
     )
 
 

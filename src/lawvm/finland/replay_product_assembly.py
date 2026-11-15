@@ -15,6 +15,7 @@ from lawvm.core.effect_lifecycle import (
 from lawvm.core.phase_result import Finding
 from lawvm.core.selected_legal_state_cut import MaterializationCompleted
 from lawvm.core.timeline_results import (
+    GenesisInitialHistory,
     TimelineCheckedTransitionHistoryInputAccount,
     TimelineParentCompositionReceivingInput,
     VerifiedTimelineCompilation,
@@ -427,6 +428,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         )
     parent_candidate = request.signals.parent_receiving_candidate
     base_date = genesis_base_date or ""
+    genesis_initial_history = None
     if (
         request.parent_composition_receiving_input is None
         and (
@@ -443,6 +445,8 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         # through the ordinary compile instead of the checked-parent arm.
         parent_expected_population = None
         parent_candidate = None
+        if request.checked_transition_history_input is None:
+            genesis_initial_history = evaluation.genesis_initial_history
 
     def _build_products(
         *,
@@ -452,6 +456,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         timeline_compilation_out: list[VerifiedTimelineCompilation] | None = None,
         base_date: str = "",
         require_timeline_safety_audits: bool = False,
+        genesis_initial_history: GenesisInitialHistory | None = None,
     ) -> ReplayProducts:
         return build_replay_products(
             ctx=plan.ctx,
@@ -485,6 +490,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             timeline_compilation_out=timeline_compilation_out,
             base_date=base_date,
             require_timeline_safety_audits=require_timeline_safety_audits,
+            genesis_initial_history=genesis_initial_history,
         )
 
     if protected_family_may_compile_private_history(evaluation):
@@ -524,6 +530,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 timeline_compilation_out=private_history,
                 base_date=base_date,
                 require_timeline_safety_audits=True,
+                genesis_initial_history=genesis_initial_history,
             )
         except (
             TimelineCheckedHistoryCompositionRefusal,

@@ -19,7 +19,13 @@ import datetime as _checker_datetime
 from enum import StrEnum
 from hashlib import sha256 as _checker_sha256
 import json as _checker_json
-from typing import Mapping, Never, Protocol, Sequence, TypeIs, final
+from typing import TYPE_CHECKING, Mapping, Never, Protocol, Sequence, TypeIs, final
+
+if TYPE_CHECKING:
+    from lawvm.core.timeline_results import (
+        GenesisInitialHistory,
+        TimelineBaseSeedAccount,
+    )
 
 
 TIMELINE_FROZEN_OUTPUT_VERIFIER_ID = "core.timeline.frozen_output_primitive_verifier.v10"
@@ -595,6 +601,40 @@ class TimelineCheckedHistoryOutputBindingAgreement:
                 "output_account_root": self.output_account_root,
             }
         object.__setattr__(self, "binding_root", _identity_hash(binding_preimage))
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineGenesisHistoryOutputBindingAgreement:
+    """Compiler-owned relation between a genesis initial history and its output."""
+
+    expected_genesis_input_root: str
+    base_seed_account_root: str
+    output_account_root: str
+    binding_root: str = dataclass_field(init=False)
+
+    def __post_init__(self) -> None:
+        _require_binding_root(
+            self.expected_genesis_input_root,
+            "agreement.expected_genesis_input_root",
+        )
+        _require_binding_root(
+            self.base_seed_account_root,
+            "agreement.base_seed_account_root",
+        )
+        _require_binding_root(self.output_account_root, "agreement.output_account_root")
+        object.__setattr__(
+            self,
+            "binding_root",
+            _identity_hash(
+                {
+                    "schema": "timeline.genesis_initial_history_output_binding.internal.v1",
+                    "expected_genesis_input_root": self.expected_genesis_input_root,
+                    "base_seed_account_root": self.base_seed_account_root,
+                    "output_account_root": self.output_account_root,
+                }
+            ),
+        )
 
 
 class TimelineOrdinaryHistoryOutputBindingDisagreementCode(StrEnum):
@@ -12962,6 +13002,76 @@ def bind_checked_history_input_to_frozen_output(
     return TimelineCheckedHistoryOutputBindingAgreement(
         expected_history_input_account_root=expectation.history_input_account_root,
         output_account_root=extracted.account_root,
+    )
+
+
+def bind_genesis_initial_history_to_frozen_output(
+    *,
+    genesis_input: "GenesisInitialHistory",
+    base_seed_account: "TimelineBaseSeedAccount",
+    product: TimelineFrozenOutputProductPrimitiveSource,
+    output_verification: TimelineOutputVerificationAgreement,
+) -> (
+    TimelineGenesisHistoryOutputBindingAgreement
+    | TimelineCheckedHistoryOutputBindingDisagreement
+):
+    """Bind one checked genesis input and its actual base seed to the output."""
+
+    from lawvm.core.timeline_results import (
+        GenesisInitialHistory,
+        TimelineBaseSeedAccount,
+    )
+
+    if type(genesis_input) is not GenesisInitialHistory:
+        raise TypeError("genesis output binder requires its exact input carrier")
+    if type(base_seed_account) is not TimelineBaseSeedAccount:
+        raise TypeError("genesis output binder requires the actual base-seed account")
+    checked = bind_checked_history_input_to_frozen_output(
+        expectation=None,
+        composition_expectation=None,
+        expected_composition_root=None,
+        product=product,
+        output_verification=output_verification,
+    )
+    if type(checked) is TimelineCheckedHistoryOutputBindingDisagreement:
+        return checked
+    if type(checked) is not TimelineCheckedHistoryOutputBindingAgreement:
+        raise TypeError("empty-route binder returned an unknown carrier")
+    if base_seed_account.base_statute_id != genesis_input.base_statute_id:
+        return TimelineCheckedHistoryOutputBindingDisagreement(
+            code=TimelineCheckedHistoryOutputBindingDisagreementCode.INPUT_OUTPUT_MISMATCH,
+            path="base_seed_account.base_statute_id",
+            detail="base seed names a different statute than the genesis input",
+        )
+    if base_seed_account.effective_seed_date != genesis_input.wave_instant:
+        return TimelineCheckedHistoryOutputBindingDisagreement(
+            code=TimelineCheckedHistoryOutputBindingDisagreementCode.INPUT_OUTPUT_MISMATCH,
+            path="base_seed_account.effective_seed_date",
+            detail="base seed date differs from the genesis wave instant",
+        )
+    if not base_seed_account.complete:
+        return TimelineCheckedHistoryOutputBindingDisagreement(
+            code=TimelineCheckedHistoryOutputBindingDisagreementCode.INPUT_OUTPUT_MISMATCH,
+            path="base_seed_account.seed_status",
+            detail="genesis initial history requires one complete base seed",
+        )
+    if (
+        base_seed_account.seeded_address_root
+        != genesis_input.base_seed_address_root
+        or base_seed_account.seeded_address_count
+        != genesis_input.base_seed_address_count
+        or base_seed_account.seeded_occurrence_roots
+        != genesis_input.base_seed_occurrence_roots
+    ):
+        return TimelineCheckedHistoryOutputBindingDisagreement(
+            code=TimelineCheckedHistoryOutputBindingDisagreementCode.INPUT_OUTPUT_MISMATCH,
+            path="base_seed_account.seeded_population",
+            detail="base seed population differs from the checked genesis crosswalk",
+        )
+    return TimelineGenesisHistoryOutputBindingAgreement(
+        expected_genesis_input_root=genesis_input.history_input_root,
+        base_seed_account_root=base_seed_account.account_root,
+        output_account_root=checked.output_account_root,
     )
 
 

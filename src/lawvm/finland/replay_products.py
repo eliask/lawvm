@@ -82,6 +82,7 @@ from lawvm.core.timeline_lineage import (
 )
 from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.timeline_results import (
+    GenesisInitialHistory,
     MaterializationCoverage,
     MaterializationLineageDecision,
     MaterializationLineagePlan,
@@ -5007,6 +5008,7 @@ def build_replay_products(
     checked_transition_history_input: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None,
+    genesis_initial_history: GenesisInitialHistory | None = None,
     parent_composition_receiving_input: (
         TimelineParentCompositionReceivingInput | None
     ) = None,
@@ -5535,6 +5537,11 @@ def build_replay_products(
             base_date=base_date,
             base_enacted_date=_base_enacted_date,
             label_norm=fi_label_norm,
+            label_normalization_policy_id=(
+                _FI_LABEL_NORMALIZER_NAME
+                if genesis_initial_history is not None
+                else None
+            ),
             temporal_events=resolved_temporal_events,
             migration_events=storage_migration_events,
         )
@@ -5584,9 +5591,15 @@ def build_replay_products(
             base_date=base_date,
             base_enacted_date=_base_enacted_date,
             label_norm=fi_label_norm,
+            label_normalization_policy_id=(
+                _FI_LABEL_NORMALIZER_NAME
+                if genesis_initial_history is not None
+                else None
+            ),
             temporal_events=resolved_temporal_events,
             migration_events=storage_migration_events,
             checked_transition_history_input=checked_transition_history_input,
+            genesis_initial_history=genesis_initial_history,
             parent_composition_receiving_input=parent_composition_receiving_input,
             checked_history_composition=parent_checked_history_composition,
             checked_history_composition_expected_population=(
@@ -5612,9 +5625,15 @@ def build_replay_products(
                 base_date=base_date,
                 base_enacted_date=_base_enacted_date,
                 label_norm=fi_label_norm,
+                label_normalization_policy_id=(
+                    _FI_LABEL_NORMALIZER_NAME
+                    if genesis_initial_history is not None
+                    else None
+                ),
                 temporal_events=resolved_temporal_events,
                 migration_events=storage_migration_events,
                 checked_transition_history_input=checked_transition_history_input,
+                genesis_initial_history=genesis_initial_history,
                 parent_composition_receiving_input=parent_composition_receiving_input,
                 checked_history_composition=parent_checked_history_composition,
                 checked_history_composition_expected_population=(
@@ -5738,9 +5757,15 @@ def build_replay_products(
             base_date=base_date,
             base_enacted_date=_base_enacted_date,
             label_norm=fi_label_norm,
+            label_normalization_policy_id=(
+                _FI_LABEL_NORMALIZER_NAME
+                if genesis_initial_history is not None
+                else None
+            ),
             temporal_events=resolved_temporal_events,
             migration_events=storage_migration_events,
             checked_transition_history_input=checked_transition_history_input,
+            genesis_initial_history=genesis_initial_history,
             parent_composition_receiving_input=parent_composition_receiving_input,
             checked_history_composition=parent_checked_history_composition,
             checked_history_composition_expected_population=(

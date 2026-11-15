@@ -103,6 +103,7 @@ from lawvm.finland.scoped_source_legal_topology.profile import (
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_plan import PlannedGenesisOrigin
+    from lawvm.core.timeline_results import GenesisInitialHistory
     from lawvm.finland.original_enactment_source_completeness.absence import (
         CapturedOriginalPopulation,
     )
@@ -310,6 +311,7 @@ class TransparentFamilyAssemblyEvaluation:
     checked_origin: "CheckedFinlandBaseOrigin | None" = None
     planned_genesis_origin: "PlannedGenesisOrigin | None" = None
     genesis_base_seed_crosswalk: "GenesisBaseSeedLocusCrosswalk | None" = None
+    genesis_initial_history: "GenesisInitialHistory | None" = None
     genesis_base_seed_projection_receipt: (
         "GenesisBaseSeedProjectionReceipt | None"
     ) = None
@@ -851,9 +853,11 @@ def evaluate_transparent_direct_section_family_assembly(
     )
     planned_genesis_origin: "PlannedGenesisOrigin | None" = None
     genesis_base_seed_crosswalk: "GenesisBaseSeedLocusCrosswalk | None" = None
+    genesis_initial_history: "GenesisInitialHistory | None" = None
     if checked_origin is not None and genesis_branch_id is not None:
         from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
             build_finland_genesis_base_seed_crosswalk,
+            make_finland_genesis_initial_history,
             plan_finland_genesis_origin,
         )
 
@@ -878,6 +882,16 @@ def evaluate_transparent_direct_section_family_assembly(
             planned_genesis_origin,
             checked_origin,
             composition.fpcp.account,
+            base=replay_base,
+            source_scope_request=attempt_request,
+            composition=composition,
+            source_scope=attempt_scope,
+        )
+        genesis_initial_history = make_finland_genesis_initial_history(
+            planned_genesis_origin,
+            checked_origin,
+            composition.fpcp.account,
+            genesis_base_seed_crosswalk,
             base=replay_base,
             source_scope_request=attempt_request,
             composition=composition,
@@ -952,6 +966,7 @@ def evaluate_transparent_direct_section_family_assembly(
         checked_origin=checked_origin,
         planned_genesis_origin=planned_genesis_origin,
         genesis_base_seed_crosswalk=genesis_base_seed_crosswalk,
+        genesis_initial_history=genesis_initial_history,
     )
 
 

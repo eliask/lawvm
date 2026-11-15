@@ -160,9 +160,11 @@ from lawvm.core.timeline_occurrence import (
 from lawvm.core.timeline_output_verification import (
     TimelineCheckedHistoryInputOutputExpectation,
     TimelineCheckedHistoryOutputBindingAgreement,
+    TimelineGenesisHistoryOutputBindingAgreement,
     TimelineOrdinaryHistoryOutputBindingAgreement,
     TimelineOrdinaryHistoryOutputBindingDisagreement,
     bind_ordinary_history_composition_to_frozen_output,
+    bind_genesis_initial_history_to_frozen_output,
     TimelineCheckedHistoryOutputBindingDisagreement,
     TimelineOutputVerificationAgreement,
     TimelineOutputVerificationDisagreement,
@@ -228,6 +230,7 @@ from lawvm.core.timeline_results import (
     TimelineOrdinaryHistoryCompositionExpectedPopulation,
     TimelineOrdinaryHistoryOriginalCustody,
     HistoryCompileInput,
+    GenesisInitialHistory,
     NoContributionHistory,
     OrdinaryCompositionCompileInput,
     VerifiedTimelineCompilation,
@@ -1384,6 +1387,7 @@ def admit_history_compile_input(
     checked_transition_history_input: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None,
+    genesis_initial_history: GenesisInitialHistory | None = None,
     checked_history_composition: TimelineCheckedHistoryComposition | None = None,
     checked_history_composition_expected_population: (
         TimelineCheckedHistoryCompositionExpectedPopulation | None
@@ -1402,6 +1406,7 @@ def admit_history_compile_input(
     ) = None,
 ) -> (
     NoContributionHistory
+    | GenesisInitialHistory
     | TimelineCheckedTransitionHistoryInputAccount
     | TimelineParentCheckedCompositionRelation
     | OrdinaryCompositionCompileInput
@@ -1412,6 +1417,31 @@ def admit_history_compile_input(
     not a history mode, and custody is not recovered from a pointer embedded
     in the candidate.
     """
+
+    if genesis_initial_history is not None:
+        if type(genesis_initial_history) is not GenesisInitialHistory:
+            raise TypeError(
+                "genesis_initial_history must be an exact GenesisInitialHistory"
+            )
+        if (
+            checked_transition_history_input is not None
+            or checked_history_composition is not None
+            or ordinary_history_composition is not None
+        ):
+            raise ValueError(
+                "genesis initial history cannot combine with amendment or "
+                "ordinary history input"
+            )
+        if (
+            checked_history_composition_projection is not None
+            or checked_history_composition_expectation is not None
+            or ordinary_history_composition_projection is not None
+            or ordinary_history_composition_expectation is not None
+            or ordinary_history_original_custody is not None
+        ):
+            raise ValueError(
+                "genesis initial history cannot carry a composition projection"
+            )
 
     if entry == "compile_timelines":
         if (
@@ -1589,6 +1619,9 @@ def admit_history_compile_input(
             ),
             original_custody=resolved_custody,
         )
+
+    if genesis_initial_history is not None:
+        return genesis_initial_history
 
     if entry == "compile_timelines":
         selected = (
@@ -2297,6 +2330,7 @@ def _write_admitted_timelines(
     """
     if type(history_input) not in (
         NoContributionHistory,
+        GenesisInitialHistory,
         TimelineCheckedTransitionHistoryInputAccount,
         TimelineParentCheckedCompositionRelation,
         OrdinaryCompositionCompileInput,
@@ -6658,6 +6692,8 @@ def _history_input_committed_terminal_count(
         )
     if type(history_input) is NoContributionHistory:
         return 0
+    if type(history_input) is GenesisInitialHistory:
+        return 0
     raise TypeError("history input must be an exact admitted history carrier")
 
 
@@ -6676,6 +6712,7 @@ def _compile_timelines_ex_captured(
     checked_transition_history_input: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None,
+    genesis_initial_history: GenesisInitialHistory | None = None,
     checked_history_composition: TimelineCheckedHistoryComposition | None = None,
     checked_history_composition_expected_population: (
         TimelineCheckedHistoryCompositionExpectedPopulation | None
@@ -6824,6 +6861,7 @@ def _compile_timelines_ex_captured(
         history_input = admit_history_compile_input(
             entry="compile_timelines_ex",
             checked_transition_history_input=checked_transition_history_input,
+            genesis_initial_history=genesis_initial_history,
             checked_history_composition=checked_history_composition,
             checked_history_composition_expected_population=(
                 checked_history_composition_expected_population
@@ -6850,6 +6888,24 @@ def _compile_timelines_ex_captured(
         TimelineRequiredEffectInfluenceAccount | None
     ) = None
     complete_history_builder = _complete_history_builder
+    if type(history_input) is GenesisInitialHistory:
+        if operation_population or temporal_event_population or migration_event_population:
+            raise ValueError(
+                "genesis initial history admits zero amendment operations, "
+                "temporal events, and migrations"
+            )
+        if history_input.base_statute_id != base.statute_id:
+            raise ValueError(
+                "genesis initial history names a different base statute"
+            )
+        if history_input.wave_instant != base_date:
+            raise ValueError(
+                "genesis initial history wave instant differs from the compile base date"
+            )
+        required_effect_influence_account = TimelineRequiredEffectInfluenceAccount(
+            affected_work_id=base.statute_id,
+            influences=(),
+        )
     if checked_transition_history_input is not None:
         if (
             type(checked_transition_history_input)
@@ -7328,7 +7384,7 @@ def _compile_timelines_ex_captured(
             ),
             label_norm=label_norm,
         )
-        if include_plan
+        if include_plan or type(history_input) is GenesisInitialHistory
         else None
     )
     if timeline_plan is not None:
@@ -7431,6 +7487,22 @@ def _compile_timelines_ex_captured(
             output_account_root=ordinary_bind.output_account_root,
             expected_history_composition_root=ordinary_bind.expected_history_composition_root,
         )
+    elif type(history_input) is GenesisInitialHistory:
+        if base_seed_account is None:
+            raise RuntimeError("genesis initial history lost its base-seed account")
+        genesis_bind = bind_genesis_initial_history_to_frozen_output(
+            genesis_input=history_input,
+            base_seed_account=base_seed_account,
+            product=frozen_output_product,
+            output_verification=output_verification_agreement,
+        )
+        if type(genesis_bind) is TimelineCheckedHistoryOutputBindingDisagreement:
+            raise TimelineCheckedHistoryOutputBindingRefusal(
+                disagreement=genesis_bind
+            )
+        if type(genesis_bind) is not TimelineGenesisHistoryOutputBindingAgreement:
+            raise TypeError("genesis output binding returned an unknown carrier")
+        output_binding = genesis_bind
     else:
         output_binding = bind_checked_history_input_to_frozen_output(
             expectation=checked_history_output_expectation,
@@ -7447,7 +7519,10 @@ def _compile_timelines_ex_captured(
         raise TimelineCheckedHistoryOutputBindingRefusal(
             disagreement=output_binding
         )
-    if type(output_binding) is not TimelineCheckedHistoryOutputBindingAgreement:
+    if type(output_binding) not in (
+        TimelineCheckedHistoryOutputBindingAgreement,
+        TimelineGenesisHistoryOutputBindingAgreement,
+    ):
         raise TypeError("checked-history output binding returned an unknown carrier")
     parent_output_binding = None
     if parent_composition_receiving_input is not None:
@@ -7476,6 +7551,10 @@ def _compile_timelines_ex_captured(
                 if ordinary_output_binding is not None:
                     raise TypeError(
                         "checked output binding does not match the agreed history"
+                    )
+                if type(output_binding) is not TimelineCheckedHistoryOutputBindingAgreement:
+                    raise TypeError(
+                        "parent checked composition requires its checked output binding"
                     )
                 parent_output_composition = TimelineParentCheckedOutputComposition(
                     relation=agreed_history,
@@ -7574,7 +7653,15 @@ def _compile_timelines_ex_captured(
         frozen_output_product=frozen_output_product,
         output_verification_agreement=output_verification_agreement,
         finish_bundle=finish_bundle,
-        checked_history_output_binding_agreement=output_binding,
+        checked_history_output_binding_agreement=(
+            output_binding
+            if type(output_binding)
+            in (
+                TimelineCheckedHistoryOutputBindingAgreement,
+                TimelineGenesisHistoryOutputBindingAgreement,
+            )
+            else None
+        ),
         checked_history_composition=checked_history_composition,
         ordinary_history_composition=ordinary_history_composition,
         parent_composition_output_binding_agreement=parent_output_binding,
@@ -7666,6 +7753,7 @@ def compile_timelines_ex(
     checked_transition_history_input: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None,
+    genesis_initial_history: GenesisInitialHistory | None = None,
     checked_history_composition: TimelineCheckedHistoryComposition | None = None,
     checked_history_composition_expected_population: (
         TimelineCheckedHistoryCompositionExpectedPopulation | None
@@ -7711,6 +7799,7 @@ def compile_timelines_ex(
         base_enacted_date=base_enacted_date,
         label_normalization_policy_id=label_normalization_policy_id,
         checked_transition_history_input=checked_transition_history_input,
+        genesis_initial_history=genesis_initial_history,
         checked_history_composition=checked_history_composition,
         checked_history_composition_expected_population=(
             checked_history_composition_expected_population

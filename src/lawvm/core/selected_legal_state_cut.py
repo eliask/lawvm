@@ -81,6 +81,7 @@ from lawvm.core.timeline_occurrence import (
     _iter_timeline_base_seed_nodes,
 )
 from lawvm.core.timeline_results import (
+    GenesisInitialHistory,
     TimelineInfluenceActivation,
     TimelineInfluenceQuery,
     TimelineInfluenceQueryType,
@@ -122,6 +123,7 @@ class SelectedLegalStatePrerequisite(StrEnum):
     """Why no cut, or no completed value, can exist."""
 
     MISSING_CHECKED_BASE_ORIGIN = "missing_checked_base_origin"
+    BASE_ORIGIN_MISMATCH = "base_origin_mismatch"
     HISTORY_NOT_COMPILED = "history_not_compiled"
     BASE_SCOPE_MISMATCH = "base_scope_mismatch"
     WORK_MISMATCH = "work_mismatch"
@@ -435,6 +437,15 @@ def selected_legal_state_premise_prerequisites(
             missing.append(SelectedLegalStatePrerequisite.MIGRATION_FAMILY)
         if any(issue.blocking for issue in history.issues):
             missing.append(SelectedLegalStatePrerequisite.BLOCKING_TIMELINE_ISSUES)
+        if type(history.history_input) is GenesisInitialHistory:
+            if type(base) is CheckedBaseLegalState and (
+                base.origin_mode is not BaseOriginMode.ENACTMENT_GENESIS
+                or base.origin_root
+                != history.history_input.checked_origin_root
+            ):
+                missing.append(
+                    SelectedLegalStatePrerequisite.BASE_ORIGIN_MISMATCH
+                )
     return tuple(missing)
 
 
@@ -447,10 +458,13 @@ def selected_legal_state_request_root(request: SelectedLegalStateRequest) -> str
     else:
         raise TypeError("unknown base premise")
     if type(history) is VerifiedTimelineCompilation:
+        history_input = history.history_input
         history_part = {
             "input": history.input_account.account_root,
             "output": history.frozen_output_product.root_inventory.output_account.baseline_root,
         }
+        if type(history_input) is GenesisInitialHistory:
+            history_part["genesis_input"] = history_input.history_input_root
     elif type(history) is HistoryNotCompiled:
         history_part = {"not_compiled": True}
     else:

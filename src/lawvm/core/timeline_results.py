@@ -1086,6 +1086,7 @@ from lawvm.core.timeline_occurrence import (  # noqa: E402
 )
 from lawvm.core.timeline_output_verification import (  # noqa: E402
     TimelineCheckedHistoryOutputBindingAgreement,
+    TimelineGenesisHistoryOutputBindingAgreement,
     TimelineOrdinaryHistoryOutputBindingAgreement,
     TimelineOutputVerificationAgreement,
 )
@@ -3964,7 +3965,9 @@ class TimelineCompilationResult:
     output_verification_agreement: TimelineOutputVerificationAgreement | None = None
     finish_bundle: "TimelineMapWorkspaceFinishBundle | None" = None  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
     checked_history_output_binding_agreement: (
-        TimelineCheckedHistoryOutputBindingAgreement | None
+        TimelineCheckedHistoryOutputBindingAgreement
+        | TimelineGenesisHistoryOutputBindingAgreement
+        | None
     ) = None
     checked_history_composition: "TimelineCheckedHistoryComposition | None" = None  # pep649-forward-ref: same-module class defined later
     ordinary_history_composition: "TimelineOrdinaryHistoryComposition | None" = None  # pep649-forward-ref: same-module class defined later
@@ -4127,11 +4130,14 @@ class TimelineCompilationResult:
                 )
         if self.checked_history_output_binding_agreement is not None and (
             type(self.checked_history_output_binding_agreement)
-            is not _history_binding_agreement_type
+            not in (
+                _history_binding_agreement_type,
+                TimelineGenesisHistoryOutputBindingAgreement,
+            )
         ):
             raise TypeError(
                 "TimelineCompilationResult.checked_history_output_binding_agreement "
-                "must contain an exact checked-history output binding agreement or None"
+                "must contain an exact checked, genesis, or None output binding"
             )
         if self.checked_history_composition is not None and type(
             self.checked_history_composition
@@ -4202,7 +4208,16 @@ class TimelineCompilationResult:
                     "TimelineCompilationResult checked-history binding must join "
                     "the frozen output account root"
                 )
-            if self.checked_history_composition is None:
+            if type(binding_agreement) is TimelineGenesisHistoryOutputBindingAgreement:
+                if (
+                    self.checked_history_composition is not None
+                    or self.ordinary_history_composition is not None
+                ):
+                    raise ValueError(
+                        "TimelineCompilationResult genesis binding cannot join "
+                        "an amendment composition"
+                    )
+            elif self.checked_history_composition is None:
                 if self.ordinary_history_composition is None:
                     if binding_agreement.expected_history_composition_root is not None:
                         raise ValueError(
@@ -4275,6 +4290,14 @@ class TimelineCompilationResult:
                 ):
                     raise TypeError(
                         "verified ordinary compilation requires its ordinary "
+                        "history binding"
+                    )
+            elif type(verified.history_input) is GenesisInitialHistory:
+                if type(verified.history_binding) is not (
+                    TimelineGenesisHistoryOutputBindingAgreement
+                ):
+                    raise TypeError(
+                        "verified genesis compilation requires its genesis "
                         "history binding"
                     )
             elif type(verified.history_binding) is not (
@@ -5904,6 +5927,7 @@ class VerifiedTimelineCompilation:
     output_verification: TimelineOutputVerificationAgreement
     history_binding: (
         TimelineCheckedHistoryOutputBindingAgreement
+        | TimelineGenesisHistoryOutputBindingAgreement
         | TimelineOrdinaryHistoryOutputBindingAgreement
     )
     execution_account: TimelineVersionExecutionAccount
@@ -5980,9 +6004,12 @@ class VerifiedTimelineCompilation:
             output_account_root = binding.output_account_root
         elif type(binding) is TimelineCheckedHistoryOutputBindingAgreement:
             output_account_root = binding.output_account_root
+        elif type(binding) is TimelineGenesisHistoryOutputBindingAgreement:
+            output_account_root = binding.output_account_root
         else:
             raise TypeError(
-                "verified compilation history binding must be checked or ordinary"
+                "verified compilation history binding must be checked, genesis, "
+                "or ordinary"
             )
         if output_account_root != inventory.output_account.baseline_root:
             raise ValueError(
@@ -5997,6 +6024,16 @@ class VerifiedTimelineCompilation:
             ):
                 raise ValueError("verified compilation changed its admitted singular history")
             expected_influences = history.influence_account.influences
+        elif type(history) is GenesisInitialHistory:
+            if (
+                type(binding) is not TimelineGenesisHistoryOutputBindingAgreement
+                or binding.expected_genesis_input_root
+                != history.history_input_root
+            ):
+                raise ValueError(
+                    "verified compilation changed its admitted genesis initial history"
+                )
+            expected_influences = ()
         elif type(history) is TimelineParentCheckedCompositionRelation:
             if (
                 type(binding) is not TimelineCheckedHistoryOutputBindingAgreement
@@ -10533,6 +10570,123 @@ class NoContributionHistory:
     executes_operations: ClassVar[bool] = False
 
 
+GENESIS_INITIAL_HISTORY_PROFILE_ID = "lawvm.core.genesis_initial_history.v1"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class GenesisInitialHistory:
+    """One planner-owned single-wave genesis initial history.
+
+    This is not an amendment transition and not ``NoContributionHistory``.
+    It binds the checked original, the planned genesis population and the
+    exact base-seed population to one compile. A genesis compile admits zero
+    amendment operations, migrations and standalone effects.
+    """
+
+    profile_id: str
+    origin_root: str
+    programme_reference_root: str
+    member_population_root: str
+    member_refs: tuple[str, ...]
+    wave_instant: str
+    branch_id: str
+    applicability_root: str
+    policy_id: str
+    policy_root: str
+    checked_origin_root: str
+    fpcp_account_root: str
+    crosswalk_root: str
+    base_statute_id: str
+    base_seed_address_root: str
+    base_seed_address_count: int
+    base_seed_occurrence_roots: tuple[str, ...]
+    history_input_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if self.profile_id != GENESIS_INITIAL_HISTORY_PROFILE_ID:
+            raise ValueError("genesis initial history profile is not supported")
+        for name, value in (
+            ("origin_root", self.origin_root),
+            ("programme_reference_root", self.programme_reference_root),
+            ("member_population_root", self.member_population_root),
+            ("applicability_root", self.applicability_root),
+            ("policy_root", self.policy_root),
+            ("checked_origin_root", self.checked_origin_root),
+            ("fpcp_account_root", self.fpcp_account_root),
+            ("crosswalk_root", self.crosswalk_root),
+            ("base_seed_address_root", self.base_seed_address_root),
+        ):
+            _require_sha256_root(value, f"GenesisInitialHistory.{name}")
+        if type(self.member_refs) is not tuple or not self.member_refs:
+            raise ValueError("genesis initial history requires a member population")
+        if len(set(self.member_refs)) != len(self.member_refs):
+            raise ValueError("genesis initial history member refs must be unique")
+        for member_ref in self.member_refs:
+            _require_sha256_root(
+                member_ref,
+                "GenesisInitialHistory.member_refs item",
+            )
+        _require_text(self.wave_instant, "GenesisInitialHistory.wave_instant")
+        datetime.date.fromisoformat(self.wave_instant)
+        _require_text(self.branch_id, "GenesisInitialHistory.branch_id")
+        _require_text(self.policy_id, "GenesisInitialHistory.policy_id")
+        _require_text(self.base_statute_id, "GenesisInitialHistory.base_statute_id")
+        if (
+            type(self.base_seed_address_count) is not int
+            or self.base_seed_address_count < 1
+        ):
+            raise ValueError(
+                "genesis initial history requires a positive base-seed address count"
+            )
+        if type(self.base_seed_occurrence_roots) is not tuple:
+            raise TypeError(
+                "genesis initial history occurrence roots must be an exact tuple"
+            )
+        if len(self.base_seed_occurrence_roots) != self.base_seed_address_count:
+            raise ValueError(
+                "genesis initial history occurrence roots must conserve the "
+                "base-seed address count"
+            )
+        for root in self.base_seed_occurrence_roots:
+            _require_sha256_root(
+                root,
+                "GenesisInitialHistory.base_seed_occurrence_roots item",
+            )
+        object.__setattr__(
+            self,
+            "history_input_root",
+            timeline_identity_hash(self.projection()),
+        )
+
+    def projection(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "timeline.genesis_initial_history.internal.v1",
+            "profile_id": self.profile_id,
+            "origin_root": self.origin_root,
+            "programme_reference_root": self.programme_reference_root,
+            "member_population_root": self.member_population_root,
+            "member_refs": list(self.member_refs),
+            "wave_instant": self.wave_instant,
+            "branch_id": self.branch_id,
+            "applicability_root": self.applicability_root,
+            "policy_id": self.policy_id,
+            "policy_root": self.policy_root,
+            "checked_origin_root": self.checked_origin_root,
+            "fpcp_account_root": self.fpcp_account_root,
+            "crosswalk_root": self.crosswalk_root,
+            "base_statute_id": self.base_statute_id,
+            "base_seed_address_root": self.base_seed_address_root,
+            "base_seed_address_count": self.base_seed_address_count,
+            "base_seed_occurrence_roots": list(self.base_seed_occurrence_roots),
+        }
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OrdinaryCompositionCompileInput:
@@ -10555,6 +10709,7 @@ class OrdinaryCompositionCompileInput:
 
 type HistoryCompileInput = (
     NoContributionHistory
+    | GenesisInitialHistory
     | TimelineCheckedTransitionHistoryInputAccount
     | TimelineParentCheckedCompositionRelation
     | OrdinaryCompositionCompileInput

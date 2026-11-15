@@ -45,7 +45,6 @@ from lawvm.finland.statute import (
     StatuteContext,
 )
 from lawvm.finland.transparent_direct_section_family_assembly import (
-    PrivateHistoryRefusalKind,
     TransparentFamilyAdmissionDisposition,
     TransparentDirectSectionFamilyAssemblyRefusal,
     evaluate_transparent_direct_section_family_assembly,
@@ -111,8 +110,12 @@ def _refuse(plan: ReplayPlan, corpus: object):
     return evaluation
 
 
-def test_base_only_2022_368_reaches_the_planner_initial_history_gap() -> None:
-    """A zero-amendment original has no checked-parent composition."""
+def test_base_only_2022_368_reaches_planner_owned_initial_history() -> None:
+    """A checked genesis seeds a zero-amendment horizon without a fake wave."""
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        GenesisBaseSeedProjectionReceipt,
+    )
 
     corpus = get_corpus()
     capture = _capture_original(corpus, "2022/368")
@@ -121,14 +124,104 @@ def test_base_only_2022_368_reaches_the_planner_initial_history_gap() -> None:
     assert owned is not None
     plan = _plan("2022/368", owned)
 
-    evaluation = _refuse(plan, corpus)
-    refusal = evaluation.private_history_refusal
-    assert refusal is not None
-    assert (
-        refusal.refusal_kind
-        is PrivateHistoryRefusalKind.VERIFIED_COMPILATION_UNAVAILABLE
+    products = assemble_replay_products(_request(plan, corpus))
+
+    assert type(products.selected_legal_state) is MaterializationCompleted
+    text = irnode_to_text(products.materialized_state.ir)
+    assert "0,50 euroa" in text
+    assert "1,50 euroa" not in text
+    assert type(products.genesis_base_seed_projection_receipt) is (
+        GenesisBaseSeedProjectionReceipt
     )
-    assert "zero_wave_retained_account_count" not in refusal.detail
+
+
+def test_real_2022_368_zero_amendment_horizon_serves_base_text() -> None:
+    """Real discovery accounts for the amendment before temporal exclusion."""
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest
+
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2022/368",
+            mode="legal_pit",
+            quiet=True,
+            stop_before="2022/1050",
+            as_of="2022-12-31",
+            build_full_products=False,
+        )
+    )
+    text = irnode_to_text(replay.materialized_state.ir)
+    assert "0,50 euroa" in text
+    assert "1,50 euroa" not in text
+
+
+def test_empty_compile_remains_unverified() -> None:
+    """Plain NoContributionHistory is not promoted to a checked genesis."""
+    from lawvm.core.timeline import compile_timelines_ex
+
+    corpus = get_corpus()
+    owned = corpus.read_source("2022/368")
+    assert owned is not None
+    plan = _plan("2022/368", owned)
+    base = IRStatute(
+        statute_id="2022/368",
+        title=plan.ctx.title,
+        body=plan.ctx.base_ir,
+    )
+
+    compiled = compile_timelines_ex(base, [], base_date="2022-06-01")
+
+    assert compiled.verified_compilation is None
+    assert compiled.required_effect_influence_account is None
+
+
+def test_forged_genesis_seed_population_refuses_verified_binding() -> None:
+    """A coherently re-rooted genesis input cannot bind a different seed."""
+    from lawvm.core.timeline import (
+        TimelineCheckedHistoryOutputBindingRefusal,
+        compile_timelines_ex,
+    )
+    from lawvm.finland.helpers import fi_label_norm
+
+    corpus = get_corpus()
+    owned = corpus.read_source("2022/368")
+    assert owned is not None
+    ctx = StatuteContext.from_xml(owned, _fi_label_postprocessor)
+    base = IRStatute(
+        statute_id="2022/368",
+        title=ctx.title,
+        body=ctx.base_ir,
+    )
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="2022/368",
+        owned_bytes=owned,
+        replay_base=base,
+        source_capture=_capture_original(corpus, "2022/368"),
+        genesis_branch_id="actual",
+    )
+    genesis = evaluation.genesis_initial_history
+    assert genesis is not None
+    forged = replace(
+        genesis,
+        base_seed_occurrence_roots=(
+            *genesis.base_seed_occurrence_roots[:-1],
+            "sha256:" + "0" * 64,
+        ),
+    )
+
+    with pytest.raises(
+        TimelineCheckedHistoryOutputBindingRefusal,
+        match="base seed population differs",
+    ):
+        compile_timelines_ex(
+            base,
+            [],
+            base_date="2022-06-01",
+            label_norm=fi_label_norm,
+            label_normalization_policy_id="fi_label_norm_v1",
+            genesis_initial_history=forged,
+        )
 
 
 def test_real_2022_368_compiles_from_farchive_census() -> None:
@@ -932,7 +1025,17 @@ def test_contradicted_family_evaluation_cannot_mint_a_private_positive(
     corpus = get_corpus()
     owned = corpus.read_source("2023/127")
     assert owned is not None
-    evaluation = _refuse(_plan("2023/127", owned), corpus)
+    ctx = StatuteContext.from_xml(owned, _fi_label_postprocessor)
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127",
+        owned_bytes=owned,
+        replay_base=IRStatute(
+            statute_id="2023/127",
+            title=ctx.title,
+            body=ctx.base_ir,
+        ),
+        source_capture=_capture_original(corpus, "2023/127"),
+    )
     contradicted = replace(
         evaluation,
         admission=TransparentFamilyAdmissionDisposition.CONTRADICTED,
@@ -1116,11 +1219,11 @@ def test_private_history_expected_refusals_surface_as_typed_protected_refusal(
 
 
 def test_farchive_capture_clears_the_missing_base_premise(monkeypatch) -> None:
-    """The archive's 2023/127 fin/main.xml census clears that premise only.
+    """The farchive census supplies the checked genesis base and history."""
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        GenesisBaseSeedProjectionReceipt,
+    )
 
-    The same attempt without a captured population still names
-    ``missing_checked_base_origin``. History stays uncompiled either way.
-    """
     corpus = get_corpus()
     monkeypatch.setattr(
         "lawvm.finland.finlex_api._http_get",
@@ -1131,18 +1234,11 @@ def test_farchive_capture_clears_the_missing_base_premise(monkeypatch) -> None:
     owned = corpus.read_source("2023/127")
     assert owned is not None
 
-    evaluation = _refuse(_plan("2023/127", owned), corpus)
-    assert evaluation.reason_code.startswith(
-        "selected_legal_state_cut_unavailable:history_not_compiled"
+    products = assemble_replay_products(_request(_plan("2023/127", owned), corpus))
+    assert type(products.selected_legal_state) is MaterializationCompleted
+    assert type(products.genesis_base_seed_projection_receipt) is (
+        GenesisBaseSeedProjectionReceipt
     )
-    assert evaluation.private_history_refusal is not None
-    refusal = evaluation.private_history_refusal
-    assert type(refusal.refusal_kind) is PrivateHistoryRefusalKind
-    assert refusal.refusal_kind is (
-        PrivateHistoryRefusalKind.VERIFIED_COMPILATION_UNAVAILABLE
-    )
-    assert refusal.detail_root.startswith("sha256:")
-    assert "missing_checked_base_origin" not in evaluation.reason_code
 
     ctx = StatuteContext.from_xml(owned, _fi_label_postprocessor)
     without = evaluate_transparent_direct_section_family_assembly(
