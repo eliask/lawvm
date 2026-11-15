@@ -16498,6 +16498,15 @@ def test_supplement_jolloin_moment_renumber_ops_recovers_insert_continuation_shi
         and op.scope_confidence.rung_id == "explicit_source"
         for op in recovered_inserts
     )
+    from lawvm.finland.execution_subject_adapter import (
+        fi_composite_operation_projection,
+    )
+
+    for op in renumbers:
+        assert op.lo is not None
+        projection = fi_composite_operation_projection(op.lo)
+        assert projection.target_chapter is None
+        assert projection.scoped
 
 
 def test_supplement_mixed_explicit_clause_ops_recovers_skipped_targets() -> None:

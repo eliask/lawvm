@@ -573,6 +573,13 @@ _FI_EXACT_CHAPTERLESS_SCOPE_WITNESSES = frozenset(
             ScopeResolutionSource.GROUPED_PART,
             ScopeResolutionConfidence.INFERRED,
         ),
+        # The scanner-owned jolloin clause names the exact section and both
+        # moment endpoints; it does not invent an enclosing chapter.
+        (
+            "jolloin_moment_renumber_supplement",
+            ScopeResolutionSource.EXPLICIT_CHUNK,
+            ScopeResolutionConfidence.EXPLICIT,
+        ),
     }
 )
 
