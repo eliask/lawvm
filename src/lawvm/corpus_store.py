@@ -20,6 +20,10 @@ from typing import TYPE_CHECKING, Protocol, TypedDict, Unpack
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.farchive_paths import repo_root, resolve_farchive_path
 
+# Backward-compatible private alias for test helpers that derive the repo root
+# from this module (the canonical implementation is the engine-free leaf).
+_repo_root = repo_root
+
 if TYPE_CHECKING:
     from farchive import Farchive
     from lawvm.core.source_read_result import SourceReadResult
