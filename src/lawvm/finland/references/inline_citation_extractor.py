@@ -45,6 +45,7 @@ Core primitive: lawvm.core.inline_citation.InlineCitation.
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from typing import cast
 
 from lawvm.core.inline_citation import (
     InlineCitation,
@@ -56,6 +57,7 @@ from lawvm.finland.references.lemma_gate import head_case_forms
 from lawvm.finland.references.ref_mention_extractor import (
     _PLAIN_TEXT_RECOGNIZER,
 )
+from lawvm.core.xml_parse import parse_corpus_xml
 
 # ---------------------------------------------------------------------------
 # XML namespaces
@@ -643,6 +645,10 @@ def _get_text_excluding_refs(elem: ET.Element[str]) -> str:
     if elem.text:
         parts.append(elem.text)
     for child in elem:
+        if not isinstance(child.tag, str):
+            if child.tail:
+                parts.append(child.tail)
+            continue
         child_tag_local = child.tag.split("}")[-1] if "}" in child.tag else child.tag
         if child_tag_local == "ref":
             # Skip the ref element's content; include tail (text after </ref>)
@@ -737,7 +743,7 @@ def extract_inline_citations(
     """
     result = InlineCitationExtractionResult()
 
-    root = ET.fromstring(xml_bytes)
+    root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
 
     # Collect all <p> elements in the document body, tracking their structural
     # context via ancestor hcontainer attributes.
@@ -781,6 +787,8 @@ def _walk_element(
     ancestor_outlines: list[str],
 ) -> None:
     """Recursively walk one element, processing <p> children."""
+    if not isinstance(elem.tag, str):
+        return
     tag_local = elem.tag.split("}")[-1] if "}" in elem.tag else elem.tag
 
     # Update ancestor context if this is an hcontainer

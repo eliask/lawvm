@@ -75,6 +75,10 @@ def operative_itertext(el: ET.Element) -> Iterator[str]:
     if el.text:
         yield el.text
     for child in el:
+        if not isinstance(child.tag, str):
+            if child.tail:
+                yield child.tail
+            continue
         if is_editorial_element(_localname(child.tag), child.attrib):
             if child.tail:
                 yield child.tail
@@ -101,6 +105,8 @@ def iter_operative_paragraphs(
     def walk(
         el: ET.Element, stack: tuple[ET.Element, ...]
     ) -> Iterator[tuple[ET.Element, tuple[ET.Element, ...]]]:
+        if not isinstance(el.tag, str):
+            return
         local = _localname(el.tag)
         if is_editorial_element(local, el.attrib):
             return  # skip the whole non-operative subtree (and its nested <p>)

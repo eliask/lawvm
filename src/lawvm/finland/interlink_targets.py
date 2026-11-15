@@ -13,6 +13,7 @@ from typing import Protocol, cast
 
 from lawvm.core.filter_result import FilterResult
 from lawvm.core.stage_result import CoverageCertificate, PartitionResult
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.section_text_extractor import (
     SectionTextExtractionResult,
     extract_sections_text,
@@ -418,7 +419,7 @@ def _consolidated_preview_header(
         cached = preview_cache.get(cache_key)
         if isinstance(cached, _ConsolidatedPreviewHeader):
             return cached
-    root = ET.fromstring(xml_bytes)
+    root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
     title, chapter_titles = _title_and_chapter_titles_from_root(root)
     header = _ConsolidatedPreviewHeader(
         identity=_consolidated_preview_identity_from_root(root),
@@ -448,10 +449,12 @@ def _consolidated_section_text_result(
 
 
 def _consolidated_preview_identity(xml_bytes: bytes) -> dict[str, str]:
-    return _consolidated_preview_identity_from_root(ET.fromstring(xml_bytes))
+    return _consolidated_preview_identity_from_root(
+        cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    )
 
 
-def _consolidated_preview_identity_from_root(root: ET.Element) -> dict[str, str]:
+def _consolidated_preview_identity_from_root(root: ET.Element[str]) -> dict[str, str]:
     date_consolidated = ""
     version_tag = ""
     for date_el in root.iter(f"{{{_AKN_NS}}}FRBRdate"):
@@ -468,7 +471,7 @@ def _consolidated_preview_identity_from_root(root: ET.Element) -> dict[str, str]
 
 
 def _doc_title(xml_bytes: bytes) -> str:
-    root = ET.fromstring(xml_bytes)
+    root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
     title_el = root.find(f".//{{{_AKN_NS}}}docTitle")
     if title_el is None:
         return ""
@@ -476,10 +479,14 @@ def _doc_title(xml_bytes: bytes) -> str:
 
 
 def _title_and_chapter_titles(xml_bytes: bytes) -> tuple[str, dict[str, str]]:
-    return _title_and_chapter_titles_from_root(ET.fromstring(xml_bytes))
+    return _title_and_chapter_titles_from_root(
+        cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    )
 
 
-def _title_and_chapter_titles_from_root(root: ET.Element) -> tuple[str, dict[str, str]]:
+def _title_and_chapter_titles_from_root(
+    root: ET.Element[str],
+) -> tuple[str, dict[str, str]]:
     title_el = root.find(f".//{{{_AKN_NS}}}docTitle")
     title = " ".join("".join(title_el.itertext()).split()) if title_el is not None else ""
     chapter_titles: dict[str, str] = {}
@@ -591,8 +598,8 @@ def _narrow_preview_to_provision(
     """
     if not target_fragment:
         return section_body_text
-    root = ET.fromstring(xml_bytes)
-    for el in root.iter():
+    root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    for el in root.iter("*"):
         eid = el.get("eId", "")
         if not eid:
             continue
@@ -606,7 +613,7 @@ def _narrow_preview_to_provision(
     return section_body_text
 
 
-def _element_visible_text(el: ET.Element) -> str:
+def _element_visible_text(el: ET.Element[str]) -> str:
     """Visible inner text of an AKN element, skipping its own num/heading.
 
     Mirrors ``section_text_extractor._element_body_text``: the immediate
@@ -618,6 +625,10 @@ def _element_visible_text(el: ET.Element) -> str:
     if el.text:
         parts.append(el.text)
     for child in el:
+        if not isinstance(child.tag, str):
+            if child.tail:
+                parts.append(child.tail)
+            continue
         local = child.tag.split("}")[-1] if "}" in child.tag else child.tag
         if local in ("num", "heading"):
             if child.tail:

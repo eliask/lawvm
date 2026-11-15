@@ -22,6 +22,9 @@ import re
 import xml.etree.ElementTree as ET
 from datetime import date
 from dataclasses import dataclass
+from typing import cast
+
+from lxml import etree
 
 from lawvm.finland.references.eu_reference import (
     DIALECT_CROSS_REF,
@@ -35,6 +38,7 @@ from lawvm.finland.references.sections import (
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.frozen_values import FrozenDiagnosticValue
+from lawvm.core.xml_parse import parse_corpus_xml
 
 _AKN_NS = 'http://docs.oasis-open.org/legaldocml/ns/akn/3.0'
 _FX_NS  = 'http://data.finlex.fi/schema/finlex'
@@ -333,8 +337,8 @@ def iter_body_annotation_refs(xml_bytes: bytes) -> list[AnnotationRefRecord]:
     ``<ref>`` annotations to witness).
     """
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    except etree.XMLSyntaxError:
         return []
     body = root.find('akn:act/akn:body', _NS)
     if body is None:
@@ -345,7 +349,12 @@ def iter_body_annotation_refs(xml_bytes: bytes) -> list[AnnotationRefRecord]:
         return []
 
     body_lo, body_hi = _body_byte_range(xml_bytes)
-    parent_map = {child: parent for parent in root.iter() for child in parent}
+    parent_map = {
+        child: parent
+        for parent in root.iter("*")
+        for child in parent
+        if isinstance(child.tag, str)
+    }
     href_search_cursor: dict[str, int] = {}
 
     out: list[AnnotationRefRecord] = []
@@ -486,8 +495,8 @@ def extract_cross_refs(
         are deduplicated and their count is aggregated.
     """
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    except etree.XMLSyntaxError:
         if diagnostics_out is not None:
             diagnostics_out.append(
                 CrossRefDiagnostic(
@@ -526,7 +535,12 @@ def extract_cross_refs(
         # href inside the leading <references>/<proprietary> metadata block can
         # never be matched (that mismatch produced multi-KB spans).
         body_lo, body_hi = _body_byte_range(xml_bytes)
-        parent_map = {child: parent for parent in root.iter() for child in parent}
+        parent_map = {
+            child: parent
+            for parent in root.iter("*")
+            for child in parent
+            if isinstance(child.tag, str)
+        }
         for ref_elem in body.iter(f'{{{_AKN_NS}}}ref'):
             href = ref_elem.get('href', '')
             parsed = _parse_ref_href(href)
@@ -827,8 +841,8 @@ def extract_affected_document_refs(
     ``<affectedDocument>`` occurrences; the byte span anchors the first.
     """
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    except etree.XMLSyntaxError:
         # Parse failure is already reported by extract_cross_refs; stay silent
         # here rather than double-reporting the same pathology.
         return []
@@ -839,7 +853,7 @@ def extract_affected_document_refs(
     target_surface: dict[str, str] = {}
     target_span: dict[str, tuple[int, int]] = {}
     href_search_cursor: dict[str, int] = {}
-    for el in root.iter():
+    for el in root.iter("*"):
         local = el.tag.split("}")[-1] if "}" in el.tag else el.tag
         if local != "affectedDocument":
             continue

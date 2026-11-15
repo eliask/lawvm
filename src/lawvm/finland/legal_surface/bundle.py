@@ -17,6 +17,9 @@ left-to-right cursor handles repeated identical surfaces).
 """
 import hashlib
 import xml.etree.ElementTree as ET
+from typing import cast
+
+from lxml import etree
 
 from lawvm.core.legal_surface_graph import SourceSpanRef, SurfaceGraphSubject
 from lawvm.core.legal_surface_lens import SourceSurfaceBundle, SourceSurfaceUnit
@@ -29,6 +32,7 @@ from lawvm.core.stage_result import (
     Residual,
     StageResult,
 )
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.legal_surface.clause_segment import (
     build_clause_index,
     build_segmentation_graph,
@@ -68,8 +72,8 @@ def decode_body_text(xml_bytes: bytes) -> str:
     if not xml_bytes:
         return ""
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    except etree.XMLSyntaxError:
         return ""
     parts = [
         "".join(operative_itertext(p)) for p, _ in iter_operative_paragraphs(root)

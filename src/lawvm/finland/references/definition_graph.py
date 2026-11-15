@@ -39,10 +39,14 @@ the message alone, never an opaque code.  Nothing is silently dropped: every use
 that is ``open``/``ambiguous`` and every unused/duplicate binding produces a
 lint.
 """
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+import xml.etree.ElementTree as ET
+from typing import cast
+
+from lxml import etree
 
 from lawvm.core.reference_mention import SourceSpan
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.references.defined_terms import (
     DefinedTermBinding,
     recognize_defined_term_bindings,
@@ -157,12 +161,12 @@ def _extract_body_text(xml_bytes: bytes) -> str:
     if b"<p" not in xml_bytes and b":p" not in xml_bytes:
         return ""
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    except etree.XMLSyntaxError:
         return ""
 
     paragraphs: list[str] = []
-    for el in root.iter():
+    for el in root.iter("*"):
         if _local_name(el.tag) != "p":
             continue
         text = "".join(el.itertext())

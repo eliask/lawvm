@@ -36,7 +36,9 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date
+from typing import cast
 
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.preparatory_reference import (
     CommitteeLifecycleObservation,
     PreparatoryReference,
@@ -766,7 +768,10 @@ def _iter_preliminary_work_blocks(root: ET.Element[str]):
     """
     # Parent map for ancestor lookup (ElementTree has no parent pointers).
     parents: dict[int, ET.Element[str]] = {
-        id(child): parent for parent in root.iter() for child in parent
+        id(child): parent
+        for parent in root.iter("*")
+        for child in parent
+        if isinstance(child.tag, str)
     }
     seen_ids: set[int] = set()
     for hc in root.iter(f"{_AKN}hcontainer"):
@@ -794,6 +799,10 @@ def _get_element_text(elem: ET.Element[str]) -> str:
     if elem.text:
         parts.append(elem.text)
     for child in elem:
+        if not isinstance(child.tag, str):
+            if child.tail:
+                parts.append(child.tail)
+            continue
         if child.text:
             parts.append(child.text)
         if child.tail:
@@ -895,12 +904,14 @@ def extract_preparatory_refs(
     """
     result = PrepRefExtractionResult()
 
-    root = ET.fromstring(xml_bytes)
+    root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
 
     for hc_block in _iter_preliminary_work_blocks(root):
         # Walk <content> children, then <p> elements within
         for content_el in hc_block.iter(f"{_AKN}content"):
             for p_el in content_el:
+                if not isinstance(p_el.tag, str):
+                    continue
                 # Only process <p> elements
                 tag_local = p_el.tag.split("}")[-1] if "}" in p_el.tag else p_el.tag
                 if tag_local != "p":

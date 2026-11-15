@@ -78,12 +78,16 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from enum import Enum
+from typing import cast
+
+from lxml import etree
 
 from lawvm.core.reference_mention import (
     CiteConfidence,
     CiteKind,
     ReferenceMention,
 )
+from lawvm.core.xml_parse import parse_corpus_xml
 
 # AKN namespace-agnostic local-name helpers.
 _SECTION = "section"
@@ -239,11 +243,11 @@ def build_section_structures(xml_bytes: bytes) -> list[_SectionStructure]:
     """
     out: list[_SectionStructure] = []
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    except etree.XMLSyntaxError:
         return out
 
-    for sec in root.iter():
+    for sec in root.iter("*"):
         if _localname(sec.tag) != _SECTION:
             continue
         label = _section_label_of(sec)

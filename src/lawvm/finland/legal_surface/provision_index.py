@@ -26,8 +26,12 @@ stay byte-identical.
 """
 import re
 import xml.etree.ElementTree as ET
+from typing import cast
+
+from lxml import etree
 
 from lawvm.core.legal_surface_tokens import ProvisionIndex, ProvisionSpan
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.legal_surface.editorial_filter import (
     iter_operative_paragraphs,
     operative_itertext,
@@ -199,8 +203,8 @@ def build_provision_index(
             source_unit_id=source_unit_id, text_hash=text_hash, spans=()
         )
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    except etree.XMLSyntaxError:
         return ProvisionIndex(
             source_unit_id=source_unit_id, text_hash=text_hash, spans=()
         )

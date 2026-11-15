@@ -116,6 +116,9 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from collections.abc import Callable
+from typing import cast
+
+from lxml import etree
 
 from lawvm.core.ir import (
     IRNode,
@@ -131,6 +134,7 @@ from lawvm.core.semantic_types import (
     StructuralAction,
     TextPatchKindEnum,
 )
+from lawvm.core.xml_parse import parse_corpus_xml
 
 # ---------------------------------------------------------------------------
 # Typed diagnostic + result carriers
@@ -445,6 +449,8 @@ def _top_level_amending_articles(enacting: ET.Element) -> list[ET.Element]:
     out: list[ET.Element] = []
 
     def _walk(node: ET.Element) -> None:
+        if not isinstance(node.tag, str):
+            return
         for child in node:
             local = _local(child.tag).upper()
             if local in _QUOT_WRAPPER_TAGS:
@@ -479,6 +485,8 @@ def _instruction_text(el: ET.Element) -> str:
     parts: list[str] = []
 
     def _walk(node: ET.Element, inside_quote: bool) -> None:
+        if not isinstance(node.tag, str):
+            return
         local = _local(node.tag).upper()
         if local in _INSTRUCTION_NOISE_TAGS:
             # Skip this subtree entirely, but keep its tail (the prose after the
@@ -514,14 +522,14 @@ def _quoted_block_text(el: ET.Element) -> str | None:
     # whole-article REPLACE/INSERT lowerers strip it via
     # ``_strip_quoted_article_heading`` (in the IR the heading is the node LABEL,
     # not text — see that helper).
-    for node in el.iter():
+    for node in el.iter("*"):
         if _local(node.tag).upper() in ("QUOT", "QUOT.S"):
             txt = _wrapper_text_until_quot_end(node)
             if txt:
                 return txt
 
     # Marker form: QUOT.START ... QUOT.END among a parent's children.
-    for parent in el.iter():
+    for parent in el.iter("*"):
         children = list(parent)
         start_idx = None
         for i, child in enumerate(children):
@@ -535,6 +543,10 @@ def _quoted_block_text(el: ET.Element) -> str | None:
                 if start_tail and start_tail.strip():
                     between.append(start_tail.strip())
                 for mid in children[start_idx + 1 : i]:
+                    if not isinstance(mid.tag, str):
+                        if mid.tail and mid.tail.strip():
+                            between.append(mid.tail.strip())
+                        continue
                     t = _all_text(mid)
                     if t:
                         between.append(t)
@@ -568,7 +580,7 @@ def _wrapper_text_until_quot_end(wrapper: ET.Element) -> str:
     stopped = False
     outer_start_id: str | None = None
     outer_end_id: str | None = None
-    for node in wrapper.iter():
+    for node in wrapper.iter("*"):
         if _local(node.tag).upper() == "QUOT.START":
             outer_start_id = node.attrib.get("ID") or None
             outer_end_id = node.attrib.get("REF.END") or None
@@ -588,6 +600,8 @@ def _wrapper_text_until_quot_end(wrapper: ET.Element) -> str:
         )
 
     def _walk(node: ET.Element) -> None:
+        if not isinstance(node.tag, str):
+            return
         nonlocal stopped
         if stopped:
             return
@@ -914,6 +928,8 @@ def _top_level_nps(el: ET.Element) -> list[ET.Element]:
     out: list[ET.Element] = []
 
     def _walk(node: ET.Element) -> None:
+        if not isinstance(node.tag, str):
+            return
         depth = 0
         for child in node:
             local = _local(child.tag).upper()
@@ -949,6 +965,8 @@ def _np_prose(el: ET.Element, *, keep_child_nps: bool) -> str:
     parts: list[str] = []
 
     def _walk(node: ET.Element, inside_quote: bool) -> None:
+        if not isinstance(node.tag, str):
+            return
         local = _local(node.tag).upper()
         if local in noise:
             return
@@ -994,6 +1012,8 @@ def _quoted_struct_payload_text(el: ET.Element, *, drop_own_no_p: bool = False) 
     stopped = False
 
     def _walk(node: ET.Element) -> None:
+        if not isinstance(node.tag, str):
+            return
         nonlocal stopped
         if stopped:
             return
@@ -1028,7 +1048,7 @@ def _quoted_struct_payload_text(el: ET.Element, *, drop_own_no_p: bool = False) 
 
 
 def _contains_quot_start(el: ET.Element) -> bool:
-    return any(_local(n.tag).upper() == "QUOT.START" for n in el.iter())
+    return any(_local(n.tag).upper() == "QUOT.START" for n in el.iter("*"))
 
 
 def _quoted_struct_elements(np: ET.Element, tag: str) -> list[ET.Element]:
@@ -1042,6 +1062,8 @@ def _quoted_struct_elements(np: ET.Element, tag: str) -> list[ET.Element]:
     out: list[ET.Element] = []
 
     def _collect(node: ET.Element, inside_quote: bool) -> None:
+        if not isinstance(node.tag, str):
+            return
         local = _local(node.tag).upper()
         now_quote = inside_quote or local in ("QUOT", "QUOT.S")
         if now_quote and local == tag:
@@ -1056,6 +1078,8 @@ def _quoted_struct_elements(np: ET.Element, tag: str) -> list[ET.Element]:
         return out
 
     def _collect_marker(node: ET.Element) -> None:
+        if not isinstance(node.tag, str):
+            return
         local = _local(node.tag).upper()
         if local == tag and _contains_quot_start(node):
             out.append(node)
@@ -1922,8 +1946,8 @@ def lower_amending_act(
     """
     result = LoweringResult(amending_celex=amending_celex)
     try:
-        root = ET.fromstring(fmx4_bytes)
-    except ET.ParseError as exc:
+        root = cast(ET.Element[str], parse_corpus_xml(fmx4_bytes))
+    except etree.XMLSyntaxError as exc:
         result.diagnostics.append(
             AmendmentGrammarDiagnostic(
                 rule_id="eu_fmx4_grammar_not_xml",
@@ -2212,7 +2236,7 @@ def _annex_number_from_title(annex_el: ET.Element) -> str | None:
     act it replaces) in the leading ``TI``/``P``. Return the bare number (``III``)
     so the op targets ``(annex, III)`` in the base coordinate system.
     """
-    for node in annex_el.iter():
+    for node in annex_el.iter("*"):
         if _local(node.tag).upper() in ("TI", "P"):
             txt = _all_text(node)
             m = re.match(r"\s*ANNEX\s+([IVXLCDM]+|\d+[a-z]?)\b", txt, re.I)

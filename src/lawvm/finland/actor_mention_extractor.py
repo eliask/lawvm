@@ -37,6 +37,9 @@ from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date
+from typing import cast
+
+from lxml import etree
 
 from lawvm.core.actor_mention import (
     ActorMention,
@@ -46,6 +49,7 @@ from lawvm.core.actor_mention import (
     LifecycleActorObservation,
     RejectedActorCandidate,
 )
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.canonical_actor_registry import REGISTRY, CanonicalActor
 
 # ---------------------------------------------------------------------------
@@ -335,6 +339,10 @@ def _text_of(element: ET.Element[str]) -> str:
     if element.text:
         parts.append(element.text)
     for child in element:
+        if not isinstance(child.tag, str):
+            if child.tail:
+                parts.append(child.tail)
+            continue
         parts.append(_text_of(child))
         if child.tail:
             parts.append(child.tail)
@@ -648,8 +656,8 @@ def extract_actor_mentions(
         return result
 
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError as exc:
+        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    except etree.XMLSyntaxError as exc:
         result.rejected.append(
             RejectedActorCandidate(
                 rule_id="fi_actor_mention_xml_parse_failed",

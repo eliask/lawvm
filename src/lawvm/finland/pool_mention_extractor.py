@@ -37,7 +37,11 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date
+from typing import cast
 
+from lxml import etree
+
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.pool_mention_primitive import (
     AmbiguousPoolMention,
     BudgetLineRenumberingObservation,
@@ -352,6 +356,10 @@ def _text_of(element: ET.Element[str]) -> str:
     if element.text:
         parts.append(element.text)
     for child in element:
+        if not isinstance(child.tag, str):
+            if child.tail:
+                parts.append(child.tail)
+            continue
         parts.append(_text_of(child))
         if child.tail:
             parts.append(child.tail)
@@ -713,8 +721,8 @@ def extract_pool_mentions(
         return result
 
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError as exc:
+        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    except etree.XMLSyntaxError as exc:
         result.rejected.append(
             RejectedPoolCandidate(
                 rule_id="fi_pool_mention_xml_parse_failed",

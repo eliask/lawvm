@@ -20,8 +20,12 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date
+from typing import cast
+
+from lxml import etree
 
 from lawvm.core.section_text import SectionText
+from lawvm.core.xml_parse import parse_corpus_xml
 
 # ---------------------------------------------------------------------------
 # AKN namespace
@@ -130,6 +134,10 @@ def _element_body_text(section_el: ET.Element[str]) -> str:
     parts: list[str] = []
 
     def _collect(el: ET.Element[str], skip_tags: frozenset[str]) -> None:
+        if not isinstance(el.tag, str):
+            if el.tail:
+                parts.append(el.tail)
+            return
         local = el.tag.split("}")[-1] if "}" in el.tag else el.tag
         if local in skip_tags:
             return
@@ -138,6 +146,10 @@ def _element_body_text(section_el: ET.Element[str]) -> str:
             parts.append(el.text)
         # Recurse into children
         for child in el:
+            if not isinstance(child.tag, str):
+                if child.tail:
+                    parts.append(child.tail)
+                continue
             _collect(child, frozenset())  # only top-level num/heading skipped
         # Collect tail text
         if el.tail:
@@ -149,6 +161,10 @@ def _element_body_text(section_el: ET.Element[str]) -> str:
     if section_el.text:
         parts.append(section_el.text)
     for child in section_el:
+        if not isinstance(child.tag, str):
+            if child.tail:
+                parts.append(child.tail)
+            continue
         _collect(child, _top_skip)
 
     raw = "".join(parts)
@@ -221,8 +237,8 @@ def extract_sections_text(
     # XML parse boundary (AGENTS.md §1.10: single bounded except)
     tree: ET.Element[str]
     try:
-        tree = ET.fromstring(xml_bytes)
-    except ET.ParseError as exc:
+        tree = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    except etree.XMLSyntaxError as exc:
         return SectionTextExtractionResult(
             sections=[],
             diagnostics=[

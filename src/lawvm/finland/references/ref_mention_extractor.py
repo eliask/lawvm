@@ -48,6 +48,9 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace
 from datetime import date
 from collections.abc import Callable
+from typing import cast
+
+from lxml import etree
 
 from lawvm.core.reference_mention import (
     AmbiguousReferenceFinding,
@@ -60,6 +63,7 @@ from lawvm.core.reference_mention import (
     RejectedRefCandidate,
     SourceSpan,
 )
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.references.cross_refs import (
     CrossRefDiagnostic,
     CrossRefEdge,
@@ -425,6 +429,10 @@ class PlainTextStatuteCitationRecognizer:
             parts.append(p_el.text)
 
         for child in p_el:
+            if not isinstance(child.tag, str):
+                if child.tail:
+                    parts.append(child.tail)
+                continue
             local = child.tag.split("}")[-1] if "}" in child.tag else child.tag
             if local == ref_local:
                 if include_ref_text:
@@ -432,7 +440,7 @@ class PlainTextStatuteCitationRecognizer:
                     # so the text lane can recover the cite the markup carried.
                     if child.text:
                         parts.append(child.text)
-                    for gc in child.iter():
+                    for gc in child.iter("*"):
                         if gc is child:
                             continue
                         if gc.text:
@@ -446,7 +454,7 @@ class PlainTextStatuteCitationRecognizer:
                 # Non-ref child: include its text subtree + tail
                 if child.text:
                     parts.append(child.text)
-                for grandchild in child.iter():
+                for grandchild in child.iter("*"):
                     if grandchild is child:
                         continue
                     gl = grandchild.tag.split("}")[-1] if "}" in grandchild.tag else grandchild.tag
@@ -1310,8 +1318,8 @@ def extract_plain_text_statute_mentions(
         return result
 
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    except etree.XMLSyntaxError:
         # XML parse errors are already reported by extract_reference_mentions;
         # return empty result rather than double-reporting.
         return result
@@ -1360,7 +1368,7 @@ def extract_plain_text_statute_mentions(
     _bare_p = "p"
 
     p_elements: list[ET.Element[str]] = []
-    for el in root.iter():
+    for el in root.iter("*"):
         local = el.tag.split("}")[-1] if "}" in el.tag else el.tag
         if local == "p":
             p_elements.append(el)
@@ -1469,6 +1477,8 @@ def _akn_section_label(section_el: ET.Element[str]) -> str:
         if m is not None:
             return m.group(1)
     for child in section_el:
+        if not isinstance(child.tag, str):
+            continue
         local = child.tag.split("}")[-1] if "}" in child.tag else child.tag
         if local == "num":
             num_text = (child.text or "").strip()
@@ -1497,7 +1507,7 @@ def _trusted_section_labels(
     """
     labels: list[str] = []
     all_eid = True
-    for el in root.iter():
+    for el in root.iter("*"):
         local = el.tag.split("}")[-1] if "}" in el.tag else el.tag
         if local != "section":
             continue
@@ -1574,15 +1584,17 @@ def _enclosing_section_labels(
     elliptical resolver consumes — real ancestry, not a byte-offset remap.
     """
     parent: dict[ET.Element[str], ET.Element[str]] = {}
-    for el in root.iter():
+    for el in root.iter("*"):
         for child in el:
+            if not isinstance(child.tag, str):
+                continue
             parent[child] = el
 
     # Cache a section element's derived label so a section with many <p> is
     # labeled once.
     sec_label_cache: dict[ET.Element[str], str] = {}
     out: dict[ET.Element[str], str] = {}
-    for el in root.iter():
+    for el in root.iter("*"):
         local = el.tag.split("}")[-1] if "}" in el.tag else el.tag
         if local != "p":
             continue
@@ -1627,8 +1639,8 @@ def extract_surface_grammar_mentions(
     if not xml_bytes:
         return result
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    except etree.XMLSyntaxError:
         # Already reported by extract_reference_mentions; do not double-report.
         return result
 
@@ -1733,7 +1745,7 @@ def extract_surface_grammar_mentions(
             i = j
         return out
 
-    for p_el in root.iter():
+    for p_el in root.iter("*"):
         local = p_el.tag.split("}")[-1] if "}" in p_el.tag else p_el.tag
         if local != "p":
             continue
@@ -1880,7 +1892,7 @@ def extract_preparatory_reference_mentions(
             statute_id,
             valid_at_interval=valid_at_interval,
         )
-    except ET.ParseError:
+    except etree.XMLSyntaxError:
         # XML parse errors are already reported by extract_reference_mentions;
         # do not double-report.
         return result
@@ -1983,8 +1995,8 @@ def extract_inline_id_construction_mentions(
         return result, covered_keys
 
     try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    except etree.XMLSyntaxError:
         return result, covered_keys
 
     covered: set[str] = ref_covered_statute_ids or set()
@@ -2011,7 +2023,7 @@ def extract_inline_id_construction_mentions(
             byte_len=len(needle),
         )
 
-    for p_el in root.iter():
+    for p_el in root.iter("*"):
         local = p_el.tag.split("}")[-1] if "}" in p_el.tag else p_el.tag
         if local != "p":
             continue

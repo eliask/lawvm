@@ -36,6 +36,7 @@ from pathlib import Path
 
 from lawvm.core.manual_claims.primitive import ClaimScope, SourceLocator
 from lawvm.core.manual_claims.source_provider import FetchedSource, make_fetched_source
+from lawvm.core.xml_parse import parse_corpus_xml
 
 def _resolve_provision_ref_to_section_key(
     provision_ref: str,
@@ -66,11 +67,10 @@ def _resolve_provision_ref_to_section_key(
         return None
 
     # Resolve via FinnishAKNResolver to get the AKN element, then map eId → section_key
-    import xml.etree.ElementTree as ET
     from lawvm.finland.section_resolver import FinnishAKNResolver
     from lawvm.finland.section_text_extractor import _eid_to_section_key
 
-    root = ET.fromstring(oracle_bytes)
+    root = parse_corpus_xml(oracle_bytes)
     resolver = FinnishAKNResolver()
     element = resolver.resolve(root, locator)
     if element is None:
