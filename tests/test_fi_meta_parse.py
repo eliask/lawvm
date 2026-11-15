@@ -44,6 +44,47 @@ from lawvm.finland.johtolause.api import parse_clause, ClauseParseResult
 # ---------------------------------------------------------------------------
 
 
+def test_combined_commencement_expiry_sentence_emits_both_clauses() -> None:
+    """A single sentence can state commencement and validity together."""
+
+    clauses = extract_meta_surface_clauses(
+        "Tämä laki tulee voimaan 22 päivänä heinäkuuta 2024 ja on "
+        "voimassa vuoden voimaantulosta.",
+        split_combined_commencement_expiry=True,
+    )
+    assert [clause.kind for clause in clauses] == [
+        MetaClauseKind.COMMENCEMENT,
+        MetaClauseKind.EXPIRY,
+    ]
+    assert clauses[0].effective_date == "2024-07-22"
+    assert (
+        clauses[0].temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    )
+    assert clauses[1].text == (
+        "Tämä laki tulee voimaan 22 päivänä heinäkuuta 2024 ja on "
+        "voimassa vuoden voimaantulosta."
+    )
+
+
+def test_combined_commencement_expiry_split_is_opt_in() -> None:
+    """The default keeps the single-classification contract."""
+
+    text = (
+        "Tämä laki tulee voimaan 22 päivänä heinäkuuta 2024 ja on "
+        "voimassa vuoden voimaantulosta."
+    )
+    default = extract_meta_surface_clauses(text)
+    assert [clause.kind for clause in default] == [MetaClauseKind.EXPIRY]
+    split = extract_meta_surface_clauses(
+        text,
+        split_combined_commencement_expiry=True,
+    )
+    assert [clause.kind for clause in split] == [
+        MetaClauseKind.COMMENCEMENT,
+        MetaClauseKind.EXPIRY,
+    ]
+
+
 @pytest.mark.parametrize(
     ("surface", "expected_kind"),
     (

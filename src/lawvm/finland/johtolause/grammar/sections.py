@@ -1117,7 +1117,9 @@ def _source_expression_draft(
         ),
         renumber_backref_subreferences=renumber_backref_subreferences,
         renumber_base_span_end=parsed.renumber_base_span_end,
-        last_separator_is_conjunction=parsed.last_sep_is_conj,
+        last_separator_is_conjunction=(
+            parsed.last_sep_is_conj and len(parsed.nums) > 1
+        ),
     )
 
 
@@ -1205,7 +1207,9 @@ def _source_expression_omitted_facts(
             subreference(value) for value in parsed.renumber_backref_subs
         ),
         renumber_base_span_end=parsed.renumber_base_span_end,
-        last_separator_is_conjunction=parsed.last_sep_is_conj,
+        last_separator_is_conjunction=(
+            parsed.last_sep_is_conj and len(parsed.nums) > 1
+        ),
         sentinel_continuation_span=parsed.sentinel_continuation_span,
     )
 

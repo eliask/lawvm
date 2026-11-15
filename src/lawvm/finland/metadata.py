@@ -344,6 +344,9 @@ _CROSS_LAW_DESC_PAT = compile_classifier_regex(
     classifier_id="fi.metadata.cross_law_desc_pat",
     required_literals=("/",),
 )
+FI_CROSS_LAW_DESCRIPTION_STRIP_RULE_ID = (
+    "fi.metadata.cross_law_description_strip.v1"
+)
 _AS_AMENDED_QUALIFIER_PAT = compile_classifier_regex(r"\bsellais(?:ena|ina)(?:\s+kuin|,\s+kuin)\b", re.IGNORECASE, classifier_id="fi.metadata.as_amended_qualifier_pat")
 _NOMINATIVE_TARGET_PAT = re.compile(r'\d+\s*(?:ja\s+\d+\s*)?§(?!\s*:)')
 # Anti-backtracking: the old unbounded lazy gap ``(.+?)`` before the distant
@@ -446,6 +449,52 @@ def _scoped_commencement_guard(text: str) -> bool:
     return "kuitenkin" in lo and ("voimaan" in lo or "sovelletaan" in lo)
 
 
+def _strip_cross_law_description_with_map(
+    text: str,
+) -> tuple[str, tuple[int, ...] | None]:
+    """Strip a leading cross-law description and retain its source char map.
+
+    The returned map is positional: ``map[index]`` names the source character
+    that produced output character ``index``.  It is present only when the
+    named acquisition strip actually fired; identity input returns ``None`` so
+    callers do not mistake a no-op for a normalization.
+    """
+
+    m = _CROSS_LAW_DESC_PAT.search(text)
+    if not m:
+        return text, None
+    if _AS_AMENDED_QUALIFIER_PAT.search(m.group(0)):
+        return text, None
+    after_start = m.end()
+    after = text[after_start:]
+    if not _NOMINATIVE_TARGET_PAT.search(after):
+        return text, None
+    # lawvm-regex: owning_parser leading-verb capture for the johtolause cross-law strip; structural lexer over already-classified text, mints no op
+    verb_m = re.match(r'^\s*(\w+)\s+', text)
+    out: list[str] = []
+    char_map: list[int] = []
+    if verb_m:
+        for offset, character in enumerate(verb_m.group(1)):
+            out.append(character)
+            char_map.append(verb_m.start(1) + offset)
+        out.append(" ")
+        char_map.append(verb_m.end(1))
+    cite_id = m.group(1)
+    open_paren = m.start(0) + m.group(0).rfind("(")
+    close_paren = m.end(0) - 1
+    out.append("(")
+    char_map.append(open_paren)
+    for offset, character in enumerate(cite_id):
+        out.append(character)
+        char_map.append(m.start(1) + offset)
+    out.append(")")
+    char_map.append(close_paren)
+    for offset, character in enumerate(after):
+        out.append(character)
+        char_map.append(after_start + offset)
+    return "".join(out), tuple(char_map)
+
+
 def _strip_cross_law_description(text: str) -> str:
     """Remove cross-law descriptive context that precedes a citation.
 
@@ -461,19 +510,8 @@ def _strip_cross_law_description(text: str) -> str:
     →
         "muutetaan (186/2021) 2 ja 3 § seuraavasti:"
     """
-    m = _CROSS_LAW_DESC_PAT.search(text)
-    if not m:
-        return text
-    if _AS_AMENDED_QUALIFIER_PAT.search(m.group(0)):
-        return text
-    after = text[m.end():]
-    if not _NOMINATIVE_TARGET_PAT.search(after):
-        return text
-    # lawvm-regex: owning_parser leading-verb capture for the johtolause cross-law strip; structural lexer over already-classified text, mints no op
-    verb_m = re.match(r'^\s*(\w+)\s+', text)
-    verb = (verb_m.group(1) + ' ') if verb_m else ''
-    cite_id = m.group(1)
-    return f'{verb}({cite_id}){after}'
+    stripped, _ = _strip_cross_law_description_with_map(text)
+    return stripped
 
 
 def _element_text(node: "etree._Element") -> str:
@@ -976,6 +1014,22 @@ WHOLE_LAW_VALIDITY_REMAINDER_RE = re.compile(
 # Whole-law subjecthood requires the explicit "Tämä ..." in the same
 # sentence as "on voimassa".
 
+# The conservative default above is correct for amendment texts. An original
+# whole-work source is a different context: its own voimaantulosäännös cannot
+# refer to a prior target act, so the bare act-word follow-on is same-act.
+# Callers that have established that context opt in explicitly.
+BARE_ACT_VALIDITY_REMAINDER_RE = re.compile(
+    r'(?:Laki|Asetus|Päätös)\s+on\s+voimassa\s+(.{0,160})',
+    flags=re.IGNORECASE,
+)
+_ORIGINAL_ACT_COMMENCEMENT_CONTEXT_RE = re.compile(
+    r'(?:tulee|tuli|astuu|astui)\s+voimaan',
+    flags=re.IGNORECASE,
+)
+RULE_FI_FIXED_TERM_BARE_SUBJECT_SAME_ACT = (
+    "fi_fixed_term_bare_act_subject_same_act"
+)
+
 # Sentence boundary. A bare [^.] window would truncate dotted numeric dates
 # ("1.1.1993"), so cut at period + space + capital/digit instead.
 _VALIDITY_REMAINDER_SENTENCE_BOUNDARY_RE = re.compile(
@@ -1015,6 +1069,11 @@ _VALIDITY_DOTTED_NUMERIC_RE = re.compile(
 _VALIDITY_SAAKKA_RE = re.compile(
     r'(\d{1,2})\.?\s+(' + _MONTH_PARTITIVE_PAT + r')\s+(\d{4})\s+(?:saakka|asti)',
     flags=re.IGNORECASE,
+)
+_RELATIVE_ONE_YEAR_VALIDITY_RE = compile_classifier_regex(
+    r"(?:yhden )?vuoden(?: ajan)? voimaantulosta",
+    classifier_id="fi_fixed_term_relative_one_year_from_commencement",
+    required_literals=("vuoden", "voimaantulosta"),
 )
 # Bare day + partitive month + year, no case word ("31 maaliskuuta 2022",
 # "31. joulukuuta 1998"). Checked LAST so the more specific families win
@@ -1102,6 +1161,9 @@ RULE_FI_FIXED_TERM_MONTH_YEAR_END = "fi_fixed_term_month_year_end"
 RULE_FI_FIXED_TERM_DOTTED_NUMERIC = "fi_fixed_term_dotted_numeric"
 RULE_FI_FIXED_TERM_SAAKKA = "fi_fixed_term_saakka"
 RULE_FI_FIXED_TERM_ANAPHORIC_YEAR_END = "fi_fixed_term_anaphoric_same_sentence_year_end"
+RULE_FI_FIXED_TERM_RELATIVE_ONE_YEAR = (
+    "fi_fixed_term_relative_one_year_from_commencement"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1223,7 +1285,9 @@ def _anaphoric_antecedent_years(
     return out
 
 
-def parse_whole_law_validity(text: str) -> WholeLawValidityParse | None:
+def parse_whole_law_validity(
+    text: str, *, bare_subject_same_act: bool = False
+) -> WholeLawValidityParse | None:
     """Parse the whole-law validity bound stated in ``text``, if any.
 
     ``text`` must already be normalised with ``_normalize_fi_parse_text``.
@@ -1237,6 +1301,12 @@ def parse_whole_law_validity(text: str) -> WholeLawValidityParse | None:
     states no bound and yields None. ``valid_until`` is the inclusive bound;
     callers convert to the exclusive cutoff. Section/chapter-scoped forms are
     intentionally excluded.
+
+    ``bare_subject_same_act`` opts into the two-sentence original-act form
+    "Tämä asetus tulee voimaan X. Asetus on voimassa Y." Only callers that
+    have established the source is the original whole work (not an
+    amendment) may set it. The default stays conservative because an
+    amendment's bare follow-on subject may name the target statute.
     """
     # Per-sentence matching: the whole-law subject and its validity clause
     # must live in the SAME sentence (see WHOLE_LAW_VALIDITY_REMAINDER_RE
@@ -1246,11 +1316,29 @@ def parse_whole_law_validity(text: str) -> WholeLawValidityParse | None:
     starts = [0] + [b.end() for b in boundaries]
     ends = [b.start() for b in boundaries] + [len(text)]
     m = None
+    bare_anchor = False
     match_start = 0
     match_end = len(text)
-    for start, end in zip(starts, ends, strict=True):
+    for index, (start, end) in enumerate(zip(starts, ends, strict=True)):
         # lawvm-regex: owning_parser V-validity whole-law validity remainder anchor (canonical owner)
         m = WHOLE_LAW_VALIDITY_REMAINDER_RE.search(text, start, end)
+        if (
+            m is None
+            and bare_subject_same_act
+            and index > 0
+        ):
+            sentence = text[start:end]
+            previous = text[starts[index - 1] : ends[index - 1]]
+            # Only a follow-on sentence after an explicit commencement may be
+            # the same act. A standalone bare sentence has no antecedent.
+            if (
+                "tämä" not in sentence.casefold()
+                and _ORIGINAL_ACT_COMMENCEMENT_CONTEXT_RE.search(previous) is not None
+                and SECTION_SCOPED_EXPIRY_RE.search(sentence) is None
+                and CHAPTER_SCOPED_EXPIRY_RE.search(sentence) is None
+            ):
+                m = BARE_ACT_VALIDITY_REMAINDER_RE.search(text, start, end)
+                bare_anchor = m is not None
         if m is not None:
             match_start = start
             match_end = end
@@ -1415,9 +1503,39 @@ def parse_whole_law_validity(text: str) -> WholeLawValidityParse | None:
         # 0 plausible antecedents: the anaphor contributes nothing; the clause
         # falls through to the blocking-unparseable path unless another date
         # expression resolves it.
+    if (
+        not candidates
+        and effective_match is not None
+        and _RELATIVE_ONE_YEAR_VALIDITY_RE.match(remainder) is not None
+    ):
+        start = effective_match.value
+        try:
+            end_exclusive = start.replace(year=start.year + 1)
+        except ValueError:
+            end_exclusive = start.replace(year=start.year + 1, day=28)
+        return WholeLawValidityParse(
+            valid_until=end_exclusive - dt.timedelta(days=1),
+            rule_id=RULE_FI_FIXED_TERM_RELATIVE_ONE_YEAR,
+            bound_kind="stated_expiry",
+            source_phrase_kind="voimassa_vuoden_voimaantulosta",
+            earlier_termination_possible=False,
+            effective_from=start,
+        )
     if not candidates:
         return None
     parse = max(candidates, key=lambda item: item[0])[1]
+    if bare_anchor:
+        parse = WholeLawValidityParse(
+            valid_until=parse.valid_until,
+            rule_id=parse.rule_id,
+            bound_kind=parse.bound_kind,
+            source_phrase_kind=RULE_FI_FIXED_TERM_BARE_SUBJECT_SAME_ACT,
+            earlier_termination_possible=parse.earlier_termination_possible,
+            effective_from=parse.effective_from,
+            antecedent_text=parse.antecedent_text,
+            antecedent_span=parse.antecedent_span,
+            ambiguous_years=parse.ambiguous_years,
+        )
 
     # Toistaiseksi cap classification (V3): "toistaiseksi, ei kuitenkaan
     # kau(v)emmin kuin <date>" / "toistaiseksi, enintään <date>" makes the
@@ -1457,10 +1575,14 @@ def parse_whole_law_validity(text: str) -> WholeLawValidityParse | None:
     return parse
 
 
-def whole_law_expiry_date_from_text(text: str) -> dt.date | None:
+def whole_law_expiry_date_from_text(
+    text: str, *, bare_subject_same_act: bool = False
+) -> dt.date | None:
     """Date-only view of ``parse_whole_law_validity`` (kept for callers that
     need just the inclusive ``valid_until``)."""
-    parse = parse_whole_law_validity(text)
+    parse = parse_whole_law_validity(
+        text, bare_subject_same_act=bare_subject_same_act
+    )
     if parse is None:
         return None
     return parse.valid_until

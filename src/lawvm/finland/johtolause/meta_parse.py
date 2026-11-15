@@ -1715,10 +1715,47 @@ def _meta_clause_temporal_analysis(
 # ---------------------------------------------------------------------------
 
 
+COMBINED_COMMENCEMENT_EXPIRY_SPLIT_RULE_ID = (
+    "fi.johtolause.meta_parse.combined_commencement_expiry.v1"
+)
+_COMBINED_COMMENCEMENT_EXPIRY_SPLIT_RE = compile_classifier_regex(
+    r"\s+ja\s+on\s+voimassa\s+",
+    classifier_id="fi.johtolause.meta_parse.combined_commencement_expiry_split",
+    required_literals=("on voimassa",),
+)
+_COMMENCEMENT_PREFIX_RE = compile_classifier_regex(
+    r"\btulee\s+voimaan\b",
+    classifier_id="fi.johtolause.meta_parse.combined_commencement_prefix",
+    required_literals=("tulee", "voimaan"),
+)
+
+
+def _combined_commencement_expiry_fragments(
+    sentence: str,
+) -> tuple[str, ...] | None:
+    """Split one sentence that states commencement and validity together."""
+
+    for match in _COMBINED_COMMENCEMENT_EXPIRY_SPLIT_RE.finditer(sentence):
+        prefix = sentence[: match.start()].strip()
+        suffix = sentence[match.end() :].strip()
+        if (
+            prefix
+            and suffix
+            and _COMMENCEMENT_PREFIX_RE.search(prefix) is not None
+        ):
+            # Keep the full sentence for the expiry fragment.  The fixed-term
+            # extractor needs the same-sentence commencement, duration, and
+            # decree-set context that the unsplit sentence provided; the
+            # fragment is only a classification split, not a text rewrite.
+            return (prefix, sentence)
+    return None
+
+
 def extract_meta_surface_clauses(
     text: str,
     *,
     source_year: int | None = None,
+    split_combined_commencement_expiry: bool = False,
 ) -> list[SurfaceMetaClause]:
     """Extract meta/effect clauses from johtolause text as SurfaceMetaClause nodes.
 
@@ -1731,6 +1768,11 @@ def extract_meta_surface_clauses(
     Returns an empty list for purely structural johtolause text or empty input.
 
     The SurfaceWitness rule_id carries "meta_parse:<meta_kind>" for traceability.
+
+    ``split_combined_commencement_expiry`` opts into observing both clauses
+    when one sentence states commencement and validity together.  The default
+    preserves the single-classification behaviour used by the effective-date
+    authority and other consumers.
     """
     if not text:
         return []
@@ -1743,90 +1785,96 @@ def extract_meta_surface_clauses(
         sentence = sentence.strip()
         if not sentence:
             continue
-        matched = False
-        for meta_kind, pattern, pattern_rule_id in _META_PATTERNS:
-            if not pattern.search(sentence):
-                continue
-            if (
-                pattern_rule_id == SPECIAL_RIGHT_CONTINUATION_RULE_ID
-                and previous_rule_id != SPECIAL_RIGHT_GRANT_RULE_ID
-            ):
-                continue
-            # meta_kind is a MetaClauseKind enum from _META_PATTERNS
-            anaphoric = (
-                _recognize_anaphoric_provision_commencement(sentence)
-                if meta_kind is MetaClauseKind.COMMENCEMENT
-                else None
-            )
-            cue = (
-                anaphoric.cue
-                if anaphoric is not None
-                else (
-                    recognize_commencement_cue(
-                        sentence,
-                        source_year=source_year,
-                    )
+        fragments = (
+            _combined_commencement_expiry_fragments(sentence)
+            if split_combined_commencement_expiry
+            else None
+        )
+        for fragment in fragments or (sentence,):
+            matched = False
+            for meta_kind, pattern, pattern_rule_id in _META_PATTERNS:
+                if not pattern.search(fragment):
+                    continue
+                if (
+                    pattern_rule_id == SPECIAL_RIGHT_CONTINUATION_RULE_ID
+                    and previous_rule_id != SPECIAL_RIGHT_GRANT_RULE_ID
+                ):
+                    continue
+                # meta_kind is a MetaClauseKind enum from _META_PATTERNS
+                anaphoric = (
+                    _recognize_anaphoric_provision_commencement(fragment)
                     if meta_kind is MetaClauseKind.COMMENCEMENT
                     else None
                 )
-            )
-            if (
-                meta_kind is MetaClauseKind.COMMENCEMENT
-                and cue is None
-                and any(
-                    token.text == "tulevat"
-                    for token in _surface_tokens(sentence)
-                )
-            ):
-                # Plural ``tulevat voimaan`` sentences are only admitted
-                # through a closed subject production.  Generic plural
-                # schedules (for example enumerated later laws) remain
-                # outside this parser's authority and retain their legacy
-                # owner instead of becoming a blocking unresolved clause.
-                continue
-            scope = _meta_clause_scope(meta_kind, cue)
-            witness_rule_id = (
-                cue.rule_id
-                if cue is not None
-                else pattern_rule_id
-            )
-            witness = SurfaceWitness(rule_id=witness_rule_id)
-            temporal = _meta_clause_temporal_analysis(
-                meta_kind,
-                sentence,
-                cue,
-            )
-            result.append(
-                SurfaceMetaClause(
-                    kind=meta_kind,
-                    text=sentence,
-                    witness=witness,
-                    scope=scope,
-                    temporal_shape=temporal.shape,
-                    effective_date=temporal.effective_date,
-                    target_instrument_id=(
-                        cue.target_instrument_id
-                        if cue is not None
-                        else ""
-                    ),
-                    target_instrument_version_ids=(
-                        cue.target_instrument_version_ids
-                        if cue is not None
-                        else ()
-                    ),
-                    provision=(
-                        anaphoric.provision
-                        if anaphoric is not None
+                cue = (
+                    anaphoric.cue
+                    if anaphoric is not None
+                    else (
+                        recognize_commencement_cue(
+                            fragment,
+                            source_year=source_year,
+                        )
+                        if meta_kind is MetaClauseKind.COMMENCEMENT
                         else None
-                    ),
-                    temporal_qualifier=temporal.temporal_qualifier,
+                    )
                 )
-            )
-            previous_rule_id = witness_rule_id
-            matched = True
-            break  # one classification per sentence
-        if not matched:
-            previous_rule_id = ""
+                if (
+                    meta_kind is MetaClauseKind.COMMENCEMENT
+                    and cue is None
+                    and any(
+                        token.text == "tulevat"
+                        for token in _surface_tokens(fragment)
+                    )
+                ):
+                    # Plural ``tulevat voimaan`` sentences are only admitted
+                    # through a closed subject production.  Generic plural
+                    # schedules (for example enumerated later laws) remain
+                    # outside this parser's authority and retain their legacy
+                    # owner instead of becoming a blocking unresolved clause.
+                    continue
+                scope = _meta_clause_scope(meta_kind, cue)
+                witness_rule_id = (
+                    cue.rule_id
+                    if cue is not None
+                    else pattern_rule_id
+                )
+                witness = SurfaceWitness(rule_id=witness_rule_id)
+                temporal = _meta_clause_temporal_analysis(
+                    meta_kind,
+                    fragment,
+                    cue,
+                )
+                result.append(
+                    SurfaceMetaClause(
+                        kind=meta_kind,
+                        text=fragment,
+                        witness=witness,
+                        scope=scope,
+                        temporal_shape=temporal.shape,
+                        effective_date=temporal.effective_date,
+                        target_instrument_id=(
+                            cue.target_instrument_id
+                            if cue is not None
+                            else ""
+                        ),
+                        target_instrument_version_ids=(
+                            cue.target_instrument_version_ids
+                            if cue is not None
+                            else ()
+                        ),
+                        provision=(
+                            anaphoric.provision
+                            if anaphoric is not None
+                            else None
+                        ),
+                        temporal_qualifier=temporal.temporal_qualifier,
+                    )
+                )
+                previous_rule_id = witness_rule_id
+                matched = True
+                break  # one classification per fragment
+            if not matched:
+                previous_rule_id = ""
 
     return result
 

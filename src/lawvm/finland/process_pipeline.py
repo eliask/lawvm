@@ -135,6 +135,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     FinlandActualEnactedFixedDatePlanInput,
     FinlandActualEnactedFixedDateW2ABinding,
     FinlandPlanComputationStatus,
+    ExcludedHistoryDomain,
     IncludedFixedDateOccurrence,
     FinlandActualEnactedFixedDateProgrammeReceipt,
     PlanContradicted,
@@ -1680,6 +1681,42 @@ def _build_checked_fixed_date_plan(
             str(checked_error),
         ) from checked_error
     return checked_plan
+
+
+def _fixed_date_plan_is_all_excluded_live_positives(
+    *,
+    checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
+    checked_handoff: FinlandCheckedCompiledExactSectionReplace,
+) -> bool:
+    """True when the empty plan accounts for every live positive as excluded."""
+
+    from lawvm.finland.compiled_exact_section_replace import (
+        CompiledExactSectionReplace,
+    )
+
+    product = checked_plan.product
+    if type(product) is not Produced or product.plan.members:
+        return False
+    live = tuple(
+        terminal
+        for terminal in checked_handoff.account.member_terminals
+        if type(terminal) is CompiledExactSectionReplace
+    )
+    if not live:
+        return False
+    live_identities = {
+        (
+            terminal.occurrence.occurrence_id,
+            terminal.occurrence.construction.replace_action_root,
+        )
+        for terminal in live
+    }
+    excluded_identities = {
+        (relation.terminal.occurrence_id, relation.terminal.replace_action_root)
+        for relation in checked_plan.closed_input.canonical_relations()
+        if type(relation.terminal) is ExcludedHistoryDomain
+    }
+    return live_identities == excluded_identities
 
 
 def _check_fixed_date_plan_route_entry(
@@ -6325,11 +6362,12 @@ def _process_muutoslaki_resolved_body(
                         sink[-1] = shadow
                     else:
                         sink.append(shadow)
+        checked_plan = None
+        whole_work_programme = None
         if checked_handoff is not None:
             # The operative body on the admitted statute context owns the base
             # IR. A second corpus read is not that source and is not a checked
             # origin.
-            whole_work_programme = None
             owned_original = ctx.operative_body_xml_bytes
             if type(owned_original) is bytes and owned_original:
                 from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
@@ -6358,6 +6396,14 @@ def _process_muutoslaki_resolved_body(
                     "checked_plan",
                     "supply FinlandCheckedActualEnactedFixedDatePlan",
                 )
+        if (
+            checked_handoff is not None
+            and checked_plan is not None
+            and not _fixed_date_plan_is_all_excluded_live_positives(
+                checked_plan=checked_plan,
+                checked_handoff=checked_handoff,
+            )
+        ):
             from lawvm.finland.checked_transition_history_ingress import (
                 expected_history_composition_wave_from_checked_plan,
             )

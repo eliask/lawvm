@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from typing import Any, Never
+from typing import Any, Never, cast
 
 import pytest
 
@@ -539,6 +539,93 @@ def _run_process(
         formula_results=formula_results,
         member_effect_populations=member_effect_populations,
     )
+
+
+def test_expanded_citation_block_binds_condensed_johtolause_selection() -> None:
+    """The block keeps the cited title; selection binds the normalized johtolause."""
+
+    from lawvm.core.xml_parse import parse_corpus_xml
+    from lawvm.finland.metadata import get_johtolause_from_tree
+    from lawvm.finland.parser_denominator_receiving_check import (
+        _selection_source_profile,
+    )
+
+    corpus = get_corpus()
+    raw = corpus.read_source("2021/194")
+    assert raw is not None
+    root = parse_corpus_xml(raw)
+    normalized = get_johtolause_from_tree(root)
+    assert normalized == "muutetaan (186/2021) 2 ja 3 § seuraavasti:"
+    profile = _selection_source_profile(
+        root,
+        acquisition_preamble_text=normalized,
+    )
+    assert profile.formula is not None
+    assert profile.container is not None
+    assert profile.block is not None
+    assert profile.block.get("name") == "substitutions"
+
+
+def test_cross_law_description_strip_retains_source_char_map() -> None:
+    """The named strip projects text without losing source character positions."""
+
+    from lawvm.finland.metadata import _strip_cross_law_description_with_map
+
+    source = (
+        "muutetaan valmiuslain 106 §:n 1 momentissa ja 107 §:ssä "
+        "säädettyjen toimivaltuuksien käyttöönotosta annetun "
+        "valtioneuvoston asetuksen ( 186/2021 ) 2 ja 3 § seuraavasti:"
+    )
+    stripped, char_map = _strip_cross_law_description_with_map(source)
+    assert stripped == "muutetaan (186/2021) 2 ja 3 § seuraavasti:"
+    assert char_map is not None
+    assert len(char_map) == len(stripped)
+    assert all(
+        source[source_index] == character
+        for character, source_index in zip(stripped, char_map, strict=True)
+    )
+    assert tuple(sorted(char_map)) == char_map
+
+    unaffected = "muutetaan 3 § seuraavasti:"
+    assert _strip_cross_law_description_with_map(unaffected) == (unaffected, None)
+
+
+def test_expanded_citation_amendment_binds_checked_multi_target_wave() -> None:
+    """2021/194 -> 2021/186 binds both ordinary Replace targets as one wave."""
+
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.core.timeline_results import TimelineCommittedVersionInput
+    from lawvm.finland.section_keys import extract_ir_sections
+    from lawvm.finland.statute import StatuteContext
+
+    run = _run_process("2021/194", "2021/186")
+    assert type(run.result) is FinlandProcessPhaseResult
+    result = run.result
+    assert result.source_compilation_history_accounts == ()
+    assert len(result.checked_transition_history_evidence) == 1
+    evidence = result.checked_transition_history_evidence[0]
+    account = evidence.account
+    assert account.influence_count == 0
+    committed = tuple(
+        terminal
+        for terminal in account.member_terminals
+        if type(terminal) is TimelineCommittedVersionInput
+    )
+    assert tuple(terminal.resolved_target_path for terminal in committed) == (
+        (("section", "2"),),
+        (("section", "3"),),
+    )
+
+    raw = get_corpus().read_source("2021/194")
+    assert type(raw) is bytes
+    amendment_sections = extract_ir_sections(
+        StatuteContext.from_xml(raw, _fi_label_postprocessor).base_ir
+    )
+    output_sections = extract_ir_sections(result.output.ir)
+    for label in ("2", "3"):
+        assert irnode_to_text(
+            output_sections[f"section:{label}"]
+        ) == irnode_to_text(amendment_sections[f"section:{label}"])
 
 
 @pytest.mark.parametrize(
@@ -2882,6 +2969,11 @@ def test_unregistered_whole_section_replace_reaches_checked_history(
     dispositions = bodies.consumer_result.dispositions
     assert len(dispositions) == 1
     (disposition,) = dispositions
+    from lawvm.finland.structural_replace_transition_consumer import (
+        ReplaceSuccessorInput,
+    )
+
+    assert type(disposition) is ReplaceSuccessorInput
     owned_outcome_root = disposition.outcome_root
     history_terminals = tuple(
         terminal
@@ -2908,8 +3000,9 @@ def test_unregistered_whole_section_replace_reaches_checked_history(
     )
     assert "eId" not in computation.result.outcome.detail
     assert "identity" not in computation.result.outcome.detail.lower()
-    assert len(run.result.parser_operation_partition_results) == 1
-    partition = run.result.parser_operation_partition_results[0]
+    partitions = cast(Any, run.result).parser_operation_partition_results
+    assert len(partitions) == 1
+    partition = partitions[0]
     assert type(partition) is ParserOperationPartitionAgreement
     assert partition.selected_operations
     assert compiled_inputs
@@ -2917,6 +3010,288 @@ def test_unregistered_whole_section_replace_reaches_checked_history(
         all(selected is not compiled for compiled in compiled_ops)
         for compiled_ops in compiled_inputs
         for selected in partition.selected_operations
+    )
+
+
+@pytest.mark.parametrize(
+    ("amendment_id", "chapter", "section"),
+    (
+        ("2013/42", "10", "164"),
+        ("2009/526", "14", "206"),
+        ("2014/1230", "3", "53"),
+        ("2016/701", "9", "128"),
+    ),
+)
+def test_base_unique_chapter_scope_enrichment_partitions(
+    amendment_id: str,
+    chapter: str,
+    section: str,
+) -> None:
+    """The immutable-base unique chapter is the only admitted target delta."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.finland.ops import (
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+    )
+
+    run = _run_process(amendment_id, "2006/395")
+    partitions = cast(Any, run.result).parser_operation_partition_results
+    assert len(partitions) == 1
+    partition = partitions[0]
+    assert type(partition) is ParserOperationPartitionAgreement
+    [normalized] = partition.evidence.inputs.normalization.ops
+    assert normalized.lo is not None
+    assert normalized.lo.target.path == (
+        ("chapter", chapter),
+        ("section", section),
+    )
+    assert normalized.scope_confidence is not None
+    assert normalized.scope_confidence.tag == (
+        "chapter_scope_from_base_unique_section"
+    )
+    assert (
+        normalized.scope_confidence.source
+        is ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY
+    )
+    assert (
+        normalized.scope_confidence.confidence
+        is ScopeResolutionConfidence.INFERRED
+    )
+    assert normalized.scope_confidence.resolved_chapter == chapter
+
+
+def test_cross_expression_conjunction_does_not_contradict_single_section() -> None:
+    """A ``ja`` before a single section is not that expression's member list."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.finland.parser_denominator_eligibility import (
+        ExactWholeSectionReplaceEligibilityContradicted,
+        FinlandExactWholeSectionReplaceContradictionReason,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+    )
+
+    run = _run_process("2006/1121", "2006/395")
+    eligibility = run.eligibility[0]
+    account = eligibility.account
+    assert account is not None
+    assert not any(
+        type(terminal) is ExactWholeSectionReplaceEligibilityContradicted
+        and terminal.reason
+        is FinlandExactWholeSectionReplaceContradictionReason.CONJUNCTION_CARDINALITY
+        for terminal in account.terminals
+    )
+    results = cast(Any, run.result).parser_operation_partition_results
+    denominator = results[0].evidence.inputs.received_denominator
+    expression = next(
+        row
+        for row in denominator.expressions
+        if tuple(number.number for number in row.draft.numbers) == ("201",)
+        and not row.draft.subreferences
+    )
+    assert expression.draft.last_separator_is_conjunction is False
+    [partition] = results
+    assert type(partition) is ParserOperationOutsideFamilyAgreement
+    assert partition.normalized_operations
+
+
+@pytest.mark.parametrize(
+    (
+        "amendment_id",
+        "parent_id",
+        "selected_count",
+        "ordinary_count",
+        "expected_version_source",
+    ),
+    (
+        ("2006/1292", "2006/395", 1, 5, None),
+        ("2016/945", "2006/395", 1, 2, "2016/69"),
+        ("2013/985", "2008/878", 1, 2, "2011/1242"),
+    ),
+)
+def test_mixed_selected_ordinary_partition_admits_named_scope_enrichments(
+    amendment_id: str,
+    parent_id: str,
+    selected_count: int,
+    ordinary_count: int,
+    expected_version_source: str | None,
+) -> None:
+    """One selected whole-section Replace plus ordinary subreference families."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+    )
+
+    run = _run_process(amendment_id, parent_id)
+    [partition] = cast(Any, run.result).parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionAgreement
+    assert len(partition.selected_operations) == selected_count
+    assert len(partition.ordinary_operations) == ordinary_count
+    assert partition.selected_operations and partition.ordinary_operations
+    normalized = partition.evidence.inputs.normalization.ops
+    tags = {
+        operation.scope_confidence.tag
+        for operation in normalized
+        if operation.scope_confidence is not None
+    }
+    assert tags & {
+        "chapter_scope_from_base_unique_section",
+        "chapter_scope_from_base_unique_descendant",
+        "chapter_scope_carry_forward",
+        "chapter_scope_from_cited_version_binding",
+    }
+    if expected_version_source is not None:
+        assert any(
+            operation.target_version_statute_id == expected_version_source
+            for operation in normalized
+        )
+
+
+def _base_unique_chapter_scope_fixture() -> tuple[Any, Any, Any]:
+    from dataclasses import replace
+
+    from lawvm.core.ir import LegalAddress, LegalOperation
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.finland.ops import (
+        AmendmentOp,
+        OpType,
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+        TargetSelectorCodecV1,
+        _lo_target_record,
+    )
+
+    before = LegalOperation(
+        op_id="",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "164"),)),
+    )
+    expected_lo = replace(before, op_id="op_0")
+    expected = AmendmentOp(
+        op_id="op_0",
+        op_type=OpType.REPLACE,
+        lo=expected_lo,
+        witness_rule_id="fi.section_ref",
+    )
+    confidence = ScopeConfidence(
+        tag="chapter_scope_from_base_unique_section",
+        source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+        confidence=ScopeResolutionConfidence.INFERRED,
+        resolved_chapter="10",
+    )
+    enriched_lo = replace(
+        expected_lo,
+        target=LegalAddress(path=(("chapter", "10"), ("section", "164"))),
+        provenance_tags=("chapter_scope_from_base_unique_section",),
+        scope_confidence=confidence,
+    )
+    enriched = replace(
+        expected,
+        lo=enriched_lo,
+        target_selector=TargetSelectorCodecV1.from_legacy(
+            _lo_target_record(enriched_lo)
+        ),
+        scope_provenance_tags=("chapter_scope_from_base_unique_section",),
+        scope_confidence=confidence,
+    )
+    return expected, expected_lo, enriched
+
+
+def test_base_unique_chapter_scope_admission_hostiles() -> None:
+    """Only the exact immutable-base chapter witness is admitted."""
+
+    from dataclasses import replace
+
+    from lawvm.core.ir import LegalAddress
+    from lawvm.finland.ops import ScopeResolutionSource
+    from lawvm.finland.parser_operation_partition_check import (
+        _admit_base_unique_section_chapter_scope,
+    )
+
+    expected, expected_lo, enriched = _base_unique_chapter_scope_fixture()
+    assert (
+        _admit_base_unique_section_chapter_scope(
+            expected=expected,
+            expected_lo=expected_lo,
+            after=enriched,
+        )
+        is not None
+    )
+
+    def rejected(after: Any) -> bool:
+        return (
+            _admit_base_unique_section_chapter_scope(
+                expected=expected,
+                expected_lo=expected_lo,
+                after=after,
+            )
+            is None
+        )
+
+    assert enriched.scope_confidence is not None
+    assert enriched.lo is not None
+    assert enriched.lo.scope_confidence is not None
+    assert rejected(
+        replace(
+            enriched,
+            lo=replace(
+                enriched.lo,
+                scope_confidence=replace(
+                    enriched.lo.scope_confidence,
+                    resolved_chapter="11",
+                ),
+            ),
+        )
+    )
+    assert rejected(
+        replace(
+            enriched,
+            lo=replace(
+                enriched.lo,
+                scope_confidence=replace(
+                    enriched.lo.scope_confidence,
+                    source=ScopeResolutionSource.LIVE_UNIQUE_SECTION,
+                ),
+            ),
+        )
+    )
+    assert rejected(
+        replace(
+            enriched,
+            scope_provenance_tags=(
+                "chapter_scope_from_base_unique_section",
+                "extra_scope_tag",
+            ),
+        )
+    )
+    assert rejected(
+        replace(
+            enriched,
+            lo=replace(
+                enriched.lo,
+                target=LegalAddress(
+                    path=(
+                        ("part", "1"),
+                        ("chapter", "10"),
+                        ("section", "164"),
+                    )
+                ),
+            ),
+        )
     )
 
 

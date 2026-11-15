@@ -30,6 +30,7 @@ from lawvm.finland.johtolause.source_expression_denominator_check import (
 from lawvm.finland.metadata import (
     FinlandOperativeClauseSelection,
     FinlandOperativeClauseSelectionStatus,
+    get_johtolause_from_tree,
 )
 from lawvm.finland.parser_denominator_receiving import (
     FINLAND_PARSER_DENOMINATOR_RECEIVING_SCHEMA,
@@ -508,11 +509,22 @@ def _selection_source_profile(
         method="text",
         encoding="unicode",
     ).strip()
-    if (
-        block.get("name") != "substitutions"
-        or not selected_block_text
-        or selected_block_text != acquisition_preamble_text
-    ):
+    if block.get("name") != "substitutions" or not selected_block_text:
+        return _SelectionSourceProfile(
+            formula=None,
+            container=None,
+            block=None,
+            withheld_candidate_count=1,
+        )
+    # Acquisition retains the compatibility johtolause text, which condenses
+    # the cited statute title (for example "muutetaan (186/2021) 2 ja 3 §").
+    # The raw block text keeps the full title, so compare the same normalized
+    # representation instead of raw source bytes.
+    try:
+        normalized_johtolause = get_johtolause_from_tree(root)
+    except (TypeError, ValueError):
+        normalized_johtolause = ""
+    if normalized_johtolause != acquisition_preamble_text:
         return _SelectionSourceProfile(
             formula=None,
             container=None,
