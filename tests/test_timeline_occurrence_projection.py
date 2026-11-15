@@ -16,6 +16,7 @@ from lawvm.core.timeline_occurrence import (
     _intrinsic_final_version_projection,
     _require_timeline_selected_operation_applicability_row,
     _timeline_input_temporal_event_projection,
+    timeline_snapshot_ownership_key,
 )
 
 
@@ -37,6 +38,42 @@ def test_applicability_projection_rejects_malformed_predicate() -> None:
         _applicability_projection(
             cast(Sequence[ScopePredicate], (object(),))
         )
+
+
+def test_snapshot_ownership_key_discriminates_uncached_content() -> None:
+    """An empty cached ``content_hash`` must not collapse distinct contents.
+
+    Hand-built or retained carriers may omit the cached field; the ownership
+    key then has to fall back to the canonical content hash so a same-rank
+    tombstone and incoming snapshot do not collide into ``unresolved``.
+    """
+    from lawvm.core.ir import IRNode
+    from lawvm.core.semantic_types import IRNodeKind
+
+    address = LegalAddress(path=(("section", "2"),))
+    effective = "2001-01-01"
+    enacted = "2000-12-15"
+    tombstone = ProvisionVersion(
+        effective=effective,
+        enacted=enacted,
+        content=None,
+        operation_sequence=3,
+    )
+    incoming = ProvisionVersion(
+        effective=effective,
+        enacted=enacted,
+        operation_sequence=3,
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="2",
+            text="incoming section",
+        ),
+    )
+
+    assert tombstone.content_hash == incoming.content_hash == ""
+    assert timeline_snapshot_ownership_key(
+        address, tombstone
+    ) != timeline_snapshot_ownership_key(address, incoming)
 
 
 def test_operation_applicability_projection_uses_unicode_order_and_keeps_rows() -> None:

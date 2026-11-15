@@ -13575,6 +13575,11 @@ def timeline_snapshot_ownership_key(
         (predicate.dimension, tuple(sorted(predicate.includes)))
         for predicate in version.applicability
     )
+    # The stored content hash is a cached projection of the owned content. A
+    # carrier built without it must not collapse two different contents onto
+    # one ownership key; fall back to the same canonical hash source the
+    # compile path uses.
+    content_hash = version.content_hash or irnode_content_hash(version.content)
     return (
         address.path,
         address.ordinals,
@@ -13585,7 +13590,7 @@ def timeline_snapshot_ownership_key(
         version.expires,
         version.variant_kind,
         version.operation_sequence,
-        version.content_hash,
+        content_hash,
         applicability,
     )
 
