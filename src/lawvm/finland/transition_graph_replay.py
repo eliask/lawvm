@@ -30,12 +30,18 @@ def run_fi_transition_graph_replay(
     *,
     profile: TransitionGraphExportProfile,
     expression_lane: FinlandExpressionLane | None = None,
+    as_of: str = "9999-12-31",
 ) -> ReplayBundle:
     """Run the Finnish engine once and capture L2 ops plus timelines.
 
     ``expression_lane`` is optional so the ordinary Finnish export remains
     unchanged.  The FI→SV viewer export uses the existing witnessed bilingual
     source-pair seam; it does not introduce a second replay kernel.
+
+    ``as_of`` selects the checked replay instant. It defaults to the historical
+    final horizon. The certificate boundary writer passes its declared boundary
+    date so every materialization borrows the checked inputs for that exact
+    instant instead of relabeling the final-horizon subject.
     """
     from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
     from lawvm.finland.replay_entrypoint import replay_xml
@@ -50,7 +56,7 @@ def run_fi_transition_graph_replay(
         request=ReplayXmlRequest(
             parent_id=statute_id_yearnum,
             mode="legal_pit",
-            as_of="9999-12-31",
+            as_of=as_of,
             quiet=True,
             expression_lane=expression_lane,
         ),

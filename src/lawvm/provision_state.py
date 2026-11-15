@@ -154,6 +154,7 @@ def compile_provision_state_runtime(
 
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
+    from lawvm.finland.statute_id import engine_statute_id
     from lawvm.timeline_integrity import (
         attach_effective_dates,
         timeline_breaks_from_findings,
@@ -175,8 +176,12 @@ def compile_provision_state_runtime(
             lo_ops_out=lo_ops,
         ),
     )
+    # Replay-produced timelines and influence accounts name the engine id
+    # (``year/number``). The public runtime may be requested with the canonical
+    # ``number/year`` id, so keep the base IR on the same work id the influence
+    # account uses; the response selector remains the caller's id.
     base_ir = IRStatute(
-        statute_id=statute_id,
+        statute_id=engine_statute_id(statute_id),
         title=master.title,
         body=master.ctx.base_ir,
     )

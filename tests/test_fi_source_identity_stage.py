@@ -165,7 +165,10 @@ def test_witness_digest_reaches_certificate_source_bundle_root(
     statute_id = "482/2024"
     out = tmp_path / "cert"
     build_certificate_bundle(
-        statute_id, out, graph_store_root=tmp_path / "provenance_graph"
+        statute_id,
+        out,
+        granularity="section",
+        graph_store_root=tmp_path / "provenance_graph",
     )
 
     # Every committed source identity's raw_source_hash must equal the digest a

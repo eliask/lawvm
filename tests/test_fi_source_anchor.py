@@ -626,8 +626,10 @@ def _patched_replay_with_anchor(monkeypatch: Any, anchor: SourceAnchor) -> None:
 
     real_run = cb.run_engine_replay
 
-    def patched(engine_id: str) -> Any:
-        bundle = real_run(engine_id)
+    def patched(engine_id: str, *, as_of: str = "9999-12-31") -> Any:
+        bundle = real_run(engine_id, as_of=as_of)
+        if as_of != "9999-12-31":
+            return bundle
         receipts = list(bundle.result.write_receipts)
         assert receipts, "fixture statute must land at least one receipt"
         receipts[0] = dataclasses.replace(receipts[0], source_anchor=anchor)

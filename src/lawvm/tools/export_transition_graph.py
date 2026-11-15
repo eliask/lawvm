@@ -438,6 +438,7 @@ def run_engine_replay(
     statute_id_yearnum: str,
     *,
     profile: TransitionGraphExportProfile | None = None,
+    as_of: str = "9999-12-31",
 ) -> ReplayBundle:
     """Compatibility wrapper for direct callers using the Finnish adapter.
 
@@ -448,7 +449,11 @@ def run_engine_replay(
     from lawvm.finland.transition_graph_replay import run_fi_transition_graph_replay
 
     export_profile = profile or _default_export_profile()
-    return run_fi_transition_graph_replay(statute_id_yearnum, profile=export_profile)
+    return run_fi_transition_graph_replay(
+        statute_id_yearnum,
+        profile=export_profile,
+        as_of=as_of,
+    )
 
 
 def _op_variant_kind(op: Any) -> str:

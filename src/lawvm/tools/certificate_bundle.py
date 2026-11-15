@@ -2081,6 +2081,20 @@ def build_certificate_bundle(
     boundary = sorted(boundary_dates)
     time_scope = {"kind": "closed_interval", "from": boundary[0], "to": boundary[-1]}
 
+    # Materialization custody: the 9999-12-31 replay carries the final-horizon
+    # subject, not any earlier certificate boundary. Replay once per declared
+    # boundary so the stage account and every checkpoint tree borrow the checked
+    # inputs for that exact instant. The full-horizon bundle above remains the
+    # source/trace owner for the whole closed interval.
+    boundary_bundles: Dict[str, Any] = {}
+
+    def _boundary_bundle(date: str) -> Any:
+        cached = boundary_bundles.get(date)
+        if cached is None:
+            cached = run_engine_replay(engine_id, as_of=date)
+            boundary_bundles[date] = cached
+        return cached
+
     # --- sources: bundle ALL bytes locally (§11.3 boundary) ---
     from lawvm.finland.corpus import _get_corpus_store
 
@@ -2163,7 +2177,9 @@ def build_certificate_bundle(
     # `StageResult[IRStatute]`; we route it into the dossier as a per-stage
     # account here, and `verify_bundle` BRANCHES on its `coverage.violation` so a
     # degraded/violating materialization makes a CLEAN certificate impossible.
-    materialization_stage = _fi_materialization_stage(bundle, boundary[-1])
+    materialization_stage = _fi_materialization_stage(
+        _boundary_bundle(boundary[-1]), boundary[-1]
+    )
     stage_account_rows.append(
         build_stage_account_row(STAGE_TIMELINE_MATERIALIZATION, materialization_stage)
     )
@@ -2375,7 +2391,7 @@ def build_certificate_bundle(
     checkpoint_rows: List[Dict[str, Any]] = []
     for date in boundary:
         prev_states_by_date[date] = dict(prev_state)
-        tree = materialize_oracle_tree(bundle, date)
+        tree = materialize_oracle_tree(_boundary_bundle(date), date)
         units = admitted_covering_units(tree, "", granularity)
         cur_state: Dict[str, str] = {}
         cur_order: List[str] = []
