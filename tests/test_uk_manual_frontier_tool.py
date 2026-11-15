@@ -11,8 +11,9 @@ from lawvm.tools import uk_manual_frontier
 from lawvm.uk_legislation import effects as uk_legislation_effects
 
 class _FakeArchive:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, readonly: bool = False) -> None:
         self.path = Path(path)
+        self.readonly = readonly
 
     def __enter__(self) -> "_FakeArchive":
         return self
