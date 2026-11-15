@@ -371,6 +371,8 @@ _SCOPE_PROVENANCE_TAGS = frozenset(
         "chapter_scope_from_base_unique_section",
         "chapter_scope_from_base_unique_descendant",
         "chapter_scope_from_letter_suffix_stem_host",
+        "chapter_scope_from_cited_version_binding",
+        "chapter_scope_from_cited_version_part_root",
         "operation_source_part_scope_without_chapter",
     }
 )

@@ -597,6 +597,13 @@ _FI_EXACT_CHAPTERLESS_SCOPE_WITNESSES = frozenset(
             ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
             ScopeResolutionConfidence.REWRITTEN,
         ),
+        # The cited-scope owner admits this tag only after the cited source
+        # body directly roots the section under the named part with no chapter.
+        (
+            "chapter_scope_from_cited_version_part_root",
+            ScopeResolutionSource.EXPLICIT_CHUNK,
+            ScopeResolutionConfidence.EXPLICIT,
+        ),
     }
 )
 

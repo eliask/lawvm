@@ -800,6 +800,7 @@ _BASE_UNIQUE_DESCENDANT_SCOPE_TAG = "chapter_scope_from_base_unique_descendant"
 _CARRY_FORWARD_SCOPE_TAG = "chapter_scope_carry_forward"
 _LETTER_SUFFIX_STEM_HOST_SCOPE_TAG = "chapter_scope_from_letter_suffix_stem_host"
 _CITED_VERSION_SCOPE_TAG = "chapter_scope_from_cited_version_binding"
+_CITED_VERSION_PART_ROOT_SCOPE_TAG = "chapter_scope_from_cited_version_part_root"
 _CITED_VERSION_LIVE_UNIQUE_SCOPE_TAG = (
     "chapter_scope_from_live_unique_substantive_section"
 )
@@ -1119,8 +1120,16 @@ def _admit_known_chapter_scope_enrichment(
                 _CITED_VERSION_SCOPE_TAG,
                 ScopeResolutionSource.EXPLICIT_CHUNK,
                 True,
-                False,
-                False,
+                True,
+                True,
+                ScopeResolutionConfidence.EXPLICIT,
+            ),
+            (
+                _CITED_VERSION_PART_ROOT_SCOPE_TAG,
+                ScopeResolutionSource.EXPLICIT_CHUNK,
+                True,
+                True,
+                True,
                 ScopeResolutionConfidence.EXPLICIT,
             ),
             (

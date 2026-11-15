@@ -245,11 +245,13 @@ from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.frontend_compile import (
+    _CITED_VERSION_PART_ROOT_SCOPE_TAG,
     FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON,
     FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID,
     FI_MIXED_EXPLICIT_TARGET_CANONICAL_OPERATION_RULE_ID,
     FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID,
     _build_target_version_binding_product,
+    _cited_scope_proves_part_root,
     _admit_additive_fallback_candidates,
     _attach_target_version_selectors,
     _ambiguous_unscoped_additive_fallback_insert_observation,
@@ -258,6 +260,7 @@ from lawvm.finland.frontend_compile import (
     _enrich_ops_from_amendment_tree,
     _renumbered_section_labels_away,
     _lift_explicit_scopes_from_cited_version_ops,
+    _record_cited_section_scope,
     _retime_ops_from_cited_version_effective_dates,
     _retarget_stale_body_scope_for_section_op,
     _target_version_binding_pass_is_stable,
@@ -10567,6 +10570,130 @@ def test_replay_xml_2002_1330_prefers_live_substantive_section_8_over_repeal_pla
         and pathology.source_statute in {"2017/1156", "2018/1313"}
         for pathology in pathologies
     )
+
+
+def test_cited_scope_part_root_proof_rejects_chapter_and_ambiguity() -> None:
+    class _Source:
+        def __init__(self, scope: tuple[str | None, str | None] | None) -> None:
+            self._scope = scope
+
+        def body_section_wrapper_scope(
+            self,
+            target_norm: str,
+            *,
+            target_chapter: str | None = None,
+            target_part: str | None = None,
+        ) -> tuple[str | None, str | None] | None:
+            assert target_norm == "86"
+            assert target_chapter is None
+            assert target_part == "V"
+            return self._scope
+
+    assert _cited_scope_proves_part_root(
+        source_model=cast(Any, _Source(("V", None))),
+        section_norm="86",
+        target_part="V",
+    )
+    assert not _cited_scope_proves_part_root(
+        source_model=cast(Any, _Source(("V", "1"))),
+        section_norm="86",
+        target_part="V",
+    )
+    assert not _cited_scope_proves_part_root(
+        source_model=cast(Any, _Source(None)),
+        section_norm="86",
+        target_part="V",
+    )
+
+
+def test_cited_scope_conflict_is_order_independent() -> None:
+    scopes: dict[str, tuple[str | None, str | None]] = {}
+    assert _record_cited_section_scope(scopes, "86", ("V", None))
+    assert not _record_cited_section_scope(scopes, "86", ("V", "1"))
+    assert scopes == {"86": ("V", None)}
+
+    reverse: dict[str, tuple[str | None, str | None]] = {}
+    assert _record_cited_section_scope(reverse, "86", ("V", "1"))
+    assert not _record_cited_section_scope(reverse, "86", ("V", None))
+    assert reverse == {"86": ("V", "1")}
+
+
+def test_cited_version_part_root_synchronizes_lo_and_op_witness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Master:
+        def find_section_path(
+            self,
+            section: str,
+            chapter: str | None,
+            part: str | None,
+        ) -> tuple[tuple[str, str], ...] | None:
+            return None
+
+    monkeypatch.setattr(
+        "lawvm.finland.frontend_compile._compiled_cited_section_scopes",
+        lambda **_: {"86": ("V", None)},
+    )
+    base_scope = ScopeConfidence(
+        tag="chapter_scope_from_base_unique_descendant",
+        source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+        confidence=ScopeResolutionConfidence.INFERRED,
+        resolved_chapter="1",
+    )
+    lo = LegalOperation(
+        op_id="cited-base",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("chapter", "1"), ("section", "86"), ("subsection", "2"))
+        ),
+        payload=None,
+        provenance_tags=(base_scope.tag,),
+        scope_confidence=base_scope,
+    )
+    op = AmendmentOp(
+        op_id="op",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_version_statute_id="2020/1",
+        lo=lo,
+    )
+
+    patched = _lift_explicit_scopes_from_cited_version_ops(
+        [op],
+        master=cast(Any, _Master()),
+        amendment_id="2018/1313",
+        parent_id="1929/234",
+    )
+
+    assert len(patched) == 1
+    rewritten = patched[0]
+    target = _target(rewritten)
+    assert target.target_part == "V"
+    assert target.target_chapter is None
+    assert rewritten.scope_confidence is not None
+    assert rewritten.scope_confidence.tag == _CITED_VERSION_PART_ROOT_SCOPE_TAG
+    assert rewritten.scope_provenance_tags == (
+        "chapter_scope_from_base_unique_descendant",
+        _CITED_VERSION_PART_ROOT_SCOPE_TAG,
+    )
+    assert rewritten.lo is not None
+    assert rewritten.lo.target.path == (
+        ("part", "V"),
+        ("section", "86"),
+        ("subsection", "2"),
+    )
+    lo_scope = cast(ScopeConfidence, rewritten.lo.scope_confidence)
+    assert lo_scope is not None
+    assert lo_scope.tag == _CITED_VERSION_PART_ROOT_SCOPE_TAG
+    assert "chapter_scope_from_base_unique_descendant" in rewritten.lo.provenance_tags
+    assert _CITED_VERSION_PART_ROOT_SCOPE_TAG in rewritten.lo.provenance_tags
+    from lawvm.finland.execution_subject_adapter import (
+        fi_composite_operation_projection,
+    )
+
+    projection = fi_composite_operation_projection(rewritten.lo)
+    assert projection.target_chapter is None
 
 
 def test_cited_version_scope_replaces_only_inferred_chapter_binding(

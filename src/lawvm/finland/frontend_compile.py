@@ -158,6 +158,8 @@ from lawvm.finland.ops import ScopeResolutionConfidence, ScopeResolutionSource
 from lawvm.finland.ops import classify_legal_operation_conversion_skip
 from lawvm.finland.ops import validate_fi_repeal_payload
 from lawvm.finland.ops import (
+    lo_with_added_scope_tag,
+    lo_with_scope_confidence,
     normalize_scope_confidence,
     projection_scope_confidence,
     projection_scope_confidence_for_op,
@@ -5109,6 +5111,42 @@ def _is_unscoped_whole_section_insert_legal_operation(
     )
 
 
+_CITED_VERSION_SCOPE_TAG = "chapter_scope_from_cited_version_binding"
+_CITED_VERSION_PART_ROOT_SCOPE_TAG = "chapter_scope_from_cited_version_part_root"
+
+
+def _cited_scope_proves_part_root(
+    *,
+    source_model: "AmendmentSourceModel | None",
+    section_norm: str,
+    target_part: str | None,
+) -> bool:
+    """Return True only when the cited source body directly roots the section."""
+    if source_model is None or not target_part:
+        return False
+    scope = source_model.body_section_wrapper_scope(
+        section_norm,
+        target_part=target_part,
+        target_chapter=None,
+    )
+    if scope is None or scope[1] is not None or not scope[0]:
+        return False
+    return _norm_num_token(scope[0]) == _norm_num_token(target_part)
+
+
+def _record_cited_section_scope(
+    section_scopes: dict[str, tuple[str | None, str | None]],
+    section_norm: str,
+    scope: tuple[str | None, str | None],
+) -> bool:
+    """Record one cited scope, refusing conflicting observations."""
+    previous = section_scopes.get(section_norm)
+    if previous is not None and previous != scope:
+        return False
+    section_scopes[section_norm] = scope
+    return True
+
+
 def _compiled_cited_section_scopes(
     *,
     cited_id: str,
@@ -5373,14 +5411,24 @@ def _compiled_cited_section_scopes(
         _CITED_SCOPE_COMPILATION_DEPTH.reset(depth_token)
     section_scopes: dict[str, tuple[str | None, str | None]] = {}
     for cited_op in cited_phase.output:
-        if _frontend_target_view(cited_op.target_selector).target_unit_kind != "section" or not _frontend_target_view(cited_op.target_selector).target_section:
+        cited_target = _frontend_target_view(cited_op.target_selector)
+        if cited_target.target_unit_kind != "section" or not cited_target.target_section:
             continue
-        if not _frontend_target_view(cited_op.target_selector).target_chapter and not _frontend_target_view(cited_op.target_selector).target_part:
+        if not cited_target.target_chapter and not cited_target.target_part:
             continue
-        section_scopes.setdefault(
-            _norm_num_token(_frontend_target_view(cited_op.target_selector).target_section),
-            (_frontend_target_view(cited_op.target_selector).target_part, _frontend_target_view(cited_op.target_selector).target_chapter),
-        )
+        section_norm = _norm_num_token(cited_target.target_section)
+        if cited_target.target_chapter is None and not _cited_scope_proves_part_root(
+            source_model=cited_source_model,
+            section_norm=section_norm,
+            target_part=cited_target.target_part,
+        ):
+            continue
+        if not _record_cited_section_scope(
+            section_scopes,
+            section_norm,
+            (cited_target.target_part, cited_target.target_chapter),
+        ):
+            return {}
 
     # A cited amendment may introduce a whole chapter as one typed container
     # operation.  Its nested section payload is therefore not itself an
@@ -5420,7 +5468,12 @@ def _compiled_cited_section_scopes(
             body_scopes.setdefault(section_norm, set()).add((part_norm, chapter_norm))
         for section_norm, candidates in body_scopes.items():
             if len(candidates) == 1:
-                section_scopes.setdefault(section_norm, next(iter(candidates)))
+                if not _record_cited_section_scope(
+                    section_scopes,
+                    section_norm,
+                    next(iter(candidates)),
+                ):
+                    return {}
 
     # Observation-only compiler restructure seam.  The recursive result is
     # still the incumbent authority; this detached account records exactly
@@ -5674,6 +5727,17 @@ def _lift_explicit_scopes_from_cited_version_ops(
         ):
             patched.append(op)
             continue
+        scope_tag = (
+            _CITED_VERSION_PART_ROOT_SCOPE_TAG
+            if target_chapter is None
+            else _CITED_VERSION_SCOPE_TAG
+        )
+        cited_scope = ScopeConfidence(
+            tag=scope_tag,
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter=target_chapter,
+        )
         patched.append(
             dc_replace(
                 op,
@@ -5682,13 +5746,25 @@ def _lift_explicit_scopes_from_cited_version_ops(
                     target_part=target_part,
                     target_chapter=target_chapter,
                 ),
-                scope_confidence=ScopeConfidence(
-                    tag="chapter_scope_from_cited_version_binding",
-                    source=ScopeResolutionSource.EXPLICIT_CHUNK,
-                    confidence=ScopeResolutionConfidence.EXPLICIT,
-                    resolved_chapter=target_chapter,
+                scope_confidence=cited_scope,
+                scope_provenance_tags=tuple(
+                    dict.fromkeys((*op.scope_provenance_tags, scope_tag))
                 ),
-                lo=_lo_with_path_update(op.lo, part=target_part, chapter=target_chapter) if op.lo is not None else op.lo,
+                lo=(
+                    lo_with_scope_confidence(
+                        lo_with_added_scope_tag(
+                            _lo_with_path_update(
+                                op.lo,
+                                part=target_part,
+                                chapter=target_chapter,
+                            ),
+                            scope_tag,
+                        ),
+                        cited_scope,
+                    )
+                    if op.lo is not None
+                    else op.lo
+                ),
             )
         )
     return patched

@@ -450,6 +450,48 @@ def test_flat_unique_descendant_strip_is_an_exact_chapterless_target() -> None:
     assert projection.scoped
 
 
+def test_cited_version_part_root_binding_is_an_exact_chapterless_target() -> None:
+    """The cited-scope owner proves direct part-root placement, not omission."""
+    rop, _address, _payload = _replace_rop()
+    assert rop.op.lo is not None
+    target = LegalAddress(
+        path=(("part", "V"), ("section", "86"), ("subsection", "2"))
+    )
+    exact = ScopeConfidence(
+        tag="chapter_scope_from_cited_version_part_root",
+        source=ScopeResolutionSource.EXPLICIT_CHUNK,
+        confidence=ScopeResolutionConfidence.EXPLICIT,
+        resolved_chapter=None,
+    )
+    chapterless = dc_replace(rop.op.lo, target=target, scope_confidence=exact)
+
+    projection = fi_composite_operation_projection(chapterless)
+
+    assert projection.target_chapter is None
+    assert projection.scoped
+
+
+def test_unproved_cited_version_chapterless_binding_still_refuses() -> None:
+    rop, _address, _payload = _replace_rop()
+    assert rop.op.lo is not None
+    target = LegalAddress(
+        path=(("part", "V"), ("section", "86"), ("subsection", "2"))
+    )
+    unresolved = ScopeConfidence(
+        tag="chapter_scope_from_cited_version_binding",
+        source=ScopeResolutionSource.EXPLICIT_CHUNK,
+        confidence=ScopeResolutionConfidence.EXPLICIT,
+        resolved_chapter=None,
+    )
+    chapterless = dc_replace(rop.op.lo, target=target, scope_confidence=unresolved)
+
+    with pytest.raises(
+        UnrepresentableSubjectError,
+        match="not a proved exact-target witness",
+    ):
+        fi_composite_operation_projection(chapterless)
+
+
 def test_chapter_scoped_witness_refuses_chapterless_target():
     rop, _address, _payload = _replace_rop()
     assert rop.op.lo is not None

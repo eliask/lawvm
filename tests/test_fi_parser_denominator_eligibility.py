@@ -3151,6 +3151,7 @@ def test_mixed_selected_ordinary_partition_admits_named_scope_enrichments(
         "chapter_scope_from_base_unique_descendant",
         "chapter_scope_carry_forward",
         "chapter_scope_from_cited_version_binding",
+        "chapter_scope_from_cited_version_part_root",
     }
     if expected_version_source is not None:
         assert any(
