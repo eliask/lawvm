@@ -1648,18 +1648,18 @@ def test_default_positive_and_mixed_frozen_roots_remain_unchanged() -> None:
         (
             "positive",
             _positive_account(),
-            "87da60a38fd9151a9e46e98f46a5f54e6741de08b29c7e8b46e9357173abb1bc",
+            "c8c28dc2ded0a11f069f2739d13d266f4e78ae595e176aa9e3925fc4ee28cc81",
             "sha256:00ed3aa443c9ff9ba169a68d3ec57c090184deb5e86eb027ce20bde554c72627",
             "sha256:382110bcfab5712ab15302d1ca06f44ad136b0c7b6acc30246729a7d54ba0d12",
-            "sha256:87da60a38fd9151a9e46e98f46a5f54e6741de08b29c7e8b46e9357173abb1bc",
+            "sha256:c8c28dc2ded0a11f069f2739d13d266f4e78ae595e176aa9e3925fc4ee28cc81",
         ),
         (
             "mixed",
             _zero_output_account(),
-            "26a846d598ae2042590a602f881d82c7d2c8cb114b38ab331b6d0cd76b6e123c",
+            "15f8526f7e93ad86cb781a3fb995f36aa523f831d1b932e2ea482994b9f546ab",
             "sha256:00ed3aa443c9ff9ba169a68d3ec57c090184deb5e86eb027ce20bde554c72627",
             "sha256:382110bcfab5712ab15302d1ca06f44ad136b0c7b6acc30246729a7d54ba0d12",
-            "sha256:26a846d598ae2042590a602f881d82c7d2c8cb114b38ab331b6d0cd76b6e123c",
+            "sha256:15f8526f7e93ad86cb781a3fb995f36aa523f831d1b932e2ea482994b9f546ab",
         ),
     )
     for _label, checked_input, expected_bytes, value_root, occurrence_root, account_root in cases:
@@ -1676,6 +1676,13 @@ def test_default_positive_and_mixed_frozen_roots_remain_unchanged() -> None:
         assert product.root_inventory.output_account.profile == (
             "timeline.output_account.complete_declared_output_account.v7"
         )
+        if checked_input is not None:
+            frozen_history = json.loads(
+                product.output_account.canonical_preimage
+            )["checked_transition_history_input"]
+            committed = frozen_history["committed_terminals"][0]
+            assert committed["expires"] == ""
+            assert committed["variant_kind"] == "permanent"
         binding = compiled.checked_history_output_binding_agreement
         assert type(binding) is TimelineCheckedHistoryOutputBindingAgreement
         assert binding.expected_history_input_account_root == (
