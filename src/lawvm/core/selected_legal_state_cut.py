@@ -72,8 +72,9 @@ from lawvm.core.ir import (
     IRStatute,
     LegalAddress,
     ProvisionVersion,
+    ProvisionWriteOrigin,
 )
-from lawvm.core.semantic_types import FacetKind
+from lawvm.core.semantic_types import FacetKind, StructuralAction
 from lawvm.core.timeline_occurrence import (
     TimelineProducedVersionOutputRole,
     _closed_address_projection_value,
@@ -204,6 +205,7 @@ class SelectedLegalStateRequest:
 class LocusOutcome(StrEnum):
     SELECTED_VERSION = "selected_version"
     RETAIN_BASE_STATE = "retain_base_state"
+    VACANT = "vacant"
     OUTSIDE_QUERY_SCOPE = "outside_query_scope"
     WITHHELD_AMBIGUOUS = "withheld_ambiguous"
     UNAVAILABLE = "unavailable"
@@ -376,6 +378,10 @@ def compute_selected_legal_state(request: SelectedLegalStateRequest) -> Selected
     )
     if any(row.outcome is LocusOutcome.UNAVAILABLE for row in cut.loci):
         return MaterializationUnavailable(prerequisites=(SelectedLegalStatePrerequisite.LOCUS_UNAVAILABLE,), cut=cut)
+    if any(row.outcome is LocusOutcome.VACANT for row in cut.loci):
+        # V1 has no explicit negative-occupancy component. The cut retains the
+        # checked vacancy, but a completed value must wait for that profile.
+        return MaterializationWithheld(cut=cut, relations=None)
     if not selected_legal_state_cut_complete(cut):
         return MaterializationWithheld(cut=cut, relations=None)
     relations = _relate(cut, subject)
@@ -606,8 +612,32 @@ def _subject(
     return _Subject(loci=tuple(rows), active_influence_roots=active)
 
 
-def _candidate_reasons(candidate: _SubjectCandidate) -> tuple[str, ...]:
+def _exact_source_backed_permanent_repeal(
+    version: ProvisionVersion,
+    address: LegalAddress,
+) -> bool:
+    """A complete permanent repeal of exactly this locus, not a tombstone shell."""
+
+    origin = version.replay_origin
+    return (
+        version.content is None
+        and version.variant_kind == "permanent"
+        and not version.expires
+        and not version.applicability
+        and version.source is not None
+        and type(origin) is ProvisionWriteOrigin
+        and origin.action is StructuralAction.REPEAL
+        and origin.original_target == address
+        and origin.landed_target == address
+    )
+
+
+def _candidate_reasons(
+    candidate: _SubjectCandidate,
+    address: LegalAddress,
+) -> tuple[str, ...]:
     version = candidate.version
+    exact_repeal = _exact_source_backed_permanent_repeal(version, address)
     reasons: list[str] = []
     if candidate.role not in _BASE_ROLES and candidate.role not in _SNAPSHOT_ROLES:
         reasons.append("output_family")
@@ -615,10 +645,10 @@ def _candidate_reasons(candidate: _SubjectCandidate) -> tuple[str, ...]:
         reasons.append("enrichment")
     if version.applicability:
         reasons.append("scoped_version")
-    if version.content is None:
+    if version.content is None and not exact_repeal:
         reasons.append("negative_snapshot")
     if candidate.role in _SNAPSHOT_ROLES:
-        if version.snapshot_ownership != "complete_subtree":
+        if not exact_repeal and version.snapshot_ownership != "complete_subtree":
             reasons.append("snapshot_ownership")
         if version.source is not None and branch_context_from_source(version.source) != DEFAULT_ENACTED_CONTEXT:
             reasons.append("source_branch")
@@ -682,7 +712,7 @@ def _select_locus(row: _SubjectLocus, instant: str) -> CutLocus:
         if candidate.version.effective > instant:
             dispositions[candidate.output_occurrence_id] = (CandidateDisposition.INACTIVE_BEFORE_QUERY, ())
             continue
-        reasons = _candidate_reasons(candidate)
+        reasons = _candidate_reasons(candidate, row.address)
         if reasons:
             dispositions[candidate.output_occurrence_id] = (CandidateDisposition.UNAVAILABLE_FACT, reasons)
             continue
@@ -738,6 +768,10 @@ def _select_locus(row: _SubjectLocus, instant: str) -> CutLocus:
 
 def _selected_outcome(row: _SubjectLocus, selected: _SubjectCandidate) -> tuple[LocusOutcome, tuple[str, ...]]:
     content = selected.version.content
+    if _exact_source_backed_permanent_repeal(
+        selected.version, row.address
+    ):
+        return LocusOutcome.VACANT, ("exact_permanent_whole_node_repeal",)
     if selected.role in _BASE_ROLES:
         if row.base_title is not None:
             if content is None or content.text != row.base_title.text:
@@ -1039,6 +1073,10 @@ def check_selected_legal_state(
         ):
             errors.add("outcome")
         return tuple(sorted(errors))
+    if any(row.outcome is LocusOutcome.VACANT for row in cut.loci):
+        if type(outcome) is not MaterializationWithheld:
+            errors.add("outcome")
+        return tuple(sorted(errors))
     if withheld or conflicts:
         if type(outcome) is not MaterializationWithheld:
             errors.add("outcome")
@@ -1105,8 +1143,21 @@ def _check_locus(source: _SubjectLocus, instant: str) -> CutLocus:
                 ("output_family", c.role not in _BASE_ROLES and not snapshot),
                 ("enrichment", c.enriched),
                 ("scoped_version", bool(v.applicability)),
-                ("negative_snapshot", v.content is None),
-                ("snapshot_ownership", snapshot and v.snapshot_ownership != "complete_subtree"),
+                (
+                    "negative_snapshot",
+                    v.content is None
+                    and not _exact_source_backed_permanent_repeal(
+                        v, source.address
+                    ),
+                ),
+                (
+                    "snapshot_ownership",
+                    snapshot
+                    and not _exact_source_backed_permanent_repeal(
+                        v, source.address
+                    )
+                    and v.snapshot_ownership != "complete_subtree",
+                ),
                 (
                     "source_branch",
                     snapshot
@@ -1144,7 +1195,12 @@ def _check_locus(source: _SubjectLocus, instant: str) -> CutLocus:
     elif eligible and not reasons:
         (winner,) = (c for c in eligible if c.output_occurrence_id in frontier)
         content = winner.version.content
-        if winner.role in _BASE_ROLES:
+        if _exact_source_backed_permanent_repeal(
+            winner.version, source.address
+        ):
+            outcome = LocusOutcome.VACANT
+            reasons.add("exact_permanent_whole_node_repeal")
+        elif winner.role in _BASE_ROLES:
             if source.base_title is not None:
                 same = content is not None and content.text == source.base_title.text
             else:

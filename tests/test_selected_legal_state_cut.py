@@ -37,8 +37,10 @@ from lawvm.core.ir import (
     IRStatute,
     LegalAddress,
     ProvisionVersion,
+    ProvisionWriteOrigin,
 )
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.provenance import OperationSource
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline_occurrence import TimelineProducedVersionOutputRole as Role
 from lawvm.core.selected_legal_state_cut import (
     BaseOriginMode,
@@ -227,6 +229,130 @@ def test_unresolved_equal_rank_locus_is_withheld_not_zero_output() -> None:
         CandidateDisposition.WITHHELD_CONFLICT,
         CandidateDisposition.WITHHELD_CONFLICT,
     ]
+
+
+def _repeal_row(
+    *,
+    action: StructuralAction = StructuralAction.REPEAL,
+    source: OperationSource | None = None,
+    landed: LegalAddress | None = None,
+    omit_source: bool = False,
+) -> owner._SubjectLocus:
+    address = LegalAddress(path=(("section", "1"),))
+    node = IRNode(kind=IRNodeKind.SECTION, label="1")
+    repeal_source = source or OperationSource(
+        statute_id="2099/17",
+        title="Synthetic repeal",
+        raw_text="kumotaan 1 §",
+    )
+    origin = ProvisionWriteOrigin(
+        op_id="op-repeal",
+        action=action,
+        original_target=address,
+        landed_target=landed or address,
+    )
+    return owner._SubjectLocus(
+        work_id="test/work/1",
+        address=address,
+        state_locus="body:0",
+        crosswalk_reasons=(),
+        base_node=node,
+        base_title=None,
+        candidates=(
+            owner._SubjectCandidate(
+                output_occurrence_id="sha256:base",
+                role=Role.BASE_STRUCTURAL_SEED,
+                enriched=False,
+                version=ProvisionVersion(effective="0000-00-00", content=node),
+            ),
+            owner._SubjectCandidate(
+                output_occurrence_id="sha256:repeal",
+                role=Role.OPERATION_PRIMARY,
+                enriched=False,
+                version=ProvisionVersion(
+                    effective="2100-01-01",
+                    content=None,
+                    source=None if omit_source else repeal_source,
+                    replay_origin=origin,
+                ),
+            ),
+        ),
+    )
+
+
+def test_exact_permanent_repeal_is_a_vacant_locus_not_an_unavailable_fact() -> None:
+    row = _repeal_row()
+
+    selected = owner._select_locus(row, "2100-01-01")
+
+    assert selected == owner._check_locus(row, "2100-01-01")
+    assert selected.outcome is LocusOutcome.VACANT
+    assert selected.reasons == ("exact_permanent_whole_node_repeal",)
+    assert [c.disposition for c in selected.candidates] == [
+        CandidateDisposition.SUPERSEDED_BY_EXPLICIT_RELATION,
+        CandidateDisposition.ELIGIBLE_SELECTED,
+    ]
+
+
+def test_forged_or_non_exact_deletion_is_not_a_vacancy() -> None:
+    wrong_action = owner._select_locus(
+        _repeal_row(action=StructuralAction.REPLACE),
+        "2100-01-01",
+    )
+    assert wrong_action.outcome is LocusOutcome.UNAVAILABLE
+    assert "negative_snapshot" in next(
+        c.reasons
+        for c in wrong_action.candidates
+        if c.output_occurrence_id == "sha256:repeal"
+    )
+
+    no_source = owner._select_locus(
+        _repeal_row(omit_source=True),
+        "2100-01-01",
+    )
+    assert no_source.outcome is LocusOutcome.UNAVAILABLE
+    assert "negative_snapshot" in next(
+        c.reasons
+        for c in no_source.candidates
+        if c.output_occurrence_id == "sha256:repeal"
+    )
+
+    wrong_landing = owner._select_locus(
+        _repeal_row(
+            landed=LegalAddress(path=(("section", "2"),)),
+        ),
+        "2100-01-01",
+    )
+    assert wrong_landing.outcome is LocusOutcome.UNAVAILABLE
+    assert "negative_snapshot" in next(
+        c.reasons
+        for c in wrong_landing.candidates
+        if c.output_occurrence_id == "sha256:repeal"
+    )
+
+
+def test_exact_vacancy_withholds_the_completed_value(
+    single: _Subject,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    row = _repeal_row()
+    monkeypatch.setattr(
+        owner,
+        "_subject",
+        lambda _request, _base, _history: owner._Subject(
+            loci=(row,),
+            active_influence_roots=(),
+        ),
+    )
+    request = _request(single, "2100-01-01")
+
+    outcome = compute_selected_legal_state(request)
+
+    assert type(outcome) is MaterializationWithheld
+    assert outcome.relations is None
+    assert outcome.cut is not None
+    assert outcome.cut.loci[0].outcome is LocusOutcome.VACANT
+    assert check_selected_legal_state(request, outcome) == ()
 
 
 def test_same_instant_committed_contribution_overrides_base_seed() -> None:
