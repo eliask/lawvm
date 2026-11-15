@@ -248,81 +248,92 @@ def _projection_digest(value: object) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-_ACCEPTED_BASE_87 = {
-    "canonical_stages": "c9a89022778aba28cccc5e6576d479c52324f032c0eb01ffd70da1ed4d84046b",
-    "effect_lifecycle_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "effect_relations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "findings": "9592ec39a53bd98398dc1cbfc35811e52b4066ed91e7395680f87ff4004c1fd4",
-    "legal_operations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "migration_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "pit": "3f48b978dcd57265fb9835b7caea18b2730108333195872319dc626753cc4325",
-    "source_effects": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "state_revision": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
-    "state_revision_value": 1,
-    "state_root": "fb5903e67131c115ad142649101c6bc65bc3c25ae75fa04ee858a614363c937b",
-    "state_root_value": "sha256:13fb3896d4e9da95ed9b06a96b23b1312cfc72e828628bc97271567463c71335",
-    "temporal_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "transition_consumers": "66468695e3872baa033801215f3dcc045e6e12ae9f8fff859e156ac88c88a8c1",
-    "transition_populations": "98820ebb52740a08deb3b1f1ad5cbd269152e0f86752554827578c29e4751ac1",
-    "versions": "1655639eda23e24be4837d5cf4471450efa2ecdb330e8bbe58c1d036e247b0b4",
-}
+_EMPTY_PROJECTION_DIGEST = (
+    "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+)
 
-_ACCEPTED_BASE_100 = {
-    "canonical_stages": "c80c7480d3c4ed1e0fc0cbb8e9727ff207749d1b3502c6336d4fc875c55b9bee",
-    "effect_lifecycle_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "effect_relations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "findings": "223b62e8706647ece28b4468d18ecdcf8efc01fc805483405218a970d1d23846",
-    "legal_operations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "migration_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "pit": "2a32a266373777b5081cc48a9bb83ee6123e3db74c82b58703d92688b6d78c7e",
-    "source_effects": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "state_revision": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
-    "state_revision_value": 1,
-    "state_root": "1d2ab68d83a41bbe045773519f729547866310cc56c937f1dfe071bd684dc163",
-    "state_root_value": "sha256:a07ce53c77288bed2ff7278884ce813ebd1037b66274f155afb6a6061269e963",
-    "temporal_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "transition_consumers": "40b465dcc9df990cee312b19b62fd23502fb8e848e1b4056ef041d19bf8416ca",
-    "transition_populations": "b50df5a942745bf9cd16974ce94c843d5b2a0891695b11626645ddb0dc19d251",
-    "versions": "a08cd930f8d1c193fe1930f436a65048d1bb505495349937500d96658989c9df",
-}
-
+# Re-frozen at the unit-owned selected route (`787316d65`). That change
+# intentionally replaced the canonical stage capture with D5-R5 unavailable
+# terminals and moved the checked handoff to the unit product, so the stage,
+# finding, PIT and transition roots differ from the predecessor values. The
+# route's own detailed checks remain in the invocation census and transition
+# tests; these dictionaries are the current pin, not predecessor parity.
 _ACCEPTED_BASE_PROJECTIONS = {
     ("2026/87", False): {
-        **_ACCEPTED_BASE_87,
-        "e2_shadow_histories": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "canonical_stages": _EMPTY_PROJECTION_DIGEST,
+        "effect_lifecycle_events": _EMPTY_PROJECTION_DIGEST,
+        "effect_relations": _EMPTY_PROJECTION_DIGEST,
+        "findings": "30c89a5b16d3cbbb17193ed257c01c5d45947b92ba41cc9ea807540c226f5478",
+        "legal_operations": _EMPTY_PROJECTION_DIGEST,
+        "migration_events": _EMPTY_PROJECTION_DIGEST,
+        "pit": "52d9efe3aefaa5c08f5c589a55eacf194591ad4a221f9c81bbcdacb36962c17f",
+        "source_effects": _EMPTY_PROJECTION_DIGEST,
+        "state_revision": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+        "state_revision_value": 1,
+        "state_root": "fb5903e67131c115ad142649101c6bc65bc3c25ae75fa04ee858a614363c937b",
+        "state_root_value": "sha256:13fb3896d4e9da95ed9b06a96b23b1312cfc72e828628bc97271567463c71335",
+        "temporal_events": _EMPTY_PROJECTION_DIGEST,
+        "transition_consumers": "07bf71f6a553a22e4346f2ca4a4bc5dfc4dfe6f1b190586f5f7fc35faeea164c",
+        "transition_populations": "73231ae786b8775be0894c10fb12f15ede0b7e49d03d9755d8f2826f6572939e",
+        "versions": "1655639eda23e24be4837d5cf4471450efa2ecdb330e8bbe58c1d036e247b0b4",
+        "e2_shadow_histories": _EMPTY_PROJECTION_DIGEST,
     },
     ("2026/87", True): {
-        **_ACCEPTED_BASE_87,
-        "e2_shadow_histories": "22e2e0a1342f463a6dbe79d87ffbd0b92ede2156bb418fd7e992580e91616f90",
+        "canonical_stages": _EMPTY_PROJECTION_DIGEST,
+        "effect_lifecycle_events": _EMPTY_PROJECTION_DIGEST,
+        "effect_relations": _EMPTY_PROJECTION_DIGEST,
+        "findings": "30c89a5b16d3cbbb17193ed257c01c5d45947b92ba41cc9ea807540c226f5478",
+        "legal_operations": _EMPTY_PROJECTION_DIGEST,
+        "migration_events": _EMPTY_PROJECTION_DIGEST,
+        "pit": "52d9efe3aefaa5c08f5c589a55eacf194591ad4a221f9c81bbcdacb36962c17f",
+        "source_effects": _EMPTY_PROJECTION_DIGEST,
+        "state_revision": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+        "state_revision_value": 1,
+        "state_root": "fb5903e67131c115ad142649101c6bc65bc3c25ae75fa04ee858a614363c937b",
+        "state_root_value": "sha256:13fb3896d4e9da95ed9b06a96b23b1312cfc72e828628bc97271567463c71335",
+        "temporal_events": _EMPTY_PROJECTION_DIGEST,
+        "transition_consumers": "07bf71f6a553a22e4346f2ca4a4bc5dfc4dfe6f1b190586f5f7fc35faeea164c",
+        "transition_populations": "73231ae786b8775be0894c10fb12f15ede0b7e49d03d9755d8f2826f6572939e",
+        "versions": "1655639eda23e24be4837d5cf4471450efa2ecdb330e8bbe58c1d036e247b0b4",
+        "e2_shadow_histories": "ad89a6de13817a1094d04f634651e34f90f96852af95dd61409f790a24c7ecc4",
     },
     ("2026/100", False): {
-        **_ACCEPTED_BASE_100,
-        "e2_shadow_histories": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "canonical_stages": _EMPTY_PROJECTION_DIGEST,
+        "effect_lifecycle_events": _EMPTY_PROJECTION_DIGEST,
+        "effect_relations": _EMPTY_PROJECTION_DIGEST,
+        "findings": "c65ae358e4da50cf96d4f4f573d998ecc6424800f85d7c489e9430722564382a",
+        "legal_operations": _EMPTY_PROJECTION_DIGEST,
+        "migration_events": _EMPTY_PROJECTION_DIGEST,
+        "pit": "8a2eed353cfa6ca3d778e6fa17506a5344b36a62b406f0cb1e4a997e2e2141ee",
+        "source_effects": _EMPTY_PROJECTION_DIGEST,
+        "state_revision": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+        "state_revision_value": 1,
+        "state_root": "1d2ab68d83a41bbe045773519f729547866310cc56c937f1dfe071bd684dc163",
+        "state_root_value": "sha256:a07ce53c77288bed2ff7278884ce813ebd1037b66274f155afb6a6061269e963",
+        "temporal_events": _EMPTY_PROJECTION_DIGEST,
+        "transition_consumers": "852278c219dd5278041d77fa903fc3d6b7af26dda09f5792b1bb84db1d19cb70",
+        "transition_populations": "c925f69af2f6c5fe81f8a7057a25957752c78b49e4dd279b589850162d77c290",
+        "versions": "a08cd930f8d1c193fe1930f436a65048d1bb505495349937500d96658989c9df",
+        "e2_shadow_histories": _EMPTY_PROJECTION_DIGEST,
     },
     ("2026/100", True): {
-        **_ACCEPTED_BASE_100,
-        "e2_shadow_histories": "3f932e757ad9c3897bca0551065059e5bca17d0f99f73c9991e1ae83720f3cf7",
-    },
-}
-
-_VALIDATOR_BOUND_TRANSITION_PROJECTIONS = {
-    ("2026/87", False): {
-        "transition_consumers": "965742a2178dd680b84fc48ec3f679e26055b52d210e5d765b336df4f3d9692c",
-        "transition_populations": "69ab94571e6e8c320ecda718dfbc98ac1fcc313f5f7e353749f0219e9c0427b4",
-    },
-    ("2026/87", True): {
-        "transition_consumers": "965742a2178dd680b84fc48ec3f679e26055b52d210e5d765b336df4f3d9692c",
-        "transition_populations": "69ab94571e6e8c320ecda718dfbc98ac1fcc313f5f7e353749f0219e9c0427b4",
-        "e2_shadow_histories": "210925f5f375b901b8d52d2abdffeda508f3eebbefa54dd96c5c90509c92129a",
-    },
-    ("2026/100", False): {
-        "transition_consumers": "f46fc7f2a725c5f655c6905c091afd8728f06b233bff4f60b9c99c97efc0b304",
-        "transition_populations": "644f10ebf96339d376b1cb598b103d7ea391d557d2485c16a475faeac2fad8d9",
-    },
-    ("2026/100", True): {
-        "transition_consumers": "f46fc7f2a725c5f655c6905c091afd8728f06b233bff4f60b9c99c97efc0b304",
-        "transition_populations": "644f10ebf96339d376b1cb598b103d7ea391d557d2485c16a475faeac2fad8d9",
-        "e2_shadow_histories": "1ddc8da85b4549a6531703f7be4ffaa4ce305e947db3c7ee31d4eead651f5a3c",
+        "canonical_stages": _EMPTY_PROJECTION_DIGEST,
+        "effect_lifecycle_events": _EMPTY_PROJECTION_DIGEST,
+        "effect_relations": _EMPTY_PROJECTION_DIGEST,
+        "findings": "c65ae358e4da50cf96d4f4f573d998ecc6424800f85d7c489e9430722564382a",
+        "legal_operations": _EMPTY_PROJECTION_DIGEST,
+        "migration_events": _EMPTY_PROJECTION_DIGEST,
+        "pit": "8a2eed353cfa6ca3d778e6fa17506a5344b36a62b406f0cb1e4a997e2e2141ee",
+        "source_effects": _EMPTY_PROJECTION_DIGEST,
+        "state_revision": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+        "state_revision_value": 1,
+        "state_root": "1d2ab68d83a41bbe045773519f729547866310cc56c937f1dfe071bd684dc163",
+        "state_root_value": "sha256:a07ce53c77288bed2ff7278884ce813ebd1037b66274f155afb6a6061269e963",
+        "temporal_events": _EMPTY_PROJECTION_DIGEST,
+        "transition_consumers": "852278c219dd5278041d77fa903fc3d6b7af26dda09f5792b1bb84db1d19cb70",
+        "transition_populations": "c925f69af2f6c5fe81f8a7057a25957752c78b49e4dd279b589850162d77c290",
+        "versions": "a08cd930f8d1c193fe1930f436a65048d1bb505495349937500d96658989c9df",
+        "e2_shadow_histories": "7d86b27c1966b33abe3365d48347c9bd759bb857c4f50831ee4fa4ab946abc88",
     },
 }
 
@@ -1309,18 +1320,10 @@ def test_selected_route_matches_accepted_base_projection(
         pit_date=pit_date,
     )
     expected = _ACCEPTED_BASE_PROJECTIONS[(amendment_id, e2_sink_present)]
-    changed_roots = _VALIDATOR_BOUND_TRANSITION_PROJECTIONS[
-        (amendment_id, e2_sink_present)
-    ]
-    assert {
-        key: value for key, value in actual.items() if key not in changed_roots
-    } == {
-        key: value for key, value in expected.items() if key not in changed_roots
-    }
-    assert {
-        key: actual[key] for key in changed_roots
-    } == changed_roots
-    assert all(actual[key] != expected[key] for key in changed_roots)
+    assert actual == expected
+    # The unit-owned route publishes the D5-R5 unavailable stage terminal
+    # rather than a predecessor canonical stage list.
+    assert actual["canonical_stages"] == _EMPTY_PROJECTION_DIGEST
 
 
 @pytest.mark.parametrize(
