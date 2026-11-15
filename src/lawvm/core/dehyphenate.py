@@ -10,7 +10,7 @@ corpus's soft hyphen at a line break; that is a reading-layer encoding fact,
 not PDF I/O.
 """
 
-import re
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # Discretionary hyphenation points from PDF text extraction, in extraction order:
 # U+FFFE is pypdfium2's fallback glyph for this corpus's soft/discretionary hyphen
@@ -39,13 +39,19 @@ _HYPHEN_VOWELS = frozenset("aeiouyäöAEIOUYÄÖ")
 # (lookahead), so "-ja" partitive/agent endings ("kirja", "puheenjohtaja") do not
 # match here — and are further guarded by the corroboration check below. Flat
 # alternation of literals + a lookahead: no nested quantifier (perf gate FW-07).
-_ELLIPTIC_CONJ_RE = re.compile(r"(?:ja|tai|sekä|eikä|että)(?=\s|$)")
+_ELLIPTIC_CONJ_RE = compile_classifier_regex(
+    r"(?:ja|tai|sekä|eikä|että)(?=\s|$)",
+    classifier_id="core.dehyphenate.elliptic_conjunction",
+)
 
 # Any word immediately before a REAL hyphen-minus anywhere in the text. Used to
 # CORROBORATE an elliptical left-member: "sosiaali-" recurs with a real hyphen in a
 # document that writes "sosiaali- ja terveys...", whereas an agent-noun fragment
 # ("puheenjohta" of "puheenjohtaja") never does. Single ``\w+`` quantifier — flat.
-_REAL_HYPHEN_LEFT_RE = re.compile(r"(\w+)-")
+_REAL_HYPHEN_LEFT_RE = compile_classifier_regex(
+    r"(\w+)-",
+    classifier_id="core.dehyphenate.real_hyphen_left",
+)
 
 
 def _trailing_word(out: list[str]) -> str:

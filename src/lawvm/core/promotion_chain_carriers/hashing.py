@@ -1,16 +1,21 @@
 """Canonical JSON and content-address helpers for promotion-chain carriers."""
 
 import hashlib
-import re
 from enum import StrEnum
 from collections.abc import Mapping, Sequence
+
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.substrate.canonical_json import (
     CanonicalJsonError as _SubstrateCanonicalJsonError,
     JsonValue,
     canonical_json_bytes as _substrate_canonical_json_bytes,
 )
 
-_HASH_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_HASH_RE = compile_classifier_regex(
+    r"^sha256:[0-9a-f]{64}$",
+    classifier_id="core.promotion_chain_carriers.hashing.sha256",
+    enable_prefilter=False,
+)
 
 SCHEMA_SOURCE_WITNESS_SET = "lawvm.source_witness_set.v1"
 SCHEMA_CANDIDATE_SET = "lawvm.candidate_set.v1"

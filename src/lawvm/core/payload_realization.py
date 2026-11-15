@@ -15,10 +15,20 @@ from math import ceil
 from typing import final
 
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.substrate.canonical_json import JsonValue
 
-_WS_RE = re.compile(r"\s+")
-_NON_WORD_RE = re.compile(r"[^\w§]+", flags=re.UNICODE)
+_WS_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="core.payload_realization.whitespace_run",
+    enable_prefilter=False,
+)
+_NON_WORD_RE = compile_classifier_regex(
+    r"[^\w§]+",
+    re.UNICODE,
+    classifier_id="core.payload_realization.non_word_with_section",
+    enable_prefilter=False,
+)
 _MIN_CHUNK_CHARS = 24
 _MIN_ORDERED_TOKENS = 4
 _MIN_APPROX_TOKENS = 8

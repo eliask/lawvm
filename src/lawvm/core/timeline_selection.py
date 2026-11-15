@@ -2,7 +2,6 @@
 
 import datetime as dt
 import json
-import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from collections.abc import Callable, Mapping
@@ -26,6 +25,7 @@ from lawvm.core.ir import (
 )
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import OperationSource
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.timeline_plan import TimelineHistoryOrderPolicy
 from lawvm.core.timeline_identity import (
     timeline_identity_hash,
@@ -59,7 +59,10 @@ _VERSION_SELECTION_RAILS = frozenset(
     }
 )
 _QUERY_TYPES = frozenset({"governing", "in_force"})
-_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ISO_DATE_RE = compile_classifier_regex(
+    r"^\d{4}-\d{2}-\d{2}$",
+    classifier_id="core.timeline_selection.iso_date",
+)
 _BASE_SENTINEL_DATE = "0000-00-00"
 VERSION_SELECTION_COVERAGE_RULE_ID = "core.version_selection_coverage.carrier_shape_v1"
 _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR = (

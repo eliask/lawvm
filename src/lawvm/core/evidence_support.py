@@ -9,10 +9,10 @@ Internal shared helper surface. Depend on this from core modules freely, but do
 not treat it as a public stable product contract.
 """
 import math
-import re
 from collections.abc import Iterable, Mapping
 
 import Levenshtein
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.substrate.canonical_json import JsonValue
 
 # Status: internal shared diagnostic vocabulary, not a persisted public
@@ -36,7 +36,11 @@ ORACLE_INCORRECT_DIAGNOSES = frozenset({
 
 _PREEXISTING_LOW_BASELINE_SCORE = 0.75
 _NEGLIGIBLE_BLAME_DROP_EPS = 0.01
-_SIMILARITY_NON_WORD_RE = re.compile(r"[^\w]")
+_SIMILARITY_NON_WORD_RE = compile_classifier_regex(
+    r"[^\w]",
+    classifier_id="core.evidence_support.similarity_non_word",
+    enable_prefilter=False,
+)
 
 def clean_similarity_text(text: str) -> str:
     """Normalize text for evidence-only similarity scoring."""

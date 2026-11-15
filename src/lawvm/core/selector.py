@@ -39,6 +39,8 @@ canonical subsection/paragraph here.
 import re
 from dataclasses import dataclass
 
+from lawvm.core.regex_safety import compile_classifier_regex
+
 # A canonical §-selector: optional leading "§", then chapter:section or a bare
 # section, then up to two dotted subsection/paragraph components.
 # In the Finlex source grammar (Finland frontend) these levels surface as
@@ -49,15 +51,16 @@ from dataclasses import dataclass
 # locator form compacts that suffix ("14b") so it can be handed directly to
 # `provision-state`.
 _LABEL = r"[0-9]+(?:\s?[A-Za-z])?"
-_SECTION_SELECTOR_RE = re.compile(
-    rf"""
+_SECTION_SELECTOR_TEMPLATE = r"""
     ^\s*§?\s*
-    (?:(?P<chapter>{_LABEL})\s*:\s*)?       # optional  <chapter>:
-    (?P<section>{_LABEL})                    # required  <section>
-    (?:\.\s*(?P<subsection>{_LABEL}))?       # optional  .<subsection>
-    (?:\.\s*(?P<paragraph>{_LABEL}))?        # optional  .<paragraph>
+    (?:(?P<chapter>__LABEL__)\s*:\s*)?       # optional  <chapter>:
+    (?P<section>__LABEL__)                    # required  <section>
+    (?:\.\s*(?P<subsection>__LABEL__))?       # optional  .<subsection>
+    (?:\.\s*(?P<paragraph>__LABEL__))?        # optional  .<paragraph>
     \s*$
-    """,
+    """
+_SECTION_SELECTOR_RE = re.compile(
+    _SECTION_SELECTOR_TEMPLATE.replace("__LABEL__", _LABEL),
     re.VERBOSE,
 )
 
@@ -123,8 +126,18 @@ def parse_section_selector(s: str) -> ParsedSelector | None:
 
 # Forms that are ALREADY valid locator/eId strings for the existing engines and
 # must be passed through untouched.
-_LEGACY_LOCATOR_RE = re.compile(r"^[a-z][a-z_]*:", re.IGNORECASE)
-_LEGACY_EID_RE = re.compile(r"^(?:part_|chp_|sec_|chapter_).*", re.IGNORECASE)
+_LEGACY_LOCATOR_RE = compile_classifier_regex(
+    r"^[a-z][a-z_]*:",
+    re.IGNORECASE,
+    classifier_id="core.selector.legacy_locator",
+    enable_prefilter=False,
+)
+_LEGACY_EID_RE = compile_classifier_regex(
+    r"^(?:part_|chp_|sec_|chapter_).*",
+    re.IGNORECASE,
+    classifier_id="core.selector.legacy_eid",
+    enable_prefilter=False,
+)
 _BARE_SECTION_LABEL_RE = re.compile(r"^\(?\s*\d+\s*[a-z]?\s*§\s*\)?$", re.IGNORECASE)
 
 

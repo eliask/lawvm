@@ -1,20 +1,9 @@
 {
   "_doc": "FW-07 classifier-prose WRAP-mandate ratchet baseline. Per-file count of raw `re.compile(...)` use-sites in the SCANNED (non-precleared) semantic-plane files across every LawVM frontend (``_RATCHET_SCAN_ROOTS``); may only FALL. A NEW raw re.compile trips the gate \u2014 adopt `compile_classifier_regex` (the WRAP mandate) or consciously bump. HEURISTIC: cannot statically prove classifier-vs-lexer, so it over-includes (freezes lexers in scanned modules too). Regenerate: uv run python tests/test_classifier_wrap_ratchet.py --update-baseline. See registry row FW-07.",
   "raw_re_compile_counts": {
-    "src/lawvm/core/comparison_normalization.py": 8,
-    "src/lawvm/core/dehyphenate.py": 2,
-    "src/lawvm/core/evidence_support.py": 1,
-    "src/lawvm/core/identity_intrinsic_audit.py": 7,
-    "src/lawvm/core/ir.py": 1,
-    "src/lawvm/core/locator.py": 2,
-    "src/lawvm/core/op_equivalence.py": 7,
-    "src/lawvm/core/payload_realization.py": 2,
-    "src/lawvm/core/promotion_chain_carriers/hashing.py": 1,
+    "src/lawvm/core/identity_intrinsic_audit.py": 1,
     "src/lawvm/core/regex_safety.py": 7,
-    "src/lawvm/core/selector.py": 4,
-    "src/lawvm/core/source_version_window.py": 1,
-    "src/lawvm/core/statute_validity.py": 1,
-    "src/lawvm/core/timeline_selection.py": 1,
+    "src/lawvm/core/selector.py": 2,
     "src/lawvm/estonia/compare.py": 40,
     "src/lawvm/estonia/coverage_audit.py": 3,
     "src/lawvm/estonia/grafter.py": 13,
@@ -223,5 +212,5 @@
     "src/lawvm/us_federal/table3.py": 10,
     "src/lawvm/us_federal/usc_witness.py": 4
   },
-  "total_raw_re_compile": 1468
+  "total_raw_re_compile": 1433
 }

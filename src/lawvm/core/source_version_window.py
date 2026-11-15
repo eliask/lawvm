@@ -5,7 +5,6 @@ version date. They deliberately do not interpret commencement, legal effect, or
 oracle authority.
 """
 
-import re
 from dataclasses import dataclass
 from typing import Protocol, TypeVar
 from collections.abc import Callable, Mapping, Sequence
@@ -13,6 +12,7 @@ from collections.abc import Callable, Mapping, Sequence
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.substrate.canonical_json import JsonValue
 
 T = TypeVar("T")
@@ -248,7 +248,10 @@ def _validate_source_version_window_contract(
         raise ValueError(f"{subject}.replay_claims must be False")
 
 
-_ISO_DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
+_ISO_DATE_PREFIX_RE = compile_classifier_regex(
+    r"^(\d{4}-\d{2}-\d{2})",
+    classifier_id="core.source_version_window.iso_date_prefix",
+)
 
 
 def _wire_mapping(value: JsonValue, *, path: str) -> dict[str, WireValue]:

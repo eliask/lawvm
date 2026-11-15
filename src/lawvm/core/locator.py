@@ -22,9 +22,10 @@ document is jurisdiction-specific:
 Each jurisdiction registers a SectionResolver implementation. Callers
 look it up by jurisdiction code.
 """
-import re
 from dataclasses import dataclass
 from typing import Protocol, override
+
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.substrate.canonical_json import JsonValue
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -46,8 +47,16 @@ class HierarchicalLocator:
         return len(self.segments) == 1 and self.segments[0].kind == "section"
 
 
-_KIND_TOKEN_RE = re.compile(r"^[a-z][a-z_]*$")
-_LABEL_TOKEN_RE = re.compile(r"^[A-Za-z0-9.\-][A-Za-z0-9.\- ]*$")
+_KIND_TOKEN_RE = compile_classifier_regex(
+    r"^[a-z][a-z_]*$",
+    classifier_id="core.locator.kind_token",
+    enable_prefilter=False,
+)
+_LABEL_TOKEN_RE = compile_classifier_regex(
+    r"^[A-Za-z0-9.\-][A-Za-z0-9.\- ]*$",
+    classifier_id="core.locator.label_token",
+    enable_prefilter=False,
+)
 
 
 def parse_locator_string(s: str) -> HierarchicalLocator | None:
@@ -79,7 +88,7 @@ class SectionResolver(Protocol):
     an element in a parsed oracle XML document.
 
     Implementations:
-      lawvm.finland.section_resolver.FinnishAKNResolver
+      fi.frontend.section_resolver.FinnishAKNResolver
       (future) lawvm.uk_legislation.section_resolver
       (future) lawvm.new_zealand.section_resolver
       ...

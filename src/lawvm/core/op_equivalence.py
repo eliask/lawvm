@@ -249,9 +249,11 @@ import hashlib
 import re
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import cast
 
 from lawvm.core.unicode_folds import CF_FORMAT_CPS, ZS_NON_ASCII_SPACE_CPS
 from lawvm.core.dehyphenate import dehyphenate
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # Translation tables built once. Cf-format codepoints are DELETED (mapped to None);
 # non-ASCII Zs spaces are mapped to an ordinary U+0020 (the whitespace collapse below
@@ -274,7 +276,11 @@ _CC_CONTROL_DELETE_TABLE = {
     if cp not in _WHITESPACE_CONTROL_CPS
 }
 
-_WS_RUN = re.compile(r"\s+")
+_WS_RUN = compile_classifier_regex(
+    r"\s+",
+    classifier_id="core.op_equivalence.whitespace_run",
+    enable_prefilter=False,
+)
 
 # A RUN of 2+ dashes (figure/en/em/horizontal-bar U+2012–2015 or hyphen), optionally
 # space-separated: a visual RULE / statute elision marker ("— — —"), never substantive
@@ -283,7 +289,11 @@ _WS_RUN = re.compile(r"\s+")
 # ``{2,}``-dash requirement is load-bearing: a SINGLE dash stays substantive (an en-dash
 # range "5—10", an em-dash aside, a compound hyphen "sotilas- ja"), so only runs fold.
 # Flat quantifiers only (no quantified group → no nested-backtracking risk). Universal.
-_SEPARATOR_DASH_RUN_RE = re.compile(r"[‒-―\-]\s{0,3}[‒-―\-][\s‒-―\-]{0,120}")
+_SEPARATOR_DASH_RUN_RE = compile_classifier_regex(
+    r"[‒-―\-]\s{0,3}[‒-―\-][\s‒-―\-]{0,120}",
+    classifier_id="core.op_equivalence.separator_dash_run",
+    enable_prefilter=False,
+)
 
 # A RUN of 2+ dots (a table/TOC LEADER "Käsivarsi....." or an ellipsis), optionally
 # space-separated: a visual leader, never substantive content. Discovered from residuals
@@ -291,7 +301,11 @@ _SEPARATOR_DASH_RUN_RE = re.compile(r"[‒-―\-]\s{0,3}[‒-―\-][\s‒-―\-]
 # figure). Like the dash run, the ``{2,}``-dot requirement is load-bearing: a SINGLE dot
 # stays substantive (a decimal point "2.46", a numbered "10)" list, a version "3.14"), so
 # only runs fold. Flat quantifiers (no nested-backtracking risk). Universal.
-_DOT_LEADER_RE = re.compile(r"\.\s{0,3}\.[\s.]{0,120}")
+_DOT_LEADER_RE = compile_classifier_regex(
+    r"\.\s{0,3}\.[\s.]{0,120}",
+    classifier_id="core.op_equivalence.dot_leader",
+    enable_prefilter=False,
+)
 
 # A single SPACE sitting strictly between two Unicode LETTERS — the pdfium errant mid-word
 # space (kerning artifact): "alue eseen" ← "alueeseen", "V erotuksen" ← "Verotuksen", and the
@@ -302,14 +316,22 @@ _DOT_LEADER_RE = re.compile(r"\.\s{0,3}\.[\s.]{0,120}")
 # single spaces are each matched independently in one left-to-right pass ("a b c" → "abc"). Flat
 # zero-width guards → no nested-backtracking risk. Applied as an output-sparse fallback (see
 # ``text_equivalence``), so it is recorded only when it actually rescues an equality. Universal.
-_MIDWORD_SPACE_RE = re.compile(r"(?<=[^\W\d_]) (?=[^\W\d_])")
+_MIDWORD_SPACE_RE = compile_classifier_regex(
+    r"(?<=[^\W\d_]) (?=[^\W\d_])",
+    classifier_id="core.op_equivalence.midword_space",
+    enable_prefilter=False,
+)
 
 # A LETTER-preceded "hyphen + space" — the whitespace-collapsed form of an ASCII LINE-BREAK
 # hyphen ("mukai- sen" ← wrapped "mukaisen", "järjestel- mät" ← "järjestelmät"). This marker
 # re-presents such a seam as a line break so the CANONICAL ``dehyphenate`` primitive can resolve
 # it (see ``_rejoin_linebreak_hyphens``). The lookbehind ``[^\W\d_]`` is a preceding LETTER, so a
 # spaced-dash punctuation (" - ") and a numeric seam ("18- ") are NOT re-presented here.
-_LINEBREAK_HYPHEN_MARK_RE = re.compile(r"(?<=[^\W\d_])- ")
+_LINEBREAK_HYPHEN_MARK_RE = compile_classifier_regex(
+    r"(?<=[^\W\d_])- ",
+    classifier_id="core.op_equivalence.linebreak_hyphen_mark",
+    enable_prefilter=False,
+)
 
 # The typographic range/citation dashes (U+2012–2015) plus the slash — universal
 # range/citation marks whose adjacent space WHITESPACE_SEP folds regardless of surface.
@@ -382,7 +404,14 @@ def make_fold_profile(
     ws_punct_pattern = (
         rf" +(?=[{re.escape(punct_before)}])|(?<=[{re.escape(punct_after_open)}]) +"
     )
-    ws_punct_re = re.compile(ws_punct_pattern)
+    ws_punct_re = cast(
+        re.Pattern[str],
+        compile_classifier_regex(
+            ws_punct_pattern,
+            classifier_id="core.op_equivalence.fold_profile_ws_punct",
+            enable_prefilter=False,
+        ),
+    )
     # WHITESPACE_SEP: delete a single ASCII space (the whitespace-normalised form) touching a
     # range/citation separator. Runs AFTER WHITESPACE_PUNCT, one non-overlapping pass, flat
     # zero-width guards only (no quantified group → no nested-backtracking). NEVER touches a
@@ -397,7 +426,14 @@ def make_fold_profile(
         rf"|(?<=[{clitic}\d]:) (?=\w)" # space after a CLITIC COLON (colon following §/digit): "13 §: ssä"
         r"|(?<=\d\)) (?=\w)"           # space after a LIST-MARKER paren: "3) kohta"
     )
-    ws_sep_re = re.compile(ws_sep_pattern)
+    ws_sep_re = cast(
+        re.Pattern[str],
+        compile_classifier_regex(
+            ws_sep_pattern,
+            classifier_id="core.op_equivalence.fold_profile_ws_sep",
+            enable_prefilter=False,
+        ),
+    )
     return FoldProfile(
         punct_before=punct_before,
         punct_after_open=punct_after_open,

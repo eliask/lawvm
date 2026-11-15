@@ -22,13 +22,13 @@ is in force ON that date); the kernel's existing ``expires`` cutoff is EXCLUSIVE
 import datetime as dt
 import hashlib
 import json
-import re
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal, NamedTuple
 from collections.abc import Sequence, Mapping
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.substrate.canonical_json import JsonValue
 
 # v1 supports whole-statute bounds only. Scoped (chapter/section) bounds are
@@ -61,7 +61,10 @@ EpistemicStatus = Literal[
 FIXED_TERM_WHOLE_STATUTE_RULE_ID = "fixed_term_whole_statute_expiry"
 
 _QUERY_TYPES = frozenset({"governing", "in_force"})
-_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ISO_DATE_RE = compile_classifier_regex(
+    r"^\d{4}-\d{2}-\d{2}$",
+    classifier_id="core.statute_validity.iso_date",
+)
 _BASE_SENTINEL_DATE = "0000-00-00"
 
 def _validate_query_type(query_type: str) -> None:

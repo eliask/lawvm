@@ -13,6 +13,7 @@ from lawvm.contracts import WireValue
 from lawvm.core.frozen_values import FrozenDict, _jsonable_value, freeze_mapping
 from lawvm.core.insert_order import InsertOrder
 from lawvm.core.provenance import OperationSource
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.scope_confidence import ScopeConfidence, coerce_scope_confidence
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.timeline_identity import timeline_identity_hash
@@ -52,7 +53,11 @@ TIMELINE_SNAPSHOT_OWNERSHIP_VALUES = frozenset(
 LEGAL_OPERATION_OCCURRENCE_IDENTITY_ONLY_FIELDS = frozenset(
     {"producer_occurrence_derivation"}
 )
-_PROVISION_VERSION_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_PROVISION_VERSION_DATE_RE = compile_classifier_regex(
+    r"^\d{4}-\d{2}-\d{2}$",
+    classifier_id="core.ir.provision_version_date",
+    enable_prefilter=False,
+)
 _BASE_DATE_SENTINEL = "0000-00-00"
 
 def _validate_provision_version_date(

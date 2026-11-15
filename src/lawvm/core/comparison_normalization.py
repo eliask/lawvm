@@ -6,10 +6,11 @@ used to repair source text, replay payloads, or legal tree state silently.
 
 from dataclasses import dataclass
 import re
-from typing import Literal
+from typing import Literal, cast
 from collections.abc import Callable, Mapping
 
 from lawvm.core.ir import IRNode
+from lawvm.core.regex_safety import compile_classifier_regex
 
 ComparisonRuleKind = Literal["translation", "literal", "regex", "placeholder", "callable"]
 TranslationTable = Mapping[int, str | int | None]
@@ -159,7 +160,14 @@ INLINE_TEXT_COMPARISON_RULES: tuple[ComparisonNormalizationRule, ...] = (
         rule_class="presentation_cleanup",
         kind="regex",
         description="Trim edge whitespace before inline text occurrence counting.",
-        pattern=re.compile(r"^\s+|\s+$"),
+        pattern=cast(
+            re.Pattern[str],
+            compile_classifier_regex(
+                r"^\s+|\s+$",
+                classifier_id="core.comparison_normalization.inline_text_trim",
+                enable_prefilter=False,
+            ),
+        ),
         replacement="",
     ),
     ComparisonNormalizationRule(
@@ -167,7 +175,14 @@ INLINE_TEXT_COMPARISON_RULES: tuple[ComparisonNormalizationRule, ...] = (
         rule_class="presentation_cleanup",
         kind="regex",
         description="Collapse XML and rendered whitespace for inline text occurrence counting.",
-        pattern=re.compile(r"\s+"),
+        pattern=cast(
+            re.Pattern[str],
+            compile_classifier_regex(
+                r"\s+",
+                classifier_id="core.comparison_normalization.inline_text_whitespace_collapse",
+                enable_prefilter=False,
+            ),
+        ),
         replacement=" ",
     ),
     ComparisonNormalizationRule(
@@ -175,7 +190,14 @@ INLINE_TEXT_COMPARISON_RULES: tuple[ComparisonNormalizationRule, ...] = (
         rule_class="presentation_cleanup",
         kind="regex",
         description="Remove source-display spaces before punctuation for inline text occurrence counting.",
-        pattern=re.compile(r"\s+([,.;:])"),
+        pattern=cast(
+            re.Pattern[str],
+            compile_classifier_regex(
+                r"\s+([,.;:])",
+                classifier_id="core.comparison_normalization.inline_text_punctuation_spacing",
+                enable_prefilter=False,
+            ),
+        ),
         replacement=r"\1",
     ),
     ComparisonNormalizationRule(
@@ -183,7 +205,14 @@ INLINE_TEXT_COMPARISON_RULES: tuple[ComparisonNormalizationRule, ...] = (
         rule_class="presentation_cleanup",
         kind="regex",
         description="Remove source-display spaces after opening parentheses for inline text occurrence counting.",
-        pattern=re.compile(r"([(])\s+"),
+        pattern=cast(
+            re.Pattern[str],
+            compile_classifier_regex(
+                r"([(])\s+",
+                classifier_id="core.comparison_normalization.inline_text_open_paren_spacing",
+                enable_prefilter=False,
+            ),
+        ),
         replacement=r"\1",
     ),
     ComparisonNormalizationRule(
@@ -197,7 +226,14 @@ INLINE_TEXT_COMPARISON_RULES: tuple[ComparisonNormalizationRule, ...] = (
             "closing paren as 'section 197 )' while the amending act's payload "
             "renders the same content as 'section 197)'. Comparison-only spacing."
         ),
-        pattern=re.compile(r"\s+([)\]])"),
+        pattern=cast(
+            re.Pattern[str],
+            compile_classifier_regex(
+                r"\s+([)\]])",
+                classifier_id="core.comparison_normalization.inline_text_close_paren_spacing",
+                enable_prefilter=False,
+            ),
+        ),
         replacement=r"\1",
     ),
 )
@@ -262,7 +298,14 @@ EDITORIAL_HYPHEN_WRAP_SPACE_RULE = ComparisonNormalizationRule(
         "(``the non- Federal cost share``) but a general OLRC/consolidation "
         "artifact. Comparison-only."
     ),
-    pattern=re.compile(r"(?<=\w-)\s+(?=\w)"),
+    pattern=cast(
+        re.Pattern[str],
+        compile_classifier_regex(
+            r"(?<=\w-)\s+(?=\w)",
+            classifier_id="core.comparison_normalization.editorial_hyphen_wrap_space",
+            enable_prefilter=False,
+        ),
+    ),
     replacement="",
 )
 
@@ -272,8 +315,16 @@ _SHARED_PRIMITIVE_RULE_ISSUES = validate_comparison_normalization_rules(
 if _SHARED_PRIMITIVE_RULE_ISSUES:
     raise ValueError("; ".join(_SHARED_PRIMITIVE_RULE_ISSUES))
 
-_INLINE_SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,.;:)\]])")
-_INLINE_SPACE_AFTER_OPEN_PAREN_RE = re.compile(r"([(])\s+")
+_INLINE_SPACE_BEFORE_PUNCT_RE = compile_classifier_regex(
+    r"\s+([,.;:)\]])",
+    classifier_id="core.comparison_normalization.inline_space_before_punct",
+    enable_prefilter=False,
+)
+_INLINE_SPACE_AFTER_OPEN_PAREN_RE = compile_classifier_regex(
+    r"([(])\s+",
+    classifier_id="core.comparison_normalization.inline_space_after_open_paren",
+    enable_prefilter=False,
+)
 
 
 def normalize_inline_comparison_text(text: str) -> str:
