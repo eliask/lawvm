@@ -228,12 +228,18 @@ def _source_xml_provider(
     source evidence custody, not source-horizon or legal-state admission.
     """
     from lawvm.corpus_store import get_corpus_store
+    from lawvm.finland.statute_id import engine_statute_id
 
-    source_ids = {statute_id}
+    # The corpus is engine-id keyed (``year/number``); the public runtime may be
+    # requested with the canonical ordering. Keep both forms in the closed
+    # population so a canonical base lookup cannot silently lose its bytes.
+    source_ids = {statute_id, engine_statute_id(statute_id)}
     for timeline in timelines.values():
         for version in timeline.versions:
             if version.source is not None and version.source.statute_id:
-                source_ids.add(version.source.statute_id)
+                source_sid = version.source.statute_id
+                source_ids.add(source_sid)
+                source_ids.add(engine_statute_id(source_sid))
     corpus = get_corpus_store(readonly=True)
     try:
         sources = MappingProxyType({sid: corpus.read_source(sid) for sid in sorted(source_ids)})
@@ -241,6 +247,9 @@ def _source_xml_provider(
         corpus.close()
 
     def read_source(sid: str) -> bytes | None:
+        engine_sid = engine_statute_id(sid)
+        if engine_sid in sources:
+            return sources[engine_sid]
         if sid not in sources:
             raise ValueError(
                 f"source outside runtime population: {sid!r}; "

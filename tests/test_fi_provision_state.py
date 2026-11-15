@@ -39,6 +39,27 @@ def _section(text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label="1", text=text)
 
 
+def test_source_xml_provider_reads_canonical_base_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.provision_state import _source_xml_provider
+
+    class _EngineOnlyCorpus:
+        def read_source(self, statute_id: str) -> bytes | None:
+            return b"<xml/>" if statute_id == "2024/482" else None
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(
+        "lawvm.corpus_store.get_corpus_store",
+        lambda **_kwargs: _EngineOnlyCorpus(),
+    )
+    provider = _source_xml_provider(statute_id="482/2024", timelines={})
+    assert provider("482/2024") == b"<xml/>"
+    assert provider("2024/482") == b"<xml/>"
+
+
 def _numbered_section(label: str, children: tuple[IRNode, ...]) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, children=children)
 
