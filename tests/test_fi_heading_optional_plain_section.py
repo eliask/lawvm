@@ -775,6 +775,10 @@ def test_generic_source_role_shortcut_is_refused_by_the_checker(
 def test_2022_1169_plain_scope_applies_fixed_date_commencement_grouping_lemma() -> None:
     request = _request("2022/1169", FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1)
     composition = body.compute_finland_body_fragment_composition(request)
+    contribution_keys = tuple(composition.cut2.account.ordered_contribution_keys)
+    assert len(contribution_keys) == 15
+    assert any("eid:sec_2" in key for key in contribution_keys)
+    assert any("eid:sec_4" in key for key in contribution_keys)
     assert composition.fpcp is not None
     assert composition.fpcp.account is not None
     assert any(

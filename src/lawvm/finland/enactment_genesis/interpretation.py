@@ -1496,7 +1496,9 @@ def _admit_plain_subsection(
 ) -> tuple[IRNode, tuple[tuple[str, PlainSectionComponentRole], ...]] | None:
     """One subsection: childless paragraph, intro list, or one table plus prose."""
     from lawvm.finland.original_enactment_source_completeness.content_families import (
+        SourceSpanRole,
         exclusion_from_subsection,
+        inline_from_subsection,
         table_from_subsection,
     )
 
@@ -1532,6 +1534,46 @@ def _admit_plain_subsection(
                             (p_occ.occurrence_id, PlainSectionComponentRole.CONTENT_TEXT),
                         )
                         return node, roles
+        inline = inline_from_subsection(
+            section_eid=section_eid,
+            section_occurrence_id=section_occurrence_id,
+            sub_occ=sub_occ,
+            by_id=by_id,
+            units=units,
+        )
+        if inline is not None:
+            content_text = "".join(span.text or "" for span in inline.spans)
+            node = IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label=subsection_label,
+                children=(IRNode(kind=IRNodeKind.CONTENT, text=content_text),),
+            )
+            roles: list[tuple[str, PlainSectionComponentRole]] = [
+                (
+                    sub_occ.occurrence_id,
+                    PlainSectionComponentRole.SUBSECTION,
+                ),
+                (
+                    content_occ.occurrence_id,
+                    PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER,
+                ),
+                (
+                    inline.paragraph_occurrence_id,
+                    PlainSectionComponentRole.CONTENT_TEXT,
+                ),
+            ]
+            for span in inline.spans:
+                if (
+                    span.role is SourceSpanRole.INLINE
+                    and span.inline_occurrence_id is not None
+                ):
+                    roles.append(
+                        (
+                            span.inline_occurrence_id,
+                            PlainSectionComponentRole.CONTENT_TEXT,
+                        )
+                    )
+            return node, tuple(roles)
     exclusion = exclusion_from_subsection(
         section_eid=section_eid,
         section_occurrence_id=section_occurrence_id,

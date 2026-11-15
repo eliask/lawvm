@@ -402,6 +402,25 @@ def _try_inline(
     if subsection is None:
         return None
     sub_occ, _sub_unit = subsection
+    return inline_from_subsection(
+        section_eid=section_eid,
+        section_occurrence_id=section.occurrence_id,
+        sub_occ=sub_occ,
+        by_id=by_id,
+        units=units,
+    )
+
+
+def inline_from_subsection(
+    *,
+    section_eid: str,
+    section_occurrence_id: str,
+    sub_occ: FinlandSourceStructuralOccurrence,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+) -> InlinePreservedParagraphContribution | None:
+    """One subsection whose paragraph carries inline ``<i>`` formatting."""
+
     sub_children = _element_children(
         sub_occ, by_id, units, boundary_comment_tails=True
     )
@@ -493,7 +512,7 @@ def _try_inline(
     contribution = InlinePreservedParagraphContribution(
         family_id=INLINE_PRESERVED_PARAGRAPH_FAMILY_ID,
         section_eid=section_eid,
-        section_occurrence_id=section.occurrence_id,
+        section_occurrence_id=section_occurrence_id,
         paragraph_occurrence_id=paragraph_occ.occurrence_id,
         spans=tuple(spans),
         unconsumed_sibling_occurrence_ids=(),
