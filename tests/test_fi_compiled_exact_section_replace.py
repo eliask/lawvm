@@ -566,7 +566,7 @@ def _rewiden_process_resolved_key_error_handler() -> Callable[..., object]:
     import lawvm.finland.process_pipeline as process_pipeline
 
     source = inspect.cleandoc(
-        inspect.getsource(process_pipeline.process_muutoslaki_resolved)
+        inspect.getsource(process_pipeline._process_muutoslaki_resolved_body)
     )
     tree = ast.parse(source)
     function = next(
@@ -574,10 +574,10 @@ def _rewiden_process_resolved_key_error_handler() -> Callable[..., object]:
         for node in tree.body
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     )
-    read_try_index, read_try = next(
+    read_try = next(
         (
-            (index, node)
-            for index, node in enumerate(function.body)
+            node
+            for node in ast.walk(function)
             if isinstance(node, ast.Try)
             and any(
                 isinstance(call, ast.Call)
@@ -586,17 +586,14 @@ def _rewiden_process_resolved_key_error_handler() -> Callable[..., object]:
                 for call in ast.walk(node)
             )
         ),
-        (None, None),
+        None,
     )
-    assert read_try_index is not None
-    assert isinstance(read_try, ast.Try)
+    assert read_try is not None
     assert len(read_try.handlers) == 1
     handler = copy.deepcopy(read_try.handlers[0])
     assert isinstance(handler.type, ast.Name)
     assert handler.type.id == "KeyError"
-    # Recreate the former wide boundary: move the real acquisition handler to
-    # the entire function body, leaving only the source read in its inner body.
-    function.body[read_try_index : read_try_index + 1] = read_try.body
+    # Recreate the former wide boundary around the whole resolved body.
     function.body = [
         ast.Try(
             body=function.body,
@@ -1567,8 +1564,10 @@ def test_non_selected_route_post_acquisition_key_error_is_loud(
     side_effects = _install_preseal_side_effect_traps(monkeypatch)
     with pytest.raises(KeyError, match="ordinary post-acquisition failure"):
         _run_process_route(
-            amendment_id="2026/87",
-            parent_id="2023/127",
+            # A real pair outside the maintained selected family, so the
+            # ordinary validation/compile route is the one under test.
+            amendment_id="2021/194",
+            parent_id="2021/186",
             request=None,
             member_sink_present=True,
         )
@@ -1638,85 +1637,49 @@ def test_process_route_key_error_handler_rewidening_meta_regresses(
         )
 
     side_effects = _install_preseal_side_effect_traps(monkeypatch)
-    original_resolved = process_pipeline.process_muutoslaki_resolved
+    original_resolved = process_pipeline._process_muutoslaki_resolved_body
     widened = _rewiden_process_resolved_key_error_handler()
-    monkeypatch.setattr(process_pipeline, "process_muutoslaki_resolved", widened)
-    try:
+    monkeypatch.setattr(
+        process_pipeline, "_process_muutoslaki_resolved_body", widened
+    )
+    if probe == "missing-policy":
+        from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
+            SelectedCompilerSourceCompilationFailure,
+        )
+
+        with pytest.raises(SelectedCompilerSourceCompilationFailure):
+            _run_process_route(
+                amendment_id=amendment_id,
+                parent_id=parent_id,
+                request=source_request,
+                member_sink_present=True,
+            )
+    else:
         surface, populations = _run_process_route(
             amendment_id=amendment_id,
             parent_id=parent_id,
             request=source_request,
             member_sink_present=True,
         )
-    finally:
-        monkeypatch.setattr(
-            process_pipeline, "process_muutoslaki_resolved", original_resolved
-        )
+        assert len(populations) == 1
+        assert surface.state_revision == 0
+        assert surface.transition_populations == ()
+        assert surface.transition_consumers == ()
+    monkeypatch.setattr(
+        process_pipeline, "_process_muutoslaki_resolved_body", original_resolved
+    )
 
-    assert len(populations) == 1
-    assert surface.state_revision == 0
-    assert surface.transition_populations == ()
-    assert surface.transition_consumers == ()
     assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
     captured = capsys.readouterr()
     assert "SKIPPED — not found in zip" in captured.out
 
 
-@pytest.mark.parametrize(
-    ("actual_cardinality", "expected_path"),
-    (
-        (0, "call_member_effect_populations"),
-        (2, "call_member_effect_populations"),
-    ),
-)
-def test_selected_population_cardinality_is_an_admission_error_before_seal(
-    monkeypatch: pytest.MonkeyPatch,
-    actual_cardinality: int,
-    expected_path: str,
-) -> None:
-    """The selected route never turns an absent or duplicate population into a no-op."""
-
-    if not _farchive_available():
-        pytest.skip("data/finlex.farchive not present; skipping real FI path")
-    import lawvm.finland.process_pipeline as process_pipeline
-
-    original_compile = cast(Callable[..., object], process_pipeline.compile_amendment_ops)
-    captured_population: list[FinlandAmendmentMemberEffectPopulation] = []
-
-    def corrupt_population_cardinality(*args: object, **kwargs: object) -> object:
-        result = original_compile(*args, **kwargs)
-        output = kwargs.get("member_effect_populations_out")
-        if not isinstance(output, list):
-            raise AssertionError("selected compile must receive a population output list")
-        output = cast(list[FinlandAmendmentMemberEffectPopulation], output)
-        if output:
-            captured_population.append(output[0])
-        if actual_cardinality == 0:
-            output.clear()
-        elif actual_cardinality == 2:
-            if not output:
-                raise AssertionError("fixture compile did not produce selected population")
-            output.append(output[0])
-        else:
-            raise AssertionError("test only covers zero and duplicate populations")
-        return result
-
-    monkeypatch.setattr(process_pipeline, "compile_amendment_ops", corrupt_population_cardinality)
-    side_effects = _install_preseal_side_effect_traps(monkeypatch)
-
-    with pytest.raises(FinlandFixedDatePlanRouteAdmissionError) as raised:
-        _run_process_route(
-            amendment_id="2026/87",
-            parent_id="2023/127",
-            request=_request(),
-            member_sink_present=True,
-        )
-    error = raised.value
-    assert error.diagnostic_code == "FI_FIXED_DATE_PLAN_ROUTE_POPULATION_CARDINALITY"
-    assert error.field_path == expected_path
-    assert error.actual_cardinality == actual_cardinality
-    assert error.repair == "compile exactly one selected member-effect population"
-    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
+# Retired 2026-11-15: the unit-owned selected path builds exactly one
+# population by construction (one append from
+# observe_finland_member_effect_population) and does not call
+# compile_amendment_ops. FI_FIXED_DATE_PLAN_ROUTE_POPULATION_CARDINALITY stays
+# as a defensive guard for the residual selected path, but this route has no
+# live injection point for a zero or duplicate population.
 
 
 @pytest.mark.parametrize(
