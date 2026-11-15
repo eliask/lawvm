@@ -273,6 +273,10 @@ def _surface_target_version_binding_wire(
         "language": node.language,
         "construction": node.construction,
     }
+    if node.target_subsection_labels:
+        payload["target_subsection_labels"] = node.target_subsection_labels
+    if len(node.cited_statute_chain) > 1:
+        payload["cited_statute_chain"] = node.cited_statute_chain
     if not omit_witness:
         payload["witness"] = _surface_witness_wire(node.witness, omit_witness=False)
     return payload

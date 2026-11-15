@@ -189,6 +189,7 @@ from lawvm.finland.johtolause.surface_model import (
 from lawvm.finland.source_language import (
     FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID,
     FI_TARGET_VERSION_BINDING_RULE_ID,
+    FI_TARGET_VERSION_CHAIN_LATEST_RULE_ID,
     SourceExpressionLanguageWitness,
     TargetVersionLanguageAdmissionProof,
     TargetVersionLanguageCandidate,
@@ -1276,6 +1277,8 @@ class _TargetVersionBindingEvidence:
     language: TargetVersionLanguage
     construction: TargetVersionConstruction
     target_labels: tuple[str, ...]
+    target_subsection_labels: tuple[str, ...]
+    cited_statute_chain: tuple[str, ...]
     rule_id: str
     source_span: tuple[int, int]
 
@@ -1311,6 +1314,40 @@ class _TargetVersionBindingProduct:
                 return evidence
         return ()
 
+    def evidence_for_operation(
+        self,
+        target_label: str,
+        subsection_label: str | None,
+    ) -> tuple[_TargetVersionBindingEvidence, ...]:
+        """Select evidence for one exact operation target.
+
+        Subsection-specific evidence applies only to that momentti (or its
+        descendants). A section-wide binding remains the incumbent fallback
+        when no more specific binding exists. This is the sidecar's target
+        granularity, not a second scope resolver.
+        """
+
+        evidence = self.evidence_for(target_label)
+        if subsection_label is None:
+            return tuple(
+                item
+                for item in evidence
+                if not item.target_subsection_labels
+            )
+        normalized_subsection = _norm_num_token(subsection_label)
+        specific = tuple(
+            item
+            for item in evidence
+            if normalized_subsection in item.target_subsection_labels
+        )
+        if specific:
+            return specific
+        return tuple(
+            item
+            for item in evidence
+            if not item.target_subsection_labels
+        )
+
     def recovery_binding_set(self) -> TargetVersionRecoveryBindingSet:
         """Project unique generic section evidence for body recovery.
 
@@ -1326,6 +1363,8 @@ class _TargetVersionBindingProduct:
             selected = evidence[0]
             if selected.construction is not TargetVersionConstruction.GENERIC:
                 continue
+            if selected.target_subsection_labels:
+                continue
             bindings.append(
                 TargetVersionRecoveryBinding(
                     target_label=target_label,
@@ -1338,6 +1377,27 @@ class _TargetVersionBindingProduct:
             bindings=tuple(bindings),
             rejected_target_labels=self.rejected_target_labels,
         )
+
+
+def _target_version_evidence_for_selector(
+    product: _TargetVersionBindingProduct | None,
+    selector: TargetSelector,
+) -> tuple[_TargetVersionBindingEvidence, ...]:
+    """Read the selector product for one operation target exactly once."""
+
+    if product is None:
+        return ()
+    target_view = _frontend_target_view(selector)
+    if target_view.target_unit_kind != "section" or not target_view.target_section:
+        return ()
+    return product.evidence_for_operation(
+        _norm_num_token(target_view.target_section),
+        (
+            str(target_view.target_paragraph)
+            if target_view.target_paragraph is not None
+            else None
+        ),
+    )
 
 
 def _build_target_version_binding_product(
@@ -1522,11 +1582,63 @@ def _build_target_version_binding_product(
         normalized_target_labels = tuple(
             _norm_num_token(label) for label in binding.target_labels
         )
+        normalized_subsection_labels = tuple(
+            dict.fromkeys(
+                label
+                for raw_label in binding.target_subsection_labels
+                if (label := _norm_num_token(raw_label))
+            )
+        )
+        raw_chain = (
+            binding.cited_statute_chain
+            if binding.cited_statute_chain
+            else (binding.cited_statute_id,)
+        )
+        cited_statute_chain = tuple(
+            _canonical_target_version_statute_id(
+                chain_id,
+                amendment_id=amendment_id,
+            )
+            for chain_id in raw_chain
+        )
+        if (
+            not cited_statute_chain
+            or any(not chain_id for chain_id in cited_statute_chain)
+            or cited_statute_chain[-1] != cited_id
+        ):
+            rejected_target_labels.update(
+                label for label in normalized_target_labels if label
+            )
+            findings.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "A cited-version selector carried an inconsistent "
+                            "citation chain and its targets were withheld."
+                        ),
+                        "reason_code": (
+                            "ELAB.TARGET_VERSION_SELECTOR_CHAIN_INVALID"
+                        ),
+                        "candidate_statute_ids": list(raw_chain),
+                        "selected_statute_id": cited_id,
+                        "source_snippet": source_snippet,
+                        "source_span": source_span,
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
+            continue
         evidence = _TargetVersionBindingEvidence(
             cited_statute_id=cited_id,
             language=binding.language,
             construction=binding.construction,
             target_labels=normalized_target_labels,
+            target_subsection_labels=normalized_subsection_labels,
+            cited_statute_chain=cited_statute_chain,
             rule_id=witness.rule_id,
             source_span=source_span,
         )
@@ -1543,6 +1655,55 @@ def _build_target_version_binding_product(
         )
         for label, evidence in sorted(label_to_binding_evidence.items())
     )
+    seen_chain_observations: set[
+        tuple[
+            tuple[str, ...],
+            tuple[str, ...],
+            tuple[str, ...],
+            tuple[int, int],
+        ]
+    ] = set()
+    for _label, evidence in evidence_by_label:
+        for item in evidence:
+            if len(item.cited_statute_chain) <= 1:
+                continue
+            observation_key = (
+                item.cited_statute_chain,
+                item.target_labels,
+                item.target_subsection_labels,
+                item.source_span,
+            )
+            if observation_key in seen_chain_observations:
+                continue
+            seen_chain_observations.add(observation_key)
+            findings.append(
+                Finding(
+                    kind="ELAB.TARGET_VERSION_SELECTOR_CHAIN_LATEST",
+                    role="observation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "One source-ordered cited-act chain selected its "
+                            "last citation as the target version."
+                        ),
+                        "rule_id": (
+                            FI_TARGET_VERSION_CHAIN_LATEST_RULE_ID
+                        ),
+                        "candidate_statute_ids": list(
+                            item.cited_statute_chain
+                        ),
+                        "selected_statute_id": item.cited_statute_id,
+                        "target_labels": list(item.target_labels),
+                        "target_subsection_labels": list(
+                            item.target_subsection_labels
+                        ),
+                        "source_span": list(item.source_span),
+                        "replay_authorized": False,
+                    },
+                    source_statute=amendment_id,
+                    blocking=False,
+                )
+            )
     return _TargetVersionBindingProduct(
         source_snippet=source_snippet,
         source_language=source_language,
@@ -1607,13 +1768,20 @@ def _coalesce_target_version_binding_evidence(
     """Collapse repeated witnesses for the same semantic source candidate."""
 
     grouped: dict[
-        tuple[str, TargetVersionLanguage, TargetVersionConstruction, str],
+        tuple[
+            str,
+            tuple[str, ...],
+            TargetVersionLanguage,
+            TargetVersionConstruction,
+            str,
+        ],
         list[_TargetVersionBindingEvidence],
     ] = {}
     for item in evidence:
         grouped.setdefault(
             (
                 item.cited_statute_id,
+                item.cited_statute_chain,
                 item.language,
                 item.construction,
                 item.rule_id,
@@ -1632,16 +1800,31 @@ def _coalesce_target_version_binding_evidence(
                     for label in item.target_labels
                 )
             ),
+            target_subsection_labels=tuple(
+                dict.fromkeys(
+                    label
+                    for item in items
+                    for label in item.target_subsection_labels
+                )
+            ),
+            cited_statute_chain=chain,
             rule_id=rule_id,
             source_span=min(item.source_span for item in items),
         )
-        for (cited_id, language, construction, rule_id), items in sorted(
+        for (
+            cited_id,
+            chain,
+            language,
+            construction,
+            rule_id,
+        ), items in sorted(
             grouped.items(),
             key=lambda item: (
                 item[0][0],
-                item[0][1].value,
+                item[0][1],
                 item[0][2].value,
-                item[0][3],
+                item[0][3].value,
+                item[0][4],
             ),
         )
     )
@@ -1810,15 +1993,23 @@ def _target_version_binding_pass_is_stable(
         return True
     rejected_target_labels = binding_product.rejected_target_labels
     for op in ops:
+        target_view = _frontend_target_view(op.target_selector)
         if (
-            _frontend_target_view(op.target_selector).target_unit_kind != "section"
-            or not _frontend_target_view(op.target_selector).target_section
+            target_view.target_unit_kind != "section"
+            or not target_view.target_section
         ):
             continue
-        target_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
+        target_norm = _norm_num_token(target_view.target_section)
         if target_norm in rejected_target_labels:
             return False
-        binding_evidence = binding_product.evidence_for(target_norm)
+        binding_evidence = binding_product.evidence_for_operation(
+            target_norm,
+            (
+                str(target_view.target_paragraph)
+                if target_view.target_paragraph is not None
+                else None
+            ),
+        )
         if not binding_evidence:
             continue
         if len(binding_evidence) != 1 or op.lo is None:
@@ -1950,13 +2141,23 @@ def _attach_target_version_selectors(
 
     patched: list[AmendmentOp] = []
     for op in ops:
-        if _frontend_target_view(op.target_selector).target_unit_kind != "section" or not _frontend_target_view(op.target_selector).target_section:
+        target_view = _frontend_target_view(op.target_selector)
+        if target_view.target_unit_kind != "section" or not target_view.target_section:
             patched.append(op)
             continue
-        target_norm = _norm_num_token(_frontend_target_view(op.target_selector).target_section)
+        target_norm = _norm_num_token(target_view.target_section)
         if target_norm in rejected_target_labels:
             continue
-        binding_evidence = list(binding_product.evidence_for(target_norm))
+        binding_evidence = list(
+            binding_product.evidence_for_operation(
+                target_norm,
+                (
+                    str(target_view.target_paragraph)
+                    if target_view.target_paragraph is not None
+                    else None
+                ),
+            )
+        )
         if not binding_evidence:
             patched.append(op)
             continue
@@ -8816,8 +9017,9 @@ def _enrich_ops_from_amendment_tree(
             _MIXED_EXPLICIT_TARGET_TAG in enriched[-1].extraction_provenance_tags
             and (
                 target_version_binding_product is None
-                or not target_version_binding_product.evidence_for(
-                    _frontend_target_view(enriched[-1].target_selector).target_section or ""
+                or not _target_version_evidence_for_selector(
+                    target_version_binding_product,
+                    enriched[-1].target_selector,
                 )
             )
         ):
@@ -10412,13 +10614,23 @@ def _body_text_for_temporary_op(
 
     if muutos_tree is None:
         return ""
+    return _section_payload_text_from_tree(muutos_tree, target_label)
 
-    for section in muutos_tree.findall(".//{*}section"):
+
+def _section_payload_text_from_tree(
+    tree: "etree._Element",
+    section_label: str,
+) -> str:
+    """Return one section's payload text from the canonical source tree."""
+
+    target_label = _norm_num_token(section_label)
+    if not target_label:
+        return ""
+    for section in tree.findall(".//{*}section"):
         num_el = section.find("{*}num")
         if num_el is None or not num_el.text:
             continue
-        section_label = _normalize_source_section_num(num_el.text)
-        if section_label != target_label:
+        if _normalize_source_section_num(num_el.text) != target_label:
             continue
         content_nodes = section.findall(".//{*}content")
         if content_nodes:
@@ -10428,6 +10640,22 @@ def _body_text_for_temporary_op(
             )
         return etree.tostring(section, method="text", encoding="unicode")
     return ""
+
+
+def explicit_payload_fixed_term_expiry_date_from_source(
+    source_bytes: bytes,
+    section_label: str,
+) -> date | None:
+    """Reconstruct a payload-local fixed-term expiry from the raw source."""
+
+    text = _section_payload_text_from_tree(
+        etree.fromstring(source_bytes),
+        section_label,
+    )
+    if not text:
+        return None
+    parsed = parse_whole_law_validity(_normalize_fi_parse_text(text))
+    return parsed.valid_until if parsed is not None else None
 
 
 def _tag_temporary_ops(

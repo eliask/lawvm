@@ -336,14 +336,23 @@ def _expand_section_label_range(labels: list[str]) -> tuple[str, ...]:
 _TARGET_VERSION_SOURCE_WORDS = frozenset(
     {
         "laissa",
+        "laeissa",
         "lailla",
+        "laeilla",
         "lakiin",
+        "lakeihin",
         "asetuksessa",
+        "asetuksissa",
         "asetuksella",
+        "asetuksilla",
         "asetukseen",
+        "asetuksiin",
         "päätöksessä",
+        "päätöksissä",
         "päätöksellä",
+        "päätöksillä",
         "päätökseen",
+        "päätöksiin",
     }
 )
 
@@ -352,22 +361,45 @@ def _is_target_version_source_word(token: Token) -> bool:
     return token.text.lower() in _TARGET_VERSION_SOURCE_WORDS
 
 
-def _target_version_cite_index_after_source_word(
+def _target_version_cite_chain(
     tokens: list[Token],
     source_word_index: int,
     span_end: int,
-) -> int | None:
-    next_index = source_word_index + 1
-    if next_index < span_end and tokens[next_index].cat == "CITE":
-        return next_index
-    if (
-        next_index + 1 < span_end
-        and tokens[next_index].cat == "PUNCT"
-        and tokens[next_index].text == "("
-        and tokens[next_index + 1].cat == "CITE"
-    ):
-        return next_index + 1
-    return None
+) -> tuple[int, ...]:
+    """Return the source-ordered CITE indexes owned by one provenance word.
+
+    The chain form ``laeissa 1360/2010 ja 1242/2011`` is one construction.
+    Only the immediately following CITE list, joined by comma/conjunction, is
+    admitted; a structural target or another source word ends the chain.
+    """
+
+    def _cite_at(index: int) -> int | None:
+        if index < span_end and tokens[index].cat == "CITE":
+            return index
+        if (
+            index + 1 < span_end
+            and tokens[index].cat == "PUNCT"
+            and tokens[index].text == "("
+            and tokens[index + 1].cat == "CITE"
+        ):
+            return index + 1
+        return None
+
+    first = _cite_at(source_word_index + 1)
+    if first is None:
+        return ()
+    chain = [first]
+    index = first + 1
+    while index < span_end:
+        if tokens[index].cat in {"COMMA", "CONJ"}:
+            index += 1
+            continue
+        following = _cite_at(index)
+        if following is None:
+            break
+        chain.append(following)
+        index = following + 1
+    return tuple(chain)
 
 
 def _source_word_has_target_version_cite(
@@ -377,9 +409,68 @@ def _source_word_has_target_version_cite(
 ) -> bool:
     return (
         _is_target_version_source_word(tokens[source_word_index])
-        and _target_version_cite_index_after_source_word(tokens, source_word_index, span_end)
-        is not None
+        and bool(_target_version_cite_chain(tokens, source_word_index, span_end))
     )
+
+
+def _target_version_subsection_target(
+    tokens: list[Token],
+    start: int,
+    end: int,
+) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    """Read one local ``N §:n K momentti`` provenance target.
+
+    This is deliberately narrower than the general section-label scanner.
+    It fires only when the local phrase contains exactly one PYKALA and every
+    token after that PYKALA is a numeric momentti list. Phrases with leading
+    dates, ``johdantokappale`` or multiple section labels stay on the
+    incumbent section-wide scanner.
+    """
+
+    pykala_indexes = tuple(
+        index
+        for index in range(start, end)
+        if tokens[index].cat == "PYKALA"
+    )
+    if len(pykala_indexes) != 1:
+        return None
+    pykala_index = pykala_indexes[0]
+    if sum(
+        1
+        for index in range(start, pykala_index)
+        if tokens[index].cat == "NUM"
+    ) != 1:
+        return None
+
+    label_index = pykala_index - 1
+    letters: list[str] = []
+    while label_index >= start and tokens[label_index].cat == "LETTER":
+        letters.append(tokens[label_index].text)
+        label_index -= 1
+    if label_index < start or tokens[label_index].cat != "NUM":
+        return None
+    section_label = (
+        tokens[label_index].text
+        + "".join(reversed(letters))
+    ).lower()
+
+    subsections: list[str] = []
+    saw_momentti = False
+    index = pykala_index + 1
+    while index < end:
+        token = tokens[index]
+        if token.cat == "NUM":
+            subsections.append(token.text)
+        elif token.cat in {"COMMA", "CONJ"}:
+            pass
+        elif token.cat == "MOMENTTI":
+            saw_momentti = True
+        else:
+            return None
+        index += 1
+    if subsections and not saw_momentti:
+        return None
+    return (section_label,), tuple(subsections)
 
 
 def _previous_section_labels_for_provenance(tokens: list[Token], provenance_start: int) -> tuple[str, ...]:
@@ -469,18 +560,36 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
                 k += 1
             if k >= span_end:
                 break
-            cite_index = _target_version_cite_index_after_source_word(tokens, k, span_end)
-            if cite_index is None:
+            cite_chain = _target_version_cite_chain(tokens, k, span_end)
+            if not cite_chain:
                 break
-            target_labels = _section_labels_from_tokens(tokens, labels_start, k)
+            cite_index = cite_chain[-1]
+            local_target = _target_version_subsection_target(
+                tokens,
+                labels_start,
+                k,
+            )
+            if local_target is not None:
+                target_labels, target_subsection_labels = local_target
+            else:
+                target_labels = _section_labels_from_tokens(
+                    tokens,
+                    labels_start,
+                    k,
+                )
+                target_subsection_labels = ()
             if not target_labels:
                 target_labels = _previous_section_labels_for_provenance(tokens, i)
+                target_subsection_labels = ()
             if target_labels:
-                cited_statute_id = _normalize_cited_statute_id(tokens[cite_index].text)
+                cited_statute_chain = tuple(
+                    _normalize_cited_statute_id(tokens[chain_index].text)
+                    for chain_index in cite_chain
+                )
                 results.append(
                     SurfaceTargetVersionBinding(
                         target_labels=target_labels,
-                        cited_statute_id=cited_statute_id,
+                        cited_statute_id=cited_statute_chain[-1],
                         language=target_version_language(
                             labels_start,
                             cite_index,
@@ -490,6 +599,8 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
                             rule_id=FI_TARGET_VERSION_BINDING_RULE_ID,
                             source_span=(labels_start, cite_index + 1),
                         ),
+                        target_subsection_labels=target_subsection_labels,
+                        cited_statute_chain=cited_statute_chain,
                     )
                 )
             k = cite_index + 1

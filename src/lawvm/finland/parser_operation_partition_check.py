@@ -10,7 +10,13 @@ from enum import Enum
 from typing import ClassVar, cast, final
 
 from lawvm.core.clause_ast import ClauseAstLoweringDiagnostic
-from lawvm.core.ir import LegalAddress, LegalOperation, OperationOccurrenceDerivation, OperationSource
+from lawvm.core.ir import (
+    LegalAddress,
+    LegalOperation,
+    OperationOccurrenceDerivation,
+    OperationSource,
+    TargetVersionDependency,
+)
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.statute_validity import expires_on_from_valid_until
@@ -25,8 +31,20 @@ from lawvm.finland.frontend_compile import (
     _LegalOperationProduct,
     _amendment_op_value_root,
     _source_anchor_from_parse_witness,
+    explicit_payload_fixed_term_expiry_date_from_source,
 )
 from lawvm.finland.helpers import _norm_num_token, canonical_fi_clause_label
+from lawvm.finland.op_provenance import (
+    ConfidenceTier,
+    RecognitionCoverage,
+    RecognizerId,
+    Recovered,
+    RecoverySurface,
+)
+from lawvm.finland.source_language import (
+    FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID,
+    FI_TARGET_VERSION_BINDING_RULE_ID,
+)
 from lawvm.finland.johtolause import ClauseParseResult
 from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
 from lawvm.finland.johtolause.source_expression_denominator import (
@@ -46,7 +64,15 @@ from lawvm.finland.johtolause.source_expression_population import (
     SourceExpressionForm,
     SourceExpressionScopeKind,
 )
-from lawvm.finland.ops import AmendmentOp, OpType, ScopeConfidence
+from lawvm.finland.ops import (
+    AmendmentOp,
+    OpType,
+    ScopeConfidence,
+    ScopeResolutionConfidence,
+    ScopeResolutionSource,
+    TargetSelectorCodecV1,
+    _lo_target_record,
+)
 from lawvm.finland.parser_denominator_eligibility import (
     EligibleExactWholeSectionReplace,
     ExactWholeSectionReplaceEligibilityUnavailable,
@@ -83,6 +109,19 @@ _ORDINARY_OUTSIDE_PARTITION_REASONS = frozenset({
     FinlandExactWholeSectionReplaceOutsideReason.NUMERIC_INTERVAL,
 })
 
+# A mixed population has at least one eligible exact whole-section Replace.
+# The remaining expressions are different construction families and stay on
+# the incumbent ordinary stream; this does not authorize mutation or widen the
+# all-Outside handoff above.
+_MIXED_OUTSIDE_PARTITION_REASONS = frozenset({
+    FinlandExactWholeSectionReplaceOutsideReason.ACTION_OUTSIDE_REPLACE,
+    FinlandExactWholeSectionReplaceOutsideReason.FORM_OUTSIDE_SUFFIX_SECTION,
+    FinlandExactWholeSectionReplaceOutsideReason.SECTION_SUBREFERENCE,
+    FinlandExactWholeSectionReplaceOutsideReason.RENUMBER,
+    FinlandExactWholeSectionReplaceOutsideReason.NON_PROFILE_CONTINUATION,
+    FinlandExactWholeSectionReplaceOutsideReason.NON_SECTION_TARGET,
+})
+
 _OUTSIDE_FORWARD_SELECTION_UNAVAILABLE_REASONS = frozenset({
     FinlandExactWholeSectionReplaceUnavailableReason.SELECTION_WITHHELD,
     FinlandExactWholeSectionReplaceUnavailableReason.SELECTION_UNAVAILABLE,
@@ -95,6 +134,16 @@ def _outside_terminal_admits_ordinary_partition(
     if type(terminal) is not OutsideExactWholeSectionReplaceFamily:
         return None
     if terminal.reason not in _ORDINARY_OUTSIDE_PARTITION_REASONS:
+        return None
+    return terminal.reason
+
+
+def _mixed_outside_terminal_admits_ordinary_partition(
+    terminal: object,
+) -> FinlandExactWholeSectionReplaceOutsideReason | None:
+    if type(terminal) is not OutsideExactWholeSectionReplaceFamily:
+        return None
+    if terminal.reason not in _MIXED_OUTSIDE_PARTITION_REASONS:
         return None
     return terminal.reason
 
@@ -704,7 +753,7 @@ def _partition_source(
         if metadata.expiry_date is not None and not scoped_expiry
         else ""
     )
-    section = operation.target.path[-1][1]
+    target_kind, section = operation.target.path[-1]
     chapter = next((label for kind, label in operation.target.path if kind == "chapter"), None)
     for row in metadata.provision_expiry_overrides:
         if (
@@ -722,6 +771,13 @@ def _partition_source(
             and (row.chapter is None or _norm_num_token(chapter or "") == _norm_num_token(row.chapter))
         ):
             expires = expires_on_from_valid_until(row.expiry).isoformat()
+    if not expires and target_kind == "section":
+        payload_expiry = explicit_payload_fixed_term_expiry_date_from_source(
+            inputs.raw_source_bytes,
+            section,
+        )
+        if payload_expiry is not None:
+            expires = expires_on_from_valid_until(payload_expiry).isoformat()
     anchor = _source_anchor_from_parse_witness(
         source_artifact_id=amendment_id,
         source_bytes=inputs.raw_source_bytes,
@@ -737,6 +793,365 @@ def _partition_source(
         raw_text=inputs.acquired_clause_text.strip(),
         source_anchor=anchor if anchor is not None else metadata.source_anchor,
     )
+
+
+_BASE_UNIQUE_SECTION_SCOPE_TAG = "chapter_scope_from_base_unique_section"
+_BASE_UNIQUE_DESCENDANT_SCOPE_TAG = "chapter_scope_from_base_unique_descendant"
+_CARRY_FORWARD_SCOPE_TAG = "chapter_scope_carry_forward"
+_LETTER_SUFFIX_STEM_HOST_SCOPE_TAG = "chapter_scope_from_letter_suffix_stem_host"
+_CITED_VERSION_SCOPE_TAG = "chapter_scope_from_cited_version_binding"
+_CITED_VERSION_LIVE_UNIQUE_SCOPE_TAG = (
+    "chapter_scope_from_live_unique_substantive_section"
+)
+_NAMED_SCOPE_WITNESS_RULES = {
+    _CARRY_FORWARD_SCOPE_TAG: frozenset(
+        {"fi_letter_suffix_stem_host_chapter_scope"}
+    ),
+    _LETTER_SUFFIX_STEM_HOST_SCOPE_TAG: frozenset(
+        {"fi.letter_suffix_descendant_scope_from_stem.v1"}
+    ),
+}
+
+
+def _is_exact_scope_recovery_provenance(
+    provenance: object,
+    *,
+    tag: str,
+) -> bool:
+    if type(provenance) is not Recovered:
+        return False
+    return (
+        provenance.surface is RecoverySurface.SCOPE
+        and provenance.recognizer_ids == frozenset({RecognizerId(tag)})
+        and provenance.tier is ConfidenceTier.ANCHORED
+        and provenance.coverage == RecognitionCoverage()
+        and provenance.from_fallback_provenance is False
+    )
+
+
+def _admit_named_chapter_scope_enrichment(
+    *,
+    expected: AmendmentOp,
+    expected_lo: LegalOperation,
+    after: AmendmentOp,
+    tag: str,
+    source: ScopeResolutionSource,
+    require_lo_scope_confidence: bool = True,
+    require_op_scope: bool = True,
+    require_lo_provenance_tag: bool = True,
+    require_scope_provenance_tag: bool = True,
+    scope_confidence: ScopeResolutionConfidence = (
+        ScopeResolutionConfidence.INFERRED
+    ),
+) -> tuple[AmendmentOp, LegalOperation] | None:
+    """Admit one exact named chapter-scope enrichment.
+
+    The first lowering can know a section only by label.  The scope resolver
+    may later add the unique immutable-base or carry-forward chapter for that
+    section.  This admission checks the complete delta: one chapter segment
+    inserted before the section, the exact tag, and the exact typed witness.
+    Any other target, tag, confidence, or payload change remains a
+    disagreement.
+    """
+
+    if type(after.lo) is not LegalOperation:
+        return None
+    after_lo = after.lo
+    before_path = expected_lo.target.path
+    after_path = after_lo.target.path
+    section_positions = tuple(
+        index for index, (kind, _label) in enumerate(before_path) if kind == "section"
+    )
+    if len(section_positions) != 1:
+        return None
+    section_index = section_positions[0]
+    if len(after_path) != len(before_path) + 1:
+        return None
+    if after_path[:section_index] != before_path[:section_index]:
+        return None
+    if after_path[section_index][0] != "chapter":
+        return None
+    chapter = after_path[section_index][1]
+    if not chapter:
+        return None
+    if after_path[section_index + 1 :] != before_path[section_index:]:
+        return None
+    expected_lo_tags = (
+        (
+            *expected_lo.provenance_tags,
+            tag,
+        )
+        if require_lo_provenance_tag
+        else expected_lo.provenance_tags
+    )
+    if after_lo.provenance_tags != expected_lo_tags:
+        return None
+    expected_scope_tags = (
+        (
+            *expected.scope_provenance_tags,
+            tag,
+        )
+        if require_scope_provenance_tag
+        else expected.scope_provenance_tags
+    )
+    if after.scope_provenance_tags != expected_scope_tags:
+        return None
+    expected_scope = ScopeConfidence(
+        tag=tag,
+        source=source,
+        confidence=scope_confidence,
+        resolved_chapter=chapter,
+    )
+    if require_lo_scope_confidence:
+        if after_lo.scope_confidence != expected_scope:
+            return None
+    elif (
+        after_lo.scope_confidence is not None
+        and after_lo.scope_confidence != expected_scope
+    ):
+        return None
+    if require_op_scope:
+        if after.scope_confidence != expected_scope:
+            return None
+    elif after.scope_confidence != expected.scope_confidence:
+        return None
+    target_version_statute_id = after.target_version_statute_id
+    if source is ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY:
+        if target_version_statute_id is not None and (
+            type(target_version_statute_id) is not str
+            or not target_version_statute_id
+        ):
+            return None
+    elif target_version_statute_id != expected.target_version_statute_id:
+        return None
+    admitted_provenance = after._provenance
+    if admitted_provenance != expected._provenance and not (
+        _is_exact_scope_recovery_provenance(admitted_provenance, tag=tag)
+    ):
+        return None
+    allowed_witness_rules = _NAMED_SCOPE_WITNESS_RULES.get(tag, frozenset())
+    lo_witness_rule_id = after_lo.witness_rule_id
+    if (
+        lo_witness_rule_id != expected_lo.witness_rule_id
+        and lo_witness_rule_id not in allowed_witness_rules
+    ):
+        return None
+    op_witness_rule_id = after.witness_rule_id
+    if (
+        op_witness_rule_id != expected.witness_rule_id
+        and op_witness_rule_id not in allowed_witness_rules
+    ):
+        return None
+    enriched_lo = replace(
+        expected_lo,
+        target=LegalAddress(path=after_path),
+        provenance_tags=expected_lo_tags,
+        scope_confidence=after_lo.scope_confidence,
+        witness_rule_id=lo_witness_rule_id,
+    )
+    enriched = replace(
+        expected,
+        lo=enriched_lo,
+        target_selector=TargetSelectorCodecV1.from_legacy(
+            _lo_target_record(enriched_lo)
+        ),
+        scope_provenance_tags=expected_scope_tags,
+        scope_confidence=(
+            expected_scope
+            if require_op_scope
+            else expected.scope_confidence
+        ),
+        target_version_statute_id=target_version_statute_id,
+        _provenance=admitted_provenance,
+        witness_rule_id=op_witness_rule_id,
+    )
+    if after != enriched:
+        return None
+    return enriched, enriched_lo
+
+
+_TARGET_VERSION_DEPENDENCY_RULE_IDS = frozenset(
+    {
+        FI_TARGET_VERSION_BINDING_RULE_ID,
+        FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID,
+    }
+)
+
+
+def _canonical_target_version_dependency_path(
+    path: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...]:
+    scoped: list[tuple[str, str]] = []
+    for kind, label in path:
+        scoped.append((kind, label))
+        if kind == "section":
+            break
+    return tuple(scoped)
+
+
+def _admit_target_version_selector_enrichment(
+    *,
+    expected: AmendmentOp,
+    expected_lo: LegalOperation,
+    after: AmendmentOp,
+) -> tuple[AmendmentOp, LegalOperation] | None:
+    """Admit one typed cited-version dependency attached after parsing."""
+
+    cited_statute_id = after.target_version_statute_id
+    if (
+        type(cited_statute_id) is not str
+        or not cited_statute_id.strip()
+        or cited_statute_id != cited_statute_id.strip()
+    ):
+        return None
+    cited_year, _, cited_number = cited_statute_id.partition("/")
+    if not (
+        len(cited_year) == 4
+        and cited_year.isdigit()
+        and cited_number.isdigit()
+    ):
+        return None
+    after_lo = after.lo
+    if type(after_lo) is not LegalOperation:
+        return None
+    dependency = after_lo.target_version_dependency
+    if dependency is None:
+        if after_lo != expected_lo:
+            return None
+    else:
+        if type(dependency) is not TargetVersionDependency:
+            return None
+        if dependency.source_statute_id != cited_statute_id:
+            return None
+        if dependency.rule_id not in _TARGET_VERSION_DEPENDENCY_RULE_IDS:
+            return None
+        if dependency.target.path != (
+            _canonical_target_version_dependency_path(after_lo.target.path)
+        ):
+            return None
+        if (
+            replace(
+                after_lo,
+                target_version_dependency=expected_lo.target_version_dependency,
+            )
+            != expected_lo
+        ):
+            return None
+    if (
+        replace(
+            after,
+            lo=expected.lo,
+            target_version_statute_id=expected.target_version_statute_id,
+        )
+        != expected
+    ):
+        return None
+    return after, after_lo
+
+
+def _admit_base_unique_section_chapter_scope(
+    *,
+    expected: AmendmentOp,
+    expected_lo: LegalOperation,
+    after: AmendmentOp,
+) -> tuple[AmendmentOp, LegalOperation] | None:
+    return _admit_named_chapter_scope_enrichment(
+        expected=expected,
+        expected_lo=expected_lo,
+        after=after,
+        tag=_BASE_UNIQUE_SECTION_SCOPE_TAG,
+        source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+    )
+
+
+def _admit_known_chapter_scope_enrichment(
+    *,
+    expected: AmendmentOp,
+    expected_lo: LegalOperation,
+    after: AmendmentOp,
+    allow_cited_version_scope: bool = False,
+) -> tuple[AmendmentOp, LegalOperation] | None:
+    known = (
+        (
+            _BASE_UNIQUE_SECTION_SCOPE_TAG,
+            ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+            True,
+            True,
+            True,
+            ScopeResolutionConfidence.INFERRED,
+        ),
+        (
+            _BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
+            ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+            True,
+            True,
+            True,
+            ScopeResolutionConfidence.INFERRED,
+        ),
+        (
+            _CARRY_FORWARD_SCOPE_TAG,
+            ScopeResolutionSource.CARRY_FORWARD,
+            True,
+            True,
+            True,
+            ScopeResolutionConfidence.INFERRED,
+        ),
+        (
+            _LETTER_SUFFIX_STEM_HOST_SCOPE_TAG,
+            ScopeResolutionSource.LIVE_STEM_HOST,
+            True,
+            True,
+            True,
+            ScopeResolutionConfidence.INFERRED,
+        ),
+    )
+    if allow_cited_version_scope:
+        # A cited-version selector fixes the exact section identity. The live
+        # topology may then supply the enclosing chapter when the cited body
+        # itself is a section-only amendment. Without the selector this
+        # fallback remains untyped and is not admitted.
+        known = (
+            *known,
+            (
+                _CITED_VERSION_SCOPE_TAG,
+                ScopeResolutionSource.EXPLICIT_CHUNK,
+                True,
+                False,
+                False,
+                ScopeResolutionConfidence.EXPLICIT,
+            ),
+            (
+                _CITED_VERSION_LIVE_UNIQUE_SCOPE_TAG,
+                ScopeResolutionSource.LIVE_UNIQUE_SECTION,
+                False,
+                True,
+                False,
+                ScopeResolutionConfidence.INFERRED,
+            ),
+        )
+    for (
+        tag,
+        source,
+        require_op_scope,
+        require_lo_provenance_tag,
+        require_scope_provenance_tag,
+        scope_confidence,
+    ) in known:
+        admitted = _admit_named_chapter_scope_enrichment(
+            expected=expected,
+            expected_lo=expected_lo,
+            after=after,
+            tag=tag,
+            source=source,
+            require_lo_scope_confidence=False,
+            require_op_scope=require_op_scope,
+            require_lo_provenance_tag=require_lo_provenance_tag,
+            require_scope_provenance_tag=require_scope_provenance_tag,
+            scope_confidence=scope_confidence,
+        )
+        if admitted is not None:
+            return admitted
+    return None
 
 
 def check_parser_operation_partition(
@@ -945,6 +1360,12 @@ def check_parser_operation_partition(
     rebuilt: list[ParserOperationExpressionCandidates] = []
     selected: list[AmendmentOp] = []
     ordinary: list[AmendmentOp] = []
+    selected_expression_roots = {
+        terminal.source_unit_root
+        for terminal in eligibility_check.account.terminals
+        if type(terminal) is EligibleExactWholeSectionReplace
+    }
+    mixed_selected_population = bool(selected_expression_roots)
     for expression in denominator.expressions:
         originals = tuple(op for op in original if _partition_witness_matches(op, expression))
         normals = tuple(
@@ -970,6 +1391,10 @@ def check_parser_operation_partition(
         terminal = terminals[0]
         is_selected = type(terminal) is EligibleExactWholeSectionReplace
         outside_reason = _outside_terminal_admits_ordinary_partition(terminal)
+        if outside_reason is None and mixed_selected_population:
+            outside_reason = _mixed_outside_terminal_admits_ordinary_partition(
+                terminal
+            )
         if not is_selected and outside_reason is None:
             reject(
                 ParserOperationPartitionCheckCode.UNSUPPORTED_TERMINAL,
@@ -1106,18 +1531,71 @@ def check_parser_operation_partition(
             source_statute=inputs.affecting_work_id,
             source_issue_date=inputs.metadata.source_issue_date,
             source_title=inputs.metadata.source_title,
+            is_temporary=(
+                expected_lo.source is not None
+                and bool(expected_lo.source.expires)
+            ),
         )
+        base_provenance = expected._provenance
+        base_stamped_recognizers = expected._stamped_recognizers
+        base_from_fallback = expected._from_fallback
         if (
             type(after.lo) is not LegalOperation
-            or after != expected
             or after.lo.payload is not before.payload
             or after.lo.parse_witness is not before.parse_witness
             or after.lo.producer_occurrence_derivation is not before.producer_occurrence_derivation
-            or type(after._provenance) is not type(expected._provenance)
-            or after._provenance != expected._provenance
+        ):
+            reject(
+                ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+                f"normalized_operations[{index}]",
+                "changes beyond local codec id and source stamp",
+            )
+            continue
+        if after != expected:
+            scope_only_after = after
+            if after.lo is not None:
+                scope_only_after = replace(
+                    after,
+                    target_version_statute_id=(
+                        expected.target_version_statute_id
+                    ),
+                    lo=replace(
+                        after.lo,
+                        target_version_dependency=(
+                            expected_lo.target_version_dependency
+                        ),
+                    ),
+                )
+            admitted = _admit_known_chapter_scope_enrichment(
+                expected=expected,
+                expected_lo=expected_lo,
+                after=scope_only_after,
+                allow_cited_version_scope=bool(
+                    after.target_version_statute_id
+                ),
+            )
+            if admitted is not None:
+                expected, expected_lo = admitted
+            if after != expected:
+                admitted = _admit_target_version_selector_enrichment(
+                    expected=expected,
+                    expected_lo=expected_lo,
+                    after=after,
+                )
+                if admitted is None:
+                    reject(
+                        ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+                        f"normalized_operations[{index}]",
+                        "changes beyond local codec id and source stamp",
+                    )
+                    continue
+                expected, expected_lo = admitted
+        if (
+            after._provenance
+            not in (base_provenance, expected._provenance)
             or type(after._stamped_recognizers) is not frozenset
-            or after._stamped_recognizers != expected._stamped_recognizers
-            or after._from_fallback is not expected._from_fallback
+            or after._stamped_recognizers != base_stamped_recognizers
+            or after._from_fallback is not base_from_fallback
         ):
             reject(
                 ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,

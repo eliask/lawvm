@@ -649,6 +649,13 @@ class SurfaceTargetVersionBinding:
     ownership without pretending it is part of the structural target list.
     ``language`` preserves an explicit Finnish/Swedish wording qualifier; it
     remains unspecified when the syntax did not own one.
+
+    ``target_subsection_labels`` narrows the selector to exact momentit when
+    the source phrase names them (``65 c §:n 1 momentti``). An empty tuple
+    keeps the incumbent section-wide selector. ``cited_statute_chain`` retains
+    a source-ordered ``laeissa A ja B`` chain; ``cited_statute_id`` is the
+    source-last cited act, selected by
+    ``FI_TARGET_VERSION_CHAIN_LATEST_RULE_ID``.
     """
 
     target_labels: tuple[str, ...]
@@ -656,6 +663,8 @@ class SurfaceTargetVersionBinding:
     language: TargetVersionLanguage = TargetVersionLanguage.UNSPECIFIED
     construction: TargetVersionConstruction = TargetVersionConstruction.GENERIC
     witness: SurfaceWitness | None = None
+    target_subsection_labels: tuple[str, ...] = ()
+    cited_statute_chain: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

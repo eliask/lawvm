@@ -768,6 +768,31 @@ def test_extract_target_version_bindings_preserves_wording_languages() -> None:
     ]
 
 
+def test_extract_target_version_bindings_plural_chain_and_subsection_targets() -> None:
+    tokens = tokenize(
+        "muutetaan Finanssivalvonnasta annetun lain (878/2008) 65 b § ja "
+        "65 c §:n 1 ja 3 momentti, sellaisina kuin ne ovat, 65 b § laeissa "
+        "1360/2010 ja 1242/2011, 65 c §:n 1 momentti laissa 1360/2010 ja "
+        "65 c §:n 3 momentti laissa 1242/2011, seuraavasti:"
+    )
+
+    bindings = extract_target_version_bindings(tokens)
+
+    assert [
+        (
+            binding.target_labels,
+            binding.target_subsection_labels,
+            binding.cited_statute_id,
+            binding.cited_statute_chain,
+        )
+        for binding in bindings
+    ] == [
+        (("65b",), (), "2011/1242", ("2010/1360", "2011/1242")),
+        (("65c",), ("1",), "2010/1360", ("2010/1360",)),
+        (("65c",), ("3",), "2011/1242", ("2011/1242",)),
+    ]
+
+
 def test_target_version_binding_does_not_absorb_earlier_numbers_or_sections() -> None:
     tokens = tokenize(
         "muutetaan 1 §:n 2 momentti, 2 §:n 1 momentti ja 6 §:n 2 momentin "

@@ -1826,6 +1826,34 @@ def test_parse_clause_owns_item_scoped_target_version_construction() -> None:
     )
 
 
+def test_parse_clause_preserves_plural_chain_and_subsection_bindings() -> None:
+    result = parse_clause(
+        "muutetaan Finanssivalvonnasta annetun lain (878/2008) 65 b § ja "
+        "65 c §:n 1 ja 3 momentti, sellaisina kuin ne ovat, 65 b § laeissa "
+        "1360/2010 ja 1242/2011, 65 c §:n 1 momentti laissa 1360/2010 ja "
+        "65 c §:n 3 momentti laissa 1242/2011, seuraavasti:"
+    )
+
+    assert [op.code() for op in result.parsed_ops] == [
+        "M P 65b",
+        "M P 65c 1",
+        "M P 65c 3",
+    ]
+    assert [
+        (
+            binding.target_labels,
+            binding.target_subsection_labels,
+            binding.cited_statute_id,
+            binding.cited_statute_chain,
+        )
+        for binding in result.target_version_bindings
+    ] == [
+        (("65b",), (), "2011/1242", ("2010/1360", "2011/1242")),
+        (("65c",), ("1",), "2010/1360", ("2010/1360",)),
+        (("65c",), ("3",), "2011/1242", ("2011/1242",)),
+    ]
+
+
 def test_parse_clause_preserves_bilingual_target_version_ownership() -> None:
     text = (
         "muutetaan puoluelain (10/1969) 3 §, sellaisena kuin sen "

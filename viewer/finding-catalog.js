@@ -3,7 +3,7 @@
 //   uv run python scripts/generate_viewer_finding_catalog.py
 // or the matching registry ratchet test.
 window.LAWVM_FINDING_CATALOG = {
-  "count": 434,
+  "count": 435,
   "findings": {
     "APPLY.ATOMIC_SUBSECTION_RELABEL_EXPIRED_TERMINAL_CONSUMED": {
       "description": "an atomic subsection relabel consumed one occupied terminal slot whose exact typed replay-history owner had expired",
@@ -1812,6 +1812,14 @@ window.LAWVM_FINDING_CATALOG = {
       "owner": "evidence_kernel",
       "phase": "evidence_kernel",
       "role": "barrier"
+    },
+    "ELAB.TARGET_VERSION_SELECTOR_CHAIN_LATEST": {
+      "description": "one source-ordered cited-act chain selected its last citation as the target version",
+      "enforcement": "warn",
+      "family": "recovery",
+      "owner": "frontend_compile",
+      "phase": "frontend_compile",
+      "role": "observation"
     },
     "ELAB.TARGET_VERSION_SELECTOR_DESCENDANT_PROVENANCE_ONLY": {
       "description": "mixed-language cited-version evidence retained as provenance for an exact source-owned descendant without authorizing a target-version dependency",
