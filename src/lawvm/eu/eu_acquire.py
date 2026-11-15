@@ -49,7 +49,6 @@ and downstream parsing handle that off the stored witness).
 import hashlib
 import json
 import re
-import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -57,10 +56,13 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 
+from lxml import etree
+
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.eu import cellar
 from lawvm.eu_lex.celex import celex_to_canonical_id, is_well_formed_celex
 from lawvm.substrate.corpus_totality import CorpusTotalityUniverse
+from lawvm.core.xml_parse import parse_corpus_xml
 
 _DEFAULT_FARCHIVE = str(
     resolve_farchive_path("eu_cellar.farchive", explicit_env="LAWVM_EU_FARCHIVE_DB")[0]
@@ -233,8 +235,8 @@ def _ingest_run_locator(celex: str, language: str, fetched_at: datetime) -> str:
 def _xml_root_tag(data: bytes) -> str | None:
     """Return the XML root tag, or None if the bytes are not parseable XML."""
     try:
-        root = ET.fromstring(data)
-    except ET.ParseError:
+        root = parse_corpus_xml(data)
+    except etree.XMLSyntaxError:
         return None
     tag = root.tag
     if isinstance(tag, str) and "}" in tag:
@@ -293,8 +295,8 @@ def extract_corrigendum_celexes(notice_bytes: bytes) -> tuple[tuple[str, ...], b
     act-CELEX well-formedness gate is NOT applied here).
     """
     try:
-        root = ET.fromstring(notice_bytes)
-    except ET.ParseError:
+        root = parse_corpus_xml(notice_bytes)
+    except etree.XMLSyntaxError:
         return (), False
 
     found: set[str] = set()
@@ -366,8 +368,8 @@ def extract_corrigendum_resources(
     True iff the notice parsed.
     """
     try:
-        root = ET.fromstring(notice_bytes)
-    except ET.ParseError:
+        root = parse_corpus_xml(notice_bytes)
+    except etree.XMLSyntaxError:
         return (), False
 
     resources: dict[str, CorrigendumResourceRef] = {}
@@ -822,7 +824,7 @@ def _acquire_into(
         # summarize_notice reads from a path; write to a tmp and summarize is
         # overkill — instead parse cheaply for work_uri/eli from the notice bytes.
         eli, work_uri = _notice_work_ids(notice_bytes)
-    except ET.ParseError:
+    except etree.XMLSyntaxError:
         pass
 
     corrigendum_celexes, corrigenda_extracted = extract_corrigendum_celexes(
@@ -1049,7 +1051,7 @@ def _acquire_into(
 
 def _notice_work_ids(notice_bytes: bytes) -> tuple[str, str]:
     """Return ``(eli, work_uri)`` from a tree notice's WORK element."""
-    root = ET.fromstring(notice_bytes)
+    root = parse_corpus_xml(notice_bytes)
     work = root.find("WORK")
     if work is None:
         return "", ""
@@ -1315,7 +1317,7 @@ def acquire_amender_act(
     eli, work_uri = ("", "")
     try:
         eli, work_uri = _notice_work_ids(notice_bytes)
-    except ET.ParseError:
+    except etree.XMLSyntaxError:
         pass
     corrigendum_celexes, corrigenda_extracted = extract_corrigendum_celexes(notice_bytes)
 

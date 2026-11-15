@@ -7,7 +7,6 @@ EU_APPLY_RELIANCE_NONCLAIM = "eu_apply.apply.nonclaim.not_reliance_grade_legal_s
 
 
 import re
-import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -66,6 +65,7 @@ def _compile_eu_timelines(
     )
 from lawvm.core.totalization import FailureClass, Reject
 from lawvm.core import tree_ops
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.eu.totalization_table import EU_TOTALIZATION_TABLE
 from lawvm.core.phase_result import Finding
 from lawvm.core.replay_lints import build_text_duplication_findings
@@ -1622,7 +1622,7 @@ class EUReplayPipeline:
         notice = NoticeRequest(celex=celex, notice_format="xml", notice_type="tree", decode_language="eng")
         try:
             data, meta = _request_notice(notice)
-            root = ET.fromstring(data)
+            root = parse_corpus_xml(data)
 
             affecting_celexes = []
             for child in root.iter():

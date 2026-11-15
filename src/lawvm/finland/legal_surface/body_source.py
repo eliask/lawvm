@@ -18,6 +18,8 @@ from typing import Protocol
 
 from lxml import etree
 
+from lawvm.core.xml_parse import parse_corpus_xml
+
 _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 
 class BodyStore(Protocol):
@@ -50,7 +52,7 @@ def is_content_absent_body(xml_bytes: bytes) -> bool:
     if not xml_bytes:
         return True
     try:
-        root = etree.fromstring(xml_bytes)
+        root = parse_corpus_xml(xml_bytes)
     except etree.XMLSyntaxError:
         return False
 

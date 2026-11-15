@@ -159,6 +159,7 @@ async def build_statute_graph_fi_lightweight(sid: str) -> StatuteGraph:
     )
     from lxml import etree
 
+    from lawvm.core.xml_parse import parse_corpus_xml
     from lawvm.finland.corpus import get_corpus
     from lawvm.finland.statute_id import engine_statute_id
 
@@ -178,7 +179,7 @@ async def build_statute_graph_fi_lightweight(sid: str) -> StatuteGraph:
     # without mishandling entities or nested tags.
     title = ""
     try:
-        _base_el = etree.fromstring(base_xml)
+        _base_el = parse_corpus_xml(base_xml)
     except etree.XMLSyntaxError:
         _base_el = None
     if _base_el is not None:

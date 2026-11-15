@@ -14,6 +14,7 @@ import lxml.etree as etree
 
 from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.stage_result import PartitionResult
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.corpus_store import CorpusStore
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.corrigendum import (
@@ -913,7 +914,7 @@ def _read_amendment_candidates(
             source_correction_evidence = correction.evidence
         else:
             rejected_source_correction_evidence = correction.evidence
-        amendment_tree = etree.fromstring(xml_bytes)
+        amendment_tree = parse_corpus_xml(xml_bytes)
         title = _tree_title(amendment_tree)
         issue_date = _statute_issue_date(amendment_tree)
         effective_date_qualification = (

@@ -25,6 +25,7 @@ from lawvm.xml_ingest import xml_to_ir_node
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import DefaultLabelSortKey, default_label_sort_key
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.replay_notices import replay_print
@@ -515,7 +516,7 @@ def seed_missing_chapters(
             )
             continue
         try:
-            root = etree.fromstring(xml_bytes)
+            root = parse_corpus_xml(xml_bytes)
         except etree.XMLSyntaxError:
             _record_chapter_seed_diagnostic(
                 diagnostics_out,

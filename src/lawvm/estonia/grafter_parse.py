@@ -11,7 +11,7 @@ ops lanes. ``grafter`` re-imports every public name below so existing
 import re
 from dataclasses import replace
 from collections.abc import Set as AbstractSet
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 import xml.etree.ElementTree as ET
 
 if TYPE_CHECKING:
@@ -21,6 +21,7 @@ else:
 
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.estonia.peg import (
     _EE_SUPERSCRIPT_DIGIT_CLASS,
     _normalize_num,
@@ -1400,7 +1401,7 @@ def parse_ee_statute(xml_bytes: bytes, statute_id: str = "") -> IRStatute:
 
     statute_id: e.g. "ee/104012019011". If empty, extracted from globaalID metadata.
     """
-    root = ET.fromstring(xml_bytes)
+    root = cast(XmlElement, parse_corpus_xml(xml_bytes))
     ns_str = _detect_ns(root)
 
     # Statute ID from metadata if not provided

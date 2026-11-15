@@ -8,6 +8,7 @@ import lxml.etree as etree
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.provenance import SourceAnchor, compute_source_anchor
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.citation_routing import (
     ExpressionCitationWitness,
     OP_KEYWORDS,
@@ -433,7 +434,7 @@ def build_amendment_acquisition_result(
     expression_citation_witness: ExpressionCitationWitness | None = None,
 ) -> AmendmentAcquisitionResult:
     if muutos_tree is None:
-        muutos_tree = etree.fromstring(xml_bytes)
+        muutos_tree = parse_corpus_xml(xml_bytes)
     if lacks_operative_structure is None or operative_structure_tags is None:
         lacks_operative_structure, operative_structure_tags = amendment_lacks_operative_structure(muutos_tree)
 

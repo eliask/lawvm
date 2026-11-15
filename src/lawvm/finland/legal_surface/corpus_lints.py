@@ -49,6 +49,7 @@ import lxml.etree as etree
 
 from lawvm.core.legal_surface_graph import LegalSurfaceGraph, SourceSpanRef
 from lawvm.core.legal_surface_lints import SurfaceLint
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.helpers import _normalize_source_section_num
 from lawvm.finland.legal_surface.body_source import read_reference_body
 
@@ -142,7 +143,7 @@ def _parse_target_sections(xml_bytes: bytes) -> dict[str, _SectionStructure] | N
     ambiguous) — the caller then emits NOTHING for that target (tag-don't-guess).
     """
     try:
-        root = etree.fromstring(xml_bytes)
+        root = parse_corpus_xml(xml_bytes)
     except etree.XMLSyntaxError:
         return None
     out: dict[str, _SectionStructure] = {}

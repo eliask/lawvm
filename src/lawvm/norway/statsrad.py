@@ -20,10 +20,11 @@ from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 from urllib.error import URLError
 
-from lxml import etree, html
+from lxml import etree
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.xml_parse import parse_recovering_lovdata_markup
 from lawvm.norway.sources import open_no_archive, resolve_no_source_path
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -242,7 +243,7 @@ def _anchor_record(anchor: Any, href: str) -> NOStatsradArticle | None:
 
 
 def parse_no_statsrad_listing(html_bytes: bytes) -> list[NOStatsradArticle]:
-    root = html.fromstring(html_bytes)
+    root = parse_recovering_lovdata_markup(html_bytes).root
     records: list[NOStatsradArticle] = []
     seen: set[str] = set()
     for anchor in cast(list[etree._Element], root.xpath("//a[@href]")):
@@ -1035,12 +1036,12 @@ def extract_statsrad_events_from_article(
     fallback_title: str = "",
     fallback_published_date: str | None = None,
 ) -> list[dict[str, Any]]:
-    root = html.fromstring(html_bytes)
+    root = parse_recovering_lovdata_markup(html_bytes).root
     article_title = _extract_article_title(root) or fallback_title
     bulletin_date = _extract_article_date(root) or fallback_published_date
     blocks = _extract_text_blocks(root)
     if not blocks:
-        body_text = _normalize_space(cast(Any, root).text_content())
+        body_text = _normalize_space("".join(str(part) for part in root.itertext()))
         blocks = [body_text] if body_text else []
     events: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()

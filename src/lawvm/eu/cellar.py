@@ -15,12 +15,15 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from lxml import etree
+
 from lawvm.contracts import to_wire_jsonable
 from lawvm.core.archive_safety import safe_zip_read
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.xml_parse import parse_corpus_xml
 
 BASE_URL = "http://publications.europa.eu/resource"
 USER_AGENT = "LawVM EU Cellar/0.1 (+https://op.europa.eu/en/web/cellar/home)"
@@ -602,10 +605,10 @@ def summarize_payload_bytes(data: bytes, content_type: str = "", path_hint: str 
     if text.lstrip().startswith("<"):
         summary["kind"] = "xml"
         try:
-            root = ET.fromstring(data)
+            root = parse_corpus_xml(data)
             summary["root_tag"] = root.tag
             summary["element_count"] = sum(1 for _ in root.iter())
-        except ET.ParseError as exc:
+        except etree.XMLSyntaxError as exc:
             summary["parse_error"] = str(exc)
         return summary
     summary["kind"] = "binary"
@@ -780,8 +783,8 @@ def extract_primary_formex_from_zip(
 def _xml_root_local_tag(data: bytes) -> str | None:
     """Return the local (namespace-stripped) XML root tag, or None if not XML."""
     try:
-        root = ET.fromstring(data)
-    except ET.ParseError:
+        root = parse_corpus_xml(data)
+    except etree.XMLSyntaxError:
         return None
     tag = root.tag
     if isinstance(tag, str) and "}" in tag:
@@ -793,7 +796,7 @@ def _normalize_text(text: str) -> str:
     return " ".join(text.split())
 
 
-def _element_text(el: ET.Element[str] | None) -> str:
+def _element_text(el: ET.Element[str] | etree._Element | None) -> str:
     if el is None:
         return ""
     return _normalize_text("".join(str(_t) for _t in el.itertext()))
@@ -813,7 +816,7 @@ def extract_fmx4_structure(zip_path: Path) -> dict[str, Any]:
         # materialising. There is no skip accumulator in this one-shot
         # extract, so a too-large member is a fail-loud exception here —
         # the caller's responsibility is to triage or raise the cap.
-        root = ET.fromstring(
+        root = parse_corpus_xml(
             safe_zip_read(zf, act_name, archive_path=str(zip_path), env=os.environ)
         )
         if root.tag != "ACT":

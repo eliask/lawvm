@@ -3037,7 +3037,7 @@ class CorrigendumPatchTable:
             if ok:
                 candidate_xml = xml_bytes[:frag_start] + new_frag + xml_bytes[frag_end:]
                 try:
-                    etree.fromstring(candidate_xml)
+                    parse_corpus_xml(candidate_xml)
                 except etree.XMLSyntaxError as exc:
                     repaired_frag, repaired_ok = _apply_text_replace_single_text_slot(
                         fragment, wrong_text, correct_text
@@ -3064,7 +3064,7 @@ class CorrigendumPatchTable:
                         continue
                     candidate_xml = xml_bytes[:frag_start] + repaired_frag + xml_bytes[frag_end:]
                     try:
-                        etree.fromstring(candidate_xml)
+                        parse_corpus_xml(candidate_xml)
                     except etree.XMLSyntaxError as repaired_exc:
                         _record_misapplied(
                             op_id=op.op_id,
@@ -3190,7 +3190,7 @@ class CorrigendumPatchTable:
             if ok:
                 candidate_xml = xml_bytes[:body_start] + new_frag + xml_bytes[body_end:]
                 try:
-                    etree.fromstring(candidate_xml)
+                    parse_corpus_xml(candidate_xml)
                 except etree.XMLSyntaxError as exc:
                     repaired_frag, repaired_ok = _apply_visible_text_delta_single_slot(
                         fragment, wrong, correct
@@ -3202,7 +3202,7 @@ class CorrigendumPatchTable:
                     if repaired_ok:
                         candidate_xml = xml_bytes[:body_start] + repaired_frag + xml_bytes[body_end:]
                         try:
-                            etree.fromstring(candidate_xml)
+                            parse_corpus_xml(candidate_xml)
                         except etree.XMLSyntaxError as repaired_exc:
                             _record_misapplied(
                                 op_id=op_id,

@@ -2584,10 +2584,10 @@ def _base_enacted_date_for_products(
         cached = cache.get(cache_key)
         if isinstance(cached, str):
             return cached
-    import lxml.etree as _etree
+    from lawvm.core.xml_parse import parse_corpus_xml
     from lawvm.finland.metadata import _statute_issue_date as _fi_statute_issue_date
 
-    base_tree = _etree.fromstring(ctx.base_xml_bytes)
+    base_tree = parse_corpus_xml(ctx.base_xml_bytes)
     base_issue_date = _fi_statute_issue_date(base_tree)
     base_enacted_date = base_issue_date.isoformat() if base_issue_date is not None else ""
     if cache is not None:

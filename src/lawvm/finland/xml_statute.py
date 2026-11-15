@@ -7,6 +7,7 @@ import lxml.etree as etree
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.scoped_section_resolver import find_scoped_section_path
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
@@ -33,7 +34,7 @@ class XMLStatute:
 
     def __init__(self, xml_bytes: bytes):
         self._base_xml_bytes: bytes = xml_bytes
-        self.tree = etree.fromstring(xml_bytes)
+        self.tree = parse_corpus_xml(xml_bytes)
         self.id = self._get_id()
         self.title = self._get_title()
         body_el = self.tree.find(".//{*}body")

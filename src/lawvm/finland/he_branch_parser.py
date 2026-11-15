@@ -71,6 +71,7 @@ from enum import Enum
 from lxml import etree
 
 from lawvm.contracts import WireValue
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.fi_dates import parse_fi_day_month_year
 from lawvm.finland.johtolause.types import ParsedOp
 from lawvm.finland.provenance_tail import HISTORY_MARKER_RE
@@ -1066,7 +1067,7 @@ def parse_he_branch(
     root: etree._Element | None = None
     parse_err: str | None = None
     try:
-        root = etree.fromstring(xml_bytes)
+        root = parse_corpus_xml(xml_bytes)
     except etree.XMLSyntaxError as exc:
         parse_err = str(exc)
 

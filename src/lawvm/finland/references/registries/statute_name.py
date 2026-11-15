@@ -1072,6 +1072,7 @@ def sample_entries_from_farchive(
     from lxml import etree
 
     from farchive import Farchive
+    from lawvm.core.xml_parse import parse_corpus_xml
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
     if archive_path is None:
@@ -1087,7 +1088,7 @@ def sample_entries_from_farchive(
         if not xb:
             continue
         try:
-            tree = etree.fromstring(xb)
+            tree = parse_corpus_xml(xb)
         # lawvm-failloud: bounded sample utility skips malformed XML entries;
         # production registry generation uses the strict parser path.
         except Exception:  # lawvm-failloud: typed bounded sample skip
@@ -1113,8 +1114,10 @@ def _extract_title_and_date(xb: bytes) -> tuple[str, dt.date | None] | None:
     """
     from lxml import etree
 
+    from lawvm.core.xml_parse import parse_corpus_xml
+
     try:
-        tree = etree.fromstring(xb)
+        tree = parse_corpus_xml(xb)
     except etree.XMLSyntaxError:
         return None
     title_el = tree.find(".//{*}docTitle")
@@ -1217,8 +1220,10 @@ def _extract_repeal_date(oracle_xb: bytes) -> dt.date | None:
     """
     from lxml import etree
 
+    from lawvm.core.xml_parse import parse_corpus_xml
+
     try:
-        tree = etree.fromstring(oracle_xb)
+        tree = parse_corpus_xml(oracle_xb)
     except etree.XMLSyntaxError:
         return None
     repealed_by = tree.find(f".//{{{_FINLEX_NS}}}repealedBy")

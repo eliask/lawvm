@@ -17,6 +17,7 @@ from lawvm.core.provenance import SourceAnchor
 from lawvm.core.source_acquisition import SourceBundleAdmission
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.core.source_witness import DigestWitness, SourceWitness
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.acquisition import (
     AmendmentAcquisitionResult,
     build_amendment_acquisition_result,
@@ -423,7 +424,7 @@ class ProcessAcquisitionContext:
             if correction_application.applied_evidence is not None
             else ()
         )
-        muutos_tree = etree.fromstring(xml_bytes)
+        muutos_tree = parse_corpus_xml(xml_bytes)
         source_formula_observer_failure: FinlandSourceFormulaObserverFailure | None = None
         try:
             operative_clause_selection = get_johtolause_source_selection(
