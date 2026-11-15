@@ -13,6 +13,34 @@ from typing import Any, cast
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _isolate_gate_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Do not inherit the outer gate's child account into batch tests.
+
+    The canonical gate exports its own junit/run/timing environment to every
+    pytest child. ``run_shard_batch`` would then parse the outer run's junit
+    for the synthetic shards instead of the test's fake child output.
+    """
+
+    for name in (
+        "LAWVM_CI_JUNIT_DIR",
+        "LAWVM_CI_TIMING_HISTORY_JSONL",
+        "LAWVM_CI_PARALLEL_SHARDS",
+        "LAWVM_CI_BATCH_CHILD",
+        "LAWVM_CI_ALLOW_BASELINE_REDS",
+        "LAWVM_PYTEST_WORKERS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(
+        "LAWVM_CI_TIMING_RUN_ID",
+        f"ci-shards-{tmp_path.name}",
+    )
+
+
 def _load_test_shard_module():
     script_path = Path(__file__).resolve().parents[1] / "scripts" / "test_shard.py"
     spec = importlib.util.spec_from_file_location("lawvm_test_shard_script", script_path)
