@@ -24,7 +24,7 @@ import re
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from typing import Never
+from typing import Never, Protocol, cast
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
@@ -45,9 +45,6 @@ from lawvm.finland.ir_tree_dump import (
 )
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
-from lawvm.finland.replay_products import (
-    MaterializationSpec, ReplayProducts, _FI_LABEL_NORMALIZER_NAME,
-)
 from lawvm.finland.helpers import fi_label_norm
 from lawvm.finland.statute import ReplayResult
 from lawvm.finland.statute_id import engine_statute_id
@@ -65,6 +62,17 @@ _STATUTE_TOKEN_RE = compile_classifier_regex(
     r"\b(\d{2,4}/\d{1,5})\b",
     classifier_id="lawvm.tools.show.statute_token",
 )
+
+_REPLAY_PRODUCTS_MODULE = "lawvm.finland.replay_products"
+_FI_LABEL_NORMALIZER_NAME = "fi_label_norm_v1"
+
+
+def _is_exact_replay_type(value: object, type_name: str) -> bool:
+    value_type = type(value)
+    return (
+        value_type.__module__ == _REPLAY_PRODUCTS_MODULE
+        and value_type.__qualname__ == type_name
+    )
 
 
 def _hyperlink_statute_tokens(text: str, *, enabled: bool) -> str:
@@ -120,6 +128,15 @@ def _refuse_show_subject(rule_id: str, detail: str) -> Never:
     raise SystemExit(2)
 
 
+class _MaterializationSpecView(Protocol):
+    """Read-only selector fields used by the influence-safety check."""
+
+    as_of: str
+    query_type: str
+    label_normalizer: str | None
+    pit_input_adjustment: str
+
+
 def _require_influence_safe_show_subject(
     master: ReplayResult,
     *,
@@ -141,7 +158,7 @@ def _require_influence_safe_show_subject(
             return
         _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", "replay result is not the typed product owner")
     products = master.products
-    if type(products) is not ReplayProducts:
+    if not _is_exact_replay_type(products, "ReplayProducts"):
         _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", "replay products are unavailable")
     account = products.required_effect_influence_account
     if account is None:
@@ -149,21 +166,23 @@ def _require_influence_safe_show_subject(
     if type(account) is not TimelineRequiredEffectInfluenceAccount:
         _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", "required-effect account is unavailable")
     spec = products.materialization_spec
-    if (type(spec) is not MaterializationSpec
-        or type(spec.as_of) is not str
-        or type(spec.query_type) is not str
-        or spec.query_type not in {"governing", "in_force"}):
+    if not _is_exact_replay_type(spec, "MaterializationSpec"):
+        _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", "materialization selector is unavailable")
+    selector = cast(_MaterializationSpecView, spec)
+    if (type(selector.as_of) is not str
+        or type(selector.query_type) is not str
+        or selector.query_type not in {"governing", "in_force"}):
         _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", "materialization selector is unavailable")
     work = engine_statute_id(master.id)
     if (engine_statute_id(statute_id) != work or account.affected_work_id != work
-        or (as_of and as_of != spec.as_of)):
+        or (as_of and as_of != selector.as_of)):
         _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", "printed work or date differs from the retained materialization")
     query_type = (TimelineInfluenceQueryType.GOVERNING
-                  if spec.query_type == "governing" else TimelineInfluenceQueryType.IN_FORCE)
+                  if selector.query_type == "governing" else TimelineInfluenceQueryType.IN_FORCE)
     def classify(path: tuple[tuple[str, str], ...] | None) -> TimelineInfluenceAccountClassification:
         try:
             query = TimelineInfluenceQuery(
-                affected_work_id=work, instant=spec.as_of,
+                affected_work_id=work, instant=selector.as_of,
                 query_type=query_type, requested_path=path,
             )
         except (TypeError, ValueError) as exc:
@@ -176,9 +195,9 @@ def _require_influence_safe_show_subject(
         return
     if printed_path is not None:
         if (requested_path is None or products.timelines is None
-            or type(spec.label_normalizer) is not str or spec.label_normalizer != _FI_LABEL_NORMALIZER_NAME
+            or type(selector.label_normalizer) is not str or selector.label_normalizer != _FI_LABEL_NORMALIZER_NAME
             or type(products.migration_events) is not tuple or products.migration_events
-            or type(spec.pit_input_adjustment) is not str or spec.pit_input_adjustment != "none"
+            or type(selector.pit_input_adjustment) is not str or selector.pit_input_adjustment != "none"
             or not _show_path_matches(printed_path, requested_path, label_key=fi_label_norm)):
             _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", "scoped print path has no supported materialization binding")
 
@@ -198,7 +217,7 @@ def _require_influence_safe_show_subject(
             return
     _refuse_show_subject(
         "timeline.required_effect_influence_active",
-        f"required effect remains unresolved for {work} at {spec.as_of}",
+        f"required effect remains unresolved for {work} at {selector.as_of}",
     )
 
 
