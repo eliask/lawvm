@@ -206,7 +206,7 @@ def _admit_exact_count[T](value: T, name: str) -> int:
     return value
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class BenchAnchorSet:
     """A frozen, content-addressed benchmark measurement set.
 
@@ -307,7 +307,7 @@ class BenchAnchorSet:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class UnitResidualRecord:
     """One unit's typed residual verdict within a residual set.
 
@@ -346,7 +346,7 @@ class UnitResidualRecord:
         return _admit_exact_count(value, f"verdict[{family!r}]")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ResidualSet:
     """A residual verdict for every unit in a frozen ``BenchAnchorSet``."""
 
@@ -367,7 +367,7 @@ class ResidualSet:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MovementAdjudication:
     """A source-witnessed ruling promoting a benign-family movement to a label.
 
@@ -406,7 +406,7 @@ class MovementAdjudication:
             )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StateLossAdjudication:
     """A source-witnessed ruling that a drop in live state is an authorized repeal.
 
@@ -436,7 +436,7 @@ class StateLossAdjudication:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ResidualDiffFailure:
     """A reported FAILURE signal, typed by reason and pinned to a unit (or ``""``).
 
@@ -448,7 +448,7 @@ class ResidualDiffFailure:
     detail: str
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TypedMovement:
     """A benign, source-witnessed residual movement (does NOT gate)."""
 
@@ -459,7 +459,7 @@ class TypedMovement:
     source_witness: str
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ScalarTelemetry:
     """Legacy structural/Levenshtein movement — REPORT ONLY, never gates.
 
@@ -475,7 +475,7 @@ class ScalarTelemetry:
     worsened_units: tuple[str, ...]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ResidualSetDiff:
     """The EXPERIMENTAL report of a residual-set diff over a frozen anchor set.
 
@@ -537,7 +537,12 @@ def _scalar_telemetry(
         if h > b:
             worsened.append(sid)
     if not base_errs:
-        return ScalarTelemetry(None, None, None, ())
+        return ScalarTelemetry(
+            base_mean_err=None,
+            head_mean_err=None,
+            delta_err=None,
+            worsened_units=(),
+        )
     base_mean = sum(base_errs) / len(base_errs)
     head_mean = sum(head_errs) / len(head_errs)
     return ScalarTelemetry(
@@ -586,7 +591,12 @@ def diff_residual_sets(
                 ),
             ),
             movements=(),
-            scalar_telemetry=ScalarTelemetry(None, None, None, ()),
+            scalar_telemetry=ScalarTelemetry(
+                base_mean_err=None,
+                head_mean_err=None,
+                delta_err=None,
+                worsened_units=(),
+            ),
         )
 
     failures: list[ResidualDiffFailure] = []

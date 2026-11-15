@@ -37,7 +37,7 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 # ============================================================================
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ScopedBlock:
     """Wraps child ops that share a containing scope (chapter, part, etc.).
 
@@ -67,7 +67,7 @@ class ScopedBlock:
             raise ValueError("ScopedBlock.children must not contain nested ScopedBlock nodes")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RefAmend:
     """Structural reference amendment — the most common clause node type.
 
@@ -111,7 +111,7 @@ class RefAmend:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TextAmend:
     """Word-level text patch within a provision.
 
@@ -142,7 +142,7 @@ class TextAmend:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LabelAmend:
     """Label, heading, or renumber/move change.
 
@@ -219,7 +219,7 @@ class LabelAmend:
                     raise ValueError("LabelAmend new_label must match destination leaf label")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MetaClause:
     """Escape hatch for non-structural clause content.
 
@@ -241,7 +241,7 @@ class MetaClause:
             raise ValueError("MetaClause.raw_text must be non-empty")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ItemShiftClause:
     """Bridge node for coordinated item renumbering after a repeal.
 
@@ -277,7 +277,7 @@ class ItemShiftClause:
             raise ValueError("ItemShiftClause source_items and target_items must have equal length")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class NamedRowClause:
     """Bridge node for named-entity table row amendments.
 
@@ -321,7 +321,7 @@ CLAUSE_AST_UNSUPPORTED_GENERIC_LOWERING_KIND = "LOWER.CLAUSE_AST_NODE_UNSUPPORTE
 CLAUSE_AST_UNSUPPORTED_GENERIC_LOWERING_RULE_ID = "core.clause_ast.unsupported_generic_lowering.v1"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClauseAstLoweringDiagnostic:
     """Diagnostic emitted when generic ClauseAST lowering cannot own a node."""
 
@@ -363,7 +363,7 @@ class ClauseAstLoweringDiagnostic:
 # ============================================================================
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class VerbGroup:
     """All clause nodes governed by one operative amendment verb.
 
@@ -379,7 +379,7 @@ class VerbGroup:
     nodes: tuple[ClauseNode, ...]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClauseAST:
     """Top-level container for a parsed amendment preamble.
 

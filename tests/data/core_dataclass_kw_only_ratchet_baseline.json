@@ -6,14 +6,12 @@
     "src/lawvm/core/assessment_bundle.py": 4,
     "src/lawvm/core/authority_verifier.py": 17,
     "src/lawvm/core/bench_aggregate.py": 2,
-    "src/lawvm/core/bench_anchor_set.py": 9,
     "src/lawvm/core/branch_authority.py": 4,
     "src/lawvm/core/build_consumption.py": 4,
-    "src/lawvm/core/canonical_intent.py": 10,
+    "src/lawvm/core/canonical_intent.py": 1,
     "src/lawvm/core/certificate_subject.py": 3,
     "src/lawvm/core/char_span_metric.py": 3,
     "src/lawvm/core/claim_surface_manifest.py": 2,
-    "src/lawvm/core/clause_ast.py": 10,
     "src/lawvm/core/cnf_checker.py": 3,
     "src/lawvm/core/cnf_congruence.py": 5,
     "src/lawvm/core/cnf_foundation.py": 20,
@@ -22,7 +20,6 @@
     "src/lawvm/core/cnf_selected_state_adapter.py": 6,
     "src/lawvm/core/cnf_selected_state_qualification.py": 6,
     "src/lawvm/core/compile_metadata_default.py": 2,
-    "src/lawvm/core/compile_result.py": 13,
     "src/lawvm/core/cross_act_same_moment.py": 7,
     "src/lawvm/core/cross_jurisdiction_parity.py": 3,
     "src/lawvm/core/ctsf.py": 4,
@@ -148,5 +145,5 @@
     "src/lawvm/core/transition_artifact.py": 4,
     "src/lawvm/core/verification_contracts.py": 7
   },
-  "total_missing_kw_only": 786
+  "total_missing_kw_only": 745
 }

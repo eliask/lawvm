@@ -101,8 +101,8 @@ def test_anchor_set_rejects_empty_and_duplicate_statutes() -> None:
 
 def test_new_replay_bug_fails() -> None:
     anchor = _anchor(statute_ids=("s1",), pit_queries=())
-    base = ResidualSet(anchor, (_rec("s1", verdict={"replay_bug": 0}),))
-    head = ResidualSet(anchor, (_rec("s1", verdict={"replay_bug": 1}),))
+    base = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={"replay_bug": 0}),))
+    head = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={"replay_bug": 1}),))
     diff = diff_residual_sets(base, head)
     assert not diff.passed
     assert [f.reason for f in diff.failures] == ["replay_bug"]
@@ -110,8 +110,8 @@ def test_new_replay_bug_fails() -> None:
 
 def test_new_unknown_fails() -> None:
     anchor = _anchor(statute_ids=("s1",), pit_queries=())
-    base = ResidualSet(anchor, (_rec("s1", verdict={"unknown": 0}),))
-    head = ResidualSet(anchor, (_rec("s1", verdict={"unknown": 2}),))
+    base = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={"unknown": 0}),))
+    head = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={"unknown": 2}),))
     diff = diff_residual_sets(base, head)
     assert not diff.passed
     assert diff.failures[0].reason == "unknown"
@@ -124,8 +124,8 @@ def test_new_unknown_fails() -> None:
 
 def test_unwitnessed_benign_movement_is_unknown_failure() -> None:
     anchor = _anchor(statute_ids=("s1",), pit_queries=())
-    base = ResidualSet(anchor, (_rec("s1", verdict={"oracle_editorial_pathology": 0}),))
-    head = ResidualSet(anchor, (_rec("s1", verdict={"oracle_editorial_pathology": 1}),))
+    base = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={"oracle_editorial_pathology": 0}),))
+    head = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={"oracle_editorial_pathology": 1}),))
     diff = diff_residual_sets(base, head)  # no adjudication
     assert not diff.passed
     assert diff.failures[0].reason == "unwitnessed_movement"
@@ -133,8 +133,8 @@ def test_unwitnessed_benign_movement_is_unknown_failure() -> None:
 
 def test_witnessed_benign_movement_passes_as_typed_movement() -> None:
     anchor = _anchor(statute_ids=("s1",), pit_queries=())
-    base = ResidualSet(anchor, (_rec("s1", verdict={"oracle_editorial_pathology": 0}),))
-    head = ResidualSet(anchor, (_rec("s1", verdict={"oracle_editorial_pathology": 1}),))
+    base = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={"oracle_editorial_pathology": 0}),))
+    head = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={"oracle_editorial_pathology": 1}),))
     diff = diff_residual_sets(
         base,
         head,
@@ -159,8 +159,8 @@ def test_witnessed_benign_movement_passes_as_typed_movement() -> None:
 
 def test_over_repeal_fails_even_with_no_new_replay_bug() -> None:
     anchor = _anchor(statute_ids=("s1",), pit_queries=())
-    base = ResidualSet(anchor, (_rec("s1", verdict={}, live=5),))
-    head = ResidualSet(anchor, (_rec("s1", verdict={}, live=3),))  # 2 units vanished
+    base = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={}, live=5),))
+    head = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={}, live=3),))  # 2 units vanished
     diff = diff_residual_sets(base, head)
     assert not diff.passed
     assert diff.failures[0].reason == "over_repeal"
@@ -168,8 +168,8 @@ def test_over_repeal_fails_even_with_no_new_replay_bug() -> None:
 
 def test_over_repeal_passes_with_witnessed_repeal() -> None:
     anchor = _anchor(statute_ids=("s1",), pit_queries=())
-    base = ResidualSet(anchor, (_rec("s1", verdict={}, live=5),))
-    head = ResidualSet(anchor, (_rec("s1", verdict={}, live=3),))
+    base = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={}, live=5),))
+    head = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={}, live=3),))
     diff = diff_residual_sets(
         base,
         head,
@@ -183,8 +183,8 @@ def test_over_repeal_passes_with_witnessed_repeal() -> None:
 def test_over_retention_is_safe() -> None:
     # Live state GROWING (over-retention) is the safe wrong — never a failure.
     anchor = _anchor(statute_ids=("s1",), pit_queries=())
-    base = ResidualSet(anchor, (_rec("s1", verdict={}, live=3),))
-    head = ResidualSet(anchor, (_rec("s1", verdict={}, live=5),))
+    base = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={}, live=3),))
+    head = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={}, live=5),))
     diff = diff_residual_sets(base, head)
     assert diff.passed
 
@@ -195,8 +195,8 @@ def test_over_retention_is_safe() -> None:
 
 
 def test_anchor_set_mismatch_fails_closed() -> None:
-    base = ResidualSet(_anchor(oracle_zip_id="z1"), (_rec("1978/734"), _rec("1889/39")))
-    head = ResidualSet(_anchor(oracle_zip_id="z2"), (_rec("1978/734"), _rec("1889/39")))
+    base = ResidualSet(anchor_set=_anchor(oracle_zip_id="z1"), records=(_rec("1978/734"), _rec("1889/39")))
+    head = ResidualSet(anchor_set=_anchor(oracle_zip_id="z2"), records=(_rec("1978/734"), _rec("1889/39")))
     diff = diff_residual_sets(base, head)
     assert not diff.passed
     assert diff.failures[0].reason == "anchor_set_mismatch"
@@ -204,8 +204,8 @@ def test_anchor_set_mismatch_fails_closed() -> None:
 
 def test_coverage_mismatch_against_frozen_population_fails() -> None:
     anchor = _anchor()  # statute_ids = 2 units
-    base = ResidualSet(anchor, (_rec("1978/734"), _rec("1889/39")))
-    head = ResidualSet(anchor, (_rec("1978/734"),))  # dropped a unit
+    base = ResidualSet(anchor_set=anchor, records=(_rec("1978/734"), _rec("1889/39")))
+    head = ResidualSet(anchor_set=anchor, records=(_rec("1978/734"),))  # dropped a unit
     diff = diff_residual_sets(base, head)
     assert not diff.passed
     assert any(f.reason == "anchor_coverage_mismatch" for f in diff.failures)
@@ -223,15 +223,15 @@ def test_scalar_worsens_but_only_witnessed_oracle_movement_passes() -> None:
     PASS (report-only; not a benign-change certification)."""
     anchor = _anchor(statute_ids=("1978/734", "1889/39"), pit_queries=())
     base = ResidualSet(
-        anchor,
-        (
+        anchor_set=anchor,
+        records=(
             _rec("1978/734", verdict={"oracle_editorial_pathology": 1}, live=10, structural=0.0466),
             _rec("1889/39", verdict={}, live=8, structural=0.0),
         ),
     )
     head = ResidualSet(
-        anchor,
-        (
+        anchor_set=anchor,
+        records=(
             # structural error rose 0.0466 -> 0.1200 (WORSE) and a second editorial
             # residual appeared — but it is oracle-newer content, witnessed below.
             _rec("1978/734", verdict={"oracle_editorial_pathology": 2}, live=10, structural=0.1200),
@@ -349,8 +349,8 @@ def test_run_gate_pass_and_fail(tmp_path: Path) -> None:
 
 def test_render_report_marks_scalar_telemetry_only() -> None:
     anchor = _anchor(statute_ids=("s1",), pit_queries=())
-    base = ResidualSet(anchor, (_rec("s1", structural=0.01),))
-    head = ResidualSet(anchor, (_rec("s1", structural=0.20),))
+    base = ResidualSet(anchor_set=anchor, records=(_rec("s1", structural=0.01),))
+    head = ResidualSet(anchor_set=anchor, records=(_rec("s1", structural=0.20),))
     diff = diff_residual_sets(base, head)
     lines = render_report(diff)
     assert any("TELEMETRY ONLY" in line for line in lines)
@@ -362,8 +362,8 @@ def test_render_report_leads_with_experimental_report_only_banner() -> None:
     # experimental report-only and a PASS is NOT a benign-change certification /
     # merge authority. This is a report, not a correctness gate.
     anchor = _anchor(statute_ids=("s1",), pit_queries=())
-    base = ResidualSet(anchor, (_rec("s1", structural=0.01),))
-    head = ResidualSet(anchor, (_rec("s1", structural=0.20),))
+    base = ResidualSet(anchor_set=anchor, records=(_rec("s1", structural=0.01),))
+    head = ResidualSet(anchor_set=anchor, records=(_rec("s1", structural=0.20),))
     lines = render_report(diff_residual_sets(base, head))
     assert "EXPERIMENTAL report-only" in lines[0]
     assert "NOT a correctness/merge gate" in lines[0]
