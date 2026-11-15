@@ -1761,7 +1761,8 @@ def compute_incumbent_prewrite_plan(
             "excluded_authority_context" if fact.selection_row is None
             else "planned" if coordinate in planned_indices else "withheld"
         )
-        info = replace(fact.info, disposition=disposition)
+        source_info: TimelinePlanOperation = fact.info
+        info = replace(source_info, disposition=disposition)
         operation = fact.original_operation
         dependency = operation.target_version_dependency
         dependency_disposition: TimelinePlanDependencyDisposition = (

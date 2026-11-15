@@ -35,7 +35,7 @@ reserve-created empty so omission of a whole family is itself committed to.
 import datetime as _dt
 import hashlib
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import shutil
@@ -727,7 +727,8 @@ def export_work_pack(
         if out.exists():
             shutil.rmtree(out)
         staged.replace(out)
-    return replace(result, out_dir=str(out))
+    result.out_dir = str(out)
+    return result
 
 
 def _export_work_pack(

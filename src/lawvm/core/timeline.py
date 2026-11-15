@@ -3969,7 +3969,8 @@ def _write_admitted_timelines(
             member = prewrite_plan.operation_members[occurrence_index]
             info = operation_info(occurrence_index, original_rows_by_coordinate[occurrence_index], member.info.disposition)
             operation_rows.append(info)
-            dependency_rows.append(dc_replace(member.dependency, effective=info.effective))
+            dependency: TimelinePlanDependency = member.dependency
+            dependency_rows.append(dc_replace(dependency, effective=info.effective))
         identity_occurrences: dict[tuple[str, str], list[int]] = {}
         for operation_row in operation_rows:
             identity = operation_row.reference.identity
@@ -5325,13 +5326,21 @@ def _write_admitted_timelines(
             address: ProvisionTimeline(address=address, versions=tuple(versions))
             for address, versions in append_histories.items()
         }
-        version_executions = [
-            dc_replace(row, prestate=TimelinePrestatePrefix(
-                history=shared_histories[prestate_boundaries[row.occurrence_ref.occurrence_coordinate][0]],
-                version_count=prestate_boundaries[row.occurrence_ref.occurrence_coordinate][1],
-            )) if row.occurrence_ref.occurrence_coordinate in prestate_boundaries else row
-            for row in version_executions
-        ]
+        prefixed_executions: list[TimelineVersionExecution] = []
+        for row in version_executions:
+            execution: TimelineVersionExecution = row
+            coordinate = row.occurrence_ref.occurrence_coordinate
+            if coordinate in prestate_boundaries:
+                boundary = prestate_boundaries[coordinate]
+                execution = dc_replace(
+                    execution,
+                    prestate=TimelinePrestatePrefix(
+                        history=shared_histories[boundary[0]],
+                        version_count=boundary[1],
+                    ),
+                )
+            prefixed_executions.append(execution)
+        version_executions = prefixed_executions
     excluded_events = frozenset(ref for ref in all_event_refs if prewrite_plan.events[ref.occurrence_coordinate].excluded_authority_context)
     version_execution_account = TimelineVersionExecutionAccount(
         complete_history_input_account=bound_complete_history_input_account,
@@ -5904,11 +5913,12 @@ def _check_original_timeline_final_metadata(
             if type(origin) is not CommittedContributionWriteOrigin:
                 errors.add(f"{population}_contribution_origin")
             else:
+                origin_carrier: CommittedContributionWriteOrigin = origin
                 try:
                     # Reconstruct the existing tiny origin carrier to validate
                     # exact primitive species and derived root without mutating
                     # the submitted origin or copying any IR/source population.
-                    actual_origin = dc_replace(origin)
+                    actual_origin = dc_replace(origin_carrier)
                 except (AttributeError, TypeError, ValueError):
                     errors.add(f"{population}_contribution_origin_shape")
                 else:
