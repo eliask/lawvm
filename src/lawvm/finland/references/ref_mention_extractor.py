@@ -1318,7 +1318,7 @@ def extract_plain_text_statute_mentions(
         return result
 
     try:
-        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+        root = cast(ET.Element, parse_corpus_xml(xml_bytes))
     except etree.XMLSyntaxError:
         # XML parse errors are already reported by extract_reference_mentions;
         # return empty result rather than double-reporting.
@@ -1639,7 +1639,7 @@ def extract_surface_grammar_mentions(
     if not xml_bytes:
         return result
     try:
-        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+        root = cast(ET.Element, parse_corpus_xml(xml_bytes))
     except etree.XMLSyntaxError:
         # Already reported by extract_reference_mentions; do not double-report.
         return result
@@ -1995,7 +1995,7 @@ def extract_inline_id_construction_mentions(
         return result, covered_keys
 
     try:
-        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+        root = cast(ET.Element, parse_corpus_xml(xml_bytes))
     except etree.XMLSyntaxError:
         return result, covered_keys
 

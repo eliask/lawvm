@@ -243,7 +243,7 @@ def build_section_structures(xml_bytes: bytes) -> list[_SectionStructure]:
     """
     out: list[_SectionStructure] = []
     try:
-        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+        root = cast(ET.Element, parse_corpus_xml(xml_bytes))
     except etree.XMLSyntaxError:
         return out
 

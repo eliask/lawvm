@@ -904,7 +904,7 @@ def extract_preparatory_refs(
     """
     result = PrepRefExtractionResult()
 
-    root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    root = cast(ET.Element, parse_corpus_xml(xml_bytes))
 
     for hc_block in _iter_preliminary_work_blocks(root):
         # Walk <content> children, then <p> elements within

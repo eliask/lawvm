@@ -203,7 +203,7 @@ def build_provision_index(
             source_unit_id=source_unit_id, text_hash=text_hash, spans=()
         )
     try:
-        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+        root = cast(ET.Element, parse_corpus_xml(xml_bytes))
     except etree.XMLSyntaxError:
         return ProvisionIndex(
             source_unit_id=source_unit_id, text_hash=text_hash, spans=()

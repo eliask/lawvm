@@ -743,7 +743,7 @@ def extract_inline_citations(
     """
     result = InlineCitationExtractionResult()
 
-    root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    root = cast(ET.Element, parse_corpus_xml(xml_bytes))
 
     # Collect all <p> elements in the document body, tracking their structural
     # context via ancestor hcontainer attributes.

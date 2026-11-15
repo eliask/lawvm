@@ -656,7 +656,7 @@ def extract_actor_mentions(
         return result
 
     try:
-        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+        root = cast(ET.Element, parse_corpus_xml(xml_bytes))
     except etree.XMLSyntaxError as exc:
         result.rejected.append(
             RejectedActorCandidate(

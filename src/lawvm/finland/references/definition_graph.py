@@ -161,7 +161,7 @@ def _extract_body_text(xml_bytes: bytes) -> str:
     if b"<p" not in xml_bytes and b":p" not in xml_bytes:
         return ""
     try:
-        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+        root = cast(ET.Element, parse_corpus_xml(xml_bytes))
     except etree.XMLSyntaxError:
         return ""
 

@@ -337,7 +337,7 @@ def iter_body_annotation_refs(xml_bytes: bytes) -> list[AnnotationRefRecord]:
     ``<ref>`` annotations to witness).
     """
     try:
-        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+        root = cast(ET.Element, parse_corpus_xml(xml_bytes))
     except etree.XMLSyntaxError:
         return []
     body = root.find('akn:act/akn:body', _NS)
@@ -495,7 +495,7 @@ def extract_cross_refs(
         are deduplicated and their count is aggregated.
     """
     try:
-        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+        root = cast(ET.Element, parse_corpus_xml(xml_bytes))
     except etree.XMLSyntaxError:
         if diagnostics_out is not None:
             diagnostics_out.append(
@@ -841,7 +841,7 @@ def extract_affected_document_refs(
     ``<affectedDocument>`` occurrences; the byte span anchors the first.
     """
     try:
-        root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+        root = cast(ET.Element, parse_corpus_xml(xml_bytes))
     except etree.XMLSyntaxError:
         # Parse failure is already reported by extract_cross_refs; stay silent
         # here rather than double-reporting the same pathology.

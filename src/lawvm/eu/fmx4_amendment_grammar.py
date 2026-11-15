@@ -1986,7 +1986,7 @@ def lower_amending_act(
     """
     result = LoweringResult(amending_celex=amending_celex)
     try:
-        root = cast(ET.Element[str], parse_corpus_xml(fmx4_bytes))
+        root = cast(ET.Element, parse_corpus_xml(fmx4_bytes))
     except etree.XMLSyntaxError as exc:
         result.diagnostics.append(
             AmendmentGrammarDiagnostic(

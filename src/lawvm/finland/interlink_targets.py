@@ -419,7 +419,7 @@ def _consolidated_preview_header(
         cached = preview_cache.get(cache_key)
         if isinstance(cached, _ConsolidatedPreviewHeader):
             return cached
-    root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    root = cast(ET.Element, parse_corpus_xml(xml_bytes))
     title, chapter_titles = _title_and_chapter_titles_from_root(root)
     header = _ConsolidatedPreviewHeader(
         identity=_consolidated_preview_identity_from_root(root),
@@ -450,7 +450,7 @@ def _consolidated_section_text_result(
 
 def _consolidated_preview_identity(xml_bytes: bytes) -> dict[str, str]:
     return _consolidated_preview_identity_from_root(
-        cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+        cast(ET.Element, parse_corpus_xml(xml_bytes))
     )
 
 
@@ -471,7 +471,7 @@ def _consolidated_preview_identity_from_root(root: ET.Element[str]) -> dict[str,
 
 
 def _doc_title(xml_bytes: bytes) -> str:
-    root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    root = cast(ET.Element, parse_corpus_xml(xml_bytes))
     title_el = root.find(f".//{{{_AKN_NS}}}docTitle")
     if title_el is None:
         return ""
@@ -480,7 +480,7 @@ def _doc_title(xml_bytes: bytes) -> str:
 
 def _title_and_chapter_titles(xml_bytes: bytes) -> tuple[str, dict[str, str]]:
     return _title_and_chapter_titles_from_root(
-        cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+        cast(ET.Element, parse_corpus_xml(xml_bytes))
     )
 
 
@@ -598,7 +598,7 @@ def _narrow_preview_to_provision(
     """
     if not target_fragment:
         return section_body_text
-    root = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+    root = cast(ET.Element, parse_corpus_xml(xml_bytes))
     for el in root.iter("*"):
         eid = el.get("eId", "")
         if not eid:

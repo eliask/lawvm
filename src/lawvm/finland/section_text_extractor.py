@@ -237,7 +237,7 @@ def extract_sections_text(
     # XML parse boundary (AGENTS.md §1.10: single bounded except)
     tree: ET.Element[str]
     try:
-        tree = cast(ET.Element[str], parse_corpus_xml(xml_bytes))
+        tree = cast(ET.Element, parse_corpus_xml(xml_bytes))
     except etree.XMLSyntaxError as exc:
         return SectionTextExtractionResult(
             sections=[],
