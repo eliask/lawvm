@@ -52,6 +52,7 @@ from lawvm.finland.pool_mention_primitive import (
     pool_canonical_id,
 )
 from lawvm.finland.canonical_budget_line_registry import REGISTRY
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # ---------------------------------------------------------------------------
 # Module-scope compiled patterns (AGENTS.md §1.11)
@@ -61,7 +62,12 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 
 # AKN section-number extractor from <num> element text.
 # Matches '5 §', '5a §', etc.  Bounded: \d{1,6} + [a-z]?
-_SECTION_NUM_RE = re.compile(r"(\d{1,6}[a-z]?)\s*\xa7", re.IGNORECASE)
+_SECTION_NUM_RE = compile_classifier_regex(
+    r"(\d{1,6}[a-z]?)\s*\xa7",
+    re.IGNORECASE,
+    classifier_id="finland.pool_mention_extractor.SECTION_NUM_RE",
+    enable_prefilter=False,
+)
 
 # ---------------------------------------------------------------------------
 # Budget-line recognizer (AGENTS.md §2.4/§2.5 -- named family, not N parallel regexes)
@@ -88,7 +94,7 @@ _SECTION_NUM_RE = re.compile(r"(\d{1,6}[a-z]?)\s*\xa7", re.IGNORECASE)
 #   or bare 'NN.NN.NN' in context. Bounded: \d{1,2} x3.
 # ---
 _BUDGET_LINE_GUARD = "."
-_BUDGET_LINE_RE = re.compile(
+_BUDGET_LINE_RE = compile_classifier_regex(
     r"""
     (?:
         (?:momentilla|momentilta|momentille|momentti)\s+   # explicit momentti keyword
@@ -98,6 +104,8 @@ _BUDGET_LINE_RE = re.compile(
     )
     """,
     re.VERBOSE | re.IGNORECASE,
+    classifier_id="finland.pool_mention_extractor.BUDGET_LINE_RE",
+    enable_prefilter=True,
 )
 
 # ---
@@ -166,9 +174,11 @@ _FISCAL_POOL_KEYWORDS = (
 
 # Negative guard: year references like 'vuoden 2020' or 'vuonna 2020'
 # should NOT be extracted as budget-line addresses even if they contain digits.
-_YEAR_REF_RE = re.compile(
+_YEAR_REF_RE = compile_classifier_regex(
     r"\b(?:vuoden|vuonna|vuosina|v\.\s*)\s*\d{4}\b",
     re.IGNORECASE,
+    classifier_id="finland.pool_mention_extractor.YEAR_REF_RE",
+    enable_prefilter=True,
 )
 
 def _parse_numeric(value_str: str) -> float | None:

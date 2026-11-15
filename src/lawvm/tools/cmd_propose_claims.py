@@ -23,7 +23,6 @@ AGENTS.md §1.10: no broad try/except in non-test code.
 import hashlib
 import importlib
 import json
-import re
 import sys
 from dataclasses import dataclass
 from datetime import date, datetime, UTC
@@ -69,10 +68,15 @@ from lawvm.core.provenance_graph_storage import (
     _deserialize_assertion,
     _deserialize_attestation,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 _DEFAULT_GRAPH_ROOT = "data/fi/v1/provenance_graph"
 
-_PLAIN_STATUTE_RE = re.compile(r"\b(\d{1,4})/(\d{4})\b")
+_PLAIN_STATUTE_RE = compile_classifier_regex(
+    r"\b(\d{1,4})/(\d{4})\b",
+    classifier_id="tools.cmd_propose_claims.PLAIN_STATUTE_RE",
+    enable_prefilter=True,
+)
 
 @dataclass(frozen=True, slots=True)
 class GapDiscoverySourceFailure:

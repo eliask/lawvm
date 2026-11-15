@@ -1,6 +1,5 @@
 """Grouping helpers for Finnish amendment compile planning."""
 
-import re
 from collections import defaultdict
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
@@ -18,8 +17,13 @@ from lawvm.finland.ops import (
     scope_confidence_from_tags,
 )
 from lawvm.finland.helpers import _norm_num_token
+from lawvm.core.regex_safety import compile_classifier_regex
 
-_GROUP_KEY_NON_WORD_RE = re.compile(r"[^\d\w]")
+_GROUP_KEY_NON_WORD_RE = compile_classifier_regex(
+    r"[^\d\w]",
+    classifier_id="finland.group_plan.GROUP_KEY_NON_WORD_RE",
+    enable_prefilter=False,
+)
 
 @dataclass(frozen=True, slots=True)
 class _GroupOpMergeSignature:

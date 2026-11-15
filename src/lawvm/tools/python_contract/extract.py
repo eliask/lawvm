@@ -18,16 +18,25 @@ from lawvm.tools.python_contract.obligations import (
     EFFECT_SURFACE_TO_ID,
     KNOWN_OBLIGATION_IDS,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
-_CONTRACT_ID_RE = re.compile(
+_CONTRACT_ID_RE = compile_classifier_regex(
     r"^lawvm-contract:\s*([A-Za-z0-9_.@-]+)\s*$",
     re.MULTILINE,
+    classifier_id="tools.python_contract.extract.CONTRACT_ID_RE",
+    enable_prefilter=True,
 )
-_SECTION_RE = re.compile(
+_SECTION_RE = compile_classifier_regex(
     r"^(requires|ensures|effects|nonclaims):\s*$",
     re.MULTILINE,
+    classifier_id="tools.python_contract.extract.SECTION_RE",
+    enable_prefilter=False,
 )
-_ITEM_RE = re.compile(r"^\s*-\s*([A-Za-z0-9_.-]+)\s*$")
+_ITEM_RE = compile_classifier_regex(
+    r"^\s*-\s*([A-Za-z0-9_.-]+)\s*$",
+    classifier_id="tools.python_contract.extract.ITEM_RE",
+    enable_prefilter=False,
+)
 
 
 class ContractExtractionError(ValueError):

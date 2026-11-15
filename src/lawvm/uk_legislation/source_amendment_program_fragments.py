@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from lxml import etree as ET
 from typing import Any
 
@@ -83,7 +84,7 @@ _SOURCE_INSERTED_BY_PARAGRAPH_RE = re.compile(
     r"\bparagraph\s+(?P<label>[0-9A-Za-z]+)\b(?P<this_schedule>\s+of\s+this\s+Schedule)?",
     flags=re.I,
 )
-_GROUND_PAYLOAD_LABEL_RE = re.compile(r"\bGround\s+(?P<label>[0-9][0-9A-Za-z]*)\b", flags=re.I)
+_GROUND_PAYLOAD_LABEL_RE = compile_classifier_regex(r"\bGround\s+(?P<label>[0-9][0-9A-Za-z]*)\b", flags=re.I, classifier_id="uk_legislation.source_amendment_program_fragments.ground_payload_label_re", enable_prefilter=True)
 UK_AMENDMENT_PROGRAM_INSERTED_PARENT_CHILD_INSERT_RULE_ID = (
     "uk_effect_amendment_program_inserted_parent_child_insert_text_patch"
 )

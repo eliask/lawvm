@@ -43,6 +43,7 @@ from lawvm.core.source_document.proposal import (
     ProposalPackage,
 )
 from lawvm.finland.johtolause import extract_legal_ops
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # Deterministic segmentation markers (validated across the corpus survey).
 _JOHTOLAUSE_MARK = "eduskunnan päätöksen mukaisesti"
@@ -73,7 +74,11 @@ _PREAMBLE_END_PATTERN = r"seuraavasti:|\d+[\sa-zä]{0,3}§|\d+\s{0,3}luku"
 # The single classifier regex: an inline Finnish statute id ``(NNNN/YYYY)``.
 # lawvm-regex: owning_parser extracts the amended-statute id from the johtolause
 # preamble; the FIRST match is the target law (later ids are its amendment history).
-_STATUTE_ID_RE = re.compile(r"\((\d{1,4}/\d{4})\)")
+_STATUTE_ID_RE = compile_classifier_regex(
+    r"\((\d{1,4}/\d{4})\)",
+    classifier_id="finland.source_document.he_draft.STATUTE_ID_RE",
+    enable_prefilter=False,
+)
 
 class HeDocKind(Enum):
     """Draft-document class — decides whether bill text can be extracted at all."""

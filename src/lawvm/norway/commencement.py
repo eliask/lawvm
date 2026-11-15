@@ -1,6 +1,5 @@
 """Norway commencement sidecar support for contingent amendment acts."""
 import json
-import re
 from collections import Counter
 from datetime import datetime, UTC
 from dataclasses import replace as dc_replace
@@ -25,8 +24,13 @@ from lawvm.norway.sources import (
     no_base_replay_status_from_statuses,
     resolve_no_source_path,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
-_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ISO_DATE_RE = compile_classifier_regex(
+    r"^\d{4}-\d{2}-\d{2}$",
+    classifier_id="norway.commencement.ISO_DATE_RE",
+    enable_prefilter=False,
+)
 
 
 def no_unresolved_contingent_commencement_event(

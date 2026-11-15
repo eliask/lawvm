@@ -36,6 +36,7 @@ from lxml import etree
 
 from lawvm.finland.helpers import canonical_structural_label
 from lawvm.finland.section_keys import norm_section_label, normalize_address_filter
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # ---------------------------------------------------------------------------
 # Paths — same pattern as grafter.py (relative to cwd = LawVM/)
@@ -614,7 +615,12 @@ def _cmd_evidence(args: argparse.Namespace) -> None:
 # Subcommand: export
 # ---------------------------------------------------------------------------
 
-_TEMP_AMENDMENT_RE = re.compile(r'v[aä]liaikais', re.I)
+_TEMP_AMENDMENT_RE = compile_classifier_regex(
+    r'v[aä]liaikais',
+    re.I,
+    classifier_id="tools.faults.TEMP_AMENDMENT_RE",
+    enable_prefilter=True,
+)
 
 
 def _is_temp_amendment_title(title: str) -> bool:

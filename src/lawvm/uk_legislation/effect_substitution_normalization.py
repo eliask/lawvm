@@ -1,6 +1,6 @@
 """Substitution-series normalization for UK effect lowering."""
 
-import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass, replace as dc_replace
 from lxml import etree as ET
 from typing import Any
@@ -59,7 +59,7 @@ UK_SUBSTITUTED_SOURCE_OWNED_INSERT_RULE_IDS = frozenset(
 
 # Alphanumeric-suffix label: numeric stem followed by one or more letters.
 # Examples: 3A, 1B, 6ZA, 1ZA, 11ZF.
-_LETTER_SUFFIX_LABEL_RE = re.compile(r"^(\d+)([A-Za-z]+)$")
+_LETTER_SUFFIX_LABEL_RE = compile_classifier_regex(r"^(\d+)([A-Za-z]+)$", classifier_id="uk_legislation.effect_substitution_normalization.letter_suffix_label_re", enable_prefilter=True)
 
 
 def _letter_suffix_anchor_label(label: str) -> str | None:

@@ -68,18 +68,31 @@ from lawvm.finland.merge import (
     _merge_letter_item_into_content_only_subsection_ir,
     _merge_letter_item_from_content_subsection_ir,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     from lawvm.finland.migration_ledger import MigrationLedger
     from lawvm.finland.statute import ReplayState
 
 logger = logging.getLogger(__name__)
-_COMPOUND_SUBPARAGRAPH_LABEL_RE = re.compile(r"^\d+[a-z]+$")
+_COMPOUND_SUBPARAGRAPH_LABEL_RE = compile_classifier_regex(
+    r"^\d+[a-z]+$",
+    classifier_id="finland.apply_item_ops.COMPOUND_SUBPARAGRAPH_LABEL_RE",
+    enable_prefilter=True,
+)
 # Splits a compound numeric+letter label token (e.g. ``12a``) into its digit and
 # letter parts. Static shape predicate on an already-normalized label token.
-_COMPOUND_LABEL_SPLIT_RE = re.compile(r"^(\d+)([a-z])$")
+_COMPOUND_LABEL_SPLIT_RE = compile_classifier_regex(
+    r"^(\d+)([a-z])$",
+    classifier_id="finland.apply_item_ops.COMPOUND_LABEL_SPLIT_RE",
+    enable_prefilter=True,
+)
 # Counts capital-letter sentence markers (``A.``) in owned payload text.
-_CONTENT_ROW_MARKER_RE = re.compile(r"(?<!\w)[A-ZÅÄÖ]\.")
+_CONTENT_ROW_MARKER_RE = compile_classifier_regex(
+    r"(?<!\w)[A-ZÅÄÖ]\.",
+    classifier_id="finland.apply_item_ops.CONTENT_ROW_MARKER_RE",
+    enable_prefilter=True,
+)
 _INTRO_REPLACEMENT_NODE_KINDS: frozenset[IRNodeKind] = frozenset(
     {IRNodeKind.INTRO, IRNodeKind.CONTENT}
 )
@@ -302,7 +315,11 @@ def _item_apply_view_for_op(op: AmendmentOp | ResolvedOp) -> _ItemApplyView:
     )
 
 
-_SINGLE_LETTER_ITEM_RE = re.compile(r"^[a-z]$")
+_SINGLE_LETTER_ITEM_RE = compile_classifier_regex(
+    r"^[a-z]$",
+    classifier_id="finland.apply_item_ops.SINGLE_LETTER_ITEM_RE",
+    enable_prefilter=True,
+)
 
 
 def _reconcile_letter_item_to_digit_index(

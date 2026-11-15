@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 from functools import lru_cache
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from lxml import etree as ET
 from typing import Any
 
@@ -179,10 +180,12 @@ _SOURCE_SIBLING_EXCEPT_AS_MENTIONED_SUBSTITUTION_RE = re.compile(
     r"substitute\s+[“\"'‘](?P<replacement>[^”\"'’]{1,500})[”\"'’]",
     flags=re.I,
 )
-_SOURCE_SIBLING_CHILD_TARGET_RE = re.compile(
+_SOURCE_SIBLING_CHILD_TARGET_RE = compile_classifier_regex(
     r"\bin\s+(?P<child_kind>subsection|paragraph|sub-?paragraph|subparagraph)\s+"
     r"\((?P<child_label>[0-9A-Za-z]+)\)",
     flags=re.I,
+          classifier_id="uk_legislation.effect_text_fragment_lowering.source_sibling_child_target_re",
+          enable_prefilter=True,
 )
 _NEGATIVE_LEFT_CONTEXT_EXCLUDED_CHILDREN_SUBSTITUTION_RE = re.compile(
     r"\bfor\s+(?:(?:the\s+)?words?\s+)?[“\"'‘](?P<original>[^”\"'’]{1,500})[”\"'’],?\s+"
@@ -211,7 +214,7 @@ _SOURCE_SUBSECTIONS_LIST_RE = re.compile(
     r"\bsubsections\s+(?P<body>[^.;]{1,240})",
     flags=re.I,
 )
-_SOURCE_SUBSECTION_LABEL_RE = re.compile(r"\(\s*([0-9A-Za-z]+)\s*\)")
+_SOURCE_SUBSECTION_LABEL_RE = compile_classifier_regex(r"\(\s*([0-9A-Za-z]+)\s*\)", classifier_id="uk_legislation.effect_text_fragment_lowering.source_subsection_label_re", enable_prefilter=False)
 _AMOUNT_SPECIFIED_SECTION_TARGET_RE = re.compile(
     r"\bamount\s+specified\s+in\s+section\s+"
     r"(?P<section>[0-9]+[A-Za-z]?)"
@@ -223,7 +226,7 @@ _AMOUNT_SPECIFIED_SUBSECTION_TARGET_RE = re.compile(
     r"(?P<suffix>(?:\s*\([0-9A-Za-z]+\)){1,4})",
     flags=re.I,
 )
-_AMOUNT_SPECIFIED_SUFFIX_LABEL_RE = re.compile(r"\(([0-9A-Za-z]+)\)")
+_AMOUNT_SPECIFIED_SUFFIX_LABEL_RE = compile_classifier_regex(r"\(([0-9A-Za-z]+)\)", classifier_id="uk_legislation.effect_text_fragment_lowering.amount_specified_suffix_label_re", enable_prefilter=False)
 
 
 @lru_cache(maxsize=256)

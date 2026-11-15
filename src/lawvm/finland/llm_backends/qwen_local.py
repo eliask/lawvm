@@ -31,6 +31,7 @@ from lawvm.core.manual_claims.proposal_backend import (
     claim_proposal_row_fields,
 )
 from lawvm.core.phase_result import Finding
+from lawvm.core.regex_safety import compile_classifier_regex
 
 _BASE_URL = "http://localhost:11434"
 _CHAT_ENDPOINT = f"{_BASE_URL}/v1/chat/completions"
@@ -49,7 +50,11 @@ _SYSTEM_PROMPT = (
 )
 
 # Module-scope compiled pattern for statute ID validation (AGENTS.md §1.11)
-_STATUTE_ID_RE = re.compile(r"^\d{1,4}/\d{4}$")
+_STATUTE_ID_RE = compile_classifier_regex(
+    r"^\d{1,4}/\d{4}$",
+    classifier_id="finland.llm_backends.qwen_local.STATUTE_ID_RE",
+    enable_prefilter=False,
+)
 
 def _check_server_reachable(*, findings_out: list[Finding] | None = None) -> bool:
     """Return True if the local server responds to a probe request.
@@ -142,7 +147,12 @@ def _build_user_message(
 # Module-scope compiled pattern: finds {...} JSON object candidates in longer text.
 # Used when the model embeds the answer inside a reasoning trace.
 # Bounded: {0,8000} is generous for a single legal JSON object.
-_JSON_OBJ_RE = re.compile(r'\{[^{}]{0,8000}\}', re.DOTALL)
+_JSON_OBJ_RE = compile_classifier_regex(
+    r'\{[^{}]{0,8000}\}',
+    re.DOTALL,
+    classifier_id="finland.llm_backends.qwen_local.JSON_OBJ_RE",
+    enable_prefilter=False,
+)
 
 
 def _extract_json_candidate(raw: str) -> str:

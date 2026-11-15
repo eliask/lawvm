@@ -46,6 +46,7 @@ from enum import StrEnum
 from functools import cache
 from importlib import resources
 from collections.abc import Iterable
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # Packaged frozen registry (built by the one-shot extractor from the OLRC USC
 # USLM short-title statements, grounded vs Table III).
@@ -54,8 +55,18 @@ _REGISTRY_RESOURCE = "popular_name_registry.json"
 
 # A trailing ", as amended"/"(as amended)" tail and a leading article are
 # editorial decoration on a popular-name citation, not part of the name.
-_AS_AMENDED_TAIL_RE = re.compile(r"[\s,(]*as amended[\s)]*$", re.IGNORECASE)
-_LEADING_ARTICLE_RE = re.compile(r"^(?:the)\s+", re.IGNORECASE)
+_AS_AMENDED_TAIL_RE = compile_classifier_regex(
+    r"[\s,(]*as amended[\s)]*$",
+    re.IGNORECASE,
+    classifier_id="us_federal.act_name_registry.AS_AMENDED_TAIL_RE",
+    enable_prefilter=False,
+)
+_LEADING_ARTICLE_RE = compile_classifier_regex(
+    r"^(?:the)\s+",
+    re.IGNORECASE,
+    classifier_id="us_federal.act_name_registry.LEADING_ARTICLE_RE",
+    enable_prefilter=False,
+)
 
 def normalize_act_name(name: str) -> str:
     """Normalize a popular act name to the registry's lookup key.

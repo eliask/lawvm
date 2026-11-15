@@ -81,6 +81,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 from typing import Any
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # ---------------------------------------------------------------------------
 # Signal taxonomy
@@ -177,17 +178,27 @@ def _occupancy_category(legacy_action: str, current_occupancy: str) -> str:
 # A failed per-op apply line, e.g.
 #   "  [1977/604] REPEAL 111 § 2 mom → FAILED (momentti 2 not found)"
 # The amendment id (when present) is a leading "[YYYY/NNN]" token.
-_FAILED_LINE = re.compile(
-    r"→ FAILED \((?P<reason>[^)]*)\)|-> FAILED \((?P<reason2>[^)]*)\)"
+_FAILED_LINE = compile_classifier_regex(
+    r"→ FAILED \((?P<reason>[^)]*)\)|-> FAILED \((?P<reason2>[^)]*)\)",
+    classifier_id="tools.self_consistency.FAILED_LINE",
+    enable_prefilter=True,
 )
-_AMENDMENT_TOKEN = re.compile(r"\[(\d{4}/\d+[A-Za-z]?)\]")
+_AMENDMENT_TOKEN = compile_classifier_regex(
+    r"\[(\d{4}/\d+[A-Za-z]?)\]",
+    classifier_id="tools.self_consistency.AMENDMENT_TOKEN",
+    enable_prefilter=False,
+)
 # Coverage line, e.g. "[1968/493] Coverage: 34 units, 32 claimed, 16 uncovered"
-_COVERAGE_LINE = re.compile(
+_COVERAGE_LINE = compile_classifier_regex(
     r"Coverage:\s*(?P<units>\d+)\s*units,\s*(?P<claimed>\d+)\s*claimed,\s*"
-    r"(?P<uncovered>\d+)\s*uncovered"
+    r"(?P<uncovered>\d+)\s*uncovered",
+    classifier_id="tools.self_consistency.COVERAGE_LINE",
+    enable_prefilter=True,
 )
-_SKIPPED_LINE = re.compile(
-    r"\[(?P<aid>\d{4}/\d+[A-Za-z]?)\]\s*(?P<msg>(?:SKIPPED|not found in corpus)[^\n]*)"
+_SKIPPED_LINE = compile_classifier_regex(
+    r"\[(?P<aid>\d{4}/\d+[A-Za-z]?)\]\s*(?P<msg>(?:SKIPPED|not found in corpus)[^\n]*)",
+    classifier_id="tools.self_consistency.SKIPPED_LINE",
+    enable_prefilter=True,
 )
 
 

@@ -1,5 +1,6 @@
 """Ordering helpers for UK effect replay and text-patch lowering."""
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any, NamedTuple
@@ -131,13 +132,15 @@ def _uk_same_moment_payloads_incompatible(
     return left_whole or right_whole
 
 
-_UK_SOURCE_PROVISION_ORDER_TOKEN_RE = re.compile(
+_UK_SOURCE_PROVISION_ORDER_TOKEN_RE = compile_classifier_regex(
     r"\b(?:regs?|regulations?|rules?|articles?|arts?|sections?|ss?|s|"
     r"schedules?|schs?|sch|paragraphs?|paras?|para)\.?\s*(?P<label>[0-9]+[A-Za-z]*)"
-    r"|\((?P<paren>[0-9A-Za-z]+)\)"
+    r"|\((?P<paren>[0-9A-Za-z]+)\)",
+    classifier_id="uk_legislation.ordering.uk_source_provision_order_token_re",
+    enable_prefilter=True
 )
-_UK_SOURCE_PROVISION_LABEL_ALNUM_RE = re.compile(r"[^0-9A-Za-z]+")
-_UK_SOURCE_PROVISION_NUMERIC_SUFFIX_RE = re.compile(r"(\d+)([a-z]*)")
+_UK_SOURCE_PROVISION_LABEL_ALNUM_RE = compile_classifier_regex(r"[^0-9A-Za-z]+", classifier_id="uk_legislation.ordering.uk_source_provision_label_alnum_re", enable_prefilter=False)
+_UK_SOURCE_PROVISION_NUMERIC_SUFFIX_RE = compile_classifier_regex(r"(\d+)([a-z]*)", classifier_id="uk_legislation.ordering.uk_source_provision_numeric_suffix_re", enable_prefilter=True)
 
 
 def _uk_ordering_diagnostic(

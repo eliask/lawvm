@@ -1,4 +1,5 @@
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 
 from lawvm.core.semantic_types import StructuralAction, structural_action_from_str
 from lawvm.uk_legislation.effects import _is_uk_repealed_by_effect_type
@@ -80,16 +81,18 @@ _UK_BENIGN_OVERLAY_PREFIXES = (
 # Citation tails like "by 2017 c. 32, sch. 14 para. 10c(b) (as inserted)" or
 # "by s.i. 2001/2599, sch. 1 (as substituted)" follow the overlay verb in the
 # feed Type and must be stripped before matching so the leading verb is exposed.
-_UK_OVERLAY_CITATION_TAIL_RE = re.compile(
+_UK_OVERLAY_CITATION_TAIL_RE = compile_classifier_regex(
     r"\bby\b.*$",
     flags=re.I | re.S,
+          classifier_id="uk_legislation.lowering_actions.uk_overlay_citation_tail_re",
+          enable_prefilter=False,
 )
 # Trailing parenthetical qualifiers: jurisdiction (``(ni)``, ``(ew)``, ``(s)``),
 # temporal (``(temp.)``, ``(temp. until 31/3/2005)``, ``(retrosp.)``,
 # ``(prosp.)``, ``(pt.prosp.)``) and ``(with modifications)`` / ``(conditional)``.
-_UK_OVERLAY_TRAILING_PAREN_RE = re.compile(r"\s*\([^()]*\)\s*$")
+_UK_OVERLAY_TRAILING_PAREN_RE = compile_classifier_regex(r"\s*\([^()]*\)\s*$", classifier_id="uk_legislation.lowering_actions.uk_overlay_trailing_paren_re", enable_prefilter=False)
 # ``applied in part``, ``modified in part``, ``extended in part`` etc.
-_UK_OVERLAY_IN_PART_RE = re.compile(r"\s+in\s+part\b.*$", flags=re.I)
+_UK_OVERLAY_IN_PART_RE = compile_classifier_regex(r"\s+in\s+part\b.*$", flags=re.I, classifier_id="uk_legislation.lowering_actions.uk_overlay_in_part_re", enable_prefilter=False)
 
 
 def _strip_uk_overlay_qualifiers(effect_type: str) -> str:

@@ -1,6 +1,7 @@
 """Affected-target parsing for UK effects metadata."""
 from functools import lru_cache
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.mutation_boundary import TreePathStep
@@ -28,9 +29,11 @@ from lawvm.uk_legislation.heading_facets import (
 )
 from lawvm.uk_legislation.provision_extractor import _parse_ref
 
-_SUBORDINATE_TARGET_PREFIX_RE = re.compile(
+_SUBORDINATE_TARGET_PREFIX_RE = compile_classifier_regex(
     r"^(?:para(?:graph)?|sub-?paragraph|item|point)\b",
     re.I,
+    classifier_id="uk_legislation.target_parser.subordinate_target_prefix_re",
+    enable_prefilter=True,
 )
 _SCHEDULE_GROUP_NOTE_TARGET_RE = re.compile(
     r"^sch(?:edule)?\.?\s+"
@@ -43,7 +46,7 @@ _SCHEDULE_GROUP_NOTE_TARGET_RE = re.compile(
     r"\s*$",
     re.I,
 )
-_PAREN_LABEL_RE = re.compile(r"\(([^)]+)\)")
+_PAREN_LABEL_RE = compile_classifier_regex(r"\(([^)]+)\)", classifier_id="uk_legislation.target_parser.paren_label_re", enable_prefilter=False)
 _CROSS_HEADING_SUFFIX_RE = re.compile(r"\s+and\s+cross[-\s]?headings?\b.*$", re.I)
 _SPACE_LIST_ABBR_RE = re.compile(
     r"^(s\.|ss\.|para\.|art\.|ch\.)\s+([0-9A-Z]+)(\s+[0-9A-Z]+)+$",
@@ -54,7 +57,7 @@ _SPACE_LIST_FULL_RE = re.compile(
     r"([0-9A-Z]+)(\s+[0-9A-Z]+)+$",
     re.I,
 )
-_TARGET_ALNUM_TOKEN_RE = re.compile(r"[0-9A-Z]+", re.I)
+_TARGET_ALNUM_TOKEN_RE = compile_classifier_regex(r"[0-9A-Z]+", re.I, classifier_id="uk_legislation.target_parser.target_alnum_token_re", enable_prefilter=False)
 _REPEATED_ANCHOR_RE = re.compile(
     r"^(.*?\b(?:para\.|paragraph|s\.|ss\.|section|art\.|article)\s+)"
     r"(\d+(?:\([0-9A-Z]+\))+)\s+and\s+(\d+(?:\([0-9A-Z]+\))+)$",
@@ -64,26 +67,30 @@ _RANGE_PLUS_WS_GROUP_RE = re.compile(
     r"^(.*?)\(([0-9A-Z]+)\)-\(([0-9A-Z]+)\)((?:\s+\([0-9A-Z]+\))+)$",
     re.I,
 )
-_TARGET_PAREN_GROUP_RE = re.compile(r"\(([0-9A-Z]+)\)", re.I)
+_TARGET_PAREN_GROUP_RE = compile_classifier_regex(r"\(([0-9A-Z]+)\)", re.I, classifier_id="uk_legislation.target_parser.target_paren_group_re", enable_prefilter=False)
 _ADJACENT_GROUP_RE = re.compile(r"^(.*?)((?:\([0-9A-Z]+\)){2,})$", re.I)
 _WS_GROUP_RE = re.compile(
     r"^(.*?)(\(([0-9A-Z]+)\))((?:\s+\([0-9A-Z]+\))+)$",
     re.I,
 )
-_WS_GROUP_RANGE_RE = re.compile(
+_WS_GROUP_RANGE_RE = compile_classifier_regex(
     r"^(.*?\(([0-9]+[A-Z]*)\))\s+\(([0-9]+[A-Z]*)\)-\(([0-9]+[A-Z]*)\)$",
     re.I,
+    classifier_id="uk_legislation.target_parser.ws_group_range_re",
+    enable_prefilter=True,
 )
-_TRAILING_NUMERIC_GROUP_RE = re.compile(r"\([0-9]+[A-Z]*\)$", re.I)
-_PAREN_RANGE_RE = re.compile(r"^(.*?)\(([0-9A-Z]+)\)-\(([0-9A-Z]+)\)$", re.I)
+_TRAILING_NUMERIC_GROUP_RE = compile_classifier_regex(r"\([0-9]+[A-Z]*\)$", re.I, classifier_id="uk_legislation.target_parser.trailing_numeric_group_re", enable_prefilter=False)
+_PAREN_RANGE_RE = compile_classifier_regex(r"^(.*?)\(([0-9A-Z]+)\)-\(([0-9A-Z]+)\)$", re.I, classifier_id="uk_legislation.target_parser.paren_range_re", enable_prefilter=True)
 _SIMPLE_TARGET_RANGE_RE = re.compile(
     r"^(.*?)\s?([0-9A-Z]+)\s*[-–—]\s*([0-9A-Z]+)$",
     re.I,
 )
-_NUMERIC_SUFFIX_RE = re.compile(r"^(\d+)([A-Z]*)$", re.I)
-_ACTIVE_PREFIX_RE = re.compile(
+_NUMERIC_SUFFIX_RE = compile_classifier_regex(r"^(\d+)([A-Z]*)$", re.I, classifier_id="uk_legislation.target_parser.numeric_suffix_re", enable_prefilter=True)
+_ACTIVE_PREFIX_RE = compile_classifier_regex(
     r"^(?:s\.|ss\.|section|sch\.?|schedule|art\.|article)(?:\s|\(|$)",
     re.I,
+    classifier_id="uk_legislation.target_parser.active_prefix_re",
+    enable_prefilter=True,
 )
 
 

@@ -1,5 +1,6 @@
 from dataclasses import replace as dc_replace
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from lxml import etree as ET
 from typing import Any, NamedTuple
 
@@ -17,9 +18,11 @@ from lawvm.uk_legislation.source_fragment_context import _source_lead_text_befor
 from lawvm.uk_legislation.uk_grafter import _clean_num
 from lawvm.uk_legislation.xml_helpers import _tag
 
-_SOURCE_DEFINITION_TERM_RE = re.compile(
+_SOURCE_DEFINITION_TERM_RE = compile_classifier_regex(
     r"\b(?:in|of)\s+the\s+definition\s+of\s+[“\"'‘](?P<term>.*?)[”\"'’]",
     flags=re.I | re.S,
+          classifier_id="uk_legislation.source_definition_context.source_definition_term_re",
+          enable_prefilter=True,
 )
 _SOURCE_SECTION_DEFINITION_CHILD_CONTEXT_RE = re.compile(
     r"\bin\s+section\s+(?P<section>[0-9A-Za-z]+)\b"

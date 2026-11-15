@@ -1,4 +1,5 @@
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 
 from lxml import etree as ET
 
@@ -81,10 +82,12 @@ _SOURCE_CARRIED_BETWEEN_PARAGRAPHS_SUBSTITUTION_RE = re.compile(
     r"substitute\s+[“\"'‘](?P<replacement>.*?)[”\"'’]\s*;?\s*(?:and)?\s*\.?\s*$",
     flags=re.I | re.S,
 )
-_SOURCE_PREVIOUS_SIBLING_PARAGRAPHS_RE = re.compile(
+_SOURCE_PREVIOUS_SIBLING_PARAGRAPHS_RE = compile_classifier_regex(
     r"\bin\s+each\s+of\s+paragraphs\s+\((?P<first>[0-9A-Za-z]+)\)\s+"
     r"and\s+\((?P<second>[0-9A-Za-z]+)\)",
     flags=re.I | re.S,
+          classifier_id="uk_legislation.source_child_tail_rewrites.source_previous_sibling_paragraphs_re",
+          enable_prefilter=True,
 )
 
 

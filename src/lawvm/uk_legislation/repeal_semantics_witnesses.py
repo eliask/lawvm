@@ -8,6 +8,7 @@ the same repeal from both body text and a repeal schedule".
 from collections import defaultdict
 from dataclasses import dataclass, field
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from typing import Any
 from collections.abc import Iterable
 
@@ -29,9 +30,9 @@ from lawvm.uk_legislation.source_context import UKAffectingSourceContext
 _REPEAL_EFFECT_WORDS = ("repeal", "revoke", "omit", "cease")
 _REPEAL_FORMS = frozenset({"repeal", "repealed", "repealing"})
 _ARTICLES = frozenset({"a", "an", "the"})
-_WHITESPACE_RE = re.compile(r"\s+")
-_NO_REVIVE_RE = re.compile(r"\b(?:does\s+not|shall\s+not|is\s+not\s+to)\s+revive\b", re.I)
-_REVIVAL_RE = re.compile(r"\b(?:revive|revives|revived|revival)\b", re.I)
+_WHITESPACE_RE = compile_classifier_regex(r"\s+", classifier_id="uk_legislation.repeal_semantics_witnesses.whitespace_re", enable_prefilter=False)
+_NO_REVIVE_RE = compile_classifier_regex(r"\b(?:does\s+not|shall\s+not|is\s+not\s+to)\s+revive\b", re.I, classifier_id="uk_legislation.repeal_semantics_witnesses.no_revive_re", enable_prefilter=True)
+_REVIVAL_RE = compile_classifier_regex(r"\b(?:revive|revives|revived|revival)\b", re.I, classifier_id="uk_legislation.repeal_semantics_witnesses.revival_re", enable_prefilter=True)
 _SOURCE_PHRASE_TEXT_ELEMENTS = frozenset({"Text", "P"})
 
 

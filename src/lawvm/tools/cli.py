@@ -133,6 +133,7 @@ from lawvm.finland.selected_legal_state_projection import (
     selected_legal_state_projection,
     selected_legal_state_residual_projection,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline
@@ -336,7 +337,11 @@ def _oracle_version_amendment_id(value: str) -> str:
     return value
 
 
-_FI_NUMERIC_ID_RE = re.compile(r"^\s*(\d{1,4})/(\d{1,6})\s*$")
+_FI_NUMERIC_ID_RE = compile_classifier_regex(
+    r"^\s*(\d{1,4})/(\d{1,6})\s*$",
+    classifier_id="tools.cli.FI_NUMERIC_ID_RE",
+    enable_prefilter=True,
+)
 _FI_CLI_ID_FIELD_TOKENS = (
     "id",
     "statute",

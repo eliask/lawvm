@@ -1,4 +1,5 @@
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from lxml import etree as ET
 from dataclasses import dataclass
 from typing import Any
@@ -102,22 +103,30 @@ _SOURCE_ACTION_INSTRUCTION_RE = re.compile(
     r")"
 )
 
-_SOURCE_ACTION_SURFACE_RE = re.compile(
+_SOURCE_ACTION_SURFACE_RE = compile_classifier_regex(
     r"\b(?:repeal\w*|omit\w*|revoke\w*|remove\w*|"
     r"substitut\w*|replac\w*|insert\w*)\b",
     flags=re.I,
+          classifier_id="uk_legislation.source_action_inference.source_action_surface_re",
+          enable_prefilter=True,
 )
-_SOURCE_ACTION_REPEAL_SURFACE_RE = re.compile(
+_SOURCE_ACTION_REPEAL_SURFACE_RE = compile_classifier_regex(
     r"\b(?:repeal\w*|omit\w*|revoke\w*|remove\w*)\b",
     flags=re.I,
+          classifier_id="uk_legislation.source_action_inference.source_action_repeal_surface_re",
+          enable_prefilter=True,
 )
-_SOURCE_ACTION_REPLACE_SURFACE_RE = re.compile(
+_SOURCE_ACTION_REPLACE_SURFACE_RE = compile_classifier_regex(
     r"\b(?:substitut\w*|replac\w*)\b",
     flags=re.I,
+          classifier_id="uk_legislation.source_action_inference.source_action_replace_surface_re",
+          enable_prefilter=True,
 )
-_SOURCE_ACTION_RANGE_SURFACE_RE = re.compile(
+_SOURCE_ACTION_RANGE_SURFACE_RE = compile_classifier_regex(
     r"\b(?:from|between)\b[^.;]{0,320}?\bto\b",
     flags=re.I,
+          classifier_id="uk_legislation.source_action_inference.source_action_range_surface_re",
+          enable_prefilter=True,
 )
 
 

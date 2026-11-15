@@ -18,6 +18,7 @@ from lawvm.estonia.residual_reporting import (
     is_ee_punctuation_whitespace_only_difference,
 )
 from lawvm.tools.ee_reporting import build_ee_benchmark_reporting_summary
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     import argparse
@@ -68,9 +69,11 @@ _SYMBOL_PLACEHOLDER_TRANSLATION = str.maketrans(
         "σ": "?",
     }
 )
-_EE_OMITTED_TEXT_PLACEHOLDER_RE = re.compile(
+_EE_OMITTED_TEXT_PLACEHOLDER_RE = compile_classifier_regex(
     r"\[?\s*Käesolevast\s+tekstist\s+välja\s+jäetud\.?\s*\]?",
     re.IGNORECASE,
+    classifier_id="tools.ee_publication_db.EE_OMITTED_TEXT_PLACEHOLDER_RE",
+    enable_prefilter=False,
 )
 _OUTREACH_PRESENTATION_BUCKETS = frozenset(
     {

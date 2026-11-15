@@ -51,6 +51,7 @@ from dataclasses import dataclass
 from multiprocessing.context import BaseContext
 
 from lawvm.finland.johtolause.coverage_audit import classify_uncovered_spans
+from lawvm.core.regex_safety import compile_classifier_regex
 
 _AMENDMENT_VERB_PREFIXES = ("muute", "kumot", "lisät", "siirre", "korva")
 
@@ -851,11 +852,14 @@ def _uk_db_path() -> str:
 
 
 def _uk_statute_ids(limit: int) -> list[str]:
-    import re
     from farchive import Farchive
 
     archive = Farchive(_uk_db_path(), readonly=True)
-    pat = re.compile(r"/changes/affected/([^/]+)/(\d+)/(\d+)/data\.feed")
+    pat = compile_classifier_regex(
+        r"/changes/affected/([^/]+)/(\d+)/(\d+)/data\.feed",
+        classifier_id="tools.parse_bench._uk_statute_ids.pat",
+        enable_prefilter=False,
+    )
     seen: dict[str, None] = {}
     try:
         rows = archive._conn.execute(

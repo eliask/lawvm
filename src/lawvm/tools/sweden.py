@@ -90,6 +90,7 @@ from lawvm.sweden.grafter import (
     parse_se_source_record,
     parse_se_statute,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     import argparse
@@ -169,7 +170,11 @@ def _se_official_ops_payload(
     }
 
 
-_SE_DOC_LOCATOR_RE = re.compile(r"^se://sfs/(?P<sfs_id>\d{4}:\d+[a-zA-Z]?)/official\.doc\.html$")
+_SE_DOC_LOCATOR_RE = compile_classifier_regex(
+    r"^se://sfs/(?P<sfs_id>\d{4}:\d+[a-zA-Z]?)/official\.doc\.html$",
+    classifier_id="tools.sweden.SE_DOC_LOCATOR_RE",
+    enable_prefilter=True,
+)
 
 
 def _se_sort_key(sfs_id: str) -> tuple[int, int, str]:

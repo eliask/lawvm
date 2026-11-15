@@ -24,6 +24,7 @@ from lawvm.finland.oracle_versioned_children import (
     strip_prior_wording_sibling,
 )
 from lawvm.substrate.canonical_json import JsonValue
+from lawvm.core.regex_safety import compile_classifier_regex
 
 _CONTAINER_KINDS = ("book", "part", "subpart", "title", "subtitle", "chapter")
 _KIND_ORDER = {
@@ -295,8 +296,17 @@ _ORACLE_SECTION_STRIP_NAMES = {"noteAuthorial", "signatures", "conclusions", "at
 # editorial notes to strip in oracle section clones for comparison. Finlex
 # oracle XML uses block (with outline="huomautus") in addition to hcontainer.
 _ORACLE_NOTE_BLOCK_TAGS = {"hcontainer", "block"}
-_INLINE_PRIOR_WORDING_RE = re.compile(r"\bAiempi sanamuoto kuuluu\b", re.IGNORECASE)
-_SECTION_EID_VERSION_RE = re.compile(r"(?:^|__)sec_[^_]*?v(?P<version>\d{1,10})(?:__|$)")
+_INLINE_PRIOR_WORDING_RE = compile_classifier_regex(
+    r"\bAiempi sanamuoto kuuluu\b",
+    re.IGNORECASE,
+    classifier_id="finland.section_keys.INLINE_PRIOR_WORDING_RE",
+    enable_prefilter=True,
+)
+_SECTION_EID_VERSION_RE = compile_classifier_regex(
+    r"(?:^|__)sec_[^_]*?v(?P<version>\d{1,10})(?:__|$)",
+    classifier_id="finland.section_keys.SECTION_EID_VERSION_RE",
+    enable_prefilter=True,
+)
 
 
 def _strip_inline_prior_wording_sibling(note: etree._Element) -> None:
@@ -409,7 +419,12 @@ _KUMOTTU_NOTICE_RE = re.compile(
 # Future-repeal overlays say "N § on kumottu ..., joka tulee voimaan DATUM"
 # These are editorial notices for a not-yet-effective repeal and must NOT be
 # filtered — the oracle still carries the prior wording for comparison.
-_FUTURE_REPEAL_RE = re.compile(r"\btulee voimaan\b", re.IGNORECASE)
+_FUTURE_REPEAL_RE = compile_classifier_regex(
+    r"\btulee voimaan\b",
+    re.IGNORECASE,
+    classifier_id="finland.section_keys.FUTURE_REPEAL_RE",
+    enable_prefilter=True,
+)
 # Väliaikaisesti (temporary law expiry) tombstone: "N § oli voimassa väliaikaisesti DATES."
 # Past-tense "oli" distinguishes expired tombstones from present-tense "on voimassa" notices.
 _VALIAIKAISESTI_TOMBSTONE_RE = re.compile(

@@ -263,9 +263,11 @@ class HEParsedBranch:
 
 # Module-scope compiled patterns (AGENTS.md §1.11)
 # Enactment-text trigger pattern: "Ehdotetaan" start or section numbered text
-_EHDOTETAAN_RE = re.compile(
+_EHDOTETAAN_RE = compile_classifier_regex(
     r"^(?:Ehdotetaan|1\s+Lakiehdotusten\s+perustelut|Laki\s+)",
     re.IGNORECASE,
+    classifier_id="finland.he_branch_parser.EHDOTETAAN_RE",
+    enable_prefilter=True,
 )
 
 # Names of hcontainer elements that hold enactment-text
@@ -368,9 +370,11 @@ _PREAMBLE_RE = re.compile(
 # The digits tolerate stray interior whitespace ("(396 /1997)") emitted by some HE
 # text layers — a spaced citation is otherwise dropped, forcing a bare-ref op.
 # AGENTS.md §1.11: bounded quantifiers, compiled at module scope
-_STATUTE_CITE_RE = re.compile(
+_STATUTE_CITE_RE = compile_classifier_regex(
     r"(?P<statute_name>[A-ZÄÖÅa-zäöå][a-zäöåA-ZÄÖÅ\-]{0,100}?)\s*"
     r"\(\s*(?P<statute_number>\d{1,5})\s*/\s*(?P<statute_year>\d{4})\s*\)",
+    classifier_id="finland.he_branch_parser.STATUTE_CITE_RE",
+    enable_prefilter=False,
 )
 
 # Unparenthesised statute citation: "tutkintavankeuslain 768/2005 …",
@@ -387,10 +391,12 @@ _STATUTE_CITE_RE = re.compile(
 #
 # Flat, bounded quantifiers only (FW-07 / AGENTS.md §1.11): a lazy bounded prefix then a
 # fixed suffix alternation then a disjoint "\s+\d" — no nested/adjacent variable repeats.
-_STATUTE_CITE_BARE_RE = re.compile(
+_STATUTE_CITE_BARE_RE = compile_classifier_regex(
     r"\b(?P<statute_name>[A-Za-zÄÖÅäöå\-]{0,60}?"
     r"(?:lakiin|laista|lakia|laki|lain|kaareen|kaaren|kaari|asetukseen|asetuksen|asetusta))"
     r"\s+(?P<statute_number>\d{1,5})\s*/\s*(?P<statute_year>\d{4})\b",
+    classifier_id="finland.he_branch_parser.STATUTE_CITE_BARE_RE",
+    enable_prefilter=False,
 )
 
 # Amendment-HISTORY marker ("sellaisena kuin se on … / sellaisina kuin ne ovat …" = "as it
@@ -406,10 +412,12 @@ _HE_HISTORY_MARKER_RE = HISTORY_MARKER_RE
 # A directive BOUNDARY — an amendment-verb head opening a new directive, or the "seuraavasti:"
 # terminator closing one.  A citation after a history marker but AFTER such a boundary belongs
 # to a FRESH directive (its governing cite), so it is NOT a history id.
-_HE_DIRECTIVE_BOUNDARY_RE = re.compile(
+_HE_DIRECTIVE_BOUNDARY_RE = compile_classifier_regex(
     r"\b(?:muut(?:etaan|ettu)|lis[äa]t[äa]{1,2}n|kumo(?:taan|ttu)|korv(?:ataan|attu))\b"
     r"|seuraavasti\s*:",
     re.IGNORECASE,
+    classifier_id="finland.he_branch_parser.HE_DIRECTIVE_BOUNDARY_RE",
+    enable_prefilter=True,
 )
 
 
@@ -432,9 +440,11 @@ def _cite_in_history_span(clause_text: str, pos: int) -> bool:
 
 
 # Pattern for "Ehdotetaan muutettavaksi" (alternative "ehdotetaan" forms)
-_EHDOTETAAN_VARIANT_RE = re.compile(
+_EHDOTETAAN_VARIANT_RE = compile_classifier_regex(
     r"^Ehdotetaan\s+(?:säädettäväksi|muutettavaksi|kumottavaksi|lisättäväksi)",
     re.IGNORECASE,
+    classifier_id="finland.he_branch_parser.EHDOTETAAN_VARIANT_RE",
+    enable_prefilter=False,
 )
 
 # Pattern to detect "uusi N a §" (new section, proposal-relative address)

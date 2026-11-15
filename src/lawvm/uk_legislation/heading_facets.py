@@ -4,6 +4,7 @@ These helpers classify affected-provision strings and extract explicit text
 patch fragments. They do not resolve targets against live state or mutate IR.
 """
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from lxml import etree as ET
 from typing import Any
 
@@ -20,10 +21,12 @@ from lawvm.uk_legislation.uk_grafter import _clean_num
 
 _HEADING_FACET_TERMS = ("heading", "title", "sidenote")
 _HEADING_FACET_FULL_REPLACEMENT_ACTION_TERMS = ("becomes", "substitute", "insert")
-_HEADING_FACET_PARENTHETICAL_BECOMES_RE = re.compile(
+_HEADING_FACET_PARENTHETICAL_BECOMES_RE = compile_classifier_regex(
     r"\b(?:heading|title|sidenote)\s+to\s+which\s+becomes\s+"
     r"(?:[“\"'‘](?P<quoted>.{0,1000}?)[”\"'’]|(?P<bare>[^).;]{0,1000}))",
     flags=re.I | re.S,
+          classifier_id="uk_legislation.heading_facets.heading_facet_parenthetical_becomes_re",
+          enable_prefilter=True,
 )
 _HEADING_FACET_BECOMES_RE = re.compile(
     r"\b(?:the\s+)?(?:italic\s+)?(?:section\s+)?(?:heading|title|sidenote)"
@@ -59,15 +62,19 @@ _HEADING_FACET_INSERT_RE = re.compile(
     r"(?P<replacement>[“\"'‘].{0,1000}?[”\"'’]|[^.;]{0,1000})",
     flags=re.I | re.S,
 )
-_HEADING_FACET_SECTION_RANGE_REF_RE = re.compile(
+_HEADING_FACET_SECTION_RANGE_REF_RE = compile_classifier_regex(
     r"(?P<prefix>s\.|ss\.|section|sections)\s+"
     r"(?P<start>\d+[A-Z]?)\s*(?:-|to)\s*(?P<end>\d+[A-Z]?)\s+"
     r"(?P<facet>heading|headings|title|titles|sidenote|sidenotes)",
     flags=re.I,
+          classifier_id="uk_legislation.heading_facets.heading_facet_section_range_ref_re",
+          enable_prefilter=True,
 )
-_HEADING_FACET_SECTION_LABEL_RE = re.compile(r"(\d+)([A-Z]?)", flags=re.I)
-_DIRECT_SECTION_PARAGRAPH_REF_RE = re.compile(
-    r"\b(?:s|section)\.?\s+\d+[a-z]?\s*\(\s*[a-z]\s*\)"
+_HEADING_FACET_SECTION_LABEL_RE = compile_classifier_regex(r"(\d+)([A-Z]?)", flags=re.I, classifier_id="uk_legislation.heading_facets.heading_facet_section_label_re", enable_prefilter=True)
+_DIRECT_SECTION_PARAGRAPH_REF_RE = compile_classifier_regex(
+    r"\b(?:s|section)\.?\s+\d+[a-z]?\s*\(\s*[a-z]\s*\)",
+    classifier_id="uk_legislation.heading_facets.direct_section_paragraph_ref_re",
+    enable_prefilter=True
 )
 _SCHEDULE_PART_ABBREVIATION_REF_RE = re.compile(
     r"\bsch(?:edule)?\.?\s+[0-9a-z]+\s+pt\s+[0-9ivxlcdm]+[a-z]?\b"

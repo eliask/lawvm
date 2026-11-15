@@ -2,12 +2,19 @@
 import re
 from pathlib import Path
 from typing import Any
+from lawvm.core.regex_safety import compile_classifier_regex
 
-_SOURCE_ID_RE = re.compile(r"^no/lovtid/(?P<date>\d{4}-\d{2}-\d{2})-(?P<num>\d+)$")
-_WS_RE = re.compile(r"\s+")
-_COMMENCEMENT_MARKER_RE = re.compile(
+_SOURCE_ID_RE = compile_classifier_regex(
+    r"^no/lovtid/(?P<date>\d{4}-\d{2}-\d{2})-(?P<num>\d+)$",
+    classifier_id="norway.commencement_candidates.SOURCE_ID_RE",
+    enable_prefilter=True,
+)
+_WS_RE = compile_classifier_regex(r"\s+", classifier_id="norway.commencement_candidates.WS_RE", enable_prefilter=False)
+_COMMENCEMENT_MARKER_RE = compile_classifier_regex(
     r"\b(?:trer i kraft|trer i verk|trådte i kraft|trådde i kraft|ikrafttred|settes i kraft)\b",
     re.IGNORECASE,
+    classifier_id="norway.commencement_candidates.COMMENCEMENT_MARKER_RE",
+    enable_prefilter=True,
 )
 
 

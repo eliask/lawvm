@@ -7,6 +7,7 @@ and any action reclassification.
 
 from dataclasses import dataclass, replace as dc_replace
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from lxml import etree as ET
 from typing import Any, NamedTuple
 
@@ -57,7 +58,7 @@ UK_EFFECT_WORD_SUBSTITUTION_STRUCTURAL_CHILD_REPLACEMENT_RULE_ID = (
 UK_EFFECT_WORD_SUBSTITUTION_PARENT_CHILD_REPLACEMENT_RULE_ID = (
     "uk_effect_word_substitution_parent_child_replacement_reclassified"
 )
-_DEFINITION_CONTEXT_RE = re.compile(r"\bin\s+the\s+definition\s+of\b", flags=re.I)
+_DEFINITION_CONTEXT_RE = compile_classifier_regex(r"\bin\s+the\s+definition\s+of\b", flags=re.I, classifier_id="uk_legislation.source_text_reclassifications.definition_context_re", enable_prefilter=True)
 
 
 def _word_level_structural_subsection_omission(
@@ -310,7 +311,7 @@ def _empty_effect_type_as_if_words_omitted(text: str) -> bool:
     )
 
 
-_DOUBLE_QUOTED_FRAGMENT_RE = re.compile(r'["\u201c]([^"\u201d]+)["\u201d]')
+_DOUBLE_QUOTED_FRAGMENT_RE = compile_classifier_regex(r'["\u201c]([^"\u201d]+)["\u201d]', classifier_id="uk_legislation.source_text_reclassifications.double_quoted_fragment_re", enable_prefilter=True)
 _CHILD_QUALIFIED_WORD_OMISSION_RE = re.compile(
     r"^\s*(|(?:[0-9A-Za-z]+|[ivxlcdm]+)[.)]? |(?:[0-9A-Za-z]+|[ivxlcdm]+)[.)]? (?:[0-9A-Za-z]+|[ivxlcdm]+)[.)]? )"
     r"the\s+words?\s+[\"\u201c](?P<fragment>.*?)[\"\u201d]\s+"
@@ -655,15 +656,19 @@ def source_claims_child_qualified_word_omission(
     )
 
 
-SOURCE_FOLLOWING_ANCHOR_STRUCTURED_SUBSTITUTION_RE = re.compile(
+SOURCE_FOLLOWING_ANCHOR_STRUCTURED_SUBSTITUTION_RE = compile_classifier_regex(
     r"\bfor\s+the\s+words\s+(?:following|after)\s+[“\"'‘](?P<anchor>.*?)[”\"'’]\s+"
     r"substitute\b",
     flags=re.I | re.S,
+          classifier_id="uk_legislation.source_text_reclassifications.source_following_anchor_structured_substitution_re",
+          enable_prefilter=True,
 )
-SOURCE_FROM_ANCHOR_STRUCTURED_SUBSTITUTION_RE = re.compile(
+SOURCE_FROM_ANCHOR_STRUCTURED_SUBSTITUTION_RE = compile_classifier_regex(
     r"\bfor\s+the\s+words\s+from\s+[“\"'‘](?P<anchor>.*?)[”\"'’]\s+"
     r"to\s+the\s+end\b.+?\bsubstitute\b",
     flags=re.I | re.S,
+          classifier_id="uk_legislation.source_text_reclassifications.source_from_anchor_structured_substitution_re",
+          enable_prefilter=True,
 )
 
 
@@ -706,9 +711,11 @@ def source_structured_tail_substitution_trim_selector(
     )
 
 
-_DEFINITION_LIST_OMISSION_CONTEXT_RE = re.compile(
+_DEFINITION_LIST_OMISSION_CONTEXT_RE = compile_classifier_regex(
     r"(?:^|\b)omit\s+(|the\s+)definitions?\s+of(?:\b|[\u2014-])",
     flags=re.I,
+          classifier_id="uk_legislation.source_text_reclassifications.definition_list_omission_context_re",
+          enable_prefilter=True,
 )
 
 
@@ -981,10 +988,12 @@ def lower_quote_only_word_omission(
 # .{0,400}? (lazy).  IGNORECASE set via flag argument.  Fast-guard: "shall"
 # is required by the first anchor; "modification" is required by the terminal.
 # context_norm may be long (ancestor instruction text from source XML).
-_SHALL_APPLY_MODIFICATION_THAT_RE = re.compile(
+_SHALL_APPLY_MODIFICATION_THAT_RE = compile_classifier_regex(
     r"\bshall\s+apply\b.{0,400}?"
     r"\bsubject\s+to\s+(|the )modification\s+that\b",
     re.I,
+    classifier_id="uk_legislation.source_text_reclassifications.shall_apply_modification_that_re",
+    enable_prefilter=True,
 )
 
 
@@ -1026,9 +1035,11 @@ def _empty_effect_type_commencement_source(text: str) -> bool:
 # structural mutation of the host provisions. The leading "from '...' to the
 # end" caveats in such lists otherwise false-match the range-substitution
 # heuristic and overwrite host bodies with the Order's incorporation prose.
-_INCORPORATION_OF_ENACTMENTS_RE = re.compile(
+_INCORPORATION_OF_ENACTMENTS_RE = compile_classifier_regex(
     r"\bshall\s+be\s+incorporated\s+(?:with|in|into)\b",
     flags=re.I,
+          classifier_id="uk_legislation.source_text_reclassifications.incorporation_of_enactments_re",
+          enable_prefilter=True,
 )
 
 
@@ -1043,13 +1054,17 @@ def _empty_effect_type_incorporation_of_enactments_source(text: str) -> bool:
     return bool(_INCORPORATION_OF_ENACTMENTS_RE.search(normalized))
 
 
-_EXTERNAL_ACT_TARGET_RE = re.compile(
+_EXTERNAL_ACT_TARGET_RE = compile_classifier_regex(
     r"\bto\s+the\s+(?P<title>[A-Z][^.;]*?\bAct\s+(?:1[0-9]{3}|20[0-9]{2}))\b",
     flags=re.I,
+          classifier_id="uk_legislation.source_text_reclassifications.external_act_target_re",
+          enable_prefilter=True,
 )
-_PARTIAL_WHOLE_ACT_REPEAL_RE = re.compile(
+_PARTIAL_WHOLE_ACT_REPEAL_RE = compile_classifier_regex(
     r"\b(|the )whole Act \(other than (?P<exceptions>[^)]{1,500})\) is repealed\b",
     flags=re.I,
+          classifier_id="uk_legislation.source_text_reclassifications.partial_whole_act_repeal_re",
+          enable_prefilter=True,
 )
 
 

@@ -16,6 +16,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     import argparse
@@ -25,7 +26,12 @@ CensusRows = list[JsonRow]
 CensusStats = dict[str, Any]
 CensusResult = tuple[CensusRows, CensusStats]
 
-_MANDATORY_RE = re.compile(r'\b(säädetään|on annettava|on säädettävä)\b', re.I)
+_MANDATORY_RE = compile_classifier_regex(
+    r'\b(säädetään|on annettava|on säädettävä)\b',
+    re.I,
+    classifier_id="tools.census.MANDATORY_RE",
+    enable_prefilter=True,
+)
 
 # ---------------------------------------------------------------------------
 # Census 1.1: Stale Reference Census

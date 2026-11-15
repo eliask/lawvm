@@ -50,6 +50,7 @@ from lawvm.finland.source_pathology import (
 from lawvm.finland.apply_structure_ops import _normalize_subsection_target_hint_ir
 from lawvm.finland.migration_ledger import migration_lower_bound_for_op
 from lawvm.finland.apply_policy import same_wave_migration_follow_is_allowed
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     from lawvm.finland.migration_ledger import MigrationLedger
@@ -57,7 +58,11 @@ if TYPE_CHECKING:
     from lawvm.finland.payload_normalize import SubsectionSlotAssignmentResult
 
 logger = logging.getLogger(__name__)
-_ITEM_RANGE_TARGET_RE = re.compile(r"^(\d+)\s*[―–—\-]+\s*(\d+)$")
+_ITEM_RANGE_TARGET_RE = compile_classifier_regex(
+    r"^(\d+)\s*[―–—\-]+\s*(\d+)$",
+    classifier_id="finland.apply_subsection_dispatch.ITEM_RANGE_TARGET_RE",
+    enable_prefilter=True,
+)
 _PRESERVE_SAME_WAVE_INSERT_DESCENDANT_RULE_ID = (
     RecognizerId.PRESERVE_SAME_WAVE_INSERT_DESCENDANT.value
 )

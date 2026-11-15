@@ -1,5 +1,6 @@
 import functools
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from lxml import etree as ET
 from typing import Any
 
@@ -30,10 +31,12 @@ from lawvm.uk_legislation.xml_helpers import (
 
 # Literal spaces replace \s+ inside optional groups;
 # BRANCH (|...) replaces (?:...)?-wrapping-\s+; .{0,1000} bounds block.
-_AFTER_WORDS_INSERTED_BY_SIBLING_RE = re.compile(
+_AFTER_WORDS_INSERTED_BY_SIBLING_RE = compile_classifier_regex(
     r"\bafter\s+the\s+words\s+inserted\s+by\s+(?:sub-?paragraph|paragraph)\s+\((?P<label>[0-9A-Za-z]+)\) "
     r"insert(?: [“\”’’](?P<quoted>[^”\”’’]{0,500})[“\”’’]| ?[—-] ?(?P<block>.{0,1000})(| [.,;])$)",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.after_words_inserted_by_sibling_re",
+          enable_prefilter=True,
 )
 
 _GROUPED_ANCHOR_OCCURRENCE_CHILD_RE = re.compile(
@@ -45,9 +48,11 @@ _GROUPED_ANCHOR_OCCURRENCE_CHILD_RE = re.compile(
 )
 
 # (|the words? ) BRANCH replaces (?:the\s+words?\s+)?.
-_GROUPED_ANCHOR_OCCURRENCE_PARENT_RE = re.compile(
+_GROUPED_ANCHOR_OCCURRENCE_PARENT_RE = compile_classifier_regex(
     r"(?:^|\b)for (|the words? )[“\”’’](?P<original>[^”\”’’]{0,300})[“\”’’] ?[—-] ?$",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.grouped_anchor_occurrence_parent_re",
+          enable_prefilter=True,
 )
 
 # BRANCH (| in both/each places?) replaces
@@ -62,17 +67,21 @@ _GROUPED_AFTER_INSERT_CHILD_RE = re.compile(
 
 # (| (the )?words?) BRANCH replaces (?:\s+(?:the\s+)?words?)?;
 # \s*→’ ?’ at boundaries; anchor bounded.
-_GROUPED_AFTER_INSERT_PARENT_TAIL_RE = re.compile(
+_GROUPED_AFTER_INSERT_PARENT_TAIL_RE = compile_classifier_regex(
     r"\binsert(| (?:the )?words?) [“\”’’](?P<inserted>[^”\”’’]{0,500})[“\”’’] ?\.? ?$",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.grouped_after_insert_parent_tail_re",
+          enable_prefilter=True,
 )
 
-_SOURCE_PARENT_EACH_PROVISION_SUBSTITUTION_RE = re.compile(
+_SOURCE_PARENT_EACH_PROVISION_SUBSTITUTION_RE = compile_classifier_regex(
     r"\bIn\s+each\s+provision\s+specified\b.+?\bfor\s+"
     r"[“\"'‘](?P<original_a>.*?)[”\"'’]\s+or,\s+as\s+the\s+case\s+may\s+be,\s+"
     r"[“\"'‘](?P<original_b>.*?)[”\"'’]\s+there\s+is\s+substituted\s+"
     r"[“\"'‘](?P<replacement>.*?)[”\"'’]",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.source_parent_each_provision_substitution_re",
+          enable_prefilter=True,
 )
 _SOURCE_PARENT_EACH_PROVISION_MARKERS = (
     "In each provision",
@@ -110,68 +119,84 @@ def _source_parent_each_provision_substitution_candidate(text: str) -> bool:
 # second is the equivalent CLML drafting production ``In each of the
 # following places/provisions``.  Both are one parent-owned target-list
 # grammar and therefore share the same typed lowering rule.
-_SOURCE_PARENT_FOLLOWING_PROVISIONS_SUBSTITUTION_RE = re.compile(
+_SOURCE_PARENT_FOLLOWING_PROVISIONS_SUBSTITUTION_RE = compile_classifier_regex(
     r"\bIn\s+(?:the\s+following\s+(?:provisions|enactments)|"
     r"each\s+of\s+the\s+following\s+(?:places|provisions))\b.+?\bfor "
     r"(|the words? )[“\”’’](?P<original>[^”\”’’]{0,500})[“\”’’] "
     r"(?:there (?:is|are|shall be) substituted|substitute) "
     r"(|the words? )[“\”’’](?P<replacement>[^”\”’’]{0,500})[“\”’’]",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.source_parent_following_provisions_substitution_re",
+          enable_prefilter=True,
 )
 # Same fix strategy as PROVISIONS_SUBSTITUTION above.
-_SOURCE_PARENT_FOLLOWING_PROVISIONS_SUBSTITUTION_REVERSED_RE = re.compile(
+_SOURCE_PARENT_FOLLOWING_PROVISIONS_SUBSTITUTION_REVERSED_RE = compile_classifier_regex(
     r"\bIn\s+the\s+following\s+(?:provisions|enactments)\b.+?\bsubstitute "
     r"(|the words? )[“\”’’](?P<replacement>[^”\”’’]{0,500})[“\”’’] "
     r"for (|the words? )[“\”’’](?P<original>[^”\”’’]{0,500})[“\”’’]",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.source_parent_following_provisions_substitution_reversed_re",
+          enable_prefilter=True,
 )
 _SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RE = re.compile(
     r"^\s*(?:\d+(?:\([^)]{1,40}\))*|[A-Za-z])?\s*"
     r"In\s+each\s+of\s+the\s+following\s+provisions\b",
     flags=re.I,
 )
-_SOURCE_PARENT_LOCAL_AMENDMENT_INSTRUCTION_RE = re.compile(
+_SOURCE_PARENT_LOCAL_AMENDMENT_INSTRUCTION_RE = compile_classifier_regex(
     r"\b(?:after|before|for|in|at\s+the\s+end|omit(?:ted)?|repeal(?:ed)?)\b"
     r".{0,1200}?\b(?:insert(?:ed)?|substitut(?:e|ed)|omit(?:ted)?|repeal(?:ed)?)\b",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.source_parent_local_amendment_instruction_re",
+          enable_prefilter=True,
 )
 # BRANCH (|the words? ) replaces nested optional groups.
-_SOURCE_PARENT_TAIL_SUBSTITUTION_RE = re.compile(
+_SOURCE_PARENT_TAIL_SUBSTITUTION_RE = compile_classifier_regex(
     r"\bfor (|the words? )[“\”’’](?P<original>[^”\”’’]{0,500})[“\”’’] "
     r"(?:substitute|there (?:is|are|shall be) substituted) "
     r"(|the words? )[“\”’’](?P<replacement>[^”\”’’]{0,500})[“\”’’]",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.source_parent_tail_substitution_re",
+          enable_prefilter=True,
 )
 # Optional prefix label — (|LABEL ) BRANCH avoids \s*?;
 # bounded anchor.
-_SOURCE_PARENT_PREFIX_SUBSTITUTE_RE = re.compile(
+_SOURCE_PARENT_PREFIX_SUBSTITUTE_RE = compile_classifier_regex(
     r"^\s*(|(?:[0-9A-Za-z]+|[ivxlcdm]+) )"
     r"(?:Substitute|For) [“\”’’](?P<replacement>[^”\”’’]{0,500})[“\”’’] ?$",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.source_parent_prefix_substitute_re",
+          enable_prefilter=True,
 )
 # BRANCH forms replace (?:X\s+)?; literal spaces throughout.
 # at-end paren qualifier: (| \([^)]{1,80}\)) BRANCH.
 # "of that/the section" optional: (| of that section| of the section).
-_SOURCE_PARENT_AT_END_TEXT_INSERT_RE = re.compile(
+_SOURCE_PARENT_AT_END_TEXT_INSERT_RE = compile_classifier_regex(
     r"(?:\bat the end"
     r"(| of (|that |the )(?:paragraph|sub-?paragraph|subsection|section)"
     r"(| \([^)]{1,80}\))(| \([^)]{1,80}\))(| of that section| of the section)),? "
     r"(?:(|there (?:is|are|shall be) )insert(?:ed)?(| the following definition)|"
     r"(|there (?:is|are) )added)|\binsert(?:ed)? at the end) ?[—–-]? ?$",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.source_parent_at_end_text_insert_re",
+          enable_prefilter=True,
 )
 # Optional prefix `[A-Z]..., ` — BRANCH (|X ) avoids
 # (?:...\s*)? nested quantifier; literal space for comma separator.
-_SOURCE_CHILD_TARGET_ONLY_RE = re.compile(
+_SOURCE_CHILD_TARGET_ONLY_RE = compile_classifier_regex(
     r"^\s*(?:[0-9A-Za-z]+|[ivxlcdm]+) "
     r"(?:(|[A-Z][A-Za-z0-9.]*, )(?:sections?|subsections?|paragraphs?|sub-paragraphs?|Schedules?|Parts?)\b|[A-Z][^.;]*?\bAct\s+\d{4}\b)",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.source_child_target_only_re",
+          enable_prefilter=True,
 )
 # (|the words? ) BRANCH; bounded anchor.
-_SOURCE_CHILD_FOR_QUOTED_IN_TARGET_RE = re.compile(
+_SOURCE_CHILD_FOR_QUOTED_IN_TARGET_RE = compile_classifier_regex(
     r"^\s*(?:[0-9A-Za-z]+|[ivxlcdm]+) for "
     r"(|the words? )[“\”’’](?P<original>[^”\”’’]{0,500})[“\”’’] in ",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.source_child_for_quoted_in_target_re",
+          enable_prefilter=True,
 )
 
 UK_SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RULE_ID = (
@@ -189,31 +214,37 @@ def _source_parent_opens_target_list(lead_text: str) -> bool:
 
 # BRANCH forms replace (?:X\s+)?; literal spaces;
 # anchor and inserted bounded; occurrence qualifier simplified with BRANCH.
-_EACH_OTHER_PLACE_AFTER_INSERT_RE = re.compile(
+_EACH_OTHER_PLACE_AFTER_INSERT_RE = compile_classifier_regex(
     r"\bafter (|the words? )[“\”’’](?P<anchor>[^”\”’’]{0,300})[“\”’’],? "
     r"in each other place(| (?:where )?(|it|they|those words?) *"
     r"(?:occurs?|occurring|appears?|appear)),? "
     r"(?:there (?:is|are|shall be) inserted|insert) "
     r"(|the words? )[“\”’’](?P<inserted>[^”\”’’]{0,500})[“\”’’]",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.each_other_place_after_insert_re",
+          enable_prefilter=True,
 )
 
 # Same fix strategy as EACH_OTHER_PLACE_AFTER_INSERT above.
-_EACH_OTHER_PLACE_SUBSTITUTION_RE = re.compile(
+_EACH_OTHER_PLACE_SUBSTITUTION_RE = compile_classifier_regex(
     r"\bfor (|the words? )[“\”’’](?P<original>[^”\”’’]{0,300})[“\”’’],? "
     r"in each other place(| (?:where )?(|it|they|those words?) *"
     r"(?:occurs?|occurring|appears?|appear)),? "
     r"(?:substitute|there (?:is|are|shall be) substituted) "
     r"(|the words? )[“\”’’](?P<replacement>[^”\”’’]{0,500})[“\”’’]",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.each_other_place_substitution_re",
+          enable_prefilter=True,
 )
-_SUBSEQUENT_OCCURRENCE_SUBSTITUTION_RE = re.compile(
+_SUBSEQUENT_OCCURRENCE_SUBSTITUTION_RE = compile_classifier_regex(
     r"\bfor (|the words? )[“\”’’](?P<original>[^”\”’’]{1,300})[“\”’’],? "
     r"(|in each place )(?:where|that) (?:it|they|those words?) subsequently "
     r"(?:occurs?|occur|appears?|appear),? "
     r"(?:substitute|there (?:is|are|shall be) substituted) "
     r"(|the words? )[“\”’’](?P<replacement>[^”\”’’]{1,500})[“\”’’]",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.subsequent_occurrence_substitution_re",
+          enable_prefilter=True,
 )
 _SECOND_PLACE_DEICTIC_SUBSTITUTION_RE = re.compile(
     r"\bfor those words,? in the "
@@ -253,19 +284,23 @@ UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID = (
 )
 # (|the ) avoids nested (?:the\s+)?; BRANCH for optional
 # “there ... be”; bounded start/end anchors.
-_SOURCE_PARENT_WORD_RANGE_SUBSTITUTION_RE = re.compile(
+_SOURCE_PARENT_WORD_RANGE_SUBSTITUTION_RE = compile_classifier_regex(
     r"\bfor (|the )words? from [“\”’’](?P<start>[^”\”’’]{0,300})[“\”’’] "
     r"to [“\”’’](?P<end>[^”\”’’]{0,300})[“\”’’] "
     r"(|there (?:is|are|shall be) )substitut(?:ed|e) "
     r"(|(?:the )?words?) ?[—–-]? ?$",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.source_parent_word_range_substitution_re",
+          enable_prefilter=True,
 )
-_SOURCE_PARENT_AFTER_ANCHOR_TO_END_SUBSTITUTION_RE = re.compile(
+_SOURCE_PARENT_AFTER_ANCHOR_TO_END_SUBSTITUTION_RE = compile_classifier_regex(
     r"\bfor (|the )words? (?:after|following) "
     r"[“\"'‘](?P<anchor>[^“”\"'‘’]{0,300})[”\"'’] "
     r"(?:there (?:is|are|shall be) substituted|substitute(?:d)?)"
     r"(| (?:the )?words?) ?[—–-]? ?$",
     flags=re.I,
+          classifier_id="uk_legislation.source_fragment_context.source_parent_after_anchor_to_end_substitution_re",
+          enable_prefilter=True,
 )
 # Bounded grammar for the exact ``from quoted anchor to the end`` parent
 # instruction.  The end marker is intentionally constrained to the source
@@ -285,7 +320,7 @@ _SOURCE_LEAD_TEXT_CACHE: _RootScopedCache = _RootScopedCache()
 _SOURCE_TAIL_TEXT_CACHE: _RootScopedCache = _RootScopedCache()
 _SOURCE_PARENT_EACH_PROVISION_CACHE: _RootScopedCache = _RootScopedCache()
 _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE: _RootScopedCache = _RootScopedCache()
-_SOURCE_CHILD_SUBSTITUTION_RE = re.compile(r"\bsubstitut(?:e|ed)\b", flags=re.I)
+_SOURCE_CHILD_SUBSTITUTION_RE = compile_classifier_regex(r"\bsubstitut(?:e|ed)\b", flags=re.I, classifier_id="uk_legislation.source_fragment_context.source_child_substitution_re", enable_prefilter=True)
 
 
 def evict_source_fragment_context_caches(root: ET._Element | None) -> None:

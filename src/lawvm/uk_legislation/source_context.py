@@ -1,6 +1,7 @@
 """UK affecting-source context extraction and source-lane recovery helpers."""
 import copy
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from lxml import etree as ET
 from dataclasses import dataclass, field
 from collections.abc import Mapping
@@ -81,10 +82,12 @@ from lawvm.uk_legislation.xml_helpers import (
     evict_xml_helper_caches,
 )
 
-_COMPOUND_REFERENCE_KEYWORD_RE = re.compile(r"\b(?:Sch(?:edule)?|Part|Pt)\b", re.I)
-_COMPOUND_REFERENCE_LEADING_BODY_RE = re.compile(
+_COMPOUND_REFERENCE_KEYWORD_RE = compile_classifier_regex(r"\b(?:Sch(?:edule)?|Part|Pt)\b", re.I, classifier_id="uk_legislation.source_context.compound_reference_keyword_re", enable_prefilter=True)
+_COMPOUND_REFERENCE_LEADING_BODY_RE = compile_classifier_regex(
     r"\b(?:s|section|art|article|rule|reg|regulation)\.?\s*[0-9A-Za-z]+",
     re.I,
+    classifier_id="uk_legislation.source_context.compound_reference_leading_body_re",
+    enable_prefilter=True,
 )
 _SAME_SCHEDULE_COMPOUND_PARAGRAPH_RE = re.compile(
     r"^\s*(?P<schedule>.{0,120}?\bSch(?:edule)?\.?\s+\S+\s+)"
@@ -98,11 +101,13 @@ _PARENT_TABLE_COLUMN_OMISSION_RE = re.compile(
     r"\s+column\s+of\s+(?:the\s+)?table\s+(?:the\s+)?entries\s+relating\s+to\b",
     re.I,
 )
-_SAME_LEVEL_SECTION_PARENTHESES_RE = re.compile(
+_SAME_LEVEL_SECTION_PARENTHESES_RE = compile_classifier_regex(
     r"^\s*(?:s|section)\.?\s*(?P<section>[0-9]+[A-Za-z]?)"
     r"\s*\(\s*(?P<first>[0-9]+[A-Za-z]?)\s*\)"
     r"\s*\(\s*(?P<second>[0-9]+[A-Za-z]?)\s*\)\s*$",
     flags=re.I,
+          classifier_id="uk_legislation.source_context.same_level_section_parentheses_re",
+          enable_prefilter=True,
 )
 _COMPACT_SAME_KIND_COMPOUND_REF_RE = re.compile(
     r"^\s*(?P<kind>s|section|art|article|rule|reg|regulation)\.?\s*"
@@ -112,15 +117,17 @@ _COMPACT_SAME_KIND_COMPOUND_REF_RE = re.compile(
     r"\s*$",
     flags=re.I,
 )
-_PARENTHESIZED_RANGE_SOURCE_REF_RE = re.compile(
+_PARENTHESIZED_RANGE_SOURCE_REF_RE = compile_classifier_regex(
     r"^(?P<parent>.+?)\((?P<start>[0-9A-Za-zivxlcdm]+)\)\s*-\s*"
     r"\((?P<end>[0-9A-Za-zivxlcdm]+)\)$",
     flags=re.I,
+          classifier_id="uk_legislation.source_context.parenthesized_range_source_ref_re",
+          enable_prefilter=True,
 )
 _NON_SUBSTANTIVE_SHELL_LABEL_RE = re.compile(
     r"^[0-9A-Za-z]+(?:\([0-9A-Za-z]+\))?\s+"
 )
-_ASCII_LETTER_RE = re.compile(r"[A-Za-z]")
+_ASCII_LETTER_RE = compile_classifier_regex(r"[A-Za-z]", classifier_id="uk_legislation.source_context.ascii_letter_re", enable_prefilter=True)
 _SHARED_BLOCK_AMENDMENT_PLACEMENT_RE = re.compile(
     r"^\s*(?:[A-Za-z]\s+)?in\s+section\s+(?P<section>[0-9A-Za-z]+)\b"
     r".{0,240}?\bafter\s+subsection\s*\((?P<anchor>[0-9A-Za-z]+)\)"

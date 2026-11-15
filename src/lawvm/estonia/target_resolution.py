@@ -22,6 +22,7 @@ from lawvm.core.target_resolution import (
 )
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     XmlElement = ET.Element[str]
@@ -1851,7 +1852,12 @@ def split_old_format_paragraph_sections(html: str) -> list[str]:
         "määruses",
         "määrust",
     )
-    header_pat = re.compile(r"^(?:§\s*\d+\.?|[IVXLCDM]+\.)\s+", re.IGNORECASE)
+    header_pat = compile_classifier_regex(
+        r"^(?:§\s*\d+\.?|[IVXLCDM]+\.)\s+",
+        re.IGNORECASE,
+        classifier_id="estonia.target_resolution.split_old_format_paragraph_sections.header_pat",
+        enable_prefilter=True,
+    )
 
     sections_out: list[str] = []
     current: list[str] = []
@@ -1887,7 +1893,12 @@ def split_old_format_wrapper_blocks(section_html: str) -> list[str]:
     if not paras:
         return []
 
-    wrapper_pat = re.compile(r"^§\s*\d+\.", re.IGNORECASE)
+    wrapper_pat = compile_classifier_regex(
+        r"^§\s*\d+\.",
+        re.IGNORECASE,
+        classifier_id="estonia.target_resolution.split_old_format_wrapper_blocks.wrapper_pat",
+        enable_prefilter=True,
+    )
 
     def _current_has_unclosed_payload_quote() -> bool:
         text = "\n".join(strip_old_format_html_text(para) for para in current)
@@ -1920,9 +1931,11 @@ def split_old_format_top_level_parenthesized_blocks(content_html: str) -> list[s
     if not paras:
         return []
 
-    top_pat_html = re.compile(
+    top_pat_html = compile_classifier_regex(
         r"^\s*<p\b[^>]*>\s*<(?:b|strong)>\s*\(\d+\)\s*</(?:b|strong)>",
         re.IGNORECASE,
+        classifier_id="estonia.target_resolution.split_old_format_top_level_parenthesized_blocks.top_pat_html",
+        enable_prefilter=True,
     )
     blocks: list[str] = []
     current: list[str] = []
@@ -2172,9 +2185,11 @@ def old_format_section_from_intro_context(content_block: str) -> str | None:
     paras = re.findall(r"<p\b[^>]*>.*?</p>", content_block, flags=re.DOTALL | re.IGNORECASE)
     if not paras:
         return None
-    item_start = re.compile(
+    item_start = compile_classifier_regex(
         r"^\s*\(?\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*\)\s+",
         re.IGNORECASE,
+        classifier_id="estonia.target_resolution.old_format_section_from_intro_context.item_start",
+        enable_prefilter=False,
     )
     labels: list[str] = []
     for idx, para in enumerate(paras):
@@ -2204,10 +2219,12 @@ def split_plaintext_numbered_op_texts(text: str) -> list[str]:
         maxsplit=1,
         flags=re.IGNORECASE,
     )[0].strip()
-    start_pattern = re.compile(
+    start_pattern = compile_classifier_regex(
         r"(?:^|\s)(\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*)\)\s+"
         r"(?=(?:paragrahv(?:i|id|is|ist|ile)?|määruse|määrust|seaduse|seadust|lisa|lisad|§)\b)",
         re.IGNORECASE,
+        classifier_id="estonia.target_resolution.split_plaintext_numbered_op_texts.start_pattern",
+        enable_prefilter=False,
     )
 
     def _inside_open_quote(pos: int) -> bool:

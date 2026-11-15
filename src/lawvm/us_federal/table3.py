@@ -45,6 +45,7 @@ from lawvm.us_federal.import_table3 import (
     iter_table3_records,
 )
 from lawvm.us_federal.source_tree import usc_section_address
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # Release-point pin the farchive-resident Table III bulk XML is keyed under.
 DEFAULT_TABLE3_RELEASE_POINT = "119-99"
@@ -107,16 +108,30 @@ class Table3LoadDiagnostic:
 # ---------------------------------------------------------------------------
 
 # A modern Public-Law act key: "117-2", "119-99" (congress-number).
-_MODERN_ACT_KEY_RE = re.compile(r"^\s*(?P<c>\d{1,3})\s*[-–]\s*(?P<n>\d{1,5})\s*$")
+_MODERN_ACT_KEY_RE = compile_classifier_regex(
+    r"^\s*(?P<c>\d{1,3})\s*[-–]\s*(?P<n>\d{1,5})\s*$",
+    classifier_id="us_federal.table3.MODERN_ACT_KEY_RE",
+    enable_prefilter=True,
+)
 # A "PL 117-2" / "P.L. 117-2" prose form of a modern act key.
-_PL_PROSE_KEY_RE = re.compile(
+_PL_PROSE_KEY_RE = compile_classifier_regex(
     r"^\s*P\.?\s*L\.?\s+(?P<c>\d{1,3})\s*[-–]\s*(?P<n>\d{1,5})\s*$",
     re.IGNORECASE,
+    classifier_id="us_federal.table3.PL_PROSE_KEY_RE",
+    enable_prefilter=True,
 )
 # A numeric range act-section: "2001-2004" (ASCII hyphen or en/em dash).
-_SECTION_RANGE_RE = re.compile(r"^(?P<lo>\d+)\s*[-–—]\s*(?P<hi>\d+)$")
+_SECTION_RANGE_RE = compile_classifier_regex(
+    r"^(?P<lo>\d+)\s*[-–—]\s*(?P<hi>\d+)$",
+    classifier_id="us_federal.table3.SECTION_RANGE_RE",
+    enable_prefilter=False,
+)
 # A trailing parenthesised sub-segment group: "(a)", "(1)", "(a)(1)".
-_PAREN_TAIL_RE = re.compile(r"\([0-9A-Za-z]+\)\s*$")
+_PAREN_TAIL_RE = compile_classifier_regex(
+    r"\([0-9A-Za-z]+\)\s*$",
+    classifier_id="us_federal.table3.PAREN_TAIL_RE",
+    enable_prefilter=True,
+)
 
 # Range expansion is bounded to guard against a pathological OLRC cell (mirrors
 # ClassificationIndex._MAX_RANGE_EXPANSION).

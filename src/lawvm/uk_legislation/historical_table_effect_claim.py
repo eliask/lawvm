@@ -11,6 +11,7 @@ owners of operation semantics.
 
 import hashlib
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -62,8 +63,8 @@ SOURCE_PARENT_TABLE_CONTEXT_RULE_ID = (
     "uk_historical_table_effect_source_parent_table_context"
 )
 
-_STATUTE_ID_RE = re.compile(r"(?P<slug>[A-Za-z0-9-]+)/(?P<year>\d{4})/(?P<number>\d+)")
-_INLINE_SUBSTITUTION_RE = re.compile(
+_STATUTE_ID_RE = compile_classifier_regex(r"(?P<slug>[A-Za-z0-9-]+)/(?P<year>\d{4})/(?P<number>\d+)", classifier_id="uk_legislation.historical_table_effect_claim.statute_id_re", enable_prefilter=True)
+_INLINE_SUBSTITUTION_RE = compile_classifier_regex(
     # Source text is normalized to one-space form before this recognizer is
     # called.  Literal spaces keep this single-string predicate bounded and
     # avoid nested whitespace quantifiers in the hot-path regex gate.
@@ -71,13 +72,17 @@ _INLINE_SUBSTITUTION_RE = re.compile(
     r" (?:there shall be )?substituted "
     r"(?:the words )?[\"“](?P<after>[^\"”]{1,300})[\"”]",
     re.IGNORECASE,
+    classifier_id="uk_legislation.historical_table_effect_claim.inline_substitution_re",
+    enable_prefilter=True,
 )
-_INLINE_INSERTION_RE = re.compile(
+_INLINE_INSERTION_RE = compile_classifier_regex(
     r"(?:[\"“](?P<before_action>[^\"”]{1,300})[\"”]"
     r"\s+shall\s+be\s+(?:added|inserted)"
     r"|\bshall\s+be\s+(?:added|inserted)\b[^\"“]{0,120}"
     r"[\"“](?P<after_action>[^\"”]{1,300})[\"”])",
     re.IGNORECASE,
+    classifier_id="uk_legislation.historical_table_effect_claim.inline_insertion_re",
+    enable_prefilter=True,
 )
 _SUPPORTED_EFFECT_TYPES = frozenset(
     {

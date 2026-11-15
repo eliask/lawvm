@@ -196,7 +196,11 @@ _ELIDED_YEAR_END_RE = compile_classifier_regex(r"voimassa\s+vuoden\s+loppuun", r
 _START_ONLY_RE = compile_classifier_regex(r"voimassa\s+\d{1,2}\s*päivästä", re.IGNORECASE, classifier_id="fi.fixed_term_expiry.start_only_re")
 _END_MARKER_RE = compile_classifier_regex(r"päivään|saakka|asti|loppuun|\bkunnes\b|enintään|\bajan\b", re.IGNORECASE, classifier_id="fi.fixed_term_expiry.end_marker_re")
 _REFERENTIAL_VOIMASSA_RE = compile_classifier_regex(r"on\s+voimassa,\s+mitä|sikäli\s+kuin[^.]{0,80}?on\s+voimassa", re.IGNORECASE, classifier_id="fi.fixed_term_expiry.referential_voimassa_re")
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+_SENTENCE_SPLIT_RE = compile_classifier_regex(
+    r"(?<=[.!?])\s+",
+    classifier_id="finland.fixed_term_expiry.SENTENCE_SPLIT_RE",
+    enable_prefilter=False,
+)
 
 
 def _subject_voimassa_same_sentence(text: str) -> bool:

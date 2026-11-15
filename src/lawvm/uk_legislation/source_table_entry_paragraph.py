@@ -1,4 +1,5 @@
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from lxml import etree as ET
 from typing import Any
 
@@ -93,7 +94,7 @@ _SOURCE_TABLE_ENTRY_LABELED_PARAGRAPH_SUBSTITUTION_RE = re.compile(
     r"substitute\s*[—-]?\s*(?P<replacement>.+?)\s*;?\s*\.?\s*$",
     flags=re.I | re.S,
 )
-_CHAPTER_ENTRY_RE = re.compile(r"^chapter\s+(?P<label>[0-9A-Za-z]+)$", flags=re.I)
+_CHAPTER_ENTRY_RE = compile_classifier_regex(r"^chapter\s+(?P<label>[0-9A-Za-z]+)$", flags=re.I, classifier_id="uk_legislation.source_table_entry_paragraph.chapter_entry_re", enable_prefilter=True)
 
 
 def _strip_instruction_terminal_dot(text: str) -> str:

@@ -98,7 +98,11 @@ _ORIGINAL_SPARSE_LABEL_BINDING_RULE = (
 )
 _LETTERED_SPARSE_INSERT_BINDING_RULE = "fi.payload.lettered_sparse_insert_binding.v1"
 _PRESERVE_IMPLICIT_PARAGRAPH_NUMBER_ATTR = "lawvm_preserve_implicit_paragraph_numbering"
-_CONTINUATION_ROW_PREFIX_RE = re.compile(r"^(\d+)\.\s+")
+_CONTINUATION_ROW_PREFIX_RE = compile_classifier_regex(
+    r"^(\d+)\.\s+",
+    classifier_id="finland.payload_normalize.CONTINUATION_ROW_PREFIX_RE",
+    enable_prefilter=True,
+)
 # A content-only amendment subsection can carry an item row directly in its
 # text (``2 a) ...``).  Keep this one lexer-shaped predicate shared by item
 # slot matching and the later prefix-routing pass; it is not an operation

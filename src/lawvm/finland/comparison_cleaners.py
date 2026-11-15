@@ -1,12 +1,16 @@
 """Shared replay/oracle comparison text cleaning for Finland structural review."""
-import re
 
 from lawvm.finland.oracle_comparison import (
     finlex_oracle_relayout_text_key,
     normalize_finlex_oracle_comparison_text,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
-_CLEAN_RE = re.compile(r"[^a-z0-9äöå]")
+_CLEAN_RE = compile_classifier_regex(
+    r"[^a-z0-9äöå]",
+    classifier_id="finland.comparison_cleaners.CLEAN_RE",
+    enable_prefilter=False,
+)
 
 
 def _normalize(t: str) -> str:

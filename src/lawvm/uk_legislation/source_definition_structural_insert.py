@@ -1,4 +1,5 @@
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from lxml import etree as ET
 from typing import Any
 
@@ -68,24 +69,30 @@ _IN_DEFINITION_CHILD_STRUCTURAL_SUBSTITUTION_RE = re.compile(
     r"substitute\s*[—–-]\s*(?P<payload>.+?)\s*$",
     flags=re.I | re.S,
 )
-_SECTION_TARGET_RE = re.compile(r"^\s*s\.\s*(?P<section>[0-9A-Za-z]+)\s*$", flags=re.I)
-_SECTION_SUBSECTION_TARGET_RE = re.compile(
+_SECTION_TARGET_RE = compile_classifier_regex(r"^\s*s\.\s*(?P<section>[0-9A-Za-z]+)\s*$", flags=re.I, classifier_id="uk_legislation.source_definition_structural_insert.section_target_re", enable_prefilter=True)
+_SECTION_SUBSECTION_TARGET_RE = compile_classifier_regex(
     r"^\s*s\.\s*(?P<section>[0-9A-Za-z]+)\s*\(\s*(?P<subsection>[0-9A-Za-z]+)\s*\)\s*$",
     flags=re.I,
+          classifier_id="uk_legislation.source_definition_structural_insert.section_subsection_target_re",
+          enable_prefilter=True,
 )
-_REGULATION_TARGET_RE = re.compile(r"^\s*reg\.\s*(?P<section>[0-9A-Za-z]+)\s*$", flags=re.I)
-_REGULATION_PARAGRAPH_TARGET_RE = re.compile(
+_REGULATION_TARGET_RE = compile_classifier_regex(r"^\s*reg\.\s*(?P<section>[0-9A-Za-z]+)\s*$", flags=re.I, classifier_id="uk_legislation.source_definition_structural_insert.regulation_target_re", enable_prefilter=True)
+_REGULATION_PARAGRAPH_TARGET_RE = compile_classifier_regex(
     r"^\s*reg\.\s*(?P<section>[0-9A-Za-z]+)\s*\(\s*(?P<subsection>[0-9A-Za-z]+)\s*\)\s*$",
     flags=re.I,
+          classifier_id="uk_legislation.source_definition_structural_insert.regulation_paragraph_target_re",
+          enable_prefilter=True,
 )
 _DEFINITION_CHILD_INSERT_PAYLOAD_RE = re.compile(
     r"(?:^|;\s*)(?P<label>[a-z][a-z0-9]*)\s+"
     r"(?P<text>.*?)(?=(?:;\s*[a-z][a-z0-9]*\s+)|;\s*\.?\s*$|\.?\s*$)",
     flags=re.I | re.S,
 )
-_ROMAN_CHILD_LABEL_RE = re.compile(
+_ROMAN_CHILD_LABEL_RE = compile_classifier_regex(
     r"(?:^|[—–;,]\s*|\band\s+)(?P<label>i|ii|iii|iv|v|vi|vii|viii|ix|x)\s+",
     flags=re.I,
+          classifier_id="uk_legislation.source_definition_structural_insert.roman_child_label_re",
+          enable_prefilter=True,
 )
 
 

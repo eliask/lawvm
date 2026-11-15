@@ -186,11 +186,20 @@ _TERM_WORD = r"[a-zA-ZäöåÄÖÅ]+(?:-[a-zA-ZäöåÄÖÅ]+)*"
 # document-type letter, then a 4-digit running number.  These appear as a
 # parenthetical RIGHT AFTER an EU act cite ("(EU) 2020/284 (32020L0284)") and are
 # the machine id of the SAME act, never a Finnish defined-term surface.
-_CELEX = re.compile(r"^\s*3\d{4}[A-Z]\d{4}\s*$", re.IGNORECASE)
+_CELEX = compile_classifier_regex(
+    r"^\s*3\d{4}[A-Z]\d{4}\s*$",
+    re.IGNORECASE,
+    classifier_id="finland.references.defined_terms.CELEX",
+    enable_prefilter=True,
+)
 
 # Inline markup tags (e.g. "<i>rakennetukilaki</i>") that leak into the raw
 # statute text; stripped from a captured term surface before classification.
-_MARKUP_TAG = re.compile(r"</?[a-zA-Z][a-zA-Z0-9]*\s*/?>")
+_MARKUP_TAG = compile_classifier_regex(
+    r"</?[a-zA-Z][a-zA-Z0-9]*\s*/?>",
+    classifier_id="finland.references.defined_terms.MARKUP_TAG",
+    enable_prefilter=False,
+)
 
 
 def _strip_markup(s: str) -> str:
@@ -528,7 +537,11 @@ _OPERATIVE_SENTENCE_MIN_WORDS = 6
 
 # A segment delimiter splitting a between-items gap into its candidate sentences:
 # the ';' item terminator and the '\n' paragraph (``<p>``) boundary.
-_GAP_SEGMENT_SPLIT = re.compile(r"[;\n]")
+_GAP_SEGMENT_SPLIT = compile_classifier_regex(
+    r"[;\n]",
+    classifier_id="finland.references.defined_terms.GAP_SEGMENT_SPLIT",
+    enable_prefilter=False,
+)
 
 
 def _gap_has_operative_prose(gap_text: str) -> bool:
@@ -756,9 +769,11 @@ def _classify_term_morphology(term: str) -> str:
     # invariant stem AND does not itself look inflected (agreeing modifier).
     # Approximation of "agreeing modifier": a non-final token carrying a typical
     # case-ending cluster (e.g. -ssa/-sta/-lla/-lta/-een/-iin/-jen/-ien/-ista).
-    case_marker = re.compile(
+    case_marker = compile_classifier_regex(
         r"(ss[aä]|st[aä]|ll[aä]|lt[aä]|lle|"
-        r"[aä]n|een|iin|jen|ien|ist[aä])$"
+        r"[aä]n|een|iin|jen|ien|ist[aä])$",
+        classifier_id="finland.references.defined_terms._classify_term_morphology.case_marker",
+        enable_prefilter=True,
     )
     head = tokens[-1]
     if not _SIMPLE_STEM.match(head):
@@ -931,7 +946,12 @@ _ADVERBIAL_CLAUSE_MARKERS: frozenset[str] = frozenset(
 #: Temporal second-infinitive inessive suffix ("sovellettaessa", "laskettaessa"):
 #: a subordinate-clause verb, never a noun case.  Distinct from any genitive (a
 #: genitive never ends ``-ttaessa`` / ``-ttäessä``), so this is safe to strip.
-_TEMPORAL_INFINITIVE = re.compile(r"(ttaessa|ttäessä)$", re.IGNORECASE)
+_TEMPORAL_INFINITIVE = compile_classifier_regex(
+    r"(ttaessa|ttäessä)$",
+    re.IGNORECASE,
+    classifier_id="finland.references.defined_terms.TEMPORAL_INFINITIVE",
+    enable_prefilter=True,
+)
 
 
 def _trim_to_definiendum_np(words: list[str]) -> list[str] | None:

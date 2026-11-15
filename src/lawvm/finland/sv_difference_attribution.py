@@ -32,6 +32,7 @@ from lawvm.finland.oracle_comparison import (
 )
 from lawvm.replay_adjudication import OracleCommensurabilityStatus
 from lawvm.semantic.model import SemanticDiffEvent
+from lawvm.core.regex_safety import compile_classifier_regex
 
 SV_DIFFERENCE_ATTRIBUTION_RULE_ID = "fi.sv.difference_attribution.v1"
 SV_SOURCE_TYPO_CANDIDATE_RULE_ID = "fi.sv.source_typo_candidate.v1"
@@ -820,7 +821,11 @@ def sv_base_source_oracle_duplicate_projection_rule(
     return SV_BASE_SOURCE_ORACLE_DUPLICATE_PROJECTION_RULE_ID
 
 
-_DIGIT_RE = re.compile(r"\d")
+_DIGIT_RE = compile_classifier_regex(
+    r"\d",
+    classifier_id="finland.sv_difference_attribution.DIGIT_RE",
+    enable_prefilter=True,
+)
 
 _ORACLE_EFFECT_PATH_ALIASES = {
     "paragraph": "item",

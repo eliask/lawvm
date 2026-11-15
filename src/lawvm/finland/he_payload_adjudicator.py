@@ -39,11 +39,11 @@ is hermetically testable with a scripted fake and the determinism firewall stays
 transport/cache layer. The verdict is a pure function of (left, right, model) — cache it by
 the two body digests + adjudicator id (no stale reads).
 """
-import re
 from enum import StrEnum
 from collections.abc import Callable
 
 from lawvm.core.prompt_fingerprint import prompt_fingerprint
+from lawvm.core.regex_safety import compile_classifier_regex
 
 class DivergenceVerdict(StrEnum):
     """The closed set of adjudicated outcomes for a surviving payload divergence."""
@@ -114,8 +114,10 @@ def build_adjudication_prompt(left: str, right: str) -> "tuple[str, str]":
     return _ADJUDICATION_SYSTEM, user
 
 
-_LABEL_RE = re.compile(
-    r"\b(ORACLE_ARTIFACT|READER_DEFECT|SEGMENTATION_NOISE|GENUINE_DIFFERENCE|EQUIVALENT|UNCERTAIN)\b"
+_LABEL_RE = compile_classifier_regex(
+    r"\b(ORACLE_ARTIFACT|READER_DEFECT|SEGMENTATION_NOISE|GENUINE_DIFFERENCE|EQUIVALENT|UNCERTAIN)\b",
+    classifier_id="finland.he_payload_adjudicator.LABEL_RE",
+    enable_prefilter=False,
 )
 
 

@@ -32,15 +32,28 @@ from lawvm.finland.helpers import _is_omission_ir, _norm_num_token
 from lawvm.finland.replay_notices import replay_print
 from lawvm.finland.structural_source import finlex_part_label_from_cross_heading
 from lawvm.finland.swedish_source_reference import SwedishSourceReference
+from lawvm.core.regex_safety import compile_classifier_regex
 
 DEBUG = False  # set to True for per-constraint debug output
 
 if TYPE_CHECKING:
     from lawvm.finland.source_model import AmendmentSourceModel
 
-_NON_WORD_DIGIT_RE = re.compile(r"[^\d\w]")
-_LETTER_SUFFIX_TARGET_RE = re.compile(r"^(\d+)[a-z]$")
-_ITEM_LABEL_DECORATION_RE = re.compile(r"[)\s.]")
+_NON_WORD_DIGIT_RE = compile_classifier_regex(
+    r"[^\d\w]",
+    classifier_id="finland.constraints.NON_WORD_DIGIT_RE",
+    enable_prefilter=False,
+)
+_LETTER_SUFFIX_TARGET_RE = compile_classifier_regex(
+    r"^(\d+)[a-z]$",
+    classifier_id="finland.constraints.LETTER_SUFFIX_TARGET_RE",
+    enable_prefilter=True,
+)
+_ITEM_LABEL_DECORATION_RE = compile_classifier_regex(
+    r"[)\s.]",
+    classifier_id="finland.constraints.ITEM_LABEL_DECORATION_RE",
+    enable_prefilter=False,
+)
 
 @dataclass(frozen=True, slots=True)
 class _ConstraintTargetView:

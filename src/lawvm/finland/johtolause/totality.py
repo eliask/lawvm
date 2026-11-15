@@ -54,7 +54,6 @@ Hard-raise becomes GO only once that drop tail is driven to ~0.
 """
 
 import hashlib
-import re
 from dataclasses import dataclass
 from enum import StrEnum
 from collections.abc import Sequence
@@ -76,6 +75,7 @@ from lawvm.finland.johtolause.scan import (
     _remap_annotation,
 )
 from lawvm.finland.johtolause.sentinels import SKIP_CATS
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # Unit-agnostic structural-noun cats that make a preceding NUM[LETTER] an
 # operative label.
@@ -85,7 +85,7 @@ _STRUCT_NOUNS: frozenset[str] = frozenset(
 _CONT_CONJ: frozenset[str] = frozenset({"CONJ"})  # sekä / ja / tai lemma carried by CONJ
 _SUBREF_STRUCTS: frozenset[str] = frozenset({"MOMENTTI", "KOHTA", "ALAKOHTA"})
 _MOVE_VERB_PREFIXES: tuple[str, ...] = ("siirre", "siirty", "siirret")
-_WS_RE = re.compile(r"\s+")
+_WS_RE = compile_classifier_regex(r"\s+", classifier_id="finland.johtolause.totality.WS_RE", enable_prefilter=False)
 
 # These recognizers resolve a descendant from a prior verb group when the
 # operative phrase names the host only anaphorically (``pykälään uusi ...`` or

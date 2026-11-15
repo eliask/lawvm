@@ -23,10 +23,13 @@ from lawvm.finland.source_pathology import build_destructive_shape_loss_risk_pat
 from lawvm.finland.source_normalization_kinds import (
     EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
-_STANDALONE_SUBSECTION_ITEM_PREFIX_RE = re.compile(
+_STANDALONE_SUBSECTION_ITEM_PREFIX_RE = compile_classifier_regex(
     r"^\s{0,40}\d+[a-z]?\s{0,20}[\).]\s{1,80}([\s\S]{0,20000})$",
     flags=re.I | re.DOTALL,
+    classifier_id="finland.apply_ir_ops.STANDALONE_SUBSECTION_ITEM_PREFIX_RE",
+    enable_prefilter=True,
 )
 _PRESERVE_IMPLICIT_PARAGRAPH_NUMBER_ATTR = "lawvm_preserve_implicit_paragraph_numbering"
 
@@ -615,9 +618,11 @@ def _strip_standalone_subsection_item_prefixes_ir(node: IRNode) -> IRNode:
     )
 
 
-_REDUNDANT_PARAGRAPH_LABEL_PREFIX_RE = re.compile(
+_REDUNDANT_PARAGRAPH_LABEL_PREFIX_RE = compile_classifier_regex(
     r"^\s*(\d+[a-z]?|[a-z])\s*[\).]\s*",
     flags=re.I,
+    classifier_id="finland.apply_ir_ops.REDUNDANT_PARAGRAPH_LABEL_PREFIX_RE",
+    enable_prefilter=True,
 )
 
 

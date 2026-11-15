@@ -41,7 +41,7 @@ resolved member set that work consumes. The gate deliberately emits no overlay a
 mutates no base text.
 """
 
-import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -105,7 +105,7 @@ _RECOGNIZED_BASES = frozenset(
 # An eid path component carrying a label, e.g. the "section:7" in an eid path, or
 # a bare label token. The endpoints name labels; the resolved member eids must
 # carry those labels at their leaf.
-_EID_LEAF_LABEL_RE = re.compile(r"([0-9A-Za-z]+)\s*$")
+_EID_LEAF_LABEL_RE = compile_classifier_regex(r"([0-9A-Za-z]+)\s*$", classifier_id="uk_legislation.range_to_container_claim.eid_leaf_label_re", enable_prefilter=True)
 
 @dataclass(frozen=True, slots=True)
 class RangeToContainerClaim:

@@ -14,6 +14,7 @@ to normalize Lovdata structure into IR trees and LegalOperation objects.
 # Diagnostic/migration apply lane: materializes for corpus work but does not
 # make a reliance-grade legal-state mutation claim while phase-local admission
 # remains in observe mode.
+from lawvm.core.regex_safety import compile_classifier_regex
 NO_APPLY_RELIANCE_NONCLAIM = "no_apply.apply.nonclaim.not_reliance_grade_legal_state_mutation.v1"
 
 
@@ -144,17 +145,35 @@ def _no_fallback_payload_kind(target_kind: str, source_text: str) -> IRNodeKind:
         ) from exc
 
 
-_FILENAME_RE = re.compile(r"^(?:nl/)?nl-(\d{4})(\d{2})(\d{2})-(\d+)(?:-(nn))?\.xml$")
+_FILENAME_RE = compile_classifier_regex(
+    r"^(?:nl/)?nl-(\d{4})(\d{2})(\d{2})-(\d+)(?:-(nn))?\.xml$",
+    classifier_id="norway.grafter.FILENAME_RE",
+    enable_prefilter=True,
+)
 _AMENDMENT_FILENAME_RE = re.compile(r"^(?:lti/\d{4}/)?nl-(\d{4})(\d{2})(\d{2})-(\d+)(?:-(nn))?\.xml$")
 _REFID_RE = re.compile(r"lov/\d{4}-\d{2}-\d{2}(?:-\d+)?")
-_SPACE_RE = re.compile(r"\s+")
-_SECTION_LABEL_RE = re.compile(r"^\s*§\s*")
-_NUMBERED_SUBSECTION_RE = re.compile(r"^\(\s*(\d+)\s*\)\s*")
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+_SPACE_RE = compile_classifier_regex(r"\s+", classifier_id="norway.grafter.SPACE_RE", enable_prefilter=False)
+_SECTION_LABEL_RE = compile_classifier_regex(
+    r"^\s*§\s*",
+    classifier_id="norway.grafter.SECTION_LABEL_RE",
+    enable_prefilter=False,
+)
+_NUMBERED_SUBSECTION_RE = compile_classifier_regex(
+    r"^\(\s*(\d+)\s*\)\s*",
+    classifier_id="norway.grafter.NUMBERED_SUBSECTION_RE",
+    enable_prefilter=False,
+)
+_SENTENCE_SPLIT_RE = compile_classifier_regex(
+    r"(?<=[.!?])\s+",
+    classifier_id="norway.grafter.SENTENCE_SPLIT_RE",
+    enable_prefilter=False,
+)
 _SENTENCE_ABBREVIATIONS = {"jf.", "nr.", "pkt.", "mv.", "osv."}
-_CONTINUATION_PUNKTUM_RE = re.compile(
+_CONTINUATION_PUNKTUM_RE = compile_classifier_regex(
     r"^(?:Første|Fyrste|Andre|Annet|Tredje|Fjerde|Femte|Sjette|Sjuende|Syvende|Åttende|Niende|Tiende)\s+punktum\b",
     re.IGNORECASE,
+    classifier_id="norway.grafter.CONTINUATION_PUNKTUM_RE",
+    enable_prefilter=True,
 )
 _NORWEGIAN_ORDINALS = {
     "første": "1",
@@ -221,7 +240,12 @@ _FUTURE_HEADING_RANGE_RE = re.compile(
     r"Ny deloverskrift til (?:ny |nye )?§{1,2}\s*([0-9A-Za-z-]+)(?:\s+til\s+([0-9A-Za-z-]+))?",
     re.IGNORECASE,
 )
-_SECTION_HEADING_ONLY_RE = re.compile(r"^Overskrift(?:en|a) til §", re.IGNORECASE)
+_SECTION_HEADING_ONLY_RE = compile_classifier_regex(
+    r"^Overskrift(?:en|a) til §",
+    re.IGNORECASE,
+    classifier_id="norway.grafter.SECTION_HEADING_ONLY_RE",
+    enable_prefilter=True,
+)
 _QUOTED_NO_TEXT_REPLACE_RE = re.compile(
     r"[«\"]([^»\"]+)[»\"](?:\s+erstattes)?\s+med\s+[«\"]([^»\"]+)[»\"]", re.IGNORECASE
 )

@@ -478,10 +478,12 @@ def augment_omission_extracted_text_with_instruction_context(
 # _unlowered_overlap_source_shape_classification — same shape as ukpga/1970/9
 # incident previously fixed.  Bound each segment to .{0,400}? (lazy).
 # Fast-guard: "where", "substitute", "but this" are all required by the pattern.
-_SCOPED_OCCURRENCE_WITH_EXCLUSIONS_RE = re.compile(
+_SCOPED_OCCURRENCE_WITH_EXCLUSIONS_RE = compile_classifier_regex(
     r"\bwhere\s+it\s+occurs\s+without\b.{0,400}?"
     r"\bsubstitute\b.{0,400}?"
-    r"\bbut\s+this\s+does\s+not\s+apply\b"
+    r"\bbut\s+this\s+does\s+not\s+apply\b",
+    classifier_id="uk_legislation.effect_lowering_tail.scoped_occurrence_with_exclusions_re",
+    enable_prefilter=True
 )
 # Site #5 (census): two chained greedy .* in the amendment-table pattern.
 # re.match is used so pattern is anchored at start; bound each .* to .{0,400}?.

@@ -50,6 +50,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from lawvm.corpus_store import resolve_farchive_path, validate_farchive_create_path
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     from farchive import Farchive
@@ -90,24 +91,32 @@ GOVINFO_USCODE_HTM_URL = (
 GOVINFO_USCODE_MEMBER_NAME = "USCODE-{year}-title{title}.htm"
 
 # Canonical USC oracle locator: us://usc/{year}/title{N}.htm
-_USC_ANNUAL_LOCATOR_RE = re.compile(
-    r"^us://usc/(?P<year>\d{4})/title(?P<title>\d+)\.htm$"
+_USC_ANNUAL_LOCATOR_RE = compile_classifier_regex(
+    r"^us://usc/(?P<year>\d{4})/title(?P<title>\d+)\.htm$",
+    classifier_id="us_federal.sources.USC_ANNUAL_LOCATOR_RE",
+    enable_prefilter=True,
 )
 # Staged/govinfo member name: USCODE-2023-title11.htm
-_USC_MEMBER_RE = re.compile(
-    r"^USCODE-(?P<year>\d{4})-title(?P<title>\d+)\.htm$"
+_USC_MEMBER_RE = compile_classifier_regex(
+    r"^USCODE-(?P<year>\d{4})-title(?P<title>\d+)\.htm$",
+    classifier_id="us_federal.sources.USC_MEMBER_RE",
+    enable_prefilter=True,
 )
 
 # A zip member name: PLAW-118publ5.xml  (publ = public law). The public bulkdata
 # zips contain only publ members; pvtl (private law) is matched for completeness
 # so the acquisition layer can explicitly filter/record it.
-_PLAW_MEMBER_RE = re.compile(
-    r"^PLAW-(?P<congress>\d+)(?P<kind>publ|pvtl)(?P<number>\d+)\.xml$"
+_PLAW_MEMBER_RE = compile_classifier_regex(
+    r"^PLAW-(?P<congress>\d+)(?P<kind>publ|pvtl)(?P<number>\d+)\.xml$",
+    classifier_id="us_federal.sources.PLAW_MEMBER_RE",
+    enable_prefilter=True,
 )
 
 # Canonical amendment-source locator: us://plaw/{congress}/publ{N}.xml
-_PLAW_LOCATOR_RE = re.compile(
-    r"^us://plaw/(?P<congress>\d+)/(?P<kind>publ|pvtl)(?P<number>\d+)\.xml$"
+_PLAW_LOCATOR_RE = compile_classifier_regex(
+    r"^us://plaw/(?P<congress>\d+)/(?P<kind>publ|pvtl)(?P<number>\d+)\.xml$",
+    classifier_id="us_federal.sources.PLAW_LOCATOR_RE",
+    enable_prefilter=True,
 )
 
 
@@ -477,9 +486,11 @@ _USC_USLM_MEMBER_RE = re.compile(
     r"^(?:.*/)?usc(?P<title>\d{1,2})(?P<suffix>[A-Za-z]?)\.xml$"
 )
 # Canonical full-release-point locator: us://usc-uslm/119-99/title5a.xml
-_USC_USLM_LOCATOR_RE = re.compile(
+_USC_USLM_LOCATOR_RE = compile_classifier_regex(
     r"^us://usc-uslm/(?P<congress>\d+)-(?P<num>\d+)/"
-    r"title(?P<title>\d+)(?P<suffix>[a-z]?)\.xml$"
+    r"title(?P<title>\d+)(?P<suffix>[a-z]?)\.xml$",
+    classifier_id="us_federal.sources.USC_USLM_LOCATOR_RE",
+    enable_prefilter=True,
 )
 
 

@@ -31,6 +31,7 @@ from lawvm.eu.eu_oracle_divergence import (
     OracleComparison,
     compare_replay_to_consolidation,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 __all__ = [
     "ConsolidationAcquisitionFailure",
@@ -42,7 +43,11 @@ __all__ = [
 ]
 
 #: A consolidated CELEX: sector 0, year, descriptor letter, number, ``-`` date.
-_CONSOLIDATED_RE = re.compile(r"^0\d{4}[A-Z]\d+-(?P<date>\d{8})$")
+_CONSOLIDATED_RE = compile_classifier_regex(
+    r"^0\d{4}[A-Z]\d+-(?P<date>\d{8})$",
+    classifier_id="eu.eu_consolidation_oracle.CONSOLIDATED_RE",
+    enable_prefilter=True,
+)
 
 #: The CDM predicate a consolidated act uses to name the base act it consolidates
 #: — resolved EMPIRICALLY against the live Cellar endpoint (the design flagged the

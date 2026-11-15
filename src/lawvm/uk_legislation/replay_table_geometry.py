@@ -2,6 +2,7 @@
 from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from typing import Any, NamedTuple
 
 from lawvm.core.ir import IRNode
@@ -37,7 +38,7 @@ UK_REPLAY_TABLE_RELATING_ANCHOR_PREIMAGE_RULE_ID = (
     "uk_replay_table_relating_anchor_exact_patch_preimage_resolved"
 )
 
-_UNSIGNED_INT_RE = re.compile(r"[0-9]+")
+_UNSIGNED_INT_RE = compile_classifier_regex(r"[0-9]+", classifier_id="uk_legislation.replay_table_geometry.unsigned_int_re", enable_prefilter=True)
 
 
 @dataclass(frozen=True, slots=True)

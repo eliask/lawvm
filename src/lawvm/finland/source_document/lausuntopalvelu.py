@@ -58,7 +58,6 @@ Discipline (AGENTS.md §1.9, §1.10): a network / HTTP failure is a typed raise
 """
 import hashlib
 import os
-import re
 import urllib.error
 import urllib.request
 from datetime import datetime, UTC
@@ -66,6 +65,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from lawvm.core.source_document.extraction import SourceManifestation
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # --- documented portal URL templates (auditable; see module docstring) -------
 LAUSUNTOPALVELU_HOST = "https://www.lausuntopalvelu.fi"
@@ -83,8 +83,10 @@ _USER_AGENT = "lawvm-source-document/1 (+reproducible HE acquisition)"
 _HTTP_TIMEOUT_S = 60
 
 # A lausuntopalvelu proposalId is a GUID; a hankeikkuna tunnus is like VM045:00/2026.
-_GUID_RE = re.compile(
-    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+_GUID_RE = compile_classifier_regex(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    classifier_id="finland.source_document.lausuntopalvelu.GUID_RE",
+    enable_prefilter=True,
 )
 
 class HeFetchError(RuntimeError):

@@ -597,9 +597,11 @@ _PDF_PAGE_BREAK_SENTINEL = ""
 #: :data:`_PDF_REF_NUMBER_CONTEXT_RE`) is KEPT while a page number (preceded by ordinary prose) is
 #: dropped.  The following-content guard requires prose / a "N)" marker after the digit line so a
 #: section header ("14 §") or a wrapped list marker ("2\n)") is never eaten.  Flat/bounded (FW-07).
-_PDF_PAGE_NUMBER_LINE_RE = re.compile(
+_PDF_PAGE_NUMBER_LINE_RE = compile_classifier_regex(
     r"([^\n]{0,24})\n[ \t\r]*\d{1,4}[ \t\r]*\n"
-    r"(?=[ \t\r]*(?:[a-zà-öø-ÿ]|\d{1,2}\s{0,2}\)))"
+    r"(?=[ \t\r]*(?:[a-zà-öø-ÿ]|\d{1,2}\s{0,2}\)))",
+    classifier_id="finland.he_proposed_effect_reading.PDF_PAGE_NUMBER_LINE_RE",
+    enable_prefilter=False,
 )
 _PDF_REF_NUMBER_CONTEXT_RE = compile_classifier_regex(
     r"(?:§[:a-zäö]{0,4}|moment\w*|kohd\w*|pykäl\w*|luvu\w*|luku)\s*$",

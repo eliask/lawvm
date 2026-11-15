@@ -86,12 +86,20 @@ def _el_to_text(el: Any) -> str:
 _FINLEX_NS = "http://data.finlex.fi/schema/finlex"
 _FINLEX_ORIG_VERSION_ATTR = f"{{{_FINLEX_NS}}}originalVersion"
 _FINLEX_ORIG_VERSION_LABEL_ATTR = f"{{{_FINLEX_NS}}}originalVersionLabel"
-_AIEMPI_SANAMUOTO_RE = re.compile(r"\bAiempi sanamuoto kuuluu\b", re.IGNORECASE)
+_AIEMPI_SANAMUOTO_RE = compile_classifier_regex(
+    r"\bAiempi sanamuoto kuuluu\b",
+    re.IGNORECASE,
+    classifier_id="tools.oracle_text.AIEMPI_SANAMUOTO_RE",
+    enable_prefilter=True,
+)
 # The entering-into-force date carried by the note. Finlex uses both the future
 # form ("tulee voimaan 1.6.2026") and the past form ("tuli voimaan 1.1.2017")
 # depending on when the consolidated snapshot was produced relative to that date.
-_TULEE_VOIMAAN_DATE_RE = re.compile(
-    r"tul(?:ee|i) voimaan\s+(\d{1,2})\.(\d{1,2})\.(\d{4})", re.IGNORECASE
+_TULEE_VOIMAAN_DATE_RE = compile_classifier_regex(
+    r"tul(?:ee|i) voimaan\s+(\d{1,2})\.(\d{1,2})\.(\d{4})",
+    re.IGNORECASE,
+    classifier_id="tools.oracle_text.TULEE_VOIMAAN_DATE_RE",
+    enable_prefilter=True,
 )
 # A repeal-marker is editorial prose Finlex sometimes places directly in a
 # <subsection>/<content> (NOT wrapped in <hcontainer name="noteAuthorial">) when

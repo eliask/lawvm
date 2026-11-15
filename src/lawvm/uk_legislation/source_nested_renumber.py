@@ -8,6 +8,7 @@ contiguous lettered paragraphs by named text anchors.  The result is a typed
 
 from dataclasses import dataclass
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 
 from lawvm.core.ir import (
     IRNodeKind,
@@ -21,25 +22,31 @@ from lawvm.uk_legislation.target_parser import _parse_affected_target
 
 UK_NESTED_RENUMBER_SPLIT_RULE_ID = "uk_effect_nested_renumber_split_lowered"
 
-_NESTED_RENUMBER_LEAD_RE = re.compile(
+_NESTED_RENUMBER_LEAD_RE = compile_classifier_regex(
     r"^at\s+the\s+beginning\s+there\s+shall\s+be\s+inserted\s+"
     r"[\u201c\"'\u2018]\(1\)[\u201d\"'\u2019]\s+and\s+in\s+the\s+"
     r"subsection\s+\(1\)\s+so\s+formed\s*[\u2014\-]\s*",
     re.IGNORECASE,
+    classifier_id="uk_legislation.source_nested_renumber.nested_renumber_lead_re",
+    enable_prefilter=True,
 )
-_NESTED_RENUMBER_LEAD_WITH_ORDINAL_RE = re.compile(
+_NESTED_RENUMBER_LEAD_WITH_ORDINAL_RE = compile_classifier_regex(
     r"^\d{1,4}[A-Za-z]?\s+at\s+the\s+beginning\s+there\s+shall\s+be\s+inserted\s+"
     r"[\u201c\"'\u2018]\(1\)[\u201d\"'\u2019]\s+and\s+in\s+the\s+"
     r"subsection\s+\(1\)\s+so\s+formed\s*[\u2014\-]\s*",
     re.IGNORECASE,
+    classifier_id="uk_legislation.source_nested_renumber.nested_renumber_lead_with_ordinal_re",
+    enable_prefilter=True,
 )
-_NESTED_RENUMBER_CLAUSE_RE = re.compile(
+_NESTED_RENUMBER_CLAUSE_RE = compile_classifier_regex(
     r"(?P<label>[a-z])\s+after\s+"
     r"(?P<open>[\u201c\"'\u2018])(?P<anchor>[^\u201c\"'\u201d\u2018\u2019]{1,400})"
     r"(?P<close>[\u201d\"'\u2019])\s+there\s+shall\s+be\s+inserted\s+"
     r"(?P<insert_open>[\u201c\"'\u2018])(?P<inserted>[^\u201c\"'\u201d\u2018\u2019]{1,80})"
     r"(?P<insert_close>[\u201d\"'\u2019])",
     re.IGNORECASE,
+    classifier_id="uk_legislation.source_nested_renumber.nested_renumber_clause_re",
+    enable_prefilter=True,
 )
 
 

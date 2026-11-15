@@ -49,9 +49,15 @@ from lawvm.us_federal.sources import (
     resolve_us_federal_farchive_path,
     usc_classification_table_locator,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # A cross-reference table file: usctable1.htm .. usctable6.htm.
-_TABLE_HTM_RE = re.compile(r"^usctable(?P<n>[1-6])\.htm$", re.IGNORECASE)
+_TABLE_HTM_RE = compile_classifier_regex(
+    r"^usctable(?P<n>[1-6])\.htm$",
+    re.IGNORECASE,
+    classifier_id="us_federal.import_table3.TABLE_HTM_RE",
+    enable_prefilter=True,
+)
 
 # A codifiable positive-law USC title is a bare 1-2 digit number (mirrors
 # ``classification_tables._USC_TITLE_RE``). Table III also carries non-integer
@@ -61,7 +67,11 @@ _TABLE_HTM_RE = re.compile(r"^usctable(?P<n>[1-6])\.htm$", re.IGNORECASE)
 # title, and treating them as classified would crash the ``int(usc_title)``
 # address build (``resolve`` / ``usc_address``) instead of flowing to the typed
 # uncodified/holdout path.
-_USC_TITLE_RE = re.compile(r"^\d{1,2}$")
+_USC_TITLE_RE = compile_classifier_regex(
+    r"^\d{1,2}$",
+    classifier_id="us_federal.import_table3.USC_TITLE_RE",
+    enable_prefilter=False,
+)
 
 @dataclass(frozen=True, slots=True)
 class Table3Record:
@@ -291,7 +301,11 @@ class Table3Index:
         return None
 
 
-_SECTION_ROOT_RE = re.compile(r"^(?P<root>\d+[A-Za-z]?)")
+_SECTION_ROOT_RE = compile_classifier_regex(
+    r"^(?P<root>\d+[A-Za-z]?)",
+    classifier_id="us_federal.import_table3.SECTION_ROOT_RE",
+    enable_prefilter=True,
+)
 
 
 def _section_root(act_section: str) -> str:

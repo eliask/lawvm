@@ -68,6 +68,7 @@ from lawvm.estonia.text_morphology import (
     _EE_ARUANDED_HEADING_AGREEMENT_RULE,
     case_inflected_phrase_source_family,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 _EE_OPTIONAL_TARGET_LABEL_SPACE_RULE = "ee_optional_target_label_space"
 _EE_SECTION_INTRO_REPLACE_TO_FIRST_SUBSECTION_RULE = "ee_section_intro_replace_to_first_subsection"
@@ -8046,7 +8047,7 @@ def parse_html_op_items(html_cdata: str, *, allow_plain_paragraph_items: bool = 
     if not paragraph_blocks:
         return result
 
-    item_start = re.compile(
+    item_start = compile_classifier_regex(
         r"^\d+\)\s*("
         r"paragrahv(?:i|is|ist|ile|id)?|"
         r"lõige(?:t|test|tes|tele)?|"
@@ -8058,6 +8059,8 @@ def parse_html_op_items(html_cdata: str, *, allow_plain_paragraph_items: bool = 
         r"asendatakse|muudetakse|täiendatakse|tunnistatakse|lisatakse|jäetakse|sõnastatakse"
         r")\b",
         flags=re.IGNORECASE,
+        classifier_id="estonia.peg.parse_html_op_items.item_start",
+        enable_prefilter=False,
     )
     grouped_blocks: list[str] = []
     current: list[str] = []

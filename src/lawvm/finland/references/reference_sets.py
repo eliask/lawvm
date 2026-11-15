@@ -33,6 +33,7 @@ from lawvm.core.reference_mention import (
     ReferenceTargetSetSemantics,
     SourceSpan,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # A surface whose numeric list uses a dash connector ("33—35", "69 d–69 g") is a
 # RANGE; one using a word/comma connector ("33 ja 35", "1, 2 kohdassa") is a
@@ -42,8 +43,17 @@ from lawvm.core.reference_mention import (
 # semantics. The dash class covers hyphen-minus, en dash, em dash and figure dash
 # (Finnish drafting uses the en dash primarily; sources also carry hyphen-minus /
 # em dash).
-_RANGE_DASH_RE = re.compile(r"[\dA-Za-zÅÄÖåäö]\s*[-‐‑‒–—]\s*\d")
-_COORDINATION_RE = re.compile(r"\bja\b|\bsekä\b|\btai\b|,", re.IGNORECASE)
+_RANGE_DASH_RE = compile_classifier_regex(
+    r"[\dA-Za-zÅÄÖåäö]\s*[-‐‑‒–—]\s*\d",
+    classifier_id="finland.references.reference_sets.RANGE_DASH_RE",
+    enable_prefilter=True,
+)
+_COORDINATION_RE = compile_classifier_regex(
+    r"\bja\b|\bsekä\b|\btai\b|,",
+    re.IGNORECASE,
+    classifier_id="finland.references.reference_sets.COORDINATION_RE",
+    enable_prefilter=True,
+)
 
 @dataclass(frozen=True, slots=True)
 class ReferenceSet:

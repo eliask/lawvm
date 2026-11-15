@@ -83,10 +83,10 @@ offending id, never a silent empty report.
 
 import argparse
 import json
-import re
 from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.types import ParsedOp
@@ -127,7 +127,11 @@ _VERB_LABELS = {
     "S": "RENUMBER",
 }
 
-_SECTION_LOCATOR_RE = re.compile(r"(?:^|/)section:([^/]+)")
+_SECTION_LOCATOR_RE = compile_classifier_regex(
+    r"(?:^|/)section:([^/]+)",
+    classifier_id="tools.bill_counterfactual_effects.SECTION_LOCATOR_RE",
+    enable_prefilter=False,
+)
 
 
 # ---------------------------------------------------------------------------

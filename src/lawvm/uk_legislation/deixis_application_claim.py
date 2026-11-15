@@ -44,6 +44,7 @@ would consume. M6 deliberately emits no overlay and mutates no base text.
 """
 
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -109,9 +110,9 @@ _RECOGNIZED_BASES = frozenset(
 # A bracketed leaf-label component, e.g. the "(2)" in "reg. 33(2)" / "8A(4)" /
 # "paragraph (2)". The deixis "(as inserted)" denotes a specific inserted leaf;
 # its leaf label must match what the cited inserting program inserts.
-_BRACKETED_LABEL_RE = re.compile(r"\(([0-9A-Za-z]+)\)")
+_BRACKETED_LABEL_RE = compile_classifier_regex(r"\(([0-9A-Za-z]+)\)", classifier_id="uk_legislation.deixis_application_claim.bracketed_label_re", enable_prefilter=False)
 # An inserting instruction's inserted leaf, e.g. "insert— (2)" / "insert (2)".
-_INSERTED_LEAF_RE = re.compile(r"insert(?:s|ed|ing)?\b[\s—–-]*\(([0-9A-Za-z]+)\)", re.I)
+_INSERTED_LEAF_RE = compile_classifier_regex(r"insert(?:s|ed|ing)?\b[\s—–-]*\(([0-9A-Za-z]+)\)", re.I, classifier_id="uk_legislation.deixis_application_claim.inserted_leaf_re", enable_prefilter=False)
 
 @dataclass(frozen=True, slots=True)
 class DeixisInApplicationClaim:

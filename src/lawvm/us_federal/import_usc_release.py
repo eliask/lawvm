@@ -36,7 +36,6 @@ Runnable without the global CLI::
 """
 
 import argparse
-import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -49,6 +48,7 @@ from lawvm.us_federal.sources import (
     parse_usc_uslm_member_name,
     resolve_us_federal_farchive_path,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # OLRC full-release-point source URL (the zip the loose XML was extracted from).
 OLRC_RELEASE_POINT_ALL_URL = (
@@ -57,7 +57,11 @@ OLRC_RELEASE_POINT_ALL_URL = (
 )
 
 # A release-point pin: "119-99" (congress-number).
-_RELEASE_POINT_RE = re.compile(r"^(?P<congress>\d{1,3})-(?P<num>\d{1,4})$")
+_RELEASE_POINT_RE = compile_classifier_regex(
+    r"^(?P<congress>\d{1,3})-(?P<num>\d{1,4})$",
+    classifier_id="us_federal.import_usc_release.RELEASE_POINT_RE",
+    enable_prefilter=True,
+)
 
 @dataclass
 class UscReleaseImportReport:

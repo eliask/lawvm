@@ -39,7 +39,6 @@ is a TYPED per-row failure, never a crash that sinks the pool.
 """
 import argparse
 import json
-import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, fields
 from typing import Any
@@ -53,6 +52,7 @@ from lawvm.tools.fi_parse_compare import (
     evaluate_defacsimile_ab,
     xml_body_text,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 _FINLEX_DEFAULT = str(resolve_farchive_path("finlex.farchive")[0])
 PARSED_STORE_DEFAULT = FI_PARSED_STORE
@@ -64,7 +64,11 @@ _DEFAULT_WORKERS = 6
 # ``.../media/<name>.pdf`` → the manifestation prefix; the sibling gold is that
 # prefix + ``/main.xml``. Corrigenda live under ``.../media/corrigenda/...`` and
 # are excluded by the ``[^/]+`` media-leaf constraint.
-_MEDIA_PDF_RE = re.compile(r"^(?P<prefix>.+)/media/[^/]+\.pdf$")
+_MEDIA_PDF_RE = compile_classifier_regex(
+    r"^(?P<prefix>.+)/media/[^/]+\.pdf$",
+    classifier_id="tools.fi_parse_corpus.MEDIA_PDF_RE",
+    enable_prefilter=True,
+)
 
 @dataclass(frozen=True, slots=True)
 class CorpusMember:

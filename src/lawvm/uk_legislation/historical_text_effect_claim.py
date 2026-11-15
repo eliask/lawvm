@@ -11,6 +11,7 @@ the ordinary UK source selector and text lowerer still own operation semantics.
 
 import hashlib
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -64,8 +65,10 @@ WITHHELD_RULE_ID = "uk_historical_text_effect_withheld"
 DUPLICATE_RULE_ID = "uk_historical_text_effect_duplicate_rejected"
 SOURCE_PARSE_RULE_ID = "uk_historical_text_effect_at_end_section_source_parse"
 
-_STATUTE_ID_RE = re.compile(
-    r"(?P<slug>[A-Za-z0-9-]+)/(?P<year>\d{4})/(?P<number>\d+)"
+_STATUTE_ID_RE = compile_classifier_regex(
+    r"(?P<slug>[A-Za-z0-9-]+)/(?P<year>\d{4})/(?P<number>\d+)",
+    classifier_id="uk_legislation.historical_text_effect_claim.statute_id_re",
+    enable_prefilter=True
 )
 _SUPPORTED_EFFECT_TYPES = frozenset(
     {"word inserted", "words inserted", "word added", "words added"}

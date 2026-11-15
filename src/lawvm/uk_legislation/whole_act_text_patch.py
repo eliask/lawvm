@@ -7,12 +7,13 @@ title/short-title carve-outs remain unsupported.
 """
 
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 
 UK_SIMPLE_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RULE_ID = (
     "uk_effect_simple_whole_act_all_occurrences_substitution_text_patch"
 )
 
-_SIMPLE_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RE = re.compile(
+_SIMPLE_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RE = compile_classifier_regex(
     r"""
     \bIn\s+the\s+
     (?P<title>[A-Z][^.;]{1,220}?\bAct\s+(?:1[0-9]{3}|20[0-9]{2}))
@@ -26,8 +27,10 @@ _SIMPLE_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RE = re.compile(
     \s+substitute\s+[“"'](?P<replacement>[^”"']{1,240})[”"']
     """,
     flags=re.I | re.S | re.X,
+          classifier_id="uk_legislation.whole_act_text_patch.simple_whole_act_all_occurrences_substitution_re",
+          enable_prefilter=True,
 )
-_TARGET_CARRIED_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RE = re.compile(
+_TARGET_CARRIED_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RE = compile_classifier_regex(
     r"""
     \bfor\s+[“"'](?P<original>[^”"']{1,240})[”"']
     \s+
@@ -39,9 +42,11 @@ _TARGET_CARRIED_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RE = re.compile(
     \s+substitute\s+[“"'](?P<replacement>[^”"']{1,240})[”"']
     """,
     flags=re.I | re.S | re.X,
+          classifier_id="uk_legislation.whole_act_text_patch.target_carried_whole_act_all_occurrences_substitution_re",
+          enable_prefilter=True,
 )
 
-_WHOLE_ACT_EXCLUSION_MARKER_RE = re.compile(
+_WHOLE_ACT_EXCLUSION_MARKER_RE = compile_classifier_regex(
     r"""
     \b
     (?:
@@ -57,6 +62,8 @@ _WHOLE_ACT_EXCLUSION_MARKER_RE = re.compile(
     \b
     """,
     flags=re.I | re.X,
+          classifier_id="uk_legislation.whole_act_text_patch.whole_act_exclusion_marker_re",
+          enable_prefilter=True,
 )
 
 

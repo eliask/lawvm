@@ -62,23 +62,29 @@ _FINLEX_NS = "http://data.finlex.fi/schema/finlex"
 # AKN TLCOrganization href extractor.
 # Matches e.g. '/akn/ontology/organization/fi.ministry-of-...'
 # Bounded: [^'"]{5,200} is safe for AKN hrefs.
-_TLC_ORG_HREF_RE = re.compile(
+_TLC_ORG_HREF_RE = compile_classifier_regex(
     r"/akn/ontology/organization/([^/\"']{5,200})",
     re.IGNORECASE,
+    classifier_id="finland.actor_mention_extractor.TLC_ORG_HREF_RE",
+    enable_prefilter=True,
 )
 
 # AKN TLCOrganization eId extractor.
 # eId like 'organization_fi.ministry-of-social-affairs-and-health'
-_TLC_ORG_EID_RE = re.compile(
+_TLC_ORG_EID_RE = compile_classifier_regex(
     r"organization[_-]([a-zA-Z0-9._-]{5,100})",
     re.IGNORECASE,
+    classifier_id="finland.actor_mention_extractor.TLC_ORG_EID_RE",
+    enable_prefilter=True,
 )
 
 # AKN section-number extractor from <num> element text.
 # Matches '5 §', '5a §', etc.
-_SECTION_NUM_RE = re.compile(
+_SECTION_NUM_RE = compile_classifier_regex(
     r"(\d{1,6}[a-z]?)\s*\xa7",
     re.IGNORECASE,
+    classifier_id="finland.actor_mention_extractor.SECTION_NUM_RE",
+    enable_prefilter=False,
 )
 
 # ---------------------------------------------------------------------------

@@ -65,8 +65,8 @@ _UK_REPEAL_TABLE_SOURCE_ANCESTOR_TARGET_RULE_ID = (
 _UK_REPEAL_TABLE_MULTI_QUOTED_WORDS_RULE_ID = (
     "uk_effect_repeal_table_multiple_quoted_words_selector"
 )
-_UK_QUOTED_TEXT_RE = re.compile(r"[“\"'‘].*?[”\"'’]")
-_UK_SHORT_TITLE_YEAR_RE = re.compile(r"\b(?:1[6-9]|20)\d{2}\b")
+_UK_QUOTED_TEXT_RE = compile_classifier_regex(r"[“\"'‘].*?[”\"'’]", classifier_id="uk_legislation.table_sources.uk_quoted_text_re", enable_prefilter=False)
+_UK_SHORT_TITLE_YEAR_RE = compile_classifier_regex(r"\b(?:1[6-9]|20)\d{2}\b", classifier_id="uk_legislation.table_sources.uk_short_title_year_re", enable_prefilter=False)
 _UK_FLAT_REPEAL_SCHEDULE_CITATION_RE = re.compile(
     r"\b(?:1[6-9]|20)\d{2}\s*\(\s*(?:c\.?|asp|s\.?\s*i\.?|si|uksi)\s*[^)]*\)",
     flags=re.I,
@@ -83,31 +83,41 @@ _UK_REPEAL_TABLE_EXTENT_SPLIT_RE = re.compile(
     r"(?<=\.)\s+(?=(?:In\s+)?(?:part|parts|chapter|chapters|section|sections|schedule|paragraph)\b)",
     flags=re.I,
 )
-_UK_REPEAL_TABLE_QUOTED_CLAUSE_RE = re.compile(r'(?:["“][^"”]*["”]|‘[^’]*’)')
-_UK_TABLE_TARGET_CONTEXT_PAREN_RE = re.compile(
+_UK_REPEAL_TABLE_QUOTED_CLAUSE_RE = compile_classifier_regex(r'(?:["“][^"”]*["”]|‘[^’]*’)', classifier_id="uk_legislation.table_sources.uk_repeal_table_quoted_clause_re", enable_prefilter=True)
+_UK_TABLE_TARGET_CONTEXT_PAREN_RE = compile_classifier_regex(
     r"\((?=[^)]*\s)[^)]*\b(?:act|article|effect|instrument|order|regulations?|section|virtue)\b[^)]*\)",
     flags=re.I,
+          classifier_id="uk_legislation.table_sources.uk_table_target_context_paren_re",
+          enable_prefilter=False,
 )
 _UK_TABLE_TARGET_REFERENCE_TAIL_RE = re.compile(
     r"\bthe\s+references?\s+to\s+.+$",
     flags=re.I,
 )
-_UK_REPEAL_TABLE_TEXT_REWRITE_TERM_RE = re.compile(
-    r"\b(?:word|words|definition|entry|entries)\b"
+_UK_REPEAL_TABLE_TEXT_REWRITE_TERM_RE = compile_classifier_regex(
+    r"\b(?:word|words|definition|entry|entries)\b",
+    classifier_id="uk_legislation.table_sources.uk_repeal_table_text_rewrite_term_re",
+    enable_prefilter=True
 )
-_UK_WORD_OR_WORDS_RE = re.compile(r"\b(?:word|words)\b", re.I)
-_UK_REPEAL_TABLE_DEFINITION_ENTRY_TERM_RE = re.compile(
+_UK_WORD_OR_WORDS_RE = compile_classifier_regex(r"\b(?:word|words)\b", re.I, classifier_id="uk_legislation.table_sources.uk_word_or_words_re", enable_prefilter=True)
+_UK_REPEAL_TABLE_DEFINITION_ENTRY_TERM_RE = compile_classifier_regex(
     r"\b(?:definition|entry|entries)\b",
     flags=re.I,
+          classifier_id="uk_legislation.table_sources.uk_repeal_table_definition_entry_term_re",
+          enable_prefilter=True,
 )
-_UK_THAT_ACT_SCHEDULE_COLUMN_RE = re.compile(
+_UK_THAT_ACT_SCHEDULE_COLUMN_RE = compile_classifier_regex(
     r"\bthat\s+(?:act|schedule|column)\b",
     re.I,
+    classifier_id="uk_legislation.table_sources.uk_that_act_schedule_column_re",
+    enable_prefilter=True,
 )
-_UK_ENTRIES_RE = re.compile(r"\bentries\b", re.I)
-_UK_ENTRY_FOR_OR_RELATING_TO_RE = re.compile(
+_UK_ENTRIES_RE = compile_classifier_regex(r"\bentries\b", re.I, classifier_id="uk_legislation.table_sources.uk_entries_re", enable_prefilter=True)
+_UK_ENTRY_FOR_OR_RELATING_TO_RE = compile_classifier_regex(
     r"\bentry\s+(?:for|relating\s+to)\b",
     re.I,
+    classifier_id="uk_legislation.table_sources.uk_entry_for_or_relating_to_re",
+    enable_prefilter=False,
 )
 _UK_SOURCE_ENTRY_PROVISION_REF_RE = re.compile(
     r"\bSch(?:edule)?\.?\s*(?P<schedule>[0-9A-Za-z]+)\s+"
@@ -126,10 +136,12 @@ _UK_SOURCE_ENTRY_COLUMN_RE = re.compile(
     r"seventh|eighth|ninth|tenth)\s+column\b",
     re.I,
 )
-_UK_SOURCE_ENTRY_ACTION_RE = re.compile(
+_UK_SOURCE_ENTRY_ACTION_RE = compile_classifier_regex(
     r"\b(?:omit|omits|omitted|repeal|repeals|repealed|delete|deletes|"
     r"deleted|remove|removes|removed)\b",
     re.I,
+    classifier_id="uk_legislation.table_sources.uk_source_entry_action_re",
+    enable_prefilter=True,
 )
 _UK_REPEAL_TABLE_SOURCE_GROUP_REF_RE = compile_classifier_regex(
     r"\bSch(?:edule)?s?\.?\s*(?P<schedule>\d+[A-Za-z]*)\s+"
@@ -138,13 +150,17 @@ _UK_REPEAL_TABLE_SOURCE_GROUP_REF_RE = compile_classifier_regex(
     flags=re.I,
     classifier_id="uk_repeal_table_source_group_reference",
 )
-_UK_REPEAL_TABLE_GROUP_LABEL_RE = re.compile(
+_UK_REPEAL_TABLE_GROUP_LABEL_RE = compile_classifier_regex(
     r"^\s*\(\s*(?P<label>\d+[A-Za-z]*)\s*\)",
     re.I,
+    classifier_id="uk_legislation.table_sources.uk_repeal_table_group_label_re",
+    enable_prefilter=True,
 )
-_UK_PARAGRAPH_SCOPE_RE = re.compile(
+_UK_PARAGRAPH_SCOPE_RE = compile_classifier_regex(
     r"\b(?:paragraphs?|paras?\.?|sub-?paragraphs?|subsections?)\b",
     re.I,
+    classifier_id="uk_legislation.table_sources.uk_paragraph_scope_re",
+    enable_prefilter=True,
 )
 _UK_CONTAINER_BOUNDARY_RE = compile_classifier_regex(
     r"\b(?:section|sections|s|schedule|schedules|sch|part|pt|chapter|ch)\.?\s+(?:\d+|[a-zA-Z]\b)",
@@ -161,10 +177,12 @@ _UK_CONTAINER_DESCENDANT_MARKER_RE = compile_classifier_regex(
     flags=re.I,
     classifier_id="uk_container_descendant_marker",
 )
-_UK_QUOTED_TEXT_STRIP_RE = re.compile(r"[“\"'‘].*?[”\"'’]")
-_UK_REPEAL_TABLE_STRUCTURAL_TERM_RE = re.compile(
+_UK_QUOTED_TEXT_STRIP_RE = compile_classifier_regex(r"[“\"'‘].*?[”\"'’]", classifier_id="uk_legislation.table_sources.uk_quoted_text_strip_re", enable_prefilter=False)
+_UK_REPEAL_TABLE_STRUCTURAL_TERM_RE = compile_classifier_regex(
     r"\b(?:part|parts|chapter|chapters|section|sections|schedule|schedules|paragraph|paragraphs|"
-    r"subsection|subsections|sub-?paragraph|sub-?paragraphs)\b"
+    r"subsection|subsections|sub-?paragraph|sub-?paragraphs)\b",
+    classifier_id="uk_legislation.table_sources.uk_repeal_table_structural_term_re",
+    enable_prefilter=True
 )
 _UK_SCHEDULE_NESTED_PARAGRAPH_RANGE_RE = re.compile(
     r"\bparagraphs?\s+"
@@ -174,31 +192,39 @@ _UK_SCHEDULE_NESTED_PARAGRAPH_RANGE_RE = re.compile(
     r"\(\s*(?P<end>[0-9a-z]+)\s*\)",
     flags=re.I,
 )
-_UK_SCHEDULE_WORD_RE = re.compile(r"\b(?:schedule|schedules|sch|schs)\b\.?")
-_UK_SCHEDULE_SEGMENT_BOUNDARY_RE = re.compile(
-    r"\b(?:part|pt|section|sections|s|paragraph|paragraphs|para|paras)\b\.?|;"
+_UK_SCHEDULE_WORD_RE = compile_classifier_regex(r"\b(?:schedule|schedules|sch|schs)\b\.?", classifier_id="uk_legislation.table_sources.uk_schedule_word_re", enable_prefilter=True)
+_UK_SCHEDULE_SEGMENT_BOUNDARY_RE = compile_classifier_regex(
+    r"\b(?:part|pt|section|sections|s|paragraph|paragraphs|para|paras)\b\.?|;",
+    classifier_id="uk_legislation.table_sources.uk_schedule_segment_boundary_re",
+    enable_prefilter=True
 )
-_UK_SECTION_LABEL_CLEAN_RE = re.compile(r"[^0-9a-z]")
-_UK_SECTION_SIMPLE_RANGE_RE = re.compile(
+_UK_SECTION_LABEL_CLEAN_RE = compile_classifier_regex(r"[^0-9a-z]", classifier_id="uk_legislation.table_sources.uk_section_label_clean_re", enable_prefilter=False)
+_UK_SECTION_SIMPLE_RANGE_RE = compile_classifier_regex(
     r"\bsections?\s+(?P<start>\d+[a-z]?)\s*(?:to|-|–|—)\s*(?P<end>\d+[a-z]?)\b",
     flags=re.I,
+          classifier_id="uk_legislation.table_sources.uk_section_simple_range_re",
+          enable_prefilter=True,
 )
-_UK_SECTION_SIMPLE_LABEL_RE = re.compile(r"(?P<num>\d+)(?P<suffix>[a-z]?)")
-_UK_DIGITS_RE = re.compile(r"\d+")
+_UK_SECTION_SIMPLE_LABEL_RE = compile_classifier_regex(r"(?P<num>\d+)(?P<suffix>[a-z]?)", classifier_id="uk_legislation.table_sources.uk_section_simple_label_re", enable_prefilter=True)
+_UK_DIGITS_RE = compile_classifier_regex(r"\d+", classifier_id="uk_legislation.table_sources.uk_digits_re", enable_prefilter=False)
 _UK_SECTION_SIMPLE_LIST_RE = re.compile(
     r"\bsections?\s+(?P<body>[0-9,\sand]+)(?:\.|;|$)",
     flags=re.I,
 )
-_UK_SHORT_ASP_CITATION_RE = re.compile(r"\basp\s*\d+\b")
-_UK_SHORT_UKPGA_CITATION_RE = re.compile(r"\bc\.?\s*\d+\b")
-_UK_SHORT_UKSI_CITATION_RE = re.compile(
-    r"\b(?:s\.?\s*i\.?|si|uksi)\s*\d{4}\s*/\s*\d+\b"
+_UK_SHORT_ASP_CITATION_RE = compile_classifier_regex(r"\basp\s*\d+\b", classifier_id="uk_legislation.table_sources.uk_short_asp_citation_re", enable_prefilter=True)
+_UK_SHORT_UKPGA_CITATION_RE = compile_classifier_regex(r"\bc\.?\s*\d+\b", classifier_id="uk_legislation.table_sources.uk_short_ukpga_citation_re", enable_prefilter=True)
+_UK_SHORT_UKSI_CITATION_RE = compile_classifier_regex(
+    r"\b(?:s\.?\s*i\.?|si|uksi)\s*\d{4}\s*/\s*\d+\b",
+    classifier_id="uk_legislation.table_sources.uk_short_uksi_citation_re",
+    enable_prefilter=True
 )
-_UK_RELATIVE_AFFECTED_URI_SLUG_RE = re.compile(
+_UK_RELATIVE_AFFECTED_URI_SLUG_RE = compile_classifier_regex(
     r"(?:^|/)id/([a-z]{1,16})/(\d{1,9})/(\d{1,9})(?:/|$)",
     flags=re.I,
+          classifier_id="uk_legislation.table_sources.uk_relative_affected_uri_slug_re",
+          enable_prefilter=True,
 )
-_UK_SECTIONS_WORD_RE = re.compile(r"\bsections\b")
+_UK_SECTIONS_WORD_RE = compile_classifier_regex(r"\bsections\b", classifier_id="uk_legislation.table_sources.uk_sections_word_re", enable_prefilter=True)
 _UK_REPEAL_TABLE_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID = (
     "uk_effect_repeal_table_column_entry_text_repeal"
 )
@@ -5175,7 +5201,7 @@ def _uk_table_driven_fee_substitution(
 # exists \u2014 bound each segment to .{0,400}? and replace inner .*? captures with
 # [^\u201c\u201d"']{0,400}? (character-class terminator eliminates backtracking).
 # Fast-guard: "column 1", "column 2", "substitute" must all appear in text.
-_COLUMN_1_2_SUBSTITUTION_RE = re.compile(
+_COLUMN_1_2_SUBSTITUTION_RE = compile_classifier_regex(
     r"\bprovisions?\s+listed\s+in\s+column\s+1\b.{0,400}?"
     r"\bfor\s+the\s+words\s+in\s+the\s+corresponding\s+entry\s+in\s+column\s+2\b"
     r".{0,400}?"
@@ -5184,6 +5210,8 @@ _COLUMN_1_2_SUBSTITUTION_RE = re.compile(
     r"|\"(?P<double>[^\"]{0,400}?)\""
     r"|'(?P<single>[^']{0,400}?)')",
     re.I,
+    classifier_id="uk_legislation.table_sources.column_1_2_substitution_re",
+    enable_prefilter=True,
 )
 
 

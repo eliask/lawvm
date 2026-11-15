@@ -48,7 +48,11 @@ from lawvm.finland.johtolause.surface_model import (
 # Sentence splitter — same logic as effect_lowering._SENTENCE_SPLIT
 # ---------------------------------------------------------------------------
 
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s*(?=[A-ZÄÖÅ])")
+_SENTENCE_SPLIT = compile_classifier_regex(
+    r"(?<=[.!?])\s*(?=[A-ZÄÖÅ])",
+    classifier_id="finland.johtolause.meta_parse.SENTENCE_SPLIT",
+    enable_prefilter=False,
+)
 
 # This is an ancillary source-language production used when a fixed
 # entry-into-force sentence is followed by a separate repeal notice.  It is

@@ -25,6 +25,7 @@ from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     from lawvm.core.ir import IRNode
@@ -248,9 +249,11 @@ _RESTRUCTURE_BLAME_WITNESS_RULE_IDS = frozenset(
     }
 )
 
-_SECTION_HEADING_RE = re.compile(
+_SECTION_HEADING_RE = compile_classifier_regex(
     r"^\d{1,4}(?:[a-zäöå]|\s[a-zäöå])?\s{0,10}§\s{0,20}([^\n]{0,240}?)(?:\s{2,}|\n|$)",
     re.IGNORECASE,
+    classifier_id="finland.oracle_classify_impl.SECTION_HEADING_RE",
+    enable_prefilter=False,
 )
 _LEADING_SECTION_NUM_RE = re.compile(
     r"^\s*\d{1,4}(?:\s*[a-zäöå])?\s*§\s*",

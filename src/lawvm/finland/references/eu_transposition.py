@@ -57,6 +57,7 @@ from lawvm.finland.references.eu_directive import (
     _status_for,
 )
 from lawvm.core.reference_mention import CiteConfidence
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # --------------------------------------------------------------------------- #
 # Curated transposition-deadline seed (hand-seeded DEMO table, NOT scraped).   #
@@ -166,8 +167,16 @@ class TranspositionClaim:
     transposition_status: TranspositionStatus
 
 
-_TAG_RE = re.compile(r"<[^>]+>")
-_WS_RE = re.compile(r"\s+")
+_TAG_RE = compile_classifier_regex(
+    r"<[^>]+>",
+    classifier_id="finland.references.eu_transposition.TAG_RE",
+    enable_prefilter=False,
+)
+_WS_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="finland.references.eu_transposition.WS_RE",
+    enable_prefilter=False,
+)
 
 
 def _prose(text: str) -> str:

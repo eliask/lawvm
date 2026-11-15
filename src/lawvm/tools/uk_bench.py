@@ -41,6 +41,7 @@ from typing import (
     cast,
 )
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     from lawvm.core.bench_contract import BenchUnitResult
@@ -484,8 +485,16 @@ def _configure_uk_bench_worker(
 
 
 _LEG_BASE = "https://www.legislation.gov.uk"
-_UK_NUMERIC_SOURCE_ID_RE = re.compile(r"[a-z]+/\d{4}/\d+")
-_UK_REGNAL_SOURCE_ID_RE = re.compile(r"[a-z]+/[A-Za-z][A-Za-z0-9]*/[0-9]+-[0-9]+/\d+")
+_UK_NUMERIC_SOURCE_ID_RE = compile_classifier_regex(
+    r"[a-z]+/\d{4}/\d+",
+    classifier_id="tools.uk_bench.UK_NUMERIC_SOURCE_ID_RE",
+    enable_prefilter=True,
+)
+_UK_REGNAL_SOURCE_ID_RE = compile_classifier_regex(
+    r"[a-z]+/[A-Za-z][A-Za-z0-9]*/[0-9]+-[0-9]+/\d+",
+    classifier_id="tools.uk_bench.UK_REGNAL_SOURCE_ID_RE",
+    enable_prefilter=True,
+)
 _UK_METADATA_VALUE_RE = re.compile(
     rb"<(?:[A-Za-z_][\w.-]*:)?(?P<name>Year|Number)\b[^>]{0,500}?\bValue=[\"'](?P<value>[^\"']{1,40})[\"']"
 )
@@ -5877,11 +5886,25 @@ def _diagnostic_record_preview(record: Mapping[str, Any]) -> str:
 
 
 _DIAGNOSTIC_PREVIEW_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("literal_ellipsis_source", re.compile(r"^\s*\.\.\.\s*$")),
-    ("definition_omission", re.compile(r"\bomit\s+the\s+definition\s+of\b", re.I)),
+    ("literal_ellipsis_source", compile_classifier_regex(
+        r"^\s*\.\.\.\s*$",
+        classifier_id="tools.uk_bench.DIAGNOSTIC_PREVIEW_PATTERNS",
+        enable_prefilter=False,
+    )),
+    ("definition_omission", compile_classifier_regex(
+        r"\bomit\s+the\s+definition\s+of\b",
+        re.I,
+        classifier_id="tools.uk_bench.DIAGNOSTIC_PREVIEW_PATTERNS_2",
+        enable_prefilter=False,
+    )),
     (
         "entry_beginning_substitution",
-        re.compile(r"\bfor\s+the\s+entry\s+beginning\s+[“\"'‘]", re.I),
+        compile_classifier_regex(
+            r"\bfor\s+the\s+entry\s+beginning\s+[“\"'‘]",
+            re.I,
+            classifier_id="tools.uk_bench.DIAGNOSTIC_PREVIEW_PATTERNS_3",
+            enable_prefilter=False,
+        ),
     ),
     (
         "entry_substitution",
@@ -5889,7 +5912,12 @@ _DIAGNOSTIC_PREVIEW_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "entry_omission",
-        re.compile(r"\bomit\s+the\s+entry\s+[“\"'‘]", re.I),
+        compile_classifier_regex(
+            r"\bomit\s+the\s+entry\s+[“\"'‘]",
+            re.I,
+            classifier_id="tools.uk_bench.DIAGNOSTIC_PREVIEW_PATTERNS_4",
+            enable_prefilter=False,
+        ),
     ),
     (
         "after_entry_insertion",
@@ -5897,31 +5925,58 @@ _DIAGNOSTIC_PREVIEW_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "beginning_each_child_insertion",
-        re.compile(
+        compile_classifier_regex(
             r"\bat\s+the\s+beginning\s+of\s+each\s+of\s+"
             r"(?:paragraphs|sub-paragraphs|subsections)\b",
             re.I,
+            classifier_id="tools.uk_bench.DIAGNOSTIC_PREVIEW_PATTERNS_5",
+            enable_prefilter=False,
         ),
     ),
     (
         "paragraph_substitution",
-        re.compile(r"\bfor\s+paragraph\s+\([^)]+\)\s+substitute", re.I),
+        compile_classifier_regex(
+            r"\bfor\s+paragraph\s+\([^)]+\)\s+substitute",
+            re.I,
+            classifier_id="tools.uk_bench.DIAGNOSTIC_PREVIEW_PATTERNS_6",
+            enable_prefilter=False,
+        ),
     ),
     (
         "structural_subunit_substitution",
-        re.compile(r"\bfor\s+(?:sub-)?paragraphs?\s+\([^)]+\)\s+and\s+\([^)]+\)\s+substitute", re.I),
+        compile_classifier_regex(
+            r"\bfor\s+(?:sub-)?paragraphs?\s+\([^)]+\)\s+and\s+\([^)]+\)\s+substitute",
+            re.I,
+            classifier_id="tools.uk_bench.DIAGNOSTIC_PREVIEW_PATTERNS_7",
+            enable_prefilter=False,
+        ),
     ),
     (
         "referential_pronoun_substitution",
-        re.compile(r"\bwhere\s+(?:it|they)\s+refers?\s+to\b", re.I),
+        compile_classifier_regex(
+            r"\bwhere\s+(?:it|they)\s+refers?\s+to\b",
+            re.I,
+            classifier_id="tools.uk_bench.DIAGNOSTIC_PREVIEW_PATTERNS_8",
+            enable_prefilter=False,
+        ),
     ),
     (
         "after_child_insertion",
-        re.compile(r"\bafter\s+(?:paragraph|sub-paragraph|subsection)\s+\([^)]+\),?\s+insert\b", re.I),
+        compile_classifier_regex(
+            r"\bafter\s+(?:paragraph|sub-paragraph|subsection)\s+\([^)]+\),?\s+insert\b",
+            re.I,
+            classifier_id="tools.uk_bench.DIAGNOSTIC_PREVIEW_PATTERNS_9",
+            enable_prefilter=False,
+        ),
     ),
     (
         "at_end_block_insertion",
-        re.compile(r"\bat\s+the\s+end\s+insert\s*[—-]", re.I),
+        compile_classifier_regex(
+            r"\bat\s+the\s+end\s+insert\s*[—-]",
+            re.I,
+            classifier_id="tools.uk_bench.DIAGNOSTIC_PREVIEW_PATTERNS_10",
+            enable_prefilter=False,
+        ),
     ),
     (
         "malformed_quoted_substitution",
@@ -5933,7 +5988,12 @@ _DIAGNOSTIC_PREVIEW_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "words_following_paragraphs_omission",
-        re.compile(r"\bomit\s+the\s+words\s+following\s+the\s+paragraphs\b", re.I),
+        compile_classifier_regex(
+            r"\bomit\s+the\s+words\s+following\s+the\s+paragraphs\b",
+            re.I,
+            classifier_id="tools.uk_bench.DIAGNOSTIC_PREVIEW_PATTERNS_11",
+            enable_prefilter=False,
+        ),
     ),
     (
         "range_to_end_substitution",
@@ -5953,11 +6013,21 @@ _DIAGNOSTIC_PREVIEW_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "table_end_insertion",
-        re.compile(r"\bin\s+the\s+table\b.+\bat\s+the\s+end\b", re.I),
+        compile_classifier_regex(
+            r"\bin\s+the\s+table\b.+\bat\s+the\s+end\b",
+            re.I,
+            classifier_id="tools.uk_bench.DIAGNOSTIC_PREVIEW_PATTERNS_12",
+            enable_prefilter=False,
+        ),
     ),
     (
         "appropriate_place",
-        re.compile(r"\bappropriate\s+place\b", re.I),
+        compile_classifier_regex(
+            r"\bappropriate\s+place\b",
+            re.I,
+            classifier_id="tools.uk_bench.DIAGNOSTIC_PREVIEW_PATTERNS_13",
+            enable_prefilter=False,
+        ),
     ),
 )
 

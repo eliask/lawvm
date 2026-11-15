@@ -43,12 +43,22 @@ _SECTION_SITE_ANCHOR_RE = re.compile(
     r"\s{0,40}§",
     re.I,
 )
-_SECTION_LIST_SPLIT_RE = re.compile(r"\s*(?:,|ja|sekä)\s*")
-_SECTION_RANGE_SEGMENT_RE = re.compile(
+_SECTION_LIST_SPLIT_RE = compile_classifier_regex(
+    r"\s*(?:,|ja|sekä)\s*",
+    classifier_id="finland.johto_scope_mentions.SECTION_LIST_SPLIT_RE",
+    enable_prefilter=False,
+)
+_SECTION_RANGE_SEGMENT_RE = compile_classifier_regex(
     r"(\d{1,4}+\s{0,3}+[a-z]?)[-\u2014\u2013\u2015](\d{1,4}+\s{0,3}+[a-z]?)",
     re.I,
+    classifier_id="finland.johto_scope_mentions.SECTION_RANGE_SEGMENT_RE",
+    enable_prefilter=True,
 )
-_ALPHA_SUFFIX_LABEL_RE = re.compile(r"(\d+)([a-z])")
+_ALPHA_SUFFIX_LABEL_RE = compile_classifier_regex(
+    r"(\d+)([a-z])",
+    classifier_id="finland.johto_scope_mentions.ALPHA_SUFFIX_LABEL_RE",
+    enable_prefilter=True,
+)
 _NEW_CHAPTER_RE = re.compile(
     r"(?:lisätään\s+(?:lakiin\s+)?|uusi\s+)"
     r"(\d{1,4}(?:\s{0,3}[a-z](?![a-z]))?)"

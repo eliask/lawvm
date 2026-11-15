@@ -56,6 +56,7 @@ from lawvm.finland.source_pathology import (
     build_partial_whole_section_payload_pathology,
     build_subsection_shell_replace_kept_pathology,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     from lawvm.core.elaboration_context import PayloadElaborationContext
@@ -64,8 +65,17 @@ logger = logging.getLogger(__name__)
 
 # Leading item-label lexers over an owned IR node's intro/content text (hoisted
 # per §1.11 from _item_label_from_intro_like_ir / _letter_label_from_intro_like_ir).
-_INTRO_NUMERIC_ITEM_LABEL_RE = re.compile(r"^(\d+[a-z]?)\s*[\).]", re.I)
-_INTRO_LETTER_ITEM_LABEL_RE = re.compile(r"^([a-z])\s*[\).]")
+_INTRO_NUMERIC_ITEM_LABEL_RE = compile_classifier_regex(
+    r"^(\d+[a-z]?)\s*[\).]",
+    re.I,
+    classifier_id="finland.merge.INTRO_NUMERIC_ITEM_LABEL_RE",
+    enable_prefilter=True,
+)
+_INTRO_LETTER_ITEM_LABEL_RE = compile_classifier_regex(
+    r"^([a-z])\s*[\).]",
+    classifier_id="finland.merge.INTRO_LETTER_ITEM_LABEL_RE",
+    enable_prefilter=True,
+)
 
 _PAYLOAD_NORMALIZATION_RULE_ATTR = "lawvm_payload_normalization_rule"
 _LEADING_OMISSION_ANCHOR_PREFIX_MERGE_RULE = "ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE"
@@ -1954,7 +1964,11 @@ def _sparse_item_section_replace_merge_ir(
     # always a genuine sparse-update signal and are not covered by this check.
     # "a-suffix" label: e.g. "2a", "5b", "13a" — digits followed only by letters.
     # A trailing dot ("1.") is NOT an a-suffix label and must not match here.
-    _a_suffix_re = re.compile(r"^(\d+)[a-zA-Z]+$")
+    _a_suffix_re = compile_classifier_regex(
+        r"^(\d+)[a-zA-Z]+$",
+        classifier_id="finland.merge._sparse_item_section_replace_merge_ir.a_suffix_re",
+        enable_prefilter=True,
+    )
     amend_pure_ints: set[int] = set()
     for lbl in amend_labels:
         if lbl.isdigit():

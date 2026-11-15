@@ -44,55 +44,75 @@ _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 # not dropped, so it is not paragraph 1. A further tail this parser cannot
 # name, a paragraph range, or a "paras." cite that does not name each member
 # stays unresolved and does not fall back to the schedule root or to paragraph 1.
-_SECTION_CITE_HEAD_RE = re.compile(
+_SECTION_CITE_HEAD_RE = compile_classifier_regex(
     r"\b(?P<mark>ss|s)\.?(?=\s{0,8}\d)",
     re.I,
+    classifier_id="uk_legislation.affecting_act_commencement.section_cite_head_re",
+    enable_prefilter=True,
 )
-_SECTION_CITE_LABEL_RE = re.compile(
+_SECTION_CITE_LABEL_RE = compile_classifier_regex(
     r"\s{0,8}(?P<label>\d{1,6}[A-Za-z]{0,4})",
     re.I,
+    classifier_id="uk_legislation.affecting_act_commencement.section_cite_label_re",
+    enable_prefilter=True,
 )
-_SECTION_CITE_PAREN_RE = re.compile(
+_SECTION_CITE_PAREN_RE = compile_classifier_regex(
     r"\s{0,3}\(\s{0,3}(?P<inner>[^()\s]{1,12})\s{0,3}\)",
+    classifier_id="uk_legislation.affecting_act_commencement.section_cite_paren_re",
+    enable_prefilter=True,
 )
-_SECTION_CITE_COMMA_RE = re.compile(r"\s{0,3},\s{0,3}")
-_SECTION_CITE_AND_RE = re.compile(r"\s{0,3}(?:and|&)\s{0,3}", re.I)
-_SECTION_RANGE_TAIL_RE = re.compile(
+_SECTION_CITE_COMMA_RE = compile_classifier_regex(r"\s{0,3},\s{0,3}", classifier_id="uk_legislation.affecting_act_commencement.section_cite_comma_re", enable_prefilter=True)
+_SECTION_CITE_AND_RE = compile_classifier_regex(r"\s{0,3}(?:and|&)\s{0,3}", re.I, classifier_id="uk_legislation.affecting_act_commencement.section_cite_and_re", enable_prefilter=True)
+_SECTION_RANGE_TAIL_RE = compile_classifier_regex(
     r"\s{0,3}(?:-|–|—|\bto\b)\s{0,3}\d{1,6}[A-Za-z]{0,4}",
     re.I,
+    classifier_id="uk_legislation.affecting_act_commencement.section_range_tail_re",
+    enable_prefilter=True,
 )
-_SECTION_TRAILING_PARA_RE = re.compile(
+_SECTION_TRAILING_PARA_RE = compile_classifier_regex(
     r"\s{0,3}\bpara(?:graph)?\.?\s{0,3}\d",
     re.I,
+    classifier_id="uk_legislation.affecting_act_commencement.section_trailing_para_re",
+    enable_prefilter=True,
 )
-_SCHEDULE_REF_RE = re.compile(r"\bSch(?:s|ed|edule)?s?\.?\s*(\d+[A-Za-z]*)", re.I)
-_SCHEDULE_PART_REF_RE = re.compile(
+_SCHEDULE_REF_RE = compile_classifier_regex(r"\bSch(?:s|ed|edule)?s?\.?\s*(\d+[A-Za-z]*)", re.I, classifier_id="uk_legislation.affecting_act_commencement.schedule_ref_re", enable_prefilter=True)
+_SCHEDULE_PART_REF_RE = compile_classifier_regex(
     r"\b(?:Pt|Part)\.?\s*([IVXLCDM]+|\d+[A-Za-z]*)",
     re.I,
+    classifier_id="uk_legislation.affecting_act_commencement.schedule_part_ref_re",
+    enable_prefilter=True,
 )
 # Plural "paras." / "paragraphs" is the same family as "para." The head is
 # only a citation when a paragraph label follows. The word alone is still a
 # paragraph cite, so it must not be read as the schedule root.
-_SCHEDULE_PARAGRAPH_WORD_RE = re.compile(
+_SCHEDULE_PARAGRAPH_WORD_RE = compile_classifier_regex(
     r"\bpara(?:graphs|graph|s)?(?:\.|\b)",
     re.I,
+    classifier_id="uk_legislation.affecting_act_commencement.schedule_paragraph_word_re",
+    enable_prefilter=True,
 )
-_SCHEDULE_PARAGRAPH_HEAD_RE = re.compile(
+_SCHEDULE_PARAGRAPH_HEAD_RE = compile_classifier_regex(
     r"\bpara(?:graphs|graph|s)?(?:\.|\b)(?=\s{0,8}(?:[A-Za-z]?\d|p\d))",
     re.I,
+    classifier_id="uk_legislation.affecting_act_commencement.schedule_paragraph_head_re",
+    enable_prefilter=True,
 )
-_SCHEDULE_PARAGRAPH_LABEL_RE = re.compile(
+_SCHEDULE_PARAGRAPH_LABEL_RE = compile_classifier_regex(
     r"\s{0,8}(?P<label>[A-Za-z]?\d+[A-Za-z]{0,8}|p\d+[A-Za-z]{0,8})",
     re.I,
+    classifier_id="uk_legislation.affecting_act_commencement.schedule_paragraph_label_re",
+    enable_prefilter=True,
 )
 _SCHEDULE_PARAGRAPH_RANGE_RE = re.compile(
     r"\s{0,3}(?:-|–|—|\bto\b)\s{0,3}"
     r"(?:para(?:graphs|graph|s)?(?:\.|\b)\s{0,3})?[A-Za-z]?\d",
     re.I,
 )
-_TOP_LEVEL_AFTER_SCHEDULE_RE = re.compile(
+_TOP_LEVEL_AFTER_SCHEDULE_RE = compile_classifier_regex(
     r"\b(?:s{1,2}|art(?:icle)?s?|reg(?:ulation)?s?)\.?\s*\d",
     re.I,
+    classifier_id="uk_legislation.affecting_act_commencement.top_level_after_schedule_re",
+    enable_prefilter=True,
 )
 
 # A consolidated UK XML document often carries the version start on the

@@ -16,6 +16,7 @@ non-table or ambiguous payload is rejected with a typed receipt.
 import hashlib
 import json
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace as dc_replace
 from typing import Any
@@ -82,8 +83,10 @@ HISTORICAL_TABLE_CHAIN_PAYLOAD_REJECTED_RULE_ID = (
     "uk_historical_table_chain_substitution_payload_preparation_rejected"
 )
 
-_STATUTE_ID_RE = re.compile(
-    r"(?P<slug>[A-Za-z0-9-]+)/(?P<year>\d{4})/(?P<number>\d+)"
+_STATUTE_ID_RE = compile_classifier_regex(
+    r"(?P<slug>[A-Za-z0-9-]+)/(?P<year>\d{4})/(?P<number>\d+)",
+    classifier_id="uk_legislation.historical_table_chain_claim.statute_id_re",
+    enable_prefilter=True
 )
 
 

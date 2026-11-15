@@ -8,6 +8,7 @@ executor implementation.
 
 from dataclasses import dataclass
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from typing import Any, NamedTuple, Protocol
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
@@ -89,10 +90,12 @@ _UK_DEFINITION_LIST_END_PLACEMENT_FAMILIES = frozenset(
     }
 )
 _UK_LIST_BEGINNING_PLACEMENT_FAMILY = "list_beginning_from_explicit_source"
-_TYPE_LABEL_ANCHOR_RE = re.compile(r"\s*Type\s+(?P<label>[0-9A-Z]{1,4})\s*", re.I)
-_TYPE_LABEL_ENTRY_START_RE = re.compile(
+_TYPE_LABEL_ANCHOR_RE = compile_classifier_regex(r"\s*Type\s+(?P<label>[0-9A-Z]{1,4})\s*", re.I, classifier_id="uk_legislation.replay_schedule_list_apply.type_label_anchor_re", enable_prefilter=True)
+_TYPE_LABEL_ENTRY_START_RE = compile_classifier_regex(
     r"^\s*Type\s+(?P<label>[0-9A-Z]{1,4})(?![0-9A-Z])\b",
     re.I,
+    classifier_id="uk_legislation.replay_schedule_list_apply.type_label_entry_start_re",
+    enable_prefilter=True,
 )
 
 

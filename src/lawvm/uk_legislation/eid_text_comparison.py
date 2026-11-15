@@ -1,12 +1,11 @@
 """UK EID text collection and replay-vs-oracle classification helpers."""
 
-import re
 from typing import Any
 
 from lawvm.core.regex_safety import compile_classifier_regex
 
-_NONWORD_RE = re.compile(r"[^\w\s]")
-_WS_RE = re.compile(r"\s+")
+_NONWORD_RE = compile_classifier_regex(r"[^\w\s]", classifier_id="uk_legislation.eid_text_comparison.nonword_re", enable_prefilter=False)
+_WS_RE = compile_classifier_regex(r"\s+", classifier_id="uk_legislation.eid_text_comparison.ws_re", enable_prefilter=False)
 _ISO_DATE_RE = compile_classifier_regex(
     r"\A\d{4}-\d{2}-\d{2}\Z",
     classifier_id="uk.structural_review.iso_date",

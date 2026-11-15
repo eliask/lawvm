@@ -1,6 +1,7 @@
 """UK legislation effect-feed records and acquisition helpers."""
 
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from lxml import etree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -422,8 +423,8 @@ def _is_uk_repealed_by_effect_type(effect_type: str) -> bool:
 # Grab a trailing parenthetical with a single non-nested quantifier, then
 # validate each whitespace-separated token as a dotted date in Python — this
 # keeps the "wholly dates" guard without a nested backtracking quantifier.
-_UK_EFFECT_TYPE_TRAILING_PAREN_RE = re.compile(r"\s{0,8}\(([^)]{0,420})\)\s{0,8}$")
-_UK_DOTTED_DATE_RE = re.compile(r"^\d{1,2}\.\d{1,2}\.\d{4}$")
+_UK_EFFECT_TYPE_TRAILING_PAREN_RE = compile_classifier_regex(r"\s{0,8}\(([^)]{0,420})\)\s{0,8}$", classifier_id="uk_legislation.effects.uk_effect_type_trailing_paren_re", enable_prefilter=True)
+_UK_DOTTED_DATE_RE = compile_classifier_regex(r"^\d{1,2}\.\d{1,2}\.\d{4}$", classifier_id="uk_legislation.effects.uk_dotted_date_re", enable_prefilter=True)
 
 
 def _iso_from_uk_dotted_date(token: str) -> str:

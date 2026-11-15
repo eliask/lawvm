@@ -25,9 +25,9 @@ Design discipline (AGENTS.md §1.1, §1.6, §1.9):
   - Only a SINGLE lookup table is built per year at module load; no dynamic
     construction in loops.
 """
-import re
 from dataclasses import dataclass
 from pathlib import Path
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # ---------------------------------------------------------------------------
 # Registry types
@@ -70,7 +70,11 @@ class BudgetLine:
 # Module-scope compiled pattern for momentti address extraction (AGENTS.md §1.11)
 # Matches 'NN.NN.NN' or 'N.NN.NN' patterns exactly.
 # Bounded: \d{1,2} avoids unbounded quantifiers.
-_MOMENTTI_CODE_RE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{1,2})$")
+_MOMENTTI_CODE_RE = compile_classifier_regex(
+    r"^(\d{1,2})\.(\d{1,2})\.(\d{1,2})$",
+    classifier_id="finland.canonical_budget_line_registry.MOMENTTI_CODE_RE",
+    enable_prefilter=True,
+)
 
 
 def _data_dir() -> Path:

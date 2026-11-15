@@ -33,7 +33,6 @@ stale reads.
 """
 import hashlib
 import json
-import re
 from dataclasses import dataclass
 from datetime import datetime, UTC
 from enum import StrEnum
@@ -42,6 +41,7 @@ from collections.abc import Callable
 from lawvm.corpus_store import resolve_farchive_path
 
 from lawvm.core.prompt_fingerprint import prompt_fingerprint
+from lawvm.core.regex_safety import compile_classifier_regex
 
 class JohtolauseTag(StrEnum):
     """The closed set of classifications for one candidate amendment-verb head."""
@@ -75,7 +75,11 @@ _TAG_SYSTEM = (
 )
 
 _LABELS = {v.name: v for v in JohtolauseTag}
-_LABEL_RE = re.compile(r"\b(JOHTOLAUSE|PERUSTELU|UNCERTAIN)\b")
+_LABEL_RE = compile_classifier_regex(
+    r"\b(JOHTOLAUSE|PERUSTELU|UNCERTAIN)\b",
+    classifier_id="finland.he_johtolause_tagger.LABEL_RE",
+    enable_prefilter=False,
+)
 
 #: Bounded classification window fed to the model — enough of the candidate to see whether it
 #: enumerates provisions toward a "seuraavasti:" (genuine) or reads as explanatory prose. The

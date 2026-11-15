@@ -39,15 +39,25 @@ _CHAPTER_MARKER_RE = compile_classifier_regex(r'(\d{1,4}\s{1,4}[a-z]|\d{1,4})\s{
 # letter-suffix STRUCTURE is enumerated by the grammar (parse_body_provision_tail).
 _WHOLE_SECTION_SITE_RE = compile_classifier_regex(r"§(?!:)", classifier_id="fi.kumotaan.whole_section_site_re")
 _WHOLE_SECTION_SITE_SCAN_WINDOW = 240
-_WS_RE = re.compile(r"\s+")
+_WS_RE = compile_classifier_regex(r"\s+", classifier_id="finland.kumotaan.WS_RE", enable_prefilter=False)
 
 # De-glue coordination joiners fused to a following digit (``ja18`` → ``ja 18``)
 # and a letter-suffix fused to ``ja`` + digit (``16 aja 18`` → ``16 a ja 18``),
 # both attested source typos. This is a SITE-SCAN NORMALIZATION (anchor floor),
 # mirroring ``freetext_addresses._GLUED_JOINER_DIGIT_RE``; structure is still
 # parsed by the grammar over the de-glued tokens.
-_GLUED_JOINER_DIGIT_RE = re.compile(r'\b(ja|sekä|ynnä|tai)(?=\d)', re.IGNORECASE)
-_GLUED_LETTER_JOINER_RE = re.compile(r'([a-zäöå])ja(?=\s*\d)', re.IGNORECASE)
+_GLUED_JOINER_DIGIT_RE = compile_classifier_regex(
+    r'\b(ja|sekä|ynnä|tai)(?=\d)',
+    re.IGNORECASE,
+    classifier_id="finland.kumotaan.GLUED_JOINER_DIGIT_RE",
+    enable_prefilter=False,
+)
+_GLUED_LETTER_JOINER_RE = compile_classifier_regex(
+    r'([a-zäöå])ja(?=\s*\d)',
+    re.IGNORECASE,
+    classifier_id="finland.kumotaan.GLUED_LETTER_JOINER_RE",
+    enable_prefilter=False,
+)
 
 
 def _deglue_run(run: str) -> str:

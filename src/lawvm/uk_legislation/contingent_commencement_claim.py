@@ -44,7 +44,7 @@ The owned determination is one of two witnessed resolutions:
   deadline. The conditional repeal therefore fires from the deadline date.
 """
 
-import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -100,7 +100,7 @@ _REPEAL_FIRES_ON_VALUES = frozenset(
     {REPEAL_FIRES_ON_DID_NOT_COMMENCE, REPEAL_FIRES_ON_COMMENCED}
 )
 
-_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ISO_DATE_RE = compile_classifier_regex(r"^\d{4}-\d{2}-\d{2}$", classifier_id="uk_legislation.contingent_commencement_claim.iso_date_re", enable_prefilter=True)
 
 @dataclass(frozen=True, slots=True)
 class ContingentCommencementClaim:

@@ -3,6 +3,7 @@
 # Diagnostic/migration apply lane: materializes for corpus work but does not
 # make a reliance-grade legal-state mutation claim while phase-local admission
 # remains in observe mode.
+from lawvm.core.regex_safety import compile_classifier_regex
 EU_APPLY_RELIANCE_NONCLAIM = "eu_apply.apply.nonclaim.not_reliance_grade_legal_state_mutation.v1"
 
 
@@ -168,7 +169,11 @@ EU_ACQUISITION_FAILURE_RULES = frozenset(
     }
 )
 
-_EU_LABEL_NOISE = re.compile(r"[^0-9A-Za-z]+")
+_EU_LABEL_NOISE = compile_classifier_regex(
+    r"[^0-9A-Za-z]+",
+    classifier_id="eu.pipeline.EU_LABEL_NOISE",
+    enable_prefilter=False,
+)
 
 
 def _eu_label_key(label: str) -> str:

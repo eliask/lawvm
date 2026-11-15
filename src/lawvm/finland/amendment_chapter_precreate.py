@@ -39,9 +39,11 @@ _NEW_CHAPTER_AND_HEADING_ANCHOR_RE = compile_classifier_regex(r"uusi\s+(?P<chapt
 _UNNUMBERED_CHAPTER_HEADING_ANCHOR_RE = compile_classifier_regex(r"(?P<section>\d{1,4}[a-z]|\d{1,4}\s[a-z]|\d{1,4})\s{0,10}§:n\s+edelle\s+uusi\s+"
     r"luvun\s+otsikko", re.IGNORECASE, classifier_id="fi.amendment_chapter_precreate.unnumbered_chapter_heading_anchor_re")
 _UNNUMBERED_CHAPTER_HEADING_ANCHOR_PHRASE_RE = compile_classifier_regex(r"§:n\s+edelle\s+uusi\s+luvun\s+otsikko", re.IGNORECASE, classifier_id="fi.amendment_chapter_precreate.unnumbered_chapter_heading_anchor_phrase_re")
-_ANCHOR_LIST_TOKEN_RE = re.compile(
+_ANCHOR_LIST_TOKEN_RE = compile_classifier_regex(
     r"\d{1,4}\s{0,3}[a-z](?![a-z])|\d{1,4}|,|\bja\b",
     re.IGNORECASE,
+    classifier_id="finland.amendment_chapter_precreate.ANCHOR_LIST_TOKEN_RE",
+    enable_prefilter=True,
 )
 _SINGULAR_SAME_LABEL_MOVE_CLAUSE_RE = compile_classifier_regex(r"(?P<section>(?:\d{1,4}\s{0,3}[a-z]|\d{1,4}))\s{0,3}§\s{0,3},?\s{0,3}"
     r"joka\s{1,8}(?:samalla\s{1,8}siirretään|siirretään)\s{1,8}"

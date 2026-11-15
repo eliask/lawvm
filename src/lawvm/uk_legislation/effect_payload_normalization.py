@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, replace as dc_replace
 from lxml import etree as ET
-import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from typing import Any
 from collections.abc import Callable
 
@@ -87,8 +87,10 @@ _UK_EFFECT_QUOTED_STRUCTURAL_PAYLOAD_LABEL_RULE_ID = (
 )
 
 
-_UK_STRUCTURAL_PAYLOAD_LABEL_QUOTE_RE = re.compile(
-    r"^[\s“\"'‘]+|[\s”\"'’.)]+$"
+_UK_STRUCTURAL_PAYLOAD_LABEL_QUOTE_RE = compile_classifier_regex(
+    r"^[\s“\"'‘]+|[\s”\"'’.)]+$",
+    classifier_id="uk_legislation.effect_payload_normalization.uk_structural_payload_label_quote_re",
+    enable_prefilter=False
 )
 
 

@@ -15,7 +15,7 @@ same fix shape landed twice (the literal ``_UK_AFFECTING_CLASS_SLUG_MAP.get(cls,
 cls.lower())`` is identical at both sites), so it is crystallised here before a
 third site appears.
 """
-import re
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # Maps an effects-feed AffectingClass to its legislation.gov.uk document-type slug.
 # Necessarily incomplete: legislation.gov.uk has many types, so the effect
@@ -46,8 +46,10 @@ _UK_AFFECTING_CLASS_SLUG_MAP: dict[str, str] = {
 # ``https://www.legislation.gov.uk/id/ukpga/2023/28`` -> ("ukpga", "2023", "28").
 # Used to recognise the authoritative slug when an AffectingURI is available
 # (the class map is incomplete; the URI is authoritative).
-_UK_AFFECTING_URI_SLUG_RE = re.compile(
-    r"legislation\.gov\.uk/(?:id/)?([a-z]{1,16})/(\d{1,9})/(\d{1,9})\b"
+_UK_AFFECTING_URI_SLUG_RE = compile_classifier_regex(
+    r"legislation\.gov\.uk/(?:id/)?([a-z]{1,16})/(\d{1,9})/(\d{1,9})\b",
+    classifier_id="uk_legislation.affecting_class.uk_affecting_uri_slug_re",
+    enable_prefilter=False
 )
 
 

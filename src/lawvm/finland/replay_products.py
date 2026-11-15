@@ -3,7 +3,6 @@
 from collections import Counter
 from collections.abc import Mapping
 import hashlib
-import re
 from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
@@ -30,6 +29,7 @@ from lawvm.finland.parent_compiler_preparation import (
     classify_parent_operation_preparation,
     normalize_one_repeal_op_source,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 _normalize_one_repeal_op_source = normalize_one_repeal_op_source
 _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR = (
@@ -1481,7 +1481,11 @@ def _fold_provisions_has_hierarchical_roots(fold: IRNode) -> bool:
 
 
 _FI_PROVISIONS_WRAPPER_NAME = "statuteProvisionsWrapper"
-_FI_CHAPTER_SECTION_EID_RE = re.compile(r"^chp_(?P<chapter>[^_]+)__sec_")
+_FI_CHAPTER_SECTION_EID_RE = compile_classifier_regex(
+    r"^chp_(?P<chapter>[^_]+)__sec_",
+    classifier_id="finland.replay_products.FI_CHAPTER_SECTION_EID_RE",
+    enable_prefilter=True,
+)
 
 
 def _ensure_body_hcontainer(ir: IRNode) -> tuple[IRNode, tuple[tuple[str, str], ...]]:

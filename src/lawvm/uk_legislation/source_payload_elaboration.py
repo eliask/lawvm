@@ -1,4 +1,5 @@
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from lxml import etree as ET
 from typing import Any
 
@@ -10,9 +11,11 @@ from lawvm.uk_legislation.target_parser import _parse_affected_target, _split_me
 from lawvm.uk_legislation.uk_grafter import _LEG_NS, _clean_num, _extract_num
 from lawvm.uk_legislation.xml_helpers import _clone_element, _direct_structural_num, _structural_children, _tag, _text_content
 
-_LEADING_STRUCTURAL_LABEL_RE = re.compile(
+_LEADING_STRUCTURAL_LABEL_RE = compile_classifier_regex(
     r"^\s*\(?(?:\d+[A-Z]?|[A-Za-z]|i{1,3}|iv|v|vi{0,3}|ix|x)\)?\.?\s+",
     flags=re.I,
+          classifier_id="uk_legislation.source_payload_elaboration.leading_structural_label_re",
+          enable_prefilter=False,
 )
 
 def _crossheading_and_structural_replacement_heading_text(

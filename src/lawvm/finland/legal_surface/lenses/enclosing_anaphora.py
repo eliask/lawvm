@@ -92,8 +92,11 @@ _CUE_RE = re.compile(
 
 #: A determiner+noun directly followed by ``N §`` / ``N momentin`` … → ordinary
 #: cross-reference, not an enclosing anaphor (skip; left to the reference lens).
-_EXPLICIT_REF_AFTER_NOUN = re.compile(
-    r"^\s*\d+\s*(§|luvun|momentin|momenttia|kohdan|kohtaa)", re.IGNORECASE
+_EXPLICIT_REF_AFTER_NOUN = compile_classifier_regex(
+    r"^\s*\d+\s*(§|luvun|momentin|momenttia|kohdan|kohtaa)",
+    re.IGNORECASE,
+    classifier_id="finland.legal_surface.lenses.enclosing_anaphora.EXPLICIT_REF_AFTER_NOUN",
+    enable_prefilter=True,
 )
 
 #: Applicability matrices. EXCEPTION (``ei [kuitenkaan] sovelleta`` / ``estämättä``)

@@ -28,6 +28,7 @@ from lawvm.core.reference_mention import (
     ReferenceMention,
     SourceSpan,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 _AKN_LOCATOR_PARTS = {
     "part": "part",
@@ -37,9 +38,11 @@ _AKN_LOCATOR_PARTS = {
     "para": "paragraph",
     "subpara": "subparagraph",
 }
-_AKN_LOCATOR_PART_RE = re.compile(
+_AKN_LOCATOR_PART_RE = compile_classifier_regex(
     r"^(part|chp|sec|subsec|para|subpara)_([A-Za-z0-9.-]{1,40})$",
     re.IGNORECASE,
+    classifier_id="finland.references.interlinks.AKN_LOCATOR_PART_RE",
+    enable_prefilter=True,
 )
 
 # Placeholder prefix an UNRESOLVED-by-identity EU-by-nickname mention carries on

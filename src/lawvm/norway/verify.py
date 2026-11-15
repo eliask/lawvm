@@ -32,23 +32,51 @@ from lawvm.norway.sources import (
 )
 from lawvm.norway.sources import NOReplayStatus
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.regex_safety import compile_classifier_regex
 
-_NO_VERIFY_WS_RE = re.compile(r"\s+")
-_NO_VERIFY_PUNCT_RE = re.compile(r"\s+([,.;:])")
-_NO_VERIFY_PAREN_OPEN_RE = re.compile(r"\(\s+")
+_NO_VERIFY_WS_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="norway.verify.NO_VERIFY_WS_RE",
+    enable_prefilter=False,
+)
+_NO_VERIFY_PUNCT_RE = compile_classifier_regex(
+    r"\s+([,.;:])",
+    classifier_id="norway.verify.NO_VERIFY_PUNCT_RE",
+    enable_prefilter=False,
+)
+_NO_VERIFY_PAREN_OPEN_RE = compile_classifier_regex(
+    r"\(\s+",
+    classifier_id="norway.verify.NO_VERIFY_PAREN_OPEN_RE",
+    enable_prefilter=False,
+)
 _NO_VERIFY_REPEALED_RE = re.compile(r"^(?:§\s*[0-9A-Za-z-]+\.\s*)?\(Opphevet\)$", re.IGNORECASE)
 # Lovdata *Vedlegg* annex-token prefix on a section label (e.g. ``v22c`` for
 # EEA Agreement Annex XXII nr. 10c). Compiled module-scope per §2.4.
-_NO_ANNEX_TOKEN_RE = re.compile(r"v\d+[a-z]*", re.IGNORECASE)
+_NO_ANNEX_TOKEN_RE = compile_classifier_regex(
+    r"v\d+[a-z]*",
+    re.IGNORECASE,
+    classifier_id="norway.verify.NO_ANNEX_TOKEN_RE",
+    enable_prefilter=True,
+)
 _NO_VERIFY_OTHER_LAWS_PLACEHOLDER_RE = re.compile(
     r"((?:gjøres følgende endringer(?: i andre lover)?|gjerast i andre lover|skal desse endringane gjerast i andre lover):)\s*(?:[-–—]\s*){2,}$",
     re.IGNORECASE,
 )
-_NO_VERIFY_TRAILING_FOOTNOTE_RE = re.compile(r"([.!?])\s+\d+$")
-_NO_VERIFY_STANDALONE_FOOTNOTE_RE = re.compile(r"([.!?])\s+\d+\s+(?=[A-ZÆØÅ])")
-_NO_VERIFY_CONTINGENT_OTHER_LAWS_RE = re.compile(
+_NO_VERIFY_TRAILING_FOOTNOTE_RE = compile_classifier_regex(
+    r"([.!?])\s+\d+$",
+    classifier_id="norway.verify.NO_VERIFY_TRAILING_FOOTNOTE_RE",
+    enable_prefilter=False,
+)
+_NO_VERIFY_STANDALONE_FOOTNOTE_RE = compile_classifier_regex(
+    r"([.!?])\s+\d+\s+(?=[A-ZÆØÅ])",
+    classifier_id="norway.verify.NO_VERIFY_STANDALONE_FOOTNOTE_RE",
+    enable_prefilter=False,
+)
+_NO_VERIFY_CONTINGENT_OTHER_LAWS_RE = compile_classifier_regex(
     r"^(?:Fra|Frå|Med virkning fra den tid)\b.*?(?:Kongen fastsetter|Kongen bestemmer).*?(?:gjøres følgende endringer|gjerast i andre lover|skal desse endringane gjerast i andre lover)",
     re.IGNORECASE,
+    classifier_id="norway.verify.NO_VERIFY_CONTINGENT_OTHER_LAWS_RE",
+    enable_prefilter=True,
 )
 _NO_VERIFY_SECTION_SHELL_RE = re.compile(
     r"^I §\s*(?P<label>[0-9A-Za-z-]+)(?:\s+nr\.\s*\d+)?\b",
@@ -92,7 +120,11 @@ _NO_COMPARISON_NORMALIZATION_RULES = (
         rule_class="presentation_cleanup",
         kind="regex",
         description="Remove inline numeric footnote markers between sentences.",
-        pattern=re.compile(r"(?<=[a-zæøå])\s+\d+\s+(?=[A-ZÆØÅ])"),
+        pattern=compile_classifier_regex(
+            r"(?<=[a-zæøå])\s+\d+\s+(?=[A-ZÆØÅ])",
+            classifier_id="norway.verify.NO_COMPARISON_NORMALIZATION_RULES",
+            enable_prefilter=False,
+        ),
         replacement=" ",
     ),
     ComparisonNormalizationRule(
@@ -108,7 +140,11 @@ _NO_COMPARISON_NORMALIZATION_RULES = (
         rule_class="presentation_cleanup",
         kind="regex",
         description="Close a spacing gap before hyphen after a digit.",
-        pattern=re.compile(r"(\d)\s+-"),
+        pattern=compile_classifier_regex(
+            r"(\d)\s+-",
+            classifier_id="norway.verify.NO_COMPARISON_NORMALIZATION_RULES_2",
+            enable_prefilter=False,
+        ),
         replacement=r"\1-",
     ),
     ComparisonNormalizationRule(

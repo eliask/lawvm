@@ -15,7 +15,11 @@ from lxml import etree
 from lawvm.finland.helpers import _norm_num_token
 
 # lawvm-regex: diagnostic Finlex eId version suffix parser for oracle dedup
-_ORACLE_VERSION_SUFFIX_RE = re.compile(r"v(?P<version>\d{8})$")
+_ORACLE_VERSION_SUFFIX_RE = compile_classifier_regex(
+    r"v(?P<version>\d{8})$",
+    classifier_id="finland.oracle_versioned_children.ORACLE_VERSION_SUFFIX_RE",
+    enable_prefilter=False,
+)
 # lawvm-regex: diagnostic Finlex editorial prior-wording note classifier
 _PRIOR_WORDING_RE = compile_classifier_regex(r"\bAiempi sanamuoto kuuluu\b", re.IGNORECASE, classifier_id="fi.oracle_versioned_children.prior_wording_re")
 

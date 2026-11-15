@@ -5,6 +5,7 @@ compiler. They deliberately do not resolve targets against live state.
 """
 from functools import lru_cache
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from typing import Any, NamedTuple
 
 from lawvm.core.ir import LegalAddress, LegalOperation
@@ -13,7 +14,7 @@ from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.uk_legislation.canonicalize import UK_SUPPLEMENTS_ROOT, uk_addr_container
 from lawvm.uk_legislation.uk_grafter import _clean_num
 
-_LOWER_ALPHA_RE = re.compile(r"[a-z]+")
+_LOWER_ALPHA_RE = compile_classifier_regex(r"[a-z]+", classifier_id="uk_legislation.addressing.lower_alpha_re", enable_prefilter=True)
 
 
 @lru_cache(maxsize=128)

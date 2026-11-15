@@ -35,7 +35,6 @@ Runnable without the global CLI::
 """
 
 import argparse
-import re
 import sys
 import urllib.error
 import urllib.request
@@ -54,6 +53,7 @@ from lawvm.us_federal.sources import (
     plaw_locator,
     resolve_us_federal_farchive_path,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # USLM + Dublin Core namespaces present on the statutesAtLarge root.
 USLM_NS = "http://schemas.gpo.gov/xml/uslm"
@@ -87,8 +87,10 @@ def _q(local: str, ns: str = USLM_NS) -> str:
 # Authoritative citation form inside <citableAs>: "Public Law 111-78" /
 # "Private Law 107-1". The Congress-law separator is an en-dash (U+2013) in the
 # source but a hyphen is accepted for robustness.
-_CITABLE_AS_RE = re.compile(
-    r"^\s*(?P<kind>Public|Private)\s+Law\s+(?P<congress>\d+)[–\-](?P<number>\d+)\s*$"
+_CITABLE_AS_RE = compile_classifier_regex(
+    r"^\s*(?P<kind>Public|Private)\s+Law\s+(?P<congress>\d+)[–\-](?P<number>\d+)\s*$",
+    classifier_id="us_federal.import_statute.CITABLE_AS_RE",
+    enable_prefilter=True,
 )
 
 

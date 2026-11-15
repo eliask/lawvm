@@ -21,11 +21,11 @@ Usage:
 
 import argparse
 import json
-import re
 from dataclasses import dataclass
 from typing import Any
+from lawvm.core.regex_safety import compile_classifier_regex
 
-_WS_RE = re.compile(r"\s+")
+_WS_RE = compile_classifier_regex(r"\s+", classifier_id="tools.fi_parse_explain.WS_RE", enable_prefilter=False)
 
 @dataclass(frozen=True, slots=True)
 class ParseExplainFailure:

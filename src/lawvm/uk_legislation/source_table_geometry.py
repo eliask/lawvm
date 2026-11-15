@@ -1,7 +1,7 @@
 """Typed validation of geometry attributes on source-owned UK tables."""
 
 from dataclasses import dataclass
-import re
+from lawvm.core.regex_safety import compile_classifier_regex
 
 from lxml import etree as ET
 
@@ -9,7 +9,7 @@ from lawvm.uk_legislation.xml_helpers import _tag
 
 _TABLE_CELL_TAGS = frozenset({"td", "th", "entry"})
 _TABLE_GEOMETRY_ATTRIBUTES = ("rowspan", "morerows", "colspan")
-_UNSIGNED_INT_RE = re.compile(r"[0-9]+")
+_UNSIGNED_INT_RE = compile_classifier_regex(r"[0-9]+", classifier_id="uk_legislation.source_table_geometry.unsigned_int_re", enable_prefilter=True)
 
 
 @dataclass(frozen=True, slots=True)

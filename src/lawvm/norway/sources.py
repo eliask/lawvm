@@ -37,17 +37,34 @@ from lawvm.core.xml_parse import parse_recovering_lovdata_markup
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.norway.grafter import lovdata_amendment_filename_to_id, lovdata_filename_to_id
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.regex_safety import compile_classifier_regex
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_NORWAY_DIR = _REPO_ROOT / "data" / "norway"
 DEFAULT_NORWAY_DB = resolve_farchive_path(
     "norway.farchive", explicit_env="LAWVM_NORWAY_DB"
 )[0]
-ISO_DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+ISO_DATE_RE = compile_classifier_regex(
+    r"\b\d{4}-\d{2}-\d{2}\b",
+    classifier_id="norway.sources.ISO_DATE_RE",
+    enable_prefilter=False,
+)
 ARCHIVE_SPAN_RE = re.compile(r"^lovtidend-avd1-(\d{4})(?:-(\d{4}))?\.tar\.bz2$")
-_NO_CURRENT_LOCATOR_RE = re.compile(r"^no://lov/(?P<date>\d{4}-\d{2}-\d{2}-\d+)/current\.xml$")
-_NO_ORIGINAL_LOCATOR_RE = re.compile(r"^no://lov/(?P<date>\d{4}-\d{2}-\d{2}-\d+)/original\.lti\.xml$")
-_NO_AMENDMENT_LOCATOR_RE = re.compile(r"^no://lovtid/(?P<date>\d{4}-\d{2}-\d{2}-\d+)/amendment\.xml$")
+_NO_CURRENT_LOCATOR_RE = compile_classifier_regex(
+    r"^no://lov/(?P<date>\d{4}-\d{2}-\d{2}-\d+)/current\.xml$",
+    classifier_id="norway.sources.NO_CURRENT_LOCATOR_RE",
+    enable_prefilter=True,
+)
+_NO_ORIGINAL_LOCATOR_RE = compile_classifier_regex(
+    r"^no://lov/(?P<date>\d{4}-\d{2}-\d{2}-\d+)/original\.lti\.xml$",
+    classifier_id="norway.sources.NO_ORIGINAL_LOCATOR_RE",
+    enable_prefilter=True,
+)
+_NO_AMENDMENT_LOCATOR_RE = compile_classifier_regex(
+    r"^no://lovtid/(?P<date>\d{4}-\d{2}-\d{2}-\d+)/amendment\.xml$",
+    classifier_id="norway.sources.NO_AMENDMENT_LOCATOR_RE",
+    enable_prefilter=True,
+)
 
 # §1.8 typed-receipt reason_code for archive members that declare more bytes
 # than ``$LAWVM_MAX_ARCHIVE_MEMBER_BYTES``. The receipt carries the rejected

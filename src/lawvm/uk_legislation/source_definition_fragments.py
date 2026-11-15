@@ -38,9 +38,11 @@ from lawvm.uk_legislation.source_fragment_context import (
 from lawvm.uk_legislation.uk_grafter import _clean_num
 from lawvm.uk_legislation.xml_helpers import _direct_structural_num, _tag, _text_content
 
-_SOURCE_CARRIED_FRAGMENT_ACTION_RE = re.compile(
+_SOURCE_CARRIED_FRAGMENT_ACTION_RE = compile_classifier_regex(
     r"\b(?:omit|repeal|substitute|insert)\b",
     flags=re.I,
+          classifier_id="uk_legislation.source_definition_fragments.source_carried_fragment_action_re",
+          enable_prefilter=True,
 )
 
 # A carried definition payload may borrow an instruction from its nearest
@@ -553,9 +555,11 @@ _UK_DEFINITION_CHILD_RANGE_SUBSTITUTION_RE = re.compile(
     r"substitute\s*[—–-]\s*(?P<payload>.+?)\s*\.?\s*$",
     flags=re.I | re.S,
 )
-_UK_SECTION_SUBSECTION_TARGET_RE = re.compile(
+_UK_SECTION_SUBSECTION_TARGET_RE = compile_classifier_regex(
     r"^\s*s\.\s*(?P<section>[0-9A-Za-z]+)\s*\((?P<subsection>[0-9A-Za-z]+)\)\s*$",
     flags=re.I,
+          classifier_id="uk_legislation.source_definition_fragments.uk_section_subsection_target_re",
+          enable_prefilter=True,
 )
 _UK_DEICTIC_DEFINITION_ENTRY_DANGLING_OPEN_QUOTE_RE = re.compile(
     r"^(?P<prefix>\s*(?:[,;]\s*)?(?:(?:and|or)\s+)?)"

@@ -1,5 +1,6 @@
 import json
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass, replace as dc_replace
 from typing import Any, NamedTuple, Protocol
 
@@ -57,13 +58,13 @@ _UK_REPLAY_TABLE_CELL_CHILD_LIST_INSERT_UNRESOLVED_RULE_ID = (
 _UK_REPLAY_TABLE_CELL_CHILD_LIST_INSERT_RESOLVED_RULE_ID = (
     "uk_replay_table_cell_child_list_insert_resolved"
 )
-_UNSIGNED_INT_RE = re.compile(r"[0-9]+")
-_TABLE_CELL_PARAGRAPH_SPLIT_RE = re.compile(r"(\n{6,})")
+_UNSIGNED_INT_RE = compile_classifier_regex(r"[0-9]+", classifier_id="uk_legislation.replay_table_apply.unsigned_int_re", enable_prefilter=True)
+_TABLE_CELL_PARAGRAPH_SPLIT_RE = compile_classifier_regex(r"(\n{6,})", classifier_id="uk_legislation.replay_table_apply.table_cell_paragraph_split_re", enable_prefilter=False)
 _TABLE_CELL_FIRST_SUBPARAGRAPH_RE = re.compile(
     r"(?P<prefix>[—-]\s*\n+)(?P<old>.*?)(?=\n{4,}|$)",
     re.S,
 )
-_TABLE_CELL_SUBPARAGRAPH_SPLIT_RE = re.compile(r"(\n{4,})")
+_TABLE_CELL_SUBPARAGRAPH_SPLIT_RE = compile_classifier_regex(r"(\n{4,})", classifier_id="uk_legislation.replay_table_apply.table_cell_subparagraph_split_re", enable_prefilter=False)
 
 
 class _TableCellParagraphSubstitutionResult(NamedTuple):

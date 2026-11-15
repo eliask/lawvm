@@ -21,26 +21,32 @@ from lxml import etree as ET
 from lawvm.core.xml_parse import parse_corpus_xml
 
 _SI_CLASSES = frozenset({"uksi", "ssi", "wsi", "nisr", "ukci", "ukmo"})
-_WS_RE = re.compile(r"\s+")
-_VIRES_RE = re.compile(
+_WS_RE = compile_classifier_regex(r"\s+", classifier_id="uk_legislation.si_source_semantics.ws_re", enable_prefilter=False)
+_VIRES_RE = compile_classifier_regex(
     r"\b(?:in\s+exercise\s+of|powers?\s+conferred|having\s+consulted|designated\s+for\s+the\s+purposes)\b",
     re.I,
+    classifier_id="uk_legislation.si_source_semantics.vires_re",
+    enable_prefilter=True,
 )
-_BODY_COMMENCEMENT_RE = re.compile(
+_BODY_COMMENCEMENT_RE = compile_classifier_regex(
     r"\b(?:commencement|comes?\s+into\s+force|coming\s+into\s+force|shall\s+come\s+into\s+force)\b",
     re.I,
+    classifier_id="uk_legislation.si_source_semantics.body_commencement_re",
+    enable_prefilter=True,
 )
-_COMMENCEMENT_FORCE_RE = re.compile(r"\b(?:comes?|shall\s+come)\s+into\s+force\b", re.I)
-_COMMENCEMENT_OPERATION_RE = re.compile(r"\b(?:comes?|shall\s+come)\s+into\s+operation\b", re.I)
-_COMMENCEMENT_CALENDAR_DATE_RE = re.compile(
+_COMMENCEMENT_FORCE_RE = compile_classifier_regex(r"\b(?:comes?|shall\s+come)\s+into\s+force\b", re.I, classifier_id="uk_legislation.si_source_semantics.commencement_force_re", enable_prefilter=True)
+_COMMENCEMENT_OPERATION_RE = compile_classifier_regex(r"\b(?:comes?|shall\s+come)\s+into\s+operation\b", re.I, classifier_id="uk_legislation.si_source_semantics.commencement_operation_re", enable_prefilter=True)
+_COMMENCEMENT_CALENDAR_DATE_RE = compile_classifier_regex(
     r"\b\d{1,2}(?:st|nd|rd|th)?\s+"
     r"(?:January|February|March|April|May|June|July|August|September|October|November|December)"
     r"\s+\d{4}\b",
     re.I,
+    classifier_id="uk_legislation.si_source_semantics.commencement_calendar_date_re",
+    enable_prefilter=True,
 )
-_EXTENT_RE = re.compile(r"\b(?:extends?\s+to|does\s+not\s+extend\s+to|extent)\b", re.I)
-_REVOCATION_RE = re.compile(r"\b(?:revokes?|revoked|revocation|ceases?\s+to\s+have\s+effect|lapses?)\b", re.I)
-_CORRECTION_RE = re.compile(r"\b(?:correction\s+slips?|reprints?|reprinted)\b", re.I)
+_EXTENT_RE = compile_classifier_regex(r"\b(?:extends?\s+to|does\s+not\s+extend\s+to|extent)\b", re.I, classifier_id="uk_legislation.si_source_semantics.extent_re", enable_prefilter=True)
+_REVOCATION_RE = compile_classifier_regex(r"\b(?:revokes?|revoked|revocation|ceases?\s+to\s+have\s+effect|lapses?)\b", re.I, classifier_id="uk_legislation.si_source_semantics.revocation_re", enable_prefilter=True)
+_CORRECTION_RE = compile_classifier_regex(r"\b(?:correction\s+slips?|reprints?|reprinted)\b", re.I, classifier_id="uk_legislation.si_source_semantics.correction_re", enable_prefilter=True)
 _TEMPORAL_EFFECT_RE = compile_classifier_regex(
     r"\b(?:appointed\s+day|days?\s+appointed|day\s+appointed|specified\s+day|day\s+specified|"
     r"on\s+or\s+after|beginning\s+on\s+the\s+day\s+immediately\s+following|"

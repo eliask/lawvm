@@ -23,7 +23,6 @@ import multiprocessing
 import hashlib
 import json
 import os
-import re
 import sqlite3
 import tempfile
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, Future, wait
@@ -37,6 +36,7 @@ from lawvm.tools.export_transition_graph import (
     ExportStats,
     export_transition_graph,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 SUPPORTED_TRANSITION_GRAPH_SCHEMAS = frozenset(
     {"transition-graph.v1", TRANSITION_GRAPH_SCHEMA_VERSION}
@@ -66,7 +66,11 @@ from lawvm.core.statute_family import StatuteFamilyEdge
 
 from lawvm.corpus_store import resolve_data_path
 
-_SAFE_FILE_PART_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_SAFE_FILE_PART_RE = compile_classifier_regex(
+    r"[^A-Za-z0-9._-]+",
+    classifier_id="tools.export_viewer_corpus.SAFE_FILE_PART_RE",
+    enable_prefilter=False,
+)
 _DEFAULT_CENSUS = {
     "fi": resolve_data_path("finland", "bench_corpus.csv"),
     "fi-sv": resolve_data_path("finland", "bench_corpus_sv.csv"),

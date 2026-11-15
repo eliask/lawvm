@@ -8,6 +8,7 @@ import Levenshtein
 
 from lawvm.core.ir import LegalAddress
 from lawvm.finland.oracle_comparison import strip_editorial_annotations
+from lawvm.core.regex_safety import compile_classifier_regex
 
 
 class _ReplayVersion(Protocol):
@@ -37,11 +38,13 @@ def _clean(text: str) -> str:
 # entities left in the displayed text are the strongest witness available that a
 # high-overlap divergence is corruption-shaped instead of editorial / stale-oracle.
 # Pre-compiled because this is run inside the per-section classification hot path.
-_SOURCE_CORRUPTION_MARKER_RE = re.compile(
+_SOURCE_CORRUPTION_MARKER_RE = compile_classifier_regex(
     r"(?:"
     r"[<>]"
     r"|&lt;|&gt;|&amp;|&quot;|&apos;"
-    r")"
+    r")",
+    classifier_id="finland.divergence_heuristics.SOURCE_CORRUPTION_MARKER_RE",
+    enable_prefilter=True,
 )
 
 
@@ -355,9 +358,11 @@ def oracle_text_reduces_to_replay_by_dropping_sentences(
 # .*? with DOTALL risked O(N^2) backtracking on long oracle excerpts.
 # 500 chars is generous: the banner + prior-wording header fits in ~100 chars
 # in practice; 500 provides safety margin for edge cases.
-_REPEAL_PRIOR_WORDING_BANNER_RE = re.compile(
+_REPEAL_PRIOR_WORDING_BANNER_RE = compile_classifier_regex(
     r"\bon\s+kumottu\b.{0,500}?\baiempi\s+sanamuoto\s+kuuluu\s*:",
     re.IGNORECASE | re.DOTALL,
+    classifier_id="finland.divergence_heuristics.REPEAL_PRIOR_WORDING_BANNER_RE",
+    enable_prefilter=False,
 )
 
 
@@ -374,9 +379,11 @@ def oracle_has_repeal_banner_with_prior_wording(text: str) -> bool:
 
 
 # Three-anchor variant: each .*? segment bounded to 500 chars.
-_FUTURE_REPEAL_OVERLAY_RE = re.compile(
+_FUTURE_REPEAL_OVERLAY_RE = compile_classifier_regex(
     r"on\s+kumottu\b.{0,500}?\bjoka\s+tulee\s+voimaan\b.{0,500}?\baiempi\s+sanamuoto\s+kuuluu\s*:",
     re.IGNORECASE | re.DOTALL,
+    classifier_id="finland.divergence_heuristics.FUTURE_REPEAL_OVERLAY_RE",
+    enable_prefilter=True,
 )
 
 

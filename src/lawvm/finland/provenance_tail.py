@@ -35,6 +35,7 @@ canonical capabilities".
 """
 
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 
 #: The ``sellaisena/sellaisina kuin`` amendment-history sub-clause marker. A
 #: genuine amendment directive lists the provisions it touches between its statute
@@ -43,7 +44,12 @@ import re
 #: head-cite / bill-scope resolution. Consumed verbatim by the HE enacting-clause
 #: reader (``tools.fi_he_ir_compare``) and the HE-branch johtolause parser
 #: (``finland.he_branch_parser``).
-HISTORY_MARKER_RE = re.compile(r"sellais(?:ena|ina)\s+kuin", re.IGNORECASE)
+HISTORY_MARKER_RE = compile_classifier_regex(
+    r"sellais(?:ena|ina)\s+kuin",
+    re.IGNORECASE,
+    classifier_id="finland.provenance_tail.HISTORY_MARKER_RE",
+    enable_prefilter=False,
+)
 
 def strip_source_provenance_tail(kumotaan_text: str) -> str:
     """Drop a trailing ``, sellaisena/sellaisina kuin ...`` provenance tail.

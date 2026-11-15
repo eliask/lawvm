@@ -37,13 +37,28 @@ from lawvm.finland.op_provenance import (
 )
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.apply_ir_ops import _relabel_section_ir
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     pass
 
-_ITEM_TARGET_STRIP_RE = re.compile(r"[)\s.]")
-_ITEM_TARGET_NUM_SUFFIX_RE = re.compile(r"(\d+)([a-z]?)", flags=re.I)
-_ITEM_TARGET_ALPHA_RE = re.compile(r"[a-z]", flags=re.I)
+_ITEM_TARGET_STRIP_RE = compile_classifier_regex(
+    r"[)\s.]",
+    classifier_id="finland.group_ops.ITEM_TARGET_STRIP_RE",
+    enable_prefilter=False,
+)
+_ITEM_TARGET_NUM_SUFFIX_RE = compile_classifier_regex(
+    r"(\d+)([a-z]?)",
+    flags=re.I,
+    classifier_id="finland.group_ops.ITEM_TARGET_NUM_SUFFIX_RE",
+    enable_prefilter=True,
+)
+_ITEM_TARGET_ALPHA_RE = compile_classifier_regex(
+    r"[a-z]",
+    flags=re.I,
+    classifier_id="finland.group_ops.ITEM_TARGET_ALPHA_RE",
+    enable_prefilter=True,
+)
 
 def normalize_group_ops_for_repeal_reenact(
     group_ops: list[AmendmentOp],

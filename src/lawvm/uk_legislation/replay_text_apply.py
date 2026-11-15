@@ -1,4 +1,5 @@
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import replace as dc_replace
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -535,14 +536,18 @@ _UK_FEE_SUM_PATTERN = re.compile(
     r"|\bten\s+shillings\b",
     flags=re.I,
 )
-_UK_AMENDMENT_PROGRAM_NEXT_LINE_LABEL_PATTERN = re.compile(
-    r"(?m)(?:^|\n)[ \t]*(?:[0-9]+[A-Za-z]?|[A-Za-z]{1,4})[ \t]*(?=\n|$)"
+_UK_AMENDMENT_PROGRAM_NEXT_LINE_LABEL_PATTERN = compile_classifier_regex(
+    r"(?m)(?:^|\n)[ \t]*(?:[0-9]+[A-Za-z]?|[A-Za-z]{1,4})[ \t]*(?=\n|$)",
+    classifier_id="uk_legislation.replay_text_apply.uk_amendment_program_next_line_label_pattern",
+    enable_prefilter=False
 )
-_UK_AMENDMENT_PROGRAM_INSERTED_PARENT_PATTERN = re.compile(
-    r"TEXT_AMENDMENT_PROGRAM_INSERTED_PARENT_([0-9A-Za-z]+)_(BEFORE|AFTER)_([0-9A-Za-z]+)"
+_UK_AMENDMENT_PROGRAM_INSERTED_PARENT_PATTERN = compile_classifier_regex(
+    r"TEXT_AMENDMENT_PROGRAM_INSERTED_PARENT_([0-9A-Za-z]+)_(BEFORE|AFTER)_([0-9A-Za-z]+)",
+    classifier_id="uk_legislation.replay_text_apply.uk_amendment_program_inserted_parent_pattern",
+    enable_prefilter=True
 )
-_UK_BRACKETED_TEXT_PATTERN = re.compile(r"\([^()]*\)")
-_UK_TERMINAL_PUNCTUATION_PATTERN = re.compile(r"(?P<punct>[;\.,])\s*$")
+_UK_BRACKETED_TEXT_PATTERN = compile_classifier_regex(r"\([^()]*\)", classifier_id="uk_legislation.replay_text_apply.uk_bracketed_text_pattern", enable_prefilter=True)
+_UK_TERMINAL_PUNCTUATION_PATTERN = compile_classifier_regex(r"(?P<punct>[;\.,])\s*$", classifier_id="uk_legislation.replay_text_apply.uk_terminal_punctuation_pattern", enable_prefilter=True)
 
 
 def _uk_amendment_program_line_label_matches(text: str, label: str) -> list[re.Match[str]]:

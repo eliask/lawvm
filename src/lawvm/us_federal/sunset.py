@@ -56,6 +56,7 @@ from collections.abc import Mapping
 from lawvm.core.comparison_normalization import normalize_inline_comparison_text
 from lawvm.core.ir import ProvisionVersion
 from lawvm.us_federal.source_tree import UscSection, UscSectionNote
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # --- Stable rule-id vocabulary. ------------------------------------------------
 
@@ -99,9 +100,11 @@ _REVERSION_PHRASES = (
 # content, so the close is the next double quote (non-greedy), not the next single
 # quote — this captures the whole prior-text block without overshooting into later
 # quoted matter in the same note body.
-_PRIOR_TEXT_QUOTE_RE = re.compile(
+_PRIOR_TEXT_QUOTE_RE = compile_classifier_regex(
     "prior to amendment[^\"“]*?[\"“](?P<quote>[^\"”]+)[\"”]",
     re.IGNORECASE,
+    classifier_id="us_federal.sunset.PRIOR_TEXT_QUOTE_RE",
+    enable_prefilter=True,
 )
 # A quoted prior-text witness must be substantial (not a single stray word like
 # an inner ``'debtor'``) before it counts as reversion evidence.
@@ -124,7 +127,12 @@ _EXPLICIT_DATE_RE = re.compile(
     r"effective\s+(?:[A-Za-z0-9 ,]*?\b)?(?P<month>[A-Za-z]+)\.?\s+(?P<day>\d{1,2}),\s*(?P<year>\d{4})",
     re.IGNORECASE,
 )
-_YEARS_AFTER_PREFIX_RE = re.compile(r"\byears?\s+after\s*$", re.IGNORECASE)
+_YEARS_AFTER_PREFIX_RE = compile_classifier_regex(
+    r"\byears?\s+after\s*$",
+    re.IGNORECASE,
+    classifier_id="us_federal.sunset.YEARS_AFTER_PREFIX_RE",
+    enable_prefilter=True,
+)
 
 _MONTHS = {
     "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6,

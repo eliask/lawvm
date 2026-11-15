@@ -21,6 +21,7 @@ are word-level and faithful by construction — the omit instruction names the
 words, not the container — so they are out of scope here.
 """
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from typing import Any
 
 from lawvm.core.diagnostic_records import diagnostic_detail
@@ -28,7 +29,7 @@ from lawvm.core.semantic_types import StructuralAction
 
 REPEAL_SOURCE_WARRANT_RULE_ID = "uk_repeal_target_not_source_warranted"
 
-_WHOLE_PROVISION_TARGET_RE = re.compile(r"(section|schedule):([0-9]+[A-Za-z]*)\Z")
+_WHOLE_PROVISION_TARGET_RE = compile_classifier_regex(r"(section|schedule):([0-9]+[A-Za-z]*)\Z", classifier_id="uk_legislation.repeal_source_warrant.whole_provision_target_re", enable_prefilter=True)
 
 def _whole_provision_repeal_label(op: Any) -> tuple[str, str] | None:
     """Return ``(kind, label)`` for a whole-section/schedule REPEAL op, else None."""

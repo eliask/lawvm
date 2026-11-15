@@ -50,6 +50,7 @@ import contextvars
 import dataclasses
 import json
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 import warnings
 from dataclasses import dataclass
 from functools import lru_cache
@@ -76,15 +77,15 @@ _LEG_BASE = "http://www.legislation.gov.uk"
 _TAG_CACHE_CTX: contextvars.ContextVar[dict[ET._Element, str] | None] = contextvars.ContextVar(
     "lawvm_uk_grafter_tag_cache_ctx", default=None
 )
-_ROMAN_IVX_RE = re.compile(r"^[ivx]+$", re.IGNORECASE)
-_ROMAN_FULL_RE = re.compile(r"^[IVXLCDM]+$", re.IGNORECASE)
+_ROMAN_IVX_RE = compile_classifier_regex(r"^[ivx]+$", re.IGNORECASE, classifier_id="uk_legislation.uk_grafter.roman_ivx_re", enable_prefilter=True)
+_ROMAN_FULL_RE = compile_classifier_regex(r"^[IVXLCDM]+$", re.IGNORECASE, classifier_id="uk_legislation.uk_grafter.roman_full_re", enable_prefilter=True)
 _CLEAN_NUM_PREFIX_RE = re.compile(
     r"^(Part|Section|Schedule|Chapter|Paragraph|Article|Rule|Regulation|Annex)"
     r"(?=\s+|[0-9IVXLCDM]+[A-Za-z]?\b)\s*",
     re.IGNORECASE,
 )
-_CLEAN_NUM_TRAILING_PUNCT_RE = re.compile(r"[().]+$")
-_DOT_OR_SPACE_ONLY_RE = re.compile(r"^[.\s]+$")
+_CLEAN_NUM_TRAILING_PUNCT_RE = compile_classifier_regex(r"[().]+$", classifier_id="uk_legislation.uk_grafter.clean_num_trailing_punct_re", enable_prefilter=False)
+_DOT_OR_SPACE_ONLY_RE = compile_classifier_regex(r"^[.\s]+$", classifier_id="uk_legislation.uk_grafter.dot_or_space_only_re", enable_prefilter=True)
 # A label (after cleaning) that contains no alphanumerics at all — e.g. a
 # consolidated-XML curly-quote Pnumber like "\u201c" — cannot be a structural
 # label.  Disambiguating such a sibling must NOT pick a fallback like "\u201c-1"
@@ -93,14 +94,16 @@ _DOT_OR_SPACE_ONLY_RE = re.compile(r"^[.\s]+$")
 # consolidated oracle EID convention ("section-322B-n1") by synthesizing an
 # alphanumeric "n{N}" suffix instead.  See
 # uk_quoted_substitution_payload_sibling_synthesized_label.
-_LABEL_NO_ALNUM_RE = re.compile(r"^[^a-zA-Z0-9]+$")
-_GROUNDING_NON_WORD_SPACE_RE = re.compile(r"[^\w\s]")
-_EID_SPLIT_RE = re.compile(r"[-_]+")
-_LEADING_DIGITS_RE = re.compile(r"([0-9]+)")
-_SECTION_OR_ARTICLE_ROOT_RE = re.compile(r"^(section|article|rule|regulation)-([^-]+)")
-_SLUGIFY_NON_ALNUM_RE = re.compile(r"[^a-zA-Z0-9]+")
-_SEMANTIC_HASH_NOISE_RE = re.compile(
-    r"\b(the|a|an|of|and|or|to|in|by|from|with|as|for|is|it|at|on|this|that|be|been|being)\b"
+_LABEL_NO_ALNUM_RE = compile_classifier_regex(r"^[^a-zA-Z0-9]+$", classifier_id="uk_legislation.uk_grafter.label_no_alnum_re", enable_prefilter=True)
+_GROUNDING_NON_WORD_SPACE_RE = compile_classifier_regex(r"[^\w\s]", classifier_id="uk_legislation.uk_grafter.grounding_non_word_space_re", enable_prefilter=False)
+_EID_SPLIT_RE = compile_classifier_regex(r"[-_]+", classifier_id="uk_legislation.uk_grafter.eid_split_re", enable_prefilter=False)
+_LEADING_DIGITS_RE = compile_classifier_regex(r"([0-9]+)", classifier_id="uk_legislation.uk_grafter.leading_digits_re", enable_prefilter=True)
+_SECTION_OR_ARTICLE_ROOT_RE = compile_classifier_regex(r"^(section|article|rule|regulation)-([^-]+)", classifier_id="uk_legislation.uk_grafter.section_or_article_root_re", enable_prefilter=True)
+_SLUGIFY_NON_ALNUM_RE = compile_classifier_regex(r"[^a-zA-Z0-9]+", classifier_id="uk_legislation.uk_grafter.slugify_non_alnum_re", enable_prefilter=False)
+_SEMANTIC_HASH_NOISE_RE = compile_classifier_regex(
+    r"\b(the|a|an|of|and|or|to|in|by|from|with|as|for|is|it|at|on|this|that|be|been|being)\b",
+    classifier_id="uk_legislation.uk_grafter.semantic_hash_noise_re",
+    enable_prefilter=False
 )
 
 # Editorial element types added by legislation.gov.uk editors — NOT part of the

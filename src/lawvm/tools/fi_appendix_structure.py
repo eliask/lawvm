@@ -49,7 +49,6 @@ crash.
 import argparse
 import hashlib
 import json
-import re
 import threading
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -96,6 +95,7 @@ from lawvm.tools.fi_appendix_vision_screen import (
 from datetime import UTC
 
 from lawvm.corpus_store import resolve_farchive_path
+from lawvm.core.regex_safety import compile_classifier_regex
 
 _FINLEX_DEFAULT = str(resolve_farchive_path("finlex.farchive")[0])
 
@@ -187,7 +187,11 @@ def _record_appendix_failure(
 # digit/separator run — no quantified group (which would flag as nested-
 # backtracking even when bounded). A run may capture a TRAILING separator
 # (``12.`` from ``12.``) which ``number_tokens`` strips.
-_NUMBER_RE = re.compile(r"\d[\d.,]{0,40}")
+_NUMBER_RE = compile_classifier_regex(
+    r"\d[\d.,]{0,40}",
+    classifier_id="tools.fi_appendix_structure.NUMBER_RE",
+    enable_prefilter=True,
+)
 
 
 def number_tokens(text: str) -> tuple[str, ...]:

@@ -50,6 +50,7 @@ from collections.abc import Iterable, Mapping
 
 from lawvm.core.ir import LegalAddress
 from lawvm.us_federal.source_tree import usc_section_address
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -76,35 +77,73 @@ _HTTP_TIMEOUT = 60  # seconds; Wayback can be slow on cold captures
 # bound quantifiers, no adjacent unbounded quantifiers).
 
 # Row tokenizer: whitespace runs separate columns.
-_WS_RE = re.compile(r"\s+")
+_WS_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="us_federal.classification_tables.WS_RE",
+    enable_prefilter=False,
+)
 
 # A PL number token: "118-2", "116-92" -- 3-digit congress, hyphen, number.
-_PL_NUM_RE = re.compile(r"^\d{1,3}-\d{1,4}$")
+_PL_NUM_RE = compile_classifier_regex(
+    r"^\d{1,3}-\d{1,4}$",
+    classifier_id="us_federal.classification_tables.PL_NUM_RE",
+    enable_prefilter=True,
+)
 
 # A USC title: 1-54 (Title 54 was enacted in 2014; the upper bound is loose
 # because the OLRC may stage future titles).
-_USC_TITLE_RE = re.compile(r"^\d{1,2}$")
+_USC_TITLE_RE = compile_classifier_regex(
+    r"^\d{1,2}$",
+    classifier_id="us_federal.classification_tables.USC_TITLE_RE",
+    enable_prefilter=False,
+)
 
 # A USC section: int, or int+letter (e.g. "2432", "1011a", "78o-10").
 _USC_SECTION_RE = re.compile(r"^\d+[a-zA-Z]?(?:-[a-zA-Z0-9]+)?$|^\d+[a-zA-Z]?$")
 
 # A stat-page marker: bracketed footnote "[4]", page range "31-33", comma-
 # separated pair "12, 13" (two tokens), or single page "12".
-_STAT_BRACKET_RE = re.compile(r"^\[\d+\]$")
-_STAT_RANGE_RE = re.compile(r"^\d+-\d+$")
-_STAT_NUM_RE = re.compile(r"^\d+$")
-_STAT_COMMA_TOKEN_RE = re.compile(r"^\d+,$")
+_STAT_BRACKET_RE = compile_classifier_regex(
+    r"^\[\d+\]$",
+    classifier_id="us_federal.classification_tables.STAT_BRACKET_RE",
+    enable_prefilter=True,
+)
+_STAT_RANGE_RE = compile_classifier_regex(
+    r"^\d+-\d+$",
+    classifier_id="us_federal.classification_tables.STAT_RANGE_RE",
+    enable_prefilter=True,
+)
+_STAT_NUM_RE = compile_classifier_regex(
+    r"^\d+$",
+    classifier_id="us_federal.classification_tables.STAT_NUM_RE",
+    enable_prefilter=True,
+)
+_STAT_COMMA_TOKEN_RE = compile_classifier_regex(
+    r"^\d+,$",
+    classifier_id="us_federal.classification_tables.STAT_COMMA_TOKEN_RE",
+    enable_prefilter=True,
+)
 
 # A range PL section: "261-270" (hyphenated numeric range).
-_PL_RANGE_RE = re.compile(r"^(?P<lo>\d+)-(?P<hi>\d+)$")
+_PL_RANGE_RE = compile_classifier_regex(
+    r"^(?P<lo>\d+)-(?P<hi>\d+)$",
+    classifier_id="us_federal.classification_tables.PL_RANGE_RE",
+    enable_prefilter=True,
+)
 
 # A sub-section suffix on a PL section: "(a)", "(a)(1)", "(1)(A)".
-_PL_SUBSECTION_SUFFIX_RE = re.compile(r"^(?P<root>\d+)(?P<suffix>\(.*)$")
+_PL_SUBSECTION_SUFFIX_RE = compile_classifier_regex(
+    r"^(?P<root>\d+)(?P<suffix>\(.*)$",
+    classifier_id="us_federal.classification_tables.PL_SUBSECTION_SUFFIX_RE",
+    enable_prefilter=False,
+)
 
 # statute_id parsing: "PL 118-5" -> congress=118, number=5. Tolerates the
 # en-dash (U+2013) the OLRC/citableAs form uses as well as ASCII hyphen.
-_STATUTE_ID_RE = re.compile(
-    r"^\s*PL\s+(?P<congress>\d{1,3})\s*[\u2013-]\s*(?P<number>\d{1,4})\s*$"
+_STATUTE_ID_RE = compile_classifier_regex(
+    r"^\s*PL\s+(?P<congress>\d{1,3})\s*[\u2013-]\s*(?P<number>\d{1,4})\s*$",
+    classifier_id="us_federal.classification_tables.STATUTE_ID_RE",
+    enable_prefilter=False,
 )
 
 # ---------------------------------------------------------------------------
@@ -499,8 +538,16 @@ def parse_classification_table(html: str, congress: int) -> list[ClassificationE
 
 
 # Module-scope compiled regexes used only by ``parse_classification_table``.
-_HTML_TAG_RE = re.compile(r"<[^>]+>")
-_HTML_ENTITY_RE = re.compile(r"&(?:#(?P<num>\d+)|#x(?P<hex>[0-9a-fA-F]+)|(?P<name>[a-zA-Z]+));")
+_HTML_TAG_RE = compile_classifier_regex(
+    r"<[^>]+>",
+    classifier_id="us_federal.classification_tables.HTML_TAG_RE",
+    enable_prefilter=False,
+)
+_HTML_ENTITY_RE = compile_classifier_regex(
+    r"&(?:#(?P<num>\d+)|#x(?P<hex>[0-9a-fA-F]+)|(?P<name>[a-zA-Z]+));",
+    classifier_id="us_federal.classification_tables.HTML_ENTITY_RE",
+    enable_prefilter=False,
+)
 
 # Cover the small set of named HTML entities OLRC actually uses. Named
 # entities not in this map fall through and are left verbatim, which is

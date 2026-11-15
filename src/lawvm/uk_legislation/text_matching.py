@@ -3,15 +3,18 @@
 from dataclasses import dataclass
 from functools import lru_cache
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from typing import Any
 
 from lawvm.core.ir import IRNode
 
-_WORD_PUNCTUATION_ELISION_CANDIDATE_RE = re.compile(
-    r"(?<=[A-Za-z0-9_])['’‘\-‐‑‒–—](?=[A-Za-z0-9_])"
+_WORD_PUNCTUATION_ELISION_CANDIDATE_RE = compile_classifier_regex(
+    r"(?<=[A-Za-z0-9_])['’‘\-‐‑‒–—](?=[A-Za-z0-9_])",
+    classifier_id="uk_legislation.text_matching.word_punctuation_elision_candidate_re",
+    enable_prefilter=True
 )
-_ROTATED_TRAILING_COMMA_BODY_RE = re.compile(r"[A-Za-z][A-Za-z0-9 ]{1,80}")
-_NUMERIC_LIST_TRAILING_COMMA_ANCHOR_RE = re.compile(r"\s*(?P<anchor>\d+[A-Za-z]?)\s*,\s*")
+_ROTATED_TRAILING_COMMA_BODY_RE = compile_classifier_regex(r"[A-Za-z][A-Za-z0-9 ]{1,80}", classifier_id="uk_legislation.text_matching.rotated_trailing_comma_body_re", enable_prefilter=True)
+_NUMERIC_LIST_TRAILING_COMMA_ANCHOR_RE = compile_classifier_regex(r"\s*(?P<anchor>\d+[A-Za-z]?)\s*,\s*", classifier_id="uk_legislation.text_matching.numeric_list_trailing_comma_anchor_re", enable_prefilter=True)
 
 
 @dataclass(frozen=True, slots=True)

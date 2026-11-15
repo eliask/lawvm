@@ -27,20 +27,29 @@ from typing import Any
 from collections.abc import Iterable
 
 from lawvm.us_federal.source_tree import UscSection, UscSourceDocument
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # A Public-Law head: "Pub. L. 116–260" / "Pub. L. 95-598". The dash is an en-dash
 # in the source but normalized text may carry either; accept both.
-_PUBLIC_LAW_HEAD_RE = re.compile(
-    r"Pub\.\s*L\.\s*(?P<congress>\d+)[–—\-](?P<number>\d+)"
+_PUBLIC_LAW_HEAD_RE = compile_classifier_regex(
+    r"Pub\.\s*L\.\s*(?P<congress>\d+)[–—\-](?P<number>\d+)",
+    classifier_id="us_federal.usc_witness.PUBLIC_LAW_HEAD_RE",
+    enable_prefilter=True,
 )
 
 # Pinpoint section(s) cited within a credit segment: "§1001" or "§§211, 226(a)".
-_PINPOINT_RE = re.compile(r"§§?\s*([0-9A-Za-z][0-9A-Za-z()\-.,\s]*?)(?=,\s*[A-Z][a-z]{2,}\.|,\s*\d{4}|$)")
+_PINPOINT_RE = compile_classifier_regex(
+    r"§§?\s*([0-9A-Za-z][0-9A-Za-z()\-.,\s]*?)(?=,\s*[A-Z][a-z]{2,}\.|,\s*\d{4}|$)",
+    classifier_id="us_federal.usc_witness.PINPOINT_RE",
+    enable_prefilter=False,
+)
 
 # A date inside a credit segment: "Dec. 27, 2020" / "Nov. 6, 1978".
-_DATE_RE = re.compile(
+_DATE_RE = compile_classifier_regex(
     r"(?P<month>Jan|Feb|Mar|Apr|May|June|July|Aug|Sept|Sep|Oct|Nov|Dec)\.?\s+"
-    r"(?P<day>\d{1,2}),\s*(?P<year>\d{4})"
+    r"(?P<day>\d{1,2}),\s*(?P<year>\d{4})",
+    classifier_id="us_federal.usc_witness.DATE_RE",
+    enable_prefilter=False,
 )
 
 # Statutes at Large cite: "134 Stat. 2145" (first/lead page of the segment).

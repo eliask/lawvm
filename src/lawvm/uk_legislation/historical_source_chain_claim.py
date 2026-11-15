@@ -21,6 +21,7 @@ current/oracle projection.
 
 import hashlib
 import re
+from lawvm.core.regex_safety import compile_classifier_regex
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -81,23 +82,29 @@ HISTORICAL_SOURCE_CHAIN_TAX_YEAR_COMMENCEMENT_RULE_ID = (
     "uk_historical_source_chain_commencement_tax_year_start"
 )
 
-_STATUTE_ID_RE = re.compile(r"(?P<slug>[A-Za-z0-9-]+)/(?P<year>\d{4})/(?P<number>\d+)")
-_DATE_WORD_RE = re.compile(
+_STATUTE_ID_RE = compile_classifier_regex(r"(?P<slug>[A-Za-z0-9-]+)/(?P<year>\d{4})/(?P<number>\d+)", classifier_id="uk_legislation.historical_source_chain_claim.statute_id_re", enable_prefilter=True)
+_DATE_WORD_RE = compile_classifier_regex(
     r"\b(?P<day>\d{1,2})(?:st|nd|rd|th)\s+"
     r"(?P<month>January|February|March|April|May|June|July|August|September|October|November|December)\s+"
     r"(?P<year>\d{4})\b",
     re.IGNORECASE,
+    classifier_id="uk_legislation.historical_source_chain_claim.date_word_re",
+    enable_prefilter=True,
 )
-_AFTER_DATE_WORD_RE = re.compile(
+_AFTER_DATE_WORD_RE = compile_classifier_regex(
     r"\bafter\s+(?P<day>\d{1,2})(?:st|nd|rd|th)\s+"
     r"(?P<month>January|February|March|April|May|June|July|August|September|October|November|December)\s+"
     r"(?P<year>\d{4})\b",
     re.IGNORECASE,
+    classifier_id="uk_legislation.historical_source_chain_claim.after_date_word_re",
+    enable_prefilter=True,
 )
-_TAX_YEAR_EFFECT_RE = re.compile(
+_TAX_YEAR_EFFECT_RE = compile_classifier_regex(
     r"\bhas\s+effect\s+as\s+respects\s+the\s+year\s+"
     r"(?P<year>\d{4})-(?:\d{2})\b",
     re.IGNORECASE,
+    classifier_id="uk_legislation.historical_source_chain_claim.tax_year_effect_re",
+    enable_prefilter=True,
 )
 _MONTHS = {
     "january": 1,

@@ -33,6 +33,7 @@ See also: docs/estonia-pilot.md for full recon.
 # Diagnostic/migration apply lane: materializes for corpus work but does not
 # make a reliance-grade legal-state mutation claim while phase-local admission
 # remains in observe mode.
+from lawvm.core.regex_safety import compile_classifier_regex
 EE_APPLY_RELIANCE_NONCLAIM = "ee_apply.apply.nonclaim.not_reliance_grade_legal_state_mutation.v1"
 
 
@@ -591,10 +592,18 @@ NS_AMEND = "muutmisseadus_1_10.02.2010"
 
 
 # Matches quoted titles delimited by „/"/" in Estonian legal text.
-_EE_QUOTED_TITLE_RE = re.compile(r'[„“"]([^„“”"]+)[“”"]')
+_EE_QUOTED_TITLE_RE = compile_classifier_regex(
+    r'[„“"]([^„“”"]+)[“”"]',
+    classifier_id="estonia.grafter.EE_QUOTED_TITLE_RE",
+    enable_prefilter=False,
+)
 
 # Matches an Estonian alphabet word token (used for typo candidate scan).
-_EE_ALPHA_WORD_RE = re.compile(r"[A-Za-zÄÖÕÜäöõüŠŽšž-]+")
+_EE_ALPHA_WORD_RE = compile_classifier_regex(
+    r"[A-Za-zÄÖÕÜäöõüŠŽšž-]+",
+    classifier_id="estonia.grafter.EE_ALPHA_WORD_RE",
+    enable_prefilter=True,
+)
 
 # Used in _extract_generic_ministry_organization_exceptions.
 _EE_MINISTRY_WORD_REPLACE_EXCEPTION_RE = re.compile(

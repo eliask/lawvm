@@ -74,6 +74,7 @@ from lawvm.uk_legislation.effects import (
 from lawvm.uk_legislation.source_adjudication import (
     _looks_like_application_by_reference_deixis_source,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     import argparse
@@ -599,7 +600,11 @@ def _collect_base_statute_ids(archive: "Farchive") -> set[str]:
     scan; no parse.
     """
     base: set[str] = set()
-    pattern = re.compile(r"/([a-z]{1,16})/(\d{1,9})/(\d{1,9})/(?:enacted/)?data\.xml$")
+    pattern = compile_classifier_regex(
+        r"/([a-z]{1,16})/(\d{1,9})/(\d{1,9})/(?:enacted/)?data\.xml$",
+        classifier_id="tools.uk_cross_statute_graph._collect_base_statute_ids.pattern",
+        enable_prefilter=False,
+    )
     for locator in archive.locators("%/data.xml"):
         match = pattern.search(locator)
         if match:

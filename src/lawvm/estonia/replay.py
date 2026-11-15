@@ -439,9 +439,11 @@ def _ee_extract_repealed_source_paragraph_numbers(
 
 # Nominative lõige does not contain the genitive stem lõik. Either form, or
 # punkt, names a partial provision and does not extinguish the section.
-_EE_PARTIAL_SOURCE_PROVISION_RE = re.compile(
+_EE_PARTIAL_SOURCE_PROVISION_RE = compile_classifier_regex(
     r"\b(?:lõige|lõik|punkt)",
     re.IGNORECASE,
+    classifier_id="estonia.replay.EE_PARTIAL_SOURCE_PROVISION_RE",
+    enable_prefilter=True,
 )
 
 
@@ -1049,13 +1051,17 @@ _EE_COMMENCEMENT_REPLACEMENT_ITEM_RE = re.compile(
     r"\bparagrahv(?:i)?\s+\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*\s+muudetakse\s+ja\s+sõnastatakse",
     re.IGNORECASE,
 )
-_EE_COMMENCEMENT_YEAR_FIRST_RE = re.compile(
+_EE_COMMENCEMENT_YEAR_FIRST_RE = compile_classifier_regex(
     r"(\d{4})\.\s*aasta\s+(\d{1,2})\.\s*([A-Za-zÕÄÖÜŠŽõäöüšž]+)",
     re.IGNORECASE,
+    classifier_id="estonia.replay.EE_COMMENCEMENT_YEAR_FIRST_RE",
+    enable_prefilter=False,
 )
-_EE_COMMENCEMENT_DAY_FIRST_RE = re.compile(
+_EE_COMMENCEMENT_DAY_FIRST_RE = compile_classifier_regex(
     r"(\d{1,2})\.\s*([A-Za-zÕÄÖÜŠŽõäöüšž]+)\s+(\d{4})\.\s*a",
     re.IGNORECASE,
+    classifier_id="estonia.replay.EE_COMMENCEMENT_DAY_FIRST_RE",
+    enable_prefilter=False,
 )
 # One left-to-right scan yields the union of both date orders. Neither date
 # form can overlap another match of its own form, so the two independent

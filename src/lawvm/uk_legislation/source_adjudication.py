@@ -236,24 +236,32 @@ class UKReplayResidualClassification(NamedTuple):
     kind: str
 
 
-_HAS_EFFECT_FOR_PURPOSE_RE = re.compile(
-    r"\bhas\s+effect\b.{0,220}\bfor\s+the\s+purpose\s+of\b"
+_HAS_EFFECT_FOR_PURPOSE_RE = compile_classifier_regex(
+    r"\bhas\s+effect\b.{0,220}\bfor\s+the\s+purpose\s+of\b",
+    classifier_id="uk_legislation.source_adjudication.has_effect_for_purpose_re",
+    enable_prefilter=True
 )
 _NON_SUBSTANTIVE_SHELL_LABEL_RE = re.compile(
     r"^[0-9A-Za-z]+(?:\([0-9A-Za-z]+\))?\s+"
 )
-_ASCII_LETTER_RE = re.compile(r"[A-Za-z]")
-_QUOTE_CHAR_RE = re.compile(r"[\"“”'‘’]")
-_REFERENCE_ONLY_SOURCE_PREFIX_RE = re.compile(
+_ASCII_LETTER_RE = compile_classifier_regex(r"[A-Za-z]", classifier_id="uk_legislation.source_adjudication.ascii_letter_re", enable_prefilter=True)
+_QUOTE_CHAR_RE = compile_classifier_regex(r"[\"“”'‘’]", classifier_id="uk_legislation.source_adjudication.quote_char_re", enable_prefilter=True)
+_REFERENCE_ONLY_SOURCE_PREFIX_RE = compile_classifier_regex(
     r"^(?:section|sections|subsection|subsections|paragraph|paragraphs|"
     r"sub-?paragraph|sub-?paragraphs|schedule|part|chapter|article)\b",
     re.I,
+    classifier_id="uk_legislation.source_adjudication.reference_only_source_prefix_re",
+    enable_prefilter=True,
 )
-_WORDS_TREATED_AS_SUBSTITUTED_CONTEXT_RE = re.compile(
-    r"\bof\s+the\s+words\s+treated\s+as\s+substituted\b"
+_WORDS_TREATED_AS_SUBSTITUTED_CONTEXT_RE = compile_classifier_regex(
+    r"\bof\s+the\s+words\s+treated\s+as\s+substituted\b",
+    classifier_id="uk_legislation.source_adjudication.words_treated_as_substituted_context_re",
+    enable_prefilter=True
 )
-_SOURCE_REWRITE_ACTION_RE = re.compile(
-    r"\b(?:for|after|before|omit|insert|substitute)\b"
+_SOURCE_REWRITE_ACTION_RE = compile_classifier_regex(
+    r"\b(?:for|after|before|omit|insert|substitute)\b",
+    classifier_id="uk_legislation.source_adjudication.source_rewrite_action_re",
+    enable_prefilter=True
 )
 _REQUIRED_SUBPARAGRAPH_DEPTH_RE = re.compile(
     r"^(?:[0-9a-z]+\s+)?(?:in|for)\s+sub-?paragraphs?\b"
@@ -1775,11 +1783,13 @@ _DEFINITION_LIST_END_INSERT_RE = re.compile(
     r"(?:means|has\s+the\s+(?:same\s+)?meaning|is\s+to\s+be\s+construed)\b",
     flags=re.I,
 )
-_DEFINITION_ANCHOR_TAIL_INSERT_RE = re.compile(
+_DEFINITION_ANCHOR_TAIL_INSERT_RE = compile_classifier_regex(
     r"\bfor\s+the\s+full\s+stop\s+at\s+the\s+end\s+of\s+the\s+definition\s+of\s+"
     r"[\"“][^\"”]{1,200}[\"”]\s+"
     r"substitute\s+a\s+semicolon\s+and\s+after\s+that\s+definition\s+insert\b",
     flags=re.I,
+          classifier_id="uk_legislation.source_adjudication.definition_anchor_tail_insert_re",
+          enable_prefilter=True,
 )
 _SCHEDULE_NOTE_SOURCE_INSERT_RE = re.compile(
     r"\b(?:in\s+the\s+notes?(?:\s+to\s+schedule\s+[0-9A-Za-z]+)?\s*,?\s+)?"
@@ -2533,8 +2543,10 @@ def _looks_like_definition_child_and_tail_substitution(text: str) -> bool:
 # with .+ between short anchors — ReDoS shape.  Bound to .{0,400}? (lazy).
 # Fast-guard: "to the end" is required by the first pattern's terminal anchor;
 # the second variant requires "substitute".  _normalize_effect_text lowercases.
-_CARRIED_TAIL_FROM_TO_END_RE = re.compile(
-    r"\bfor\s+the\s+words\s+from\b.{0,400}?\bto\s+the\s+end\b"
+_CARRIED_TAIL_FROM_TO_END_RE = compile_classifier_regex(
+    r"\bfor\s+the\s+words\s+from\b.{0,400}?\bto\s+the\s+end\b",
+    classifier_id="uk_legislation.source_adjudication.carried_tail_from_to_end_re",
+    enable_prefilter=True
 )
 # The second alternative (no em-dash) needs two label-like tokens at the start
 # of the replacement payload.  Keep this anchored: otherwise scalar quoted text
@@ -2613,9 +2625,11 @@ def _looks_like_relative_other_place_occurrence(text: str) -> bool:
     )
 
 
-_SCOPED_OCCURRENCE_TEXT_PATCH_WITH_EXCLUSIONS_RE = re.compile(
+_SCOPED_OCCURRENCE_TEXT_PATCH_WITH_EXCLUSIONS_RE = compile_classifier_regex(
     r"\beach\s+(?:place|occurrence)\s+except\b.{0,240}"
-    r"\b(?:insert|substitute|omit)\b"
+    r"\b(?:insert|substitute|omit)\b",
+    classifier_id="uk_legislation.source_adjudication.scoped_occurrence_text_patch_with_exclusions_re",
+    enable_prefilter=True
 )
 
 
@@ -3278,9 +3292,11 @@ def _has_overlap_substitution_arity_unsupported(
 # two anchors inside classify_uk_manual_compile_frontier — bound to .{0,600}?
 # (lazy).  Fast-guard: "period specified" is a literal substring of the first
 # anchor phrase; "substituted" is required by the terminal anchor.
-_PERIOD_SPECIFIED_SUBSTITUTED_RE = re.compile(
+_PERIOD_SPECIFIED_SUBSTITUTED_RE = compile_classifier_regex(
     r"\bfor the period specified in\b.{0,600}?"
-    r"\bthere\s+(?:is|are|shall\s+be)\s+substituted\b"
+    r"\bthere\s+(?:is|are|shall\s+be)\s+substituted\b",
+    classifier_id="uk_legislation.source_adjudication.period_specified_substituted_re",
+    enable_prefilter=True
 )
 
 # Effect-feed verbs that modify a provision's application/operation, not its text.

@@ -47,6 +47,7 @@ import lxml.html as LH
 from lxml import etree
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # Editorial paragraph/heading classes never part of statutory text.
 _EDITORIAL_CLASSES = {"note-head", "note-body", "analysis", "subchapter-head", "chapter-head"}
@@ -79,15 +80,25 @@ _SECTION_HEAD_RE = re.compile(
 # The OLRC also separates the parent marker from a run-in child by a catchline
 # and an em/en-dash: ``(c) Structure.—(1) The Service ...``.  A second regex
 # finds that child so it is treated as a structural opener, not body prose.
-_MARKER_RE = re.compile(r"^\((?P<token>[0-9A-Za-z]+)\)")
-_MARKER_AFTER_DASH_RE = re.compile(
-    r"^\s*[A-Za-z][A-Za-z\s,.&;]*?[—–—-]\s*\((?P<token>[0-9A-Za-z]+)\)"
+_MARKER_RE = compile_classifier_regex(
+    r"^\((?P<token>[0-9A-Za-z]+)\)",
+    classifier_id="us_federal.source_tree.MARKER_RE",
+    enable_prefilter=False,
+)
+_MARKER_AFTER_DASH_RE = compile_classifier_regex(
+    r"^\s*[A-Za-z][A-Za-z\s,.&;]*?[—–—-]\s*\((?P<token>[0-9A-Za-z]+)\)",
+    classifier_id="us_federal.source_tree.MARKER_AFTER_DASH_RE",
+    enable_prefilter=True,
 )
 # Structural-marker scanner used inside synthetic_usc_section: finds markers
 # anywhere in the text, unlike _MARKER_RE which is anchored to the start. Hoisted
 # per AGENTS.md §2.4 backtracking discipline — synthetic_usc_section is called
 # per synthetic node and the pattern was compiled per call.
-_SCANNER_MARKER_RE = re.compile(r"(?<!\S)\((?P<token>[0-9A-Za-z]+)\)")
+_SCANNER_MARKER_RE = compile_classifier_regex(
+    r"(?<!\S)\((?P<token>[0-9A-Za-z]+)\)",
+    classifier_id="us_federal.source_tree.SCANNER_MARKER_RE",
+    enable_prefilter=False,
+)
 # GPO quotedContent frequently repeats a curly quote immediately before each
 # structural child marker (``...“(b) ...“(c)``).  In that transport shape a
 # parenthetical reference in ordinary prose (``under subsection (a)``) is not a
@@ -95,7 +106,11 @@ _SCANNER_MARKER_RE = re.compile(r"(?<!\S)\((?P<token>[0-9A-Za-z]+)\)")
 # matches ``_SCANNER_MARKER_RE``.  The quote marker is source-owned boundary
 # evidence; it is used only to filter the synthetic source parser's candidate
 # spans, never to authorize an operation or mutate legal state.
-_SCANNER_QUOTED_MARKER_RE = re.compile(r"[\"“]\s*\([0-9A-Za-z]+\)")
+_SCANNER_QUOTED_MARKER_RE = compile_classifier_regex(
+    r"[\"“]\s*\([0-9A-Za-z]+\)",
+    classifier_id="us_federal.source_tree.SCANNER_QUOTED_MARKER_RE",
+    enable_prefilter=True,
+)
 
 # The pinned USC enumeration ladder. Level == index. The OLRC's CSS indent class
 # is NOT a reliable level signal (run-in nesting flattens children to depth 0, so
@@ -154,13 +169,29 @@ _ROMAN_VALUES = (
     (100, "c"), (90, "xc"), (50, "l"), (40, "xl"),
     (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i"),
 )
-_ROMAN_RE = re.compile(r"^m{0,4}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$")
-_LOWER_ALPHA_RE = re.compile(r"^[a-z]+$")
-_UPPER_ALPHA_RE = re.compile(r"^[A-Z]+$")
+_ROMAN_RE = compile_classifier_regex(
+    r"^m{0,4}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$",
+    classifier_id="us_federal.source_tree.ROMAN_RE",
+    enable_prefilter=False,
+)
+_LOWER_ALPHA_RE = compile_classifier_regex(
+    r"^[a-z]+$",
+    classifier_id="us_federal.source_tree.LOWER_ALPHA_RE",
+    enable_prefilter=False,
+)
+_UPPER_ALPHA_RE = compile_classifier_regex(
+    r"^[A-Z]+$",
+    classifier_id="us_federal.source_tree.UPPER_ALPHA_RE",
+    enable_prefilter=False,
+)
 # A paragraph enumerator inserted between two numbered paragraphs: ``(51A)``,
 # ``(4A)`` — a digit root with a single trailing letter. Digit-rooted, so always a
 # paragraph (never a letter level).
-_DIGIT_LETTER_PARAGRAPH_RE = re.compile(r"^(?P<num>[0-9]+)[A-Za-z]$")
+_DIGIT_LETTER_PARAGRAPH_RE = compile_classifier_regex(
+    r"^(?P<num>[0-9]+)[A-Za-z]$",
+    classifier_id="us_federal.source_tree.DIGIT_LETTER_PARAGRAPH_RE",
+    enable_prefilter=True,
+)
 
 def _int_to_roman(value: int) -> str:
     out: list[str] = []

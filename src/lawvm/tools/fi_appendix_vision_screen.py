@@ -48,12 +48,12 @@ this exact") is inert — there is simply no exact/graduate code path for it to 
 Recall-safe by construction: an empty or unparseable model answer parses to
 ``abstain`` (escalate), never to ``clean``.
 """
-import re
 from dataclasses import dataclass
 from enum import Enum
 from collections.abc import Callable
 
 from lawvm.ingest.suspect_region import scan_char_class_garble
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # The injectable vision witness: SAME signature as
 # ``fi_appendix_structure.make_vision_region_reader`` — ``(page_num, bbox) -> str``,
@@ -226,7 +226,11 @@ def _parse_bool(token: str) -> bool | None:
 # tail. No two adjacent variable repeats share a first char (each is separated by a fixed
 # ``[A-Za-z]`` or ``[:=]``), so it carries no backtracking risk (test_regex_perf_gate).
 # Synonym→canonical mapping and yes/no parsing are done in Python below — never in regex.
-_GESTALT_LINE_RE = re.compile(r"(?im)^[ \t]*([A-Za-z][A-Za-z_ ]{0,23})[:=]([^\n]{0,200})")
+_GESTALT_LINE_RE = compile_classifier_regex(
+    r"(?im)^[ \t]*([A-Za-z][A-Za-z_ ]{0,23})[:=]([^\n]{0,200})",
+    classifier_id="tools.fi_appendix_vision_screen.GESTALT_LINE_RE",
+    enable_prefilter=False,
+)
 
 #: Free-text descriptor line keys (value carried out verbatim, capped at _MAX_DESCRIPTOR).
 _DESCRIPTOR_KEYS = frozenset({"descriptor", "reason", "note", "why"})

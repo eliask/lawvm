@@ -13,6 +13,7 @@ from dataclasses import replace
 from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING, cast
 import xml.etree.ElementTree as ET
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     XmlElement = ET.Element[str]
@@ -1350,7 +1351,11 @@ def _parse_chapter(el: XmlElement, ns_str: str, phantoms: AbstractSet[XmlElement
     return IRNode(kind=IRNodeKind.CHAPTER, label=nr, text=title, children=tuple(children))
 
 
-_RANGE_LABEL_RE = re.compile(r"^(\d+)–(\d+)$")
+_RANGE_LABEL_RE = compile_classifier_regex(
+    r"^(\d+)–(\d+)$",
+    classifier_id="estonia.grafter_parse.RANGE_LABEL_RE",
+    enable_prefilter=False,
+)
 
 
 def _expand_range_sections(children: list[IRNode]) -> list[IRNode]:

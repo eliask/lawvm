@@ -155,7 +155,11 @@ _NOTE_PAREN_CITE_RE = re.compile(
     r"\s+note\b",
     re.IGNORECASE,
 )
-_SEGMENT_RE = re.compile(r"\(([0-9A-Za-z]+)\)")
+_SEGMENT_RE = compile_classifier_regex(
+    r"\(([0-9A-Za-z]+)\)",
+    classifier_id="us_federal.nonpositive.SEGMENT_RE",
+    enable_prefilter=False,
+)
 
 # USLM structural href: /us/usc/t15/s77e/a/1  (NOT /us/pl/..., /us/stat/...).
 _HREF_RE = re.compile(
@@ -420,10 +424,12 @@ _NAMED_ACT_FISCAL_PREFIX_RE = compile_classifier_regex(
 # uncodified notes are common examples): ``(Public Law 110–438; 122 Stat. 5000)``.
 # This is a source citation, not a guessed act-name expansion; Table III still
 # authorizes the resulting USC address and holds out ``nt`` rows.
-_PUBLIC_LAW_CITE_RE = re.compile(
+_PUBLIC_LAW_CITE_RE = compile_classifier_regex(
     r"\b(?:Public\s+Law|P\.?\s*L\.?)\s+"
     r"(?P<congress>\d{1,3})\s*[-–—]\s*(?P<number>\d{1,5})\b",
     re.IGNORECASE,
+    classifier_id="us_federal.nonpositive.PUBLIC_LAW_CITE_RE",
+    enable_prefilter=True,
 )
 
 
