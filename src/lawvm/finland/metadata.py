@@ -1018,13 +1018,17 @@ WHOLE_LAW_VALIDITY_REMAINDER_RE = re.compile(
 # whole-work source is a different context: its own voimaantulosäännös cannot
 # refer to a prior target act, so the bare act-word follow-on is same-act.
 # Callers that have established that context opt in explicitly.
-BARE_ACT_VALIDITY_REMAINDER_RE = re.compile(
-    r'(?:Laki|Asetus|Päätös)\s+on\s+voimassa\s+(.{0,160})',
+BARE_ACT_VALIDITY_REMAINDER_RE = compile_classifier_regex(
+    r'(?:Laki|Asetus|Päätös)\s+on\s+voimassa\s+([^\s].{0,159}|)',
     flags=re.IGNORECASE,
+    classifier_id="fi.fixed_term.bare_act_validity_remainder",
+    required_literals=("voimassa",),
 )
-_ORIGINAL_ACT_COMMENCEMENT_CONTEXT_RE = re.compile(
+_ORIGINAL_ACT_COMMENCEMENT_CONTEXT_RE = compile_classifier_regex(
     r'(?:tulee|tuli|astuu|astui)\s+voimaan',
     flags=re.IGNORECASE,
+    classifier_id="fi.fixed_term.original_act_commencement_context",
+    required_literals=("voimaan",),
 )
 RULE_FI_FIXED_TERM_BARE_SUBJECT_SAME_ACT = (
     "fi_fixed_term_bare_act_subject_same_act"

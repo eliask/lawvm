@@ -1,13 +1,15 @@
 {
-  "_doc": "VOCAB-02 bare-`confidence` schema-field surface baseline. Per-file count of serialized `\"confidence\":` dict keys + annotated `confidence` fields/params across src/lawvm; may only FALL. \u00a711.8: confidence is diagnostic-only, never a cross-phase control field. HEURISTIC surface proxy (over-includes internal sites). The status arm of VOCAB-02 is IMPL-by-existing-gate (the Gate-46a bare-status ratchet). Regenerate: uv run python tests/test_vocab_namespaced_status_ratchet.py --update-baseline.",
+  "_doc": "VOCAB-02 bare-`confidence` schema-field surface baseline. Per-file count of serialized `\"confidence\":` dict keys + annotated `confidence` fields/params across src/lawvm; may only FALL. \u00a711.8: confidence is diagnostic-only, never a cross-phase control field. HEURISTIC surface proxy (over-includes internal sites). The status arm of VOCAB-02 is IMPL-by-existing-gate (the Gate-46a bare-status ratchet). The 2026-11-15 +3 are the core ScopeConfidence diagnostic field mirrored through the FI scope witness and its custody projection (ops.py, frontend_compile.py) and the source-normalization ingest observation (native_xml_static_seed.py); none is a cross-phase control field. Regenerate: uv run python tests/test_vocab_namespaced_status_ratchet.py --update-baseline.",
   "bare_confidence_counts": {
     "src/lawvm/core/compile_result.py": 1,
     "src/lawvm/core/interlinks.py": 2,
     "src/lawvm/core/preparatory_reference.py": 2,
     "src/lawvm/core/semantic_types.py": 1,
     "src/lawvm/finland/body_coverage_findings.py": 2,
+    "src/lawvm/finland/frontend_compile.py": 1,
+    "src/lawvm/finland/independent_predecessor_capture/native_xml_static_seed.py": 1,
     "src/lawvm/finland/legal_surface/lenses/references.py": 1,
-    "src/lawvm/finland/ops.py": 1,
+    "src/lawvm/finland/ops.py": 2,
     "src/lawvm/finland/references/anaphora.py": 1,
     "src/lawvm/finland/references/elliptical_resolve.py": 1,
     "src/lawvm/finland/references/internal_refs.py": 1,
@@ -26,5 +28,5 @@
     "src/lawvm/tools/provenance.py": 2,
     "src/lawvm/tools/refs_query.py": 2
   },
-  "total_bare_confidence": 37
+  "total_bare_confidence": 40
 }
