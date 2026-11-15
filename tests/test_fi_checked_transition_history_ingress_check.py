@@ -5040,12 +5040,17 @@ def test_archived_replication_singleton_reaches_parent_pit(
 
 
 def test_composition_output_account_profiles_enforce_distinct_wave_cardinality(
-    parent_singleton_witness: _ParentReceivingPositiveWitness,
-    parent_positive_two_wave_witness: _ParentReceivingPositiveWitness,
+    request: pytest.FixtureRequest,
 ) -> None:
     """The v9 profile stays multi-wave and v10 refuses more than one wave."""
 
-    singleton_product = parent_singleton_witness.compilation_result.frozen_output_product
+    singleton_fixture = cast(
+        _SingleWaveCompositionFixture,
+        request.getfixturevalue(single_wave_composition.__name__),
+    )
+    singleton_product = _compile_single_wave_composition(
+        singleton_fixture
+    ).frozen_output_product
     assert singleton_product is not None
     singleton_projection_bytes = (
         singleton_product.output_account.checked_history_composition_expectation
@@ -5068,9 +5073,15 @@ def test_composition_output_account_profiles_enforce_distinct_wave_cardinality(
     )
     assert "at least two waves" in legacy_refusal.detail
 
-    multi_wave_product = (
-        parent_positive_two_wave_witness.compilation_result.frozen_output_product
+    multi_fixture = cast(
+        _TwoWaveCompositionFixture,
+        request.getfixturevalue(two_wave_composition.__name__),
     )
+    multi_wave_product = _compile_composition_fixture(
+        multi_fixture,
+        multi_fixture.composition,
+        multi_fixture.expected_population,
+    ).frozen_output_product
     assert multi_wave_product is not None
     assert multi_wave_product.root_inventory.output_account.schema == (
         timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA
