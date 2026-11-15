@@ -23,6 +23,17 @@ serving history owner remains `ProvisionTimeline`; the current PIT query remains
 paths remain predecessors until a named family completes the producer,
 history, consumer, and deletion sequence below.
 
+**Implementation frontier (2026-11-15):** the selected cut now distinguishes an
+exact source-backed permanent whole-node repeal from an unsourced
+`content=None` snapshot. `LocusOutcome.VACANT` requires a
+`ProvisionWriteOrigin` with `REPEAL`, exact original/landed target equality,
+permanent variant, no expiry/applicability, and a source. The cut retains the
+vacancy and its reason; forged or non-exact deletions remain `UNAVAILABLE`
+with `negative_snapshot`. The completed value is deliberately withheld because
+the current address-closed V1 value has no explicit negative-occupancy
+component. The value-profile successor is the next owner decision; it must
+consume this retained vacancy rather than re-derive the repeal.
+
 The first implementable product is address-locus negative state for one exact
 whole-node permanent-repeal family. Identity-qualified incarnation closure is
 a later strengthening that waits for exact lineage and address-assignment
