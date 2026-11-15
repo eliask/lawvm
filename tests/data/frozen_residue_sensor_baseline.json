@@ -29,7 +29,6 @@
       "src/lawvm/us_federal/sunset.py": 1
     },
     "per_op_fstring_regex": {
-      "src/lawvm/core/selector.py": 1,
       "src/lawvm/estonia/grafter.py": 13,
       "src/lawvm/estonia/peg.py": 14,
       "src/lawvm/estonia/target_resolution.py": 2,
@@ -80,11 +79,11 @@
       "src/lawvm/estonia/peg.py": 2
     }
   },
-  "grand_total": 365,
+  "grand_total": 364,
   "totals": {
     "clause_boundary_dup": 14,
     "multi_finditer_same_src": 106,
-    "per_op_fstring_regex": 243,
+    "per_op_fstring_regex": 242,
     "span_overlap_dedup": 2
   }
 }
