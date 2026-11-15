@@ -580,6 +580,16 @@ _FI_EXACT_CHAPTERLESS_SCOPE_WITNESSES = frozenset(
             ScopeResolutionSource.EXPLICIT_CHUNK,
             ScopeResolutionConfidence.EXPLICIT,
         ),
+        # The scope rewrite fires only when the section label resolves to one
+        # unique live/base chapter and that chapter differs from the stated
+        # one; the chapterless target is the exact section, not a failed
+        # chapter lookup.  A duplicate-label strip uses a different tag and
+        # stays unprojected.
+        (
+            "chapter_scope_stripped_unique_section",
+            ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+            ScopeResolutionConfidence.REWRITTEN,
+        ),
     }
 )
 

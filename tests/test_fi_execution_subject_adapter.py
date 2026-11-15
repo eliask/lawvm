@@ -387,6 +387,48 @@ def test_unproved_chapterless_scope_refuses():
         fi_composite_operation_projection(chapterless)
 
 
+def test_unique_section_scope_rewrite_is_an_exact_chapterless_target() -> None:
+    """A unique-section chapter strip proves the part-scoped target exactly."""
+    rop, _address, _payload = _replace_rop()
+    assert rop.op.lo is not None
+    target = LegalAddress(
+        path=(("part", "II"), ("section", "86"), ("subsection", "2"))
+    )
+    exact = ScopeConfidence(
+        tag="chapter_scope_stripped_unique_section",
+        source=ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+        confidence=ScopeResolutionConfidence.REWRITTEN,
+        resolved_chapter=None,
+    )
+    chapterless = dc_replace(rop.op.lo, target=target, scope_confidence=exact)
+
+    projection = fi_composite_operation_projection(chapterless)
+
+    assert projection.target_chapter is None
+    assert projection.scoped
+
+
+def test_duplicate_label_chapter_strip_stays_unproved() -> None:
+    rop, _address, _payload = _replace_rop()
+    assert rop.op.lo is not None
+    target = LegalAddress(
+        path=(("part", "II"), ("section", "86"), ("subsection", "2"))
+    )
+    ambiguous = ScopeConfidence(
+        tag="chapter_scope_stripped_duplicate_label_outside_stated_chapter",
+        source=ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+        confidence=ScopeResolutionConfidence.REWRITTEN,
+        resolved_chapter=None,
+    )
+    chapterless = dc_replace(rop.op.lo, target=target, scope_confidence=ambiguous)
+
+    with pytest.raises(
+        UnrepresentableSubjectError,
+        match="not a proved exact-target witness",
+    ):
+        fi_composite_operation_projection(chapterless)
+
+
 def test_chapter_scoped_witness_refuses_chapterless_target():
     rop, _address, _payload = _replace_rop()
     assert rop.op.lo is not None
