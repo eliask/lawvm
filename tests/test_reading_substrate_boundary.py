@@ -80,6 +80,11 @@ ALLOWED_CORE_LEAVES: dict[str, str] = {
         "Canonical soft/discretionary hyphen fold for reading-layer text. Pure "
         "text normalization with no amendment/PIT logic."
     ),
+    "lawvm.core.farchive_paths": (
+        "Engine-free farchive data-root precedence resolver shared by the "
+        "ingest stores and the corpus store. Pure path resolution; no corpus or "
+        "amendment authority."
+    ),
     "lawvm.core.prompt_fingerprint": (
         "Content-addressed prompt/vocabulary fingerprint helper for cache keys. "
         "Pure digest composition with no I/O or replay authority."

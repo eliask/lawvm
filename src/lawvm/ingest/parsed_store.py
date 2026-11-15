@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Any
 
 from lawvm.core.source_document.extraction import SourceManifestation
 from lawvm.core.source_document.ir import SourceDocumentNode
-from lawvm.corpus_store import resolve_farchive_path
+from lawvm.core.farchive_paths import resolve_farchive_path
 
 if TYPE_CHECKING:
     from lawvm.core.source_document.adjudication import Adjudication
