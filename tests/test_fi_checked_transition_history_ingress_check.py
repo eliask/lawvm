@@ -8486,6 +8486,204 @@ def two_wave_composition() -> _TwoWaveCompositionFixture:
     )
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class _SingleWaveCompositionFixture:
+    base: IRStatute
+    base_enacted_date: str
+    operations: tuple[LegalOperation, ...]
+    temporal_events: tuple[TemporalEvent, ...]
+    migration_events: tuple[MigrationEvent, ...]
+    initial_snapshot: ImmutableIRStateSnapshot
+    initial_revision: int
+    final_revision: int
+    real_phase: FinlandProcessPhaseResult
+    composition: TimelineCheckedHistoryComposition
+    expected_population: TimelineCheckedHistoryCompositionExpectedPopulation
+
+
+@pytest.fixture(scope="module")
+def single_wave_composition() -> _SingleWaveCompositionFixture:
+    """One real retained 2026/87 wave through the production process lane.
+
+    The protected replay assembly refuses this family on the composed-history
+    route; the live positive is the selected cut. The lower-level process lane
+    still produces the checked wave evidence, and this fixture binds it to a
+    genuine one-wave composition so the Core compile-output checks can run.
+    """
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping FI composition path")
+    corpus = get_corpus()
+    parent_xml = corpus.read_source("2023/127")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    archive = Farchive(str(_FINLEX_ARCHIVE), readonly=True)
+    source_store = TransparentCorpusStore(archive, cache_only=True)
+    initial_state = ReplayState(ir=context.base_ir)
+
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+    )
+
+    captured_requests: list[ProcessAmendmentRequest] = []
+    real_process = process_pipeline_module.process_muutoslaki
+
+    def _capture_request(
+        request: ProcessAmendmentRequest,
+        sinks: ProcessAmendmentSinks | None = None,
+    ) -> PhaseResult[ReplayState]:
+        if request.amendment_id == "2026/87":
+            captured_requests.append(request)
+        return real_process(request, sinks)
+
+    with pytest.MonkeyPatch.context() as capture_patch:
+        capture_patch.setattr(
+            process_pipeline_module,
+            "process_muutoslaki",
+            _capture_request,
+        )
+        try:
+            replay_entrypoint_module.replay_xml(
+                request=ReplayXmlRequest(
+                    parent_id="2023/127",
+                    mode="legal_pit",
+                    as_of="2026-01-26",
+                    quiet=True,
+                    build_full_products=False,
+                )
+            )
+        except TransparentDirectSectionFamilyAssemblyRefusal:
+            # The protected route refuses the composed-history positive after
+            # the real process call; the captured request is what we need.
+            pass
+    assert len(captured_requests) == 1
+    real_request = dataclasses.replace(
+        captured_requests[0],
+        strict_profile=default_finland_strict_profile(),
+    )
+
+    real_operations: list[LegalOperation] = []
+    real_source_formula_results: list[FinlandSourceFormulaOccurrenceResult] = []
+    real_phase = process_pipeline_module.process_muutoslaki(
+        real_request,
+        ProcessAmendmentSinks(
+            lo_ops_out=real_operations,
+            source_formula_occurrence_results_out=real_source_formula_results,
+        ),
+    )
+    archive.close()
+    assert type(real_phase) is FinlandProcessPhaseResult
+    assert len(real_phase.expected_source_waves) == 1
+    assert len(real_phase.checked_transition_history_evidence) == 1
+    expected_wave = real_phase.expected_source_waves[0]
+    wave = real_phase.checked_transition_history_evidence[0].wave_evidence
+
+    initial_snapshot = ImmutableIRStateSnapshot(
+        exclusively_owned_root=context.base_ir
+    )
+    final_snapshot = ImmutableIRStateSnapshot(
+        exclusively_owned_root=real_phase.output.ir
+    )
+    run_input = TimelineCheckedHistoryCompositionRunInput(
+        selected_source_work_ids=("2026/87",),
+        expected_waves=(expected_wave,),
+        waves=(wave,),
+        initial_state_root=initial_snapshot.snapshot_root,
+        initial_revision=initial_state.revision,
+        final_state_root=final_snapshot.snapshot_root,
+        final_revision=real_phase.output.revision,
+    )
+    intervals = (
+        TimelineHistoryCompositionOrdinaryInterval(
+            before_source_subject_root=None,
+            after_source_subject_root=expected_wave.source_subject_root,
+            before_state_root=initial_snapshot.snapshot_root,
+            after_state_root=wave.process_pre_state_root,
+            before_revision=initial_state.revision,
+            after_revision=wave.process_pre_revision,
+            operation_occurrence_roots=(),
+            temporal_event_occurrence_roots=(),
+            migration_event_occurrence_roots=(),
+        ),
+        TimelineHistoryCompositionOrdinaryInterval(
+            before_source_subject_root=expected_wave.source_subject_root,
+            after_source_subject_root=None,
+            before_state_root=wave.process_post_state_root,
+            after_state_root=final_snapshot.snapshot_root,
+            before_revision=wave.process_post_revision,
+            after_revision=real_phase.output.revision,
+            operation_occurrence_roots=(),
+            temporal_event_occurrence_roots=(),
+            migration_event_occurrence_roots=(),
+        ),
+    )
+    base = IRStatute(
+        statute_id="2023/127",
+        title=context.title,
+        body=context.base_ir,
+        metadata={"enacted_date": context.issue_date},
+    )
+    compiler_input = _build_timeline_compilation_input_account(
+        base,
+        tuple(real_operations),
+        base_date="",
+        base_enacted_date=context.issue_date,
+        label_norm=fi_label_norm,
+        label_normalization_policy_id=None,
+        temporal_events=real_phase.temporal_events,
+        authority_context=DEFAULT_ENACTED_CONTEXT,
+        authorizations=(),
+        migration_events=real_phase.migration_events,
+    )
+    expected_population = TimelineCheckedHistoryCompositionExpectedPopulation(
+        affected_work_id="2023/127",
+        source_run_root=run_input.source_run_root,
+        compiler_input_account_root=compiler_input.account_root,
+        base_value_root=compiler_input.base_root,
+        base_snapshot_root=initial_snapshot.snapshot_root,
+        base_revision=initial_state.revision,
+        final_snapshot_root=final_snapshot.snapshot_root,
+        final_revision=real_phase.output.revision,
+        waves=(expected_wave,),
+        ordinary_intervals=intervals,
+    )
+    composition = TimelineCheckedHistoryComposition(
+        expected_population=expected_population,
+        waves=(wave,),
+        ordinary_intervals=intervals,
+    )
+    return _SingleWaveCompositionFixture(
+        base=base,
+        base_enacted_date=context.issue_date,
+        operations=tuple(real_operations),
+        temporal_events=real_phase.temporal_events,
+        migration_events=real_phase.migration_events,
+        initial_snapshot=initial_snapshot,
+        initial_revision=initial_state.revision,
+        final_revision=real_phase.output.revision,
+        real_phase=real_phase,
+        composition=composition,
+        expected_population=expected_population,
+    )
+
+
+def _compile_single_wave_composition(
+    fixture: _SingleWaveCompositionFixture,
+) -> TimelineCompilationResult:
+    return timeline_module.compile_timelines_ex(
+        fixture.base,
+        list(fixture.operations),
+        base_enacted_date=fixture.base_enacted_date,
+        label_norm=fi_label_norm,
+        temporal_events=fixture.temporal_events,
+        authority_context=DEFAULT_ENACTED_CONTEXT,
+        migration_events=fixture.migration_events,
+        checked_history_composition=fixture.composition,
+        checked_history_composition_expected_population=fixture.expected_population,
+    )
+
+
 def test_parent_replay_retention_request_preserves_checked_process_custody() -> None:
     """Retention controls do not select a different semantic process lane."""
 

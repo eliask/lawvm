@@ -108,13 +108,15 @@ from tests.test_timeline_output_verification import _mutated_account_product
 from tests.test_fi_checked_transition_history_ingress_check import (
     _ObservedParentCoreReceivingCall,
     _ParentReceivingPositiveWitness,
+    _SingleWaveCompositionFixture,
     _TwoWaveCompositionFixture,
-    _build_parent_singleton_witness,
     _build_parent_mixed_five_positive_witness,
     _build_parent_positive_two_wave_witness,
     _compile_composition_fixture,
+    _compile_single_wave_composition,
     _frozen_product_with_composition_projection,
     _relation_with_invalid_carried_heading_claim,
+    single_wave_composition,
     two_wave_composition,
 )
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
@@ -1297,16 +1299,17 @@ def test_compile_refuses_coherent_composition_substitution_at_finish(
 
 
 def test_compile_return_verifier_refuses_singleton_under_multiwave_profile(
+    request: pytest.FixtureRequest,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The real Core compile path rejects a one-wave product labeled as v9."""
 
-    witness = _build_parent_singleton_witness()
-    core_call = witness.core_receiver_originals[0]
-    composition = core_call.actual_checked_history_composition
-    expected_population = core_call.actual_checked_history_expected_population
-    product = witness.compilation_result.frozen_output_product
-    assert composition is not None and expected_population is not None
+    fixture = cast(
+        _SingleWaveCompositionFixture,
+        request.getfixturevalue(single_wave_composition.__name__),
+    )
+    original_result = _compile_single_wave_composition(fixture)
+    product = original_result.frozen_output_product
     assert product is not None
     projection_bytes = product.output_account.checked_history_composition_expectation
     assert type(projection_bytes) is bytes
@@ -1333,31 +1336,8 @@ def test_compile_return_verifier_refuses_singleton_under_multiwave_profile(
         "finish",
         finish_with_legacy_profile,
     )
-    assert core_call.actual_operations is not None
-    assert core_call.actual_temporal_events is not None
-    assert core_call.actual_migration_events is not None
-    assert core_call.actual_authority_context is not None
-    assert core_call.actual_authorizations is not None
-    assert core_call.actual_base_date is not None
-    assert core_call.actual_base_enacted_date is not None
     with pytest.raises(TimelineOutputVerificationRefusal) as refusal:
-        compile_timelines_ex(
-            core_call.actual_base,
-            list(core_call.actual_operations),
-            base_date=core_call.actual_base_date,
-            base_enacted_date=core_call.actual_base_enacted_date,
-            label_norm=fi_label_norm,
-            temporal_events=core_call.actual_temporal_events,
-            authority_context=core_call.actual_authority_context,
-            authorizations=core_call.actual_authorizations,
-            migration_events=core_call.actual_migration_events,
-            label_normalization_policy_id=(
-                core_call.actual_label_normalization_policy_id
-            ),
-            parent_composition_receiving_input=core_call.receiving_input,
-            checked_history_composition=composition,
-            checked_history_composition_expected_population=expected_population,
-        )
+        _compile_single_wave_composition(fixture)
 
     assert refusal.value.disagreement.code is (
         TimelineOutputVerificationDisagreementCode.OUTPUT_KEY
@@ -1399,10 +1379,12 @@ def test_checked_composition_freezer_and_validators_capture_root_owners(
         original_pit_date,
         base=fixture.base,
     )
-    singleton_original = _build_parent_singleton_witness()
-    singleton_original_product = _frozen_product(
-        singleton_original.compilation_result
+    singleton_fixture = cast(
+        _SingleWaveCompositionFixture,
+        request.getfixturevalue(single_wave_composition.__name__),
     )
+    singleton_original = _compile_single_wave_composition(singleton_fixture)
+    singleton_original_product = _frozen_product(singleton_original)
     singleton_original_output_entry = (
         singleton_original_product.root_inventory.output_account
     )
@@ -1412,17 +1394,12 @@ def test_checked_composition_freezer_and_validators_capture_root_owners(
     assert singleton_original_output_entry.profile == (
         timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_PROFILE
     )
-    singleton_core_population = (
-        singleton_original.core_receiver_originals[0]
-        .actual_checked_history_expected_population
-    )
-    assert singleton_core_population is not None
-    singleton_pit_date = singleton_core_population.waves[0].effective_date
+    singleton_pit_date = singleton_fixture.expected_population.waves[0].effective_date
     assert type(singleton_pit_date) is str
     singleton_original_pit = materialize_compiled_pit_ex(
-        singleton_original.compilation_result,
+        singleton_original,
         singleton_pit_date,
-        base=singleton_original.actual_base,
+        base=singleton_fixture.base,
         label_norm=fi_label_norm,
     )
 
@@ -1524,10 +1501,8 @@ def test_checked_composition_freezer_and_validators_capture_root_owners(
         original_pit.issues,
     )
 
-    singleton_rebound = _build_parent_singleton_witness()
-    singleton_rebound_product = _frozen_product(
-        singleton_rebound.compilation_result
-    )
+    singleton_rebound = _compile_single_wave_composition(singleton_fixture)
+    singleton_rebound_product = _frozen_product(singleton_rebound)
     singleton_rebound_output_entry = (
         singleton_rebound_product.root_inventory.output_account
     )
@@ -1549,20 +1524,21 @@ def test_checked_composition_freezer_and_validators_capture_root_owners(
     assert singleton_rebound_output_entry.baseline_root == (
         singleton_original_output_entry.baseline_root
     )
-    assert type(
-        singleton_rebound.compilation_result.output_verification_agreement
-    ) is TimelineOutputVerificationAgreement
+    assert (
+        type(singleton_rebound.output_verification_agreement)
+        is TimelineOutputVerificationAgreement
+    )
     assert type(
         verify_timeline_frozen_output(singleton_rebound_product)
     ) is TimelineOutputVerificationAgreement
     assert (
-        singleton_rebound.compilation_result.checked_history_output_binding_agreement
-        == singleton_original.compilation_result.checked_history_output_binding_agreement
+        singleton_rebound.checked_history_output_binding_agreement
+        == singleton_original.checked_history_output_binding_agreement
     )
     singleton_rebound_pit = materialize_compiled_pit_ex(
-        singleton_rebound.compilation_result,
+        singleton_rebound,
         singleton_pit_date,
-        base=singleton_rebound.actual_base,
+        base=singleton_fixture.base,
         label_norm=fi_label_norm,
     )
     assert (
@@ -2255,11 +2231,16 @@ def test_zero_wave_influence_profile_refuses_v8_v9_v10_mislabel() -> None:
         )
 
 
-def test_zero_wave_influence_profile_refuses_nonzero_wave_cardinality() -> None:
+def test_zero_wave_influence_profile_refuses_nonzero_wave_cardinality(
+    request: pytest.FixtureRequest,
+) -> None:
     """The v11 profile cannot be used to launder a successful checked wave."""
 
-    witness = _build_parent_singleton_witness()
-    product = witness.compilation_result.frozen_output_product
+    fixture = cast(
+        _SingleWaveCompositionFixture,
+        request.getfixturevalue(single_wave_composition.__name__),
+    )
+    product = _compile_single_wave_composition(fixture).frozen_output_product
     assert product is not None
     projection_bytes = product.output_account.checked_history_composition_expectation
     assert type(projection_bytes) is bytes
