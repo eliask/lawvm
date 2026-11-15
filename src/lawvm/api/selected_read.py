@@ -196,7 +196,7 @@ def state_payload_for_outcome(
             "structured_content_hash": "",
             "derived_state_hash": "",
         },
-        "selection": {"status": status},
+        "selection": {"selection_status": status},
     }
     return payload
 

@@ -74,7 +74,8 @@ def _state_summary(payload: Any) -> dict[str, JsonValue]:
             out["projection_loss_receipt"] = receipt
     selection = payload.get("selection")
     if isinstance(selection, Mapping):
-        out["selection"] = {"status": to_jsonable(selection.get("status"))}
+        selection_status = selection.get("selection_status", selection.get("status"))
+        out["selection"] = {"selection_status": to_jsonable(selection_status)}
     lineage = payload.get("lineage")
     if isinstance(lineage, Mapping):
         out["lineage"] = {"status": to_jsonable(lineage.get("status"))}

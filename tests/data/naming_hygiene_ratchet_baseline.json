@@ -3,7 +3,7 @@
   "bare_status_counts": {
     "src/lawvm/api/app.py": 1,
     "src/lawvm/api/domain.py": 2,
-    "src/lawvm/api/projection.py": 2,
+    "src/lawvm/api/projection.py": 1,
     "src/lawvm/core/akn_projection.py": 2,
     "src/lawvm/core/apply_seam.py": 5,
     "src/lawvm/core/authority_verifier.py": 8,
@@ -550,5 +550,5 @@
     "lawvm.work_inventory_row.v0",
     "lawvm.work_versions.v1"
   ],
-  "total_bare_status": 371
+  "total_bare_status": 370
 }
