@@ -2659,7 +2659,13 @@ def test_materialize_pit_keeps_deep_chapter_descendant_absent_from_later_part_pa
     assert "159 § migrated section" in text
 
 
-def test_materialize_pit_removes_unique_shallow_section_alias_after_deeper_projection() -> None:
+def test_materialize_pit_keeps_shallow_section_at_own_address_when_only_label_matches() -> None:
+    """Shared section labels are not a snapshot relation.
+
+    A part-less chapter/section address and a deeper part/chapter/section
+    address with the same label stay where they were selected unless an
+    explicit migration projects one onto the other.
+    """
     shallow_addr = LegalAddress(path=(("chapter", "1"), ("section", "159")))
     part_addr = LegalAddress(path=(("part", "4"),))
     chapter_addr = LegalAddress(path=(("part", "4"), ("chapter", "18")))
@@ -2724,7 +2730,7 @@ def test_materialize_pit_removes_unique_shallow_section_alias_after_deeper_proje
     text = irnode_to_text(pit.body)
 
     assert "159 § deeper projected section" in text
-    assert "stale shallow alias" not in text
+    assert "159 § stale shallow alias" in text
 
 
 def test_materialize_pit_keeps_unique_shallow_section_tombstone_after_deeper_projection() -> None:
