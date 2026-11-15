@@ -435,6 +435,7 @@ def replay_xml_for_test(parent_id: str, **kwargs):
         temporal_events_out=kwargs.pop("temporal_events_out", None),
         source_pathologies_out=kwargs.pop("source_pathologies_out", None),
         migration_ledger=kwargs.pop("migration_ledger", None),
+        checkpoint_findings_out=kwargs.pop("checkpoint_findings_out", None),
         source_group_binding_results_out=kwargs.pop(
             "source_group_binding_results_out",
             None,

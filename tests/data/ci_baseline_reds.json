@@ -10,10 +10,6 @@
       "signature": "lawvm.finland.replay_entrypoint.FinlandParentCompositionReceivingOutcomeRefusal: FI_PARENT_COMPOSITION_RECEIVING_OUTCOME_REFUSED: parent_source_terminal_unresolved:source_terminals"
     },
     {
-      "node_id": "tests.test_fi_apply::test_41a_pending_version_wave_materializes_proved_2018_wave_and_refuses_2019_wave",
-      "signature": "lawvm.finland.replay_entrypoint.FinlandParentCompositionReceivingOutcomeRefusal: FI_PARENT_COMPOSITION_RECEIVING_OUTCOME_REFUSED: parent_source_terminal_unresolved:source_terminals"
-    },
-    {
       "node_id": "tests.test_fi_apply::test_real_1960_170_failed_events_are_no_write_accounted",
       "signature": "lawvm.core.promotion_chain_carriers.execution_subject.UnrepresentableSubjectError: EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT: FI composite projection scope/target chapter is incom"
     },

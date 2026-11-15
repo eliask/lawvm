@@ -25015,23 +25015,230 @@ def test_atomic_subsection_wave_accepts_distinct_typed_destination_replacements(
     } == {move_two.op_id, move_three.op_id, move_four.op_id}
 
 
-def test_41a_pending_version_wave_materializes_proved_2018_wave_and_refuses_2019_wave() -> None:
-    from lawvm.tools.section_keys import extract_ir_sections
+def test_atomic_subsection_wave_schedules_single_insert_displacement() -> None:
+    """One relabel plus a head INSERT is the minimal displacement wave."""
+
+    from lawvm.finland.relabel_identity import (
+        plan_atomic_subsection_relabel_waves,
+    )
+
+    parent_path = (("chapter", "1"), ("section", "4"))
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(
+                    _sec(
+                        "4",
+                        _sub("1", _content("old one")),
+                        _sub("2", _content("old two")),
+                    ),
+                ),
+            )
+        )
+    )
+    move_two = _atomic_subsection_relabel_rop(
+        parent_path=parent_path,
+        source_label="2",
+        destination_label="3",
+    )
+    insert_two = _atomic_subsection_insert_rop(
+        parent_path=parent_path,
+        label="2",
+    )
+    replace_three = _atomic_subsection_replace_rop(
+        parent_path=parent_path,
+        target_label="3",
+        recognizer_id=RecognizerId.REBASE_REPLACED_RENUMBER_SOURCE,
+    )
+
+    accepted = plan_atomic_subsection_relabel_waves(
+        [insert_two, replace_three, move_two],
+        amendment_id="2023/1173",
+        state=state,
+        replay_history_ops=[],
+    )
+
+    assert not accepted.blocks
+    assert [rop.op_id for rop in accepted.ordered_ops] == [
+        move_two.op_id,
+        insert_two.op_id,
+        replace_three.op_id,
+    ]
+    assert {
+        authorization.op_id for authorization in accepted.authorizations
+    } == {move_two.op_id}
+
+
+def test_atomic_subsection_wave_leaves_lone_relabel_ordinary() -> None:
+    """A relabel with no head INSERT is not a withheld displacement wave."""
+
+    from lawvm.finland.relabel_identity import (
+        plan_atomic_subsection_relabel_waves,
+    )
+
+    parent_path = (("chapter", "1"), ("section", "4"))
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(
+                    _sec(
+                        "4",
+                        _sub("2", _content("old two")),
+                        _sub("3", _content("old three")),
+                    ),
+                ),
+            )
+        )
+    )
+    move_two = _atomic_subsection_relabel_rop(
+        parent_path=parent_path,
+        source_label="2",
+        destination_label="3",
+    )
+    unrelated = _atomic_subsection_insert_rop(
+        parent_path=parent_path,
+        label="5",
+    )
+
+    plan = plan_atomic_subsection_relabel_waves(
+        [unrelated, move_two],
+        amendment_id="2023/1173",
+        state=state,
+        replay_history_ops=[],
+    )
+
+    assert not plan.blocks
+    assert [rop.op_id for rop in plan.ordered_ops] == [
+        unrelated.op_id,
+        move_two.op_id,
+    ]
+    assert plan.authorizations == ()
+
+    temporary_head_insert = _atomic_subsection_insert_rop(
+        parent_path=parent_path,
+        label="2",
+    )
+    temporary_head_insert.op = dc_replace(
+        temporary_head_insert.op,
+        is_temporary=True,
+    )
+    temporary_plan = plan_atomic_subsection_relabel_waves(
+        [temporary_head_insert, move_two],
+        amendment_id="2023/1173",
+        state=state,
+        replay_history_ops=[],
+    )
+
+    assert not temporary_plan.blocks
+    assert [rop.op_id for rop in temporary_plan.ordered_ops] == [
+        temporary_head_insert.op_id,
+        move_two.op_id,
+    ]
+    assert temporary_plan.authorizations == ()
+
+
+def test_atomic_subsection_wave_single_displacement_blocks_ambiguous_head_write() -> None:
+    """A second untyped head write keeps the single-edge wave withheld."""
+
+    from lawvm.finland.relabel_identity import (
+        AtomicSubsectionWaveFailureCode,
+        plan_atomic_subsection_relabel_waves,
+    )
+
+    parent_path = (("chapter", "1"), ("section", "4"))
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(
+                    _sec(
+                        "4",
+                        _sub("2", _content("old two")),
+                    ),
+                ),
+            )
+        )
+    )
+    move_two = _atomic_subsection_relabel_rop(
+        parent_path=parent_path,
+        source_label="2",
+        destination_label="3",
+    )
+    insert_two = _atomic_subsection_insert_rop(
+        parent_path=parent_path,
+        label="2",
+    )
+    ambiguous_head_replace = _atomic_subsection_replace_rop(
+        parent_path=parent_path,
+        target_label="2",
+    )
+
+    blocked = plan_atomic_subsection_relabel_waves(
+        [insert_two, ambiguous_head_replace, move_two],
+        amendment_id="2023/1173",
+        state=state,
+        replay_history_ops=[],
+    )
+
+    assert not blocked.authorizations
+    assert [block.failure_code for block in blocked.blocks] == [
+        AtomicSubsectionWaveFailureCode.POST_WAVE_WRITE_AMBIGUOUS
+    ]
+
+
+@pytest.fixture(scope="module")
+def pending_41a_witness() -> SimpleNamespace:
+    from lawvm.finland.replay_entrypoint import (
+        FinlandParentCompositionReceivingOutcomeRefusal,
+    )
     from tests.corpus_pin_helpers import replay_xml_for_test
 
     failed_ops: list[FailedOp] = []
     migration_events: list[Any] = []
-
-    result = replay_xml_for_test(
-        "2008/878",
-        as_of="2019-07-22",
-        mode="legal_pit",
-        quiet=True,
-        failed_ops_out=failed_ops,
-        migration_ledger=migration_events,
+    checkpoint_findings: list[Finding] = []
+    with pytest.raises(
+        FinlandParentCompositionReceivingOutcomeRefusal
+    ) as raised:
+        replay_xml_for_test(
+            "2008/878",
+            as_of="2019-07-22",
+            mode="legal_pit",
+            quiet=True,
+            failed_ops_out=failed_ops,
+            migration_ledger=migration_events,
+            checkpoint_findings_out=checkpoint_findings,
+        )
+    refusal = raised.value
+    return SimpleNamespace(
+        refusal=refusal,
+        terminals=tuple(
+            refusal.finland_disagreement.candidate.source_terminals
+        ),
+        failed_ops=tuple(failed_ops),
+        migration_events=tuple(migration_events),
+        findings=tuple(checkpoint_findings),
     )
 
-    section = extract_ir_sections(result.ir)["chapter:4/section:41a"]
+
+def test_41a_pending_version_wave_materializes_proved_2018_wave(
+    pending_41a_witness: SimpleNamespace,
+) -> None:
+    from lawvm.tools.section_keys import extract_ir_sections
+
+    terminal = next(
+        terminal
+        for terminal in pending_41a_witness.terminals
+        if terminal.source_work_id == "2018/1229"
+    )
+    assert terminal.returned_state is not None
+    section = extract_ir_sections(
+        terminal.returned_state.to_ir_node()
+    )["chapter:4/section:41a"]
     subsections = tuple(
         child
         for child in section.children
@@ -25050,7 +25257,7 @@ def test_41a_pending_version_wave_materializes_proved_2018_wave_and_refuses_2019
     section_path = (("chapter", "4"), ("section", "41a"))
     wave_events = tuple(
         event
-        for event in migration_events
+        for event in pending_41a_witness.migration_events
         if event.source_statute == "2018/1229"
         and event.from_address.path[:2] == section_path
     )
@@ -25067,23 +25274,52 @@ def test_41a_pending_version_wave_materializes_proved_2018_wave_and_refuses_2019
     )
     assert [
         failed
-        for failed in failed_ops
+        for failed in pending_41a_witness.failed_ops
         if failed.amendment_id == "2018/1229"
         and failed.target_section == "41a"
     ] == []
+
+
+def test_41a_pending_version_wave_refuses_2019_wave(
+    pending_41a_witness: SimpleNamespace,
+) -> None:
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentSourceTerminalKind,
+    )
+    from lawvm.tools.section_keys import extract_ir_sections
+
+    refusal = pending_41a_witness.refusal
+    assert refusal.finland_disagreement.findings[0].path == (
+        "source_terminals[47].terminal_kind"
+    )
+    terminal = next(
+        terminal
+        for terminal in pending_41a_witness.terminals
+        if terminal.source_work_id == "2019/215"
+    )
+    assert terminal.terminal_kind is FinlandParentSourceTerminalKind.REJECTED
+    assert terminal.input_state is not None
+    assert terminal.returned_state is not None
+    returned_section = extract_ir_sections(
+        terminal.returned_state.to_ir_node()
+    )["chapter:4/section:41a"]
+    assert tuple(
+        child.label
+        for child in returned_section.children
+        if child.kind is IRNodeKind.SUBSECTION
+    ) == tuple(str(number) for number in range(1, 14))
+
+    section_path = (("chapter", "4"), ("section", "41a"))
     pending_version_failures = tuple(
         failed
-        for failed in failed_ops
+        for failed in pending_41a_witness.failed_ops
         if failed.amendment_id == "2019/215"
         and failed.target_section == "41a"
     )
     assert {
         failed.reason_code for failed in pending_version_failures
     } == {
-        (
-            "fi.atomic_subsection_relabel_wave.v1."
-            "source_slot_missing_or_ambiguous"
-        )
+        "fi.atomic_subsection_relabel_wave.v1.temporal_identity_mismatch"
     }
     assert {
         failed.description for failed in pending_version_failures
@@ -25095,19 +25331,23 @@ def test_41a_pending_version_wave_materializes_proved_2018_wave_and_refuses_2019
     }
     assert [
         event
-        for event in migration_events
+        for event in pending_41a_witness.migration_events
         if event.source_statute == "2019/215"
         and event.from_address.path[:2] == section_path
     ] == []
     pending_version_blocks = tuple(
         finding
-        for finding in result.findings
+        for finding in pending_41a_witness.findings
         if finding.source_statute == "2019/215"
         and finding.kind
         == "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED"
         and finding.detail.get("parent_path") == section_path
     )
     assert len(pending_version_blocks) == 4
+    assert {
+        finding.detail.get("failure_code")
+        for finding in pending_version_blocks
+    } == {"temporal_identity_mismatch"}
     assert {
         finding.detail.get("wave_id")
         for finding in pending_version_blocks
@@ -25118,6 +25358,19 @@ def test_41a_pending_version_wave_materializes_proved_2018_wave_and_refuses_2019
         )
     }
     assert all(finding.blocking for finding in pending_version_blocks)
+    blocked_member_ids = {
+        member_id
+        for finding in pending_version_blocks
+        for member_id in finding.detail.get("member_op_ids", ())
+    }
+    assert blocked_member_ids
+    process_evidence = terminal.process_evidence
+    assert process_evidence is not None
+    assert [
+        receipt
+        for receipt in process_evidence.attempted_write_receipts
+        if receipt.op_id in blocked_member_ids
+    ] == []
 
 
 def test_atomic_subsection_wave_live_terminal_blocks_full_production_path() -> None:

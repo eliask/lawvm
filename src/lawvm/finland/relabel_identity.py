@@ -530,13 +530,20 @@ def plan_atomic_subsection_relabel_waves(
 ) -> AtomicSubsectionWavePlan:
     """Preflight and schedule exact same-parent subsection relabel waves.
 
-    A candidate is a connected chain of at least two typed subsection
-    ``Relabel`` operations plus exactly one same-source INSERT into the vacated
-    head slot.  The chain is scheduled destination-vacating-first, followed by
-    the INSERT and then zero or more typed REPLACEs, at most one for each
-    distinct chain destination.  An occupied terminal destination is admitted
-    only through the exact typed replay-history proof.  Every candidate failure
-    blocks all operations touching the wave slots.
+    A candidate is a connected chain of typed subsection ``Relabel`` operations
+    plus exactly one same-source INSERT into the vacated head slot.  A chain of
+    at least two relabels is always a candidate.  A single relabel is a
+    candidate only when the same group also inserts into its head: that is the
+    ``lisätään uusi N momentti, jolloin muutettu N momentti siirtyy N+1
+    momentiksi`` shape, where the INSERT and the relabel must be scheduled as
+    one displacement.  A lone relabel with no head INSERT stays an ordinary
+    operation and is neither reordered nor blocked here.
+
+    The chain is scheduled destination-vacating-first, followed by the INSERT
+    and then zero or more typed REPLACEs, at most one for each distinct chain
+    destination.  An occupied terminal destination is admitted only through
+    the exact typed replay-history proof.  Every candidate failure blocks all
+    operations touching the wave slots.
     """
     edges_by_parent: dict[Path, list[_SubsectionRelabelEdge]] = {}
     global_op_id_counts: dict[str, int] = {}
@@ -556,7 +563,41 @@ def plan_atomic_subsection_relabel_waves(
     for parent_path, parent_edges_list in edges_by_parent.items():
         for edges in _connected_edge_components(tuple(parent_edges_list)):
             if len(edges) < 2:
-                continue
+                if len(edges) != 1:
+                    continue
+                # A single insert-displacement edge is a wave only when the
+                # same group inserts into its vacated head. Without that INSERT
+                # the relabel is an ordinary operation, not a missing-member
+                # candidate. Same-source custody keeps unrelated head writes
+                # from turning a lone relabel into a blocked wave.
+                edge = edges[0]
+                edge_source = edge.rop.resolved_op_source
+                edge_temporal = (
+                    (
+                        edge_source.statute_id,
+                        edge_source.effective or edge_source.enacted,
+                    )
+                    if edge_source is not None
+                    else ("", "")
+                )
+                has_same_source_head_insert = any(
+                    rop.is_insert_action
+                    and not rop.op.is_temporary
+                    and _exact_subsection_target(rop)
+                    == (parent_path, edge.source_label)
+                    and (
+                        (insert_source := rop.resolved_op_source)
+                        is not None
+                    )
+                    and (
+                        insert_source.statute_id,
+                        insert_source.effective or insert_source.enacted,
+                    )
+                    == edge_temporal
+                    for rop in resolved
+                )
+                if not has_same_source_head_insert:
+                    continue
             labels = frozenset(
                 label
                 for edge in edges
