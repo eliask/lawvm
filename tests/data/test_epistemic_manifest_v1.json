@@ -28968,18 +28968,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_amendment_index.py::test_ensure_amendment_index_adopts_current_schema_csv_when_meta_missing",
-      "phase": "source_pathology_authorization",
-      "categories": [
-        "production_path_liveness"
-      ],
-      "basis": "hermetic current-schema cache fixture drives ensure_amendment_index and checks metadata adoption without rebuild",
-      "source_or_reviewer": "Python-audit amendment-index review inspected by complexity-reduction/test-evidence",
-      "proposition": "a valid current-schema CSV is adopted and fingerprint metadata is written without invoking the builder",
-      "independence": "builder non-invocation, metadata schema, and source fingerprint are asserted at the production boundary",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_fi_amendment_index.py::test_ensure_amendment_index_rechecks_cache_after_acquiring_lock",
       "phase": "source_pathology_authorization",
       "categories": [
