@@ -213,7 +213,9 @@ def _supplemental_required_label_census(
     def _bound_part(chapter_label: str, target_part: str | None) -> str:
         if target_part:
             return canonical_structural_label("part", target_part)
-        declared_parts = parts_by_chapter.get(chapter_label, set())
+        if chapter_label not in parts_by_chapter:
+            return ""
+        declared_parts = parts_by_chapter[chapter_label]
         return next(iter(declared_parts)) if len(declared_parts) == 1 else ""
 
     required: set[tuple[str, str]] = set()

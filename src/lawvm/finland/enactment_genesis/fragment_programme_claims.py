@@ -3077,12 +3077,14 @@ def _apply_plain_section_source_scope_overlay(
                 and construction_ref.compartment is OriginalSourceCompartment.PREFACE
                 and disposition.terminal
                 is OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
-                and text in identity_number_texts.get(atom.revision_id, set())
+                and atom.revision_id in identity_number_texts
+                and text in identity_number_texts[atom.revision_id]
             ):
                 rule_id = FPCP_IRREL_DOCUMENT_IDENTITY_V1
             elif (
                 type(construction_ref) is WorkTitleEvidence
-                and text in identity_title_texts.get(atom.revision_id, set())
+                and atom.revision_id in identity_title_texts
+                and text in identity_title_texts[atom.revision_id]
             ):
                 rule_id = FPCP_IRREL_DOCUMENT_IDENTITY_V1
             elif (
@@ -3090,7 +3092,10 @@ def _apply_plain_section_source_scope_overlay(
                 is OriginalSourceDispositionKind.LEGAL_CONTRIBUTION
                 and atom.section_eid is not None
             ):
-                unit = units_by_revision.get(atom.revision_id, {}).get(atom.unit_id)
+                if atom.revision_id in units_by_revision:
+                    unit = units_by_revision[atom.revision_id].get(atom.unit_id)
+                else:
+                    unit = None
                 if unit is not None:
                     if unit.local_name == "heading":
                         rule_id = FPCP_IRREL_SECTION_HEADING_NO_CLAIM_V1

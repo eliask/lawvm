@@ -412,7 +412,12 @@ def _partition_required_real_chapters(
         if occurrence_count <= 1:
             creatable.add((part_label, chapter_label))
             continue
-        owner_labels = declaration_parts.get(chapter_label, ())
+        if chapter_label not in declaration_parts:
+            raise ValueError(
+                "chapter declaration part census missing counted label "
+                f"{chapter_label!r}"
+            )
+        owner_labels = declaration_parts[chapter_label]
         owners = ",".join(
             f"{owner_part or '-'}/{chapter_label}" for owner_part in owner_labels
         )
@@ -1008,7 +1013,10 @@ def _migrate_flat_sections_into_source_chapters(
             continue
         if (section_label, chapter_label) in accounted_candidates:
             continue
-        candidate_refs = move_source_refs.get(section_label, set())
+        if section_label in move_source_refs:
+            candidate_refs = move_source_refs[section_label]
+        else:
+            candidate_refs = set()
         if occurrences.get(chapter_label, 0) > 1 or len(candidate_refs) > 1:
             reason = ChapterMembershipSkipReason.AMBIGUOUS_MOVE_DESTINATION
             detail = (

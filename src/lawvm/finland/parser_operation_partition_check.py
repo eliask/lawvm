@@ -929,7 +929,10 @@ def _admit_named_chapter_scope_enrichment(
         _is_exact_scope_recovery_provenance(admitted_provenance, tag=tag)
     ):
         return None
-    allowed_witness_rules = _NAMED_SCOPE_WITNESS_RULES.get(tag, frozenset())
+    if tag in _NAMED_SCOPE_WITNESS_RULES:
+        allowed_witness_rules = _NAMED_SCOPE_WITNESS_RULES[tag]
+    else:
+        allowed_witness_rules = frozenset()
     lo_witness_rule_id = after_lo.witness_rule_id
     if (
         lo_witness_rule_id != expected_lo.witness_rule_id

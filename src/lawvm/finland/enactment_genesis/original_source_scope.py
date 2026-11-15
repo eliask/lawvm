@@ -562,7 +562,9 @@ def _presentational_attribute_value(
     value = values[0]
     if name == "class":
         tokens = value.split()
-        allowed = _PRESENTATIONAL_CLASS_TOKENS.get(unit.local_name, frozenset())
+        if unit.local_name not in _PRESENTATIONAL_CLASS_TOKENS:
+            return False
+        allowed = _PRESENTATIONAL_CLASS_TOKENS[unit.local_name]
         return bool(tokens) and all(token in allowed for token in tokens)
     if name == WRAPPER_OUTLINE_ATTR_EXPANDED:
         return unit.unit_id in index.wrapper_units and value in _PROVISIONS_WRAPPER_OUTLINES
