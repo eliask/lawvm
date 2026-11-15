@@ -1378,6 +1378,12 @@ _RESOLVED_OP_DISPOSITIONS: dict[str, str] = {
     "_source_descendant_scope_result": _PROJECTED,
     "intent": _PROJECTED,
     "_provenance": _PROJECTED,  # -> execution_provenance
+    # Sparse source-LO transport proof: the executed operation is already the
+    # transported `lo` selected by the lowerer, and
+    # `checked_transition_history_ingress_check` re-checks this proof against
+    # the original preparation before emission.  The v0 projection does not
+    # read the evidence a second time.
+    "source_lo_transport": _DERIVED,
     "_stamped_recognizers": _DERIVED,
     "_from_fallback": _DERIVED,
 }
