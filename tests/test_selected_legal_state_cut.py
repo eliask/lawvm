@@ -372,10 +372,12 @@ def test_checker_rejects_a_forged_vacancy_for_a_non_exact_deletion(
     real = compute_selected_legal_state(request)
     assert type(real) is MaterializationUnavailable
 
+    base = request.base
+    assert type(base) is CheckedBaseLegalState
     selected = owner._select_locus(row, "2100-01-01")
     forged_cut = owner.selected_legal_state_cut(
         request_root=owner.selected_legal_state_request_root(request),
-        base_value_root=request.base.value.value_root,
+        base_value_root=base.value.value_root,
         loci=(
             owner._cut_locus(
                 selected.address,
