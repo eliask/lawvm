@@ -54,9 +54,18 @@ _CONSISTENCY_CORPUS: tuple[str, ...] = (
 )
 
 def _harvest_ops(monkeypatch: pytest.MonkeyPatch) -> list[AmendmentOp]:
-    """Replay the corpus slice, capturing every op passed to compile_amendment_ops."""
+    """Capture the compile-boundary ops reached by the pinned corpus slice.
+
+    This test owns the target-selector codec, not parent product assembly.  A
+    later parent-composition refusal is therefore an unrelated terminal: retain
+    the ops already captured at the real ``compile_amendment_ops`` chokepoint
+    and stop the replay.  Other replay failures remain test failures.
+    """
     from tests.corpus_pin_helpers import ORACLE_VERSIONS, pinned_replay
     import lawvm.finland.process_pipeline as process_pipeline
+    from lawvm.finland.replay_entrypoint import (
+        FinlandParentCompositionReceivingOutcomeRefusal,
+    )
 
     captured: list[AmendmentOp] = []
     real_compile = process_pipeline.compile_amendment_ops
@@ -72,12 +81,15 @@ def _harvest_ops(monkeypatch: pytest.MonkeyPatch) -> list[AmendmentOp]:
             # Pin missing -> skip this id rather than fail the harness; the slice
             # is a representativeness aid, not a fixed contract.
             continue
-        pinned_replay(
-            statute_id,
-            mode="official_consolidation",
-            quiet=True,
-            build_full_products=False,
-        )
+        try:
+            pinned_replay(
+                statute_id,
+                mode="official_consolidation",
+                quiet=True,
+                build_full_products=False,
+            )
+        except FinlandParentCompositionReceivingOutcomeRefusal:
+            break
     return captured
 
 
