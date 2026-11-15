@@ -393,6 +393,41 @@ def test_checker_rejects_a_forged_vacancy_for_a_non_exact_deletion(
     assert "locus_decision" in errors
 
 
+def test_selected_read_payload_keeps_a_vacancy_withheld(
+    single: _Subject,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.api.selected_read import state_payload_for_outcome
+
+    row = _repeal_row()
+    monkeypatch.setattr(
+        owner,
+        "_subject",
+        lambda _request, _base, _history: owner._Subject(
+            loci=(row,),
+            active_influence_roots=(),
+        ),
+    )
+    request = _request(single, "2100-01-01")
+    outcome = compute_selected_legal_state(request)
+    assert type(outcome) is MaterializationWithheld
+
+    payload = state_payload_for_outcome(
+        outcome,
+        statute_id=request.work_id,
+        jurisdiction="fi",
+        provision="1 §",
+        as_of=request.instant,
+        query_type="governing",
+        territory=None,
+        rendered="",
+        provision_found=True,
+    )
+
+    assert payload["provision_status"] == "withheld"
+    assert payload["text"] == {"rendered": "", "available": False}
+
+
 def test_same_instant_committed_contribution_overrides_base_seed() -> None:
     """An explicit checked contribution outranks the base seed at its instant."""
 
