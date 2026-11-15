@@ -31,7 +31,7 @@ from itertools import pairwise
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Literal, TypeVar, assert_never, cast, final, get_args
+from typing import TYPE_CHECKING, ClassVar, Literal, TypeVar, assert_never, final, get_args
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_occurrence import TimelineMapWorkspaceFinishBundle
@@ -13331,11 +13331,13 @@ def _parent_checked_contribution_without_ordinary_attempt_is_proven(
     ):
         return False
     committed_rows = account.member_terminals
-    if any(type(row) is not TimelineCommittedVersionInput for row in committed_rows):
-        return False
     committed = tuple(
-        cast(TimelineCommittedVersionInput, row) for row in committed_rows
+        row
+        for row in committed_rows
+        if type(row) is TimelineCommittedVersionInput
     )
+    if len(committed) != len(committed_rows):
+        return False
     if tuple(row.input_unit_ref for row in committed) != (
         expected.source_member_refs
     ):

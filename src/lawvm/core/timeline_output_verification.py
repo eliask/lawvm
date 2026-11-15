@@ -13007,8 +13007,8 @@ def bind_checked_history_input_to_frozen_output(
 
 def bind_genesis_initial_history_to_frozen_output(
     *,
-    genesis_input: "GenesisInitialHistory",
-    base_seed_account: "TimelineBaseSeedAccount",
+    genesis_input: "GenesisInitialHistory",  # pep649-forward-ref: runtime import cycle with timeline_results
+    base_seed_account: "TimelineBaseSeedAccount",  # pep649-forward-ref: runtime import cycle with timeline_results
     product: TimelineFrozenOutputProductPrimitiveSource,
     output_verification: TimelineOutputVerificationAgreement,
 ) -> (
