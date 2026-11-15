@@ -810,15 +810,22 @@ def test_recorded_digest_receiving_checks_are_live_at_actual_fi_snapshot_consume
     real_query = timeline.materialize_verified_parent_pit_ex
     real_snapshot = timeline.selected_timeline_snapshot_ownership
     originals: list[Any] = []
-    reclassified: list[str] = []
+    classifier_calls: list[str] = []
+    retained_ownership: list[Any] = []
 
     def snapshot(active: Any, **kwargs: Any) -> Any:
         def fallback(version: Any) -> Any:
-            if version == originals[0]:
-                reclassified.append(version.content_hash)
+            classifier_calls.append(version.content_hash)
             return occurrence.classify_timeline_snapshot_ownership(version)
 
-        return real_snapshot(active, **kwargs, _classify_snapshot=fallback)
+        result = real_snapshot(active, **kwargs, _classify_snapshot=fallback)
+        for address, provision_timeline in (kwargs.get("timelines") or {}).items():
+            if any(
+                version == originals[0]
+                for version in provision_timeline.versions
+            ):
+                retained_ownership.append(result[address])
+        return result
 
     def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
         originals.append(compiled.execution_account.operation_executions[0].deltas[0].version)
@@ -847,7 +854,14 @@ def test_recorded_digest_receiving_checks_are_live_at_actual_fi_snapshot_consume
     monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
     run, _kwargs, _args, _original = _honest_ordinary_run(monkeypatch, mode="legal_pit")
     assert len(originals) == 1
-    assert reclassified == [originals[0].content_hash]
+    # The ownership classifier remains live for versions without a retained
+    # fact, but the forged-digest candidate's content now keys to its retained
+    # delta fact, so the original itself is selected from that fact.
+    assert classifier_calls
+    assert originals[0].content_hash not in classifier_calls
+    assert retained_ownership == [
+        occurrence.classify_timeline_snapshot_ownership(originals[0])
+    ]
     assert run.replay_result.products.materialization_stage is not None
 
 
