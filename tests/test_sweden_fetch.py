@@ -6245,12 +6245,16 @@ def _assert_undated_act_does_not_mint_effective_date(archive: _FakeArchive, *, r
     assert event.effective == ""
     assert event.activation_rule is not None
     assert event.activation_rule.kind == "pending_condition"
-    base = parse_se_statute(archive.get(se_rk_current_json_locator("2015:284")), statute_id="2015:284")
-    issues: list[object] = []
+    from lawvm.core.timeline_results import TimelineIssue, Timelines
+
+    base_bytes = archive.get(se_rk_current_json_locator("2015:284"))
+    assert base_bytes is not None
+    base = parse_se_statute(base_bytes, statute_id="2015:284")
+    issues: list[TimelineIssue] = []
     timelines = compile_timelines(base, [op], temporal_events=(event,), issue_sink=issues)
     baseline = compile_timelines(base, [])
 
-    def _snapshot(compiled: object) -> list[tuple[str, str, str]]:
+    def _snapshot(compiled: Timelines) -> list[tuple[str, str, str]]:
         rows: list[tuple[str, str, str]] = []
         for address, timeline in compiled.items():
             for version in timeline.versions:

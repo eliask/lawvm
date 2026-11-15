@@ -33,11 +33,6 @@
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-11-04"
       },
-      "lawvm.finland.original_enactment_source_completeness.package": {
-        "reason": "Added 2026-11-04 after the pinned full replay artifact. Live: production imports reach it through finlex_api and enactment_genesis.original_source_scope. Whether replay-all executes it is unmeasured until the heavy refresh.",
-        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
-        "added_on": "2026-11-04"
-      },
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
         "statement_count_method": "coverage.Coverage().analysis2",

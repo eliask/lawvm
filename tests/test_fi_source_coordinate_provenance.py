@@ -392,9 +392,12 @@ def test_xml_failures_are_typed(raw: bytes, code: FinlandSourceCoordinateTermina
     assert code in _codes(observation)
 
 
-def test_withheld_population_and_default_parser_are_inert() -> None:
+def test_withheld_population_is_not_filled_by_parser_derived_observation() -> None:
+    # The maintained parse may derive one whole-clause observation. That
+    # observation stays inert at this seam: an explicit None is withheld, not
+    # silently replaced by the parser's producer-derived population.
     baseline = parse_clause(_CLAUSE, statute_id=_STATUTE_ID)
-    assert baseline.source_expression_population is None
+    assert baseline.source_expression_population is not None
     witness, selection, parsed = _inputs(_xml())
     observation = build_finland_source_coordinate_provenance(
         raw_bytes=_xml(),

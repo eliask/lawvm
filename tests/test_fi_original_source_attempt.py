@@ -1,0 +1,1158 @@
+"""The farchive main-XML census is the replay attempt's scope operand.
+
+The capture is read from the corpus the attempt already opened. It is not an
+HTTP fetch. History is now compiled privately for the protected route and the
+existing selected-cut owner is checked; the outward publication guard still
+withholds. ``1920/26`` is not a positive answer.
+"""
+
+from dataclasses import replace
+import json
+import sys
+from typing import Any, cast
+
+import pytest
+
+from lawvm.core.selected_legal_state_cut import (
+    BaseOriginUnavailable,
+    LocusOutcome,
+    MaterializationCompleted,
+)
+from lawvm.core.ir import CommittedContributionWriteOrigin, IRStatute
+from lawvm.core.timeline_results import VerifiedTimelineCompilation
+from lawvm.core.address_closed_legal_state import LegalStateScope
+from lawvm.finland.enactment_genesis import FragmentCompositionCheckViolation
+from lawvm.finland.strict_profile import default_finland_strict_profile
+from lawvm.finland.corpus import get_corpus
+from lawvm.finland.archive_store import ArchiveCorpusStore
+from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.finland.ops import get_replay_profile
+from lawvm.finland.original_enactment_source_completeness.absence import (
+    CapturedOriginalPopulation,
+)
+from lawvm.finland.replay_capture import ReplayCaptureSinks
+from lawvm.finland.replay_pipeline import ReplayPlan, ReplaySignalBuffers
+from lawvm.finland.replay_product_assembly import assemble_replay_products, ReplayProductAssemblyRequest
+from lawvm.finland.replay_products import (
+    FI_SELECTED_LEGAL_STATE_PIT_INPUT_SOURCE_POLICY_ID,
+    FiMaterializedTimelinePopulationProjection,
+    selected_legal_state_residual_projection,
+    validate_replay_products,
+)
+from lawvm.finland.statute import (
+    FiReplayComponentStatus,
+    ReplayState,
+    StatuteContext,
+)
+from lawvm.finland.transparent_direct_section_family_assembly import (
+    PrivateHistoryRefusalKind,
+    TransparentFamilyAdmissionDisposition,
+    TransparentDirectSectionFamilyAssemblyRefusal,
+    evaluate_transparent_direct_section_family_assembly,
+    evaluate_transparent_family_selected_state,
+    protected_family_may_compile_private_history,
+)
+from lawvm.finland.transparent_store import TransparentCorpusStore
+from tests.corpus_pin_helpers import replay_xml_for_test
+
+
+def _capture_original(corpus: object, work_id: str) -> CapturedOriginalPopulation:
+    return cast(
+        ArchiveCorpusStore | TransparentCorpusStore,
+        corpus,
+    ).capture_original_source_population(work_id)
+
+
+def _request(plan: ReplayPlan, corpus: object) -> ReplayProductAssemblyRequest:
+    return ReplayProductAssemblyRequest(
+        parent_id=plan.parent_id,
+        mode="legal_pit",
+        as_of="2024-01-01",
+        profile=plan.replay_profile,
+        plan=plan,
+        corpus=corpus,
+        oracle_selector=None,
+        replay_fold_state=plan.initial_state,
+        capture_sinks=ReplayCaptureSinks(compiled_ops=[], legal_operations=[], failed_ops=[]),
+        signals=ReplaySignalBuffers.empty(),
+        build_full_products=False,
+        strict_johto_temporal=False,
+        replay_meta_out={},
+        replay_print=lambda _message: None,
+        debug_enabled=False,
+        debug_log=lambda _label, _value: None,
+        quiet=True,
+    )
+
+
+def _plan(work_id: str, owned: bytes) -> ReplayPlan:
+    ctx = StatuteContext.from_xml(owned, _fi_label_postprocessor)
+    body = ctx.base_ir
+    profile = get_replay_profile("legal_pit")
+    return ReplayPlan(
+        parent_id=work_id,
+        replay_mode="legal_pit",
+        replay_profile=profile,
+        ctx=ctx,
+        initial_state=ReplayState(ir=body),
+        amendment_records=[],
+        amendment_ids=[],
+        cutoff_date=None,
+        oracle_version_amendment_id="",
+        oracle_suspect="",
+    )
+
+
+def _refuse(plan: ReplayPlan, corpus: object):
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as caught:
+        assemble_replay_products(_request(plan, corpus))
+    evaluation = caught.value.evaluation
+    assert evaluation.selected_legal_state_present is False
+    return evaluation
+
+
+def test_base_only_2022_368_reaches_the_planner_initial_history_gap() -> None:
+    """A zero-amendment original has no checked-parent composition."""
+
+    corpus = get_corpus()
+    capture = _capture_original(corpus, "2022/368")
+    assert capture.work_id == "2022/368"
+    owned = corpus.read_source("2022/368")
+    assert owned is not None
+    plan = _plan("2022/368", owned)
+
+    evaluation = _refuse(plan, corpus)
+    refusal = evaluation.private_history_refusal
+    assert refusal is not None
+    assert (
+        refusal.refusal_kind
+        is PrivateHistoryRefusalKind.VERIFIED_COMPILATION_UNAVAILABLE
+    )
+    assert "zero_wave_retained_account_count" not in refusal.detail
+
+
+def test_real_2022_368_compiles_from_farchive_census() -> None:
+    """The farchive main-XML source alone carries the base and its amendment."""
+
+    from lawvm.core.ir_helpers import irnode_to_text
+
+    master = replay_xml_for_test("2022/368", mode="legal_pit", quiet=True)
+    text = irnode_to_text(master.ir)
+    assert "0,50 euroa" not in text
+    assert "1,50 euroa" in text
+
+
+def test_real_2021_186_serves_checked_same_instant_amendment() -> None:
+    """The real consumer applies 2021/194 over the base at their shared instant."""
+
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.core.selected_legal_state_cut import (
+        FI_SELECTED_CUT_COMMITTED_CONTRIBUTION_OVERRIDES_BASE_V1,
+        MaterializationCompleted,
+    )
+    from lawvm.finland.section_keys import extract_ir_sections
+
+    master = replay_xml_for_test(
+        "2021/186",
+        mode="legal_pit",
+        as_of="2021-12-31",
+        quiet=True,
+    )
+    sections = extract_ir_sections(master.ir)
+    assert "Valmiuslain 106 §:n 1 momentissa" in irnode_to_text(
+        sections["section:2"]
+    )
+    assert "Valmiuslain 107 §:ssä" in irnode_to_text(sections["section:3"])
+
+    served = master.products.selected_legal_state
+    assert type(served) is MaterializationCompleted
+    assert any(
+        FI_SELECTED_CUT_COMMITTED_CONTRIBUTION_OVERRIDES_BASE_V1
+        in candidate.reasons
+        for row in served.cut.loci
+        for candidate in row.candidates
+    )
+    assert len(master.products.selected_legal_state_residuals) == 11
+    assert (
+        len(master.products.selected_legal_state_documentary_residuals)
+        == 11
+    )
+
+
+def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The protected route reaches the cut owner with the actual history.
+
+    The replay product carries the cut owner's completed value whole; its
+    materialized tree is that value's body projection.
+    """
+    from lawvm.finland import replay_product_assembly as assembly_module
+
+    real_build = assembly_module.build_replay_products
+    captured_sinks: list[object] = []
+    captured_base_dates: list[str] = []
+    captured_parent_base_dates: list[str] = []
+    validate_calls: list[str] = []
+    projection_calls: list[str] = []
+
+    def _capture_sink(**kwargs: Any) -> object:
+        captured_sinks.append(kwargs.get("timeline_compilation_out"))
+        captured_base_dates.append(str(kwargs.get("base_date") or ""))
+        population = kwargs.get("finland_parent_expected_population")
+        if population is not None:
+            captured_parent_base_dates.append(str(population.base_date))
+        return real_build(**kwargs)
+
+    real_validate = assembly_module.validate_replay_products
+
+    def _counting_validate(*args: Any, **kwargs: Any) -> list[str]:
+        validate_calls.append(str(kwargs.get("statute_id")))
+        return real_validate(*args, **kwargs)
+
+    real_project = assembly_module.project_replay_products
+
+    def _counting_project(request: Any) -> object:
+        projection_calls.append(str(request.parent_id))
+        return real_project(request)
+
+    monkeypatch.setattr(
+        assembly_module, "build_replay_products", _capture_sink
+    )
+    monkeypatch.setattr(
+        assembly_module, "validate_replay_products", _counting_validate
+    )
+    monkeypatch.setattr(
+        assembly_module, "project_replay_products", _counting_project
+    )
+    result = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        as_of="2100-01-01",
+        quiet=True,
+        build_full_products=False,
+        strict_profile=default_finland_strict_profile(),
+    )
+    outcome = result.products.selected_legal_state
+    # The history consumer dates the base from the planned genesis origin's
+    # single checked wave, not from a separately assembled date string.
+    assert captured_base_dates
+    assert set(captured_base_dates) == {"2023-01-31"}
+    if captured_parent_base_dates:
+        assert set(captured_parent_base_dates) == {"2023-01-31"}
+    genesis_receipt = result.products.genesis_base_seed_projection_receipt
+    assert genesis_receipt is not None
+    assert genesis_receipt.base_seed_address_count == 25
+    assert type(outcome) is MaterializationCompleted
+    assert outcome.value.scope is LegalStateScope.FULL_WORK
+    assert result.ir == outcome.value.body
+    assert result.products.materialized_state.ir == outcome.value.body
+    # build_full_products=False leaves the full PIT product spec unbuilt; the
+    # selected-state profile carries its own materialization stage.
+    assert result.products.materialization_spec is None
+    # The selected-state profile does not attach history timelines without a
+    # materialization spec, so the served product passes its own validator.
+    assert result.products.timelines is None
+    assert (
+        validate_replay_products(
+            result.ctx,
+            result.products,
+            statute_id="2023/127",
+        )
+        == []
+    )
+    assert not [
+        finding
+        for finding in result.findings
+        if finding.kind == "APPLY.REPLAY_PRODUCT_INVARIANT_VIOLATION"
+    ]
+    residual_account = selected_legal_state_residual_projection(
+        outside_fragment_residuals=(
+            result.products.selected_legal_state_residuals
+        ),
+        documentary_outside_value_residuals=(
+            result.products.selected_legal_state_documentary_residuals
+        ),
+    )
+    assert residual_account["outside_fragment_count"] == 14
+    assert residual_account["documentary_outside_value_count"] == 14
+    assert residual_account["unresolved_outside_fragment_count"] == 0
+    assert "2023/127" in validate_calls
+    assert projection_calls == ["2023/127"]
+    components = {
+        component.component.value: component
+        for component in result.run_account.component_accounts
+    }
+    assert components["pit_input"].status is FiReplayComponentStatus.AVAILABLE
+    assert (
+        components["materialization"].status
+        is FiReplayComponentStatus.AVAILABLE
+    )
+    population = result.products.materialized_timeline_population
+    assert type(population) is FiMaterializedTimelinePopulationProjection
+    assert (
+        population.source_policy_id
+        == FI_SELECTED_LEGAL_STATE_PIT_INPUT_SOURCE_POLICY_ID
+    )
+    assert result.products.materialization_stage is not None
+    assert result.products.materialization_stage.value.body == outcome.value.body
+    loci = {str(row.address): row.outcome for row in outcome.cut.loci}
+    assert loci["section:3"] is LocusOutcome.SELECTED_VERSION
+    assert loci["section:4"] is LocusOutcome.SELECTED_VERSION
+    # Exact-source binding: the selected versions of sections 3 and 4 are
+    # contributed by amendment 2026/87, not merely by a matching date.
+    for label in ("section:3", "section:4"):
+        timeline = next(
+            row for row in population.timelines if str(row.address) == label
+        )
+        assert "2026/87" in {
+            version.replay_origin.affecting_work_id
+            for version in timeline.timeline.versions
+            if type(version.replay_origin) is CommittedContributionWriteOrigin
+        }, label
+
+    history_sinks = [sink for sink in captured_sinks if sink is not None]
+    assert history_sinks
+    first_sink = cast(list[VerifiedTimelineCompilation], history_sinks[0])
+    assert len(first_sink) == 1
+    history = first_sink[0]
+
+    corpus = get_corpus()
+    capture = _capture_original(corpus, "2023/127")
+    owned = corpus.read_source("2023/127")
+    assert owned is not None
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127",
+        owned_bytes=owned,
+        replay_base=IRStatute(
+            statute_id="2023/127",
+            title=result.ctx.title,
+            body=result.ctx.base_ir,
+        ),
+        source_capture=capture,
+        genesis_branch_id="actual",
+    )
+    assert (
+        evaluation.admission
+        is TransparentFamilyAdmissionDisposition.WITHHELD
+    )
+    assert evaluation.genesis_check_violations == ()
+    assert evaluation.composition_check_violations == ()
+    assert evaluation.checked_commencement == "2023-01-31"
+    assert evaluation.checked_origin is not None
+    assert evaluation.planned_genesis_origin is not None
+    assert evaluation.planned_genesis_origin.single_wave_instant == "2023-01-31"
+    assert len(evaluation.planned_genesis_origin.waves) == 1
+    assert len(evaluation.planned_genesis_origin.waves[0].member_refs) == 9
+    crosswalk = evaluation.genesis_base_seed_crosswalk
+    assert crosswalk is not None
+    assert crosswalk.origin_root == evaluation.planned_genesis_origin.origin_root
+    assert len(crosswalk.bindings) == 9
+    assert len({binding.base_seed_address for binding in crosswalk.bindings}) == 9
+    assert genesis_receipt.origin_root == crosswalk.origin_root
+    assert genesis_receipt.crosswalk_root == crosswalk.crosswalk_root
+    assert protected_family_may_compile_private_history(evaluation) is True
+    checked = evaluate_transparent_family_selected_state(
+        evaluation,
+        history=history,
+        instant="2100-01-01",
+    )
+    assert checked.selected_legal_state_present is True
+    assert type(checked.selected_legal_state_outcome) is MaterializationCompleted
+    assert checked.selected_legal_state_check_violations == ()
+    assert checked.reason_code.startswith(
+        "selected_legal_state_present;fold_free_assembly_not_wired;"
+    )
+    # F5: the outside-fragment residual accounting survives the successful cut.
+    assert (
+        "outside_fragment_residuals=14:documentary=14,unresolved=0"
+        in checked.reason_code
+    )
+
+    # F4: the prior residual suffix survives the unavailable arm too.
+    unavailable = evaluate_transparent_family_selected_state(
+        evaluation,
+        history=history,
+        instant="2023-01-30",
+    )
+    assert unavailable.selected_legal_state_present is False
+    assert unavailable.reason_code.startswith(
+        "selected_legal_state_cut_unavailable:locus_unavailable;"
+    )
+    assert (
+        "outside_fragment_residuals=14:documentary=14,unresolved=0"
+        in unavailable.reason_code
+    )
+
+    before = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        as_of="2023-02-01",
+        quiet=True,
+        build_full_products=False,
+        strict_profile=default_finland_strict_profile(),
+    )
+    before_outcome = before.products.selected_legal_state
+    assert type(before_outcome) is MaterializationCompleted
+    before_loci = {str(row.address): row.outcome for row in before_outcome.cut.loci}
+    assert before_loci["section:3"] is LocusOutcome.RETAIN_BASE_STATE
+    assert before_loci["section:4"] is LocusOutcome.RETAIN_BASE_STATE
+
+    commencement = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        as_of="2023-01-31",
+        quiet=True,
+        build_full_products=False,
+        strict_profile=default_finland_strict_profile(),
+    )
+    commencement_outcome = commencement.products.selected_legal_state
+    assert type(commencement_outcome) is MaterializationCompleted
+    commencement_loci = {
+        str(row.address): row.outcome
+        for row in commencement_outcome.cut.loci
+    }
+    assert commencement_loci["section:3"] is LocusOutcome.RETAIN_BASE_STATE
+    assert commencement_loci["section:4"] is LocusOutcome.RETAIN_BASE_STATE
+    assert (
+        commencement_outcome.value.value_root
+        == before_outcome.value.value_root
+    )
+
+    before_transition = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        as_of="2026-01-25",
+        quiet=True,
+        build_full_products=False,
+        strict_profile=default_finland_strict_profile(),
+    )
+    before_transition_outcome = before_transition.products.selected_legal_state
+    assert type(before_transition_outcome) is MaterializationCompleted
+    before_transition_loci = {
+        str(row.address): row.outcome
+        for row in before_transition_outcome.cut.loci
+    }
+    assert before_transition_loci["section:3"] is LocusOutcome.RETAIN_BASE_STATE
+    assert before_transition_loci["section:4"] is LocusOutcome.RETAIN_BASE_STATE
+    assert (
+        before_transition_outcome.value.value_root
+        == before_outcome.value.value_root
+    )
+
+    at_transition = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        as_of="2026-01-26",
+        quiet=True,
+        build_full_products=False,
+        strict_profile=default_finland_strict_profile(),
+    )
+    at_transition_outcome = at_transition.products.selected_legal_state
+    assert type(at_transition_outcome) is MaterializationCompleted
+    at_transition_loci = {
+        str(row.address): row.outcome for row in at_transition_outcome.cut.loci
+    }
+    assert at_transition_loci["section:3"] is LocusOutcome.SELECTED_VERSION
+    assert at_transition_loci["section:4"] is LocusOutcome.SELECTED_VERSION
+    assert at_transition_outcome.value.value_root == outcome.value.value_root
+
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as pre:
+        replay_xml_for_test(
+            "2023/127",
+            mode="legal_pit",
+            as_of="2023-01-30",
+            quiet=True,
+            build_full_products=False,
+            strict_profile=default_finland_strict_profile(),
+        )
+    assert "selected_legal_state_cut_unavailable:locus_unavailable" in (
+        pre.value.evaluation.reason_code
+    )
+
+
+def test_selected_legal_state_keeps_the_requested_full_products() -> None:
+    """A full-products request returns real timelines and a materialization spec."""
+    result = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        as_of="2100-01-01",
+        quiet=True,
+        build_full_products=True,
+        strict_profile=default_finland_strict_profile(),
+    )
+    products = result.products
+    assert result.run_account.subject.build_full_products is True
+    assert type(products.selected_legal_state) is MaterializationCompleted
+    assert products.timelines is not None
+    assert products.materialization_spec is not None
+    assert products.materialization_stage is not None
+    assert (
+        validate_replay_products(
+            result.ctx,
+            products,
+            statute_id="2023/127",
+        )
+        == []
+    )
+
+
+def test_debug_logging_does_not_change_the_served_selected_state(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Optional logging cannot flip the completed cut to a refusal."""
+    import logging
+
+    ordinary = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        as_of="2100-01-01",
+        quiet=True,
+        build_full_products=True,
+        strict_profile=default_finland_strict_profile(),
+    )
+    caplog.set_level(
+        logging.DEBUG,
+        logger="lawvm.finland.replay_entrypoint",
+    )
+    debugging = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        as_of="2100-01-01",
+        quiet=True,
+        build_full_products=True,
+        strict_profile=default_finland_strict_profile(),
+    )
+    ordinary_outcome = ordinary.products.selected_legal_state
+    debugging_outcome = debugging.products.selected_legal_state
+    assert type(ordinary_outcome) is MaterializationCompleted
+    assert type(debugging_outcome) is MaterializationCompleted
+    assert (
+        ordinary_outcome.value.value_root
+        == debugging_outcome.value.value_root
+    )
+    for label, result in (("ordinary", ordinary), ("debug", debugging)):
+        assert not [
+            finding
+            for finding in result.findings
+            if finding.kind == "APPLY.REPLAY_PRODUCT_INVARIANT_VIOLATION"
+            and finding.blocking
+        ], label
+
+
+def test_full_products_reach_the_compile_facade(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The selected positive is consumable by a real non-CLI compile consumer."""
+    import logging
+
+    from lawvm.finland._compile import compile_fi_facade_from_replay
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+
+    def compile_once() -> Any:
+        compiled_ops: list[dict[str, object]] = []
+        replay_meta: dict[str, object] = {}
+        canonical_ops: list[Any] = []
+        failed_ops: list[Any] = []
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2023/127",
+                mode="legal_pit",
+                as_of="2100-01-01",
+                quiet=True,
+                strict_profile=default_finland_strict_profile(),
+                build_full_products=True,
+            ),
+            sinks=ReplayXmlSinks(
+                compiled_ops_out=compiled_ops,
+                replay_meta_out=replay_meta,
+                lo_ops_out=canonical_ops,
+                failed_ops_out=failed_ops,
+            ),
+        )
+        assert type(replay.products.selected_legal_state) is MaterializationCompleted
+        return compile_fi_facade_from_replay(
+            parent_id="2023/127",
+            replay_result=replay,
+            replay_mode="legal_pit",
+            compiled_ops=compiled_ops,
+            replay_meta=replay_meta,
+            canonical_ops=canonical_ops,
+            failed_ops=failed_ops,
+        )
+
+    facade = compile_once()
+    assert facade.verdict.verdict_status != "internal_failure"
+    caplog.set_level(
+        logging.DEBUG,
+        logger="lawvm.finland.replay_entrypoint",
+    )
+    debug_facade = compile_once()
+    assert debug_facade.verdict == facade.verdict
+
+
+def test_checker_violation_retains_the_completed_candidate_and_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rejected completed cut stays evidence; it is never served."""
+    from lawvm.finland import transparent_direct_section_family_assembly as guard
+
+    monkeypatch.setattr(
+        guard,
+        "check_selected_legal_state",
+        lambda _request, _outcome: ("value_root",),
+    )
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as caught:
+        replay_xml_for_test(
+            "2023/127",
+            mode="legal_pit",
+            as_of="2100-01-01",
+            quiet=True,
+            build_full_products=False,
+            strict_profile=default_finland_strict_profile(),
+        )
+    evaluation = caught.value.evaluation
+    assert evaluation.selected_legal_state_present is False
+    assert type(evaluation.selected_legal_state_outcome) is MaterializationCompleted
+    assert evaluation.selected_legal_state_check_violations == ("value_root",)
+    assert evaluation.reason_code.startswith(
+        "selected_legal_state_check_failed:value_root;"
+    )
+    assert (
+        "outside_fragment_residuals=14:documentary=14,unresolved=0"
+        in evaluation.reason_code
+    )
+
+
+def test_generic_non_parent_verified_compilation_is_unwrapped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The non-parent generic compile publishes its verified history to the sink."""
+    from lawvm.finland import replay_product_assembly as assembly_module
+    from tests.test_timeline_history_input_account import _positive_account
+
+    corpus = get_corpus()
+    owned = corpus.read_source("2023/127")
+    assert owned is not None
+    plan = _plan("2023/127", owned)
+    captured_sinks: list[object] = []
+    real_build = assembly_module.build_replay_products
+
+    def _capture_sink(**kwargs: Any) -> object:
+        captured_sinks.append(kwargs.get("timeline_compilation_out"))
+        return real_build(**kwargs)
+
+    monkeypatch.setattr(assembly_module, "build_replay_products", _capture_sink)
+    request = replace(
+        _request(plan, corpus),
+        checked_transition_history_input=_positive_account(),
+    )
+    products = assemble_replay_products(request)
+    assert type(products.selected_legal_state) is MaterializationCompleted
+    assert products.timelines is None
+    history_sinks = [sink for sink in captured_sinks if sink is not None]
+    assert len(history_sinks) == 1
+    compiled = cast(list[VerifiedTimelineCompilation], history_sinks[0])
+    assert len(compiled) == 1
+    assert type(compiled[0]) is VerifiedTimelineCompilation
+    assert (
+        validate_replay_products(
+            plan.ctx,
+            products,
+            statute_id="2023/127",
+        )
+        == []
+    )
+
+
+def test_generic_non_parent_verified_compilation_dates_the_base() -> None:
+    """The generic verified route must not serve before checked commencement."""
+    from tests.test_timeline_history_input_account import _positive_account
+
+    corpus = get_corpus()
+    owned = corpus.read_source("2023/127")
+    assert owned is not None
+    plan = _plan("2023/127", owned)
+    request = replace(
+        _request(plan, corpus),
+        as_of="2023-01-30",
+        checked_transition_history_input=_positive_account(),
+    )
+
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as caught:
+        assemble_replay_products(request)
+
+    assert "selected_legal_state_cut_unavailable:locus_unavailable" in (
+        caught.value.evaluation.reason_code
+    )
+
+
+def test_private_gate_refuses_an_unresolved_outside_residual() -> None:
+    """A duplicated non-documentary outside row blocks the private build."""
+    corpus = get_corpus()
+    capture = _capture_original(corpus, "2023/127")
+    owned = corpus.read_source("2023/127")
+    assert owned is not None
+    ctx = StatuteContext.from_xml(owned, _fi_label_postprocessor)
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127",
+        owned_bytes=owned,
+        replay_base=IRStatute(
+            statute_id="2023/127",
+            title=ctx.title,
+            body=ctx.base_ir,
+        ),
+        source_capture=capture,
+    )
+    assert protected_family_may_compile_private_history(evaluation) is True
+    assert evaluation.outside_fragment_residuals
+
+    injected = replace(
+        evaluation,
+        outside_fragment_residual_count=(
+            evaluation.outside_fragment_residual_count + 1
+        ),
+        outside_fragment_residuals=(
+            *evaluation.outside_fragment_residuals,
+            evaluation.outside_fragment_residuals[0],
+        ),
+    )
+
+    assert protected_family_may_compile_private_history(injected) is False
+
+    forged_count = replace(
+        evaluation,
+        outside_fragment_residual_count=0,
+        outside_fragment_residuals=(evaluation.outside_fragment_residuals[0],),
+        documentary_outside_value_residuals=(),
+    )
+    assert protected_family_may_compile_private_history(forged_count) is False
+
+
+def test_refused_checked_base_does_not_leak_commencement() -> None:
+    """A base-slot refusal must not retain a checked commencement as evidence."""
+    from lawvm.core.ir import IRNode
+    from lawvm.core.semantic_types import IRNodeKind
+
+    corpus = get_corpus()
+    capture = _capture_original(corpus, "2023/127")
+    owned = corpus.read_source("2023/127")
+    assert owned is not None
+    ctx = StatuteContext.from_xml(owned, _fi_label_postprocessor)
+
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127",
+        owned_bytes=owned,
+        replay_base=IRStatute(
+            statute_id="2023/127",
+            title=ctx.title,
+            body=IRNode(kind=IRNodeKind.BODY),
+        ),
+        source_capture=capture,
+    )
+
+    assert type(evaluation.checked_base_premise) is BaseOriginUnavailable
+    assert evaluation.checked_commencement is None
+
+
+def test_failed_product_construction_leaves_the_private_history_sink_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The compiled history is published to the sink only after products exist."""
+    from lawvm.finland import replay_product_assembly as assembly_module
+    from lawvm.finland import replay_products as replay_products_module
+
+    real_build = assembly_module.build_replay_products
+    captured_sinks: list[object] = []
+
+    def _capture_sink(**kwargs: Any) -> object:
+        captured_sinks.append(kwargs.get("timeline_compilation_out"))
+        return real_build(**kwargs)
+
+    monkeypatch.setattr(
+        assembly_module, "build_replay_products", _capture_sink
+    )
+    control = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        as_of="2100-01-01",
+        quiet=True,
+        build_full_products=False,
+        strict_profile=default_finland_strict_profile(),
+    )
+    assert type(control.products.selected_legal_state) is MaterializationCompleted
+    control_sinks = [sink for sink in captured_sinks if sink is not None]
+    assert control_sinks
+    compiled = cast(list[VerifiedTimelineCompilation], control_sinks[0])
+    assert len(compiled) == 1
+
+    captured_sinks.clear()
+
+    class _ConstructionFailure(RuntimeError):
+        pass
+
+    class _ExplodingProducts:
+        def __init__(self, **_kwargs: object) -> None:
+            raise _ConstructionFailure("forced product construction failure")
+
+    monkeypatch.setattr(
+        replay_products_module, "ReplayProducts", _ExplodingProducts
+    )
+    with pytest.raises(_ConstructionFailure):
+        replay_xml_for_test(
+            "2023/127",
+            mode="legal_pit",
+            as_of="2100-01-01",
+            quiet=True,
+            build_full_products=False,
+            strict_profile=default_finland_strict_profile(),
+        )
+
+    failed_sinks = [sink for sink in captured_sinks if sink is not None]
+    assert failed_sinks
+    assert all(len(cast(list[object], sink)) == 0 for sink in failed_sinks)
+
+
+def test_selected_family_pair_does_not_call_the_apply_executor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """2023/127 + 2026/87 publishes the checked state without the empty-op executor."""
+    import lawvm.finland.process_pipeline as process_pipeline
+    from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
+
+    calls: list[str] = []
+    real_executor = process_pipeline._apply_ops_to_tree_typed
+
+    def _recording_executor(
+        request: ApplyOpsRequest,
+        sinks: ApplyOpsSinks,
+    ) -> ReplayState:
+        amendment_id = getattr(request, "amendment_id", "")
+        calls.append(str(amendment_id))
+        return real_executor(request, sinks)
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_apply_ops_to_tree_typed",
+        _recording_executor,
+    )
+    result = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        as_of="2026-01-26",
+        quiet=True,
+        build_full_products=False,
+        strict_profile=default_finland_strict_profile(),
+    )
+    assert calls == []
+    outcome = result.products.selected_legal_state
+    assert type(outcome) is MaterializationCompleted
+    loci = {str(row.address): row.outcome for row in outcome.cut.loci}
+    assert loci["section:3"] is LocusOutcome.SELECTED_VERSION
+    assert loci["section:4"] is LocusOutcome.SELECTED_VERSION
+    stage = result.products.materialization_stage
+    assert stage is not None
+    assert stage.value.body is outcome.value.body
+    assert stage.value.supplements == outcome.value.attachments
+    assert stage.value.title == (
+        "" if outcome.value.title is None else outcome.value.title.text
+    )
+
+
+def test_replay_cli_serves_the_selected_legal_state(
+    monkeypatch, capsys
+) -> None:
+    """The real CLI reader emits the cut owner's whole served value."""
+    from lawvm.tools import cli
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "lawvm",
+            "replay",
+            "2023/127",
+            "--as-of",
+            "2100-01-01",
+            "--strict",
+            "--json",
+        ],
+    )
+    cli.main()
+    payload = json.loads(capsys.readouterr().out)
+    served = payload["selected_legal_state"]
+    assert served["work_reference"] == "2023/127"
+    assert served["scope"] == LegalStateScope.FULL_WORK.value
+    assert served["title"] == payload["title"]
+    assert served["value_root"].startswith("sha256:")
+    residuals = payload["selected_legal_state_residuals"]
+    assert residuals["outside_fragment_count"] == 14
+    assert residuals["documentary_outside_value_count"] == 14
+    assert residuals["unresolved_outside_fragment_count"] == 0
+    assert len(residuals["outside_fragment_roots"]) == 14
+
+
+def test_replay_cli_without_strict_does_not_serve_a_weaker_value(
+    monkeypatch, capsys
+) -> None:
+    """Omitting the strict profile refuses; it cannot select a weaker route."""
+    from lawvm.tools import cli
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "lawvm",
+            "replay",
+            "2023/127",
+            "--as-of",
+            "2100-01-01",
+            "--json",
+        ],
+    )
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as caught:
+        cli.main()
+    evaluation = caught.value.evaluation
+    assert evaluation.selected_legal_state_present is False
+    assert "history_not_compiled" in evaluation.reason_code
+    assert "private_history_refused" in evaluation.reason_code
+    assert capsys.readouterr().out == ""
+
+
+def test_contradicted_family_evaluation_cannot_mint_a_private_positive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The selected-state helper refuses every unqualified private premise.
+
+    The history is a typed shell: the helper must return before consulting it
+    when admission is contradicted, the composition checker reported
+    violations, or the checked base premise is unavailable.
+    """
+    corpus = get_corpus()
+    owned = corpus.read_source("2023/127")
+    assert owned is not None
+    evaluation = _refuse(_plan("2023/127", owned), corpus)
+    contradicted = replace(
+        evaluation,
+        admission=TransparentFamilyAdmissionDisposition.CONTRADICTED,
+        selected_legal_state_present=False,
+        selected_legal_state_request=None,
+        selected_legal_state_outcome=None,
+    )
+    assert protected_family_may_compile_private_history(contradicted) is False
+    history = object.__new__(VerifiedTimelineCompilation)
+
+    def _must_not_compute(_request: object) -> object:
+        raise AssertionError("unqualified evaluation reached the cut owner")
+
+    monkeypatch.setattr(
+        "lawvm.finland.transparent_direct_section_family_assembly.compute_selected_legal_state",
+        _must_not_compute,
+    )
+    assert (
+        evaluate_transparent_family_selected_state(
+            contradicted, history=history, instant="2100-01-01"
+        )
+        is contradicted
+    )
+
+    composition_violated = replace(
+        evaluation,
+        composition_check_violations=(
+            FragmentCompositionCheckViolation.CUT2_CHECK_FAILED,
+        ),
+        selected_legal_state_present=False,
+        selected_legal_state_request=None,
+        selected_legal_state_outcome=None,
+    )
+    assert (
+        evaluate_transparent_family_selected_state(
+            composition_violated, history=history, instant="2100-01-01"
+        )
+        is composition_violated
+    )
+
+    base_unqualified = replace(
+        evaluation,
+        checked_base_premise=BaseOriginUnavailable(evidence_root="sha256:test"),
+        selected_legal_state_present=False,
+        selected_legal_state_request=None,
+        selected_legal_state_outcome=None,
+    )
+    assert (
+        evaluate_transparent_family_selected_state(
+            base_unqualified, history=history, instant="2100-01-01"
+        )
+        is base_unqualified
+    )
+
+    commencement_unavailable = replace(
+        evaluation,
+        checked_commencement=None,
+        selected_legal_state_present=False,
+        selected_legal_state_request=None,
+        selected_legal_state_outcome=None,
+    )
+    assert (
+        protected_family_may_compile_private_history(commencement_unavailable)
+        is False
+    )
+    assert (
+        evaluate_transparent_family_selected_state(
+            commencement_unavailable,
+            history=history,
+            instant="2100-01-01",
+        )
+        is commencement_unavailable
+    )
+
+
+def test_private_history_expected_refusals_surface_as_typed_protected_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every expected FI/core build refusal stays visible behind protection."""
+    from lawvm.core.timeline import (
+        TimelineCheckedHistoryCompositionRefusal,
+        TimelineCheckedHistoryOutputBindingRefusal,
+        TimelineOutputVerificationRefusal,
+        VerifiedTimelineCompilationRefusal,
+    )
+    from lawvm.finland import replay_product_assembly as assembly_module
+    from lawvm.finland.checked_transition_history_ingress_check import (
+        FinlandParentOutsideCompositionOutcomeRefusal,
+        FinlandParentOutsideOrdinaryCompositionOutcomeRefusal,
+    )
+    from lawvm.finland.replay_entrypoint import (
+        FinlandParentCompositionReceivingRefusal,
+        FinlandParentCompositionReceivingOutcomeRefusal,
+    )
+
+    corpus = get_corpus()
+    capture = _capture_original(corpus, "2023/127")
+    owned = corpus.read_source("2023/127")
+    assert owned is not None
+    plan = _plan("2023/127", owned)
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127",
+        owned_bytes=owned,
+        replay_base=IRStatute(
+            statute_id="2023/127",
+            title=plan.ctx.title,
+            body=plan.ctx.base_ir,
+        ),
+        source_capture=capture,
+        genesis_branch_id="actual",
+    )
+    assert protected_family_may_compile_private_history(evaluation) is True
+    monkeypatch.setattr(
+        assembly_module,
+        "evaluate_transparent_direct_section_family_assembly",
+        lambda **_kwargs: evaluation,
+    )
+
+    refusal_types = (
+        TimelineCheckedHistoryCompositionRefusal,
+        TimelineCheckedHistoryOutputBindingRefusal,
+        TimelineOutputVerificationRefusal,
+        VerifiedTimelineCompilationRefusal,
+        FinlandParentCompositionReceivingRefusal,
+        FinlandParentCompositionReceivingOutcomeRefusal,
+        FinlandParentOutsideCompositionOutcomeRefusal,
+        FinlandParentOutsideOrdinaryCompositionOutcomeRefusal,
+    )
+    for refusal_type in refusal_types:
+
+        def _raise_private_refusal(
+            _type: type[BaseException] = refusal_type,
+            **kwargs: object,
+        ) -> object:
+            if (
+                kwargs.get("build_full_products") is False
+                and kwargs.get("timeline_compilation_out") is not None
+            ):
+                raise _type.__new__(_type)
+            raise AssertionError("only the private history build may run")
+
+        monkeypatch.setattr(
+            assembly_module, "build_replay_products", _raise_private_refusal
+        )
+        with pytest.raises(
+            TransparentDirectSectionFamilyAssemblyRefusal
+        ) as caught:
+            assemble_replay_products(_request(plan, corpus))
+        refused = caught.value.evaluation
+        assert refused.private_history_refusal is not None
+        assert (
+            refused.private_history_refusal.refusal_kind
+            == refusal_type.__name__
+        )
+        assert (
+            f";private_history_refused:{refusal_type.__name__}"
+            in refused.reason_code
+        )
+        assert refused.selected_legal_state_present is False
+        assert (
+            refused.admission
+            is TransparentFamilyAdmissionDisposition.WITHHELD
+        )
+
+    class _PrivateBuildBoom(RuntimeError):
+        pass
+
+    def _raise_non_expected(**kwargs: object) -> object:
+        if (
+            kwargs.get("build_full_products") is False
+            and kwargs.get("timeline_compilation_out") is not None
+        ):
+            raise _PrivateBuildBoom("private build programming failure")
+        raise AssertionError("only the private history build may run")
+
+    monkeypatch.setattr(
+        assembly_module, "build_replay_products", _raise_non_expected
+    )
+    with pytest.raises(_PrivateBuildBoom):
+        assemble_replay_products(_request(plan, corpus))
+
+
+def test_farchive_capture_clears_the_missing_base_premise(monkeypatch) -> None:
+    """The archive's 2023/127 fin/main.xml census clears that premise only.
+
+    The same attempt without a captured population still names
+    ``missing_checked_base_origin``. History stays uncompiled either way.
+    """
+    corpus = get_corpus()
+    monkeypatch.setattr(
+        "lawvm.finland.finlex_api._http_get",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("source fetch")),
+    )
+    capture = _capture_original(corpus, "2023/127")
+    assert capture.work_id == "2023/127"
+    owned = corpus.read_source("2023/127")
+    assert owned is not None
+
+    evaluation = _refuse(_plan("2023/127", owned), corpus)
+    assert evaluation.reason_code.startswith(
+        "selected_legal_state_cut_unavailable:history_not_compiled"
+    )
+    assert evaluation.private_history_refusal is not None
+    refusal = evaluation.private_history_refusal
+    assert type(refusal.refusal_kind) is PrivateHistoryRefusalKind
+    assert refusal.refusal_kind is (
+        PrivateHistoryRefusalKind.VERIFIED_COMPILATION_UNAVAILABLE
+    )
+    assert refusal.detail_root.startswith("sha256:")
+    assert "missing_checked_base_origin" not in evaluation.reason_code
+
+    ctx = StatuteContext.from_xml(owned, _fi_label_postprocessor)
+    without = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127",
+        owned_bytes=owned,
+        replay_base=IRStatute(
+            statute_id="2023/127",
+            title=ctx.title,
+            body=ctx.base_ir,
+        ),
+        source_capture=None,
+    )
+    assert "missing_checked_base_origin" in without.reason_code

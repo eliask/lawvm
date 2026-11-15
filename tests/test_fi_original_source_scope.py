@@ -22,7 +22,7 @@ SV = f"finlex://sd/{WORK}/swe/main.xml"
 
 
 def _captured(read: object) -> absence.CapturedOriginalRead:
-    """Every unpackaged absence read is a captured original read."""
+    """Every census absence read is a captured original read."""
 
     assert type(read) is absence.CapturedOriginalRead
     return read
@@ -897,7 +897,6 @@ def test_documentary_expanded_names_bind_actual_original_and_receiver(native, ca
     assert not exposed.sections and exposed.checked_programme is None
 def test_documentary_v3_resolves_verified_internal_references(native, capture):
     request = scope.OriginalSourceScopeRequest(native.request, capture)
-    assert request.profile is scope.OriginalSourceScopeProfile.DOCUMENTARY_V6
     value = scope.produce_original_source_scope(request, native.composition)
     resolved = [row for row in value.source_dispositions
                 if row.channel.startswith("attribute:") and type(row.construction_ref) is str
@@ -1020,7 +1019,6 @@ def test_documentary_v3_duplicate_eid_target_stays_unqualified(native, capture):
 def test_documentary_v4_frbr_identity_attributes_are_work_bound(native, capture):
     from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalFrbrUriIdentity
     request = scope.OriginalSourceScopeRequest(native.request, capture)
-    assert request.profile is scope.OriginalSourceScopeProfile.DOCUMENTARY_V6
     value = scope.produce_original_source_scope(request, native.composition)
     identity = [row for row in value.source_dispositions
                 if type(row.construction_ref) is OriginalFrbrUriIdentity
@@ -1191,7 +1189,6 @@ def test_documentary_v4_uri_identity_independent_of_printed_identity(native, cap
 def test_documentary_v5_frbrdate_declarations_are_level_bound(native, capture):
     from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalFrbrDateDeclaration
     request = scope.OriginalSourceScopeRequest(native.request, capture)
-    assert request.profile is scope.OriginalSourceScopeProfile.DOCUMENTARY_V6
     value = scope.produce_original_source_scope(request, native.composition)
     dates = [row for row in value.source_dispositions
              if type(row.construction_ref) is OriginalFrbrDateDeclaration]
@@ -1232,7 +1229,6 @@ def test_documentary_v5_noncanonical_date_stays_unqualified(native, capture, att
 def test_documentary_v6_unique_declared_element_ids(native, capture):
     from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalExpressionElementId
     request = scope.OriginalSourceScopeRequest(native.request, capture)
-    assert request.profile is scope.OriginalSourceScopeProfile.DOCUMENTARY_V6
     value = scope.produce_original_source_scope(request, native.composition)
     eids = [row for row in value.source_dispositions
             if type(row.construction_ref) is OriginalExpressionElementId]

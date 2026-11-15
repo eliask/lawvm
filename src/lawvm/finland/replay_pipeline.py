@@ -9,9 +9,6 @@ from collections.abc import Callable
 from lxml import etree
 
 if TYPE_CHECKING:
-    from lawvm.finland.original_enactment_source_completeness.package import (
-        CapturedOriginalPackagePopulation,
-    )
     from lawvm.finland.source_revision_physical_occurrence import (
         FinlandSourceFormulaOccurrenceAccount,
     )
@@ -198,9 +195,6 @@ class ReplayPlan:
     # reparsing source bytes behind the typed source waist.
     base_expression_payload_source_ir: IRNode | None = None
     base_expression_structure_projection: ExpressionStructureProjection | None = None
-    # Publisher-package reads already stored in the corpus this attempt opens.
-    # None when that archive has no such read. Not a scope request.
-    original_package_capture: "CapturedOriginalPackagePopulation | None" = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1014,15 +1008,6 @@ def _coerce_amendment_selection_resolution(
     )
 
 
-def _stored_original_package_capture(
-    corpus: CorpusStore, parent_id: str,
-) -> "CapturedOriginalPackagePopulation | None":
-    """Read package bytes the attempt's corpus already holds. No fetch."""
-    from lawvm.finland.archive_store import read_stored_original_package_population
-
-    return read_stored_original_package_population(corpus, parent_id)
-
-
 def prepare_replay_plan(
     parent_id: str,
     *,
@@ -1256,7 +1241,6 @@ def prepare_replay_plan(
         base_expression_source_pair=base_expression_source_pair,
         base_expression_payload_source_ir=base_expression_payload_source_ir,
         base_expression_structure_projection=base_expression_structure_projection,
-        original_package_capture=_stored_original_package_capture(corpus, parent_id),
     )
 
 
@@ -2594,6 +2578,112 @@ def execute_replay_plan(
             terminal_migrations = tuple(
                 signals.migration_events[offsets.migration_event_start:]
             )
+        if (
+            terminal_kind is FinlandParentSourceTerminalKind.CHECKED
+            and checked_wave is not None
+            and process_evidence is not None
+        ):
+            from lawvm.core.temporal import TemporalEvent
+            from lawvm.core.timeline_results import TimelineCommittedVersionInput
+
+            committed_terminals = tuple(
+                row
+                for row in checked_wave.wave_evidence.account.member_terminals
+                if type(row) is TimelineCommittedVersionInput
+            )
+            expiries = {
+                row.candidate_facts.expires
+                for row in committed_terminals
+                if row.candidate_facts.expires
+            }
+            if len(expiries) == 1:
+                (expiry,) = expiries
+                target_paths = {
+                    row.resolved_target_path
+                    for row in committed_terminals
+                    if row.candidate_facts.expires == expiry
+                }
+
+                def _represented_expiry_event(event: object) -> bool:
+                    if type(event) is not TemporalEvent:
+                        return False
+                    return (
+                        event.kind == "expire"
+                        and event.expires == expiry
+                        and event.effective == ""
+                        and event.activation_rule is None
+                        and event.source is not None
+                        and event.source.statute_id == slot.source_work_id
+                        and event.scope.target_statute
+                        == checked_wave.wave_evidence.account.affected_work_id
+                        and not event.scope.address_prefixes
+                        and not event.scope.predicates
+                        and bool(event.scope.exact_addresses)
+                        and all(
+                            address.path in target_paths
+                            for address in event.scope.exact_addresses
+                        )
+                        and event.target_operation is None
+                    )
+
+                def _represented_lifecycle_expiry(lifecycle_event: object) -> bool:
+                    """The contribution version already owns this exact expiry."""
+
+                    if _represented_expiry_event(
+                        getattr(lifecycle_event, "temporal_event", None)
+                    ):
+                        return True
+                    kind = getattr(lifecycle_event, "kind", None)
+                    if kind not in {"expire_effect", "change_effect_expiry"}:
+                        return False
+                    if (
+                        getattr(lifecycle_event, "expires", "") != expiry
+                        and getattr(lifecycle_event, "effective", "") != expiry
+                    ):
+                        return False
+                    effect = getattr(lifecycle_event, "effect", None)
+                    if effect is None or (
+                        getattr(effect, "target_statute", "")
+                        != checked_wave.wave_evidence.account.affected_work_id
+                    ):
+                        return False
+                    address = getattr(effect, "target_address", None)
+                    return address is not None and address.path in target_paths
+
+                original_count = len(terminal_temporal)
+                terminal_temporal = tuple(
+                    event
+                    for event in terminal_temporal
+                    if not _represented_expiry_event(event)
+                )
+                if len(terminal_temporal) != original_count:
+                    signals.temporal_events[
+                        offsets.temporal_event_start:
+                        offsets.temporal_event_start + original_count
+                    ] = terminal_temporal
+                    process_evidence = dataclasses_replace(
+                        process_evidence,
+                        attempted_temporal_events=tuple(
+                            event
+                            for event in process_evidence.attempted_temporal_events
+                            if not _represented_expiry_event(event)
+                        ),
+                    )
+                retained_lifecycle = tuple(
+                    (
+                        dataclasses_replace(
+                            event,
+                            executable=False,
+                            temporal_event=None,
+                        )
+                        if getattr(event, "executable", False)
+                        and _represented_lifecycle_expiry(event)
+                        else event
+                    )
+                    for event in signals.effect_lifecycle_events
+                )
+                if retained_lifecycle != tuple(signals.effect_lifecycle_events):
+                    signals.effect_lifecycle_events[:] = retained_lifecycle
         source_compilation_account = None
         if (
             original_process_result is not None

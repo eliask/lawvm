@@ -24,7 +24,6 @@ Rate limiting: no documented limit; we use 1 req/sec (conservative).
 
 import datetime as dt
 import json
-import http.client
 import re
 import sys
 import time
@@ -33,7 +32,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from lxml import etree
 from lawvm.core.diagnostic_records import diagnostic_detail
@@ -45,10 +44,6 @@ from lawvm.finland.consolidated_artifacts import (
 )
 from lawvm.finland.helpers import _parse_iso_date
 from lawvm.core.quirks_disposition import QuirksDisposition
-
-if TYPE_CHECKING:
-    from lawvm.core.source_read_result import SourceReadResult
-    from lawvm.finland.original_enactment_source_completeness.package import CapturedOriginalPackagePopulation
 
 BASE_URL = "https://opendata.finlex.fi/finlex/avoindata/v1"
 _USER_AGENT = "LawVM/0.1 (+https://lawvm.org)"
@@ -86,15 +81,7 @@ class ConsolidatedPitCandidate:
     date_consolidated: dt.date | None
 
 
-class FinlexPackageResponseTooLarge(ValueError):
-    """The package request cannot return a complete body within its bound."""
-
-
-class FinlexPackageResponseIncomplete(ValueError):
-    """A bounded read did not establish the declared HTTP body population."""
-
-
-def _http_get(url: str, accept: str = "application/json", *, max_bytes: int | None = None) -> bytes:
+def _http_get(url: str, accept: str = "application/json") -> bytes:
     """Minimal synchronous HTTP GET. Raises urllib.error.HTTPError on non-2xx."""
     global _LAST_HTTP_GET_AT
     req = urllib.request.Request(
@@ -116,29 +103,7 @@ def _http_get(url: str, accept: str = "application/json", *, max_bytes: int | No
             _LAST_HTTP_GET_AT = time.monotonic()
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
-                if max_bytes is None:
-                    return resp.read()
-                lengths = resp.headers.get_all("Content-Length", [])
-                if len(lengths) > 1:
-                    raise FinlexPackageResponseIncomplete("finlex.package_content_length_ambiguous")
-                expected_length = None
-                if lengths:
-                    text = lengths[0].strip()
-                    if not text or not all("0" <= character <= "9" for character in text):
-                        raise FinlexPackageResponseIncomplete("finlex.package_content_length_unsupported")
-                    digits = text.lstrip("0") or "0"
-                    if len(digits) > len(str(max_bytes)) or int(digits) > max_bytes:
-                        raise FinlexPackageResponseTooLarge("finlex.package_response_budget_exceeded")
-                    expected_length = int(digits)
-                body = bytearray()
-                while len(body) <= max_bytes:
-                    chunk = resp.read(min(65536, max_bytes + 1 - len(body)))
-                    if not chunk:
-                        if expected_length is not None and len(body) != expected_length:
-                            raise FinlexPackageResponseIncomplete("finlex.package_response_incomplete")
-                        return bytes(body)
-                    body.extend(chunk)
-                raise FinlexPackageResponseTooLarge("finlex.package_response_budget_exceeded")
+                return resp.read()
         except urllib.error.HTTPError as exc:
             last_exc = exc
             if exc.code == 429 and attempt + 1 < max_retries:
@@ -864,32 +829,3 @@ def sync_changes(
             )
 
     return stats
-
-
-def fetch_original_package(work_id: str, language: str) -> "SourceReadResult":
-    """Explicit bounded acquisition; no archive write or checker-side fetch."""
-    from lawvm.core.source_read_result import SourceReadDisposition, SourceReadResult
-    from lawvm.finland.original_enactment_source_completeness.package import (
-        MAX_PACKAGE_BYTES, PACKAGE_PROFILE_ID, PACKAGE_READ_PRODUCER, original_package_url,
-        produced_original_package_read,
-    )
-    url = original_package_url(work_id, language)
-    try:
-        data = _http_get(url, accept="application/zip", max_bytes=MAX_PACKAGE_BYTES)
-    except (urllib.error.HTTPError, RuntimeError, FinlexPackageResponseTooLarge, FinlexPackageResponseIncomplete, http.client.IncompleteRead, http.client.BadStatusLine, http.client.LineTooLong, http.client.UnknownProtocol) as exc:
-        disposition = (SourceReadDisposition.SOURCE_NOT_PRESENT
-                       if isinstance(exc, urllib.error.HTTPError) and exc.code == 404
-                       else SourceReadDisposition.PROVIDER_READ_FAILURE)
-        return SourceReadResult.unavailable_for(
-            request_id=url, disposition=disposition, reason=f"{type(exc).__name__}: {str(exc)[:300]}",
-            provider_profile_id=PACKAGE_PROFILE_ID, producer_id=PACKAGE_READ_PRODUCER,
-            producer_revision=PACKAGE_PROFILE_ID, source_role="original_enactment_package",
-            locator=url, source_lane="finlex_publisher_package",
-        )
-    return produced_original_package_read(url, data)
-
-
-def capture_original_packages(work_id: str) -> "CapturedOriginalPackagePopulation":
-    """Capture the independently fixed fin/swe original package requests."""
-    from lawvm.finland.original_enactment_source_completeness.package import CapturedOriginalPackagePopulation
-    return CapturedOriginalPackagePopulation(work_id, tuple(fetch_original_package(work_id, lang) for lang in ("fin", "swe")))

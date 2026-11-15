@@ -2442,6 +2442,7 @@ def _run_parent_receiving_replay(
             migrations_before_preparation: tuple[MigrationEvent, ...],
             prepared_migrations: tuple[MigrationEvent, ...],
             base_state: ImmutableIRStateSnapshot,
+            base_date: str,
             base_enacted_date: str,
         ) -> TimelineParentCompilerInputRelation:
             relation = real_parent_relation_builder(
@@ -2454,6 +2455,7 @@ def _run_parent_receiving_replay(
                 migrations_before_preparation=migrations_before_preparation,
                 prepared_migrations=prepared_migrations,
                 base_state=base_state,
+                base_date=base_date,
                 base_enacted_date=base_enacted_date,
             )
             if type(relation) is not TimelineParentCompilerInputRelation:
@@ -5990,6 +5992,7 @@ def test_prepared_temporal_occurrence_witnesses_before_parent_composition() -> N
         migrations_before_preparation=relation.migrations_before_preparation,
         prepared_migrations=relation.prepared_migrations,
         base_state=relation.base_state,
+        base_date=relation.base_date,
         base_enacted_date=relation.base_enacted_date,
     )
     repeated_rows = repeated_relation.temporal_event_occurrences

@@ -272,6 +272,16 @@ class CorpusStore(ABC):
         """
         return self.read_source(sid)
 
+    def supports_original_source_capture(self) -> bool:
+        """Whether this backend can capture one original-source read snapshot.
+
+        The farchive main-XML census capture needs the backend's own
+        transaction/snapshot handle. A test double or an overlay that only
+        forwards ``get``/``locators`` cannot provide that guarantee; absence
+        is a non-positive capability answer, not a swallowed read failure.
+        """
+        return False
+
     def load_spine_base_ir(self, sid: str, base_ir: "object", base_xml_bytes: bytes):
         """PDF-spine base-loader fallback (FI PDF spine Phase 1).
 

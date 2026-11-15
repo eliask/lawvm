@@ -102,15 +102,18 @@ from lawvm.finland.scoped_source_legal_topology.profile import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.core.timeline_plan import PlannedGenesisOrigin
+    from lawvm.finland.original_enactment_source_completeness.absence import (
+        CapturedOriginalPopulation,
+    )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         CheckedFinlandBaseOrigin,
+        GenesisBaseSeedLocusCrosswalk,
+        GenesisBaseSeedProjectionReceipt,
     )
     from lawvm.finland.enactment_genesis.original_source_scope import (
         OriginalSourceScopeComputation,
         OriginalSourceScopeRequest,
-    )
-    from lawvm.finland.original_enactment_source_completeness.package import (
-        CapturedOriginalPackagePopulation,
     )
 
 
@@ -300,12 +303,16 @@ class TransparentFamilyAssemblyEvaluation:
     composition_check_violations: tuple[FragmentCompositionCheckViolation, ...]
     reason_code: str
     detail: str
-    # Stored publisher-package reads from the replay plan. Not a scope request.
-    original_package_capture: "CapturedOriginalPackagePopulation | None" = None
     # Pre-build checked-base premise retained for the private selected-cut
     # check. It never authorizes publication by itself.
     checked_base_premise: CheckedBaseLegalState | BaseOriginUnavailable | None = None
     checked_commencement: str | None = None
+    checked_origin: "CheckedFinlandBaseOrigin | None" = None
+    planned_genesis_origin: "PlannedGenesisOrigin | None" = None
+    genesis_base_seed_crosswalk: "GenesisBaseSeedLocusCrosswalk | None" = None
+    genesis_base_seed_projection_receipt: (
+        "GenesisBaseSeedProjectionReceipt | None"
+    ) = None
     selected_legal_state_request: SelectedLegalStateRequest | None = None
     selected_legal_state_outcome: SelectedLegalStateOutcome | None = None
     selected_legal_state_check_violations: tuple[str, ...] = ()
@@ -460,7 +467,8 @@ def evaluate_transparent_direct_section_family_assembly(
     replay_base: IRStatute | None = None,
     scope_request: OriginalSourceScopeRequest | None = None,
     source_scope: OriginalSourceScopeComputation | None = None,
-    package_capture: object | None = None,
+    source_capture: "CapturedOriginalPopulation | None" = None,
+    genesis_branch_id: str | None = None,
 ) -> TransparentFamilyAssemblyEvaluation:
     """Bind revision/profiles and decide route + non-positive admission.
 
@@ -472,11 +480,16 @@ def evaluate_transparent_direct_section_family_assembly(
 
     ``scope_request`` and ``source_scope`` are the checked original-source
     operands for this attempt. They are forwarded to the cut premise. When
-    both are absent, a closed stored ``package_capture`` is the Finnish
-    main-XML scope attempt; a census population is not. An empty composition
-    slot with those operands is recomputed by the checked-base owner. Absent
-    operands leave that slot unavailable. ``replay_base`` is the history
-    base; history itself stays uncompiled.
+    both are absent, a captured farchive ``fin/main.xml`` census population
+    is the Finnish main-XML scope attempt. An empty composition slot with
+    those operands is recomputed by the checked-base owner. Absent operands
+    leave that slot unavailable. ``replay_base`` is the history base; history
+    itself stays uncompiled.
+
+    ``genesis_branch_id`` is the explicit branch operand for the planned
+    genesis origin. When supplied with a checked original, the evaluation
+    retains the origin the history/base seed consumes. Absence leaves the
+    planned-origin slot empty; it is not defaulted.
 
     Raw surface absence and failed qualification are protective non-positive
     terminals. Continuation requires positive, scoped structural
@@ -799,16 +812,28 @@ def evaluate_transparent_direct_section_family_assembly(
     # evidence never fills the full-work base slot.
     attempt_request = scope_request
     attempt_scope = source_scope
-    if attempt_request is None and attempt_scope is None and package_capture is not None:
+    if (
+        attempt_request is None
+        and attempt_scope is None
+        and source_capture is not None
+    ):
         from lawvm.finland.enactment_genesis.original_source_scope import (
-            finnish_main_xml_scope_for_package_attempt,
+            OriginalSourceScopeRequest,
+            SourceRegimeProductKind,
+            _source_scope_from_original,
         )
 
-        derived = finnish_main_xml_scope_for_package_attempt(
-            genesis_request, composition, package_capture,
+        attempt_request = OriginalSourceScopeRequest(
+            genesis_request,
+            source_capture,
+            claimed_product=(
+                SourceRegimeProductKind.FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED
+            ),
         )
-        if derived is not None:
-            attempt_request, attempt_scope = derived
+        attempt_scope = _source_scope_from_original(
+            attempt_request,
+            composition,
+        )
     checked_base_premise, checked_origin = _checked_base_premise(
         composition,
         scope_request=attempt_request,
@@ -824,6 +849,40 @@ def evaluate_transparent_direct_section_family_assembly(
         if checked_origin is not None
         else None
     )
+    planned_genesis_origin: "PlannedGenesisOrigin | None" = None
+    genesis_base_seed_crosswalk: "GenesisBaseSeedLocusCrosswalk | None" = None
+    if checked_origin is not None and genesis_branch_id is not None:
+        from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+            build_finland_genesis_base_seed_crosswalk,
+            plan_finland_genesis_origin,
+        )
+
+        if composition.fpcp is None:
+            raise RuntimeError(
+                "checked original has no FCPS account for the planned genesis origin"
+            )
+        planned_genesis_origin = plan_finland_genesis_origin(
+            checked_origin,
+            fpcp_account=composition.fpcp.account,
+            branch_id=genesis_branch_id,
+        )
+        if (
+            replay_base is None
+            or attempt_request is None
+            or attempt_scope is None
+        ):
+            raise RuntimeError(
+                "planned genesis origin has no base-seed crosswalk operands"
+            )
+        genesis_base_seed_crosswalk = build_finland_genesis_base_seed_crosswalk(
+            planned_genesis_origin,
+            checked_origin,
+            composition.fpcp.account,
+            base=replay_base,
+            source_scope_request=attempt_request,
+            composition=composition,
+            source_scope=attempt_scope,
+        )
     missing = _family_cut_premises(
         work_id=work_id,
         base=checked_base_premise,
@@ -890,6 +949,9 @@ def evaluate_transparent_direct_section_family_assembly(
         ),
         checked_base_premise=checked_base_premise,
         checked_commencement=checked_base_commencement,
+        checked_origin=checked_origin,
+        planned_genesis_origin=planned_genesis_origin,
+        genesis_base_seed_crosswalk=genesis_base_seed_crosswalk,
     )
 
 

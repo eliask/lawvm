@@ -25,10 +25,12 @@ from lawvm.finland.johtolause.source_expression_population import (
     validate_source_expression_population,
 )
 from lawvm.finland.metadata import (
-    _ENACTING_BLOCK_NAMES,
+    FI_CROSS_LAW_DESCRIPTION_STRIP_RULE_ID,
     FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID,
     FinlandOperativeClauseSelection,
     FinlandOperativeClauseSelectionStatus,
+    _ENACTING_BLOCK_NAMES,
+    _strip_cross_law_description_with_map,
 )
 from lawvm.finland.source_verb import SourceVerb
 from lawvm.substrate.source import Availability, LogicalKind, SourceRole
@@ -1284,17 +1286,47 @@ def build_finland_source_coordinate_provenance(
 
     try:
         nodes, chunks = _scan_selected_xml(raw_bytes, selection)
-        parser_text, tape = _build_tape(chunks)
+        tape_text, tape = _build_tape(chunks)
     except _CoordinateScanFailure as failure:
         return _population_withheld((_terminal(failure.code, failure.detail),))
-    if parser_text != parser_evidence.parser_text:
-        return _population_withheld(
-            (
-                _terminal(
-                    FinlandSourceCoordinateTerminalCode.NORMALIZATION_AMBIGUOUS,
-                    "selected source tape is not exactly the parser evidence text after whitespace mapping",
-                ),
+    tape_char_map: tuple[int, ...] | None = None
+    parser_normalization_rule_ids = parser_evidence.normalization_rule_ids
+    if tape_text != parser_evidence.parser_text:
+        projected_text, tape_char_map = _strip_cross_law_description_with_map(
+            tape_text
+        )
+        if tape_char_map is None or projected_text != parser_evidence.parser_text:
+            return _population_withheld(
+                (
+                    _terminal(
+                        FinlandSourceCoordinateTerminalCode.NORMALIZATION_AMBIGUOUS,
+                        "selected source tape is not exactly the parser evidence text after whitespace mapping",
+                    ),
+                )
             )
+        if (
+            FI_CROSS_LAW_DESCRIPTION_STRIP_RULE_ID
+            not in parser_normalization_rule_ids
+        ):
+            parser_normalization_rule_ids = (
+                *parser_normalization_rule_ids,
+                FI_CROSS_LAW_DESCRIPTION_STRIP_RULE_ID,
+            )
+
+    def _source_tape_span(
+        parser_char_span: tuple[int, int],
+    ) -> tuple[int, int]:
+        if tape_char_map is None:
+            return parser_char_span
+        _validate_interval(parser_char_span, "parser character span")
+        if parser_char_span[1] > len(tape_char_map):
+            raise _CoordinateScanFailure(
+                FinlandSourceCoordinateTerminalCode.NORMALIZATION_AMBIGUOUS,
+                "parser character span exceeds the named source projection",
+            )
+        return (
+            tape_char_map[parser_char_span[0]],
+            tape_char_map[parser_char_span[1] - 1] + 1,
         )
 
     expression_span = expression.span
@@ -1351,7 +1383,7 @@ def build_finland_source_coordinate_provenance(
         min(token.char_start for token in usable_expression_tokens),
         max(token.char_end for token in usable_expression_tokens),
     )
-    if expression_char_span[1] > len(parser_text):
+    if expression_char_span[1] > len(parser_evidence.parser_text):
         return _population_withheld(
             (
                 _terminal(
@@ -1361,7 +1393,9 @@ def build_finland_source_coordinate_provenance(
             )
         )
     try:
-        expression_source_span = _segments_for_char_span(tape, expression_char_span)
+        expression_source_span = _segments_for_char_span(
+            tape, _source_tape_span(expression_char_span)
+        )
     except _CoordinateScanFailure as failure:
         return _population_withheld((_terminal(failure.code, failure.detail),))
 
@@ -1395,7 +1429,9 @@ def build_finland_source_coordinate_provenance(
         previous_member_token_index = token_index
         member_char_span = (token.char_start, token.char_end)
         try:
-            member_source_span = _segments_for_char_span(tape, member_char_span)
+            member_source_span = _segments_for_char_span(
+                tape, _source_tape_span(member_char_span)
+            )
         except _CoordinateScanFailure as failure:
             return _population_withheld((_terminal(failure.code, failure.detail),))
         members.append(
@@ -1434,7 +1470,7 @@ def build_finland_source_coordinate_provenance(
             expression_source_byte_span=expression_source_span,
             expression_last_separator_is_conjunction=expression.last_separator_is_conjunction,
             members=tuple(members),
-            parser_normalization_rule_ids=parser_evidence.normalization_rule_ids,
+            parser_normalization_rule_ids=parser_normalization_rule_ids,
             parser_witness_rule_ids=(expression.witness_rule_id,),
             source_expression_observation_root=source_expression_observation_root,
         )

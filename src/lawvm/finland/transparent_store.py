@@ -1188,6 +1188,12 @@ class TransparentCorpusStore(CorpusStore):
 
         return capture_original_source_population(self._archive, work_id)
 
+    def supports_original_source_capture(self) -> bool:
+        """Only the real Farchive backend provides a read snapshot."""
+        from farchive import Farchive
+
+        return type(self._archive) is Farchive
+
     # ------------------------------------------------------------------
     # Expression-aware source access (QA3 §10 Tranche 3 — D1)
     # ------------------------------------------------------------------

@@ -1457,13 +1457,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_heading_optional_plain_section.py",
         "test_fi_original_body_programme.py",
         "test_fi_original_source_scope.py",
-        "test_fi_original_package_scope.py",
         "test_fi_checked_base_class_close.py",
-        "test_fi_reusable_documentary_fields.py",
         "test_fi_reusable_documentary_slots.py",
-        # Packaged FRBR/date/eId attribute receiving at selected members.
-        # Same packaged-scope owner; no adequacy or origin claim.
-        "test_fi_packaged_documentary_attributes.py",
         # Composition checker on the 2023/127 readiness opt-in. No origin mint.
         "test_fi_j3_composition_check.py",
         # External citation of that fragment programme. Full-work origin stays unset.
@@ -1722,6 +1717,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "finland_replay_compile": (
         "test_fi_compile.py",
         "test_fi_cited_scope_artifact.py",
+        "test_fi_exact_node_replace_seal.py",
         "test_fi_replay_metadata.py",
     ),
     "finland_replay_grafter": (
@@ -1757,8 +1753,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_parameter_update_numeric.py",
         "test_fi_replay_all_fail_loud.py",
         "test_fi_replay_cli_selected_legal_state.py",
-        "test_fi_replay_stored_original_package.py",
-        "test_fi_stored_package_attempt.py",
+        "test_fi_original_source_attempt.py",
     ),
     "finland_replay_products_support": (
         "test_fi_replay_fold_timeline_audit.py",

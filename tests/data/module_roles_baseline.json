@@ -7,8 +7,8 @@
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 416,
-    "in_scope": 657
+    "cold": 415,
+    "in_scope": 656
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -433,7 +433,6 @@
     "lawvm.finland.original_enactment_source_completeness.check",
     "lawvm.finland.original_enactment_source_completeness.compute",
     "lawvm.finland.original_enactment_source_completeness.content_families",
-    "lawvm.finland.original_enactment_source_completeness.package",
     "lawvm.finland.original_enactment_source_completeness.pins",
     "lawvm.finland.original_enactment_source_completeness.requirement",
     "lawvm.finland.original_enactment_source_completeness.selected_read",
@@ -660,11 +659,6 @@
       },
       "lawvm.finland.enactment_genesis.whole_work_original_consumption": {
         "reason": "Added 2026-11-04 after the pinned full replay artifact. Live: production imports reach it through process_pipeline and effective_time_programme_consumption. Whether replay-all executes it is unmeasured until the heavy refresh.",
-        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
-        "added_on": "2026-11-04"
-      },
-      "lawvm.finland.original_enactment_source_completeness.package": {
-        "reason": "Added 2026-11-04 after the pinned full replay artifact. Live: production imports reach it through finlex_api and enactment_genesis.original_source_scope. Whether replay-all executes it is unmeasured until the heavy refresh.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-11-04"
       },
@@ -1203,7 +1197,6 @@
     "lawvm.finland.original_enactment_source_completeness.check": false,
     "lawvm.finland.original_enactment_source_completeness.compute": false,
     "lawvm.finland.original_enactment_source_completeness.content_families": false,
-    "lawvm.finland.original_enactment_source_completeness.package": false,
     "lawvm.finland.original_enactment_source_completeness.pins": false,
     "lawvm.finland.original_enactment_source_completeness.requirement": false,
     "lawvm.finland.original_enactment_source_completeness.selected_read": false,

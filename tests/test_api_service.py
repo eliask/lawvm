@@ -244,7 +244,7 @@ def test_state_real_seam_selected() -> None:
     except WorkNotFoundError as exc:
         pytest.skip(f"corpus lacks {query.statute_id}: {exc}")
     assert result.status == "unavailable", result.status
-    text = result.payload["text"]
+    text = cast(dict[str, object], result.payload["text"])
     assert text["available"] is False
     assert text["rendered"] == ""
     assert result.payload.get("ir") is None
@@ -271,7 +271,7 @@ def test_state_compile_is_single_flight_per_statute(monkeypatch: pytest.MonkeyPa
     )
     assert [service.state(query).status for _ in range(8)] == ["unavailable"] * 8
     assert compile_calls == []
-    text = service.state(query).payload["text"]
+    text = cast(dict[str, object], service.state(query).payload["text"])
     assert text["available"] is False
     assert text["rendered"] == ""
 
@@ -1596,13 +1596,8 @@ _BLOCKING_ACCOUNT = {
 def test_compare_is_unavailable_when_a_side_is_not_selected(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Compare fails closed on EVERY non-selected side status, conserving accounts."""
+    """Compare fails closed on a non-selected side status, conserving accounts."""
     service = _bilingual_service(tmp_path)
-    cases = (
-        _canned_state_payload("materialization_unverified", account=_BLOCKING_ACCOUNT),
-        _canned_state_payload("timeline_unverified"),
-        _canned_state_payload("address_not_found"),
-    )
     query = CompareQuery(
         left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
         right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
@@ -1614,7 +1609,6 @@ def test_compare_is_unavailable_when_a_side_is_not_selected(
     assert result.right_status == "unavailable"
     assert result.blocking_sides == ("left", "right")
     assert "left text" not in (result.diff or "")
-    assert monkeypatch is not None and cases
 
 
 def test_compare_equality_keeps_the_empty_string_diff(

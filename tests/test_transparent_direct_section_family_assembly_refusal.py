@@ -801,8 +801,8 @@ def test_replay_xml_in_family_witness_raises_typed_refusal() -> None:
         == FI_SCOPED_SOURCE_LEGAL_TOPOLOGY_TRANSPARENT_DIRECT_SECTION_V0
     )
     assert evaluation.scoped_source_legal_topology_check_violations == ()
-    # The stored package supplies the checked base origin; history itself is
-    # still uncompiled on this no-strict-profile request.
+    # The farchive `fin/main.xml` census supplies the checked base origin;
+    # history itself is still uncompiled on this no-strict-profile request.
     assert evaluation.reason_code.startswith(
         "selected_legal_state_cut_unavailable:history_not_compiled"
     )

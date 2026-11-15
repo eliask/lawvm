@@ -11,7 +11,6 @@ See the approved plan at ``.claude/plans/calm-kindling-wand.md`` (D2 + D3).
 """
 import hashlib
 import io
-import zipfile
 from datetime import datetime
 from pathlib import Path
 
@@ -153,23 +152,19 @@ def test_farchive_loader_and_ingest_for_attachment_target() -> None:
 # frame from the other. Before, the real page-2 ``4§`` heading was dropped as
 # "in table" while genuine table glyph lines leaked into BODY as duplicates.
 
-_PACKAGES = Path(__file__).parent / "data" / "fi_original_packages"
+_PDF_FIXTURES = Path(__file__).parent / "data" / "fi_source_pdf"
 
-# Exact EXACT-member bytes of the tracked publisher ZIP fixtures.
+# Exact bytes of the tracked ``main.pdf`` fixtures.
 _127_PDF_SHA = {
-    "2023_127_fin.bin": "677575b7be52dd227b73c70f157a0eff20f93ce8c1a469695fb73047bc8bc418",
-    "2023_127_swe.bin": "f8f392cecd3e8a13b8e8873960f0d8af5a59b94f04f987df70a2b104408d7ed8",
+    "2023_127_fin_main.pdf": "677575b7be52dd227b73c70f157a0eff20f93ce8c1a469695fb73047bc8bc418",
+    "2023_127_swe_main.pdf": "f8f392cecd3e8a13b8e8873960f0d8af5a59b94f04f987df70a2b104408d7ed8",
 }
 
 
-def _load_127_main_pdf(package_name: str) -> tuple[bytes, bytes]:
-    raw = (_PACKAGES / package_name).read_bytes()
-    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-        # EXACT physical member only — never an arbitrary choice.
-        assert "main.pdf" in archive.namelist()
-        pdf = archive.read("main.pdf")
-    assert hashlib.sha256(pdf).hexdigest() == _127_PDF_SHA[package_name]
-    return raw, pdf
+def _load_127_main_pdf(fixture_name: str) -> bytes:
+    pdf = (_PDF_FIXTURES / fixture_name).read_bytes()
+    assert hashlib.sha256(pdf).hexdigest() == _127_PDF_SHA[fixture_name]
+    return pdf
 
 
 def _all_sd_nodes(node):
@@ -178,22 +173,25 @@ def _all_sd_nodes(node):
         yield from _all_sd_nodes(child)
 
 
-@pytest.mark.parametrize("package_name", ["2023_127_fin.bin", "2023_127_swe.bin"])
-def test_real_127_main_pdf_retains_page2_section4_source_node(package_name: str) -> None:
+@pytest.mark.parametrize(
+    "fixture_name",
+    ["2023_127_fin_main.pdf", "2023_127_swe_main.pdf"],
+)
+def test_real_127_main_pdf_retains_page2_section4_source_node(fixture_name: str) -> None:
     """Real-PDF positive through the actual consumer: page-2 ``4§`` survives.
 
-    Runs ``ingest_pdf_manifestation`` on the untouched publisher ``main.pdf``
-    member; the expected text comes from the real PDF char witness, and the
+    Runs ``ingest_pdf_manifestation`` on the untouched official ``main.pdf``
+    bytes; the expected text comes from the real PDF char witness, and the
     node is SINGLE_WITNESS with a page/source-digest-bound honest locator —
     not an adjudicated or complete-work claim.
     """
     pytest.importorskip("pdfplumber")
-    _raw, pdf = _load_127_main_pdf(package_name)
+    pdf = _load_127_main_pdf(fixture_name)
     digest = hashlib.sha256(pdf).hexdigest()
     manifestation = SourceManifestation(
         artifact_digest=digest,
         source_bytes=pdf,
-        locator=f"fi_original_packages/{package_name}!main.pdf",
+        locator=f"fi_source_pdf/{fixture_name}",
         source_role="pdf",
         fetched_at=datetime(2026, 1, 1),
         media_type="application/pdf",

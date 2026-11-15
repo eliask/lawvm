@@ -662,12 +662,6 @@ def captured_absence_species_holds(candidate: CapturedOriginalAbsenceAssessment)
     return True
 
 
-def _base_free_manifestation_context(units: dict[str, FinlandFrozenSyntaxUnit]) -> bool:
-    """Initial local-member profile: no inherited or reset XML Base."""
-    return not any(name == "{http://www.w3.org/XML/1998/namespace}base"
-                   for unit in units.values() for name, _value in unit.attributes)
-
-
 def _canonical_frbr_akn_uri(work_id: str) -> str:
     return f"/akn/fi/act/statute/{work_id}"
 
@@ -777,51 +771,3 @@ def original_expression_element_id(
     if any(not (c.isascii() and (c.isalnum() or c in "_-.")) for c in value):
         return None
     return value
-
-
-def original_manifestation_fields(
-    root: FinlandFrozenSyntaxUnit, *, work_id: str, language: str,
-    units: dict[str, FinlandFrozenSyntaxUnit],
-) -> tuple[str, str | None] | None:
-    """Exact AKN manifestation format and direct body component source fields.
-
-    Work/expression identity is independently received by _original_read_context.
-    This extension reads metadata, not documentary legal meaning or PDF content.
-    """
-    def child(unit: FinlandFrozenSyntaxUnit, name: str) -> FinlandFrozenSyntaxUnit | None:
-        found = tuple(c for c in unit.children if c.namespace_uri == AKN_NS and c.local_name == name)
-        return found[0] if len(found) == 1 else None
-
-    # This initial local-member profile does not resolve inherited XML Base.
-    # Preserve every source attribute, but withhold the positive URI binding
-    # if any base-bearing context is present (including an empty base reset).
-    if not _base_free_manifestation_context(units):
-        return None
-    act = child(root, "act")
-    meta = None if act is None else child(act, "meta")
-    identification = None if meta is None else child(meta, "identification")
-    manifestation = None if identification is None else child(identification, "FRBRManifestation")
-    format_unit = None if manifestation is None else child(manifestation, "FRBRformat")
-    if format_unit is None or len(format_unit.attributes) != 1 or format_unit.attributes[0][0] != "value":
-        return None
-    format_value = format_unit.attributes[0][1]
-    this = None if manifestation is None else child(manifestation, "FRBRthis")
-    uri = None if manifestation is None else child(manifestation, "FRBRuri")
-    prefix = f"{_canonical_frbr_akn_uri(work_id)}/{language}@"
-    if (this is None or uri is None
-        or this.attributes not in ((("value", prefix + "/!main.xml"),), (("value", prefix + "/!main.pdf"),))
-        or uri.attributes != (("value", prefix + ".akn"),)):
-        return None
-    body = None if act is None else child(act, "body")
-    refs = () if body is None else tuple(c for c in body.children if c.local_name == "componentRef")
-    all_refs = tuple(unit for unit in units.values() if unit.local_name == "componentRef")
-    if len(refs) != len(all_refs):
-        return None
-    if format_value == "xml" and not refs:
-        return ("xml", None)
-    if format_value != "pdf" or len(refs) != 1 or refs[0].namespace_uri != AKN_NS:
-        return None
-    attrs = dict(refs[0].attributes)
-    if set(attrs) != {"src", "showAs"} or not attrs["src"]:
-        return None
-    return ("pdf", attrs["src"])

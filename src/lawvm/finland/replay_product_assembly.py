@@ -1,7 +1,7 @@
 """Assemble Finland replay products after amendment replay has folded."""
 from collections.abc import MutableMapping
 from dataclasses import dataclass, replace
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from collections.abc import Callable
 
 from lawvm.core.ir import IRNode, IRStatute
@@ -98,6 +98,96 @@ _FI_MATERIALIZED_ATTACHMENTS_WRAPPER_SPLIT_RULE = "fi_materialized_attachments_w
 _FI_MATERIALIZED_PROVISIONS_WRAPPER_PROJECTION_RULE = (
     "fi_materialized_provisions_wrapper_projection_v1"
 )
+_FI_PLANNED_GENESIS_BRANCH_ID = "actual"
+
+if TYPE_CHECKING:
+    from lawvm.finland.original_enactment_source_completeness.absence import (
+        CapturedOriginalPopulation,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        GenesisBaseSeedLocusCrosswalk,
+        GenesisBaseSeedProjectionReceipt,
+    )
+    from lawvm.finland.statute import StatuteContext
+
+
+def _farchive_original_source_capture(
+    *,
+    corpus: object,
+    work_id: str,
+) -> "CapturedOriginalPopulation | None":
+    """Capture the farchive main-XML original population for this attempt.
+
+    The farchive ``fin/main.xml`` census is the source boundary: it is captured
+    here as one backend read snapshot and forwarded as owned bytes to the scope
+    owner.
+    """
+    supports = getattr(corpus, "supports_original_source_capture", None)
+    if not callable(supports) or not supports():
+        return None
+    capture = getattr(corpus, "capture_original_source_population", None)
+    if not callable(capture):
+        return None
+    return cast("CapturedOriginalPopulation", capture(work_id))
+
+
+def _planned_genesis_base_seed_projection_receipt(
+    *,
+    base: IRStatute,
+    ctx: "StatuteContext",
+    statute_id: str,
+    base_date: str,
+    crosswalk: "GenesisBaseSeedLocusCrosswalk",
+    history: VerifiedTimelineCompilation,
+) -> "GenesisBaseSeedProjectionReceipt":
+    """Bind the planned-origin crosswalk to the history's exact base-seed inputs."""
+
+    from lawvm.core.timeline import (
+        _build_timeline_base_seed_account as build_timeline_base_seed_account,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        build_finland_genesis_base_seed_projection_receipt,
+        check_finland_genesis_base_seed_projection_receipt,
+    )
+    from lawvm.finland.helpers import fi_label_norm
+    from lawvm.finland.replay_products import _base_enacted_date_for_products
+
+    base_enacted_date = _base_enacted_date_for_products(
+        ctx=ctx,
+        statute_id=statute_id,
+        cache=None,
+    )
+    base_seed_account = build_timeline_base_seed_account(
+        base,
+        input_account=history.execution_account.input_account,
+        effective_seed_date=(
+            base_date or base.metadata.get("enacted_date") or "0000-00-00"
+        ),
+        enacted_seed_date=(
+            base_enacted_date
+            or base_date
+            or base.metadata.get("enacted_date")
+            or "0000-00-00"
+        ),
+        label_norm=fi_label_norm,
+    )
+    receipt = build_finland_genesis_base_seed_projection_receipt(
+        crosswalk,
+        base=base,
+        base_seed_account=base_seed_account,
+    )
+    violations = check_finland_genesis_base_seed_projection_receipt(
+        receipt,
+        crosswalk,
+        base=base,
+        base_seed_account=base_seed_account,
+    )
+    if violations:
+        raise RuntimeError(
+            "planned genesis base-seed projection receipt failed: "
+            + ",".join(violations)
+        )
+    return receipt
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,42 +368,81 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             "TransparentFamilyAssemblyBinding or None"
         )
     evaluation = evaluate_transparent_direct_section_family_assembly(
-        work_id=request.parent_id,
+        work_id=plan.parent_id,
         owned_bytes=plan.ctx.operative_body_xml_bytes,
         require_profiles=expected_binding,
         # The base ``build_replay_products`` compiles history against.
         # Not a second parse: ``plan.ctx.base_ir`` is already that base.
         replay_base=IRStatute(
-            statute_id=request.parent_id,
+            statute_id=plan.parent_id,
             title=plan.ctx.title,
             body=plan.ctx.base_ir,
         ),
-        package_capture=plan.original_package_capture,
+        source_capture=_farchive_original_source_capture(
+            corpus=request.corpus,
+            work_id=plan.parent_id,
+        ),
+        genesis_branch_id=_FI_PLANNED_GENESIS_BRANCH_ID,
     )
-    package_capture = plan.original_package_capture
-    if package_capture is not None:
-        from lawvm.finland.original_enactment_source_completeness.package import (
-            package_capture_graph_holds,
-        )
-
-        if not package_capture_graph_holds(package_capture):
-            raise TypeError("replay plan package capture is not a closed package-read graph")
-        evaluation = replace(evaluation, original_package_capture=package_capture)
     parent_expected_population = request.signals.parent_source_population
+    planned_genesis_origin = evaluation.planned_genesis_origin
+    if evaluation.checked_origin is not None and planned_genesis_origin is None:
+        raise RuntimeError(
+            "checked original retained without its planned genesis origin"
+        )
+    base_seed_crosswalk = evaluation.genesis_base_seed_crosswalk
+    if planned_genesis_origin is not None:
+        if base_seed_crosswalk is None:
+            raise RuntimeError(
+                "planned genesis origin retained without its base-seed crosswalk"
+            )
+        if base_seed_crosswalk.origin_root != planned_genesis_origin.origin_root:
+            raise RuntimeError(
+                "base-seed crosswalk names a different planned genesis origin"
+            )
+    genesis_base_date = (
+        planned_genesis_origin.single_wave_instant
+        if planned_genesis_origin is not None
+        else None
+    )
+    if (
+        genesis_base_date is not None
+        and evaluation.checked_commencement not in (None, genesis_base_date)
+    ):
+        raise RuntimeError(
+            "planned genesis wave disagrees with the checked commencement"
+        )
     if (
         parent_expected_population is not None
-        and evaluation.checked_commencement is not None
+        and genesis_base_date is not None
     ):
-        # The checked original's single source-owned commencement dates the
-        # base the history is compiled over. This is a base-origin fact, not a
-        # later source outcome, so it is substituted before the compiler
-        # relation is built.
+        # The planned genesis origin's single source-owned wave dates the base
+        # the history is compiled over. A multi-wave or withheld-member origin
+        # has no single seed instant and is not collapsed to one. This is a
+        # base-origin fact, not a later source outcome, so it is substituted
+        # before the compiler relation is built.
         parent_expected_population = replace(
             parent_expected_population,
-            base_date=evaluation.checked_commencement,
+            base_date=genesis_base_date,
         )
     parent_candidate = request.signals.parent_receiving_candidate
-    base_date = evaluation.checked_commencement or ""
+    base_date = genesis_base_date or ""
+    if (
+        request.parent_composition_receiving_input is None
+        and (
+            parent_expected_population is None
+            or not parent_expected_population.source_slots
+        )
+        and (
+            parent_candidate is None
+            or not parent_candidate.source_terminals
+        )
+    ):
+        # A checked original with no source terminals is a base-only history.
+        # There is no parent composition to receive; seed the checked base
+        # through the ordinary compile instead of the checked-parent arm.
+        parent_expected_population = None
+        parent_candidate = None
 
     def _build_products(
         *,
@@ -437,6 +566,32 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 ),
             )
         if private_history:
+            if planned_genesis_origin is not None:
+                if base_seed_crosswalk is None:
+                    raise RuntimeError(
+                        "planned genesis origin has no base-seed crosswalk"
+                    )
+                receipt = _planned_genesis_base_seed_projection_receipt(
+                    base=IRStatute(
+                        statute_id=plan.parent_id,
+                        title=plan.ctx.title,
+                        body=plan.ctx.base_ir,
+                    ),
+                    ctx=plan.ctx,
+                    statute_id=plan.parent_id,
+                    base_date=base_date,
+                    crosswalk=base_seed_crosswalk,
+                    history=private_history[0],
+                )
+                evaluation = replace(
+                    evaluation,
+                    genesis_base_seed_projection_receipt=receipt,
+                )
+                if private_products is not None:
+                    private_products = replace(
+                        private_products,
+                        genesis_base_seed_projection_receipt=receipt,
+                    )
             evaluation = evaluate_transparent_family_selected_state(
                 evaluation,
                 history=private_history[0],
