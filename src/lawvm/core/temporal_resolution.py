@@ -65,7 +65,7 @@ _RESERVED_TEMPORAL_KEYS = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporalResolutionEvidence:
     """Evidence envelope for frontend-owned temporal resolution decisions."""
 

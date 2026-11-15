@@ -52,7 +52,7 @@ RESIDUAL_VERDICT_FAMILIES: tuple[str, ...] = (
     "unknown",
 )
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CTSFResidualReport:
     """The residual verdict for one replay-vs-oracle statute comparison.
 

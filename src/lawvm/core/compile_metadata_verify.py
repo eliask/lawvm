@@ -26,7 +26,7 @@ from lawvm.core.compile_metadata import CompileMetadata
 if TYPE_CHECKING:
     from lawvm.core.provenance_graph_storage import GraphStore
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CompileMetadataVerification:
     """Result of verifying a persisted artifact's CompileMetadata.
 

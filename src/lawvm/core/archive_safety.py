@@ -69,7 +69,7 @@ def archive_max_member_bytes(
     return _DEFAULT_MAX_ARCHIVE_MEMBER_BYTES
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, match_args=False, kw_only=True)
 class ArchiveMemberTooLargeDiagnostic:
     """Typed record describing an oversized archive member.
 

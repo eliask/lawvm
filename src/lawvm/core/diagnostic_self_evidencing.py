@@ -74,7 +74,7 @@ DIAGNOSTIC_NOT_SELF_EVIDENCING = "EVID.DIAGNOSTIC_NOT_SELF_EVIDENCING"
 #: snippet-carrying kind must be consciously added here, never silently swept.
 SOURCE_TEXT_FAILURE_KINDS = frozenset({"unowned_violation", "typed_residual"})
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, match_args=False, kw_only=True)
 class DiagnosticSelfEvidencingFinding:
     """One EV-07 fact: a source-text-failure residual missing its offending snippet.
 

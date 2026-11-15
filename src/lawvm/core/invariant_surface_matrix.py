@@ -86,7 +86,7 @@ _WARNING_PRINTERS: dict[ReplayWarningFamily, Callable[[Mapping[str, JsonValue]],
 }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ReplayDiagnosticSurface:
     """One replay diagnostic surface with tree + replay invariant profiles."""
 

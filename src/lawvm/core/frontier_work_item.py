@@ -142,7 +142,7 @@ _FRONTIER_WORK_ITEM_FIELD_NAMES = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FrontierWorkItem:
     """Describe useful non-executable work without promoting it to replay."""
 

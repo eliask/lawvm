@@ -32,7 +32,7 @@ class BlockingDisposition(StrEnum):
 _RECORD_DISPOSITION = "record"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CompileRecord:
     """Typed carrier for the authority-relevant facts of a compile/evidence row.
 

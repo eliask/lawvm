@@ -70,7 +70,7 @@ def _validate_axis(name: str, value: float | None) -> None:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class BenchUnitResult:
     """One scored (or non-scored) benchmark unit, jurisdiction-agnostic.
 

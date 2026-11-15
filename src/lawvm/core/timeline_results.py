@@ -1304,7 +1304,7 @@ def absence_write_bindings_from_timelines(
     return tuple(bindings)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _TimelineAbsenceAdmissionSeal:
     """Private immutable snapshot preventing ``dataclasses.replace`` edits."""
 

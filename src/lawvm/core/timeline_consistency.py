@@ -117,7 +117,7 @@ def ingest_consolidated(
     return timelines
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ConsistencyDivergence:
     """A divergence between ops-first and consolidated-text timelines at a date."""
 

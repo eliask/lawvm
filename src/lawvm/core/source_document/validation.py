@@ -21,7 +21,7 @@ from lawvm.core.source_document.ir import SourceDocumentNodeKind
 CHECK_ANCHORED = "structural.anchored"
 CHECK_GOVERNED_KIND = "structural.governed_kind"
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ValidationResult:
     """Outcome of one structural check over one candidate (pre-adjudication)."""
 

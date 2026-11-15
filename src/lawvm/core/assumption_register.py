@@ -114,7 +114,7 @@ ASSUMPTION_EFFECTS: frozenset[str] = frozenset(
 # --------------------------------------------------------------------------- #
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AssumptionRegister:
     """``lawvm.assumption_register.v0`` — one declared non-guarantee, detached.
 

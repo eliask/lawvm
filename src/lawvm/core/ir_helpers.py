@@ -196,7 +196,7 @@ def kind_for_tag(tag: str) -> IRNodeKind | None:
         return None
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class UnknownTagDiagnostic:
     """Distinct named diagnostic for an XML tag with no mapped IRNodeKind.
 

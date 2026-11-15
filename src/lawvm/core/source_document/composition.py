@@ -164,7 +164,7 @@ class ContinuedTableContribution:
             )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ComposedDocument:
     """A whole-document SourceDocumentIR composed from per-page block sequences.
 

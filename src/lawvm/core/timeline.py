@@ -385,7 +385,7 @@ class TimelineCheckedHistoryOutputBindingRefusal(RuntimeError):
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _ActiveAncestorTargetBinding:
     """Typed proof that one target came from an active ancestor snapshot."""
 

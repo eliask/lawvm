@@ -120,12 +120,16 @@ def test_non_scored_unit_with_no_axes_is_valid() -> None:
 
 
 def test_crash_is_failure_other_nonscored_are_not() -> None:
-    assert BenchUnitResult("x", BenchStatus.CRASH).is_failure
-    assert not BenchUnitResult("x", BenchStatus.NO_TRUTH).is_failure
-    assert not BenchUnitResult("x", BenchStatus.ORACLE_STALE).is_failure
+    assert BenchUnitResult(unit_id="x", bench_unit_status=BenchStatus.CRASH).is_failure
     assert not BenchUnitResult(
-        "x",
-        BenchStatus.BLOCKED_RESIDUAL,
+        unit_id="x", bench_unit_status=BenchStatus.NO_TRUTH
+    ).is_failure
+    assert not BenchUnitResult(
+        unit_id="x", bench_unit_status=BenchStatus.ORACLE_STALE
+    ).is_failure
+    assert not BenchUnitResult(
+        unit_id="x",
+        bench_unit_status=BenchStatus.BLOCKED_RESIDUAL,
         witnesses=("typed-blocker",),
     ).is_failure
 
@@ -191,7 +195,9 @@ def test_text_axis_not_required_to_reconcile() -> None:
 
 
 def test_reconciliation_skips_nonscored() -> None:
-    check_residue_reconciliation(BenchUnitResult("x", BenchStatus.NO_TRUTH))
+    check_residue_reconciliation(
+        BenchUnitResult(unit_id="x", bench_unit_status=BenchStatus.NO_TRUTH)
+    )
 
 
 def test_reconciliation_skips_when_no_structural_axis() -> None:
@@ -211,7 +217,7 @@ def test_distribution_matches_fi_bucket_semantics() -> None:
         _scored("b", structural_err=0.005, residue={"k": 1}),  # acc 0.995
         _scored("c", structural_err=0.04, residue={"k": 1}),  # acc 0.96
         _scored("d", structural_err=0.2, residue={"k": 1}),  # acc 0.80
-        BenchUnitResult("e", BenchStatus.CRASH),
+        BenchUnitResult(unit_id="e", bench_unit_status=BenchStatus.CRASH),
     ]
     dist = compute_distribution(results)
     assert dist.n == 4
@@ -224,7 +230,9 @@ def test_distribution_matches_fi_bucket_semantics() -> None:
 
 
 def test_distribution_empty_when_no_scored() -> None:
-    dist = compute_distribution([BenchUnitResult("x", BenchStatus.NO_TRUTH)])
+    dist = compute_distribution(
+        [BenchUnitResult(unit_id="x", bench_unit_status=BenchStatus.NO_TRUTH)]
+    )
     assert dist == BenchDistribution(0.0, 0, 0, 0, 0, 0, 1)
 
 
@@ -239,9 +247,9 @@ def test_distribution_uses_worst_of_for_buckets() -> None:
 def test_partition_by_status() -> None:
     results = [
         _scored("a", structural_err=0.0),
-        BenchUnitResult("b", BenchStatus.NO_TRUTH),
-        BenchUnitResult("c", BenchStatus.SOURCE_UNAVAILABLE),
-        BenchUnitResult("d", BenchStatus.CRASH),
+        BenchUnitResult(unit_id="b", bench_unit_status=BenchStatus.NO_TRUTH),
+        BenchUnitResult(unit_id="c", bench_unit_status=BenchStatus.SOURCE_UNAVAILABLE),
+        BenchUnitResult(unit_id="d", bench_unit_status=BenchStatus.CRASH),
     ]
     partition = partition_by_status(results)
     assert type(partition) is BenchStatusPartition
@@ -283,8 +291,8 @@ def test_render_summary_reports_counts_and_reconciliation_ok() -> None:
     results = [
         _scored("a", structural_err=0.0),
         _scored("b", structural_err=0.2, residue={"k": 1}),
-        BenchUnitResult("c", BenchStatus.NO_TRUTH),
-        BenchUnitResult("d", BenchStatus.CRASH),
+        BenchUnitResult(unit_id="c", bench_unit_status=BenchStatus.NO_TRUTH),
+        BenchUnitResult(unit_id="d", bench_unit_status=BenchStatus.CRASH),
     ]
     lines = render_summary(results, "v1", jurisdiction="fi")
     text = "\n".join(lines)
@@ -319,7 +327,10 @@ def test_render_summary_structural_only_axis_binds_headline_no_text_line() -> No
 def test_render_summary_flags_reconciliation_violation() -> None:
     # A unit that violates the invariant must surface, not hide.
     bad = BenchUnitResult(
-        "bad", BenchStatus.SCORED, structural_err=0.5, residue_buckets={}
+        unit_id="bad",
+        bench_unit_status=BenchStatus.SCORED,
+        structural_err=0.5,
+        residue_buckets={},
     )
     lines = render_summary([bad], "v1")
     text = "\n".join(lines)

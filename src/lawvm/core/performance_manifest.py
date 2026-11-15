@@ -103,7 +103,7 @@ def content_tree_root(entries: Iterable[tuple[str, bytes]]) -> str:
     return hashlib.sha256(_canonical_json(rows)).hexdigest()
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PerformanceRunManifest:
     """Exact identity and environment account for one performance run."""
 

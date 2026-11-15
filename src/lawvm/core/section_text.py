@@ -15,7 +15,7 @@ from datetime import date
 
 from lawvm.contracts import WireValue
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SectionText:
     """One section's oracle text from a consolidated Finlex AKN document.
 

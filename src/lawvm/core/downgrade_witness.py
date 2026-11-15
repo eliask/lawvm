@@ -31,7 +31,7 @@ class DowngradeWitnessError(ValueError):
     """A bug-kind was downgraded to a non-blocking observation without a witness."""
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, match_args=False, kw_only=True)
 class DowngradeRecord:
     """One reclassification of a finding from blocking to non-blocking.
 

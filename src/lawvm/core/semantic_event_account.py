@@ -31,7 +31,7 @@ def _indel_edit_mass(left: str, right: str) -> int:
     return mass
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SemanticEventAccount:
     """Typed text-account witness for one semantic comparison event.
 

@@ -108,9 +108,23 @@ def test_non_bug_observation_needs_no_witness() -> None:
 
 def test_violations_collects_only_witnessless() -> None:
     records = [
-        DowngradeRecord("ok", "sort_order", True, "r", "reason"),
-        DowngradeRecord("bad", "sort_order", True),
-        DowngradeRecord("blocking_kept", "sort_order", False),
+        DowngradeRecord(
+            finding_id="ok",
+            bug_kind="sort_order",
+            downgraded_to_nonblocking=True,
+            reclassification_rule_id="r",
+            reclassification_reason="reason",
+        ),
+        DowngradeRecord(
+            finding_id="bad",
+            bug_kind="sort_order",
+            downgraded_to_nonblocking=True,
+        ),
+        DowngradeRecord(
+            finding_id="blocking_kept",
+            bug_kind="sort_order",
+            downgraded_to_nonblocking=False,
+        ),
     ]
     msgs = downgrade_witness_violations(records)
     assert len(msgs) == 1

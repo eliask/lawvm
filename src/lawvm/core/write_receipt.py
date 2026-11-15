@@ -233,7 +233,7 @@ def _receipt_hashes(
     return hashes
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class WriteReceipt:
     """Record of one landed semantic write (contract §4).
 

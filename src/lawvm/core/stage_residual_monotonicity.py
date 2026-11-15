@@ -72,7 +72,7 @@ RESIDUAL_LEDGER_NONMONOTONE = "EVID.RESIDUAL_LEDGER_NONMONOTONE"
 STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID = "stage_residual_ledger.row_shape"
 ONE_RESIDUAL_PER_VIOLATION_UNITS = frozenset({"candidate_ops", "paths"})
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ResidualLedgerMonotonicityFinding:
     """One EV-03 conservation fact about a stage's committed residual ledger.
 

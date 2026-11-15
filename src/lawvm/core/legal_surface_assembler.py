@@ -384,7 +384,7 @@ def _mint_edge_from_seed(
 # ── The assembler ────────────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _MintedSeeds:
     """Private handoff bag from node minting into edge assembly / graph build.
 

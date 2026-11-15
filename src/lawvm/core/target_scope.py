@@ -17,7 +17,7 @@ def _scope_text(value: JsonValue) -> str:
     return str(value or "").strip()
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ResolvedTargetScope:
     """Normalized target scope extracted from compiled/adjudication rows."""
 

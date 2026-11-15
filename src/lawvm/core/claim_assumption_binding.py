@@ -63,7 +63,7 @@ class ClaimAssumptionBindingError(ValueError):
     """A claim-assumption-binding object violates a v0 schema invariant."""
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClaimAssumptionBinding:
     """``lawvm.claim_assumption_binding.v0`` — one handle → one registered assumption.
 
