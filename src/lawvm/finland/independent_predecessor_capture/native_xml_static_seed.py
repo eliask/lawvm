@@ -12,11 +12,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, cast
 
-from lxml import etree
-
 from lawvm.contracts import to_wire_jsonable
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.ir_helpers import irnode_content_hash
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.source_read_result import (
     SourceReadProduced,
     SourceReadResult,
@@ -711,7 +710,7 @@ def _collect_tree_eids(node: IRNode) -> tuple[str, ...]:
 def collect_source_xml_eids(raw_bytes: bytes) -> tuple[str, ...]:
     """Census eId attribute occurrences in frozen source XML (pre-IR)."""
 
-    root = etree.fromstring(raw_bytes)
+    root = parse_corpus_xml(raw_bytes)
     out: list[str] = []
     for element in root.iter():
         value = element.get("eId")
@@ -731,7 +730,7 @@ def bind_expression_language_to_source(
     the claim matches a resolved Finnish/Swedish source language.
     """
 
-    root = etree.fromstring(raw_bytes)
+    root = parse_corpus_xml(raw_bytes)
     witness = source_expression_language_witness(root)
     if witness is None:
         return (

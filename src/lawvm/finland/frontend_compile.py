@@ -10649,7 +10649,7 @@ def explicit_payload_fixed_term_expiry_date_from_source(
     """Reconstruct a payload-local fixed-term expiry from the raw source."""
 
     text = _section_payload_text_from_tree(
-        etree.fromstring(source_bytes),
+        parse_corpus_xml(source_bytes),
         section_label,
     )
     if not text:
