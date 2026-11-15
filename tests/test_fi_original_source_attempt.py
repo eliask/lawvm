@@ -36,8 +36,10 @@ from lawvm.finland.replay_product_assembly import assemble_replay_products, Repl
 from lawvm.finland.replay_products import (
     FI_SELECTED_LEGAL_STATE_PIT_INPUT_SOURCE_POLICY_ID,
     FiMaterializedTimelinePopulationProjection,
-    selected_legal_state_residual_projection,
     validate_replay_products,
+)
+from lawvm.finland.selected_legal_state_projection import (
+    selected_legal_state_residual_projection,
 )
 from lawvm.finland.statute import (
     FiReplayComponentStatus,

@@ -4786,69 +4786,6 @@ def _parent_receiving_disagreement_refuses_replay(
     return _parent_receiving_disagreement_blocks_ordinary_pit(disagreement)
 
 
-def _irnode_payload(node: IRNode) -> dict[str, JsonValue]:
-    """Lossless canonical payload for one served value node."""
-    return {
-        "kind": node.kind.value,
-        "label": node.label,
-        "text": node.text,
-        "attrs": dict(node.attrs),
-        "children": [_irnode_payload(child) for child in node.children],
-    }
-
-
-def selected_legal_state_projection(
-    value: "AddressClosedLegalStateValue",
-) -> dict[str, JsonValue]:
-    """Lossless identity, title, body and attachments of the served value."""
-    return {
-        "value_root": value.value_root,
-        "scope": value.scope.value,
-        "work_reference": value.state.work_reference,
-        "title": None if value.title is None else value.title.text,
-        "body": _irnode_payload(value.body),
-        "attachments": [
-            {
-                "kind": attachment.kind.value,
-                "label": attachment.label or "",
-                "text_char_count": len(irnode_to_text(attachment)),
-                "body": _irnode_payload(attachment),
-            }
-            for attachment in value.attachments
-        ],
-    }
-
-
-def selected_legal_state_residual_projection(
-    *,
-    outside_fragment_residuals: tuple[
-        "InterpretationResidualWitnessRow", ...
-    ],
-    documentary_outside_value_residuals: tuple[
-        "DocumentaryOutsideValueResidual", ...
-    ],
-) -> dict[str, JsonValue]:
-    """Project the served value's outside-fragment residual account.
-
-    The typed rows remain on ``ReplayProducts``. This projection gives a CLI or
-    report consumer the exact counts and residual roots without turning benign
-    documentary rows into violations.
-    """
-    outside_count = len(outside_fragment_residuals)
-    documentary_count = len(documentary_outside_value_residuals)
-    return {
-        "outside_fragment_count": outside_count,
-        "documentary_outside_value_count": documentary_count,
-        "unresolved_outside_fragment_count": outside_count - documentary_count,
-        "outside_fragment_roots": [
-            row.residual_root for row in outside_fragment_residuals
-        ],
-        "documentary_outside_value_roots": [
-            row.residual_root for row in documentary_outside_value_residuals
-        ],
-    }
-
-
 FI_SELECTED_LEGAL_STATE_PRODUCT_PROFILE_ID = (
     "fi.selected_legal_state.product.v1"
 )

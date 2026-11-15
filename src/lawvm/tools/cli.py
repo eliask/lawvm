@@ -129,17 +129,13 @@ from lawvm.ingest.parallel_text_witness import ALL_KINDS as ALL_PARALLEL_WITNESS
 from lawvm.finland.he_payload_verdict_store import (
     FI_HE_PAYLOAD_VERDICT_STORE as _FI_HE_PAYLOAD_VERDICT_STORE,
 )
+from lawvm.finland.selected_legal_state_projection import (
+    selected_legal_state_projection,
+    selected_legal_state_residual_projection,
+)
 
 if TYPE_CHECKING:
-    from lawvm.core.address_closed_legal_state import AddressClosedLegalStateValue
     from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline
-    from lawvm.finland.enactment_genesis.account import (
-        InterpretationResidualWitnessRow,
-    )
-    from lawvm.finland.transparent_direct_section_family_assembly import (
-        DocumentaryOutsideValueResidual,
-    )
-    from lawvm.substrate.canonical_json import JsonValue
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,61 +154,6 @@ class _ReplaySectionSelectorAvailability(Enum):
     AMBIGUOUS_MATERIALIZED_PATH = "ambiguous_materialized_path"
     ADDRESS_NOT_ROUND_TRIPPABLE = "address_not_round_trippable"
     AVAILABLE = "available"
-
-
-def _selected_legal_state_irnode_payload(node: "IRNode") -> "dict[str, JsonValue]":
-    return {
-        "kind": node.kind.value,
-        "label": node.label,
-        "text": node.text,
-        "attrs": dict(node.attrs),
-        "children": [
-            _selected_legal_state_irnode_payload(child) for child in node.children
-        ],
-    }
-
-
-def _selected_legal_state_projection(
-    value: "AddressClosedLegalStateValue",
-) -> "dict[str, JsonValue]":
-    from lawvm.core.ir_helpers import irnode_to_text
-
-    return {
-        "value_root": value.value_root,
-        "scope": value.scope.value,
-        "work_reference": value.state.work_reference,
-        "title": None if value.title is None else value.title.text,
-        "body": _selected_legal_state_irnode_payload(value.body),
-        "attachments": [
-            {
-                "kind": attachment.kind.value,
-                "label": attachment.label or "",
-                "text_char_count": len(irnode_to_text(attachment)),
-                "body": _selected_legal_state_irnode_payload(attachment),
-            }
-            for attachment in value.attachments
-        ],
-    }
-
-
-def _selected_legal_state_residual_projection(
-    *,
-    outside_fragment_residuals: "tuple[InterpretationResidualWitnessRow, ...]",
-    documentary_outside_value_residuals: "tuple[DocumentaryOutsideValueResidual, ...]",
-) -> "dict[str, JsonValue]":
-    outside_count = len(outside_fragment_residuals)
-    documentary_count = len(documentary_outside_value_residuals)
-    return {
-        "outside_fragment_count": outside_count,
-        "documentary_outside_value_count": documentary_count,
-        "unresolved_outside_fragment_count": outside_count - documentary_count,
-        "outside_fragment_roots": [
-            row.residual_root for row in outside_fragment_residuals
-        ],
-        "documentary_outside_value_roots": [
-            row.residual_root for row in documentary_outside_value_residuals
-        ],
-    }
 
 
 def _replay_section_views(
@@ -16922,12 +16863,12 @@ def _main_impl() -> None:
                     "sections": [],
                 }
                 if served_value is not None:
-                    served = _selected_legal_state_projection(served_value)
+                    served = selected_legal_state_projection(served_value)
                     meta["title"] = served["title"] or ""
                     meta["selected_legal_state"] = served
                     products = getattr(result, "products", None)
                     meta["selected_legal_state_residuals"] = (
-                        _selected_legal_state_residual_projection(
+                        selected_legal_state_residual_projection(
                             outside_fragment_residuals=getattr(
                                 products,
                                 "selected_legal_state_residuals",
@@ -16992,7 +16933,7 @@ def _main_impl() -> None:
 
                     print(f"Replay {args.base_id} as-of {as_of}")
                     if served_value is not None:
-                        served = _selected_legal_state_projection(served_value)
+                        served = selected_legal_state_projection(served_value)
                         print(f"Title: {served['title'] or ''}")
                         print(f"Selected legal state: {served['value_root']}")
                         print(f"Attachments: {len(served_value.attachments)}")
