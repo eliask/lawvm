@@ -1015,13 +1015,27 @@ def test_rc0_candidate_fact_parity_accounts_for_fully_rerooted_opt_out(
         mutate_referring_row=erase_link if opt_out == "candidate_link" else None,
     )
     verdict = check_pack(load_pack_for_check(synthetic_pack), mode=CheckMode.BROWSE)
-    assert verdict.integrity is IntegrityVerdict.VALID, verdict.to_canonical_dict()
-    assert verdict.has_code(ViolationCode.CANDIDATE_PARITY_NOT_COMPUTED)
+    if opt_out == "candidate_link":
+        # Erasing the row-to-set link makes the declared candidate-universe
+        # root unrecomputable from the committed rows. The root contract
+        # refuses that as an unchecked root instead of verifying a smaller
+        # universe, so the opt-out is loud rather than silent.
+        assert verdict.integrity is IntegrityVerdict.INVALID_ROOT, (
+            verdict.to_canonical_dict()
+        )
+        assert verdict.has_code(ViolationCode.INVALID_MANIFEST_ROOT)
+    else:
+        assert verdict.integrity is IntegrityVerdict.VALID, (
+            verdict.to_canonical_dict()
+        )
+        assert verdict.has_code(ViolationCode.CANDIDATE_PARITY_NOT_COMPUTED)
     assert verdict.certification is CertificationVerdict.NOT_COMPUTED
-    assert (
-        verdict.top_line_verdict
-        is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    expected_top_line = (
+        TopLineVerdict.INVALID_ROOT
+        if opt_out == "candidate_link"
+        else TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     )
+    assert verdict.top_line_verdict is expected_top_line
 
 
 def test_rc0_cell_identity_is_independent_of_legacy_row_outcome_identity() -> None:
