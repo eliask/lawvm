@@ -11383,6 +11383,201 @@ def drill_apply_fallback_whole_section_replace_uncovered_body_recovery() -> None
     )
 
 
+def drill_chapter_membership_residual_apply_ledger() -> None:
+    """APPLY.CHAPTER_MEMBERSHIP_RESIDUAL reaches the production apply ledger.
+
+    Production lane: ``_apply_ops_to_tree_typed`` runs the chapter-membership
+    precreate against a source-declared move whose destination chapter is not
+    bound. The live residual recorder projects the withheld candidate onto the
+    apply finding sink, and the strict verdict lane surfaces the code.
+    """
+    import datetime as dt
+
+    from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
+    from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
+    from tests.test_fi_session_regressions_2026_04 import _body, _chapter, _sec
+
+    state = ReplayState(ir=_body(_chapter("6", _sec("1a")), _chapter("9")))
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <chapter>
+                <num>9 luku</num>
+                <section><num>1 §</num></section>
+              </chapter>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+    findings: list[Finding] = []
+    _apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=state,
+            ctx=StatuteContext(
+                id="2025/909",
+                title="Synthetic parent",
+                base_ir=state.ir,
+                base_xml_bytes=b"<akomaNtoso/>",
+            ),
+            resolved=[],
+            ops=[],
+            source_model=AmendmentSourceModel.from_tree(muutos_tree),
+            johto=(
+                "muutetaan 1 a §, joka samalla siirretään 9 lukuun "
+                "seuraavasti:"
+            ),
+            amendment_id="2025/909",
+            source_title="Synthetic amendment",
+            amendment_issue_date=dt.date(2025, 9, 9),
+            amendment_effective_date=dt.date(2025, 9, 10),
+            amendment_expiry_date=None,
+            replay_mode="legal_pit",
+            strict_profile=None,
+            vts_ops_enrich_done=False,
+        ),
+        ApplyOpsSinks(
+            lo_ops_out=[],
+            failed_ops_out=[],
+            source_pathologies_out=[],
+            mutation_events_out=[],
+            findings_out=findings,
+        ),
+    )
+    hits = [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL"
+    ]
+    assert hits, "withheld chapter-membership candidate did not reach the apply ledger"
+    assert hits[0].blocking is True
+    assert hits[0].detail.get("reason_code") == "move_destination_not_bound"
+    assert "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL" in _verdict_barrier_codes_from_findings(
+        findings=hits
+    )
+
+
+def drill_operation_identity_ambiguous_ordering_kernel() -> None:
+    """APPLY.OPERATION_IDENTITY_AMBIGUOUS reaches the shared ordering surface.
+
+    Production lane: ``order_ops`` is the frontend-neutral ordering kernel the
+    EE/SE/NO/US/EU grafters call. A duplicate-op-id population is withheld with
+    one blocking adjudication per occurrence and conserved rejection receipts;
+    the EE grafter copies these findings into its ``adjudications_out``.
+    """
+    from lawvm.core.op_ordering import order_ops
+    from lawvm.estonia.ordering import ee_ordering_profile
+
+    def replace_op(sequence: int, label: str) -> LegalOperation:
+        return LegalOperation(
+            op_id="shared-id",
+            sequence=sequence,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", label),)),
+            source=OperationSource(
+                statute_id=f"2025/{sequence}",
+                effective="2026-01-01",
+            ),
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label=label,
+                text=f"{label} § live",
+            ),
+        )
+
+    result = order_ops(
+        [replace_op(1, "1"), replace_op(2, "2")],
+        ee_ordering_profile(),
+    )
+    assert result.ops == ()
+    assert {
+        rejected.reason_code for rejected in result.dispositions.rejected_items
+    } == {"APPLY.OPERATION_IDENTITY_AMBIGUOUS"}
+    hits = [
+        finding
+        for finding in result.findings
+        if finding.kind == "APPLY.OPERATION_IDENTITY_AMBIGUOUS"
+    ]
+    assert hits, "identity-ambiguous ordering did not surface its adjudication"
+    assert all(finding.blocking for finding in hits)
+    assert {finding.op_id for finding in hits} == {""}
+
+
+def drill_maintained_binding_missing_process_ledger() -> None:
+    """EVID.FI_AMENDMENT_VERTICAL_MAINTAINED_BINDING_MISSING reaches the process ledger.
+
+    Production lane: ``process_muutoslaki`` sees the maintained selected-family
+    requirement for ``2026/87`` / ``2023/127`` but no complete handoff bundle;
+    the amendment-vertical gate emits the blocking obligation and the strict
+    verdict lane surfaces it.
+    """
+    from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+        MAINTAINED_BINDING_MISSING_FINDING_KIND,
+    )
+    from tests.test_fi_parser_denominator_eligibility import _run_process
+
+    run = _run_process(
+        "2026/87",
+        "2023/127",
+        request_present=True,
+        attach_maintained_handoff=False,
+    )
+    ledger = run.result.findings()
+    hits = [
+        finding
+        for finding in ledger
+        if finding.kind == MAINTAINED_BINDING_MISSING_FINDING_KIND
+    ]
+    assert hits, "missing maintained binding did not reach the process ledger"
+    assert hits[0].blocking is True
+    assert "EVID.FI_AMENDMENT_VERTICAL_MAINTAINED_BINDING_MISSING" in (
+        _verdict_barrier_codes_from_findings(findings=list(ledger))
+    )
+
+
+def drill_original_operation_capture_denominator_hash_unbound_process_ledger() -> None:
+    """FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND reaches the ledger.
+
+    Production lane: ``process_muutoslaki`` parses a real amendment clause and
+    the capture guard sees a denominator account bound to a different parser
+    input; the live refusal custody projects the blocking finding onto the
+    process ledger, and the strict verdict lane surfaces the code.
+    """
+    from lawvm.finland.frontend_compile import (
+        FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND,
+    )
+    from tests.test_fi_parser_denominator_receiving import (
+        _install_foreign_account_parse,
+        _run_process,
+    )
+
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        _install_foreign_account_parse(monkeypatch)
+        run = _run_process(
+            "2019/222",
+            "2004/699",
+            strict_profile=StrictProfile(name="strict"),
+        )
+    finally:
+        monkeypatch.undo()
+    ledger = run.surface.result.findings()
+    hits = [
+        finding
+        for finding in ledger
+        if finding.kind == FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND
+    ]
+    assert hits, "unbound capture denominator did not reach the process ledger"
+    assert hits[0].blocking is True
+    assert FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND in (
+        _verdict_barrier_codes_from_findings(
+            findings=list(ledger),
+        )
+    )
+
+
 # ---------------------------------------------------------------------------
 # Declarative fire-drill registry
 # ---------------------------------------------------------------------------
@@ -11405,6 +11600,12 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "APPLY.SOURCE_PATHOLOGY_DETECTED": drill_source_pathology_detected_apply_lane,
     "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED": (
         drill_atomic_subsection_relabel_wave_blocked_apply_lane
+    ),
+    "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL": (
+        drill_chapter_membership_residual_apply_ledger
+    ),
+    "APPLY.OPERATION_IDENTITY_AMBIGUOUS": (
+        drill_operation_identity_ambiguous_ordering_kernel
     ),
     "ELAB.LEADING_SUBSECTION_HEADING_PAYLOAD": drill_leading_subsection_heading_payload_elaboration,
     "ELAB.FOLD_SINGLE_INSERT_SUBSECTION_LIST_TAIL": drill_fold_single_insert_subsection_list_tail_payload_elaboration,
@@ -11596,6 +11797,12 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     ),
     "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED": drill_occupancy_policy_unresolved_apply_lane,
     "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED": drill_replay_authorization_proof_required_apply_lane,
+    "EVID.FI_AMENDMENT_VERTICAL_MAINTAINED_BINDING_MISSING": (
+        drill_maintained_binding_missing_process_ledger
+    ),
+    "FI_ORIGINAL_OPERATION_CAPTURE_DENOMINATOR_HASH_UNBOUND": (
+        drill_original_operation_capture_denominator_hash_unbound_process_ledger
+    ),
     # AM-01: typed-acceptance gate rejects a Recovered op under a strict profile.
     "APPLY.RECOVERED_OP_REJECTED_IN_STRICT": drill_recovered_op_rejected_in_strict_apply_lane,
     "APPLY.UNCOVERED_BODY_RECOVERY": drill_apply_uncovered_body_recovery_recover_uncovered_body_ops,
@@ -12108,7 +12315,10 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
 # direction of travel; raising it requires a deliberate, reviewed exception (and
 # the gate below makes silently raising it a test failure as long as the constant
 # is committed at its current value).
-NO_FIRE_DRILL_CEILING: int = len(NO_FIRE_DRILL_YET)
+# Committed literal, not ``len(NO_FIRE_DRILL_YET)``: the self-sizing form makes
+# the growth gate a tautology. Edit this number only downward, and only after
+# moving an entry to FIRE_DRILLS.
+NO_FIRE_DRILL_CEILING: int = 30
 
 
 def _blocking_codes() -> set[str]:
@@ -12369,6 +12579,8 @@ _PRODUCTION_BUILDER_CALLS = (
     "compile_group_typed(",
     "elaborate_group",
     "elaborate_payload_against_live",
+    # Shared frontend-neutral ordering kernel (EE/SE/NO/US/EU grafters).
+    "order_ops(",
     # Payload surface prep collapses/folds before live elaboration (e.g.
     # ELAB.COLLAPSE_FLATTENED_FIRST_SUBSECTION_LIST); production entrypoint in
     # payload_normalize, called from compile_group_elaboration.
