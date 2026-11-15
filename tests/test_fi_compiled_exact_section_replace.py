@@ -326,54 +326,6 @@ _VALIDATOR_BOUND_TRANSITION_PROJECTIONS = {
     },
 }
 
-_ACCEPTED_BASE_NONSELECTED_87 = {
-    "canonical_stages": "df92f44be277d55a9797c1d875350158b59bcc84bde5269902aaa42e3033430c",
-    "effect_lifecycle_events": "f0026460a17ab3d55543165d3a97188bb39ddbec0f2668c36b514d48d9836c65",
-    "effect_relations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "findings": "6eca8bd35f9f198c8b03f4fd559abd1e6400f41435d5d4d45e635ca3cef2b9e4",
-    "legal_operations": "fa1228dcc8eb1dc1ebc072c6b33f2f98419b095762d0db2a07fefd5b583d1d86",
-    "migration_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "pit": "3f48b978dcd57265fb9835b7caea18b2730108333195872319dc626753cc4325",
-    "source_effects": "463b47f7a8f8cd8c768339d6a0dde4660839c2549488ce6da2604ae5e88913da",
-    "state_revision": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
-    "state_revision_value": 2,
-    "state_root": "fb5903e67131c115ad142649101c6bc65bc3c25ae75fa04ee858a614363c937b",
-    "state_root_value": "sha256:13fb3896d4e9da95ed9b06a96b23b1312cfc72e828628bc97271567463c71335",
-    "temporal_events": "536e48d93c9245098f9bff3f64392659b6531934fc545d9df438eacd3bc6a3f7",
-    "transition_consumers": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "transition_populations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "versions": "1655639eda23e24be4837d5cf4471450efa2ecdb330e8bbe58c1d036e247b0b4",
-    "e2_shadow_histories": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-}
-
-_ACCEPTED_BASE_NONSELECTED_100 = {
-    "canonical_stages": "47db6eeaf83c8c4cf2faba9cd866b8cdc6cdc7a82cb9f266c459527498924a87",
-    "effect_lifecycle_events": "47636ebf6eddc685030620e341b4cd323ccdea5e4c48e4f405eb121f45cbbcf3",
-    "effect_relations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "findings": "9af9fb72071dcb65b3f15be2662ff1ca782292bfb1ebf16ec030cb0c78268eb3",
-    "legal_operations": "0204a3fe6cbe3a247b467ac3f7503af80bab1eb1496aeb668bcf593046274f86",
-    "migration_events": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "pit": "2a32a266373777b5081cc48a9bb83ee6123e3db74c82b58703d92688b6d78c7e",
-    "source_effects": "ef403d575d40be8d3d672fbc95df0239c968857d9700343fb8396f67cec103be",
-    "state_revision": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
-    "state_revision_value": 1,
-    "state_root": "1d2ab68d83a41bbe045773519f729547866310cc56c937f1dfe071bd684dc163",
-    "state_root_value": "sha256:a07ce53c77288bed2ff7278884ce813ebd1037b66274f155afb6a6061269e963",
-    "temporal_events": "2ae352d165691a384efeeaf9836caa6258f5a5204406f3ee7c83dbb75ac64e7f",
-    "transition_consumers": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "transition_populations": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "versions": "a08cd930f8d1c193fe1930f436a65048d1bb505495349937500d96658989c9df",
-    "e2_shadow_histories": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-}
-
-_ACCEPTED_BASE_NONSELECTED = {
-    ("2026/87", False): _ACCEPTED_BASE_NONSELECTED_87,
-    ("2026/87", True): _ACCEPTED_BASE_NONSELECTED_87,
-    ("2026/100", False): _ACCEPTED_BASE_NONSELECTED_100,
-    ("2026/100", True): _ACCEPTED_BASE_NONSELECTED_100,
-}
-
-
 def _accepted_base_projection(
     *,
     surface: "_ProcessRouteSurface",
@@ -1372,36 +1324,40 @@ def test_selected_route_matches_accepted_base_projection(
 
 
 @pytest.mark.parametrize(
-    ("amendment_id", "parent_id", "pit_date"),
-    (
-        ("2026/87", "2023/127", "2026-01-26"),
-        ("2026/100", "2024/716", "2026-02-01"),
-    ),
+    ("amendment_id", "parent_id", "source_request"),
+    _selected_route_cases(),
     ids=("2026-87", "2026-100"),
 )
 @pytest.mark.parametrize("e2_sink_present", (False, True), ids=("e2-off", "e2-on"))
-def test_non_selected_route_matches_accepted_base_projection(
+def test_absent_observation_request_preserves_the_selected_surface(
     amendment_id: str,
     parent_id: str,
-    pit_date: str,
+    source_request: FinlandSourceFormulaOccurrenceRequest,
     e2_sink_present: bool,
 ) -> None:
-    """The ordinary non-selected route preserves its accepted-base surface."""
+    """A caller observation request changes only the published sidecar.
 
-    surface, populations = _run_process_route(
+    The maintained pair executes from the complete advertised handoff either
+    way; there is no request-driven second route.
+    """
+
+    selected, selected_populations = _run_process_route(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+        request=source_request,
+        member_sink_present=e2_sink_present,
+        e2_sink_present=e2_sink_present,
+    )
+    absent, absent_populations = _run_process_route(
         amendment_id=amendment_id,
         parent_id=parent_id,
         request=None,
         member_sink_present=e2_sink_present,
         e2_sink_present=e2_sink_present,
     )
-    assert populations == ()
-    actual = _accepted_base_projection(
-        surface=surface,
-        parent_id=parent_id,
-        pit_date=pit_date,
-    )
-    assert actual == _ACCEPTED_BASE_NONSELECTED[(amendment_id, e2_sink_present)]
+    assert absent == selected
+    assert absent_populations == selected_populations
+    assert len(absent_populations) == (1 if e2_sink_present else 0)
 
 
 @pytest.mark.parametrize(
@@ -1539,7 +1495,7 @@ def test_public_route_typed_missing_source_retains_existing_skip_terminal(
     _selected_route_cases(),
     ids=("2026-87", "2026-100"),
 )
-def test_public_route_missing_zip_member_retains_existing_skip_terminal(
+def test_selected_route_reads_the_staged_handoff_not_the_zip_store(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
@@ -1547,7 +1503,11 @@ def test_public_route_missing_zip_member_retains_existing_skip_terminal(
     parent_id: str,
     source_request: FinlandSourceFormulaOccurrenceRequest,
 ) -> None:
-    """A real missing ZIP member exercises only the public source-read seam."""
+    """A missing publisher-zip member cannot change the staged farchive route.
+
+    The maintained selected family is admitted from the staged handoff; the
+    corpus zip byte-store is not that source.
+    """
 
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
@@ -1556,7 +1516,6 @@ def test_public_route_missing_zip_member_retains_existing_skip_terminal(
     corpus = get_corpus()
     parent_xml = corpus.read_source(parent_id)
     assert parent_xml is not None
-    side_effects = _install_preseal_side_effect_traps(monkeypatch)
     reads: list[str] = []
     with zipfile.ZipFile(tmp_path / "missing-amendment.zip", "w") as archive:
         archive.writestr(statute_url(parent_id), parent_xml)
@@ -1574,14 +1533,11 @@ def test_public_route_missing_zip_member_retains_existing_skip_terminal(
             request=source_request,
             member_sink_present=True,
         )
-    assert reads.count(amendment_id) == 1
-    assert populations == ()
-    assert surface.state_revision == 0
-    assert surface.transition_populations == ()
-    assert surface.transition_consumers == ()
-    assert surface.legal_operations == ()
-    assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
-    assert "SKIPPED — not found in zip" in capsys.readouterr().out
+    assert amendment_id not in reads
+    assert len(populations) == 1
+    assert len(surface.transition_populations) == 1
+    assert len(surface.transition_consumers) == 1
+    assert "SKIPPED" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
