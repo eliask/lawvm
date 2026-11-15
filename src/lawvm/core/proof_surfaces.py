@@ -31,7 +31,7 @@ PROOF_SURFACE_ROW_STRING_RULE_ID = "proof_surfaces.row_string"
 PROOF_SURFACE_FILTER_STRING_RULE_ID = "proof_surfaces.filter_string"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProofSurfaceRow:
     """One queryable proof-surface row."""
 
@@ -96,7 +96,7 @@ class ProofSurfaceRow:
         return payload
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProofSurface:
     """Typed queryable surface over proof rows."""
 

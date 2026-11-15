@@ -53,7 +53,7 @@ _VALID_TIMELINE_INVARIANTS = frozenset(TimelineInvariantFamily.__args__)
 _VALID_WARNING_FAMILIES = frozenset(ReplayWarningFamily.__args__)
 _VALID_LOCAL_POLICY_MODES = frozenset(LocalPolicyMode.__args__)
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TreeInvariantProfile:
     """Named tree-invariant family selection for one diagnostic surface."""
 
@@ -70,7 +70,7 @@ class TreeInvariantProfile:
             raise ValueError("TreeInvariantProfile.profile_id must be non-empty")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ReplayInvariantProfile:
     """Named opt-in invariant/lint family set for a replay diagnostic surface.
 

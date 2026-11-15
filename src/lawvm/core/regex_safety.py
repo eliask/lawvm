@@ -100,9 +100,11 @@ from functools import lru_cache
 from collections.abc import Iterable, Iterator
 from typing import (
     Callable,
+    Literal,
     NamedTuple,
     Protocol,
     TypedDict,
+    overload,
     override,
     runtime_checkable,
 )
@@ -1094,6 +1096,28 @@ def dump_prefilter_stats() -> dict[str, dict[str, int]]:
 # ---------------------------------------------------------------------------
 # compile_classifier_regex — the primary compilation path
 # ---------------------------------------------------------------------------
+
+
+@overload
+def compile_classifier_regex(
+    pattern: str,
+    flags: int = 0,
+    *,
+    classifier_id: str,
+    enable_prefilter: Literal[False],
+    required_literals: tuple[str, ...] = (),
+) -> re.Pattern[str]: ...
+
+
+@overload
+def compile_classifier_regex(
+    pattern: str,
+    flags: int = 0,
+    *,
+    classifier_id: str,
+    enable_prefilter: Literal[True] = True,
+    required_literals: tuple[str, ...] = (),
+) -> re.Pattern[str] | PrefilteredPattern: ...
 
 
 def compile_classifier_regex(

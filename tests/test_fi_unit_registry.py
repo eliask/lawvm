@@ -203,7 +203,13 @@ def test_validate_text_target_always_passes():
 def test_custom_registry_validation():
     """Custom UnitRegistry with a minimal spec validates correctly."""
     custom_reg = UnitRegistry(
-        unit_specs={"article": UnitSpec("article", "Article", can_have_heading=True)},
+        unit_specs={
+            "article": UnitSpec(
+                unit_kind="article",
+                display_name="Article",
+                can_have_heading=True,
+            )
+        },
         valid_facets=frozenset({"heading"}),
     )
     assert FINLAND_REGISTRY.jurisdiction == "FI"

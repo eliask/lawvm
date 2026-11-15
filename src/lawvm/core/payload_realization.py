@@ -36,7 +36,7 @@ _MIN_APPROX_TOKEN_COVERAGE = 0.80
 _TOKEN_POSITION_INDEX_MIN_CHUNKS = 4
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PayloadRealizationUnit:
     """One source-owned amendment payload unit to audit after replay apply."""
 
@@ -56,7 +56,7 @@ class PayloadRealizationUnit:
         object.__setattr__(self, "text_chunks", tuple(dict.fromkeys(chunks)))
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PayloadRealizationGap:
     """One source payload chunk missing from the post-amendment folded state."""
 

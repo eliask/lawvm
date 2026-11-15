@@ -93,7 +93,7 @@ def audit_agreement_residual_family_typing(
         for residual in residuals
         if residual.rule_id in ids and residual.family not in FAIL_FAMILIES
     )
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class GateAnchor:
     """One frozen (replay, oracle) anchor pair the gate scores.
 
@@ -315,7 +315,7 @@ def _residual_set_as_wire(
     return out
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class GateResult:
     """The residual-set-diff gate verdict for a corpus vs the frozen baseline.
 

@@ -1277,9 +1277,17 @@ class TestFrozenCarrierDispositionDebtRatchet:
         raw_review = baseline.get("reviewed_debt_additions")
         assert isinstance(raw_review, dict)
         reviewed = cast(dict[str, object], raw_review)
-        assert set(reviewed) == {
-            "lawvm.core.policy_bundle_check.__init__:PolicyBundle",
+        required_reason_fragments = {
+            "lawvm.core.policy_bundle_check.__init__:PolicyBundle": (
+                "init=True",
+                "dataclasses.replace",
+            ),
+            "lawvm.core.section_evidence_context:SectionEvidenceContext": (
+                "object.__setattr__",
+                "dataclasses.replace",
+            ),
         }
+        assert set(reviewed) == set(required_reason_fragments)
         debt_keys = baseline.get("debt_keys")
         assert isinstance(debt_keys, list)
         for key, entry in reviewed.items():
@@ -1290,8 +1298,9 @@ class TestFrozenCarrierDispositionDebtRatchet:
             detail = cast(dict[str, object], entry)
             assert detail["effective_disposition"] == "FACTORY_ONLY"
             reason = detail["reason"]
-            assert isinstance(reason, str) and "init=True" in reason
-            assert "dataclasses.replace" in reason
+            assert isinstance(reason, str)
+            for fragment in required_reason_fragments[key]:
+                assert fragment in reason
 
     def test_debt_keys_only_shrink(self) -> None:
         """Current non-REPLACE_SAFE keys must be ⊆ baseline (paid-down shrink OK)."""

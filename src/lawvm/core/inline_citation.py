@@ -106,7 +106,7 @@ class InlineCitationContext(Enum):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class InlineCitation:
     """A typed mention of one citation from body prose.
 
@@ -215,7 +215,7 @@ class InlineCitation:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class InlineCitationPatternMatch:
     """Observation emitted when a recognizer pattern fires but fails sanity checks.
 

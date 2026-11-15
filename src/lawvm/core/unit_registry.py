@@ -44,7 +44,7 @@ class IntentTargetValidationError(ValueError):
 # UnitSpec and UnitRegistry
 # ---------------------------------------------------------------------------
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class UnitSpec:
     """Specification for a single structural unit kind.
 
@@ -117,7 +117,7 @@ class UnitSpec:
             raise ValueError("UnitSpec.insertion_policy is not a supported value")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class UnitRegistry:
     """Registry of valid unit_kind strings and typed facet values for a jurisdiction.
 

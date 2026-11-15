@@ -1651,7 +1651,7 @@ class IRNode:
         return project(self)
 
 
-@dataclass(frozen=True, init=False, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, init=False, match_args=False)
 class IRStatute:
     """Immutable statute container with authoritative supplements."""
 

@@ -19,9 +19,18 @@ def _addr(*path_pairs: tuple[str, str], special: FacetKind | None = None) -> Leg
 def _registry() -> UnitRegistry:
     return UnitRegistry(
         unit_specs={
-            "section": UnitSpec("section", "Section", can_have_heading=True, can_have_intro=True),
-            "subsection": UnitSpec("subsection", "Subsection", can_have_intro=True),
-            "item": UnitSpec("item", "Item"),
+            "section": UnitSpec(
+                unit_kind="section",
+                display_name="Section",
+                can_have_heading=True,
+                can_have_intro=True,
+            ),
+            "subsection": UnitSpec(
+                unit_kind="subsection",
+                display_name="Subsection",
+                can_have_intro=True,
+            ),
+            "item": UnitSpec(unit_kind="item", display_name="Item"),
         },
         valid_facets=frozenset({"heading", "intro"}),
         jurisdiction="TEST",
@@ -61,7 +70,7 @@ def test_validate_intent_target_rejects_unknown_facet() -> None:
 
 
 def test_unit_registry_normalizes_specs_and_facets() -> None:
-    specs = {"section": UnitSpec("section", "Section")}
+    specs = {"section": UnitSpec(unit_kind="section", display_name="Section")}
     facets = ["heading"]
     registry = UnitRegistry(
         unit_specs=specs,
@@ -69,14 +78,20 @@ def test_unit_registry_normalizes_specs_and_facets() -> None:
         jurisdiction="TEST",
     )
 
-    specs["subsection"] = UnitSpec("subsection", "Subsection")
+    specs["subsection"] = UnitSpec(
+        unit_kind="subsection",
+        display_name="Subsection",
+    )
     facets.append("intro")
 
     assert registry.is_valid_unit_kind("section")
     assert not registry.is_valid_unit_kind("subsection")
     assert registry.valid_facets == frozenset({"heading"})
     with pytest.raises(TypeError):
-        cast(Any, registry.unit_specs)["item"] = UnitSpec("item", "Item")
+        cast(Any, registry.unit_specs)["item"] = UnitSpec(
+            unit_kind="item",
+            display_name="Item",
+        )
 
 
 def test_unit_registry_rejects_scalar_string_facets() -> None:
@@ -95,4 +110,6 @@ def test_unit_spec_rejects_invalid_identity_values() -> None:
 
 def test_unit_registry_rejects_mismatched_spec_key() -> None:
     with pytest.raises(ValueError, match="keys must match"):
-        UnitRegistry(unit_specs={"section": UnitSpec("item", "Item")})
+        UnitRegistry(
+            unit_specs={"section": UnitSpec(unit_kind="item", display_name="Item")}
+        )

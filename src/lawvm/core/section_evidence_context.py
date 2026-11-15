@@ -443,7 +443,7 @@ def _strict_reason_list(values: Sequence[str] | None) -> list[str]:
     return reasons
 
 
-@dataclass(match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SectionEvidenceContext:
     """All section-local facts bundled for evidence claim construction.
 
@@ -502,15 +502,25 @@ class SectionEvidenceContext:
     def __post_init__(self) -> None:
         """Close claim-bearing match evidence even for direct constructors."""
 
-        self.alternative_replay_match = _alternative_replay_match(
-            self.alternative_replay_match
+        object.__setattr__(
+            self,
+            "alternative_replay_match",
+            _alternative_replay_match(self.alternative_replay_match),
         )
-        self.oracle_range_match = _oracle_range_match(self.oracle_range_match)
-        self.cross_chapter_oracle_match = _cross_chapter_oracle_match(
-            self.cross_chapter_oracle_match
+        object.__setattr__(
+            self,
+            "oracle_range_match",
+            _oracle_range_match(self.oracle_range_match),
         )
-        self.cross_chapter_replay_match = _cross_chapter_replay_match(
-            self.cross_chapter_replay_match
+        object.__setattr__(
+            self,
+            "cross_chapter_oracle_match",
+            _cross_chapter_oracle_match(self.cross_chapter_oracle_match),
+        )
+        object.__setattr__(
+            self,
+            "cross_chapter_replay_match",
+            _cross_chapter_replay_match(self.cross_chapter_replay_match),
         )
 
     # ------------------------------------------------------------------

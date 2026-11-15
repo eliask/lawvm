@@ -47,7 +47,7 @@ ProjectionQueryType = Literal["governing", "in_force"]
 AknDiagnosticMode = Literal["all"]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AknDocumentMetadata:
     """Metadata known independently of the projected tree.
 
@@ -79,7 +79,7 @@ class AknProjectionDiagnostic:
         return "error" if self.blocking else "warning"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AknLifecycleEvent:
     """A source-owned lifecycle event carried into a PIT projection.
 

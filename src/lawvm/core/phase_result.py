@@ -459,7 +459,7 @@ class Finding:
         object.__setattr__(self, "detail", _freeze_phase_detail("Finding", self.detail))
 
 
-@dataclass(frozen=True, init=False, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, init=False, match_args=False)
 class PhaseResult[T]:
     """Typed output from a pipeline phase.
 
@@ -511,6 +511,7 @@ class PhaseResult[T]:
 
     def __init__(
         self,
+        *,
         output: T,
         temporal_events: tuple["TemporalEvent", ...] = (),
         migration_events: tuple["MigrationEvent", ...] = (),

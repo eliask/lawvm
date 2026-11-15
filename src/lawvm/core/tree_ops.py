@@ -1510,7 +1510,7 @@ def insert_sorted_required(
 # notes/APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md §4, §5).
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class WriteOutcome:
     """A mutated tree bundled with its conservation receipt and audit.
 
@@ -2662,7 +2662,7 @@ def format_invariant_path(path: InvariantPath) -> str:
     return "/".join(parts)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TreeInvariantViolation:
     """Typed structural invariant violation with a legacy message projection."""
 

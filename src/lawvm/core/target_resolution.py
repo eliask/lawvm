@@ -79,7 +79,7 @@ _RESERVED_TARGET_RESOLUTION_KEYS = frozenset(
 _RESERVED_TARGET_CANDIDATE_KEYS = frozenset({"target", "reason"})
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TargetResolutionCandidate:
     """One frontend-owned candidate considered during target resolution."""
 
@@ -121,7 +121,7 @@ class TargetResolutionCandidate:
         return row
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TargetResolutionCoverage:
     """Evidence envelope for frontend-owned target/slot selection decisions."""
 
