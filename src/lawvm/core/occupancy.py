@@ -70,7 +70,7 @@ class OccupancyClass(Enum):
     SCAFFOLD = "scaffold"  # temporary placeholder for ordering
 
 
-@dataclass(frozen=True, match_args=False)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SlotIdentity:
     """Exact identity of an addressable slot in a statute.
 
@@ -90,7 +90,7 @@ class SlotIdentity:
     label: str
 
 
-@dataclass(frozen=True, match_args=False)
+@dataclass(frozen=True, slots=True, match_args=False)
 class SlotState:
     """Current state of an addressable slot."""
 
@@ -100,7 +100,7 @@ class SlotState:
     tombstone_text: str | None = None  # e.g. "82 a § on kumottu L:lla 13.11.2020/766"
 
 
-@dataclass(frozen=True, match_args=False)
+@dataclass(frozen=True, slots=True, match_args=False)
 class OccupancyTransition:
     """A valid occupancy transition caused by an operation.
 

@@ -1,37 +1,9 @@
 {
   "_doc": "Monotone declining baseline for @dataclass frozen/slots debt in src/lawvm/core. Classes must be frozen=True and slots=True unless allowlisted. debt_by_class may only shrink. Regenerate: uv run python tests/test_frozen_slots_discipline.py --update-core-baseline",
   "debt_by_class": {
-    "lawvm.core.chain_completeness:ChainCompletenessStatus": {
-      "file": "src/lawvm/core/chain_completeness.py",
-      "line": 143,
-      "violations": [
-        "missing_slots"
-      ]
-    },
     "lawvm.core.ir:IRStatute": {
       "file": "src/lawvm/core/ir.py",
       "line": 1431,
-      "violations": [
-        "missing_slots"
-      ]
-    },
-    "lawvm.core.occupancy:OccupancyTransition": {
-      "file": "src/lawvm/core/occupancy.py",
-      "line": 104,
-      "violations": [
-        "missing_slots"
-      ]
-    },
-    "lawvm.core.occupancy:SlotIdentity": {
-      "file": "src/lawvm/core/occupancy.py",
-      "line": 74,
-      "violations": [
-        "missing_slots"
-      ]
-    },
-    "lawvm.core.occupancy:SlotState": {
-      "file": "src/lawvm/core/occupancy.py",
-      "line": 94,
       "violations": [
         "missing_slots"
       ]
@@ -53,8 +25,8 @@
     }
   },
   "totals": {
-    "debt_classes": 7,
+    "debt_classes": 3,
     "missing_frozen": 1,
-    "missing_slots": 7
+    "missing_slots": 3
   }
 }

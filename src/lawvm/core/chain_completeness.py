@@ -139,7 +139,7 @@ class CompletenessBlocker:
             raise TypeError("CompletenessBlocker.source_statute must be a string")
 
 
-@dataclass(frozen=True, init=False, match_args=False)
+@dataclass(frozen=True, slots=True, init=False, match_args=False)
 class ChainCompletenessStatus:
     """Per-section chain completeness assessment.
 
