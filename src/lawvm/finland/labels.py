@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import cast
 from collections.abc import Iterator
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.roman import roman_to_arabic as _roman_to_arabic_shared
 
 # ---------------------------------------------------------------------------
@@ -36,7 +37,11 @@ from lawvm.roman import roman_to_arabic as _roman_to_arabic_shared
 # conservative gate; conversion itself delegates to the shared parser in
 # ``lawvm.roman`` which rejects non-canonical spellings.
 
-_ROMAN_RE = re.compile(r"^[IiVvXx]+$")
+_ROMAN_RE = compile_classifier_regex(
+    r"^[IiVvXx]+$",
+    classifier_id="fi.labels.roman",
+    enable_prefilter=True,
+)
 
 
 def roman_to_arabic(token: str) -> int | None:
@@ -178,23 +183,49 @@ _STRUCTURAL_SUFFIXES = {
 }
 
 # Regex: parenthesized suffix like ")" at end
-_TRAILING_PAREN_RE = re.compile(r"\)$")
+_TRAILING_PAREN_RE = compile_classifier_regex(
+    r"\)$",
+    classifier_id="fi.labels.trailing_paren",
+    enable_prefilter=False,
+)
 # Regex: leading "§" or trailing "§" with optional dot
-_SECTION_SIGN_RE = re.compile(r"§\.?")
+_SECTION_SIGN_RE = compile_classifier_regex(
+    r"§\.?",
+    classifier_id="fi.labels.section_sign",
+    enable_prefilter=False,
+)
 # Regex: trailing dot (old-format "3.")
-_TRAILING_DOT_RE = re.compile(r"\.$")
+_TRAILING_DOT_RE = compile_classifier_regex(
+    r"\.$",
+    classifier_id="fi.labels.trailing_dot",
+    enable_prefilter=False,
+)
 # Regex: detect Arabic + optional suffix pattern.
 # Per Finnish drafting rules, section/chapter suffixes are Latin a–z only
 # (confirmed by corpus sample and Finlex Lainkirjoittaja guide); ä/ö/å
 # never appear as structural suffixes so we tighten to [a-zA-Z].
-_ARABIC_SUFFIX_RE = re.compile(
-    r"^(\d+)\s*([a-zA-Z]?)$"
+_ARABIC_SUFFIX_RE = compile_classifier_regex(
+    r"^(\d+)\s*([a-zA-Z]?)$",
+    classifier_id="fi.labels.arabic_suffix",
+    enable_prefilter=False,
 )
 # Regex: detect compound alpha sequences (e.g. "aa", "ab" for very long lists)
-_ALPHA_SEQ_RE = re.compile(r"^([a-z]+)$")
+_ALPHA_SEQ_RE = compile_classifier_regex(
+    r"^([a-z]+)$",
+    classifier_id="fi.labels.alpha_seq",
+    enable_prefilter=True,
+)
 # Regex: detect uppercase single letter (symbolic)
-_SYMBOLIC_RE = re.compile(r"^([A-Z])$")
-_LEAF_IDENTITY_RE = re.compile(r"[^\d\w]+")
+_SYMBOLIC_RE = compile_classifier_regex(
+    r"^([A-Z])$",
+    classifier_id="fi.labels.symbolic",
+    enable_prefilter=True,
+)
+_LEAF_IDENTITY_RE = compile_classifier_regex(
+    r"[^\d\w]+",
+    classifier_id="fi.labels.leaf_identity",
+    enable_prefilter=False,
+)
 
 
 def normalize_raw_label(raw: str, tag: str) -> str:

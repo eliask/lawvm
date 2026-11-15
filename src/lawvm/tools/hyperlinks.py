@@ -25,6 +25,8 @@ text. A missing link is fine; a wrong/404 link is not.
 import os
 import re
 
+from lawvm.core.regex_safety import compile_classifier_regex
+
 # OSC 8 hyperlink: ESC ] 8 ; ; URL ST  text  ESC ] 8 ; ; ST   (ST = ESC backslash)
 _OSC = "\033]8;;"
 _ST = "\033\\"
@@ -145,9 +147,17 @@ def should_hyperlink(mode: str, stream: object, *, is_json: bool = False) -> boo
 # --- ref-token parsing in the rendered human text -------------------------------
 
 # committee/EV token: "LaVM 3/2026", "EV 23/2026"
-_TOKEN_RE = re.compile(r"^(?P<prefix>[A-Za-z]+)\s+(?P<n>\d+)/(?P<year>\d{4})$")
+_TOKEN_RE = compile_classifier_regex(
+    r"^(?P<prefix>[A-Za-z]+)\s+(?P<n>\d+)/(?P<year>\d{4})$",
+    classifier_id="tools.hyperlinks.token",
+    enable_prefilter=True,
+)
 # HE canonical id "he/2025/188"
-_HE_CANON_RE = re.compile(r"^he/(?P<year>\d{4})/(?P<n>\d+)$")
+_HE_CANON_RE = compile_classifier_regex(
+    r"^he/(?P<year>\d{4})/(?P<n>\d+)$",
+    classifier_id="tools.hyperlinks.he_canonical",
+    enable_prefilter=True,
+)
 # statute id "2026/269"
 _STATUTE_RE = re.compile(r"^(?P<year>\d{4})/(?P<n>\d+)(?:-\w+)?$")
 

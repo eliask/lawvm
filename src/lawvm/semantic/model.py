@@ -3,6 +3,8 @@ import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
+from lawvm.core.regex_safety import compile_classifier_regex
+
 if TYPE_CHECKING:
     from lawvm.core.table_model import TableBody
 
@@ -32,14 +34,52 @@ SEMANTIC_STRUCTURE_KINDS = frozenset(
 _FACET_KINDS = ("heading", "intro", "wrapUp")
 _WORDING_FACET_KIND = "wording"
 _SEMANTIC_FACET_KINDS = frozenset(_FACET_KINDS)
-_WHITESPACE_RE = re.compile(r"\s+")
-_SECTION_MARK_SUFFIX_RE = re.compile(r"\s*§\s*$", flags=re.IGNORECASE)
-_LETTER_SUFFIX_SPACE_RE = re.compile(r"^(\d+)\s+([a-zäöå])$", flags=re.IGNORECASE)
-_LEADING_NUMERIC_LABEL_RE = re.compile(r"^(\d+[a-zäöå]?)", flags=re.IGNORECASE)
-_ITEM_SUFFIX_RE = re.compile(r"\s+kohta\s*$", flags=re.IGNORECASE)
-_SUBITEM_SUFFIX_RE = re.compile(r"\s+alakohta\s*$", flags=re.IGNORECASE)
-_TRAILING_LABEL_DECORATION_RE = re.compile(r"[)\s.]+$")
-_COMPACT_LETTER_SUFFIX_LABEL_RE = re.compile(r"^(\d+)([a-zäöå])$", flags=re.IGNORECASE)
+_WHITESPACE_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="semantic.model.whitespace",
+    enable_prefilter=False,
+)
+_SECTION_MARK_SUFFIX_RE = compile_classifier_regex(
+    r"\s*§\s*$",
+    flags=re.IGNORECASE,
+    classifier_id="semantic.model.section_mark_suffix",
+    enable_prefilter=False,
+)
+_LETTER_SUFFIX_SPACE_RE = compile_classifier_regex(
+    r"^(\d+)\s+([a-zäöå])$",
+    flags=re.IGNORECASE,
+    classifier_id="semantic.model.letter_suffix_space",
+    enable_prefilter=False,
+)
+_LEADING_NUMERIC_LABEL_RE = compile_classifier_regex(
+    r"^(\d+[a-zäöå]?)",
+    flags=re.IGNORECASE,
+    classifier_id="semantic.model.leading_numeric_label",
+    enable_prefilter=True,
+)
+_ITEM_SUFFIX_RE = compile_classifier_regex(
+    r"\s+kohta\s*$",
+    flags=re.IGNORECASE,
+    classifier_id="semantic.model.item_suffix",
+    enable_prefilter=False,
+)
+_SUBITEM_SUFFIX_RE = compile_classifier_regex(
+    r"\s+alakohta\s*$",
+    flags=re.IGNORECASE,
+    classifier_id="semantic.model.subitem_suffix",
+    enable_prefilter=False,
+)
+_TRAILING_LABEL_DECORATION_RE = compile_classifier_regex(
+    r"[)\s.]+$",
+    classifier_id="semantic.model.trailing_label_decoration",
+    enable_prefilter=False,
+)
+_COMPACT_LETTER_SUFFIX_LABEL_RE = compile_classifier_regex(
+    r"^(\d+)([a-zäöå])$",
+    flags=re.IGNORECASE,
+    classifier_id="semantic.model.compact_letter_suffix_label",
+    enable_prefilter=True,
+)
 
 
 @dataclass(frozen=True)

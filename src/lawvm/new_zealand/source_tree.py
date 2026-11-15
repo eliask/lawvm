@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any, cast
 from collections.abc import Iterable, Mapping, Sequence
 
+from lawvm.core.regex_safety import compile_classifier_regex
+
 from lxml import etree
 
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -1837,7 +1839,12 @@ NZ_STRUCTURAL_BLOCKED_SCHEDULE_UNRESOLVED_PLACEHOLDER = "structural_schedule_ind
 
 # The placeholder token the omnibus operative provision substitutes. Matched on
 # the flattened payload text ("... is [standard text].").
-_SCHEDULE_PAYLOAD_PLACEHOLDER = re.compile(r"\[\s*standard text\s*\]", re.IGNORECASE)
+_SCHEDULE_PAYLOAD_PLACEHOLDER = compile_classifier_regex(
+    r"\[\s*standard text\s*\]",
+    re.IGNORECASE,
+    classifier_id="nz.source_tree.schedule_payload_placeholder",
+    enable_prefilter=True,
+)
 
 # Amending-act-own-schedule delegation typed blockers.
 #
@@ -1866,9 +1873,11 @@ NZ_STRUCTURAL_BLOCKED_AMENDING_ACT_SCHEDULE_AMBIGUOUS_MATCH = (
 # own top-level schedule K as the payload carrier. Compile-once at module
 # scope (AGENTS §2.4 backtracking discipline); the matched index is the
 # carrier schedule's ``<label>`` value.
-_AMENDING_ACT_OWN_SCHEDULE_DIRECTIVE = re.compile(
+_AMENDING_ACT_OWN_SCHEDULE_DIRECTIVE = compile_classifier_regex(
     r"\bSchedule\s+([0-9]+[A-Za-z]*)\s+of\s+this\s+Act\b",
     re.IGNORECASE,
+    classifier_id="nz.source_tree.amending_act_own_schedule_directive",
+    enable_prefilter=True,
 )
 
 # Stronger directive form that ALSO names the carrier's structural-leaf kind:
@@ -1922,13 +1931,18 @@ _AMENDING_ACT_SCHEDULE_KIND_WORD_TO_IR_KIND: dict[str, str] = {
 # "Schedule(s) N", optionally with "as set out in that schedule" / "in the
 # manner set out". The bare ``amend the acts set out ... schedules`` form is kept
 # as a fast-path so existing behaviour is unchanged where it already fired.
-_SCHEDULE_INDIRECTION_INSTRUCTION = re.compile(
-    r"\bamend the acts?\s+set out\b.*\bschedules?\b", re.IGNORECASE | re.DOTALL
+_SCHEDULE_INDIRECTION_INSTRUCTION = compile_classifier_regex(
+    r"\bamend the acts?\s+set out\b.*\bschedules?\b",
+    re.IGNORECASE | re.DOTALL,
+    classifier_id="nz.source_tree.schedule_indirection_instruction",
+    enable_prefilter=True,
 )
-_SCHEDULE_INDIRECTION_DELEGATION = re.compile(
+_SCHEDULE_INDIRECTION_DELEGATION = compile_classifier_regex(
     r"\b(?:acts?|enactments?|legislation|provisions?|instruments?)\b"
     r".{0,80}?\b(?:specified|set out|listed)\b.{0,40}?\bschedules?\b",
     re.IGNORECASE | re.DOTALL,
+    classifier_id="nz.source_tree.schedule_indirection_delegation",
+    enable_prefilter=True,
 )
 _SCHEDULE_INDIRECTION_SET_OUT = re.compile(
     r"\b(?:as\s+)?set out in (?:that schedule|the (?:tables? in )?schedules?)\b"

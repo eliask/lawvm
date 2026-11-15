@@ -13,7 +13,7 @@ Usage:
     lawvm bilingual --all                 # corpus-wide scan
     lawvm bilingual --all --divergences   # only show diverged statutes
 """
-import re
+from lawvm.core.regex_safety import compile_classifier_regex
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,7 +44,11 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 #   "IV osa"  -> "IV"
 #   "Del I"   -> "I"   (leading Roman after word)
 #   "1. del"  -> "1"
-_ORDINAL_RE = re.compile(r'^([IVXivx]+|\d+)')
+_ORDINAL_RE = compile_classifier_regex(
+    r'^([IVXivx]+|\d+)',
+    classifier_id="tools.bilingual.ordinal",
+    enable_prefilter=True,
+)
 
 def _ordinal(label: str) -> str:
     """Extract the leading ordinal token from a chapter/part label."""
@@ -250,7 +254,11 @@ class _FarchiveBilingualReader:
         if archive is None:
             return set()
         swe_urls = archive.locators("finlex://sd/%/swe/main.xml")
-        swe_pat = re.compile(r"finlex://sd/(\d{4}/[^/]+)/swe/main\.xml$")
+        swe_pat = compile_classifier_regex(
+            r"finlex://sd/(\d{4}/[^/]+)/swe/main\.xml$",
+            classifier_id="tools.bilingual.swedish_locator",
+            enable_prefilter=True,
+        )
         return {m.group(1) for u in swe_urls if (m := swe_pat.match(u))}
 
     def list_bilingual_sids(self) -> list[str]:

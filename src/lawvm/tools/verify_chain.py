@@ -98,8 +98,16 @@ def _score_texts(a: str, b: str) -> float:
 # Helpers: section extraction from XML trees
 # ---------------------------------------------------------------------------
 
-_EID_VERSION_RE = re.compile(r'^(sec_\d+[a-z]?)v\d+$')
-_EID_PLAIN_RE = re.compile(r'^sec_(\d+)([a-z]?)$')
+_EID_VERSION_RE = compile_classifier_regex(
+    r'^(sec_\d+[a-z]?)v\d+$',
+    classifier_id="verify_chain_eid_version",
+    enable_prefilter=False,
+)
+_EID_PLAIN_RE = compile_classifier_regex(
+    r'^sec_(\d+)([a-z]?)$',
+    classifier_id="verify_chain_eid_plain",
+    enable_prefilter=True,
+)
 # Matches the section part of a compound eId like 'part_1__chp_1v20xx__sec_3v20xx'
 _EID_COMPOUND_SEC_RE = re.compile(r'(?:^|__)sec_(\d+[a-z]?)(?:v\d+)?$')
 # One Finlex eId segment, with an optional version stamp: chp_2a, sec_12v20200101.
@@ -279,7 +287,11 @@ def _build_pit_map(sid: str) -> dict[str, str]:
         return {}
 
     # Enumerate versioned PIT locators for this statute
-    pit_re = re.compile(r"/fin@(\d{8})/main\.xml$")
+    pit_re = compile_classifier_regex(
+        r"/fin@(\d{8})/main\.xml$",
+        classifier_id="verify_chain_pit_locator",
+        enable_prefilter=True,
+    )
 
     pit_map: dict[str, str] = {}
     for locator in list_cached_consolidated_pit_locators(cs, sid):

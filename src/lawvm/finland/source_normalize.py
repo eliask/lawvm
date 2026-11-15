@@ -108,6 +108,7 @@ from typing import TYPE_CHECKING
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.observation_registry import get_finding_spec
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import DefaultLabelSortKey, default_label_sort_key
 from lawvm.core.semantic_types import (
@@ -173,16 +174,48 @@ if TYPE_CHECKING:
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-_ITEM_NUM_RE = re.compile(r"^\d+[a-z]?\)$")
+_ITEM_NUM_RE = compile_classifier_regex(
+    r"^\d+[a-z]?\)$",
+    classifier_id="fi.source_normalize.item_num",
+    enable_prefilter=True,
+)
 _LEADING_DIGIT_ITEM_TEXT_RE = re.compile(r"^\s*(\d+)\)\s*(.+?)\s*$", re.S)
-_DOTTED_MOMENT_NUM_RE = re.compile(r"^(\d+)\.$")
-_DOTTED_MOMENT_INTRO_RE = re.compile(r"^\s*(\d+)\.\s+")
-_LETTER_LABEL_RE = re.compile(r"^[a-z]$")
-_ARABIC_LABEL_RE = re.compile(r"^\d+[a-z]?$")
+_DOTTED_MOMENT_NUM_RE = compile_classifier_regex(
+    r"^(\d+)\.$",
+    classifier_id="fi.source_normalize.dotted_moment_num",
+    enable_prefilter=True,
+)
+_DOTTED_MOMENT_INTRO_RE = compile_classifier_regex(
+    r"^\s*(\d+)\.\s+",
+    classifier_id="fi.source_normalize.dotted_moment_intro",
+    enable_prefilter=True,
+)
+_LETTER_LABEL_RE = compile_classifier_regex(
+    r"^[a-z]$",
+    classifier_id="fi.source_normalize.letter_label",
+    enable_prefilter=True,
+)
+_ARABIC_LABEL_RE = compile_classifier_regex(
+    r"^\d+[a-z]?$",
+    classifier_id="fi.source_normalize.arabic_label",
+    enable_prefilter=True,
+)
 _GLUED_ITEM_COORDINATORS = ("seka", "sekä", "ja")
-_SUBSECTION_EID_LABEL_RE = re.compile(r"(?:^|__)subsec_(?P<label>\d+[a-z]?)$")
-_PARAGRAPH_EID_ORDINAL_RE = re.compile(r"(?:^|__)para_(?P<ordinal>\d+)$")
-_SUBPARAGRAPH_EID_ORDINAL_RE = re.compile(r"(?:^|__)subpara_(?P<ordinal>\d+)$")
+_SUBSECTION_EID_LABEL_RE = compile_classifier_regex(
+    r"(?:^|__)subsec_(?P<label>\d+[a-z]?)$",
+    classifier_id="fi.source_normalize.subsection_eid_label",
+    enable_prefilter=True,
+)
+_PARAGRAPH_EID_ORDINAL_RE = compile_classifier_regex(
+    r"(?:^|__)para_(?P<ordinal>\d+)$",
+    classifier_id="fi.source_normalize.paragraph_eid_ordinal",
+    enable_prefilter=False,
+)
+_SUBPARAGRAPH_EID_ORDINAL_RE = compile_classifier_regex(
+    r"(?:^|__)subpara_(?P<ordinal>\d+)$",
+    classifier_id="fi.source_normalize.subparagraph_eid_ordinal",
+    enable_prefilter=False,
+)
 _DUPLICATE_NUM_CONTENT_RE = re.compile(
     r"^\s*(?P<label>\d+(?:\.\d+)*)(?P<punct>[.)])\s+(?P<body>.+?)\s*$",
     re.S,
@@ -199,7 +232,12 @@ _EXPRESSION_FLAT_INTRO_RE = re.compile(
     r"^\s*(?P<label>\d+)\.\s+(?P<body>.+?)\s*$",
     re.S,
 )
-_EXPRESSION_LEADING_NUMERIC_INTRO_RE = re.compile(r"^\s*(?P<label>\d+)\.\s+", re.S)
+_EXPRESSION_LEADING_NUMERIC_INTRO_RE = compile_classifier_regex(
+    r"^\s*(?P<label>\d+)\.\s+",
+    re.S,
+    classifier_id="fi.source_normalize.expression_leading_numeric_intro",
+    enable_prefilter=True,
+)
 # A few historical parallel expressions omit the punctuation from the first
 # numeric paragraph marker (``1 Trafiktraktorer ...``) while the importer has
 # supplied a positional paragraph label.  This is only a source-payload
@@ -4216,7 +4254,11 @@ def _strip_editorial_blocks(
 # WHITESPACE normalization
 # ---------------------------------------------------------------------------
 
-_MULTI_WS_RE = re.compile(r"\s+")
+_MULTI_WS_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="fi.source_normalize.multi_ws",
+    enable_prefilter=False,
+)
 
 
 def _normalize_whitespace(
@@ -4567,7 +4609,11 @@ def _split_intro_then_numbered_list_subsections(
 # NUMBERING witness: monotonic gap and duplicate detection
 # ---------------------------------------------------------------------------
 
-_NUMERIC_LABEL_RE = re.compile(r"^(\d+)")
+_NUMERIC_LABEL_RE = compile_classifier_regex(
+    r"^(\d+)",
+    classifier_id="fi.source_normalize.numeric_label",
+    enable_prefilter=True,
+)
 
 # Node kinds that participate in sibling numbering sequences.
 _NUMBERED_SIBLING_KINDS = frozenset({
@@ -5602,7 +5648,11 @@ def _reparent_sub_clause_with_list_peers(
 # cases where that merge was suppressed (e.g., preceding kohta ends with `.`).
 
 # Matches: "1) ", "1. ", "a) ", "a. " at start of content text.
-_NUM_IN_INTRO_RE = re.compile(r"^\s*(\d+|[a-z])\s*[)\.]\s")
+_NUM_IN_INTRO_RE = compile_classifier_regex(
+    r"^\s*(\d+|[a-z])\s*[)\.]\s",
+    classifier_id="fi.source_normalize.num_in_intro",
+    enable_prefilter=True,
+)
 
 
 def _paragraph_content_text(para: IRNode) -> str:

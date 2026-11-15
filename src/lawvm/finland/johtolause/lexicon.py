@@ -12,6 +12,7 @@ No parsing, no control flow, no side effects.
 import re
 from dataclasses import dataclass
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.morphology import generate_forms, head_entry
 from lawvm.finland.morphology.api import MorphCase, MorphNumber
 from lawvm.finland.source_verb import SourceVerb
@@ -368,40 +369,96 @@ _v("pykäliä", "§", "PYKALA", "NOM")  # plural partitive
 # Regex patterns for tokenization
 # ═══════════════════════════════════════════════════════════════════════
 
-_CITE_RE = re.compile(r"\(\d+/+\d{2,4}\)")  # (YYYY/NNN) compact
-_YEAR_NUM_RE = re.compile(r"\d+/+\d{2,4}")  # YYYY/NNN bare
+_CITE_RE = compile_classifier_regex(
+    r"\(\d+/+\d{2,4}\)",
+    classifier_id="fi.johtolause.lexicon.cite",
+    enable_prefilter=True,
+)  # (YYYY/NNN) compact
+_YEAR_NUM_RE = compile_classifier_regex(
+    r"\d+/+\d{2,4}",
+    classifier_id="fi.johtolause.lexicon.year_num",
+    enable_prefilter=True,
+)  # YYYY/NNN bare
 _DASH_CLASS = r"[\-\u2010\u2011\u2012\u2013\u2014\u2015\u2212]"
-_DASH_ONLY_RE = re.compile(rf"^{_DASH_CLASS}+$")
-_RANGE_RE = re.compile(rf"^(\d+)\s*{_DASH_CLASS}\s*(\d+)$")  # 21\u201323
-_ROMAN_RE = re.compile(r"^[IVXLCDM]+$")
-_LETTER_RE = re.compile(r"^[a-z]$")
-_NUM_RE = re.compile(r"^\d+$")
+_DASH_ONLY_RE = compile_classifier_regex(
+    rf"^{_DASH_CLASS}+$",
+    classifier_id="fi.johtolause.lexicon.dash_only",
+    enable_prefilter=True,
+)
+_RANGE_RE = compile_classifier_regex(
+    rf"^(\d+)\s*{_DASH_CLASS}\s*(\d+)$",
+    classifier_id="fi.johtolause.lexicon.range",
+    enable_prefilter=True,
+)  # 21\u201323
+_ROMAN_RE = compile_classifier_regex(
+    r"^[IVXLCDM]+$",
+    classifier_id="fi.johtolause.lexicon.roman",
+    enable_prefilter=True,
+)
+_LETTER_RE = compile_classifier_regex(
+    r"^[a-z]$",
+    classifier_id="fi.johtolause.lexicon.letter",
+    enable_prefilter=True,
+)
+_NUM_RE = compile_classifier_regex(
+    r"^\d+$",
+    classifier_id="fi.johtolause.lexicon.num",
+    enable_prefilter=True,
+)
 # NB: the dash alternatives use ``{_DASH_CLASS}+`` (one-or-more) so a doubled
 # ASCII hyphen ``--`` (a Finlex/OCR variant of an en-dash range, e.g.
 # ``21--23 \u00a7``) splits as a single range delimiter.  With a single dash the
 # first ``-`` failed its ``(?=[\d\s])`` lookahead on the following ``-`` and the
 # whole ``21--23`` collapsed into one opaque WORD token, truncating the
 # enclosing target-list (1978/612, 2004/1172, 1975/319 ...).
-_SPLIT_RE = re.compile(
-    rf"(\s+|,|;|:(?=[^a-z\u00e4\u00f6\u00e5\u00a7])|[()]|\u00a7(?!:)|\u00a7:[a-z\u00e4\u00f6\u00e5]+|(?<=[a-z\u00e4\u00f6\u00e50-9]){_DASH_CLASS}+(?=[\d\s])|(?<=\s){_DASH_CLASS}+(?=\d)|\d+/+\d{{2,4}}\)?)"
+_SPLIT_RE = compile_classifier_regex(
+    rf"(\s+|,|;|:(?=[^a-z\u00e4\u00f6\u00e5\u00a7])|[()]|\u00a7(?!:)|\u00a7:[a-z\u00e4\u00f6\u00e5]+|(?<=[a-z\u00e4\u00f6\u00e50-9]){_DASH_CLASS}+(?=[\d\s])|(?<=\s){_DASH_CLASS}+(?=\d)|\d+/+\d{{2,4}}\)?)",
+    classifier_id="fi.johtolause.lexicon.split",
+    enable_prefilter=True,
 )
 # Genitive number pattern: "1:n" \u2192 NUM with genitive flag
-_GEN_NUM_RE = re.compile(r"^(\d+):n$")
+_GEN_NUM_RE = compile_classifier_regex(
+    r"^(\d+):n$",
+    classifier_id="fi.johtolause.lexicon.gen_num",
+    enable_prefilter=True,
+)
 # Translative number pattern: "3:ksi" \u2192 NUM (renumbering target)
-_TRANSLATIVE_NUM_RE = re.compile(r"^(\d+):ksi$")
+_TRANSLATIVE_NUM_RE = compile_classifier_regex(
+    r"^(\d+):ksi$",
+    classifier_id="fi.johtolause.lexicon.translative_num",
+    enable_prefilter=True,
+)
 # Compound token patterns (pre-1980s and Finlex artifacts)
 _NPYKALA_RE = re.compile(r"^(\d+[a-z]?)(\u00a7)(:.+)?$")  # 20\u00a7:n
-_LETTER_PYKALA_RE = re.compile(r"^([a-z])(\u00a7.*)$")  # a\u00a7:n
-_NUM_DASH_STRUCT_RE = re.compile(
-    rf"^(\d+[a-z]?){_DASH_CLASS}(kohta|kohdan|momentti|momentin|momenttiin)$", re.I
+_LETTER_PYKALA_RE = compile_classifier_regex(
+    r"^([a-z])(\u00a7.*)$",
+    classifier_id="fi.johtolause.lexicon.letter_pykala",
+    enable_prefilter=True,
+)  # a\u00a7:n
+_NUM_DASH_STRUCT_RE = compile_classifier_regex(
+    rf"^(\d+[a-z]?){_DASH_CLASS}(kohta|kohdan|momentti|momentin|momenttiin)$",
+    re.I,
+    classifier_id="fi.johtolause.lexicon.num_dash_struct",
+    enable_prefilter=True,
 )
-_LETTER_DASH_STRUCT_RE = re.compile(
-    rf"^([a-z]){_DASH_CLASS}(kohta|kohdan|alakohta|alakohdan)$", re.I
+_LETTER_DASH_STRUCT_RE = compile_classifier_regex(
+    rf"^([a-z]){_DASH_CLASS}(kohta|kohdan|alakohta|alakohdan)$",
+    re.I,
+    classifier_id="fi.johtolause.lexicon.letter_dash_struct",
+    enable_prefilter=True,
 )
-_LETTER_DASH_NUM_RE = re.compile(rf"^([a-z]){_DASH_CLASS}(\d+)$")
+_LETTER_DASH_NUM_RE = compile_classifier_regex(
+    rf"^([a-z]){_DASH_CLASS}(\d+)$",
+    classifier_id="fi.johtolause.lexicon.letter_dash_num",
+    enable_prefilter=True,
+)
 # Letter range for item enumerations: "a-c", "j-l" → LETTER DASH LETTER.
 # Single ASCII letter, one dash, single ASCII letter (no §, no momentti).
-_LETTER_RANGE_RE = re.compile(rf"^([a-z]){_DASH_CLASS}([a-z])$")
+_LETTER_RANGE_RE = compile_classifier_regex(
+    rf"^([a-z]){_DASH_CLASS}([a-z])$",
+    classifier_id="fi.johtolause.lexicon.letter_range",
+    enable_prefilter=True,
+)
 
 
 def _case_from_pykala_suffix(suffix: str) -> str:

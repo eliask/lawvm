@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any, Literal
 from collections.abc import Iterable, Mapping
 
+from lawvm.core.regex_safety import compile_classifier_regex
+
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.evidence_contracts import CorpusFindingEvidenceRow, CorpusOperationEvidenceRow, CorpusRowStatus
 from lawvm.core.ir import LegalAddress
@@ -160,8 +162,18 @@ _COMPOUND_SECTION_TARGET_RE = re.compile(
     r"\s*(?:,|and|or|to)\s+.+$",
     re.IGNORECASE,
 )
-_SCHEDULE_TARGET_RE = re.compile(r"^schedules?\s+(?P<label>[0-9A-Za-z]+)", re.IGNORECASE)
-_PART_TARGET_RE = re.compile(r"^parts?\s+(?P<label>[0-9A-Za-z]+)", re.IGNORECASE)
+_SCHEDULE_TARGET_RE = compile_classifier_regex(
+    r"^schedules?\s+(?P<label>[0-9A-Za-z]+)",
+    re.IGNORECASE,
+    classifier_id="nz.operation_surface.schedule_target",
+    enable_prefilter=True,
+)
+_PART_TARGET_RE = compile_classifier_regex(
+    r"^parts?\s+(?P<label>[0-9A-Za-z]+)",
+    re.IGNORECASE,
+    classifier_id="nz.operation_surface.part_target",
+    enable_prefilter=True,
+)
 
 
 @dataclass(frozen=True)

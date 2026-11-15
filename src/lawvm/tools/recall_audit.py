@@ -55,6 +55,7 @@ from lawvm.finland.legal_surface.bundle import decode_body_text
 from lawvm.finland.references.ref_mention_extractor import (
     extract_all_reference_mentions,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # ---------------------------------------------------------------------------
 # Surface classes the proxy sweep recognizes.
@@ -80,28 +81,43 @@ ALL_CLASSES = (
 )
 
 # (NUMBER/YEAR) — Finnish statute id parenthetical, e.g. (711/2022).
-_SWEEP_ID_CITE_RE = re.compile(r"\(\s{0,3}\d{1,6}\s{0,3}/\s{0,3}\d{4}\s{0,3}\)")
+_SWEEP_ID_CITE_RE = compile_classifier_regex(
+    r"\(\s{0,3}\d{1,6}\s{0,3}/\s{0,3}\d{4}\s{0,3}\)",
+    classifier_id="tools.recall_audit.sweep_id_cite",
+    enable_prefilter=False,
+)
 
 # Bare section cite "12 §" / "12 a §". Bounded letter suffix.
-_SWEEP_BARE_SECTION_RE = re.compile(r"\b\d{1,4}\s{0,2}[a-zA-Z\xe4\xf6]{0,2}\s{0,2}\xa7")
+_SWEEP_BARE_SECTION_RE = compile_classifier_regex(
+    r"\b\d{1,4}\s{0,2}[a-zA-Z\xe4\xf6]{0,2}\s{0,2}\xa7",
+    classifier_id="tools.recall_audit.sweep_bare_section",
+    enable_prefilter=False,
+)
 
 # EU citation forms:
 #   parenthetical instrument markers (EY)/(EU)/(ETY)/(EUVL)
 #   "N:o NNN/YYYY" reference-number form (with or without leading marker)
-_SWEEP_EU_FORM_RE = re.compile(
+_SWEEP_EU_FORM_RE = compile_classifier_regex(
     r"\((?:EY|EU|ETY|EUVL)\)"
     r"|N:o\s{0,2}\d{1,6}\s{0,3}/\s{0,3}\d{2,4}",
     re.IGNORECASE,
+    classifier_id="tools.recall_audit.sweep_eu_form",
+    enable_prefilter=False,
 )
 
 # Treaty series cite "SopS NN/YYYY".
-_SWEEP_TREATY_RE = re.compile(r"SopS\s{0,3}\d{1,5}\s{0,3}/\s{0,3}\d{4}", re.IGNORECASE)
+_SWEEP_TREATY_RE = compile_classifier_regex(
+    r"SopS\s{0,3}\d{1,5}\s{0,3}/\s{0,3}\d{4}",
+    re.IGNORECASE,
+    classifier_id="tools.recall_audit.sweep_treaty",
+    enable_prefilter=False,
+)
 
 # Statute-name head: a word ending in a Finnish law/decree/directive stem in any
 # of the common case forms. Bounded stem; alternation of bounded suffix strings.
 # This deliberately matches the WORD (e.g. "ympäristönsuojelulain"), the surface
 # a by-name / plain-text citation anchors on.
-_SWEEP_NAME_HEAD_RE = re.compile(
+_SWEEP_NAME_HEAD_RE = compile_classifier_regex(
     r"[a-zA-Z\xe4\xf6\xe5\xc4\xd6\xc5\-]{2,60}"
     r"(?:"
     r"laki|lain|lakia|laissa|laista|laiksi|laille|lailla|lailta"
@@ -111,6 +127,8 @@ _SWEEP_NAME_HEAD_RE = re.compile(
     r"|direktiivill\xe4|direktiiville"
     r")\b",
     re.IGNORECASE,
+    classifier_id="tools.recall_audit.sweep_name_head",
+    enable_prefilter=False,
 )
 
 _CLASS_PATTERNS: dict[str, re.Pattern[str]] = {
@@ -130,12 +148,21 @@ _CLASS_GUARDS: dict[str, tuple[str, ...]] = {
     CLASS_NAME_HEAD: ("lai", "lak", "aset", "direktiiv"),
 }
 
-_WS_RE = re.compile(r"\s+")
+_WS_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="tools.recall_audit.whitespace",
+    enable_prefilter=False,
+)
 
 # EU target ids are encoded "eu/TYPE/YEAR/NUMBER"; the citation surface in text
 # is "NUMBER/YEAR". This recovers the surface form so EU detections (whose
 # surface_text the EU lane leaves empty) are still matchable against the sweep.
-_EU_TARGET_RE = re.compile(r"^eu/[a-z]+/(\d{4})/(\d{1,6})$", re.IGNORECASE)
+_EU_TARGET_RE = compile_classifier_regex(
+    r"^eu/[a-z]+/(\d{4})/(\d{1,6})$",
+    re.IGNORECASE,
+    classifier_id="tools.recall_audit.eu_target",
+    enable_prefilter=True,
+)
 
 def _norm(s: str) -> str:
     """Whitespace-collapsed, lowercased surface for robust containment match."""

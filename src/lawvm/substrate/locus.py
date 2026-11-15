@@ -43,6 +43,8 @@ from pathlib import Path
 from typing import Any, cast
 from collections.abc import Sequence
 
+from lawvm.core.regex_safety import compile_classifier_regex
+
 from lawvm.substrate.canonical_json import JsonValue, nfc, wrap_row
 from lawvm.substrate.exporter import (
     CANON_PROFILE,
@@ -132,11 +134,19 @@ _SCORE_COLUMNS: tuple[str, ...] = (
 # skeleton. A bare single number (``1``, ``2``) is a list/article marker, never
 # a section address (verified against the corpus — bare ``1`` collides), so it
 # residualizes rather than producing a phantom address.
-_MD_HEADING = re.compile(r"^#+\s*")
+_MD_HEADING = compile_classifier_regex(
+    r"^#+\s*",
+    classifier_id="substrate.locus.md_heading",
+    enable_prefilter=False,
+)
 # A leading section-sign / ``Sec.`` / ``Section`` label that precedes the actual
 # section number (``§ 10.99``, ``Sec. 1-4.``, ``Section 90.01``). Stripping it
 # alone was measured at +13.5pp corpus-wide recall — the highest-EV quick win.
-_SECTION_LABEL = re.compile(r"^(?:§+|[Ss]ec(?:tion|\.)?)\s*")
+_SECTION_LABEL = compile_classifier_regex(
+    r"^(?:§+|[Ss]ec(?:tion|\.)?)\s*",
+    classifier_id="substrate.locus.section_label",
+    enable_prefilter=False,
+)
 # Absolute dotted (``1.05.010``) — the authoritative skeleton when present.
 _DOTTED_ADDRESS = re.compile(r"^([0-9]+(?:\.[0-9]+)+)\b")
 # Absolute dash-dotted (``1-2-1``, ``38-1014``) — an equally-authoritative
@@ -147,10 +157,12 @@ _DASH_ADDRESS = re.compile(r"^([0-9]+(?:-[0-9]+)+)\b")
 # ``Division 4``) — both arabic and roman-numeral values. These PUSH a typed
 # container segment onto the path stack; the value is normalised to its source
 # token (``article:II``, ``chapter:1``).
-_WORD_CONTAINER = re.compile(
+_WORD_CONTAINER = compile_classifier_regex(
     r"^(article|chapter|title|part|division|subchapter|subpart|subdivision)\s+"
     r"([0-9]+[A-Za-z]?|[IVXLCDM]+|[A-Za-z])\b",
     re.IGNORECASE,
+    classifier_id="substrate.locus.word_container",
+    enable_prefilter=True,
 )
 _CONTAINER_KIND = {
     "article": "article",
@@ -166,8 +178,16 @@ _CONTAINER_KIND = {
 # These APPEND under the current parent as a positionally-unique item segment.
 # Legitimate only because LOCUS is a SNAPSHOT (no renumbering), so positional
 # ids are stable — unlike amended law. Captures the inner token.
-_PAREN_ITEM = re.compile(r"^\(([0-9]+|[A-Za-z]{1,3})\)")
-_DOT_ITEM = re.compile(r"^([0-9]+|[A-Za-z])\.\s")
+_PAREN_ITEM = compile_classifier_regex(
+    r"^\(([0-9]+|[A-Za-z]{1,3})\)",
+    classifier_id="substrate.locus.paren_item",
+    enable_prefilter=True,
+)
+_DOT_ITEM = compile_classifier_regex(
+    r"^([0-9]+|[A-Za-z])\.\s",
+    classifier_id="substrate.locus.dot_item",
+    enable_prefilter=True,
+)
 
 # The address segment names by depth (title.chapter.section.subsection...). A
 # dotted number deeper than this many segments reuses ``level_<n>`` so deep

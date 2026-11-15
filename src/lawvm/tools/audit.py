@@ -23,6 +23,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from lawvm.core.regex_safety import compile_classifier_regex
+
 from lxml import etree
 
 from lawvm.corpus_store import get_corpus_store
@@ -70,7 +72,11 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 # eId conversion helpers
 # ---------------------------------------------------------------------------
 
-_EID_RE = re.compile(r"^sec_(\d+)([a-z]?)$")
+_EID_RE = compile_classifier_regex(
+    r"^sec_(\d+)([a-z]?)$",
+    classifier_id="tools.audit.eid",
+    enable_prefilter=True,
+)
 
 
 def _eid_to_human(eid: str) -> str:

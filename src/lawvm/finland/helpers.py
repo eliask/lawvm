@@ -19,18 +19,49 @@ from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.roman import roman_to_arabic as _roman_to_arabic_shared
 
-_NUM_TOKEN_STRIP_RE = re.compile(r"[)\s§.]")
+_NUM_TOKEN_STRIP_RE = compile_classifier_regex(
+    r"[)\s§.]",
+    classifier_id="fi.helpers.num_token_strip",
+    enable_prefilter=False,
+)
 # Structural labels are normalized on a hot path shared by source/XML and
 # replay-coordinate seams.  Keep the operation identical to ``re.sub`` while
 # avoiding a module-cache lookup for every label.
-_STRUCTURAL_WHITESPACE_RE = re.compile(r"\s+")
+_STRUCTURAL_WHITESPACE_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="fi.helpers.structural_whitespace",
+    enable_prefilter=False,
+)
 # lawvm-regex: prefilter conservative penal heading-name evidence over normalized heading/intro text; classifier only
 _RANGAISTUS_HEADING_NAME_RE = compile_classifier_regex(r"\b(rangaistus|rikos)\b", classifier_id="fi.helpers.rangaistus_heading_name_re")
-_SECTION_SORT_RE = re.compile(r"^(\d+)([a-z]*)$")
-_SECTION_SORT_NON_DIGIT_RE = re.compile(r"[^0-9]")
-_PREVIOUS_ITEM_NUM_SUFFIX_RE = re.compile(r"^(\d+)([a-z]?)$", flags=re.I)
-_PREVIOUS_ITEM_ALPHA_RE = re.compile(r"[a-z]", flags=re.I)
-_SECTION_RANGE_SUFFIX_RE = re.compile(r"(\d+)([a-z])", flags=re.I)
+_SECTION_SORT_RE = compile_classifier_regex(
+    r"^(\d+)([a-z]*)$",
+    classifier_id="fi.helpers.section_sort",
+    enable_prefilter=True,
+)
+_SECTION_SORT_NON_DIGIT_RE = compile_classifier_regex(
+    r"[^0-9]",
+    classifier_id="fi.helpers.section_sort_non_digit",
+    enable_prefilter=False,
+)
+_PREVIOUS_ITEM_NUM_SUFFIX_RE = compile_classifier_regex(
+    r"^(\d+)([a-z]?)$",
+    flags=re.I,
+    classifier_id="fi.helpers.previous_item_num_suffix",
+    enable_prefilter=True,
+)
+_PREVIOUS_ITEM_ALPHA_RE = compile_classifier_regex(
+    r"[a-z]",
+    flags=re.I,
+    classifier_id="fi.helpers.previous_item_alpha",
+    enable_prefilter=True,
+)
+_SECTION_RANGE_SUFFIX_RE = compile_classifier_regex(
+    r"(\d+)([a-z])",
+    flags=re.I,
+    classifier_id="fi.helpers.section_range_suffix",
+    enable_prefilter=True,
+)
 
 # One Finland-wide source-grammar vocabulary.  These are the range markers
 # emitted by Finlex across language lanes and publication generations; they
@@ -72,7 +103,11 @@ def _norm_num_token(text: str) -> str:
     return token
 
 
-_FI_LABEL_TRAILING_DECORATION_RE = re.compile(r"[^a-zA-Z0-9äöå]+$")
+_FI_LABEL_TRAILING_DECORATION_RE = compile_classifier_regex(
+    r"[^a-zA-Z0-9äöå]+$",
+    classifier_id="fi.helpers.fi_label_trailing_decoration",
+    enable_prefilter=False,
+)
 _FI_LABEL_TRAILING_SAFE_CHARS = frozenset(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789äöå"
 )
@@ -93,10 +128,16 @@ def fi_label_norm(label: str) -> str:
     return _FI_LABEL_TRAILING_DECORATION_RE.sub("", label).strip() or label
 
 
-_SOURCE_SECTION_SIGN_SUFFIX_RE = re.compile(r"\s*§.*$")
-_SOURCE_SECTION_SIGN_SUFFIX_LETTER_RE = re.compile(
+_SOURCE_SECTION_SIGN_SUFFIX_RE = compile_classifier_regex(
+    r"\s*§.*$",
+    classifier_id="fi.helpers.source_section_sign_suffix",
+    enable_prefilter=False,
+)
+_SOURCE_SECTION_SIGN_SUFFIX_LETTER_RE = compile_classifier_regex(
     r"^\s{0,4}(?P<base>\d{1,4}\s{0,3}[a-z]?)\s{0,3}§\s{1,3}(?P<suffix>[a-z])\s{0,4}$",
     flags=re.I,
+    classifier_id="fi.helpers.source_section_sign_suffix_letter",
+    enable_prefilter=True,
 )
 
 
@@ -416,7 +457,11 @@ def _parse_iso_date(value: str | None) -> dt.date | None:
         return None
 
 
-_FI_ROMAN_RE = re.compile(r"^[ivxIVX]+$")
+_FI_ROMAN_RE = compile_classifier_regex(
+    r"^[ivxIVX]+$",
+    classifier_id="fi.helpers.fi_roman",
+    enable_prefilter=True,
+)
 
 
 def _roman_label_to_arabic(token: str) -> str | None:
@@ -584,7 +629,11 @@ def canonical_structural_address(address: LegalAddress | None) -> LegalAddress |
     )
 
 
-_STRUCTURAL_ADDRESS_TOKEN_RE = re.compile(r"^(?P<kind>[A-Za-z]+):(?P<label>.*)$")
+_STRUCTURAL_ADDRESS_TOKEN_RE = compile_classifier_regex(
+    r"^(?P<kind>[A-Za-z]+):(?P<label>.*)$",
+    classifier_id="fi.helpers.structural_address_token",
+    enable_prefilter=True,
+)
 _STRUCTURAL_ADDRESS_KINDS = frozenset({"part", "chapter", "section"})
 
 

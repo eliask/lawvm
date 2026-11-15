@@ -43,12 +43,13 @@ ops + typed skips = the full op census.
 """
 
 import json
-import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from collections.abc import Sequence
+
+from lawvm.core.regex_safety import compile_classifier_regex
 
 from lawvm.core.evidence_support import (
     best_section_similarity_cleaned,
@@ -1371,7 +1372,11 @@ def _nz_write_receipt(
     )
 
 
-_BASE_WORK_ID_RE = re.compile(r"^act_public_(?P<year>\d{4})_(?P<number>[0-9A-Za-z]+)$")
+_BASE_WORK_ID_RE = compile_classifier_regex(
+    r"^act_public_(?P<year>\d{4})_(?P<number>[0-9A-Za-z]+)$",
+    classifier_id="nz.chain_replay.base_work_id",
+    enable_prefilter=True,
+)
 
 
 def _base_work_year_number(work_id: str) -> tuple[str, str]:

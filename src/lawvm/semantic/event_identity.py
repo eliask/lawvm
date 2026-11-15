@@ -9,13 +9,17 @@ event's structural discriminators; it does not use an event ordinal.
 from dataclasses import dataclass
 import hashlib
 import json
-import re
 from typing import Any
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.semantic.model import SemanticDiffEvent, SemanticPath, SemanticStructureNode
 
 SEMANTIC_EVENT_ID_RULE_ID = "semantic.diff.event_identity.v1"
-_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_SHA256_RE = compile_classifier_regex(
+    r"^[0-9a-f]{64}$",
+    classifier_id="semantic.event_identity.sha256",
+    enable_prefilter=True,
+)
 
 
 @dataclass(frozen=True, slots=True)

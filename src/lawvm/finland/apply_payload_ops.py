@@ -11,6 +11,7 @@ from itertools import pairwise
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import normalized_label_key
 
@@ -19,17 +20,51 @@ from lawvm.finland.op_provenance import RecognizerId, has_recognizer
 from lawvm.finland.ops import AmendmentOp, ResolvedOp
 from lawvm.finland.apply_ir_ops import _relabel_paragraph_ir
 
-_LEADING_ITEM_MARKER_RE = re.compile(r"^\s*((?:\d+\s*[a-z]?)|[a-z])\s*[\).]\s*", re.I)
-_PLAIN_INTRO_ONLY_SUBSECTION_RE = re.compile(r"^\d+[.)]\s+")
-_LEADING_SPACED_ITEM_RE = re.compile(r"(\d+)\s+([a-z])")
-_LEADING_COMPACT_ITEM_RE = re.compile(r"^(\d+[a-z]?)\s*[\).]", re.I)
+_LEADING_ITEM_MARKER_RE = compile_classifier_regex(
+    r"^\s*((?:\d+\s*[a-z]?)|[a-z])\s*[\).]\s*",
+    re.I,
+    classifier_id="fi.apply_payload_ops.leading_item_marker",
+    enable_prefilter=True,
+)
+_PLAIN_INTRO_ONLY_SUBSECTION_RE = compile_classifier_regex(
+    r"^\d+[.)]\s+",
+    classifier_id="fi.apply_payload_ops.plain_intro_only_subsection",
+    enable_prefilter=True,
+)
+_LEADING_SPACED_ITEM_RE = compile_classifier_regex(
+    r"(\d+)\s+([a-z])",
+    classifier_id="fi.apply_payload_ops.leading_spaced_item",
+    enable_prefilter=False,
+)
+_LEADING_COMPACT_ITEM_RE = compile_classifier_regex(
+    r"^(\d+[a-z]?)\s*[\).]",
+    re.I,
+    classifier_id="fi.apply_payload_ops.leading_compact_item",
+    enable_prefilter=True,
+)
 # Letter-item marker shape tests on owned payload text (``a) ``).
-_LETTER_ITEM_MARKER_RE = re.compile(r"[a-z]\s*\)")
-_LETTER_ITEM_LABEL_RE = re.compile(r"([a-z])\s*\)")
+_LETTER_ITEM_MARKER_RE = compile_classifier_regex(
+    r"[a-z]\s*\)",
+    classifier_id="fi.apply_payload_ops.letter_item_marker",
+    enable_prefilter=True,
+)
+_LETTER_ITEM_LABEL_RE = compile_classifier_regex(
+    r"([a-z])\s*\)",
+    classifier_id="fi.apply_payload_ops.letter_item_label",
+    enable_prefilter=True,
+)
 # Leading digit-item-marker presence test on owned payload text.
-_LEADING_DIGIT_MARKER_RE = re.compile(r"\d+")
+_LEADING_DIGIT_MARKER_RE = compile_classifier_regex(
+    r"\d+",
+    classifier_id="fi.apply_payload_ops.leading_digit_marker",
+    enable_prefilter=True,
+)
 # Leading numeric item-marker (``12a) ``) capture on owned payload text.
-_LEADING_NUMERIC_ITEM_RE = re.compile(r"^(\d+[a-z]?)\s*\)")
+_LEADING_NUMERIC_ITEM_RE = compile_classifier_regex(
+    r"^(\d+[a-z]?)\s*\)",
+    classifier_id="fi.apply_payload_ops.leading_numeric_item",
+    enable_prefilter=True,
+)
 # Shared-tail recovery is deliberately sparse.  A larger unlabelled block is
 # treated as item-owned payload unless a dedicated parser rule proves another
 # ownership; this also bounds the sibling-witness work on large legal lists.

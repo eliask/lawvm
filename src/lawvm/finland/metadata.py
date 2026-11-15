@@ -194,7 +194,10 @@ _SEPARATE_COMMENCEMENT_INLINE_LIST_RE = re.compile(
     r'(?P<day>\d{1,2})\s+päivänä\s+(?P<month>[a-zäöå]+)\s+(?P<year>\d{4})',
     flags=re.IGNORECASE,
 )
-_PAREN_STATUTE_ID_RE = re.compile(r'\((?P<sid>\d{1,4}/\d{4})\)')
+_PAREN_STATUTE_ID_RE = compile_classifier_regex(
+    r'\((?P<sid>\d{1,4}/\d{4})\)',
+    classifier_id="fi.metadata.paren_statute_id",
+)
 # One owner for the separate-commencement clause family.  Selection uses this
 # classifier to batch the later-instrument witness lookup; effective-date
 # resolution uses the same compiled recognizer, so the two lanes cannot drift.
@@ -283,15 +286,63 @@ _VERB_NORM_TABLE: list[tuple[str, str]] = [
 _VERB_NORM_PATTERNS: list[tuple[re.Pattern[str], str]] = []
 for _part, _pres in _VERB_NORM_TABLE:
     # 5 positions: "on/ovat X", start-of-line, ", X", "sekä X", "ja X"
-    _VERB_NORM_PATTERNS.append((re.compile(rf'\b(?:on|ovat)\s+{_part}\b', re.I), _pres))
-    _VERB_NORM_PATTERNS.append((re.compile(rf'^\s*{_part}\b', re.I), _pres))
-    _VERB_NORM_PATTERNS.append((re.compile(rf',\s*{_part}\b', re.I), f', {_pres}'))
-    _VERB_NORM_PATTERNS.append((re.compile(rf'\bsekä\s+{_part}\b', re.I), f'sekä {_pres}'))
-    _VERB_NORM_PATTERNS.append((re.compile(rf'\bja\s+{_part}\b', re.I), f'ja {_pres}'))
+    _VERB_NORM_PATTERNS.append((
+        compile_classifier_regex(
+            rf'\b(?:on|ovat)\s+{_part}\b',
+            re.I,
+            classifier_id="fi.metadata.verb_norm.on_ovat",
+            enable_prefilter=False,
+        ),
+        _pres,
+    ))
+    _VERB_NORM_PATTERNS.append((
+        compile_classifier_regex(
+            rf'^\s*{_part}\b',
+            re.I,
+            classifier_id="fi.metadata.verb_norm.line_start",
+            enable_prefilter=False,
+        ),
+        _pres,
+    ))
+    _VERB_NORM_PATTERNS.append((
+        compile_classifier_regex(
+            rf',\s*{_part}\b',
+            re.I,
+            classifier_id="fi.metadata.verb_norm.comma",
+            enable_prefilter=False,
+        ),
+        f', {_pres}',
+    ))
+    _VERB_NORM_PATTERNS.append((
+        compile_classifier_regex(
+            rf'\bsekä\s+{_part}\b',
+            re.I,
+            classifier_id="fi.metadata.verb_norm.seka",
+            enable_prefilter=False,
+        ),
+        f'sekä {_pres}',
+    ))
+    _VERB_NORM_PATTERNS.append((
+        compile_classifier_regex(
+            rf'\bja\s+{_part}\b',
+            re.I,
+            classifier_id="fi.metadata.verb_norm.ja",
+            enable_prefilter=False,
+        ),
+        f'ja {_pres}',
+    ))
 
 
 _SPLIT_STRUCTURAL_VERB_REPAIRS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\bmuute\s+taan\b", re.I), "muutetaan"),
+    (
+        compile_classifier_regex(
+            r"\bmuute\s+taan\b",
+            re.I,
+            classifier_id="fi.metadata.split_structural_verb",
+            enable_prefilter=False,
+        ),
+        "muutetaan",
+    ),
 ]
 
 
@@ -388,13 +439,27 @@ _COMMENCEMENT_SUBSECTION_REF_RE = re.compile(
     r"\s+moment",
     re.IGNORECASE,
 )
-_COMMENCEMENT_SUBSECTION_LIST_SPLIT_RE = re.compile(r"\s*(?:,|ja|sekä)\s*")
-_COMMENCEMENT_SUBSECTION_RANGE_RE = re.compile(r"(\d+)\s*(?:\u2013|-)\s*(\d+)")
-_COMMENCEMENT_SUBSECTION_LABEL_RE = re.compile(r"\d+")
-_CHAPTER_EXPIRY_RE = re.compile(
+_COMMENCEMENT_SUBSECTION_LIST_SPLIT_RE = compile_classifier_regex(
+    r"\s*(?:,|ja|sekä)\s*",
+    classifier_id="fi.metadata.commencement_subsection_list_split",
+    enable_prefilter=False,
+)
+_COMMENCEMENT_SUBSECTION_RANGE_RE = compile_classifier_regex(
+    r"(\d+)\s*(?:\u2013|-)\s*(\d+)",
+    classifier_id="fi.metadata.commencement_subsection_range",
+    enable_prefilter=True,
+)
+_COMMENCEMENT_SUBSECTION_LABEL_RE = compile_classifier_regex(
+    r"\d+",
+    classifier_id="fi.metadata.commencement_subsection_label",
+    enable_prefilter=True,
+)
+_CHAPTER_EXPIRY_RE = compile_classifier_regex(
     r"(?:Lain|Asetuksen)\s+(\d+)\s+luku\s+(?:on|ovat)\s+voimassa\s+"
     r"(\d{1,2})\s+päivään\s+([a-zäöå]+)\s+(\d{4})",
     re.IGNORECASE | re.DOTALL,
+    classifier_id="fi.metadata.chapter_expiry",
+    enable_prefilter=True,
 )
 _EFFECTIVE_DATE_RE = re.compile(
     r"Tämä\s+(?:laki|asetus|päätös)\s+tulee\s+voimaan\s*"
@@ -409,22 +474,34 @@ _EFFECTIVE_DATE_RE = re.compile(
     r"|\d{1,2}\.\s?\d{1,2}\.\s?\d{4})",
     re.IGNORECASE,
 )
-_APPLICATION_DATE_RE = re.compile(
+_APPLICATION_DATE_RE = compile_classifier_regex(
     r"Tätä\s+(?:lakia|asetusta|päätöstä)\s+sovelletaan\s+"
     r"(\d{1,2})\s+päivästä\s+([a-zäöå]+)\s+(\d{4})\s+lukien",
     re.IGNORECASE,
+    classifier_id="fi.metadata.application_date",
+    enable_prefilter=True,
 )
 _DECREE_SET_COMMENCEMENT_RE = re.compile(
     r"Tämä\s+(?:laki|asetus|päätös)\s+tulee\s+voimaan\s+"
     r"(?:valtioneuvoston\s+)?asetuksella\s+säädettävänä\s+ajankohtana",
     re.IGNORECASE,
 )
-_SIGNATURE_DATE_RE = re.compile(
+_SIGNATURE_DATE_RE = compile_classifier_regex(
     r"Helsingissä\s+(\d{1,2})\s+päivänä\s+([a-zäöå]+)\s+(\d{4})",
     re.IGNORECASE,
+    classifier_id="fi.metadata.signature_date",
+    enable_prefilter=True,
 )
-_DOC_NUMBER_YEAR_RE = re.compile(r"/(\d{4})\b")
-_WHITESPACE_RE = re.compile(r"\s+")
+_DOC_NUMBER_YEAR_RE = compile_classifier_regex(
+    r"/(\d{4})\b",
+    classifier_id="fi.metadata.doc_number_year",
+    enable_prefilter=True,
+)
+_WHITESPACE_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="fi.metadata.whitespace",
+    enable_prefilter=False,
+)
 _COMMENCEMENT_HEADING_REF_RE = re.compile(
     r"(?P<section>\d+\s*[a-z]?)\s*§\s*:\s*n"
     r"(?:(?!\d+\s*[a-z]?\s*§).){0,160}?\botsikko\b",
@@ -1036,8 +1113,10 @@ RULE_FI_FIXED_TERM_BARE_SUBJECT_SAME_ACT = (
 
 # Sentence boundary. A bare [^.] window would truncate dotted numeric dates
 # ("1.1.1993"), so cut at period + space + capital/digit instead.
-_VALIDITY_REMAINDER_SENTENCE_BOUNDARY_RE = re.compile(
-    r'(?<=[.!?])\s+(?=[A-ZÄÖÅ0-9§])'
+_VALIDITY_REMAINDER_SENTENCE_BOUNDARY_RE = compile_classifier_regex(
+    r'(?<=[.!?])\s+(?=[A-ZÄÖÅ0-9§])',
+    classifier_id="fi.metadata.validity_remainder_sentence_boundary",
+    enable_prefilter=True,
 )
 
 # Partitive month token, typo-tolerant: "joulukuuta" plus the recurring
@@ -1050,29 +1129,38 @@ _MONTH_PARTITIVE_PAT = r'[a-zäöå]+kuu(?:t?ta|-ta)'
 
 # Terminal date forms inside the remainder. (\s* before "päivään" tolerates
 # the observed missing-space typo "31päivään".)
-_VALIDITY_DAY_FIRST_RE = re.compile(
+_VALIDITY_DAY_FIRST_RE = compile_classifier_regex(
     r'(\d{1,2})\.?\s*päivään\s+(' + _MONTH_PARTITIVE_PAT + r')\s+(\d{4})',
     flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_day_first",
+    enable_prefilter=True,
 )
 # Essive day form as a validity end ("on voimassa 31 päivänä joulukuuta 2006
 # (saakka)"). In the remainder after "on voimassa" the essive date is the
 # terminal bound; commencement essives live before "on voimassa". The
 # (?!\s+annet) lookahead excludes act-citation dates ("3 päivänä toukokuuta
 # 1927 annettu laki"), which are references, not bounds.
-_VALIDITY_DAY_ESSIVE_RE = re.compile(
+_VALIDITY_DAY_ESSIVE_RE = compile_classifier_regex(
     r'(\d{1,2})\.?\s*päivänä\s+(' + _MONTH_PARTITIVE_PAT + r')\s+(\d{4})'
     r'(?!\s+annet)',
     flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_day_essive",
+    enable_prefilter=True,
 )
 # Dotted numeric, possibly a range; the last date is the terminal bound
 # ("voimassa 1.1.1994-31.12.1994", "voimassa 31.12.1996 saakka").
-_VALIDITY_DOTTED_NUMERIC_RE = re.compile(
-    r'\b(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})', flags=re.IGNORECASE
+_VALIDITY_DOTTED_NUMERIC_RE = compile_classifier_regex(
+    r'\b(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})',
+    flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_dotted_numeric",
+    enable_prefilter=True,
 )
 # Day + partitive month + year + saakka ("15 toukokuuta 1992 saakka").
-_VALIDITY_SAAKKA_RE = re.compile(
+_VALIDITY_SAAKKA_RE = compile_classifier_regex(
     r'(\d{1,2})\.?\s+(' + _MONTH_PARTITIVE_PAT + r')\s+(\d{4})\s+(?:saakka|asti)',
     flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_saakka",
+    enable_prefilter=True,
 )
 _RELATIVE_ONE_YEAR_VALIDITY_RE = compile_classifier_regex(
     r"(?:yhden )?vuoden(?: ajan)? voimaantulosta",
@@ -1083,45 +1171,69 @@ _RELATIVE_ONE_YEAR_VALIDITY_RE = compile_classifier_regex(
 # "31. joulukuuta 1998"). Checked LAST so the more specific families win
 # position ties (max() keeps the first maximal candidate). The (?!\s+annet)
 # lookahead excludes act-citation dates ("15 toukokuuta 1992 annetun lain").
-_VALIDITY_BARE_DAY_MONTH_RE = re.compile(
+_VALIDITY_BARE_DAY_MONTH_RE = compile_classifier_regex(
     r'(\d{1,2})\.?\s+(' + _MONTH_PARTITIVE_PAT + r')\s+(\d{4})(?!\s+annet)',
     flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_bare_day_month",
+    enable_prefilter=True,
 )
 # Month-genitive + year + loppuun ("joulukuun 1995 loppuun").
-_VALIDITY_MONTH_YEAR_END_RE = re.compile(
-    r'([a-zäöå]+kuun)\s+(\d{4})\s+lop?puun', flags=re.IGNORECASE
+_VALIDITY_MONTH_YEAR_END_RE = compile_classifier_regex(
+    r'([a-zäöå]+kuun)\s+(\d{4})\s+lop?puun',
+    flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_month_year_end",
+    enable_prefilter=True,
 )
 # Old-style month-first genitive: "joulukuun 31 päivään 1917".
-_VALIDITY_MONTH_FIRST_RE = re.compile(
-    r'([a-zäöå]+kuun)\s+(\d{1,2})\s+päivään\s+(\d{4})', flags=re.IGNORECASE
+_VALIDITY_MONTH_FIRST_RE = compile_classifier_regex(
+    r'([a-zäöå]+kuun)\s+(\d{1,2})\s+päivään\s+(\d{4})',
+    flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_month_first",
+    enable_prefilter=True,
 )
 # Genitive month + day + päivän + year + loppuun ("maaliskuun 28 päivän 1992
 # loppuun (saakka)") — end of the named DAY.
-_VALIDITY_MONTH_DAY_GEN_END_RE = re.compile(
+_VALIDITY_MONTH_DAY_GEN_END_RE = compile_classifier_regex(
     r'([a-zäöå]+kuun)\s+(\d{1,2})\s+päivän\s+(\d{4})\s+lop?puun',
     flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_month_day_gen_end",
+    enable_prefilter=True,
 )
 # Day + päivän loppuun + partitive month + year ("31 päivän loppuun
 # joulukuuta 2003 asti") — end of the named DAY, month after.
-_VALIDITY_DAY_END_MONTH_RE = re.compile(
+_VALIDITY_DAY_END_MONTH_RE = compile_classifier_regex(
     r'(\d{1,2})\.?\s*päivän\s+lop?puun\s+(' + _MONTH_PARTITIVE_PAT + r')\s+(\d{4})',
     flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_day_end_month",
+    enable_prefilter=True,
 )
-_VALIDITY_YEAR_END_RE = re.compile(
-    r'vuoden\s+(\d{4})\s+lop?puun', flags=re.IGNORECASE
+_VALIDITY_YEAR_END_RE = compile_classifier_regex(
+    r'vuoden\s+(\d{4})\s+lop?puun',
+    flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_year_end",
+    enable_prefilter=True,
 )
 # Month-end forms: "vuoden 1989 maaliskuun loppuun" / "joulukuun loppuun 1988".
-_VALIDITY_YEAR_MONTH_END_RE = re.compile(
-    r'vuoden\s+(\d{4})\s+([a-zäöå]+kuun)\s+lop?puun', flags=re.IGNORECASE
+_VALIDITY_YEAR_MONTH_END_RE = compile_classifier_regex(
+    r'vuoden\s+(\d{4})\s+([a-zäöå]+kuun)\s+lop?puun',
+    flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_year_month_end",
+    enable_prefilter=True,
 )
-_VALIDITY_MONTH_END_YEAR_RE = re.compile(
-    r'([a-zäöå]+kuun)\s+lop?puun\s+(\d{4})', flags=re.IGNORECASE
+_VALIDITY_MONTH_END_YEAR_RE = compile_classifier_regex(
+    r'([a-zäöå]+kuun)\s+lop?puun\s+(\d{4})',
+    flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_month_end_year",
+    enable_prefilter=True,
 )
 # Anaphoric year-end: "sanotun/mainitun vuoden loppuun" — end of the year
 # already named earlier in the sentence ("tulee voimaan ... 1987 ja on
 # voimassa sanotun vuoden loppuun").
-_VALIDITY_SAID_YEAR_END_RE = re.compile(
-    r'(?:sanotun|mainitun)\s+vuoden\s+loppuun', flags=re.IGNORECASE
+_VALIDITY_SAID_YEAR_END_RE = compile_classifier_regex(
+    r'(?:sanotun|mainitun)\s+vuoden\s+loppuun',
+    flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_said_year_end",
+    enable_prefilter=True,
 )
 
 # Anaphora antecedents: a year is plausible ONLY when it terminates a
@@ -1129,22 +1241,41 @@ _VALIDITY_SAID_YEAR_END_RE = re.compile(
 # maaliskuuta 1987", "vuonna 1987", "1.3.1987"). Statute/HE/section citations
 # ("(123/1986)", "1986/123") are never antecedents and are masked out before
 # this scan.
-_VALIDITY_ANTECEDENT_YEAR_RE = re.compile(
+_VALIDITY_ANTECEDENT_YEAR_RE = compile_classifier_regex(
     r'\d{1,2}\.?\s+päivänä\s+[a-zäöå]+kuuta\s+(\d{4})'
     r'|vuonna\s+(\d{4})'
     r'|\b\d{1,2}\.\s?\d{1,2}\.\s?(\d{4})',
     flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_antecedent_year",
+    enable_prefilter=True,
 )
-_STATUTE_CITATION_RE = re.compile(r'\b\d{1,4}/\d{2,4}\b')
+_STATUTE_CITATION_RE = compile_classifier_regex(
+    r'\b\d{1,4}/\d{2,4}\b',
+    classifier_id="fi.metadata.statute_citation",
+    enable_prefilter=True,
+)
 
 # Toistaiseksi hard-cap phrases ("toistaiseksi, ei kuitenkaan kau(v)emmin
 # kuin ..." / "toistaiseksi, enintään ..."). The stated date is an OUTER CAP
 # on an otherwise open-ended validity, not a stated expiry day.
-_VALIDITY_TOISTAISEKSI_RE = re.compile(r'\btoistaiseksi\b', flags=re.IGNORECASE)
-_VALIDITY_CAP_KAUEMMIN_RE = re.compile(
-    r'ei\s+kuitenkaan\s+kau[uv]emmin\s+kuin', flags=re.IGNORECASE
+_VALIDITY_TOISTAISEKSI_RE = compile_classifier_regex(
+    r'\btoistaiseksi\b',
+    flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_toistaiseksi",
+    enable_prefilter=True,
 )
-_VALIDITY_CAP_ENINTAAN_RE = re.compile(r'\benintään\b', flags=re.IGNORECASE)
+_VALIDITY_CAP_KAUEMMIN_RE = compile_classifier_regex(
+    r'ei\s+kuitenkaan\s+kau[uv]emmin\s+kuin',
+    flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_cap_kauemmin",
+    enable_prefilter=True,
+)
+_VALIDITY_CAP_ENINTAAN_RE = compile_classifier_regex(
+    r'\benintään\b',
+    flags=re.IGNORECASE,
+    classifier_id="fi.metadata.validity_cap_enintaan",
+    enable_prefilter=True,
+)
 
 # Genitive month names ("tammikuun") alongside the partitive FI_MONTH_MAP
 # keys ("tammikuuta").
@@ -2822,11 +2953,17 @@ _TEMPORARY_SECTION_EXPIRY_PER_DATE_RE = re.compile(
 # Leading connective / cited-act head that a later per-date segment carries over
 # from the preceding "ja lain …"/"sekä asetuksen …" join; stripped so the section
 # tokenizer sees only the section list (e.g. "ja lain 127 f §" -> "127 f §").
-_TEMPORARY_SECTION_EXPIRY_SEGMENT_HEAD_RE = re.compile(
-    r"^\s*(?:ja|sekä|,|;)\s+", re.IGNORECASE
+_TEMPORARY_SECTION_EXPIRY_SEGMENT_HEAD_RE = compile_classifier_regex(
+    r"^\s*(?:ja|sekä|,|;)\s+",
+    re.IGNORECASE,
+    classifier_id="fi.metadata.temporary_section_expiry_segment_head",
+    enable_prefilter=False,
 )
-_TEMPORARY_SECTION_EXPIRY_SEGMENT_CITED_HEAD_RE = re.compile(
-    r"^(?:Lain|Asetuksen|Päätöksen|Sen)\s+", re.IGNORECASE
+_TEMPORARY_SECTION_EXPIRY_SEGMENT_CITED_HEAD_RE = compile_classifier_regex(
+    r"^(?:Lain|Asetuksen|Päätöksen|Sen)\s+",
+    re.IGNORECASE,
+    classifier_id="fi.metadata.temporary_section_expiry_segment_cited_head",
+    enable_prefilter=False,
 )
 _TEMPORARY_ADDED_SECTION_EXPIRY_RE = re.compile(
     rf"(?:Lakiin|Asetukseen|Päätökseen)\s+väliaikaisesti\s+(?:lisätty|lisätyt)\s+"
@@ -2892,7 +3029,11 @@ _TEMPORARY_TITLE_SCOPED_SECTION_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="fi.metadata.temporary_title_scoped_section",
 )
-_TEMPORARY_TITLE_SECTION_LABEL_RE = re.compile(r"\d+\s*(?:[a-z](?![a-z]))?")
+_TEMPORARY_TITLE_SECTION_LABEL_RE = compile_classifier_regex(
+    r"\d+\s*(?:[a-z](?![a-z]))?",
+    classifier_id="fi.metadata.temporary_title_section_label",
+    enable_prefilter=False,
+)
 _LEADING_CHAPTER_CONTEXT_RE = re.compile(r"^\s*(?:[\d\w]+\s+)*luvun\s+", re.IGNORECASE)
 # Sentence ANCHOR (§1.11 cheap prefilter, not a structural parser): locates a
 # scoped temporary-expiry sentence and splits it into the SUBJECT span (the
@@ -2927,7 +3068,12 @@ _TEMPORARY_CHAPTER_REF_RE = re.compile(
 )
 
 # Otsikko (heading) facet detector for one section's ``N §:n …`` clause body.
-_OTSIKKO_FACET_RE = re.compile(r"\botsikko\b", flags=re.IGNORECASE)
+_OTSIKKO_FACET_RE = compile_classifier_regex(
+    r"\botsikko\b",
+    flags=re.IGNORECASE,
+    classifier_id="fi.metadata.otsikko_facet",
+    enable_prefilter=True,
+)
 
 
 def _temporary_provision_expiry_overrides(

@@ -14,6 +14,7 @@ from lawvm.finland.he_branch_parser import (
 )
 from lawvm.finland.provenance_tail import HISTORY_MARKER_RE
 from lawvm.core.dehyphenate import dehyphenate
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.ingest.source_semantic_split import (
     SemanticSplitFinding,
 )
@@ -104,7 +105,12 @@ class HEReaderUnavailableError(HEIrCompareError):
 # reordered "muutetaan ..." head is still captured.  Both witnesses then flow through
 # the identical ``_parse_one_clause``.
 
-_TERMINATOR_RE = re.compile(r"seuraavasti\s*:", re.IGNORECASE)
+_TERMINATOR_RE = compile_classifier_regex(
+    r"seuraavasti\s*:",
+    re.IGNORECASE,
+    classifier_id="fi.he_proposed_effect_reading.terminator",
+    enable_prefilter=True,
+)
 
 #: STRONG amendment-directive head verbs used to locate a clause span's START anchor.
 #: Deliberately EXCLUDES bare "säädetään" / "siirretään" / "poistetaan": those are
@@ -114,7 +120,7 @@ _TERMINATOR_RE = re.compile(r"seuraavasti\s*:", re.IGNORECASE)
 #: cross-statute ops.  The amendment heads below are rare in prose, and the START anchor
 #: is additionally BOUNDED to within ``_VERB_HEAD_REACH`` chars of the enactment formula,
 #: so only a genuine (possibly geom-reordered) "muutetaan ..." directive head is captured.
-_HE_HEAD_VERB_RE = re.compile(
+_HE_HEAD_VERB_RE = compile_classifier_regex(
     r"\b("
     r"muut(?:etaan|tanut|ettu)|"
     r"lis[äa]t[äa]{1,2}n|"
@@ -123,6 +129,8 @@ _HE_HEAD_VERB_RE = re.compile(
     r"korv(?:ataan|annut|attu)"
     r")\b",
     re.IGNORECASE,
+    classifier_id="fi.he_proposed_effect_reading.head_verb",
+    enable_prefilter=True,
 )
 
 #: A bare Finnish statute citation "(NUM/YEAR)" — the target-statute anchor an amendment
@@ -136,7 +144,11 @@ _HE_HEAD_VERB_RE = re.compile(
 #: — so a 2-digit-cite HE resolves an EMPTY statute id on BOTH witnesses identically (the XML
 #: johtolause carries the same 2-digit cite) and the ops match on their provision paths. A
 #: 3-digit year is not a real statute year, so it is excluded (``\d{2}|\d{4}``).
-_CITE_RE = re.compile(r"\(\d{1,5}/(?:\d{2}|\d{4})\)")
+_CITE_RE = compile_classifier_regex(
+    r"\(\d{1,5}/(?:\d{2}|\d{4})\)",
+    classifier_id="fi.he_proposed_effect_reading.cite",
+    enable_prefilter=True,
+)
 
 #: Max distance from an amendment-verb head to the statute citation it governs. Must
 #: span a full Finnish law TITLE, which for EU-implementation acts is long ("lisätään
@@ -169,7 +181,11 @@ _HISTORY_MARKER_RE = HISTORY_MARKER_RE
 #: ... seuraavasti:") — and, unlike the enactment formula, it is ALWAYS co-located with
 #: the clause, so geom scattering the centered "... päätöksen mukaisesti" formula far from
 #: its clause does not cause the (genuine) clause to be dropped.
-_PROVISION_MARK_RE = re.compile(r"§")
+_PROVISION_MARK_RE = compile_classifier_regex(
+    r"§",
+    classifier_id="fi.he_proposed_effect_reading.provision_mark",
+    enable_prefilter=True,
+)
 
 #: A WHOLE-ANNEX / WHOLE-CHAPTER amendment target — the one genuine johtolause shape that lists
 #: NO "§": "muutetaan … lain (N/YEAR) liite … seuraavasti:" (replace an annex, HE 151/2013) and
@@ -181,7 +197,12 @@ _PROVISION_MARK_RE = re.compile(r"§")
 #: cross-reference ("5 luvun", "liitteessä"), so a perustelut sentence mentioning a chapter in
 #: passing is not admitted. Flat/bounded quantifiers (FW-07); local to
 #: :func:`extract_enacting_clause_spans` (the body-scoping recognizers stay §-strict).
-_ANNEX_CHAPTER_TARGET_RE = re.compile(r"\bliite\b|\bluku\b", re.IGNORECASE)
+_ANNEX_CHAPTER_TARGET_RE = compile_classifier_regex(
+    r"\bliite\b|\bluku\b",
+    re.IGNORECASE,
+    classifier_id="fi.he_proposed_effect_reading.annex_chapter_target",
+    enable_prefilter=True,
+)
 
 #: The enactment FORMULA token ("<Eduskunnan|Valtioneuvoston|…ministeriön> päätöksen
 #: mukaisesti") that introduces every genuine johtolause.  It is NOT required in general (geom
@@ -202,8 +223,11 @@ _KORVATAAN_FORMULA_AFTER_CITE = 60
 
 #: Any amendment verb (vs the new-law-only "säädetään"): tells a proposed-AMENDMENT HE
 #: apart from a pure new-statute enactment when the XML lowers to zero ops.
-_AMEND_VERB_RE = re.compile(
-    r"\b(muut(?:etaan|tanut|ettu)|lis[äa]t|kumo|korv|poist|siirr)", re.IGNORECASE
+_AMEND_VERB_RE = compile_classifier_regex(
+    r"\b(muut(?:etaan|tanut|ettu)|lis[äa]t|kumo|korv|poist|siirr)",
+    re.IGNORECASE,
+    classifier_id="fi.he_proposed_effect_reading.amend_verb",
+    enable_prefilter=False,
 )
 
 
@@ -306,7 +330,11 @@ _LAKIEHDOTUS_HEADING = "Lakiehdotukset"
 #: section headings match — "Rinnakkaisteksti(t)" and the PLURAL "Liitteet" — never
 #: bare "Liite", which occurs in genuine bill text ("muutetaan liite 1 ...").
 #: Flat quantifiers only (FW-07).
-_LAKIEHDOTUS_END_RE = re.compile(r"\b(?:Rinnakkaisteksti[a-zä]{0,4}|Liitteet)\b")
+_LAKIEHDOTUS_END_RE = compile_classifier_regex(
+    r"\b(?:Rinnakkaisteksti[a-zä]{0,4}|Liitteet)\b",
+    classifier_id="fi.he_proposed_effect_reading.lakiehdotus_end",
+    enable_prefilter=True,
+)
 
 #: Minimum dots that mark a TABLE-OF-CONTENTS dotted leader ("Rinnakkaistekstit . . . . 41").
 #: A genuine sentence following a heading never opens with a run of bare dots, so four is an
@@ -410,10 +438,12 @@ _ASETUSLUONNOS_HEADING = "Asetusluonnokset"
 #: amendment op, so ``säädetään`` is deliberately EXCLUDED here: the appended region starts at
 #: the FIRST amendment decree, keeping a new-decree's provision bodies out of the scan. The
 #: amend-verb list mirrors :data:`_HE_HEAD_VERB_RE`. Flat/bounded quantifiers only (FW-07).
-_DECREE_ENACT_RE = re.compile(
+_DECREE_ENACT_RE = compile_classifier_regex(
     r"(?:Valtioneuvoston|ministeri[öo]n)\s{1,4}p[aä]{1,2}t[öo]ksen\s{1,4}mukaisesti\s{1,4}"
     r"(?:muut(?:etaan|ettu)|lis[äa]t[äa]{1,2}n|kumo(?:taan|ttu)|korv(?:ataan|attu))",
     re.IGNORECASE,
+    classifier_id="fi.he_proposed_effect_reading.decree_enact",
+    enable_prefilter=True,
 )
 
 #: The per-page running header "HE <n>/<year> vp" (with its adjacent page number) that the
@@ -439,10 +469,12 @@ _DECREE_ENACT_RE = re.compile(
 #: "rakennus- tai", which are NOT header-interleaved and survive untouched). The residual
 #: single mid-word space the " " replacement leaves ("jär jestämisestä") is then folded by the
 #: adjudicator-proven WHITESPACE_MIDWORD quotient at comparison time.
-_PAGE_FURNITURE_RE = re.compile(
+_PAGE_FURNITURE_RE = compile_classifier_regex(
     r"(?:\d{0,4}\s{0,3}HE\s{1,3}\d{1,4}/\d{4}\s{1,3}vp\s{0,3}\d{0,4}"
     r"|\d{4}\s{1,3}vp\s{0,3}-?\s{0,3}HE\s{1,3}\d{1,4}\s{0,3}\d{0,4})",
     re.IGNORECASE,
+    classifier_id="fi.he_proposed_effect_reading.page_furniture",
+    enable_prefilter=False,
 )
 
 #: The Helsinki signature-DATE line ("Helsingissä 9 päivänä lokakuuta 1992") the centered
@@ -456,9 +488,11 @@ _PAGE_FURNITURE_RE = re.compile(
 #: that followed the scattered furniture so the split hyphen glyph ("työnan¬<date>¬tajanaan")
 #: abuts its continuation ("työnan¬tajanaan") and de-hyphenation can fuse "työnantajanaan";
 #: the phrase is replaced by "" (not a space) for the same reason.
-_SIGNATURE_DATE_RE = re.compile(
+_SIGNATURE_DATE_RE = compile_classifier_regex(
     r"Helsingiss[aä]\s{0,3}\d{1,2}\s{0,3}p[aä]iv[aä]n[aä]\s{0,3}[a-zäö]{3,12}kuuta\s{0,3}\d{4}\s{0,4}",
     re.IGNORECASE,
+    classifier_id="fi.he_proposed_effect_reading.signature_date",
+    enable_prefilter=False,
 )
 
 #: A CHAPTER ordinal glued to its "luku"/"luvu" chapter noun ("15lukuun", "16luvun") — a geom
@@ -472,7 +506,12 @@ _SIGNATURE_DATE_RE = re.compile(
 #: witnesses flow through the IDENTICAL lexer with the chapter intact, and never reads the XML
 #: answer key.  Fixed-width look-behind + bounded stem alternation, no variable quantifiers
 #: (FW-07); the zero-width insert leaves an already-spaced "15 luvun" untouched.
-_PDF_GLUED_CHAPTER_RE = re.compile(r"(?<=\d)(?=luku|luvu)", re.IGNORECASE)
+_PDF_GLUED_CHAPTER_RE = compile_classifier_regex(
+    r"(?<=\d)(?=luku|luvu)",
+    re.IGNORECASE,
+    classifier_id="fi.he_proposed_effect_reading.pdf_glued_chapter",
+    enable_prefilter=False,
+)
 
 #: A statute citation "(NUM/YEAR)" whose SLASH glyph the text layer mis-read as a digit "1".
 #: In a stratum of 1990s HEs the "/" in a parenthesised cite renders as "1" in the embedded
@@ -499,8 +538,16 @@ _PDF_GLUED_CHAPTER_RE = re.compile(r"(?<=\d)(?=luku|luvu)", re.IGNORECASE)
 #: SHAPE (below) and the 1600–2099 YEAR BAND (the validator) are FI/EU-citation-specific surface.
 #: The 4-digit shape captures the trailing 4 digits as the year; the band check is the validator,
 #: not baked into the pattern, so this token repair is ONE registered caller of the general seam.
-_CITE_SLASH_AS_ONE_4_RE = re.compile(r"\((\d{1,4})1(\d{4})\)")
-_CITE_SLASH_AS_ONE_2_RE = re.compile(r"\((\d{1,4})1(\d{2})\)")
+_CITE_SLASH_AS_ONE_4_RE = compile_classifier_regex(
+    r"\((\d{1,4})1(\d{4})\)",
+    classifier_id="fi.he_proposed_effect_reading.cite_slash_as_one_4",
+    enable_prefilter=False,
+)
+_CITE_SLASH_AS_ONE_2_RE = compile_classifier_regex(
+    r"\((\d{1,4})1(\d{2})\)",
+    classifier_id="fi.he_proposed_effect_reading.cite_slash_as_one_2",
+    enable_prefilter=False,
+)
 
 #: The FI/EU statute-year band the restored 4-digit cite must sit in (1600–2099) for the slash
 #: repair to be adopted — the independent validator that keeps a parenthesised monetary figure /
@@ -554,8 +601,11 @@ _PDF_PAGE_NUMBER_LINE_RE = re.compile(
     r"([^\n]{0,24})\n[ \t\r]*\d{1,4}[ \t\r]*\n"
     r"(?=[ \t\r]*(?:[a-zà-öø-ÿ]|\d{1,2}\s{0,2}\)))"
 )
-_PDF_REF_NUMBER_CONTEXT_RE = re.compile(
-    r"(?:§[:a-zäö]{0,4}|moment\w*|kohd\w*|pykäl\w*|luvu\w*|luku)\s*$", re.IGNORECASE
+_PDF_REF_NUMBER_CONTEXT_RE = compile_classifier_regex(
+    r"(?:§[:a-zäö]{0,4}|moment\w*|kohd\w*|pykäl\w*|luvu\w*|luku)\s*$",
+    re.IGNORECASE,
+    classifier_id="fi.he_proposed_effect_reading.pdf_ref_number_context",
+    enable_prefilter=True,
 )
 
 
@@ -1463,10 +1513,20 @@ def _consequential_repeal_named_provisions(
     return whole_act, frozenset(tokens)
 
 
-_PDF_SECTION_HEADER_RE = re.compile(r"(\d{1,4}\s{0,3}[a-zä]?)\s{0,3}§(?!\s{0,2}:)", re.IGNORECASE)
+_PDF_SECTION_HEADER_RE = compile_classifier_regex(
+    r"(\d{1,4}\s{0,3}[a-zä]?)\s{0,3}§(?!\s{0,2}:)",
+    re.IGNORECASE,
+    classifier_id="fi.he_proposed_effect_reading.pdf_section_header",
+    enable_prefilter=True,
+)
 
 #: Leading "N §" address header stripped from a payload so the comparison is over prose.
-_LEADING_SECTION_HEADER_RE = re.compile(r"^\s{0,4}\d{1,4}\s{0,3}[a-zä]?\s{0,3}§\s*", re.IGNORECASE)
+_LEADING_SECTION_HEADER_RE = compile_classifier_regex(
+    r"^\s{0,4}\d{1,4}\s{0,3}[a-zä]?\s{0,3}§\s*",
+    re.IGNORECASE,
+    classifier_id="fi.he_proposed_effect_reading.leading_section_header",
+    enable_prefilter=False,
+)
 
 #: A section body's trailer boundary: a bill/appendix/rinnakkaistekstit heading or the ENACTING
 #: FURNITURE that follows a bill's last provision.  The last section of a bill otherwise runs to
@@ -1485,7 +1545,7 @@ _LEADING_SECTION_HEADER_RE = re.compile(r"^\s{0,4}\d{1,4}\s{0,3}[a-zä]?\s{0,3}�
 #: because a run has two roles — a MID-body OMISSION divider (the XML elides it and KEEPS the
 #: text on both sides) vs an END divider (the XML drops everything after it).  Folding the run
 #: in with the genuine terminators truncated a role-(a) omission body at its FIRST dash.
-_PDF_BODY_TRAILER_RE = re.compile(
+_PDF_BODY_TRAILER_RE = compile_classifier_regex(
     r"(?:\bRinnakkaistekstit\b"
     r"|\bLiitteet?\b"
     r"|\bVoimassa\s+oleva\s+laki\b"
@@ -1494,6 +1554,8 @@ _PDF_BODY_TRAILER_RE = re.compile(
     r"|(?-i:\b\d{1,2}\.\s{0,3}Laki\b)"
     r"|\b\d{1,3}\s{0,3}luku\b)",
     re.IGNORECASE,
+    classifier_id="fi.he_proposed_effect_reading.pdf_body_trailer",
+    enable_prefilter=True,
 )
 
 #: An entry-into-force / omission divider run.  The first alternative matches a CONTIGUOUS run
@@ -1501,16 +1563,32 @@ _PDF_BODY_TRAILER_RE = re.compile(
 #: divider's glyphs are laid out with intervening spaces.  Requiring at least THREE dashes is
 #: conservative: a single in-sentence em-dash ("sana — toinen") or a two-dash pair never fires —
 #: only a genuine divider run does.  Flat/bounded quantifiers (FW-07).
-_PDF_BODY_DIVIDER_RE = re.compile(r"(?:[—–\-]{3,}|[—–\-](?:\s[—–\-]){2,40})")
+_PDF_BODY_DIVIDER_RE = compile_classifier_regex(
+    r"(?:[—–\-]{3,}|[—–\-](?:\s[—–\-]){2,40})",
+    classifier_id="fi.he_proposed_effect_reading.pdf_body_divider",
+    enable_prefilter=True,
+)
 
 #: Collapse a whitespace run to a single space when re-joining elided body segments.
-_WS_RUN_RE = re.compile(r"\s+")
+_WS_RUN_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="fi.he_proposed_effect_reading.ws_run",
+    enable_prefilter=False,
+)
 
 #: Per-divider role classifier support.  An OMISSION divider is followed by RETAINED provision
 #: text (a "N)" kohta marker or a prose sentence); an END divider is followed by the commencement
 #: clause, only page furniture, or nothing.  Flat/bounded quantifiers (FW-07).
-_PDF_DIVIDER_LEAD_RE = re.compile(r"^[—–\-\s]+")
-_PDF_DIVIDER_PAGENUM_RE = re.compile(r"^\d{1,3}(?:\s|$)")
+_PDF_DIVIDER_LEAD_RE = compile_classifier_regex(
+    r"^[—–\-\s]+",
+    classifier_id="fi.he_proposed_effect_reading.pdf_divider_lead",
+    enable_prefilter=False,
+)
+_PDF_DIVIDER_PAGENUM_RE = compile_classifier_regex(
+    r"^\d{1,3}(?:\s|$)",
+    classifier_id="fi.he_proposed_effect_reading.pdf_divider_pagenum",
+    enable_prefilter=True,
+)
 #: The commencement-clause head that, when it FOLLOWS a divider run, marks the run an END
 #: divider (see :func:`_pdf_divider_is_omission`). Kept in lock-step with the two heads of
 #: :data:`_PDF_BODY_VOIMAANTULO_RE` (the direct "Tämä laki tulee voimaan …" and the deferred
@@ -1519,12 +1597,18 @@ _PDF_DIVIDER_PAGENUM_RE = re.compile(r"^\d{1,3}(?:\s|$)")
 #: asetuksella."), which the direct-form-only head mis-read as retained prose (an OMISSION
 #: divider), so the commencement clause was kept as body text (HE 80/2008). Anchorless (used with
 #: ``.match`` on the post-divider remainder). Flat/bounded quantifiers (FW-07).
-_PDF_COMMENCEMENT_HEAD_RE = re.compile(
+_PDF_COMMENCEMENT_HEAD_RE = compile_classifier_regex(
     r"(?:Tämä\s+(?:laki|asetus)\s+tulee\s+voimaan"
     r"|Tämän\s+(?:lain|asetuksen)\s+voimaantulosta\s+säädetään)",
     re.IGNORECASE,
+    classifier_id="fi.he_proposed_effect_reading.pdf_commencement_head",
+    enable_prefilter=True,
 )
-_PDF_KOHTA_MARKER_RE = re.compile(r"\d{1,2}\s{0,2}\)")
+_PDF_KOHTA_MARKER_RE = compile_classifier_regex(
+    r"\d{1,2}\s{0,2}\)",
+    classifier_id="fi.he_proposed_effect_reading.pdf_kohta_marker",
+    enable_prefilter=True,
+)
 
 
 def _pdf_divider_is_omission(after: str) -> bool:
@@ -1566,10 +1650,12 @@ def _pdf_divider_is_omission(after: str) -> bool:
 #: Both heads are commencement BOILERPLATE (never substantive body prose), so trimming from the
 #: head onward removes the whole over-captured commencement section.  Flat/bounded quantifiers
 #: (FW-07): fixed-width look-behind, an alternation of two fixed-token heads.
-_PDF_BODY_VOIMAANTULO_RE = re.compile(
+_PDF_BODY_VOIMAANTULO_RE = compile_classifier_regex(
     r"(?<=\.)\s{0,3}(?:Tämä\s+(?:laki|asetus)\s+tulee\s+voimaan"
     r"|Tämän\s+(?:lain|asetuksen)\s+voimaantulosta\s+säädetään)",
     re.IGNORECASE,
+    classifier_id="fi.he_proposed_effect_reading.pdf_body_voimaantulo",
+    enable_prefilter=True,
 )
 
 #: A lone page number the text layer appends at the very END of a body ("…tulosta. 40"). It is
@@ -1577,7 +1663,11 @@ _PDF_BODY_VOIMAANTULO_RE = re.compile(
 #: ending period — a genuine provision does not end "<sentence>. <bare integer>", whereas a
 #: real trailing figure sits BEFORE its period ("…enintään 40."), so the period+end anchoring
 #: leaves genuine content untouched.  Fixed-width look-behind, flat quantifiers (FW-07).
-_PDF_BODY_TRAILING_PAGENUM_RE = re.compile(r"(?<=\.)\s{1,3}\d{1,3}\s{0,3}$")
+_PDF_BODY_TRAILING_PAGENUM_RE = compile_classifier_regex(
+    r"(?<=\.)\s{1,3}\d{1,3}\s{0,3}$",
+    classifier_id="fi.he_proposed_effect_reading.pdf_body_trailing_pagenum",
+    enable_prefilter=False,
+)
 
 #: A NEXT-provision start whose section NUMBER the geom read DROPPED, leaving a bare "§" head.
 #: A section heading is "N §  <Title>" ("5 § Vakuutuksenantaja"); when the two-column reprint /
@@ -1596,7 +1686,11 @@ _PDF_BODY_TRAILING_PAGENUM_RE = re.compile(r"(?<=\.)\s{1,3}\d{1,3}\s{0,3}$")
 #: demands a "." immediately before the leading space run, i.e. NOT a digit) and the required
 #: post-"§" Capital (never a ":") both reject it. When the shape does not hold the body is left
 #: whole (an under-trim → a still-typed divergence, never a content cut). Flat/bounded (FW-07).
-_PDF_BARE_SECTION_HEAD_RE = re.compile(r"(?<=\.)\s{1,3}§\s{1,3}[A-ZÅÄÖ]")
+_PDF_BARE_SECTION_HEAD_RE = compile_classifier_regex(
+    r"(?<=\.)\s{1,3}§\s{1,3}[A-ZÅÄÖ]",
+    classifier_id="fi.he_proposed_effect_reading.pdf_bare_section_head",
+    enable_prefilter=True,
+)
 
 #: A section's TITLE heading (otsikko) sits in reading order just BEFORE that section's "N §"
 #: number, so when a body runs up to the FOLLOWING "N §" header it over-captures the next
@@ -2004,7 +2098,12 @@ def _pdf_proposed_bodies(reading_text: str, *, aggressive: bool = False) -> dict
 #: it avoids a spurious payload_mismatch (AGENTS.md: never force a diff).
 _PAYLOAD_OVERLAP_MIN = 0.5
 
-_WORD_RE = re.compile(r"\w+", re.UNICODE)
+_WORD_RE = compile_classifier_regex(
+    r"\w+",
+    re.UNICODE,
+    classifier_id="fi.he_proposed_effect_reading.word",
+    enable_prefilter=False,
+)
 
 
 def _pdfium_text_layer(data: bytes, max_pages: int) -> str:

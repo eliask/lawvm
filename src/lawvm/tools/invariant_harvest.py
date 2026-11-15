@@ -10,22 +10,44 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
+from lawvm.core.regex_safety import compile_classifier_regex
+
 # Patterns for classifying violation strings produced by check_invariants()
-_DUPLICATE_RE = re.compile(r"duplicate\s+(\w+):(\S+)", re.IGNORECASE)
-_NORM_DUPLICATE_RE = re.compile(r"normalized-duplicate\s+(\w+):(\S+)", re.IGNORECASE)
+_DUPLICATE_RE = compile_classifier_regex(
+    r"duplicate\s+(\w+):(\S+)",
+    re.IGNORECASE,
+    classifier_id="tools.invariant_harvest.duplicate",
+    enable_prefilter=True,
+)
+_NORM_DUPLICATE_RE = compile_classifier_regex(
+    r"normalized-duplicate\s+(\w+):(\S+)",
+    re.IGNORECASE,
+    classifier_id="tools.invariant_harvest.normalized_duplicate",
+    enable_prefilter=True,
+)
 # Possessive repeats + a tempered operand class around the literal ``>`` delimiter
 # remove the catastrophic backtracking the earlier ``(\S+)\s+>\s+(\S+)`` /
 # ``(\S+)\s+alongside\s+(\S+)`` shapes carried (the variable repeats could re-split
 # the same run across the ``\s+`` separators). Match-identical to the old patterns
 # over 400k fuzzed strings; the operand before ``>`` excludes ``>`` (a label never
 # contains one), so the capture is unchanged on real violation messages.
-_OUT_OF_ORDER_RE = re.compile(
-    r"(\w++)\s+out of order:\s+([^\s>]++)\s+>\s+(\S++)", re.IGNORECASE
+_OUT_OF_ORDER_RE = compile_classifier_regex(
+    r"(\w++)\s+out of order:\s+([^\s>]++)\s+>\s+(\S++)",
+    re.IGNORECASE,
+    classifier_id="tools.invariant_harvest.out_of_order",
+    enable_prefilter=True,
 )
-_UNEXPECTED_NESTING_RE = re.compile(r"unexpected\s+(\w+)\s+inside\s+(\w+)", re.IGNORECASE)
-_MIXED_HIERARCHY_RE = re.compile(
+_UNEXPECTED_NESTING_RE = compile_classifier_regex(
+    r"unexpected\s+(\w+)\s+inside\s+(\w+)",
+    re.IGNORECASE,
+    classifier_id="tools.invariant_harvest.unexpected_nesting",
+    enable_prefilter=True,
+)
+_MIXED_HIERARCHY_RE = compile_classifier_regex(
     r"direct\s+(\S++)\s+alongside\s+(\S++)",
     re.IGNORECASE,
+    classifier_id="tools.invariant_harvest.mixed_hierarchy",
+    enable_prefilter=True,
 )
 _ILLEGAL_EDGE_PAIRS = frozenset(
     {

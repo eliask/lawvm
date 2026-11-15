@@ -16,6 +16,7 @@ normalization chain.
 import re
 from typing import Any
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.semantic.model import (
     SEMANTIC_STRUCTURE_KINDS,
     canonical_structure_kind,
@@ -28,7 +29,11 @@ _ORDINAL_KINDS = frozenset({"subsection", "item", "subitem"})
 
 _TEXT_BEARING_CHILD_KINDS = frozenset({"content", "p", "block"})
 
-_WS_RE = re.compile(r"\s+")
+_WS_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="semantic.normalize_structure.whitespace",
+    enable_prefilter=False,
+)
 
 
 def _norm_ws(text: str) -> str:

@@ -137,7 +137,7 @@ _XML_BODY_MIN_CHARS = 2000
 # "... seuraavasti:".  We accept both verb families so a scanned 1990s ministry
 # päätös ("... on kumonnut ... muuttanut ... lisännyt ... seuraavasti:") reads the
 # same clause the XML get_johtolause returns for it.
-_OPERATIVE_VERB_RE = re.compile(
+_OPERATIVE_VERB_RE = compile_classifier_regex(
     r"\b("
     r"kumo(?:taan|nnut|ttu)|"
     r"muut(?:etaan|tanut|ettu)|"
@@ -148,8 +148,15 @@ _OPERATIVE_VERB_RE = re.compile(
     r"korv(?:ataan|annut|attu)"
     r")\b",
     re.IGNORECASE,
+    classifier_id="fi.amendment_ir.operative_verb",
+    enable_prefilter=True,
 )
-_SEURAAVASTI_RE = re.compile(r"seuraavasti", re.IGNORECASE)
+_SEURAAVASTI_RE = compile_classifier_regex(
+    r"seuraavasti",
+    re.IGNORECASE,
+    classifier_id="fi.amendment_ir.seuraavasti",
+    enable_prefilter=True,
+)
 
 # --- Discriminators for WHY a PDF yielded no operative johtolause. ----------- #
 # A blanket ``pdf_annex_only`` for every zero-op PDF would ABSOLVE genuine
@@ -189,7 +196,11 @@ _ANNEX_HEADING_RE = compile_classifier_regex(
 #: a benign appendix: a fee schedule / requirements table / laskuperuste carries an
 #: amendment verb in body prose but NOT the co-located verb+citation+§+seuraavasti
 #: enacting SIGNATURE, so it must type as annex, not suspect.
-_PDF_CITE_RE = re.compile(r"\(\d{1,5}/\d{4}\)")
+_PDF_CITE_RE = compile_classifier_regex(
+    r"\(\d{1,5}/\d{4}\)",
+    classifier_id="fi.amendment_ir.pdf_cite",
+    enable_prefilter=True,
+)
 
 def classify_no_operative_johtolause(reading_text: str) -> "tuple[str, str]":
     """Discriminate the CAUSE of a PDF that yielded no operative johtolause.
@@ -525,7 +536,12 @@ def diff_amendment_ops(xml_ops: _OpsInput, pdf_ops: _OpsInput) -> tuple[OpDiverg
 #: Leading "N §" section-number header (the target address, already matched at the
 #: op-structure stage) — stripped from both witnesses so the payload comparison is
 #: over the PROSE, not the address glyphs (whose spacing differs by witness).
-_LEADING_SECTION_HEADER_RE = re.compile(r"^\s{0,4}\d{1,4}\s{0,3}[a-zä]?\s{0,3}§\s*", re.IGNORECASE)
+_LEADING_SECTION_HEADER_RE = compile_classifier_regex(
+    r"^\s{0,4}\d{1,4}\s{0,3}[a-zä]?\s{0,3}§\s*",
+    re.IGNORECASE,
+    classifier_id="fi.amendment_ir.leading_section_header",
+    enable_prefilter=False,
+)
 
 #: A body-section header inside PDF reading text ("7 §", "2 a §"): a number, an
 #: optional single letter, then the section sign. Used to segment the post-
@@ -533,7 +549,12 @@ _LEADING_SECTION_HEADER_RE = re.compile(r"^\s{0,4}\d{1,4}\s{0,3}[a-zä]?\s{0,3}�
 #: guard rejects a case-INFLECTED in-body cross-reference ("4 §:n 1 kohta", "3 §:ssä")
 #: — the case colon marks a reference, never a standalone body header — so a
 #: cross-reference inside one section's body does not spuriously truncate it.
-_PDF_BODY_SECTION_RE = re.compile(r"(\d{1,4}\s{0,3}[a-zä]?)\s{0,3}§(?!\s{0,2}:)", re.IGNORECASE)
+_PDF_BODY_SECTION_RE = compile_classifier_regex(
+    r"(\d{1,4}\s{0,3}[a-zä]?)\s{0,3}§(?!\s{0,2}:)",
+    re.IGNORECASE,
+    classifier_id="fi.amendment_ir.pdf_body_section",
+    enable_prefilter=True,
+)
 
 #: An appendix / attachment heading line ("Liite", "Liite 1", "LIITE 2", "Liite 1a")
 #: standing ALONE on its own line. The last matched section's body otherwise runs to
@@ -547,8 +568,10 @@ _PDF_BODY_SECTION_RE = re.compile(r"(\d{1,4}\s{0,3}[a-zä]?)\s{0,3}§(?!\s{0,2}:
 #: so genuine body prose is never clipped.
 # Flat quantifiers only (FW-07 / AGENTS.md §1.11): the number/letter suffix is
 # inlined rather than a quantified group, to avoid a nested-quantifier flag.
-_APPENDIX_BOUNDARY_RE = re.compile(
-    r"(?m)^\s{0,4}(?:LIITE|Liite)\b\s{0,3}\d{0,3}\s{0,3}[a-zä]?\s{0,4}$"
+_APPENDIX_BOUNDARY_RE = compile_classifier_regex(
+    r"(?m)^\s{0,4}(?:LIITE|Liite)\b\s{0,3}\d{0,3}\s{0,3}[a-zä]?\s{0,4}$",
+    classifier_id="fi.amendment_ir.appendix_boundary",
+    enable_prefilter=True,
 )
 
 #: Detail-string trim width for the residual left/right canon carried to adjudication.
@@ -731,9 +754,21 @@ class StatuteLocator:
         return f"finlex://sd/{self.sid}/{self.lang}/media/%.pdf"
 
 
-_SID_RE = re.compile(r"^(\d{4})/([^/]+)$")
-_XML_LOC_RE = re.compile(r"^finlex://sd/(\d{4}/[^/]+)/([a-z]{3})/main\.xml$")
-_MEDIA_LOC_RE = re.compile(r"^finlex://sd/(\d{4}/[^/]+)/([a-z]{3})/media/[^/]+\.pdf$")
+_SID_RE = compile_classifier_regex(
+    r"^(\d{4})/([^/]+)$",
+    classifier_id="fi.amendment_ir.sid",
+    enable_prefilter=True,
+)
+_XML_LOC_RE = compile_classifier_regex(
+    r"^finlex://sd/(\d{4}/[^/]+)/([a-z]{3})/main\.xml$",
+    classifier_id="fi.amendment_ir.xml_loc",
+    enable_prefilter=True,
+)
+_MEDIA_LOC_RE = compile_classifier_regex(
+    r"^finlex://sd/(\d{4}/[^/]+)/([a-z]{3})/media/[^/]+\.pdf$",
+    classifier_id="fi.amendment_ir.media_loc",
+    enable_prefilter=True,
+)
 
 
 def parse_statute_locator(spec: str, *, lang: str = "fin") -> StatuteLocator:

@@ -68,6 +68,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal, cast
+
+from lawvm.core.regex_safety import compile_classifier_regex
 from collections.abc import Iterable
 
 import aiohttp
@@ -145,7 +147,11 @@ def _read_source_xml(source_amendment_id: str) -> bytes | None:
     except (OSError, RuntimeError):
         return None
 
-_FINLEX_CONS_RE = re.compile(r"finlex://sd-cons/(\d{4}/[^/]+)/")
+_FINLEX_CONS_RE = compile_classifier_regex(
+    r"finlex://sd-cons/(\d{4}/[^/]+)/",
+    classifier_id="tools.corrigendum.finlex_cons",
+    enable_prefilter=True,
+)
 
 
 def _locator_to_akn_source_pdf(locator: str) -> str | None:
@@ -168,7 +174,11 @@ def _sid_from_locator(locator: str) -> str | None:
     """Extract statute ID (YEAR/NUM) from a finlex://sd-cons/... locator."""
     m = _FINLEX_CONS_RE.search(locator)
     return m.group(1) if m else None
-_PDF_NAME_RE = re.compile(r"([a-z]+)(\d{4})(\d+)_(\d+)\.pdf$")
+_PDF_NAME_RE = compile_classifier_regex(
+    r"([a-z]+)(\d{4})(\d+)_(\d+)\.pdf$",
+    classifier_id="tools.corrigendum.pdf_name",
+    enable_prefilter=True,
+)
 
 VALID_TYPES = {"johtolause", "table", "footnote", "prose", "metadata", "sami_translation", "typeset", "unknown"}
 VALID_CONFIDENCE = {"high", "medium", "low"}
@@ -728,8 +738,11 @@ END"""
 # at each page break. When a correction block spans a page boundary the header
 # lands between the wrong-text lines and "Pitää olla:", confusing both regex
 # and LLM. Strip it unconditionally — it carries no correction content.
-_PAGE_HEADER_RE = re.compile(
-    r"^Oikaisuja Suomen [Ss]äädöskokoelmaan\s*$", re.IGNORECASE
+_PAGE_HEADER_RE = compile_classifier_regex(
+    r"^Oikaisuja Suomen [Ss]äädöskokoelmaan\s*$",
+    re.IGNORECASE,
+    classifier_id="tools.corrigendum.page_header",
+    enable_prefilter=True,
 )
 
 
@@ -759,19 +772,29 @@ def _number_lines(text: str) -> tuple[list[str], str]:
 
 
 # Block-level keywords that open a content section (ended by END or next keyword)
-_BLOCK_OPEN_KWS = re.compile(
+_BLOCK_OPEN_KWS = compile_classifier_regex(
     r"^(CURRENT_TEXT|REPLACEMENT_TEXT|DELETE_TEXT|ADD_TEXT"
     r"|CURRENT_TABLE|REPLACEMENT_TABLE"
     r"|WRONG_ROWS|RIGHT_ROWS"
     r"|[A-Z][A-Z0-9_]*_TEXT|[A-Z][A-Z0-9_]*_TABLE|[A-Z][A-Z0-9_]*_ROWS):?\s*$"
+    ,
+    classifier_id="tools.corrigendum.block_open_keywords",
+    enable_prefilter=True,
 )
-_SPAN_KW = re.compile(
+_SPAN_KW = compile_classifier_regex(
     r"^(CURRENT_SPANS|REPLACEMENT_SPANS|DELETE_SPANS|ADD_SPANS"
     r"|[A-Z][A-Z0-9_]*_SPANS):\s*(\d+)\s+(\d+)\s*$"
+    ,
+    classifier_id="tools.corrigendum.span_keyword",
+    enable_prefilter=True,
 )
 
 
-_TABLE_ROW_SPLIT = re.compile(r"(?<!\\)\|")
+_TABLE_ROW_SPLIT = compile_classifier_regex(
+    r"(?<!\\)\|",
+    classifier_id="tools.corrigendum.table_row_split",
+    enable_prefilter=False,
+)
 
 
 def _parse_table_row(row_str: str) -> list[str]:
@@ -986,7 +1009,11 @@ def _amendment_id_from_filename(pdf_name: str) -> str | None:
 # ---------------------------------------------------------------------------
 
 _TAG_RE = re.compile(rb"<[^>]+>")
-_WS_RE = re.compile(r"\s+")
+_WS_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="tools.corrigendum.whitespace",
+    enable_prefilter=False,
+)
 
 
 def _normalize_text(t: str) -> str:
@@ -1327,7 +1354,12 @@ async def _classify_pdf(
     # "Lisätään saamenkielinen/saamenkieliset käännös/käännökset:" — a full translation
     # addition spanning many pages. Recognise and record as sami_translation type;
     # do not attempt LLM extraction on the full translation body.
-    _SAMI_RE = re.compile(r"Lisätään saamenkieliset?\s+käännökset?:", re.IGNORECASE)
+    _SAMI_RE = compile_classifier_regex(
+        r"Lisätään saamenkieliset?\s+käännökset?:",
+        re.IGNORECASE,
+        classifier_id="tools.corrigendum.sami_translation",
+        enable_prefilter=True,
+    )
     if text and _SAMI_RE.search(text[:500]):
         if verbose:
             print(f"  {pdf_name}: {amendment_id}  [sami_translation]")
@@ -1357,7 +1389,12 @@ async def _classify_pdf(
 
     # Truncate at liite boundary — some corrigenda have corrections on the first
     # pages followed by a full appendix body. Only the correction preamble matters.
-    _LIITE_CUT_RE = re.compile(r"\n[^\n]*lisätään\s+liite\b", re.IGNORECASE)
+    _LIITE_CUT_RE = compile_classifier_regex(
+        r"\n[^\n]*lisätään\s+liite\b",
+        re.IGNORECASE,
+        classifier_id="tools.corrigendum.liite_cut",
+        enable_prefilter=True,
+    )
     if text:
         m = _LIITE_CUT_RE.search(text)
         if m:

@@ -42,6 +42,7 @@ from lawvm.finland.references.lemma_gate import (
     head_plural_external_local_forms,
     head_surface_forms,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # ---------------------------------------------------------------------------
 # Dialect selector
@@ -72,22 +73,32 @@ DIALECT_DEFINED_TERMS = "defined_terms"
 # 2-digit form ("(ETY) N:o 2092/91", "(EY) N:o 207/93"); the lane lowering
 # (cross_refs._add) expands a 2-digit year by the codebase century pivot. The
 # 4-digit alternative is listed first so a "/2001" never matches as "/20" + "01".
-_CR_EU_P1 = re.compile(
+_CR_EU_P1 = compile_classifier_regex(
     r'\((?:EU|EY|ETY|EURATOM|ETA)\)\s*N:o\s+(\d{1,6})/(\d{4}|\d{2})\b',
     re.I,
+    classifier_id="fi.eu_reference.cr_eu_p1",
+    enable_prefilter=True,
 )
 # "(EU|EY|...) YEAR/NUMBER" — modern year-first form (GDPR-style).
-_CR_EU_P1B = re.compile(
+_CR_EU_P1B = compile_classifier_regex(
     r'\((?:EU|EY|ETY|EURATOM|ETA)\)\s+(\d{4})/(\d{1,6})\b',
     re.I,
+    classifier_id="fi.eu_reference.cr_eu_p1b",
+    enable_prefilter=True,
 )
 # "NUMBER/YEAR/EY|EU|ETY|EURATOM|ETA" — alternative order (cross_refs only).
-_CR_EU_P2 = re.compile(
+_CR_EU_P2 = compile_classifier_regex(
     r'(\d{1,6})/(\d{4})/(?:EU|EY|ETY|EURATOM|ETA)\b',
     re.I,
+    classifier_id="fi.eu_reference.cr_eu_p2",
+    enable_prefilter=True,
 )
 # CELEX "3YYYY(R|L|D)NNNN" — type chars restricted, no re.I (cross_refs original).
-_CR_CELEX = re.compile(r'\b3(\d{4})(R|L|D)(\d{4})\b')
+_CR_CELEX = compile_classifier_regex(
+    r'\b3(\d{4})(R|L|D)(\d{4})\b',
+    classifier_id="fi.eu_reference.cr_celex",
+    enable_prefilter=True,
+)
 
 # --- Year-first slash form "YEAR/NUMBER/FORM" (e.g. "2001/23/EY", "96/53/EY") ---
 #
@@ -103,24 +114,34 @@ _CR_CELEX = re.compile(r'\b3(\d{4})(R|L|D)(\d{4})\b')
 # 4-digit year only) and eu_directive (``_YEAR_FIRST_SLASH_CITE``, with a legacy
 # 2-digit-year tolerance ``\d{4}|\d{2}`` for pre-2000 directives like
 # "96/53/EY"). Both are preserved here verbatim behind their dialect.
-_CR_EU_YEAR_FIRST_SLASH = re.compile(
+_CR_EU_YEAR_FIRST_SLASH = compile_classifier_regex(
     r'\b(?P<year>\d{4})/(?P<num>\d{1,3})/(?:EU|EY|ETY|EURATOM|ETA)\b',
     re.I,
+    classifier_id="fi.eu_reference.cr_eu_year_first_slash",
+    enable_prefilter=True,
 )
-_DIR_EU_YEAR_FIRST_SLASH = re.compile(
+_DIR_EU_YEAR_FIRST_SLASH = compile_classifier_regex(
     r'\b(?P<year>\d{4}|\d{2})/(?P<num>\d{1,3})/(?:EU|EY|ETY|EURATOM|ETA)\b',
     re.I,
+    classifier_id="fi.eu_reference.dir_eu_year_first_slash",
+    enable_prefilter=True,
 )
 
 # --- PREPARATORY dialect EU-act patterns (ported verbatim from prep extractor) ---
 
 # Modern: "(EU) YEAR/SEQUENTIAL" — case-sensitive, EEY in the form set.
-_PREP_EU_MODERN = re.compile(
+_PREP_EU_MODERN = compile_classifier_regex(
     r'\((?P<form>EU|EY|EEY|ETY)\)\s+(?P<eu_year>\d{4})/(?P<eu_n>\d{1,6})\b'
+    ,
+    classifier_id="fi.eu_reference.prep_eu_modern",
+    enable_prefilter=True,
 )
 # Old "N:o" form: "(EY) N:o NUMBER/YEAR" — "\s+N:o" spacing, case-sensitive.
-_PREP_EU_NNUM = re.compile(
+_PREP_EU_NNUM = compile_classifier_regex(
     r'\((?P<form>EU|EY|EEY|ETY)\)\s+N:o\s+(?P<eu_n>\d{1,6})/(?P<eu_year>\d{4})\b'
+    ,
+    classifier_id="fi.eu_reference.prep_eu_nnum",
+    enable_prefilter=True,
 )
 # Un-parenthesized year-first form-suffix: "YEAR/NUMBER/FORM" — e.g.
 # "direktiivin 2004/36/EY", "direktiiviä 2003/42/EY". The paren-only patterns
@@ -135,12 +156,18 @@ _PREP_EU_NNUM = re.compile(
 # parenthesized "(FORM) YEAR/NUMBER" cite. Mirrors eu_directive's
 # ``_YEAR_FIRST_SLASH_CITE``. Bounded throughout (§1.11). The form letter is
 # captured for the ``form`` field; kind/type lowering stays in the lane.
-_PREP_EU_YEAR_FIRST_SUFFIX = re.compile(
+_PREP_EU_YEAR_FIRST_SUFFIX = compile_classifier_regex(
     r'(?<![\d/(])\b(?P<eu_year>\d{4})/(?P<eu_n>\d{1,3})/(?P<form>EU|EY|EEY|ETY)\b'
+    ,
+    classifier_id="fi.eu_reference.prep_eu_year_first_suffix",
+    enable_prefilter=True,
 )
 # CELEX accepting any uppercase type char, full-celex + part groups.
-_PREP_CELEX = re.compile(
+_PREP_CELEX = compile_classifier_regex(
     r'\b(?P<celex>3(?P<cy>\d{4})(?P<ctype>[A-Z])(?P<cn>\d{4}))\b'
+    ,
+    classifier_id="fi.eu_reference.prep_celex",
+    enable_prefilter=True,
 )
 
 # --- DEFINED_TERMS dialect (ported verbatim from defined_terms.py) ---
@@ -151,14 +178,18 @@ _PREP_CELEX = re.compile(
 # composes the id surface in source orientation from ``number``/``year``.
 _DT_FORMS = r"EU|EY|EEY|ETY|EURATOM|ETA"
 # "(FORM) N:o NUMBER/YEAR" → groups (number, year).
-_DT_EU_NNUM = re.compile(
+_DT_EU_NNUM = compile_classifier_regex(
     rf"\((?:{_DT_FORMS})\)\s{{0,3}}N:o\s{{0,3}}(?P<number>\d{{1,6}})/(?P<year>\d{{4}})",
     re.IGNORECASE,
+    classifier_id="fi.eu_reference.dt_eu_nnum",
+    enable_prefilter=True,
 )
 # "(FORM) YEAR/NUMBER" (GDPR-style) → groups (year, number).
-_DT_EU_YEARFIRST = re.compile(
+_DT_EU_YEARFIRST = compile_classifier_regex(
     rf"\((?:{_DT_FORMS})\)\s{{0,3}}(?P<year>\d{{4}})/(?P<number>\d{{1,6}})\b",
     re.IGNORECASE,
+    classifier_id="fi.eu_reference.dt_eu_yearfirst",
+    enable_prefilter=True,
 )
 
 # --- Embedded-repeal cue (long-form EU citation provenance) ---
@@ -182,15 +213,19 @@ _DT_EU_YEARFIRST = re.compile(
 # Object-precedes cues: the deverbal noun "kumoaminen" in the elative/partitive
 # ("kumoamisesta"/"kumoamista") — "of/about repealing the preceding act". Also
 # the past participle "kumottu/kumotun" used attributively after the object.
-_EMBEDDED_REPEAL_CUE_OBJECT_PRECEDES = re.compile(
+_EMBEDDED_REPEAL_CUE_OBJECT_PRECEDES = compile_classifier_regex(
     r'\b(?:kumoamisesta|kumoamista|kumoamisen|kumottu|kumotun)\b',
     re.I,
+    classifier_id="fi.eu_reference.embedded_repeal_cue_object_precedes",
+    enable_prefilter=True,
 )
 # Object-follows cues: a finite repeal verb / agentive participle that takes the
 # FOLLOWING act as its object ("jolla kumotaan X", "joka kumoaa X", "X:n kumoava").
-_EMBEDDED_REPEAL_CUE_OBJECT_FOLLOWS = re.compile(
+_EMBEDDED_REPEAL_CUE_OBJECT_FOLLOWS = compile_classifier_regex(
     r'\b(?:kumotaan|kumoaa|kumoava|kumoavassa|kumoavan)\b',
     re.I,
+    classifier_id="fi.eu_reference.embedded_repeal_cue_object_follows",
+    enable_prefilter=True,
 )
 # Bounded window (chars) between an act span and a repeal cue. Object-precedes:
 # the cue follows the inner act almost immediately ("(EY) N:o 1774/2002
@@ -582,7 +617,11 @@ def _eu_type_form_table() -> tuple[tuple[str, str], ...]:
 
 # Tokeniser for the type look-behind: Finnish word tokens (letters + ä ö å,
 # internal hyphen / digits for compounds). Bounded (§1.11).
-_EU_TYPE_TOKEN_RE = re.compile(r"[A-Za-zÅÄÖåäö][A-Za-zÅÄÖåäö0-9-]*")
+_EU_TYPE_TOKEN_RE = compile_classifier_regex(
+    r"[A-Za-zÅÄÖåäö][A-Za-zÅÄÖåäö0-9-]*",
+    classifier_id="fi.eu_reference.eu_type_token",
+    enable_prefilter=True,
+)
 
 
 def classify_eu_instrument_type(window: str, *, default: str = "act") -> str:

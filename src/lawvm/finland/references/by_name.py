@@ -61,6 +61,7 @@ from lawvm.core.reference_mention import (
     ReferenceMention,
     SourceSpan,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.morphology import (
     MorphCase,
     MorphNumber,
@@ -142,17 +143,23 @@ _HEAD_FORM_BY_OBLIQUE: dict[str, _HeadForm] = {f.oblique: f for f in _HEAD_FORMS
 # rakennuslain``) is recovered by a separate left-extension scan below.
 _NAME_CHAR = r"[A-Za-zÅÄÖåäö0-9-]"
 _OBLIQUE_ALT = "|".join(re.escape(f.oblique) for f in _HEAD_FORMS)
-_NAME_HEAD_RE = re.compile(
+_NAME_HEAD_RE = compile_classifier_regex(
     rf"(?<![A-Za-zÅÄÖåäö0-9-])"  # word start (no preceding name char)
     rf"(?P<modifier>{_NAME_CHAR}{{0,80}}?)"
     rf"(?P<oblique>{_OBLIQUE_ALT})"
     rf"(?![A-Za-zÅÄÖåäö0-9])",  # word end (allow trailing hyphen? no)
     re.IGNORECASE,
+    classifier_id="fi.references.by_name.name_head",
+    enable_prefilter=True,
 )
 
 # An id-anchored parenthetical ``(NNN/YYYY)`` immediately after the name head:
 # that is the plain-text lane's case — exclude it here (no double-emission).
-_ID_PAREN_RE = re.compile(r"\s{0,5}\(\s{0,3}\d{1,6}/\d{4}\s{0,3}\)")
+_ID_PAREN_RE = compile_classifier_regex(
+    r"\s{0,5}\(\s{0,3}\d{1,6}/\d{4}\s{0,3}\)",
+    classifier_id="fi.references.by_name.id_paren",
+    enable_prefilter=True,
+)
 
 # A coordinated left modifier fragment that elides its own head:
 # ``maankäyttö- ja `` before ``rakennuslain``. We extend the matched modifier
@@ -263,12 +270,14 @@ _KAARI_OBLIQUE_ALT = "|".join(
         key=lambda s: (-len(s), s),
     )
 )
-_KAARI_HEAD_RE = re.compile(
+_KAARI_HEAD_RE = compile_classifier_regex(
     rf"(?<![A-Za-zÅÄÖåäö0-9-])"  # word start (no preceding name char)
     rf"(?P<modifier>[A-Za-zÅÄÖåäö0-9-]{{1,80}}?)"  # non-empty glued modifier
     rf"(?P<oblique>{_KAARI_OBLIQUE_ALT})"
     rf"(?![A-Za-zÅÄÖåäö0-9])",  # word end
     re.IGNORECASE,
+    classifier_id="fi.references.by_name.kaari_head",
+    enable_prefilter=True,
 )
 
 
@@ -382,8 +391,16 @@ _ARTIKLA_AFTER_HEAD_RE = re.compile(
 # letter. Combined with a mid-sentence check (the match does not begin the text
 # nor follow sentence-terminating punctuation), this is the proper-name-ish
 # positive evidence for an otherwise-weak head.
-_SENTENCE_BOUNDARY_RE = re.compile(r"[.!?:;]\s*$")
-_UPPER_FIRST_RE = re.compile(r"^[A-ZÅÄÖ]")
+_SENTENCE_BOUNDARY_RE = compile_classifier_regex(
+    r"[.!?:;]\s*$",
+    classifier_id="fi.references.by_name.sentence_boundary",
+    enable_prefilter=True,
+)
+_UPPER_FIRST_RE = compile_classifier_regex(
+    r"^[A-ZÅÄÖ]",
+    classifier_id="fi.references.by_name.upper_first",
+    enable_prefilter=True,
+)
 
 
 def _modifier_is_capitalized_midsentence(
@@ -488,10 +505,12 @@ def _extend_coordinated_modifier(text: str, match_start: int, modifier: str) -> 
 
 # The participle ``annettu`` agreeing in case with ``laki``, and the ``laki`` head
 # in the matching case. Both inflect together; we accept the common oblique cases.
-_ANNETTU_LAKI_RE = re.compile(
+_ANNETTU_LAKI_RE = compile_classifier_regex(
     r"\bannet(?:un|ussa|ulla|usta|uksi|ulle|ulta|tua)\s+"
     r"(?P<head>la(?:in|issa|illa|ista|iksi|ille|ilta|kia))\b",
     re.IGNORECASE,
+    classifier_id="fi.references.by_name.annettu_laki",
+    enable_prefilter=True,
 )
 
 # The descriptive complement preceding ``annetun`` is the NP the past participle
@@ -556,9 +575,11 @@ _COMPLEMENT_STOPWORDS: frozenset[str] = frozenset(
 # §-tail's end (``lain nojalla``, ``lain 6 §:n nojalla``): the postposition sits
 # right after the head OR right after the § tail, both inside the bounded window,
 # so a single window scan catches both without fragile consumed-length arithmetic.
-_TRAILING_POSTPOSITION_RE = re.compile(
+_TRAILING_POSTPOSITION_RE = compile_classifier_regex(
     r"\b(?:nojalla|mukaisesti|mukaan|perusteella|estämättä)\b",
     re.IGNORECASE,
+    classifier_id="fi.references.by_name.trailing_postposition",
+    enable_prefilter=True,
 )
 # The window (chars after the ``annetun lain`` head) within which a trailing
 # postposition still binds the citation as an authority basis. Long enough to span
@@ -1123,14 +1144,27 @@ _NAME_ID_GAP_MAX = 5
 # (the production regex's adjacent ``annet(tu|tua|un)\s+(laki|asetus)`` cannot admit
 # an intervening modifier at all). Each pattern is a single flat match — no adjacent
 # variable repeats, no nesting (§1.11).
-_ANNETTU_PARTICIPLE_RE = re.compile(r"\bannet(?:tu|tua|un)\b", re.IGNORECASE)
-_NOMINATIVE_HEAD_TAIL_RE = re.compile(r"(?:laki|asetus|päätös)$", re.IGNORECASE)
+_ANNETTU_PARTICIPLE_RE = compile_classifier_regex(
+    r"\bannet(?:tu|tua|un)\b",
+    re.IGNORECASE,
+    classifier_id="fi.references.by_name.annettu_participle",
+    enable_prefilter=True,
+)
+_NOMINATIVE_HEAD_TAIL_RE = compile_classifier_regex(
+    r"(?:laki|asetus|päätös)$",
+    re.IGNORECASE,
+    classifier_id="fi.references.by_name.nominative_head_tail",
+    enable_prefilter=True,
+)
 # A single intervening genitive-modifier word between the participle and the head: a
 # bounded name token ending in genitive ``-n`` (a ministry / agency genitive:
 # ``opetusministeriön``, ``valtioneuvoston``). One flat match per word; the bounded
 # token walk applies it word-by-word (no repeat nesting).
-_GENITIVE_MODIFIER_WORD_RE = re.compile(
-    r"^[A-Za-zÅÄÖåäö][A-Za-zÅÄÖåäö-]{1,40}n$", re.IGNORECASE
+_GENITIVE_MODIFIER_WORD_RE = compile_classifier_regex(
+    r"^[A-Za-zÅÄÖåäö][A-Za-zÅÄÖåäö-]{1,40}n$",
+    re.IGNORECASE,
+    classifier_id="fi.references.by_name.genitive_modifier_word",
+    enable_prefilter=True,
 )
 # Max intervening genitive-modifier words admitted between ``annettu`` and the head.
 # Statute issuing-frame modifiers are a short ministry/agency genitive stack in

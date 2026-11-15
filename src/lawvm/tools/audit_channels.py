@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Callable
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.tools.corpus_io import (
     deduplicate_parent_ids,
     load_statute_ids,
@@ -69,12 +70,54 @@ def run_audit_channel(
 
 
 _NORMALIZE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\b\d{4}/\d+\b"), "<SID>"),
-    (re.compile(r"§+\s*\d[\d\-]*|\d[\d\-]*\s*§+"), "<SEC>"),
-    (re.compile(r"\b\d{5,}\b"), "<NUM>"),
-    (re.compile(r"<[^>]{0,120} object at 0x[0-9a-fA-F]+>"), "<OBJ>"),
-    (re.compile(r"0x[0-9a-fA-F]{4,}"), "<ADDR>"),
-    (re.compile(r"\s+"), " "),
+    (
+        compile_classifier_regex(
+            r"\b\d{4}/\d+\b",
+            classifier_id="tools.audit_channels.normalize_statute_id",
+            enable_prefilter=False,
+        ),
+        "<SID>",
+    ),
+    (
+        compile_classifier_regex(
+            r"§+\s*\d[\d\-]*|\d[\d\-]*\s*§+",
+            classifier_id="tools.audit_channels.normalize_section",
+            enable_prefilter=False,
+        ),
+        "<SEC>",
+    ),
+    (
+        compile_classifier_regex(
+            r"\b\d{5,}\b",
+            classifier_id="tools.audit_channels.normalize_number",
+            enable_prefilter=False,
+        ),
+        "<NUM>",
+    ),
+    (
+        compile_classifier_regex(
+            r"<[^>]{0,120} object at 0x[0-9a-fA-F]+>",
+            classifier_id="tools.audit_channels.normalize_object",
+            enable_prefilter=False,
+        ),
+        "<OBJ>",
+    ),
+    (
+        compile_classifier_regex(
+            r"0x[0-9a-fA-F]{4,}",
+            classifier_id="tools.audit_channels.normalize_address",
+            enable_prefilter=False,
+        ),
+        "<ADDR>",
+    ),
+    (
+        compile_classifier_regex(
+            r"\s+",
+            classifier_id="tools.audit_channels.normalize_whitespace",
+            enable_prefilter=False,
+        ),
+        " ",
+    ),
 ]
 
 

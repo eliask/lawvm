@@ -16,12 +16,13 @@ from datetime import datetime, UTC
 import hashlib
 import os
 from pathlib import Path
-import re
 import sys
 import tempfile
 import urllib.request
 import zipfile
 from typing import Any, Protocol
+
+from lawvm.core.regex_safety import compile_classifier_regex
 from collections.abc import Callable
 
 from lawvm.corpus_store import (
@@ -42,12 +43,16 @@ _PROGRESS_INTERVAL = 1000
 _MAX_ERRORS_IN_SUMMARY = 100
 _HTTP_CHUNK_SIZE = 1024 * 1024
 _SPOOLED_MAX_BYTES = 64 * 1024 * 1024
-_AKN_CONSOL_PATH_RE = re.compile(
-    r"akn/fi/act/statute-consolidated/(\d{4}/[^/]+)/([^/@]+)@([^/]*)/(.+)"
+_AKN_CONSOL_PATH_RE = compile_classifier_regex(
+    r"akn/fi/act/statute-consolidated/(\d{4}/[^/]+)/([^/@]+)@([^/]*)/(.+)",
+    classifier_id="tools.import_zip.akn_consolidated_path",
+    enable_prefilter=True,
 )
 # Corrigenda in the consolidated ZIP have no lang@version segment.
-_AKN_CONSOL_CORRIGENDUM_PATH_RE = re.compile(
-    r"akn/fi/act/statute-consolidated/(\d{4}/[^/]+)/media/corrigenda/([^/]+\.pdf)"
+_AKN_CONSOL_CORRIGENDUM_PATH_RE = compile_classifier_regex(
+    r"akn/fi/act/statute-consolidated/(\d{4}/[^/]+)/media/corrigenda/([^/]+\.pdf)",
+    classifier_id="tools.import_zip.akn_consolidated_corrigendum_path",
+    enable_prefilter=True,
 )
 _CORRIGENDUM_LANG: dict[str, str] = {"sk": "fin", "fs": "swe"}
 _FINLEX_EXPRESSION_CODES = frozenset(("fin", "swe"))

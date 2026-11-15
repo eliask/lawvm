@@ -96,20 +96,33 @@ _KUMOTTU_STUBS_RE = re.compile(
     rf')[^.]*\.?',
     re.DOTALL | re.IGNORECASE,
 )
-_KUMOTTU_STUB_SURFACE_RE = re.compile(r"\b(?:on|ovat)\s+kumottu\b|:ll[äa]\b", re.IGNORECASE)
+_KUMOTTU_STUB_SURFACE_RE = compile_classifier_regex(
+    r"\b(?:on|ovat)\s+kumottu\b|:ll[äa]\b",
+    re.IGNORECASE,
+    classifier_id="fi.oracle_comparison.kumottu_stub_surface",
+    enable_prefilter=True,
+)
 
-_OLD_CODE_REFERENCE_MARKER_RE = re.compile(
+_OLD_CODE_REFERENCE_MARKER_RE = compile_classifier_regex(
     r"^\s{0,8}+\d{1,4}+\s{0,4}+[a-zäöå]?\s{0,4}+§:n"
     r"\s{1,4}+sijasta\s{1,4}+ks\.\s{1,4}+\S",
     re.IGNORECASE,
+    classifier_id="fi.oracle_comparison.old_code_reference_marker",
+    enable_prefilter=True,
 )
-_OLD_CODE_REFERENCE_MARKER_WITH_LEAD_RE = re.compile(
+_OLD_CODE_REFERENCE_MARKER_WITH_LEAD_RE = compile_classifier_regex(
     r"^\s{0,8}+\d{1,4}+\s{0,4}+[a-zäöå]?\s{0,4}+§\s{1,4}+"
     r"\d{1,4}+\s{0,4}+[a-zäöå]?\s{0,4}+§:n"
     r"\s{1,4}+sijasta\s{1,4}+ks\.\s{1,4}+\S",
     re.IGNORECASE,
+    classifier_id="fi.oracle_comparison.old_code_reference_marker_with_lead",
+    enable_prefilter=True,
 )
-_DASH_PLACEHOLDER_RE = re.compile(r"^\s{0,8}+[-–—](?:\s{0,8}+[-–—]){2,}\s{0,8}+$")
+_DASH_PLACEHOLDER_RE = compile_classifier_regex(
+    r"^\s{0,8}+[-–—](?:\s{0,8}+[-–—]){2,}\s{0,8}+$",
+    classifier_id="fi.oracle_comparison.dash_placeholder",
+    enable_prefilter=True,
+)
 
 
 def is_old_code_reference_marker(text: str) -> bool:
@@ -146,8 +159,10 @@ def _is_old_code_reference_marker_diff(events: list[dict[str, Any]]) -> bool:
         and is_old_code_reference_marker(right_text)
     )
 
-_EMBEDDED_FIVE_AS_I_OCR_RE = re.compile(
-    r"(?<=[A-Za-zÄÖÅäöå]{2})5(?=[A-Za-zÄÖÅäöå]{2})"
+_EMBEDDED_FIVE_AS_I_OCR_RE = compile_classifier_regex(
+    r"(?<=[A-Za-zÄÖÅäöå]{2})5(?=[A-Za-zÄÖÅäöå]{2})",
+    classifier_id="fi.oracle_comparison.embedded_five_as_i_ocr",
+    enable_prefilter=False,
 )
 
 
@@ -309,7 +324,11 @@ _FINLEX_PRESENTATION_RULE_IDS = frozenset(
     if rule.rule_class == "presentation_cleanup"
 )
 
-_FINLEX_ORACLE_RELAYOUT_KEY_RE = re.compile(r"[^a-z0-9äöå]")
+_FINLEX_ORACLE_RELAYOUT_KEY_RE = compile_classifier_regex(
+    r"[^a-z0-9äöå]",
+    classifier_id="fi.oracle_comparison.finlex_oracle_relayout_key",
+    enable_prefilter=False,
+)
 
 
 def finlex_oracle_relayout_text_key(text: str) -> str:
@@ -378,21 +397,27 @@ def strip_kumottu_attribution(text: str) -> str:
     return _KUMOTTU_ATTRIBUTION_RE.sub('on kumottu.', text)
 
 
-_LEGACY_ROMAN_DIVISION_HEADING_PREFIX_RE = re.compile(
+_LEGACY_ROMAN_DIVISION_HEADING_PREFIX_RE = compile_classifier_regex(
     r"^(\s{0,8}+\d{1,4}+\s{0,4}+[a-zäöå]?\s{0,4}+§\s{0,8}+)"
     r"(?:[IVXLCDM]{1,8}+\.\s{1,4}+[A-ZÅÄÖ][^.]{1,120}+\.\s{1,4}+)",
     re.IGNORECASE,
+    classifier_id="fi.oracle_comparison.legacy_roman_division_heading_prefix",
+    enable_prefilter=False,
 )
-_LEGACY_NUMBERED_SECTION_HEADING_PREFIX_RE = re.compile(
+_LEGACY_NUMBERED_SECTION_HEADING_PREFIX_RE = compile_classifier_regex(
     r"^(\s{0,8}+\d{1,4}+\s{0,4}+[a-zäöå]?\s{0,4}+§\s{0,8}+)"
     r"(?:\d{1,2}+\.\s{1,4}+[A-ZÅÄÖ][^.]{1,120}+\.\s{1,4}+)",
+    classifier_id="fi.oracle_comparison.legacy_numbered_section_heading_prefix",
+    enable_prefilter=False,
 )
 _PROMULGATION_CLOSURE_TAILS = (
     "Tätä kaikki asianomaiset noudattakoot.",
     "Tätä kaikki asianomaiset noudattakoot",
 )
-_STANDALONE_SUBSECTION_ORDINAL_RE = re.compile(
-    r"(?:(?<=\s)|^)(?:[1-9]\d?)\.\s+(?=[A-ZÅÄÖ])"
+_STANDALONE_SUBSECTION_ORDINAL_RE = compile_classifier_regex(
+    r"(?:(?<=\s)|^)(?:[1-9]\d?)\.\s+(?=[A-ZÅÄÖ])",
+    classifier_id="fi.oracle_comparison.standalone_subsection_ordinal",
+    enable_prefilter=False,
 )
 
 
@@ -591,21 +616,48 @@ _TEXT_ONLY_EVENT_KINDS = {"wording_text_changed", "heading_text_changed", "intro
 # chemical convention lists (IUPAC names, Greek, wrapups), geo/municipality name groupings,
 # list item prefixes ("6) ", "1. "), "Liite N" attachment markers, and amendment date parens
 # that appear only in Finlex rendering.
-_LIST_ITEM_PREFIX_RE = re.compile(r'^\s*\d+[a-zäöå]?\s*[\)\.]\s*', re.I)
-_AMEND_PAREN_RE = re.compile(r'\(\d{1,2}\.\d{1,2}\.\d{4}/\d+\)')
-_LIITE_MARKER_RE = re.compile(r'\bLiite\s+\d+\b', re.I)
-_DASH_NORM_RE = re.compile(r'[—–―]')
-_TABLE_HEADERISH = re.compile(
-    r'(?:palkka|korvaus|pinta-?ala|hehtaari|henkilökuntaryhmittäin|ryhmittäin|seuraava|mk|ha|€|päivä|vuosi|työaika|toimipaikat|kunnissa|seuraavissa kunnissa|muodostuu|luettelossa)', re.I
+_LIST_ITEM_PREFIX_RE = compile_classifier_regex(
+    r'^\s*\d+[a-zäöå]?\s*[\)\.]\s*',
+    re.I,
+    classifier_id="fi.oracle_comparison.list_item_prefix",
+    enable_prefilter=False,
+)
+_AMEND_PAREN_RE = compile_classifier_regex(
+    r'\(\d{1,2}\.\d{1,2}\.\d{4}/\d+\)',
+    classifier_id="fi.oracle_comparison.amend_paren",
+    enable_prefilter=False,
+)
+_LIITE_MARKER_RE = compile_classifier_regex(
+    r'\bLiite\s+\d+\b',
+    re.I,
+    classifier_id="fi.oracle_comparison.liite_marker",
+    enable_prefilter=False,
+)
+_DASH_NORM_RE = compile_classifier_regex(
+    r'[—–―]',
+    classifier_id="fi.oracle_comparison.dash_norm",
+    enable_prefilter=False,
+)
+_TABLE_HEADERISH = compile_classifier_regex(
+    r'(?:palkka|korvaus|pinta-?ala|hehtaari|henkilökuntaryhmittäin|ryhmittäin|seuraava|mk|ha|€|päivä|vuosi|työaika|toimipaikat|kunnissa|seuraavissa kunnissa|muodostuu|luettelossa)',
+    re.I,
+    classifier_id="fi.oracle_comparison.table_headerish",
+    enable_prefilter=True,
 )
 _NAME_LIST_ITEM = re.compile(
     r'^[A-ZÄÖÅ][a-zäöåA-ZÄÖÅ0-9\.\-]+(?:\s+[A-ZÄÖÅa-zäöå0-9][a-zäöåA-ZÄÖÅ0-9\.\-]+){0,5}$'
 )
-_GROUP_LABEL = re.compile(
-    r'^\d*\.?\s*[A-ZÄÖÅ].*?(?:hovioikeuspiiri|oikeusaputoimisto|sivutoimisto|metsäkeskus|työvoima.*elinkeino|liitto|keskus|alue|toimialue|kunta|mlk\.)', re.I
+_GROUP_LABEL = compile_classifier_regex(
+    r'^\d*\.?\s*[A-ZÄÖÅ].*?(?:hovioikeuspiiri|oikeusaputoimisto|sivutoimisto|metsäkeskus|työvoima.*elinkeino|liitto|keskus|alue|toimialue|kunta|mlk\.)',
+    re.I,
+    classifier_id="fi.oracle_comparison.group_label",
+    enable_prefilter=True,
 )
-_CHEM_NAMEISH = re.compile(
-    r'(?:α|β|γ|[-][a-z]+yl\b|N-\[|fenetyyli|piperidyyli|morfiini|amfetamiini|barbituuri|diatsepiini)', re.I
+_CHEM_NAMEISH = compile_classifier_regex(
+    r'(?:α|β|γ|[-][a-z]+yl\b|N-\[|fenetyyli|piperidyyli|morfiini|amfetamiini|barbituuri|diatsepiini)',
+    re.I,
+    classifier_id="fi.oracle_comparison.chem_nameish",
+    enable_prefilter=True,
 )
 # One allowed prefix character, then a bounded currency / dot-leader suffix.
 # A quantified ``\w`` (which includes digits) directly before ``\d`` splits a
@@ -615,10 +667,29 @@ _VALUE_ITEM_RE = compile_classifier_regex(
     re.I,
     classifier_id="fi.oracle_comparison.value_item",
 )
-_BARE_VALUE_ROW_RE = re.compile(r'[\w\säöåÄÖÅ.,()-]{1,500}\s{1,16}\d{1,6}\s{0,16}$', re.I)
-_CHEM_ITEM_RE = re.compile(r';', re.I)
-_WRAPUP_QUALIFIER_RE = re.compile(r'(?:tässä luettelossa|mainittuja aineita sisältävät|tämän luettelon aineiden suolat|valmisteet lukuun ottama)', re.I)
-_DOT_LEADER_RE = re.compile(r'[.]{2,}')
+_BARE_VALUE_ROW_RE = compile_classifier_regex(
+    r'[\w\säöåÄÖÅ.,()-]{1,500}\s{1,16}\d{1,6}\s{0,16}$',
+    re.I,
+    classifier_id="fi.oracle_comparison.bare_value_row",
+    enable_prefilter=True,
+)
+_CHEM_ITEM_RE = compile_classifier_regex(
+    r';',
+    re.I,
+    classifier_id="fi.oracle_comparison.chem_item",
+    enable_prefilter=True,
+)
+_WRAPUP_QUALIFIER_RE = compile_classifier_regex(
+    r'(?:tässä luettelossa|mainittuja aineita sisältävät|tämän luettelon aineiden suolat|valmisteet lukuun ottama)',
+    re.I,
+    classifier_id="fi.oracle_comparison.wrapup_qualifier",
+    enable_prefilter=True,
+)
+_DOT_LEADER_RE = compile_classifier_regex(
+    r'[.]{2,}',
+    classifier_id="fi.oracle_comparison.dot_leader",
+    enable_prefilter=True,
+)
 
 
 def _normalize_for_pres_text(t: str) -> str:
@@ -1088,9 +1159,11 @@ def _is_numeric_subitem_owner_projection_diff(events: list[dict[str, Any]]) -> b
     )
 
 
-_ROMAN_SUBITEM_LABEL_RE = re.compile(
+_ROMAN_SUBITEM_LABEL_RE = compile_classifier_regex(
     r"^(?:i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xiii|xiv|xv)$",
     re.IGNORECASE,
+    classifier_id="fi.oracle_comparison.roman_subitem_label",
+    enable_prefilter=True,
 )
 
 

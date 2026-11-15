@@ -34,6 +34,8 @@ from collections.abc import Callable, Iterable
 from math import trunc
 from typing import Any, cast
 
+from lawvm.core.regex_safety import compile_classifier_regex
+
 from lawvm.core.interlinks import INTERLINK_ROW_COLUMNS
 from lawvm.core.ir import IRNode
 
@@ -379,7 +381,11 @@ _PLACEABLE_SURFACE_KINDS = frozenset({
     "effect_feed_ref",
     "manual_claim_ref",
 })
-_SURFACE_PREFILTER_TOKEN_RE = re.compile(r"[0-9A-Za-zÄÖÅäöå]{3,}")
+_SURFACE_PREFILTER_TOKEN_RE = compile_classifier_regex(
+    r"[0-9A-Za-zÄÖÅäöå]{3,}",
+    classifier_id="substrate.transition_graph_interlinks.surface_prefilter_token",
+    enable_prefilter=False,
+)
 _SURFACE_GROUP_PREFILTER_MIN_SIZE = 4
 
 
@@ -954,10 +960,16 @@ class SurfaceTextSpanPlacer:
 
 _DASH_CHARS = "-‐‑‒–—―−"
 _DASH_CHAR_SET = frozenset(_DASH_CHARS)
-_WS_RE = re.compile(r"\s+")
+_WS_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="substrate.transition_graph_interlinks.whitespace",
+    enable_prefilter=False,
+)
 _NON_ASCII_DASH_CHARS = _DASH_CHARS.replace("-", "")
-_SURFACE_NORMALIZATION_CHANGE_RE = re.compile(
-    rf"[^\S ]|\s{{2,}}|[{re.escape(_NON_ASCII_DASH_CHARS)}]"
+_SURFACE_NORMALIZATION_CHANGE_RE = compile_classifier_regex(
+    rf"[^\S ]|\s{{2,}}|[{re.escape(_NON_ASCII_DASH_CHARS)}]",
+    classifier_id="substrate.transition_graph_interlinks.surface_normalization_change",
+    enable_prefilter=True,
 )
 PLACEMENT_NORMALIZATION_ID = "fi.viewer_place.norm.nbsp_ws_dash.v1"
 

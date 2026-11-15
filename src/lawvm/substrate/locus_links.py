@@ -35,6 +35,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.substrate.locus import (
     AddressInducer,
     LocusRow,
@@ -55,15 +56,19 @@ _REF_SECTION = re.compile(
 # A bare dotted number cited mid-sentence (``as provided in 5.30.090``) — lower
 # precision, so only counted when preceded by a citation verb (see _CITE_VERB).
 _REF_BARE_DOTTED = re.compile(r"\b([0-9]+(?:[.\-][0-9]+){1,})\b")
-_CITE_VERB = re.compile(
+_CITE_VERB = compile_classifier_regex(
     r"(?:as (?:provided|set forth|defined|described|required|authorized) in|"
     r"subject to|pursuant to|in accordance with|under|see)\s*$",
     re.IGNORECASE,
+    classifier_id="substrate.locus_links.cite_verb",
+    enable_prefilter=True,
 )
 # Word-container refs (``Chapter 5``, ``Article II``, ``Title 9``).
-_REF_CONTAINER = re.compile(
+_REF_CONTAINER = compile_classifier_regex(
     r"\b(chapter|article|title|part|division)\s+([0-9]+|[IVXLC]+)\b",
     re.IGNORECASE,
+    classifier_id="substrate.locus_links.ref_container",
+    enable_prefilter=True,
 )
 # External: US Code, CFR, state statutes / general statutes.
 _REF_USC = re.compile(r"\b(\d+)\s+U\.?\s?S\.?\s?C\.?(?:\s*§+\s*([\w.\-]+))?", re.IGNORECASE)

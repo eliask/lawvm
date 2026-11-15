@@ -57,6 +57,8 @@ from lxml import etree
 from lxml import html as lxml_html
 from lxml.html import HtmlElement
 
+from lawvm.core.regex_safety import compile_classifier_regex
+
 from lawvm.new_zealand.source_tree import (
     NZSourceDocument,
     _parse_nz_source_document_uncached,
@@ -113,19 +115,37 @@ _LEGISLATION_CONTAINER_ID = "legislation"
 
 # Leading curly-quoted defined term in a def-para's first text run:
 # ``“Board” means …`` → ``Board``. Straight quotes are accepted as a fallback.
-_DEF_TERM_LEADING_QUOTE = re.compile(r'^\s*[“"]([^”"]+)[”"]')
+_DEF_TERM_LEADING_QUOTE = compile_classifier_regex(
+    r'^\s*[“"]([^”"]+)[”"]',
+    classifier_id="nz.html_source.def_term_leading_quote",
+    enable_prefilter=True,
+)
 
 # A rendered sub-item label wrapped in parentheses (``(1)`` / ``(a)`` /
 # ``(iv)``): the parens are a display artifact of the HTML rendition; the XML
 # label is bare. Only a fully-parenthesized token is unwrapped so an intentional
 # label like ``1(a)`` is left untouched.
-_PARENTHESIZED_LABEL = re.compile(r"^\(([^()]+)\)$")
+_PARENTHESIZED_LABEL = compile_classifier_regex(
+    r"^\(([^()]+)\)$",
+    classifier_id="nz.html_source.parenthesized_label",
+    enable_prefilter=True,
+)
 
 # A schedule label rendered with the leading ``Schedule`` word
 # (``Schedule 2`` → ``2``; a bare ``Schedule`` → empty). Older Acts render
 # word-labels (``FIRST SCHEDULE``) which are left intact (that IS the XML label).
-_SCHEDULE_WORD_LABEL = re.compile(r"^Schedule\s+([0-9]+[A-Za-z]*)$", re.IGNORECASE)
-_SCHEDULE_BARE_WORD = re.compile(r"^Schedule$", re.IGNORECASE)
+_SCHEDULE_WORD_LABEL = compile_classifier_regex(
+    r"^Schedule\s+([0-9]+[A-Za-z]*)$",
+    re.IGNORECASE,
+    classifier_id="nz.html_source.schedule_word_label",
+    enable_prefilter=True,
+)
+_SCHEDULE_BARE_WORD = compile_classifier_regex(
+    r"^Schedule$",
+    re.IGNORECASE,
+    classifier_id="nz.html_source.schedule_bare_word",
+    enable_prefilter=True,
+)
 
 # legislation.govt.nz serves UTF-8 (the ``“…”`` def-term quotes, em dashes, and
 # macronated Māori text depend on it). The stored blobs declare

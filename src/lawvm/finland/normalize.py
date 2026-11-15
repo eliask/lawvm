@@ -28,6 +28,7 @@ from lawvm.core.regex_recognition_coverage import (
     RegexRecognitionCoverage,
     regex_source_text_hash,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.elaboration_context import TargetUnitKind
 from lawvm.finland.helpers import _expand_section_range, _norm_num_token
 from lawvm.finland.ops import (
@@ -48,16 +49,52 @@ from lawvm.finland.target_selector_facades import (
 # (e.g., re.escape(var), f-strings, etc.) remain as bare calls for clarity.
 # ---------------------------------------------------------------------------
 
-_RE_NON_ALNUM = re.compile(r"[^\d\w]")
-_RE_WHITESPACE = re.compile(r"\s+")
-_RE_COMMA_OR_JA = re.compile(r"\s*,\s*|\s+ja\s+")
-_RE_COMMA_OR_JA_ALT = re.compile(r"\s*(?:,|ja)\s*")
-_RE_DIGITS = re.compile(r"\d+")
-_RE_PARENS_STATUTE_REF = re.compile(r"\(\s*(\d+)\s*/\s*(\d{2,4})\s*\)")
+_RE_NON_ALNUM = compile_classifier_regex(
+    r"[^\d\w]",
+    classifier_id="fi.normalize.non_alnum",
+    enable_prefilter=False,
+)
+_RE_WHITESPACE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="fi.normalize.whitespace",
+    enable_prefilter=False,
+)
+_RE_COMMA_OR_JA = compile_classifier_regex(
+    r"\s*,\s*|\s+ja\s+",
+    classifier_id="fi.normalize.comma_or_ja",
+    enable_prefilter=False,
+)
+_RE_COMMA_OR_JA_ALT = compile_classifier_regex(
+    r"\s*(?:,|ja)\s*",
+    classifier_id="fi.normalize.comma_or_ja_alt",
+    enable_prefilter=False,
+)
+_RE_DIGITS = compile_classifier_regex(
+    r"\d+",
+    classifier_id="fi.normalize.digits",
+    enable_prefilter=False,
+)
+_RE_PARENS_STATUTE_REF = compile_classifier_regex(
+    r"\(\s*(\d+)\s*/\s*(\d{2,4})\s*\)",
+    classifier_id="fi.normalize.parens_statute_ref",
+    enable_prefilter=False,
+)
 _RE_SECTION_SIGN = re.compile(r"\b\d+\s*[a-z]?\s*§")
-_RE_NUMBERED_LIST = re.compile(r"\b\d+\)\s")
-_RE_LUU_OR_OSA = re.compile(r"\b(?:luku|osa)\b")
-_RE_MUUTOS_VERBS = re.compile(r"\b(muutetaan|lisätään|korvataan|otetaan)\b")
+_RE_NUMBERED_LIST = compile_classifier_regex(
+    r"\b\d+\)\s",
+    classifier_id="fi.normalize.numbered_list",
+    enable_prefilter=True,
+)
+_RE_LUU_OR_OSA = compile_classifier_regex(
+    r"\b(?:luku|osa)\b",
+    classifier_id="fi.normalize.luu_or_osa",
+    enable_prefilter=True,
+)
+_RE_MUUTOS_VERBS = compile_classifier_regex(
+    r"\b(muutetaan|lisätään|korvataan|otetaan)\b",
+    classifier_id="fi.normalize.muutos_verbs",
+    enable_prefilter=True,
+)
 _RE_STATUTE_CREATION = re.compile(r"\b(?:lakiin|asetuksen)\s+uusi\s+([^§]{1,120})§")
 
 # Sub-provision unit alternation for the omnibus-repeal fallback discriminator
@@ -82,7 +119,11 @@ _RE_SUBPROVISION_TARGET = re.compile(
     r"§:?n?\s+(?:\d[\d.]*\s+)?(?:" + _SUBPROVISION_UNIT_ALT + r")",
     flags=re.I,
 )
-_RE_CONTAINER_NOUN = re.compile(r"\b(luku|osa)\b")
+_RE_CONTAINER_NOUN = compile_classifier_regex(
+    r"\b(luku|osa)\b",
+    classifier_id="fi.normalize.container_noun",
+    enable_prefilter=False,
+)
 _RE_NEW_SUBSECTION = re.compile(
     r"\buusi\s+("
     r"(?:\d+(?:\s*[–—―-]\s*\d+)?)"

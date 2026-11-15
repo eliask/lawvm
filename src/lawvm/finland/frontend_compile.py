@@ -38,11 +38,35 @@ import lxml.etree as etree
 
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 
-_SECTION_LABEL_ORDER_RE = re.compile(r"(\d+)([a-z]?)", flags=re.I)
-_DIGITS_RE = re.compile(r"\d+")
-_LETTER_SUFFIX_SECTION_RE = re.compile(r"(?P<stem>\d+)[a-z]", flags=re.I)
-_LETTER_SUFFIX_CONTINUATION_PREVIOUS_RE = re.compile(r"(\d+)([a-z]?)", flags=re.I)
-_LETTER_SUFFIX_CONTINUATION_CURRENT_RE = re.compile(r"(\d+)([a-z])", flags=re.I)
+_SECTION_LABEL_ORDER_RE = compile_classifier_regex(
+    r"(\d+)([a-z]?)",
+    flags=re.I,
+    classifier_id="fi.frontend_compile.section_label_order",
+    enable_prefilter=True,
+)
+_DIGITS_RE = compile_classifier_regex(
+    r"\d+",
+    classifier_id="fi.frontend_compile.digits",
+    enable_prefilter=True,
+)
+_LETTER_SUFFIX_SECTION_RE = compile_classifier_regex(
+    r"(?P<stem>\d+)[a-z]",
+    flags=re.I,
+    classifier_id="fi.frontend_compile.letter_suffix_section",
+    enable_prefilter=True,
+)
+_LETTER_SUFFIX_CONTINUATION_PREVIOUS_RE = compile_classifier_regex(
+    r"(\d+)([a-z]?)",
+    flags=re.I,
+    classifier_id="fi.frontend_compile.letter_suffix_continuation_previous",
+    enable_prefilter=True,
+)
+_LETTER_SUFFIX_CONTINUATION_CURRENT_RE = compile_classifier_regex(
+    r"(\d+)([a-z])",
+    flags=re.I,
+    classifier_id="fi.frontend_compile.letter_suffix_continuation_current",
+    enable_prefilter=True,
+)
 
 _NAMED_TABLE_ROW_SINGLE_ROOT_SCOPE_RULE_ID = (
     "fi.named_table_row_single_live_unique_root_scope.v1"
@@ -286,8 +310,17 @@ from lawvm.finland.frontend_observations import (
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.target_selector_facades import fi_section_target, replace_target
 
-_WHITESPACE_RE = re.compile(r"\s+")
-_TEMPORARY_SECTION_PREFIX_RE = re.compile(r"^\s*(?:uusi|uudet)\s*", flags=re.IGNORECASE)
+_WHITESPACE_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="fi.frontend_compile.whitespace",
+    enable_prefilter=False,
+)
+_TEMPORARY_SECTION_PREFIX_RE = compile_classifier_regex(
+    r"^\s*(?:uusi|uudet)\s*",
+    flags=re.IGNORECASE,
+    classifier_id="fi.frontend_compile.temporary_section_prefix",
+    enable_prefilter=False,
+)
 _TEMPORARY_CHAPTER_TARGET_RE = re.compile(
     r"\b(?:uusi\s+)?\d+\s*[a-z]?\s+luku\b",
     flags=re.IGNORECASE,
@@ -4132,9 +4165,11 @@ _REINSTATEMENT_SECTION_LABEL_RE = re.compile(
     r"\A\d{1,4}(?:\s*[a-zäöå])?\Z",
     flags=re.I,
 )
-_REINSTATEMENT_SECTION_LIST_SEPARATOR_RE = re.compile(
+_REINSTATEMENT_SECTION_LIST_SEPARATOR_RE = compile_classifier_regex(
     r"\s*(?:,|\bja\b|\bsekä\b)\s*",
     flags=re.I,
+    classifier_id="fi.frontend_compile.reinstatement_section_list_separator",
+    enable_prefilter=False,
 )
 _REPEALED_SECTION_REPLACEMENT_LIST_RE = re.compile(
     rf"kumot[a-zäöå]{{0,20}}\s+(?P<old>{_REINSTATEMENT_SECTION_LIST_FRAGMENT})"
@@ -10999,7 +11034,12 @@ class _TemporaryTargetScopes:
 _VAALIAIKAISESTI_RE = compile_classifier_regex(r'\bväliaikaisesti\b', re.IGNORECASE, classifier_id="fi.frontend_compile.vaaliaikaisesti_re")
 # Valid Finnish section label: one or more digits followed by optional letter suffix
 # e.g. "5", "21b", "16g", "87a"
-_VALID_SECTION_LABEL_RE = re.compile(r'^\d+[a-z]*$', re.IGNORECASE)
+_VALID_SECTION_LABEL_RE = compile_classifier_regex(
+    r'^\d+[a-z]*$',
+    re.IGNORECASE,
+    classifier_id="fi.frontend_compile.valid_section_label",
+    enable_prefilter=True,
+)
 _SECTION_REF_RE = re.compile(r'(\d+\s*[a-z]*)\s*§', re.IGNORECASE)
 _TEMPORARY_MOMENT_SCOPE_RE = re.compile(
     r'^\s*(?:uusi|uudet)\s+\d+(?:\s*(?:,|ja|sekä|\-|–)\s*\d+)*\s+moment',
@@ -11142,10 +11182,24 @@ def _extract_temporary_targets_from_johtolause(
 # ---------------------------------------------------------------------------
 
 _ENACTING_FORMULA_EXACT = "eduskunnan päätöksen mukaisesti"
-_LETTER_SUFFIX_NUM_RE = re.compile(r"^\d+\s+[a-z]\s*§", re.IGNORECASE)
-_PLAIN_SECTION_NUM_RE = re.compile(r"^\d+\s*§", re.IGNORECASE)
+_LETTER_SUFFIX_NUM_RE = compile_classifier_regex(
+    r"^\d+\s+[a-z]\s*§",
+    re.IGNORECASE,
+    classifier_id="fi.frontend_compile.letter_suffix_num",
+    enable_prefilter=True,
+)
+_PLAIN_SECTION_NUM_RE = compile_classifier_regex(
+    r"^\d+\s*§",
+    re.IGNORECASE,
+    classifier_id="fi.frontend_compile.plain_section_num",
+    enable_prefilter=True,
+)
 _OPERATIVE_VERB_RE = compile_classifier_regex(r"\b(?:kumotaan|muutetaan|lisätään|poistetaan|siirretään)\b", re.IGNORECASE, classifier_id="fi.frontend_compile.operative_verb_re")
-_BODY_ONLY_ITEM_LABEL_RE = re.compile(r"^\s*(\d+[a-z]?)\)")
+_BODY_ONLY_ITEM_LABEL_RE = compile_classifier_regex(
+    r"^\s*(\d+[a-z]?)\)",
+    classifier_id="fi.frontend_compile.body_only_item_label",
+    enable_prefilter=True,
+)
 # Structural-target marker in a johtolause (hoisted per §1.11 from the act-wide
 # body-recovery fallback guard); presence means the johto already names a target.
 _JOHTO_STRUCTURAL_TARGET_MARKER_RE = compile_classifier_regex(r"\b(?:§|luku|luvun|osa|osan|liite|liitteen)\b", classifier_id="fi.frontend_compile.johto_structural_target_marker_re")

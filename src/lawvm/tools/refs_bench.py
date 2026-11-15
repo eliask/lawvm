@@ -31,6 +31,8 @@ free-text reference recognizer today.  Other jurisdictions print a pointer.
 import collections
 import json
 import re
+
+from lawvm.core.regex_safety import compile_classifier_regex
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -230,35 +232,87 @@ def _family_label(kind: str) -> str:
 # scan. Order matters only for display; overlap is resolved per-occurrence.
 _ANCHOR_PATTERNS: tuple[tuple[str, "re.Pattern[str]", str | None], ...] = (
     # SECTION — the § mark itself (substring guard: "§").
-    ("SECTION", re.compile(r"\xa7"), "\xa7"),
+    (
+        "SECTION",
+        compile_classifier_regex(
+            r"\xa7",
+            classifier_id="tools.refs_bench.anchor_section",
+            enable_prefilter=False,
+        ),
+        "\xa7",
+    ),
     # STATUTE_ID — "(NUMBER/YEAR)" and "(YEAR/NUMBER)" parentheticals.
     (
         "STATUTE_ID",
-        re.compile(r"\(\s*(?:\d{1,4}\s*/\s*\d{4}|\d{4}\s*/\s*\d{1,4})\s*\)"),
+        compile_classifier_regex(
+            r"\(\s*(?:\d{1,4}\s*/\s*\d{4}|\d{4}\s*/\s*\d{1,4})\s*\)",
+            classifier_id="tools.refs_bench.anchor_statute_id",
+            enable_prefilter=False,
+        ),
         "(",
     ),
     # ARTIKLA — EU-style article references.
-    ("ARTIKLA", re.compile(r"\bartikla(?:n|ssa|sta|an)?\b", re.IGNORECASE), "artikla"),
+    (
+        "ARTIKLA",
+        compile_classifier_regex(
+            r"\bartikla(?:n|ssa|sta|an)?\b",
+            re.IGNORECASE,
+            classifier_id="tools.refs_bench.anchor_artikla",
+            enable_prefilter=False,
+        ),
+        "artikla",
+    ),
     # CELEX — EU document numbers, e.g. 32014L0065.
-    ("CELEX", re.compile(r"\b3\d{4}[A-Z]\d{4}\b"), None),
+    (
+        "CELEX",
+        compile_classifier_regex(
+            r"\b3\d{4}[A-Z]\d{4}\b",
+            classifier_id="tools.refs_bench.anchor_celex",
+            enable_prefilter=False,
+        ),
+        None,
+    ),
     # STATUTE_NAME_HEAD — inflected law/asetus/direktiivi heads.
     (
         "STATUTE_NAME_HEAD",
-        re.compile(
+        compile_classifier_regex(
             r"\w+?(?:lain|laissa|lakia|laista|laki|asetuksen|asetuksessa|"
             r"asetusta|direktiivin|direktiiviss\xe4|direktiivi\xe4)\b",
             re.IGNORECASE,
+            classifier_id="tools.refs_bench.anchor_statute_name_head",
+            enable_prefilter=False,
         ),
         None,
     ),
     # EU_FORM — "(EU)", "(EY)", "(EEY)", "(ETY)" qualifiers.
-    ("EU_FORM", re.compile(r"\((?:EU|EY|EEY|ETY)\)"), "("),
+    (
+        "EU_FORM",
+        compile_classifier_regex(
+            r"\((?:EU|EY|EEY|ETY)\)",
+            classifier_id="tools.refs_bench.anchor_eu_form",
+            enable_prefilter=False,
+        ),
+        "(",
+    ),
     # COURT_PREP — court / preparatory-work / oversight abbreviations.
-    ("COURT_PREP", re.compile(r"\b(?:KKO|KHO|HE|EOAK?|OKV|VTV|SopS)\b"), None),
+    (
+        "COURT_PREP",
+        compile_classifier_regex(
+            r"\b(?:KKO|KHO|HE|EOAK?|OKV|VTV|SopS)\b",
+            classifier_id="tools.refs_bench.anchor_court_prep",
+            enable_prefilter=False,
+        ),
+        None,
+    ),
     # DEFINED_TERM_CUE — definition-introduction cues.
     (
         "DEFINED_TERM_CUE",
-        re.compile(r"\b(?:j\xe4ljemp\xe4n\xe4|tarkoitetaan)\b", re.IGNORECASE),
+        compile_classifier_regex(
+            r"\b(?:j\xe4ljemp\xe4n\xe4|tarkoitetaan)\b",
+            re.IGNORECASE,
+            classifier_id="tools.refs_bench.anchor_defined_term_cue",
+            enable_prefilter=False,
+        ),
         None,
     ),
 )
@@ -271,7 +325,11 @@ _MISS_SNIPPET_PAD = 32
 
 # Bounded paren-id pattern reused to locate a mention's statute-id footprint in
 # the body when the mention has no surface_text (plain-text / EU lanes).
-_PAREN_ID_RE = re.compile(r"\(\s*(?:\d{1,4}\s*/\s*\d{4}|\d{4}\s*/\s*\d{1,4})\s*\)")
+_PAREN_ID_RE = compile_classifier_regex(
+    r"\(\s*(?:\d{1,4}\s*/\s*\d{4}|\d{4}\s*/\s*\d{1,4})\s*\)",
+    classifier_id="tools.refs_bench.paren_id",
+    enable_prefilter=False,
+)
 
 
 @dataclass(frozen=True)

@@ -318,15 +318,19 @@ _RE_CORRIGENDUM_FOR_READ = re.compile(
     re.I | re.S,
 )
 # "the controller" style inline single-quoted replacement payload (no QUOT block)
-_RE_INLINE_QUOTED = re.compile(
+_RE_INLINE_QUOTED = compile_classifier_regex(
     r"\bis\s+replaced\s+by\s+['‘’“”](?P<inline>[^'‘’“”]+)"
     r"['‘’“”]",
     re.I | re.S,
+    classifier_id="eu.fmx4.inline_quoted",
+    enable_prefilter=True,
 )
 # "Annex II is replaced by the following" / "Annex III is replaced by the text ..."
-_RE_ANNEX_REPLACE = re.compile(
+_RE_ANNEX_REPLACE = compile_classifier_regex(
     r"\bAnnex\s+(?P<num>[IVXLCDM]+|\d+[a-z]?)\b.*?\bis\s+replaced\b",
     re.I | re.S,
+    classifier_id="eu.fmx4.annex_replace",
+    enable_prefilter=True,
 )
 # Increment 2 (real-bytes long-tail): the dominant real EU sanctions-amender shape
 # is the INDIRECT annex amendment — *"Annex N to Regulation (EU) … is replaced by
@@ -771,17 +775,23 @@ _RE_CTX_PT = re.compile(
     r"^in\s+point\s+\((?P<pt>" + _PT_LAB + r")\)\s*,?\s+",
     re.I,
 )
-_RE_CTX_ANNEX = re.compile(
+_RE_CTX_ANNEX = compile_classifier_regex(
     r"^in\s+Annex\s+(?P<ax>" + _AX_NUM + r")\s*,\s*",
     re.I,
+    classifier_id="eu.fmx4.ctx_annex",
+    enable_prefilter=True,
 )
-_RE_CTX_BARE_PAR = re.compile(
+_RE_CTX_BARE_PAR = compile_classifier_regex(
     r"^paragraph(?!s)\s+(?P<par>" + _PAR_NUM + r")\s*,\s*(?=the\s|shall\s|point\s)",
     re.I,
+    classifier_id="eu.fmx4.ctx_bare_par",
+    enable_prefilter=True,
 )
-_RE_CTX_BARE_PT = re.compile(
+_RE_CTX_BARE_PT = compile_classifier_regex(
     r"^point(?!s)\s+\((?P<pt>" + _PT_LAB + r")\)\s*,\s*(?=the\s|shall\s)",
     re.I,
+    classifier_id="eu.fmx4.ctx_bare_pt",
+    enable_prefilter=True,
 )
 
 # NEST targets — "X is amended as follows:" contributes a context step and the
@@ -791,18 +801,29 @@ _RE_NEST_ART = re.compile(
     r"(?:\s+of\s+[^,:;]{0,90}?)?\s+is\s+amended\s+as\s+follows",
     re.I,
 )
-_RE_NEST_PAR = re.compile(
-    r"^paragraph\s+(?P<par>" + _PAR_NUM + r")\s+is\s+amended\s+as\s+follows", re.I
+_RE_NEST_PAR = compile_classifier_regex(
+    r"^paragraph\s+(?P<par>" + _PAR_NUM + r")\s+is\s+amended\s+as\s+follows",
+    re.I,
+    classifier_id="eu.fmx4.nest_par",
+    enable_prefilter=True,
 )
-_RE_NEST_PT = re.compile(
-    r"^point\s+\((?P<pt>" + _PT_LAB + r")\)\s+is\s+amended\s+as\s+follows", re.I
+_RE_NEST_PT = compile_classifier_regex(
+    r"^point\s+\((?P<pt>" + _PT_LAB + r")\)\s+is\s+amended\s+as\s+follows",
+    re.I,
+    classifier_id="eu.fmx4.nest_pt",
+    enable_prefilter=True,
 )
-_RE_NEST_ANNEX = re.compile(
-    r"^Annex\s+(?P<ax>" + _AX_NUM + r")\s+is\s+amended\s+as\s+follows", re.I
+_RE_NEST_ANNEX = compile_classifier_regex(
+    r"^Annex\s+(?P<ax>" + _AX_NUM + r")\s+is\s+amended\s+as\s+follows",
+    re.I,
+    classifier_id="eu.fmx4.nest_annex",
+    enable_prefilter=True,
 )
-_RE_NEST_SUBPARA = re.compile(
+_RE_NEST_SUBPARA = compile_classifier_regex(
     r"^the\s+(?P<ord>" + _ORD_TOKEN + r")\s+subparagraph\s+is\s+amended\s+as\s+follows",
     re.I,
+    classifier_id="eu.fmx4.nest_subpara",
+    enable_prefilter=True,
 )
 
 # LEAF verb clauses (anchored at the remainder start, after context stripping).
@@ -828,27 +849,36 @@ _RE_NPL_KIND_REPEAL = re.compile(
     r"(?:is|are|shall\s+be)\s+(?:deleted|repealed)\b",
     re.I,
 )
-_RE_NPL_SUBPARA_REPLACE = re.compile(
+_RE_NPL_SUBPARA_REPLACE = compile_classifier_regex(
     r"^the\s+(?P<ord>" + _ORD_TOKEN + r")\s+subparagraph\s+"
     r"(?:is|are|shall\s+be)\s+replaced\s+by\s+the\s+following",
     re.I,
+    classifier_id="eu.fmx4.npl_subpara_replace",
+    enable_prefilter=True,
 )
-_RE_NPL_SUBPARA_REPEAL = re.compile(
+_RE_NPL_SUBPARA_REPEAL = compile_classifier_regex(
     r"^the\s+(?P<ord>" + _ORD_TOKEN + r")\s+subparagraph\s+is\s+(?:deleted|repealed)\b",
     re.I,
+    classifier_id="eu.fmx4.npl_subpara_repeal",
+    enable_prefilter=True,
 )
 _RE_NPL_BARE_REPLACE = re.compile(
     r"^(?:is|are|shall\s+be)\s+replaced\s+by\s+the\s+following(?:\s+text)?", re.I
 )
-_RE_NPL_BARE_REPEAL = re.compile(
-    r"^(?:is|are|shall\s+be)\s+(?:deleted|repealed)\b", re.I
+_RE_NPL_BARE_REPEAL = compile_classifier_regex(
+    r"^(?:is|are|shall\s+be)\s+(?:deleted|repealed)\b",
+    re.I,
+    classifier_id="eu.fmx4.npl_bare_repeal",
+    enable_prefilter=True,
 )
 #: Recognized-but-unaddressable targets (title/heading/introductory wording have
 #: no coordinate in the IR system) — typed, never silently dropped.
-_RE_NPL_UNADDRESSABLE = re.compile(
+_RE_NPL_UNADDRESSABLE = compile_classifier_regex(
     r"^the\s+(?:title|heading|introductory\s+(?:wording|part|phrase|sentence))\s+"
     r"is\s+replaced\b",
     re.I,
+    classifier_id="eu.fmx4.npl_unaddressable",
+    enable_prefilter=True,
 )
 # Annex leaf forms. "replaced by the text (set out) in Annex Y to this
 # Regulation" is a true whole-annex REPLACE with the amender's OWN annex as
@@ -863,34 +893,42 @@ _RE_NPL_ANNEX_REPLACED_BY_TEXT = re.compile(
     r"to\s+this\s+Regulation",
     re.I,
 )
-_RE_NPL_ANNEX_TEXT_INSERTED_AS = re.compile(
+_RE_NPL_ANNEX_TEXT_INSERTED_AS = compile_classifier_regex(
     r"^the\s+text\s+set\s+out\s+in\s+the\s+Annex\s+to\s+this\s+Regulation\s+is\s+"
     r"inserted\s+as\s+Annex\s+(?P<num>" + _AX_NUM + r")",
     re.I,
+    classifier_id="eu.fmx4.npl_annex_text_inserted_as",
+    enable_prefilter=True,
 )
 _RE_NPL_ANNEX_ADDED_LAID_DOWN = re.compile(
     r"^Annex\s+(?P<num>" + _AX_NUM + r")(?:\s+to\s+[^,;:]{0,90}?)?\s+is\s+added\s+as\s+"
     r"laid\s+down\s+in\s+Annex\s+(?P<own>" + _AX_NUM + r")\s+to\s+this\s+Regulation",
     re.I,
 )
-_RE_NPL_ANNEX_ADDED_AS_SET_OUT = re.compile(
+_RE_NPL_ANNEX_ADDED_AS_SET_OUT = compile_classifier_regex(
     r"^Annex\s+(?P<num>" + _AX_NUM + r")\s*,\s*as\s+set\s+out\s+in\s+Annex\s+"
     r"(?P<own>" + _AX_NUM + r")\s+to\s+this\s+Regulation\s*,\s*is\s+added",
     re.I,
+    classifier_id="eu.fmx4.npl_annex_added_as_set_out",
+    enable_prefilter=True,
 )
-_RE_NPL_ANNEX_INDIRECT = re.compile(
+_RE_NPL_ANNEX_INDIRECT = compile_classifier_regex(
     r"^(?:the\s+Annex|Annex(?:es)?\s+[IVXLCDM0-9][^,;:]{0,60}?)\s+"
     r"(?:is|are)\s+(?:amended|replaced)\s+"
     r"(?:in\s+accordance\s+with|as\s+set\s+out\s+in)\b",
     re.I,
+    classifier_id="eu.fmx4.npl_annex_indirect",
+    enable_prefilter=True,
 )
 #: ARTICLE-level variant of the annex indirection (search, not anchored): the
 #: real 32022R2309 sanctions-amender shape "Annex I to Regulation (EU)
 #: 2022/2309 is amended in accordance with the Annex to this Regulation."
-_RE_ANNEX_IN_ACCORDANCE = re.compile(
+_RE_ANNEX_IN_ACCORDANCE = compile_classifier_regex(
     r"\bAnnex(?:es)?\b[^;:]{0,90}?\b(?:is|are)\s+amended\s+in\s+accordance\s+"
     r"with\b[^;:]{0,60}?\bAnnex\b",
     re.I | re.S,
+    classifier_id="eu.fmx4.annex_in_accordance",
+    enable_prefilter=True,
 )
 #: Act-TITLE replace ("The title of Regulation (EU) No 1284/2009 is replaced by
 #: the following:") — the act title has no unit coordinate on the article-only
@@ -902,9 +940,11 @@ _RE_ACT_TITLE_REPLACE = re.compile(
 #: Numberless whole-article INSERT ("The following article is inserted (in
 #: Regulation (EU) No 1284/2009):") — the new article's number lives on the
 #: quoted body's own TI.ART heading, not in the instruction prose.
-_RE_ARTICLE_INSERT_NUMBERLESS = re.compile(
+_RE_ARTICLE_INSERT_NUMBERLESS = compile_classifier_regex(
     r"\bthe\s+following\s+articles?\s+(?:is|are)\s+inserted\b",
     re.I | re.S,
+    classifier_id="eu.fmx4.article_insert_numberless",
+    enable_prefilter=True,
 )
 
 #: Payload marker tags excluded from GRAFTER-COMMENSURABLE structural payload

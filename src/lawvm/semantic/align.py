@@ -3,6 +3,7 @@ from typing import Any
 
 from rapidfuzz.distance import Indel
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.semantic.model import (
     _FACET_KINDS,
     _WORDING_FACET_KIND,
@@ -82,7 +83,11 @@ _SEQUENCE_ALIGNMENT_BASIS = "sequence_alignment"
 _ORDINAL_ALIGNMENT_KINDS = frozenset({"subsection", "item", "subitem"})
 _SEQUENCE_ALIGNMENT_MIN_SIMILARITY = 0.55
 _SEQUENCE_ALIGNMENT_MAX_CELLS = 200_000
-_ALIGNMENT_WS_RE = re.compile(r"\s+")
+_ALIGNMENT_WS_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="semantic.align.whitespace",
+    enable_prefilter=False,
+)
 _ALIGNMENT_LEADING_ORDINAL_RE = re.compile(r"^\s*\d+(?:\.\d+)*[.)]\s+")
 
 

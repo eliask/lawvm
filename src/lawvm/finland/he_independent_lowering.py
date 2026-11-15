@@ -267,32 +267,71 @@ class LoweringResult:
 #: Governing verbs (present tense, enacting form). Each maps to one action. A coordinated clause
 #: ("muutetaan … ja lisätään …") is segmented into ONE VERB-GOVERNED SPAN per verb occurrence and
 #: each span lowered independently  — no longer a whole-bill residual.
-_VERB_REPLACE_RE = re.compile(r"\bmuutetaan\b", re.IGNORECASE)
-_VERB_INSERT_RE = re.compile(r"\blis[aä]t[aä]{1,2}n\b", re.IGNORECASE)
-_VERB_REPEAL_RE = re.compile(r"\bkumotaan\b", re.IGNORECASE)
+_VERB_REPLACE_RE = compile_classifier_regex(
+    r"\bmuutetaan\b",
+    re.IGNORECASE,
+    classifier_id="fi.he_independent_lowering.verb_replace",
+    enable_prefilter=False,
+)
+_VERB_INSERT_RE = compile_classifier_regex(
+    r"\blis[aä]t[aä]{1,2}n\b",
+    re.IGNORECASE,
+    classifier_id="fi.he_independent_lowering.verb_insert",
+    enable_prefilter=False,
+)
+_VERB_REPEAL_RE = compile_classifier_regex(
+    r"\bkumotaan\b",
+    re.IGNORECASE,
+    classifier_id="fi.he_independent_lowering.verb_repeal",
+    enable_prefilter=False,
+)
 
 #: The "… seuraavasti:" terminator that closes an amend/insert directive's provision list.
-_TERMINATOR_RE = re.compile(r"seuraavasti\s*:", re.IGNORECASE)
+_TERMINATOR_RE = compile_classifier_regex(
+    r"seuraavasti\s*:",
+    re.IGNORECASE,
+    classifier_id="fi.he_independent_lowering.terminator",
+    enable_prefilter=True,
+)
 
 #: A parenthesised governing statute citation "(NUM/YEAR)" (4-digit modern year).
-_CITE_RE = re.compile(r"\((\d{1,5})/(\d{4})\)")
+_CITE_RE = compile_classifier_regex(
+    r"\((\d{1,5})/(\d{4})\)",
+    classifier_id="fi.he_independent_lowering.cite",
+    enable_prefilter=True,
+)
 
 #: The amendment-HISTORY marker ("sellaisena/sellaisina kuin …"): the governing act is cited
 #: BEFORE it; ids after it are prior amending acts, never the target.
-_HISTORY_MARKER_RE = re.compile(r"sellais(?:ena|ina)\s+kuin", re.IGNORECASE)
+_HISTORY_MARKER_RE = compile_classifier_regex(
+    r"sellais(?:ena|ina)\s+kuin",
+    re.IGNORECASE,
+    classifier_id="fi.he_independent_lowering.history_marker",
+    enable_prefilter=True,
+)
 
 #: A section header opening a wrapper section body ("5 § …", "69 a § …"). Anchored at start.
 #: Every quantifier is bounded (AGENTS.md §1.11 — no unbounded whitespace runs).
-_SECTION_HEADER_RE = re.compile(r"^\s{0,8}(\d{1,4})\s{0,4}([a-zä]?)\s{0,4}§")
+_SECTION_HEADER_RE = compile_classifier_regex(
+    r"^\s{0,8}(\d{1,4})\s{0,4}([a-zä]?)\s{0,4}§",
+    classifier_id="fi.he_independent_lowering.section_header",
+    enable_prefilter=True,
+)
 
 #: A chapter ``<num>`` opening ("5 luku", "2 a luku"). Anchored and bounded.
-_CHAPTER_HEADER_RE = re.compile(
+_CHAPTER_HEADER_RE = compile_classifier_regex(
     r"^\s{0,8}(\d{1,4})\s{0,4}([a-zä]?)\s{0,4}luku\b",
     re.IGNORECASE,
+    classifier_id="fi.he_independent_lowering.chapter_header",
+    enable_prefilter=True,
 )
 
 #: Frozen b3 whole-section reader. Kept only for the proof-qualified lane.
-_PROVISION_LABEL_RE = re.compile(r"(\d{1,4})\s{0,4}([a-zä]?)\s{0,4}§")
+_PROVISION_LABEL_RE = compile_classifier_regex(
+    r"(\d{1,4})\s{0,4}([a-zä]?)\s{0,4}§",
+    classifier_id="fi.he_independent_lowering.provision_label",
+    enable_prefilter=True,
+)
 
 #: A bounded Finnish section/chapter target-list expression. The unit marker is outside the
 #: expression: ``4–9, 11–15 §`` and ``2 ja 3 luku`` share this closed lexical grammar.
@@ -389,7 +428,11 @@ _UNTYPED_OMISSION_RE = compile_classifier_regex(
 
 #: A clean source ``target_provision_ref`` in the promotable slice: STATUTE(num/year) + a
 #: whole-SECTION label, and nothing finer (no chapter ``luku_`` / momentti / ``kohta_``).
-_CLEAN_SOURCE_REF_RE = re.compile(r"^(\d{1,5})/(\d{4})/(\d{1,4}[a-zä]?)$")
+_CLEAN_SOURCE_REF_RE = compile_classifier_regex(
+    r"^(\d{1,5})/(\d{4})/(\d{1,4}[a-zä]?)$",
+    classifier_id="fi.he_independent_lowering.clean_source_ref",
+    enable_prefilter=True,
+)
 
 
 def _localname(node: etree._Element) -> str:

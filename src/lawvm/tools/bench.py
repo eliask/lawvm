@@ -41,6 +41,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 from collections.abc import Mapping
 
+from lawvm.core.regex_safety import compile_classifier_regex
+
 if TYPE_CHECKING:
     from lawvm.core.bench_contract import BenchStatus, BenchUnitResult
 
@@ -1249,8 +1251,16 @@ def _normalize(t: str) -> str:
     return normalize_finlex_oracle_comparison_text(t, strip_editorial=True)
 
 
-_CLEAN_RE = re.compile(r"[^a-z0-9äöå]")
-_BENCH_ADDRESS_TOKEN_RE = re.compile(r"^(?P<kind>[A-Za-z]+):(?P<label>.*)$")
+_CLEAN_RE = compile_classifier_regex(
+    r"[^a-z0-9äöå]",
+    classifier_id="tools.bench.clean",
+    enable_prefilter=False,
+)
+_BENCH_ADDRESS_TOKEN_RE = compile_classifier_regex(
+    r"^(?P<kind>[A-Za-z]+):(?P<label>.*)$",
+    classifier_id="tools.bench.address_token",
+    enable_prefilter=True,
+)
 
 
 def _clean(t: str) -> str:
@@ -1381,7 +1391,11 @@ def _is_oracle_crossheading_only(sd: dict[str, Any], events: list[dict[str, Any]
     )
 
 
-_DIGIT_PREFIX_RE = re.compile(r"^\d+[a-z]?\)\s+")
+_DIGIT_PREFIX_RE = compile_classifier_regex(
+    r"^\d+[a-z]?\)\s+",
+    classifier_id="tools.bench.digit_prefix",
+    enable_prefilter=False,
+)
 
 
 def _is_digit_renesting_mismatch(sd: dict[str, Any], events: list[dict[str, Any]]) -> bool:
@@ -1463,7 +1477,11 @@ def _is_digit_renesting_mismatch(sd: dict[str, Any], events: list[dict[str, Any]
 
 
 _TEXT_ONLY_EVENT_KINDS = {"wording_text_changed", "heading_text_changed", "intro_text_changed"}
-_LINEBREAK_HYPHEN_RE = re.compile(r"(?<=[^\W\d_])-\s+(?=[^\W\d_])")
+_LINEBREAK_HYPHEN_RE = compile_classifier_regex(
+    r"(?<=[^\W\d_])-\s+(?=[^\W\d_])",
+    classifier_id="tools.bench.linebreak_hyphen",
+    enable_prefilter=False,
+)
 
 
 def _is_wording_whitespace_only_diff(sd: dict[str, Any], events: list[dict[str, Any]]) -> bool:
@@ -6769,9 +6787,11 @@ def _show_compare(label_a: str, label_b: str, top: int = 20) -> None:
 # Failure-mode diagnosis (--diagnose, used with --show)
 # ---------------------------------------------------------------------------
 
-_KUMOTTU_RE = re.compile(
+_KUMOTTU_RE = compile_classifier_regex(
     r"\bon\s+kumottu\s+[LAP]:ll[äa]|\b\d+\s+momentti\s+on\s+kumottu",
     re.IGNORECASE,
+    classifier_id="tools.bench.kumottu",
+    enable_prefilter=True,
 )
 
 

@@ -8,6 +8,7 @@ from lawvm.core.table_model import (
     TableCell,
     TableRow,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.semantic.model import (
     SEMANTIC_STRUCTURE_KINDS,
@@ -25,8 +26,18 @@ from lawvm.semantic.model import (
 # We import them lazily inside the functions that build the combined kumottu
 # regexes, to avoid top-level import cycles with the registration code.
 
-_KUMOTTU_EDITORIAL_TEXT_RE = re.compile(r"\bon\s+kumottu\b", re.IGNORECASE)
-_KUMOTTU_EDITORIAL_LAW_REF_RE = re.compile(r"\b[LAP]:ll[äa]\b", re.IGNORECASE)
+_KUMOTTU_EDITORIAL_TEXT_RE = compile_classifier_regex(
+    r"\bon\s+kumottu\b",
+    re.IGNORECASE,
+    classifier_id="semantic.projection.kumottu_editorial_text",
+    enable_prefilter=True,
+)
+_KUMOTTU_EDITORIAL_LAW_REF_RE = compile_classifier_regex(
+    r"\b[LAP]:ll[äa]\b",
+    re.IGNORECASE,
+    classifier_id="semantic.projection.kumottu_editorial_law_ref",
+    enable_prefilter=True,
+)
 
 # Witness that a projection omitted wording carried by a kind outside
 # SEMANTIC_STRUCTURE_KINDS.  The text is not copied into the wording facet.
@@ -744,7 +755,12 @@ def _serialize_oracle_semantic_text(node: Any, kind: str) -> str:
     return _join_text_parts(parts)
 
 
-_NUMERIC_LABEL_RE = re.compile(r"^(\d+)([a-zäöå]?)$", re.IGNORECASE)
+_NUMERIC_LABEL_RE = compile_classifier_regex(
+    r"^(\d+)([a-zäöå]?)$",
+    re.IGNORECASE,
+    classifier_id="semantic.projection.numeric_label",
+    enable_prefilter=True,
+)
 
 _STRUCTURAL_CHILD_KINDS = frozenset({"section", "subsection", "item", "subitem"})
 

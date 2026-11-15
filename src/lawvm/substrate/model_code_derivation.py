@@ -47,10 +47,11 @@ silent drop.
 
 import difflib
 import math
-import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 from collections.abc import Sequence
+
+from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
     from lawvm.substrate.locus import LocusRow
@@ -81,15 +82,27 @@ from lawvm.substrate.roots import leaf_hash
 # ``(ORC 4511.21)``, ``(ORC 4513.99)``, ``(ORC 959.131)``. The numeric form is
 # ``<chapter>.<section>`` (chapter is 1–5 digits; section 1–3 digits). The
 # parenthesised ``ORC`` label is the Walter-Drane provenance convention.
-_ORC_CITE = re.compile(r"\(ORC\s+([0-9]+\.[0-9]+)\)")
+_ORC_CITE = compile_classifier_regex(
+    r"\(ORC\s+([0-9]+\.[0-9]+)\)",
+    classifier_id="substrate.model_code_derivation.orc_cite",
+    enable_prefilter=True,
+)
 
 # A normalized-skeleton title is the dotted section number + the heading words.
 # We strip the markdown ``#`` prefix and collapse whitespace/case so two cities'
 # ``## 337.17 ...`` and ``### 337.17 ...`` share a skeleton (the markdown level is
 # NOT a legal-state signal — it is exactly the trivial delta the derivation tier
 # reproduces).
-_MD_PREFIX = re.compile(r"^#+\s*")
-_WS = re.compile(r"\s+")
+_MD_PREFIX = compile_classifier_regex(
+    r"^#+\s*",
+    classifier_id="substrate.model_code_derivation.md_prefix",
+    enable_prefilter=False,
+)
+_WS = compile_classifier_regex(
+    r"\s+",
+    classifier_id="substrate.model_code_derivation.whitespace",
+    enable_prefilter=False,
+)
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class Provision:

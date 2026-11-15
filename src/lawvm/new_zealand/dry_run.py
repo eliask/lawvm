@@ -28,6 +28,8 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Iterable, Mapping
 
+from lawvm.core.regex_safety import compile_classifier_regex
+
 from lawvm.core.agreement_residual import (
     AgreementResidual,
     AgreementResidualFamily,
@@ -2986,8 +2988,16 @@ def _derive_insert_anchor(leaf_kind: str, leaf_label: str) -> tuple[str, str] | 
 # before-tree's top-level sibling group; their derivation is deferred (the
 # single-trailing-letter case stays a pure label derivation with no before-tree
 # dependency).
-_BARE_NUMERIC_LABEL_RE = re.compile(r"[0-9]+")
-_MULTI_LETTER_SUFFIX_LABEL_RE = re.compile(r"[0-9]+[A-Za-z]{2,}")
+_BARE_NUMERIC_LABEL_RE = compile_classifier_regex(
+    r"[0-9]+",
+    classifier_id="nz.dry_run.bare_numeric_label",
+    enable_prefilter=True,
+)
+_MULTI_LETTER_SUFFIX_LABEL_RE = compile_classifier_regex(
+    r"[0-9]+[A-Za-z]{2,}",
+    classifier_id="nz.dry_run.multi_letter_suffix_label",
+    enable_prefilter=True,
+)
 
 
 def _is_before_tree_dependent_insert_label(leaf_label: str) -> bool:
@@ -4117,7 +4127,11 @@ def _leaf_source_label(source_path: tuple[str, ...]) -> str:
     return ""
 
 
-_BASE_WORK_ID_RE = re.compile(r"^act_public_(?P<year>\d{4})_(?P<number>[0-9A-Za-z]+)$")
+_BASE_WORK_ID_RE = compile_classifier_regex(
+    r"^act_public_(?P<year>\d{4})_(?P<number>[0-9A-Za-z]+)$",
+    classifier_id="nz.dry_run.base_work_id",
+    enable_prefilter=True,
+)
 
 
 def _base_work_year_number(work_id: str) -> tuple[str, str]:
@@ -4865,7 +4879,11 @@ _INSTRUCTION_TARGET_SECTION_RE = re.compile(
     r"\bsections?\s+(\d+[A-Za-z]*)((?:\s*﻿?\([0-9A-Za-z]+\))*)",
     re.IGNORECASE,
 )
-_INSTRUCTION_TARGET_BRACKET_RE = re.compile(r"\(([0-9A-Za-z]+)\)")
+_INSTRUCTION_TARGET_BRACKET_RE = compile_classifier_regex(
+    r"\(([0-9A-Za-z]+)\)",
+    classifier_id="nz.dry_run.instruction_target_bracket",
+    enable_prefilter=False,
+)
 
 
 def _instruction_target_label_path(citation_text: str) -> tuple[str, ...] | None:

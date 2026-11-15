@@ -12,6 +12,8 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Iterator, Mapping
+
+from lawvm.core.regex_safety import compile_classifier_regex
 from datetime import date, datetime, UTC
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -50,19 +52,35 @@ _HEADING_LEVEL_BY_KIND = {
 }
 _LOWER_ADDRESSABLE_KINDS = frozenset({"subsection", "paragraph", "subparagraph"})
 _SKIP_INLINE_CHILD_KINDS = _ADDRESSABLE_KINDS | {"num", "heading"}
-_MARKDOWN_ESCAPE_RE = re.compile(r"([\\`*_{}\[\]()#+.!|<>-])")
-_ANCHOR_CLEANUP_RE = re.compile(r"[^a-z0-9]+")
+_MARKDOWN_ESCAPE_RE = compile_classifier_regex(
+    r"([\\`*_{}\[\]()#+.!|<>-])",
+    classifier_id="tools.export_markdown_git.markdown_escape",
+    enable_prefilter=False,
+)
+_ANCHOR_CLEANUP_RE = compile_classifier_regex(
+    r"[^a-z0-9]+",
+    classifier_id="tools.export_markdown_git.anchor_cleanup",
+    enable_prefilter=False,
+)
 # Path-component sanitizer: allows [A-Za-z0-9._-] only. `/` is intentionally
 # excluded so a caller that forgets to split on `/` cannot smuggle a directory
 # separator (or a `..` traversal via `/`) through this function. The contract:
 # callers must split on `/` first (see `_statute_markdown_path`); this sanitizer
 # does NOT preserve directory separators.
-_SAFE_PATH_RE = re.compile(r"[^A-Za-z0-9._-]+")
-_NUMERIC_STATUTE_ID_RE = re.compile(
-    r"^(?P<number>[0-9]{1,6}|[0-9]{1,6}-[A-Za-z0-9]{1,8})/(?P<year>[0-9]{4})$"
+_SAFE_PATH_RE = compile_classifier_regex(
+    r"[^A-Za-z0-9._-]+",
+    classifier_id="tools.export_markdown_git.safe_path",
+    enable_prefilter=False,
 )
-_NUMERIC_STATUTE_PATH_RE = re.compile(
-    r"^acts/(?P<year>[0-9]{4})/(?P<number>[0-9]{1,6}|[0-9]{1,6}-[A-Za-z0-9]{1,8})\.md$"
+_NUMERIC_STATUTE_ID_RE = compile_classifier_regex(
+    r"^(?P<number>[0-9]{1,6}|[0-9]{1,6}-[A-Za-z0-9]{1,8})/(?P<year>[0-9]{4})$",
+    classifier_id="tools.export_markdown_git.numeric_statute_id",
+    enable_prefilter=True,
+)
+_NUMERIC_STATUTE_PATH_RE = compile_classifier_regex(
+    r"^acts/(?P<year>[0-9]{4})/(?P<number>[0-9]{1,6}|[0-9]{1,6}-[A-Za-z0-9]{1,8})\.md$",
+    classifier_id="tools.export_markdown_git.numeric_statute_path",
+    enable_prefilter=True,
 )
 _ROOT_README_YEAR_LINKS_PER_ROW = 8
 _DEFAULT_BRANCH = "in-force"

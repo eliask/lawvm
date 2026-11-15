@@ -46,10 +46,11 @@ is measurement only.
 """
 
 import os
-import re
 import sys
 import time
 from dataclasses import dataclass
+
+from lawvm.core.regex_safety import compile_classifier_regex
 from pathlib import Path
 from typing import Any
 from collections.abc import Iterator
@@ -144,7 +145,11 @@ NZ_NORTH_STAR_UNBUCKETED_FAMILY_BUCKET = NZ_NORTH_STAR_BUCKET_FRONTIER
 # History-note witness row id embedded in a dry-run proof op_id (e.g.
 # ``nz:act_public_2022_77:nz-opw-110:repeal``). Used to map an agreeing proof
 # back to the ground-truth witness it confirms.
-_WITNESS_ROW_ID_RE = re.compile(r"(nz-opw-\d+)")
+_WITNESS_ROW_ID_RE = compile_classifier_regex(
+    r"(nz-opw-\d+)",
+    classifier_id="nz.dry_run_north_star.witness_row_id",
+    enable_prefilter=True,
+)
 
 def _bucket_for_family(history_family: str) -> str:
     return _FAMILY_TO_BUCKET.get(history_family, NZ_NORTH_STAR_UNBUCKETED_FAMILY_BUCKET)

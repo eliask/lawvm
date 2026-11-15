@@ -18,20 +18,64 @@ from lawvm.semantic.projection import PROJECTION_DROPPED_UNRECOGNIZED_STRUCTURE
 # unrecognized structure, so an editorial_repeal_notice agreement is false.
 DROPPED_UNRECOGNIZED_STRUCTURE_RESIDUAL = "projection_dropped_unrecognized_structure"
 
-_HEADING_ATTRIBUTION_RE = re.compile(r"\s*\(\d{1,2}\.\d{1,2}\.\d{4}/\d+\)\s*$")
-_DASH_VARIANTS_RE = re.compile(r"[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D\u00AD]")
-_ORDINAL_LABEL_RE = re.compile(r"^\d+[a-zäöå]?$", re.IGNORECASE)
-_SECTION_LABEL_SPACING_RE = re.compile(r"§\s+")
-_MOMENTTI_ORDINAL_PREFIX_RE = re.compile(r"^\s*([0-9]+[a-zäöå]?)\.\s+", re.IGNORECASE)
-_SECTION_SIGN_SPACING_RE = re.compile(r"\s*§\s*")
-_SECTION_SUFFIX_SPACING_RE = re.compile(r"§\s*:\s+([A-Za-zÅÄÖåäö]+)")
-_DIGIT_SLASH_SPACING_RE = re.compile(r"(?<=\d)\s*/\s*(?=\d)")
-_DOT_LEADER_RE = re.compile(r"\.{3,}")
-_CHEMICAL_LIST_QUALIFIER_TAIL_RE = re.compile(
+_HEADING_ATTRIBUTION_RE = compile_classifier_regex(
+    r"\s*\(\d{1,2}\.\d{1,2}\.\d{4}/\d+\)\s*$",
+    classifier_id="semantic.diff.heading_attribution",
+    enable_prefilter=False,
+)
+_DASH_VARIANTS_RE = compile_classifier_regex(
+    r"[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D\u00AD]",
+    classifier_id="semantic.diff.dash_variants",
+    enable_prefilter=False,
+)
+_ORDINAL_LABEL_RE = compile_classifier_regex(
+    r"^\d+[a-zäöå]?$",
+    re.IGNORECASE,
+    classifier_id="semantic.diff.ordinal_label",
+    enable_prefilter=False,
+)
+_SECTION_LABEL_SPACING_RE = compile_classifier_regex(
+    r"§\s+",
+    classifier_id="semantic.diff.section_label_spacing",
+    enable_prefilter=False,
+)
+_MOMENTTI_ORDINAL_PREFIX_RE = compile_classifier_regex(
+    r"^\s*([0-9]+[a-zäöå]?)\.\s+",
+    re.IGNORECASE,
+    classifier_id="semantic.diff.momentti_ordinal_prefix",
+    enable_prefilter=False,
+)
+_SECTION_SIGN_SPACING_RE = compile_classifier_regex(
+    r"\s*§\s*",
+    classifier_id="semantic.diff.section_sign_spacing",
+    enable_prefilter=False,
+)
+_SECTION_SUFFIX_SPACING_RE = compile_classifier_regex(
+    r"§\s*:\s+([A-Za-zÅÄÖåäö]+)",
+    classifier_id="semantic.diff.section_suffix_spacing",
+    enable_prefilter=False,
+)
+_DIGIT_SLASH_SPACING_RE = compile_classifier_regex(
+    r"(?<=\d)\s*/\s*(?=\d)",
+    classifier_id="semantic.diff.digit_slash_spacing",
+    enable_prefilter=False,
+)
+_DOT_LEADER_RE = compile_classifier_regex(
+    r"\.{3,}",
+    classifier_id="semantic.diff.dot_leader",
+    enable_prefilter=False,
+)
+_CHEMICAL_LIST_QUALIFIER_TAIL_RE = compile_classifier_regex(
     r"\s*(?:tämän luettelon aineiden suolat mikäli sellaisten olemassaol|tässä mainittuja aineita sisältävät valmisteet lukuun ottama).*$",
     flags=re.IGNORECASE,
+    classifier_id="semantic.diff.chemical_list_qualifier_tail",
+    enable_prefilter=False,
 )
-_DEGREE_C_SPACING_RE = re.compile(r"(?<=\d)\s*[oº˚°]\s*C\b")
+_DEGREE_C_SPACING_RE = compile_classifier_regex(
+    r"(?<=\d)\s*[oº˚°]\s*C\b",
+    classifier_id="semantic.diff.degree_c_spacing",
+    enable_prefilter=False,
+)
 # Historical Finlex exports occasionally serialize the degree sign as the
 # Scandinavian ``ø`` glyph (for example ``60ø framåt``) alongside the usual
 # ``º``/``˚`` variants.  Keep this comparison-only and bounded to a glyph
@@ -42,8 +86,16 @@ _DEGREE_GLYPH_RE = compile_classifier_regex(
     r"(?<=\d)[º˚°ø](?=\s|[.,;:!?()\[\]{}]|$)",
     classifier_id="semantic.diff.degree_glyph",
 )
-_DOUBLE_QUOTE_VARIANTS_RE = re.compile(r'[\u201c\u201d\u201e\u201f\u2033\u2036]')
-_SINGLE_QUOTE_VARIANTS_RE = re.compile(r"[\u2018\u2019\u201a\u201b\u2032\u2035]")
+_DOUBLE_QUOTE_VARIANTS_RE = compile_classifier_regex(
+    r'[\u201c\u201d\u201e\u201f\u2033\u2036]',
+    classifier_id="semantic.diff.double_quote_variants",
+    enable_prefilter=False,
+)
+_SINGLE_QUOTE_VARIANTS_RE = compile_classifier_regex(
+    r"[\u2018\u2019\u201a\u201b\u2032\u2035]",
+    classifier_id="semantic.diff.single_quote_variants",
+    enable_prefilter=False,
+)
 # Older Finlex body serializers split a vehicle-category token (``M 1`` /
 # ``N 2``) or a squared speed unit (``m/s 2``) at the same place as a normal
 # word space.  These are bounded comparison-only presentation folds: they do
@@ -62,11 +114,31 @@ _DOUBLE_QUOTE_RUN_RE = compile_classifier_regex(
     r'"{2,}',
     classifier_id="semantic.diff.double_quote_run",
 )
-_SPACE_BEFORE_PUNCTUATION_RE = re.compile(r"\s+([.,;:)])")
-_HYPHEN_SPACED_BOTH_RE = re.compile(r"(\w)\s+-\s+(\w)")
-_HYPHEN_SPACED_LEFT_RE = re.compile(r"(\w)\s+-(\w)")
-_HYPHEN_SPACED_RIGHT_RE = re.compile(r"(\w)-\s+(\w)")
-_COMPOUND_HYPHEN_RE = re.compile(r"(\w)-(\w)")
+_SPACE_BEFORE_PUNCTUATION_RE = compile_classifier_regex(
+    r"\s+([.,;:)])",
+    classifier_id="semantic.diff.space_before_punctuation",
+    enable_prefilter=False,
+)
+_HYPHEN_SPACED_BOTH_RE = compile_classifier_regex(
+    r"(\w)\s+-\s+(\w)",
+    classifier_id="semantic.diff.hyphen_spaced_both",
+    enable_prefilter=False,
+)
+_HYPHEN_SPACED_LEFT_RE = compile_classifier_regex(
+    r"(\w)\s+-(\w)",
+    classifier_id="semantic.diff.hyphen_spaced_left",
+    enable_prefilter=False,
+)
+_HYPHEN_SPACED_RIGHT_RE = compile_classifier_regex(
+    r"(\w)-\s+(\w)",
+    classifier_id="semantic.diff.hyphen_spaced_right",
+    enable_prefilter=False,
+)
+_COMPOUND_HYPHEN_RE = compile_classifier_regex(
+    r"(\w)-(\w)",
+    classifier_id="semantic.diff.compound_hyphen",
+    enable_prefilter=False,
+)
 
 def _normalize_heading_for_diff(text: str) -> str:
     """Strip trailing period and Finlex attribution suffix for heading comparison.
@@ -272,7 +344,11 @@ def _is_editorial_or_empty_shell(node: SemanticStructureNode) -> bool:
     return all(_is_editorial_or_empty_shell(c) for c in node.children)
 
 
-_DOT_LEADER_TEXT_RE = re.compile(r'^[\w\säöåÄÖÅ,() -]{0,500}\.{3,80}$')
+_DOT_LEADER_TEXT_RE = compile_classifier_regex(
+    r'^[\w\säöåÄÖÅ,() -]{0,500}\.{3,80}$',
+    classifier_id="semantic.diff.dot_leader_text",
+    enable_prefilter=True,
+)
 
 
 def _is_presentation_artifact_text(text: str) -> bool:
