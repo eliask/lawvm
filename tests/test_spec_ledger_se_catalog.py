@@ -49,6 +49,10 @@ _DYNAMIC_OP_ID_PREFIXES: tuple[str, ...] = (
     # a per-op instance identifier for the "upphöra att gälla" timeline-rail event
     # (#186), not a believed-spec hypothesis.
     "se_expiry::",
+    # COMMENCEMENT TemporalEvent event_id prefix (fetch.py
+    # f"se_commence::{amending_sfs_id}"), a per-amendment instance identifier,
+    # not a believed-spec hypothesis.
+    "se_commence::",
 )
 
 # --- Function-name exports and string constants that are NOT rule ids --------------------

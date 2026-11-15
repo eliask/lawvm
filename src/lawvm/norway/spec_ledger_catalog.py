@@ -527,4 +527,19 @@ _NO_RULE_SPECS: dict[str, str] = {
         "incompatible, the conflicting operation is withheld with a typed "
         "conservation finding instead of being selected by iteration order."
     ),
+    # --- text_replace target/occurrence admission -------------------------------
+    "no_text_replace_empty_target_rejected": (
+        "A Norway text_replace with an empty target path is rejected as a replay "
+        "no-op, not widened into a statute-wide replace."
+    ),
+    "no_text_replace_ambiguous_target": (
+        "A Norway text_replace whose source text matches more than one location "
+        "is withheld as an ambiguous target; no occurrence is chosen by iteration "
+        "order."
+    ),
+    "no_text_replace_occurrence_refused": (
+        "A Norway text_replace whose match count does not equal the admitted "
+        "occurrence selection is refused rather than rewriting every match or an "
+        "unselected occurrence."
+    ),
 }
