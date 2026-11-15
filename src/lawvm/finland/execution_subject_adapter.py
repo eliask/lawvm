@@ -548,6 +548,35 @@ def _target_chapter(address: LegalAddress, label: str) -> str | None:
     return chapter
 
 
+# Chapter absence is only a proved body/part-root scope when the witness itself
+# was produced from an exact target relation.  A chapter-scope witness that
+# merely failed to resolve a chapter stays unprojected.
+_FI_EXACT_CHAPTERLESS_SCOPE_WITNESSES = frozenset(
+    {
+        (
+            "target_scope_from_jolloin_renumber_pair",
+            ScopeResolutionSource.EXPLICIT_CHUNK,
+            ScopeResolutionConfidence.EXPLICIT,
+        ),
+        (
+            "jolloin_renumber_scope_from_companion_target",
+            ScopeResolutionSource.CARRY_FORWARD,
+            ScopeResolutionConfidence.INFERRED,
+        ),
+        (
+            "target_scope_from_vts_citation",
+            ScopeResolutionSource.EXPLICIT_CHUNK,
+            ScopeResolutionConfidence.EXPLICIT,
+        ),
+        (
+            "grouped_part_scope",
+            ScopeResolutionSource.GROUPED_PART,
+            ScopeResolutionConfidence.INFERRED,
+        ),
+    }
+)
+
+
 def _require_scope_target_chapter(
     scope: ScopeConfidence | None,
     target: LegalAddress,
@@ -557,7 +586,23 @@ def _require_scope_target_chapter(
     chapter = _target_chapter(target, f"{label}.target")
     if scope is None:
         return chapter
-    if scope.resolved_chapter is None or chapter is None:
+    if scope.resolved_chapter is None:
+        if chapter is not None:
+            raise _block(
+                f"{label} scope has no chapter but target chapter is {chapter!r}"
+            )
+        if (
+            scope.tag,
+            scope.source,
+            scope.confidence,
+        ) not in _FI_EXACT_CHAPTERLESS_SCOPE_WITNESSES:
+            raise _block(
+                f"{label} chapterless scope is not a proved exact-target witness: "
+                f"tag={scope.tag!r}, source={scope.source.value!r}, "
+                f"confidence={scope.confidence.value!r}"
+            )
+        return None
+    if chapter is None:
         raise _block(
             f"{label} scope/target chapter is incomplete: "
             f"scope={scope.resolved_chapter!r}, target={chapter!r}"

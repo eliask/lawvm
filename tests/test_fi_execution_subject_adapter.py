@@ -350,6 +350,62 @@ def test_scoped_composite_projection_rejects_scope_target_chapter_mismatch():
         )
 
 
+def test_exact_chapterless_target_scope_projects():
+    rop, _address, _payload = _replace_rop()
+    assert rop.op.lo is not None
+    target = LegalAddress(path=(("section", "4a"), ("subsection", "3")))
+    scope = ScopeConfidence(
+        tag="target_scope_from_jolloin_renumber_pair",
+        source=ScopeResolutionSource.EXPLICIT_CHUNK,
+        confidence=ScopeResolutionConfidence.EXPLICIT,
+        resolved_chapter=None,
+    )
+    chapterless = dc_replace(rop.op.lo, target=target, scope_confidence=scope)
+
+    projection = fi_composite_operation_projection(chapterless)
+
+    assert projection.target_chapter is None
+    assert projection.scope_projection["resolved_chapter"] is None
+
+
+def test_unproved_chapterless_scope_refuses():
+    rop, _address, _payload = _replace_rop()
+    assert rop.op.lo is not None
+    target = LegalAddress(path=(("section", "4a"), ("subsection", "3")))
+    unresolved = ScopeConfidence(
+        tag="chapter_scope_carry_forward",
+        source=ScopeResolutionSource.CARRY_FORWARD,
+        confidence=ScopeResolutionConfidence.INFERRED,
+        resolved_chapter=None,
+    )
+    chapterless = dc_replace(rop.op.lo, target=target, scope_confidence=unresolved)
+
+    with pytest.raises(
+        UnrepresentableSubjectError,
+        match="not a proved exact-target witness",
+    ):
+        fi_composite_operation_projection(chapterless)
+
+
+def test_chapter_scoped_witness_refuses_chapterless_target():
+    rop, _address, _payload = _replace_rop()
+    assert rop.op.lo is not None
+    target = LegalAddress(path=(("section", "4a"), ("subsection", "3")))
+    scoped = ScopeConfidence(
+        tag="chapter_scope_from_explicit_chunk",
+        source=ScopeResolutionSource.EXPLICIT_CHUNK,
+        confidence=ScopeResolutionConfidence.EXPLICIT,
+        resolved_chapter="4",
+    )
+    chapterless = dc_replace(rop.op.lo, target=target, scope_confidence=scoped)
+
+    with pytest.raises(
+        UnrepresentableSubjectError,
+        match="scope/target chapter is incomplete",
+    ):
+        fi_composite_operation_projection(chapterless)
+
+
 def test_projection_crosswalk_requires_exact_old_core_read_set():
     rop, _scope = _scoped_replace_rop()
     composite = fi_composite_operation_projection_for_resolved_op(rop)
