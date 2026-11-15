@@ -649,6 +649,7 @@ def scope_confidence_from_tags(
             "chapter_scope_stripped_subsection_insert",
             "chapter_scope_stripped_section_facet_insert",
             "chapter_scope_stripped_unique_section",
+            "chapter_scope_stripped_flat_unique_descendant",
             "chapter_scope_stripped_duplicate_label_outside_stated_chapter",
             "mixed_scope_group_merge",
         }:

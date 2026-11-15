@@ -1304,6 +1304,7 @@ _COMPILED_OP_SCOPE_LEGACY_TAG_WITNESSES: tuple[
     ("chapter_scope_stripped_subsection_insert", CompiledOpScopeSource.EXPLICIT_SCOPE_REWRITE, "rewritten"),
     ("chapter_scope_stripped_section_facet_insert", CompiledOpScopeSource.EXPLICIT_SCOPE_REWRITE, "rewritten"),
     ("chapter_scope_stripped_unique_section", CompiledOpScopeSource.EXPLICIT_SCOPE_REWRITE, "rewritten"),
+    ("chapter_scope_stripped_flat_unique_descendant", CompiledOpScopeSource.EXPLICIT_SCOPE_REWRITE, "rewritten"),
     (
         "chapter_scope_stripped_duplicate_label_outside_stated_chapter",
         CompiledOpScopeSource.EXPLICIT_SCOPE_REWRITE,

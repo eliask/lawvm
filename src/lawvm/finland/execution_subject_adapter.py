@@ -590,6 +590,13 @@ _FI_EXACT_CHAPTERLESS_SCOPE_WITNESSES = frozenset(
             ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
             ScopeResolutionConfidence.REWRITTEN,
         ),
+        # The flat-descendant strip fires only when the live section has no
+        # chapter and its label is unique, so the part/body target is exact.
+        (
+            "chapter_scope_stripped_flat_unique_descendant",
+            ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+            ScopeResolutionConfidence.REWRITTEN,
+        ),
     }
 )
 

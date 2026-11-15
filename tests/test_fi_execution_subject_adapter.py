@@ -429,6 +429,27 @@ def test_duplicate_label_chapter_strip_stays_unproved() -> None:
         fi_composite_operation_projection(chapterless)
 
 
+def test_flat_unique_descendant_strip_is_an_exact_chapterless_target() -> None:
+    """A flat-unique-descendant chapter strip proves the part target exactly."""
+    rop, _address, _payload = _replace_rop()
+    assert rop.op.lo is not None
+    target = LegalAddress(
+        path=(("part", "V"), ("section", "86"), ("subsection", "2"))
+    )
+    exact = ScopeConfidence(
+        tag="chapter_scope_stripped_flat_unique_descendant",
+        source=ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+        confidence=ScopeResolutionConfidence.REWRITTEN,
+        resolved_chapter=None,
+    )
+    chapterless = dc_replace(rop.op.lo, target=target, scope_confidence=exact)
+
+    projection = fi_composite_operation_projection(chapterless)
+
+    assert projection.target_chapter is None
+    assert projection.scoped
+
+
 def test_chapter_scoped_witness_refuses_chapterless_target():
     rop, _address, _payload = _replace_rop()
     assert rop.op.lo is not None
