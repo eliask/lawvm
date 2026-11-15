@@ -153,7 +153,7 @@ def _generation(value: JsonValue, field_name: str) -> int:
     return value
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SemanticRecordReference:
     """A schema-bound immutable object reference."""
 
@@ -179,7 +179,7 @@ class SemanticRecordReference:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SemanticStreamHead:
     """A stream's exact hash/generation head; empty is explicit."""
 
@@ -204,7 +204,7 @@ class SemanticStreamHead:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SemanticStreamAppendRequest:
     """Caller-owned expected-head/CAS request, with explicit retry identity."""
 
@@ -260,7 +260,7 @@ class SemanticStreamAppendRequest:
         return value
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SemanticStreamEvent:
     """One committed stream link, independently re-checkable on reopen."""
 
@@ -321,7 +321,7 @@ class SemanticStreamEvent:
         return {**self._body(), "event_hash": self.event_hash}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SemanticStreamCommitReceipt:
     """Durable append receipt; ``replayed`` only describes retry handling."""
 
@@ -523,7 +523,7 @@ class SemanticStreamStore:
                 SemanticStoreErrorCode.OBJECT_CONFLICT,
                 "object_id does not equal the payload content hash",
             )
-        reference = SemanticRecordReference(schema, identity, len(payload))
+        reference = SemanticRecordReference(schema_id=schema, object_id=identity, payload_length=len(payload))
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
@@ -624,13 +624,13 @@ class SemanticStreamStore:
         finally:
             self._release_connection()
         if row is None:
-            return SemanticStreamHead(stream, None, 0)
+            return SemanticStreamHead(stream_id=stream, head_hash=None, generation=0)
         head = row["head_hash"]
         try:
             return SemanticStreamHead(
-                stream,
-                None if head is None else _sqlite_text(head, "stream head_hash"),
-                _generation(row["generation"], "stored stream generation"),
+                stream_id=stream,
+                head_hash=None if head is None else _sqlite_text(head, "stream head_hash"),
+                generation=_generation(row["generation"], "stored stream generation"),
             )
         except (TypeError, ValueError) as error:
             raise SemanticStoreError(

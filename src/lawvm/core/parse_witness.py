@@ -47,7 +47,7 @@ def _normalized_token_span(span: tuple[int, int] | list[int] | None, *, field_na
     return (start, end)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ParseWitness:
     """Provenance record for a single parsed operation.
 
@@ -75,7 +75,7 @@ class ParseWitness:
             raise ValueError("ParseWitness.resolution must be a ResolutionWitness when provided")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ResolutionWitness:
     """Records how a resolution rule produced an op.
 

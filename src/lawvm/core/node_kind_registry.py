@@ -48,7 +48,7 @@ AddressRole = str  # "container | leaf" | "neither"
 ProjectionRule = str  # "block | inline" | "omit | label_prefix"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class NodeKindSpec:
     """Governed specification for an :class:`IRNodeKind`."""
 
@@ -378,7 +378,7 @@ def spec_for(kind: IRNodeKind) -> NodeKindSpec | None:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class NodeKindViolation:
     """One typed validation violation on an :class:`IRNode` tree.
 

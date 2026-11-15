@@ -103,7 +103,7 @@ class SupportedOp(Protocol):
     def lowering_id(self) -> str: ...
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MutationReceipt:
     """HOW a sentinel op reached its final state — the mutation's audit fingerprint.
 
@@ -123,7 +123,7 @@ class MutationReceipt:
         return f"{self.action}|{self.target}|{self.precondition}->{self.postcondition}"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SentinelState:
     """The canonical final state of the sentinel document after an op — a sorted slot set.
 
@@ -138,7 +138,7 @@ class SentinelState:
         return ";".join(f"{t}\x1f{p}" for t, p in self.slots)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AppliedOp:
     """The outcome of applying one supported op to its canonical precondition sentinel."""
 
@@ -156,7 +156,7 @@ class AppliedOp:
         return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ResidualOutcome:
     """A TYPED residual: an op could not be applied (unsupported / malformed).
 
@@ -167,7 +167,7 @@ class ResidualOutcome:
     code: str
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DualApplyReceipt:
     """The verdict of dual-applying a source op and a reference op.
 
@@ -205,25 +205,25 @@ def apply_supported_op(op: SupportedOp) -> "AppliedOp | ResidualOutcome":  # pep
     """
     action = op.action
     if action not in SUPPORTED_ACTIONS:
-        return ResidualOutcome("unsupported_action")
+        return ResidualOutcome(code="unsupported_action")
     target = str(op.target)
     if not target:
-        return ResidualOutcome("empty_target")
+        return ResidualOutcome(code="empty_target")
     payload = op.payload
     if action in ("replace", "insert"):
         if payload is None:
-            return ResidualOutcome("missing_payload")
+            return ResidualOutcome(code="missing_payload")
         precondition = "occupied" if action == "replace" else "empty"
         return AppliedOp(
-            state=SentinelState(((target, payload),)),
-            receipt=MutationReceipt(action, target, precondition, "present"),
+            state=SentinelState(slots=((target, payload),)),
+            receipt=MutationReceipt(action=action, target=target, precondition=precondition, postcondition="present"),
         )
     # repeal: no body; empties an occupied slot.
     if payload is not None:
-        return ResidualOutcome("repeal_carries_payload")
+        return ResidualOutcome(code="repeal_carries_payload")
     return AppliedOp(
-        state=SentinelState(()),
-        receipt=MutationReceipt(action, target, "occupied", "absent"),
+        state=SentinelState(slots=()),
+        receipt=MutationReceipt(action=action, target=target, precondition="occupied", postcondition="absent"),
     )
 
 

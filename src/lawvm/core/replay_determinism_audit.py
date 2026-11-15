@@ -105,7 +105,7 @@ def _content_hash(output: JsonValue) -> str:
     return leaf_hash(_REPLAY_OUTPUT_HASH_DOMAIN, output)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RunObservation:
     """One materialization run's observable surface (hash + reported hash).
 
@@ -289,7 +289,7 @@ def assert_replay_deterministic(
 # LEAD a human confirms, not a proven leak the registry should gate on.
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LeakageCandidate:
     """One flagged nondeterminism-source site in a scanned module.
 

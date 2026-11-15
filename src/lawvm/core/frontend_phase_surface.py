@@ -93,7 +93,7 @@ class FrontendPhaseSurfaceWire(TypedDict):
     detail: dict[str, WireValue]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FrontendDiagnostic:
     """Typed diagnostic emitted by a frontend phase surface."""
 
@@ -187,7 +187,7 @@ class FrontendDiagnostic:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FrontendPhaseRow:
     """One frontend compiler phase and its report-facing artifact role."""
 
@@ -257,7 +257,7 @@ class FrontendPhaseRow:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FrontendPhaseSurface:
     """Typed phase map for one frontend parse/lower pass.
 

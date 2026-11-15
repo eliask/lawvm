@@ -126,7 +126,7 @@ def _expected_universe_body(expected: "CNFExpectedUniverse") -> dict[str, JsonVa
     }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFExpectedUniverse:
     """An externally supplied expected CNF population and root anchor.
 
@@ -257,7 +257,7 @@ def _require_cnf_status_issues_coupling(
     raise CNFIndependentCheckError(f"unknown independent-check status {status!r}")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFIndependentCheckResult:
     status: CNFIndependentCheckStatus
     issues: tuple[CNFIndependentCheckIssue, ...]
@@ -373,27 +373,27 @@ def check_cnf_projection_against_expected(
         issue = _issue(CNFIndependentCheckCode.INPUT_TYPE, "projection", "projection must be exactly CNFProjection")
         empty = _hash("sha256:" + "0" * 64, "empty")
         return CNFIndependentCheckResult(
-            CNFIndependentCheckStatus.UNCHECKABLE,
-            (issue,),
-            empty,
-            empty,
-            empty,
-            empty,
-            None,
-            None,
+            status=CNFIndependentCheckStatus.UNCHECKABLE,
+            issues=(issue,),
+            expected_universe_root=empty,
+            actual_universe_root=empty,
+            expected_account_root=empty,
+            actual_account_root=empty,
+            expected_cnf_root=None,
+            actual_cnf_root=None,
         )
     if type(expected) is not CNFExpectedUniverse:
         issue = _issue(CNFIndependentCheckCode.EXPECTED_UNIVERSE_TYPE, "expected", "expected must be exactly CNFExpectedUniverse")
         actual_root = leaf_hash(_EXPECTED_UNIVERSE_DOMAIN, {"projection_root": projection.account_root})
         return CNFIndependentCheckResult(
-            CNFIndependentCheckStatus.UNCHECKABLE,
-            (issue,),
-            actual_root,
-            actual_root,
-            projection.account_root,
-            projection.account_root,
-            projection.cnf_root,
-            projection.cnf_root,
+            status=CNFIndependentCheckStatus.UNCHECKABLE,
+            issues=(issue,),
+            expected_universe_root=actual_root,
+            actual_universe_root=actual_root,
+            expected_account_root=projection.account_root,
+            actual_account_root=projection.account_root,
+            expected_cnf_root=projection.cnf_root,
+            actual_cnf_root=projection.cnf_root,
         )
 
     issues: list[CNFIndependentCheckIssue] = []

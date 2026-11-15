@@ -103,7 +103,7 @@ class UnresolvedReason(StrEnum):
     HUMAN_REQUIRED = "human_required"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ReferenceExact:
     """The reading is EQUAL to a trusted reference under a declared, non-lossy equivalence.
 
@@ -124,7 +124,7 @@ class ReferenceExact:
 # ``tests/test_no_local_corroboration_authority.py`` ratchet enforces this whole-graph.
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Unresolved:
     """The claim ESCALATED — a typed reason, never a silent guess.
 

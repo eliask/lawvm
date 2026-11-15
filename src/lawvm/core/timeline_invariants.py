@@ -973,7 +973,7 @@ class SelectionDetail(TypedDict):
     candidate_count: int
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineInvariantViolation:
     """Typed timeline invariant violation with section attribution (C3).
 
@@ -1111,7 +1111,7 @@ def _source_statute_id(version: ProvisionVersion) -> str:
     return version_source_grouping_key(version)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _SameSourceDescendantShadowViolation:
     address: LegalAddress
     ancestor_address: LegalAddress
@@ -1121,7 +1121,7 @@ class _SameSourceDescendantShadowViolation:
     materialized_text: str
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _ActiveDescendantMaterializationViolation:
     address: LegalAddress
     ancestor_address: LegalAddress | None

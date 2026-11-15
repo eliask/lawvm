@@ -116,7 +116,7 @@ def _text(value: JsonValue, field_name: str) -> str:
     return value
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFTransitionAccount:
     """Independently-owned expected/observed transition commitments.
 
@@ -265,17 +265,17 @@ def bind_cnf_operation_account(
     if operation_account.account_root != expected_operation_account_root:
         residuals.append(
             CNFCongruenceResidual(
-                CNFCongruenceResidualCode.OPERATION_ACCOUNT_ROOT_REDERIVATION_MISMATCH,
-                "neutral operation-account root does not rederive from its typed body",
-                (operation_account.account_root, expected_operation_account_root),
+                code=CNFCongruenceResidualCode.OPERATION_ACCOUNT_ROOT_REDERIVATION_MISMATCH,
+                detail="neutral operation-account root does not rederive from its typed body",
+                references=(operation_account.account_root, expected_operation_account_root),
             )
         )
     if operation_identity.effect_id != operation_account.identity.effect_id:
         residuals.append(
             CNFCongruenceResidual(
-                CNFCongruenceResidualCode.EFFECT_ID_MISMATCH,
-                "CNF4 operation identity does not match the neutral account effect",
-                (
+                code=CNFCongruenceResidualCode.EFFECT_ID_MISMATCH,
+                detail="CNF4 operation identity does not match the neutral account effect",
+                references=(
                     operation_identity.effect_id or "effect_id_missing",
                     operation_account.identity.effect_id or "account_effect_id_missing",
                 ),
@@ -284,9 +284,9 @@ def bind_cnf_operation_account(
     if operation_identity.occurrence_id != operation_account.identity.occurrence_id:
         residuals.append(
             CNFCongruenceResidual(
-                CNFCongruenceResidualCode.OCCURRENCE_ID_MISMATCH,
-                "CNF4 operation occurrence does not match the neutral account occurrence",
-                (
+                code=CNFCongruenceResidualCode.OCCURRENCE_ID_MISMATCH,
+                detail="CNF4 operation occurrence does not match the neutral account occurrence",
+                references=(
                     operation_identity.occurrence_id or "occurrence_id_missing",
                     operation_account.identity.occurrence_id or "account_occurrence_id_missing",
                 ),
@@ -298,18 +298,18 @@ def bind_cnf_operation_account(
             if operation.payload is None:
                 residuals.append(
                     CNFCongruenceResidual(
-                        CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
-                        "CNF4 whole-node REPLACE requires an identity-preserving payload",
-                        (operation_account.identity.effect_id,),
+                        code=CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
+                        detail="CNF4 whole-node REPLACE requires an identity-preserving payload",
+                        references=(operation_account.identity.effect_id,),
                     )
                 )
         case OperationFamily.INSERT_NODE:
             if operation.payload is None:
                 residuals.append(
                     CNFCongruenceResidual(
-                        CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
-                        "CNF4 whole-node INSERT requires a typed payload",
-                        (operation_account.identity.effect_id,),
+                        code=CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
+                        detail="CNF4 whole-node INSERT requires a typed payload",
+                        references=(operation_account.identity.effect_id,),
                     )
                 )
             elif (
@@ -323,17 +323,17 @@ def bind_cnf_operation_account(
             ):
                 residuals.append(
                     CNFCongruenceResidual(
-                        CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
-                        "CNF4 whole-node INSERT requires a structural payload matching the target",
-                        (operation_account.identity.effect_id,),
+                        code=CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
+                        detail="CNF4 whole-node INSERT requires a structural payload matching the target",
+                        references=(operation_account.identity.effect_id,),
                     )
                 )
         case _:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
-                    "CNF4 bounded bridge admits only identity-preserving whole-node REPLACE or INSERT",
-                    (operation_account.identity.effect_id,),
+                    code=CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
+                    detail="CNF4 bounded bridge admits only identity-preserving whole-node REPLACE or INSERT",
+                    references=(operation_account.identity.effect_id,),
                 )
             )
     if family is OperationFamily.REPLACE_NODE and operation.payload is not None and (
@@ -347,9 +347,9 @@ def bind_cnf_operation_account(
     ):
         residuals.append(
             CNFCongruenceResidual(
-                CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
-                "CNF4 whole-node REPLACE requires identity-preserving structural payload",
-                (operation_account.identity.effect_id,),
+                code=CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
+                detail="CNF4 whole-node REPLACE requires identity-preserving structural payload",
+                references=(operation_account.identity.effect_id,),
             )
         )
 
@@ -358,74 +358,74 @@ def bind_cnf_operation_account(
         if outcome.subtype is not OperationOutcomeSubtype.DECLARED_NOOP:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.NOOP_SUBTYPE_MISMATCH,
-                    "CNF4 declared-noop requires the exact declared_noop outcome subtype",
-                    (operation_account.account_root, str(outcome.subtype)),
+                    code=CNFCongruenceResidualCode.NOOP_SUBTYPE_MISMATCH,
+                    detail="CNF4 declared-noop requires the exact declared_noop outcome subtype",
+                    references=(operation_account.account_root, str(outcome.subtype)),
                 )
             )
         no_op_record = outcome.no_op_record
         if type(no_op_record) is not NoOpRecord:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.NOOP_RECORD_MISSING,
-                    "CNF4 declared-noop requires an exact typed NoOpRecord",
-                    (operation_account.account_root,),
+                    code=CNFCongruenceResidualCode.NOOP_RECORD_MISSING,
+                    detail="CNF4 declared-noop requires an exact typed NoOpRecord",
+                    references=(operation_account.account_root,),
                 )
             )
         elif no_op_record.idempotent is not True:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.NOOP_RECORD_NOT_IDEMPOTENT,
-                    "CNF4 declared-noop requires an idempotent NoOpRecord",
-                    (operation_account.account_root, no_op_record.rule_id),
+                    code=CNFCongruenceResidualCode.NOOP_RECORD_NOT_IDEMPOTENT,
+                    detail="CNF4 declared-noop requires an idempotent NoOpRecord",
+                    references=(operation_account.account_root, no_op_record.rule_id),
                 )
             )
         if operation_account.receipt is not None:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.NOOP_RECEIPT_PRESENT,
-                    "CNF4 declared-noop cannot carry a landed receipt",
-                    (operation_account.account_root, operation_account.receipt.op_id),
+                    code=CNFCongruenceResidualCode.NOOP_RECEIPT_PRESENT,
+                    detail="CNF4 declared-noop cannot carry a landed receipt",
+                    references=(operation_account.account_root, operation_account.receipt.op_id),
                 )
             )
         if outcome.receipt_present:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.NOOP_RECEIPT_PRESENT,
-                    "CNF4 declared-noop outcome cannot claim a receipt",
-                    (operation_account.account_root,),
+                    code=CNFCongruenceResidualCode.NOOP_RECEIPT_PRESENT,
+                    detail="CNF4 declared-noop outcome cannot claim a receipt",
+                    references=(operation_account.account_root,),
                 )
             )
         if operation_account.observed_footprint.changed_paths:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.NOOP_OBSERVED_WRITE,
-                    "CNF4 declared-noop cannot carry observed changed paths",
-                    (operation_account.account_root,),
+                    code=CNFCongruenceResidualCode.NOOP_OBSERVED_WRITE,
+                    detail="CNF4 declared-noop cannot carry observed changed paths",
+                    references=(operation_account.account_root,),
                 )
             )
         if outcome.before_state_head != outcome.after_state_head:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.NOOP_STATE_HEAD_MISMATCH,
-                    "CNF4 declared-noop requires equal before/after state heads",
-                    (outcome.before_state_head, outcome.after_state_head),
+                    code=CNFCongruenceResidualCode.NOOP_STATE_HEAD_MISMATCH,
+                    detail="CNF4 declared-noop requires equal before/after state heads",
+                    references=(outcome.before_state_head, outcome.after_state_head),
                 )
             )
     elif outcome.disposition is not OperationOutcomeDisposition.APPLIED:
         residuals.append(
             CNFCongruenceResidual(
-                CNFCongruenceResidualCode.OUTCOME_NOT_APPLIED,
-                "CNF4 bridge requires an applied or explicitly declared-noop outcome",
-                (operation_account.account_root,),
+                code=CNFCongruenceResidualCode.OUTCOME_NOT_APPLIED,
+                detail="CNF4 bridge requires an applied or explicitly declared-noop outcome",
+                references=(operation_account.account_root,),
             )
         )
     if outcome.residuals:
         residuals.append(
             CNFCongruenceResidual(
-                CNFCongruenceResidualCode.OUTCOME_HAS_RESIDUAL,
-                "CNF4 operation outcome carries residuals",
-                (operation_account.account_root,),
+                code=CNFCongruenceResidualCode.OUTCOME_HAS_RESIDUAL,
+                detail="CNF4 operation outcome carries residuals",
+                references=(operation_account.account_root,),
             )
         )
     if not operation_account.qualified:
@@ -434,25 +434,25 @@ def bind_cnf_operation_account(
         )
         residuals.append(
             CNFCongruenceResidual(
-                CNFCongruenceResidualCode.OPERATION_ACCOUNT_UNQUALIFIED,
-                "neutral operation account has blocking footprint, receipt, outcome, or lineage residuals",
-                (operation_account.account_root, *residual_codes),
+                code=CNFCongruenceResidualCode.OPERATION_ACCOUNT_UNQUALIFIED,
+                detail="neutral operation account has blocking footprint, receipt, outcome, or lineage residuals",
+                references=(operation_account.account_root, *residual_codes),
             )
         )
     if before_projection.status != CNFStatus.COMPLETE.value or before_projection.cnf_root is None:
         residuals.append(
             CNFCongruenceResidual(
-                CNFCongruenceResidualCode.BEFORE_BLOCKED,
-                "before CNF projection is blocked; no transition root can be bound",
-                (before_projection.account.account_root,),
+                code=CNFCongruenceResidualCode.BEFORE_BLOCKED,
+                detail="before CNF projection is blocked; no transition root can be bound",
+                references=(before_projection.account.account_root,),
             )
         )
     if after_projection.status != CNFStatus.COMPLETE.value or after_projection.cnf_root is None:
         residuals.append(
             CNFCongruenceResidual(
-                CNFCongruenceResidualCode.AFTER_BLOCKED,
-                "after CNF projection is blocked; no transition root can be bound",
-                (after_projection.account.account_root,),
+                code=CNFCongruenceResidualCode.AFTER_BLOCKED,
+                detail="after CNF projection is blocked; no transition root can be bound",
+                references=(after_projection.account.account_root,),
             )
         )
     if (
@@ -463,9 +463,9 @@ def bind_cnf_operation_account(
     ):
         residuals.append(
             CNFCongruenceResidual(
-                CNFCongruenceResidualCode.NOOP_PROJECTION_MISMATCH,
-                "CNF4 declared-noop requires equal before/after CNF roots",
-                (before_projection.cnf_root, after_projection.cnf_root),
+                code=CNFCongruenceResidualCode.NOOP_PROJECTION_MISMATCH,
+                detail="CNF4 declared-noop requires equal before/after CNF roots",
+                references=(before_projection.cnf_root, after_projection.cnf_root),
             )
         )
 
@@ -513,7 +513,7 @@ def bind_cnf_operation_account(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFCongruenceResidual:
     code: CNFCongruenceResidualCode
     detail: str
@@ -537,7 +537,7 @@ class CNFCongruenceResidual:
         return {"schema": "lawvm.cnf.congruence.residual.v1", **self._body(), "residual_id": self.residual_id}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFOperationAccountBinding:
     """Result of binding the existing neutral operation account to CNF.
 
@@ -603,7 +603,7 @@ class CNFOperationAccountBinding:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFCongruenceResult:
     status: CNFCongruenceStatus
     residuals: tuple[CNFCongruenceResidual, ...]
@@ -661,9 +661,9 @@ def check_cnf_operation_congruence(request: CNFCongruenceRequest) -> CNFCongruen
     if account.account_root != expected_account_root:
         residuals.append(
             CNFCongruenceResidual(
-                CNFCongruenceResidualCode.ACCOUNT_ROOT_MISMATCH,
-                "CNF transition-account root does not rederive from its typed body",
-                (account.account_root, expected_account_root),
+                code=CNFCongruenceResidualCode.ACCOUNT_ROOT_MISMATCH,
+                detail="CNF transition-account root does not rederive from its typed body",
+                references=(account.account_root, expected_account_root),
             )
         )
 
@@ -672,17 +672,17 @@ def check_cnf_operation_congruence(request: CNFCongruenceRequest) -> CNFCongruen
         if operation_account.account_root != expected_operation_account_root:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.OPERATION_ACCOUNT_ROOT_REDERIVATION_MISMATCH,
-                    "neutral operation-account root does not rederive from its typed body",
-                    (operation_account.account_root, expected_operation_account_root),
+                    code=CNFCongruenceResidualCode.OPERATION_ACCOUNT_ROOT_REDERIVATION_MISMATCH,
+                    detail="neutral operation-account root does not rederive from its typed body",
+                    references=(operation_account.account_root, expected_operation_account_root),
                 )
             )
         if account.account_owner_root != operation_account.account_root:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.OPERATION_ACCOUNT_ROOT_MISMATCH,
-                    "CNF transition account is not bound to the exact neutral operation-account root",
-                    (
+                    code=CNFCongruenceResidualCode.OPERATION_ACCOUNT_ROOT_MISMATCH,
+                    detail="CNF transition account is not bound to the exact neutral operation-account root",
+                    references=(
                         account.account_owner_root or "",
                         operation_account.account_root,
                     ),
@@ -691,9 +691,9 @@ def check_cnf_operation_congruence(request: CNFCongruenceRequest) -> CNFCongruen
         if not operation_account.qualified:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.OPERATION_ACCOUNT_UNQUALIFIED,
-                    "neutral operation account carries residuals and cannot support positive congruence",
-                    (
+                    code=CNFCongruenceResidualCode.OPERATION_ACCOUNT_UNQUALIFIED,
+                    detail="neutral operation account carries residuals and cannot support positive congruence",
+                    references=(
                         operation_account.account_root,
                         *sorted(str(item.code) for item in operation_account.residuals),
                     ),
@@ -710,75 +710,90 @@ def check_cnf_operation_congruence(request: CNFCongruenceRequest) -> CNFCongruen
         if account.declared_footprint_root != expected_declared_root:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.DECLARED_FOOTPRINT_ROOT_MISMATCH,
-                    "declared footprint root does not rederive from the neutral operation account",
-                    (account.declared_footprint_root, expected_declared_root),
+                    code=CNFCongruenceResidualCode.DECLARED_FOOTPRINT_ROOT_MISMATCH,
+                    detail="declared footprint root does not rederive from the neutral operation account",
+                    references=(account.declared_footprint_root, expected_declared_root),
                 )
             )
         if account.observed_footprint_root != expected_observed_root:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.OBSERVED_FOOTPRINT_ROOT_MISMATCH,
-                    "observed footprint root does not rederive from the neutral operation account",
-                    (account.observed_footprint_root, expected_observed_root),
+                    code=CNFCongruenceResidualCode.OBSERVED_FOOTPRINT_ROOT_MISMATCH,
+                    detail="observed footprint root does not rederive from the neutral operation account",
+                    references=(account.observed_footprint_root, expected_observed_root),
                 )
             )
 
     if before.status != CNFStatus.COMPLETE.value or before.account.cnf_root is None:
-        residuals.append(CNFCongruenceResidual(CNFCongruenceResidualCode.BEFORE_BLOCKED, "before CNF projection is blocked or has no positive root"))
+        residuals.append(
+            CNFCongruenceResidual(
+                code=CNFCongruenceResidualCode.BEFORE_BLOCKED,
+                detail="before CNF projection is blocked or has no positive root",
+            )
+        )
     if after.status != CNFStatus.COMPLETE.value or after.account.cnf_root is None:
-        residuals.append(CNFCongruenceResidual(CNFCongruenceResidualCode.AFTER_BLOCKED, "after CNF projection is blocked or has no positive root"))
+        residuals.append(
+            CNFCongruenceResidual(
+                code=CNFCongruenceResidualCode.AFTER_BLOCKED,
+                detail="after CNF projection is blocked or has no positive root",
+            )
+        )
     is_declared_noop = outcome.disposition is OperationOutcomeDisposition.DECLARED_NOOP
     if outcome.disposition not in {
         OperationOutcomeDisposition.APPLIED,
         OperationOutcomeDisposition.DECLARED_NOOP,
     }:
-        residuals.append(CNFCongruenceResidual(CNFCongruenceResidualCode.OUTCOME_NOT_APPLIED, "congruence requires an applied operation outcome"))
+        residuals.append(
+            CNFCongruenceResidual(
+                code=CNFCongruenceResidualCode.OUTCOME_NOT_APPLIED,
+                detail="congruence requires an applied operation outcome",
+            )
+        )
     if is_declared_noop:
         if operation_account is None:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.NOOP_OPERATION_ACCOUNT_MISSING,
-                    "CNF4 declared-noop requires the qualified neutral operation account",
+                    code=CNFCongruenceResidualCode.NOOP_OPERATION_ACCOUNT_MISSING,
+                    detail="CNF4 declared-noop requires the qualified neutral operation account",
                 )
             )
         if outcome.subtype is not OperationOutcomeSubtype.DECLARED_NOOP:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.NOOP_SUBTYPE_MISMATCH,
-                    "CNF4 declared-noop requires the exact declared_noop outcome subtype",
-                    (str(outcome.subtype),),
+                    code=CNFCongruenceResidualCode.NOOP_SUBTYPE_MISMATCH,
+                    detail="CNF4 declared-noop requires the exact declared_noop outcome subtype",
+                    references=(str(outcome.subtype),),
                 )
             )
         no_op_record = outcome.no_op_record
         if type(no_op_record) is not NoOpRecord:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.NOOP_RECORD_MISSING,
-                    "CNF4 declared-noop requires an exact typed NoOpRecord",
+                    code=CNFCongruenceResidualCode.NOOP_RECORD_MISSING,
+                    detail="CNF4 declared-noop requires an exact typed NoOpRecord",
                 )
             )
         elif no_op_record.idempotent is not True:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.NOOP_RECORD_NOT_IDEMPOTENT,
-                    "CNF4 declared-noop requires an idempotent NoOpRecord",
-                    (no_op_record.rule_id,),
+                    code=CNFCongruenceResidualCode.NOOP_RECORD_NOT_IDEMPOTENT,
+                    detail="CNF4 declared-noop requires an idempotent NoOpRecord",
+                    references=(no_op_record.rule_id,),
                 )
             )
         if outcome.before_state_head != outcome.after_state_head:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.NOOP_STATE_HEAD_MISMATCH,
-                    "CNF4 declared-noop requires equal before/after state heads",
-                    (outcome.before_state_head, outcome.after_state_head),
+                    code=CNFCongruenceResidualCode.NOOP_STATE_HEAD_MISMATCH,
+                    detail="CNF4 declared-noop requires equal before/after state heads",
+                    references=(outcome.before_state_head, outcome.after_state_head),
                 )
             )
         if outcome.receipt_present:
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.NOOP_RECEIPT_PRESENT,
-                    "CNF4 declared-noop outcome cannot claim a receipt",
+                    code=CNFCongruenceResidualCode.NOOP_RECEIPT_PRESENT,
+                    detail="CNF4 declared-noop outcome cannot claim a receipt",
                 )
             )
         if (
@@ -788,57 +803,122 @@ def check_cnf_operation_congruence(request: CNFCongruenceRequest) -> CNFCongruen
         ):
             residuals.append(
                 CNFCongruenceResidual(
-                    CNFCongruenceResidualCode.NOOP_PROJECTION_MISMATCH,
-                    "CNF4 declared-noop requires equal before/after CNF roots",
-                    (before.account.cnf_root, after.account.cnf_root),
+                    code=CNFCongruenceResidualCode.NOOP_PROJECTION_MISMATCH,
+                    detail="CNF4 declared-noop requires equal before/after CNF roots",
+                    references=(before.account.cnf_root, after.account.cnf_root),
                 )
             )
         if operation_account is not None:
             if operation_account.outcome != outcome:
                 residuals.append(
                     CNFCongruenceResidual(
-                        CNFCongruenceResidualCode.NOOP_SUBTYPE_MISMATCH,
-                        "CNF4 declared-noop account outcome must bind the checked outcome exactly",
-                        (operation_account.account_root,),
+                        code=CNFCongruenceResidualCode.NOOP_SUBTYPE_MISMATCH,
+                        detail="CNF4 declared-noop account outcome must bind the checked outcome exactly",
+                        references=(operation_account.account_root,),
                     )
                 )
             if operation_account.receipt is not None:
                 residuals.append(
                     CNFCongruenceResidual(
-                        CNFCongruenceResidualCode.NOOP_RECEIPT_PRESENT,
-                        "CNF4 declared-noop cannot carry a landed receipt",
-                        (operation_account.receipt.op_id,),
+                        code=CNFCongruenceResidualCode.NOOP_RECEIPT_PRESENT,
+                        detail="CNF4 declared-noop cannot carry a landed receipt",
+                        references=(operation_account.receipt.op_id,),
                     )
                 )
             if operation_account.observed_footprint.changed_paths:
                 residuals.append(
                     CNFCongruenceResidual(
-                        CNFCongruenceResidualCode.NOOP_OBSERVED_WRITE,
-                        "CNF4 declared-noop cannot carry observed changed paths",
+                        code=CNFCongruenceResidualCode.NOOP_OBSERVED_WRITE,
+                        detail="CNF4 declared-noop cannot carry observed changed paths",
                     )
                 )
     if outcome.residuals:
-        residuals.append(CNFCongruenceResidual(CNFCongruenceResidualCode.OUTCOME_HAS_RESIDUAL, "operation outcome carries blocking residuals"))
+        residuals.append(
+            CNFCongruenceResidual(
+                code=CNFCongruenceResidualCode.OUTCOME_HAS_RESIDUAL,
+                detail="operation outcome carries blocking residuals",
+            )
+        )
     if outcome.effect_id != account.effect_id:
-        residuals.append(CNFCongruenceResidual(CNFCongruenceResidualCode.EFFECT_ID_MISMATCH, "transition account effect id differs from the typed operation outcome", (outcome.effect_id, account.effect_id)))
+        residuals.append(
+            CNFCongruenceResidual(
+                code=CNFCongruenceResidualCode.EFFECT_ID_MISMATCH,
+                detail="transition account effect id differs from the typed operation outcome",
+                references=(outcome.effect_id, account.effect_id),
+            )
+        )
     if outcome.occurrence_id != account.occurrence_id:
-        residuals.append(CNFCongruenceResidual(CNFCongruenceResidualCode.OCCURRENCE_ID_MISMATCH, "transition account occurrence id differs from the typed operation outcome", tuple(item for item in (outcome.occurrence_id, account.occurrence_id) if item is not None)))
+        residuals.append(
+            CNFCongruenceResidual(
+                code=CNFCongruenceResidualCode.OCCURRENCE_ID_MISMATCH,
+                detail="transition account occurrence id differs from the typed operation outcome",
+                references=tuple(
+                    item
+                    for item in (outcome.occurrence_id, account.occurrence_id)
+                    if item is not None
+                ),
+            )
+        )
     if before.account.cnf_root != account.before_projection_root:
-        residuals.append(CNFCongruenceResidual(CNFCongruenceResidualCode.BEFORE_PROJECTION_MISMATCH, "before projection root differs from the independently accounted transition", (before.account.cnf_root or "", account.before_projection_root)))
+        residuals.append(
+            CNFCongruenceResidual(
+                code=CNFCongruenceResidualCode.BEFORE_PROJECTION_MISMATCH,
+                detail="before projection root differs from the independently accounted transition",
+                references=(
+                    before.account.cnf_root or "",
+                    account.before_projection_root,
+                ),
+            )
+        )
     if after.account.cnf_root != account.after_projection_root:
-        residuals.append(CNFCongruenceResidual(CNFCongruenceResidualCode.AFTER_PROJECTION_MISMATCH, "after projection root differs from the independently accounted transition", (after.account.cnf_root or "", account.after_projection_root)))
+        residuals.append(
+            CNFCongruenceResidual(
+                code=CNFCongruenceResidualCode.AFTER_PROJECTION_MISMATCH,
+                detail="after projection root differs from the independently accounted transition",
+                references=(
+                    after.account.cnf_root or "",
+                    account.after_projection_root,
+                ),
+            )
+        )
     if outcome.before_state_head != account.before_state_head or outcome.after_state_head != account.after_state_head:
-        residuals.append(CNFCongruenceResidual(CNFCongruenceResidualCode.STATE_HEAD_MISMATCH, "typed outcome state heads differ from the transition account", (outcome.before_state_head, outcome.after_state_head, account.before_state_head, account.after_state_head)))
+        residuals.append(
+            CNFCongruenceResidual(
+                code=CNFCongruenceResidualCode.STATE_HEAD_MISMATCH,
+                detail="typed outcome state heads differ from the transition account",
+                references=(
+                    outcome.before_state_head,
+                    outcome.after_state_head,
+                    account.before_state_head,
+                    account.after_state_head,
+                ),
+            )
+        )
     # Legacy callers supplied one undifferentiated footprint commitment.  The
     # owner-bound CNF4 lane deliberately uses domain-separated declared and
     # observed roots; their relationship is proved by the neutral account's
     # typed FootprintComparison rather than by comparing unlike hashes.
     if operation_account is None and account.declared_footprint_root != account.observed_footprint_root:
-        residuals.append(CNFCongruenceResidual(CNFCongruenceResidualCode.FOOTPRINT_MISMATCH, "declared and observed mutation footprints differ"))
+        residuals.append(
+            CNFCongruenceResidual(
+                code=CNFCongruenceResidualCode.FOOTPRINT_MISMATCH,
+                detail="declared and observed mutation footprints differ",
+            )
+        )
     if not account.account_complete:
-        residuals.append(CNFCongruenceResidual(CNFCongruenceResidualCode.ACCOUNT_INCOMPLETE, "transition account is not complete"))
+        residuals.append(
+            CNFCongruenceResidual(
+                code=CNFCongruenceResidualCode.ACCOUNT_INCOMPLETE,
+                detail="transition account is not complete",
+            )
+        )
     if account.account_owner_root is None:
-        residuals.append(CNFCongruenceResidual(CNFCongruenceResidualCode.ACCOUNT_OWNER_UNBOUND, "canonical transition-account owner is not bound; equality remains unsupported"))
+        residuals.append(
+            CNFCongruenceResidual(
+                code=CNFCongruenceResidualCode.ACCOUNT_OWNER_UNBOUND,
+                detail="canonical transition-account owner is not bound; equality remains unsupported",
+            )
+        )
 
     unique = tuple(sorted({item.residual_id: item for item in residuals}.values(), key=lambda item: item.residual_id))
     if any(item.code is CNFCongruenceResidualCode.ACCOUNT_OWNER_UNBOUND for item in unique):

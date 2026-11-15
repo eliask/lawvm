@@ -16,7 +16,7 @@ from .hashing import (
 from .types import EffectiveTimeScope, PayloadMaterialityKind
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CandidateClaim:
     """Source/set-bound evidence over one existing candidate materiality value.
 

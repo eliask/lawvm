@@ -144,7 +144,7 @@ class CorrespondenceBasis:
             raise RegimeValidationError("correspondence basis score must be in [0, 1]")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CrossWorkCorrespondenceAssertion:
     """Claim-scoped, many-to-many correspondence projection.
 
@@ -204,7 +204,7 @@ class CrossWorkCorrespondenceAssertion:
             raise RegimeValidationError("accepted correspondence requires evidence refs")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ComparisonAccount:
     """Two-sided terminal accounting for a comparison projection."""
 
@@ -243,7 +243,7 @@ class ComparisonAccount:
             )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CrossWorkComparison:
     """A claim-scoped cross-work comparison with complete accounting."""
 
@@ -432,7 +432,7 @@ class RegimeTransition:
                     raise RegimeValidationError("comparison successor endpoint is outside transition")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RegimeResidual:
     """A non-authoritative graph/query residual retained for total accounting."""
 
@@ -531,7 +531,7 @@ _LEGACY_EFFECTS = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RegimeAtDate:
     """Projection result for one date on a regime graph."""
 
@@ -598,8 +598,8 @@ def regime_at_date(graph: RegimeTransitionGraph, as_of: dt.date) -> RegimeAtDate
         if not transition.disposition.authoritative:
             residuals.append(
                 RegimeResidual(
-                    "transition_non_authoritative",
-                    f"transition {transition.transition_id} has disposition {transition.disposition.value}",
+                    code="transition_non_authoritative",
+                    detail=f"transition {transition.transition_id} has disposition {transition.disposition.value}",
                 )
             )
             continue
@@ -609,8 +609,8 @@ def regime_at_date(graph: RegimeTransitionGraph, as_of: dt.date) -> RegimeAtDate
             if not effect.disposition.authoritative:
                 residuals.append(
                     RegimeResidual(
-                        "effect_non_authoritative",
-                        f"effect {effect.effect_id} has disposition {effect.disposition.value}",
+                        code="effect_non_authoritative",
+                        detail=f"effect {effect.effect_id} has disposition {effect.disposition.value}",
                     )
                 )
                 continue
@@ -623,8 +623,8 @@ def regime_at_date(graph: RegimeTransitionGraph, as_of: dt.date) -> RegimeAtDate
         if transition.disposition is not TransitionDisposition.SOURCE_EXPLICIT:
             residuals.append(
                 RegimeResidual(
-                    "transition_reviewed_projection",
-                    f"transition {transition.transition_id} admitted as reviewed, not source-explicit",
+                    code="transition_reviewed_projection",
+                    detail=f"transition {transition.transition_id} admitted as reviewed, not source-explicit",
                 )
             )
     primary_set = set(primary)

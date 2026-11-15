@@ -41,7 +41,7 @@ def is_successful_source_lane_attempt_status(status: str) -> bool:
     return status in SOURCE_LANE_SELECTION_SUCCESS_STATUSES
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceLaneAttempt:
     lane: str
     locator: str = ""
@@ -97,7 +97,7 @@ class SourceLaneAttempt:
         return row
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceLaneSelectionEvidence:
     rule_id: str
     phase: str

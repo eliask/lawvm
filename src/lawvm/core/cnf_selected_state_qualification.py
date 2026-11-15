@@ -117,7 +117,7 @@ def _optional_hash(value: JsonValue, field_name: str) -> str | None:
     return value
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFIdentityJoinRequirement:
     """The explicit owner-to-materialized-node join needed for CNF input.
 
@@ -167,7 +167,7 @@ class CNFIdentityJoinRequirement:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFSelectedStateOwnerCrosswalkRow:
     """One explicit node-to-intrinsic owner crosswalk row.
 
@@ -238,7 +238,7 @@ class CNFSelectedStateOwnerCrosswalkRow:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFSelectedStateOwnerCrosswalk:
     """A re-derivable, non-authorizing owner-to-node crosswalk.
 
@@ -319,7 +319,7 @@ class CNFSelectedStateOwnerCrosswalk:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFSelectedStateOwnerEvidence:
     """Typed evidence exposed by a materialized-state owner.
 
@@ -399,7 +399,7 @@ class CNFSelectedStateOwnerEvidence:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFQualificationBlocker:
     """One self-evidencing blocker for the selected-state owner join."""
 
@@ -468,7 +468,7 @@ class CNFQualificationBlocker:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFSelectedStateQualification:
     """Projection plus owner-qualification evidence."""
 

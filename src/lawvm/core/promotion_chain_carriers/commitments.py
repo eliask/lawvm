@@ -287,7 +287,7 @@ def _owned_heads[T](values: T, field_name: str) -> tuple[DependencyHead, ...]:
     return tuple(captured)
 
 
-@dataclass(frozen=True, slots=True, init=False, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, init=False, match_args=False)
 class SemanticRegistrySnapshot:
     """Owned evidence-plane registry over immutable semantic artifacts."""
 
@@ -378,7 +378,7 @@ def _owned_semantic_registry(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PinnedCheckpoint:
     """The pinned before-state the transition was computed against.
 
@@ -420,7 +420,7 @@ class PinnedCheckpoint:
         return {**self._identity_body(), "checkpoint_leaf_hash": self.checkpoint_leaf_hash}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _ValidatedCheckpointCapture:
     state_namespace_id: str
     before_state: ImmutableIRStateSnapshot
@@ -452,7 +452,7 @@ class _ValidatedCheckpointCapture:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _CheckpointNestedInputs:
     before_state: ImmutableIRStateSnapshot
     account_version_ref: ArtifactRef
@@ -474,7 +474,7 @@ class _OwnedCheckpointCopyMint:
 _OWNED_CHECKPOINT_COPY_MINT = _OwnedCheckpointCopyMint()
 
 
-@dataclass(frozen=True, slots=True, init=False, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, init=False, match_args=False)
 class PinnedStateCheckpointV2:
     """ABA-safe checkpoint over the attrs-complete IR snapshot recipe.
 
@@ -780,7 +780,7 @@ def compare_pinned_state_checkpoints_exactly(
     return PinnedStateCheckpointMatchStatus.MISMATCHED
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TransitionContextDescriptor:
     """Closed commitment to the runner/schema/policy/selection/heads context.
 
@@ -875,7 +875,7 @@ class TransitionContextDescriptor:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _ValidatedContextInputs:
     checkpoint: PinnedStateCheckpointV2
     deterministic_runner_ref: ArtifactRef
@@ -1018,7 +1018,7 @@ def _capture_context_constructor_inputs(
     )
 
 
-@dataclass(frozen=True, slots=True, init=False, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, init=False, match_args=False)
 class TransitionContextDescriptorV2:
     """Detached, schema-complete context over a state checkpoint v2.
 

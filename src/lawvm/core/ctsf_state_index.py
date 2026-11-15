@@ -69,7 +69,7 @@ _KIND_TO_FAMILY: dict[str, AgreementResidualFamily] = {
 }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StateIndexResidual:
     """A typed 'the pair indexes different legal states' marker.
 
@@ -122,7 +122,7 @@ class StateIndexResidual:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StateIndex:
     """The legal-state coordinates one rendering (replay or oracle) is indexed by.
 
@@ -279,7 +279,7 @@ def is_commensurable(replay: StateIndex, oracle: StateIndex, *, address: str = "
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CommensurabilityOutcome:
     """The result of running commensurability BEFORE content comparison.
 

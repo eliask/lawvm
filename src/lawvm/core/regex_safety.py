@@ -493,7 +493,7 @@ class _FirstCharsResult(NamedTuple):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _True:
     """Plan node meaning "no required literal" — always passes."""
 
@@ -509,7 +509,7 @@ class Lit:
     flags: int = 0  # only re.IGNORECASE is meaningful here
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _FlatLiteralCheck:
     """Immutable hot-path form of a flat literal prefilter clause.
 

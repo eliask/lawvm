@@ -20,7 +20,7 @@ COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE = (
     "observed_write_audit.complete_section_replace_raw_to_target.v1"
 )
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ObservedWriteAudit:
     """Compare actual before/after tree changes against one WriteReceipt.
 

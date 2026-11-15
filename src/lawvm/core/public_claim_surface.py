@@ -213,7 +213,7 @@ class PublicSchemaDescriptor:
         return leaf_hash(_SCHEMA_DOMAIN, self._body())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicSchemaRegistryResidual:
     code: SurfaceResidualCode
     schema_id: str
@@ -271,7 +271,7 @@ class PublicSchemaRegistry:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicSchemaConsumerCrosswalk:
     """A caller-supplied, read-only consumer-to-descriptor crosswalk row.
 
@@ -351,7 +351,7 @@ class PublicSchemaQualificationStatus(StrEnum):
     OWNER_RATIFIED = "owner_ratified"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicSchemaQualificationReport:
     """Read-only audit report for one real public-claim projection consumer."""
 
@@ -600,17 +600,17 @@ def check_public_schema_boundary_ratification(
     if ratification.registry_root != registry.registry_root:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_RATIFICATION_BINDING_MISMATCH,
-                ratification.schema_id,
-                "ratification registry root differs from the supplied registry",
+                code=SurfaceResidualCode.SCHEMA_RATIFICATION_BINDING_MISMATCH,
+                schema_id=ratification.schema_id,
+                detail="ratification registry root differs from the supplied registry",
             )
         )
     if descriptor is None:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_DESCRIPTOR_MISSING,
-                ratification.schema_id,
-                "ratification names a schema absent from the registry",
+                code=SurfaceResidualCode.SCHEMA_DESCRIPTOR_MISSING,
+                schema_id=ratification.schema_id,
+                detail="ratification names a schema absent from the registry",
             )
         )
         return tuple(residuals)
@@ -618,68 +618,68 @@ def check_public_schema_boundary_ratification(
     if ratification.schema_id != descriptor.schema_id:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_RATIFICATION_BINDING_MISMATCH,
-                ratification.schema_id,
-                "ratification schema_id differs from the registered descriptor",
+                code=SurfaceResidualCode.SCHEMA_RATIFICATION_BINDING_MISMATCH,
+                schema_id=ratification.schema_id,
+                detail="ratification schema_id differs from the registered descriptor",
             )
         )
     if ratification.descriptor_root != descriptor.descriptor_root:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_RATIFICATION_BINDING_MISMATCH,
-                ratification.schema_id,
-                "ratification descriptor root differs from the registered descriptor",
+                code=SurfaceResidualCode.SCHEMA_RATIFICATION_BINDING_MISMATCH,
+                schema_id=ratification.schema_id,
+                detail="ratification descriptor root differs from the registered descriptor",
             )
         )
     if ratification.version_policy is PublicSchemaVersionPolicyKind.EXACT:
         if ratification.version != descriptor.version:
             residuals.append(
                 PublicSchemaRegistryResidual(
-                    SurfaceResidualCode.SCHEMA_VERSION_POLICY_VIOLATION,
-                    ratification.schema_id,
-                    "exact version policy requires ratification version to match descriptor",
+                    code=SurfaceResidualCode.SCHEMA_VERSION_POLICY_VIOLATION,
+                    schema_id=ratification.schema_id,
+                    detail="exact version policy requires ratification version to match descriptor",
                 )
             )
     if tuple(sorted(ratification.consumer_census)) != tuple(sorted(descriptor.consumers)):
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_CONSUMER_CENSUS_MISMATCH,
-                ratification.schema_id,
-                "ratification consumer census differs from the descriptor census",
+                code=SurfaceResidualCode.SCHEMA_CONSUMER_CENSUS_MISMATCH,
+                schema_id=ratification.schema_id,
+                detail="ratification consumer census differs from the descriptor census",
             )
         )
     if ratification.rebuild != descriptor.rebuild.value:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_RATIFICATION_BINDING_MISMATCH,
-                ratification.schema_id,
-                "ratification rebuild class differs from the registered descriptor",
+                code=SurfaceResidualCode.SCHEMA_RATIFICATION_BINDING_MISMATCH,
+                schema_id=ratification.schema_id,
+                detail="ratification rebuild class differs from the registered descriptor",
             )
         )
     if not ratification.owner_id.strip():
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_OWNER_RATIFICATION_MISSING,
-                ratification.schema_id,
-                "ratification owner_id is empty",
+                code=SurfaceResidualCode.SCHEMA_OWNER_RATIFICATION_MISSING,
+                schema_id=ratification.schema_id,
+                detail="ratification owner_id is empty",
             )
         )
 
     if crosswalk is None:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISSING,
-                ratification.schema_id,
-                "ratified boundary still requires a consumer crosswalk for migration evidence",
+                code=SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISSING,
+                schema_id=ratification.schema_id,
+                detail="ratified boundary still requires a consumer crosswalk for migration evidence",
             )
         )
     else:
         if crosswalk.descriptor_schema_id != ratification.schema_id:
             residuals.append(
                 PublicSchemaRegistryResidual(
-                    SurfaceResidualCode.SCHEMA_MIGRATION_EVIDENCE_MISMATCH,
-                    ratification.schema_id,
-                    "consumer crosswalk schema differs from the ratified boundary",
+                    code=SurfaceResidualCode.SCHEMA_MIGRATION_EVIDENCE_MISMATCH,
+                    schema_id=ratification.schema_id,
+                    detail="consumer crosswalk schema differs from the ratified boundary",
                 )
             )
         if (
@@ -690,42 +690,42 @@ def check_public_schema_boundary_ratification(
         ):
             residuals.append(
                 PublicSchemaRegistryResidual(
-                    SurfaceResidualCode.SCHEMA_MIGRATION_EVIDENCE_MISMATCH,
-                    ratification.schema_id,
-                    "consumer crosswalk rule_id differs from ratified migration evidence",
+                    code=SurfaceResidualCode.SCHEMA_MIGRATION_EVIDENCE_MISMATCH,
+                    schema_id=ratification.schema_id,
+                    detail="consumer crosswalk rule_id differs from ratified migration evidence",
                 )
             )
         if crosswalk.consumer_id not in ratification.consumer_census:
             residuals.append(
                 PublicSchemaRegistryResidual(
-                    SurfaceResidualCode.SCHEMA_CONSUMER_CENSUS_MISMATCH,
-                    ratification.schema_id,
-                    "crosswalk consumer_id is absent from the ratified consumer census",
+                    code=SurfaceResidualCode.SCHEMA_CONSUMER_CENSUS_MISMATCH,
+                    schema_id=ratification.schema_id,
+                    detail="crosswalk consumer_id is absent from the ratified consumer census",
                 )
             )
 
     if rebuilt_projection_root is None or projection_root is None:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_REBUILD_EVIDENCE_MISSING,
-                ratification.schema_id,
-                "ratified boundary requires rebuild proof against the projection root",
+                code=SurfaceResidualCode.SCHEMA_REBUILD_EVIDENCE_MISSING,
+                schema_id=ratification.schema_id,
+                detail="ratified boundary requires rebuild proof against the projection root",
             )
         )
     elif rebuilt_projection_root != projection_root:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_REBUILD_ROOT_MISMATCH,
-                ratification.schema_id,
-                "rebuild proof root differs from the projection root",
+                code=SurfaceResidualCode.SCHEMA_REBUILD_ROOT_MISMATCH,
+                schema_id=ratification.schema_id,
+                detail="rebuild proof root differs from the projection root",
             )
         )
     elif descriptor.rebuild is PublicSchemaRebuild.EXTERNAL_DEPENDENCY:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_DESCRIPTOR_NOT_REBUILDABLE,
-                ratification.schema_id,
-                "external-dependency rebuild class cannot supply rebuild proof",
+                code=SurfaceResidualCode.SCHEMA_DESCRIPTOR_NOT_REBUILDABLE,
+                schema_id=ratification.schema_id,
+                detail="external-dependency rebuild class cannot supply rebuild proof",
             )
         )
 
@@ -733,9 +733,9 @@ def check_public_schema_boundary_ratification(
     if recomputed != ratification.ratification_root:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_RATIFICATION_ROOT_MISMATCH,
-                ratification.schema_id,
-                "ratification root does not rederive from its typed body",
+                code=SurfaceResidualCode.SCHEMA_RATIFICATION_ROOT_MISMATCH,
+                schema_id=ratification.schema_id,
+                detail="ratification root does not rederive from its typed body",
             )
         )
 
@@ -804,9 +804,9 @@ def qualify_public_schema_projection(
         if recomputed_registry_root != registry.registry_root:
             residuals.append(
                 PublicSchemaRegistryResidual(
-                    SurfaceResidualCode.SCHEMA_REGISTRY_ROOT_MISMATCH,
-                    "registry",
-                    "schema registry root does not rederive from descriptor bodies",
+                    code=SurfaceResidualCode.SCHEMA_REGISTRY_ROOT_MISMATCH,
+                    schema_id="registry",
+                    detail="schema registry root does not rederive from descriptor bodies",
                 )
             )
     binding = projection.schema_binding
@@ -815,9 +815,9 @@ def qualify_public_schema_projection(
     if binding is None:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_CONTEXT_MISSING,
-                projection.binding.claim_id,
-                "real projection consumer has no exact public schema binding",
+                code=SurfaceResidualCode.SCHEMA_CONTEXT_MISSING,
+                schema_id=projection.binding.claim_id,
+                detail="real projection consumer has no exact public schema binding",
             )
         )
         if crosswalk is not None:
@@ -829,34 +829,34 @@ def qualify_public_schema_projection(
         if binding.registry_root != registry.registry_root:
             residuals.append(
                 PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_CONTEXT_MISMATCH,
-                    binding.schema_id,
-                    "projection consumer names a different schema registry root",
+                code=SurfaceResidualCode.SCHEMA_CONTEXT_MISMATCH,
+                    schema_id=binding.schema_id,
+                    detail="projection consumer names a different schema registry root",
                 )
             )
         registered_descriptor = registry.descriptor_for(binding.schema_id)
         if registered_descriptor is None:
             residuals.append(
                 PublicSchemaRegistryResidual(
-                    SurfaceResidualCode.SCHEMA_DESCRIPTOR_MISSING,
-                    binding.schema_id,
-                    "projection consumer schema binding is absent from the registry",
+                    code=SurfaceResidualCode.SCHEMA_DESCRIPTOR_MISSING,
+                    schema_id=binding.schema_id,
+                    detail="projection consumer schema binding is absent from the registry",
                 )
             )
         elif registered_descriptor.rebuild is PublicSchemaRebuild.EXTERNAL_DEPENDENCY:
             residuals.append(
                 PublicSchemaRegistryResidual(
-                    SurfaceResidualCode.SCHEMA_DESCRIPTOR_NOT_REBUILDABLE,
-                    binding.schema_id,
-                    "projection descriptor declares an external dependency and is not rebuildable",
+                    code=SurfaceResidualCode.SCHEMA_DESCRIPTOR_NOT_REBUILDABLE,
+                    schema_id=binding.schema_id,
+                    detail="projection descriptor declares an external dependency and is not rebuildable",
                 )
             )
     if crosswalk is None:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISSING,
-                descriptor_schema_id,
-                "real projection consumer has no owner-supplied descriptor crosswalk",
+                code=SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISSING,
+                schema_id=descriptor_schema_id,
+                detail="real projection consumer has no owner-supplied descriptor crosswalk",
             )
         )
     else:
@@ -864,67 +864,67 @@ def qualify_public_schema_projection(
         if not crosswalk_matches_id:
             residuals.append(
                 PublicSchemaRegistryResidual(
-                    SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISMATCH,
-                    crosswalk.consumer_id,
-                    "consumer crosswalk descriptor differs from the exact projection binding",
+                    code=SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISMATCH,
+                    schema_id=crosswalk.consumer_id,
+                    detail="consumer crosswalk descriptor differs from the exact projection binding",
                 )
             )
         if crosswalk.registry_root != registry.registry_root:
             residuals.append(
                 PublicSchemaRegistryResidual(
-                    SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISMATCH,
-                    crosswalk.consumer_id,
-                    "consumer crosswalk names a different descriptor registry root",
+                    code=SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISMATCH,
+                    schema_id=crosswalk.consumer_id,
+                    detail="consumer crosswalk names a different descriptor registry root",
                 )
             )
         if crosswalk_matches_id and registered_descriptor is not None:
             if crosswalk.descriptor_root != registered_descriptor.descriptor_root:
                 residuals.append(
                     PublicSchemaRegistryResidual(
-                        SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISMATCH,
-                        crosswalk.consumer_id,
-                        "consumer crosswalk descriptor root differs from the registered descriptor",
+                        code=SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISMATCH,
+                        schema_id=crosswalk.consumer_id,
+                        detail="consumer crosswalk descriptor root differs from the registered descriptor",
                     )
                 )
             if crosswalk.descriptor_version != registered_descriptor.version:
                 residuals.append(
                     PublicSchemaRegistryResidual(
-                        SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISMATCH,
-                        crosswalk.consumer_id,
-                        "consumer crosswalk version differs from the registered descriptor",
+                        code=SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISMATCH,
+                        schema_id=crosswalk.consumer_id,
+                        detail="consumer crosswalk version differs from the registered descriptor",
                     )
                 )
         if binding is not None:
             if crosswalk.descriptor_root != binding.descriptor_root:
                 residuals.append(
                     PublicSchemaRegistryResidual(
-                        SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISMATCH,
-                        crosswalk.consumer_id,
-                        "consumer crosswalk descriptor root differs from the exact projection binding",
+                        code=SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISMATCH,
+                        schema_id=crosswalk.consumer_id,
+                        detail="consumer crosswalk descriptor root differs from the exact projection binding",
                     )
                 )
             if crosswalk.descriptor_version != binding.version:
                 residuals.append(
                     PublicSchemaRegistryResidual(
-                        SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISMATCH,
-                        crosswalk.consumer_id,
-                        "consumer crosswalk version differs from the exact projection binding",
+                        code=SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISMATCH,
+                        schema_id=crosswalk.consumer_id,
+                        detail="consumer crosswalk version differs from the exact projection binding",
                     )
                 )
     if rebuilt_projection_root is None:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_REBUILD_EVIDENCE_MISSING,
-                descriptor_schema_id,
-                "projection descriptor declares rebuild behavior but no rebuild root was supplied",
+                code=SurfaceResidualCode.SCHEMA_REBUILD_EVIDENCE_MISSING,
+                schema_id=descriptor_schema_id,
+                detail="projection descriptor declares rebuild behavior but no rebuild root was supplied",
             )
         )
     elif rebuilt_projection_root != projection.projection_root:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_REBUILD_ROOT_MISMATCH,
-                descriptor_schema_id,
-                "projection rebuild root differs from the real consumer projection root",
+                code=SurfaceResidualCode.SCHEMA_REBUILD_ROOT_MISMATCH,
+                schema_id=descriptor_schema_id,
+                detail="projection rebuild root differs from the real consumer projection root",
             )
         )
 
@@ -932,9 +932,9 @@ def qualify_public_schema_projection(
     if ratification is None:
         residuals.append(
             PublicSchemaRegistryResidual(
-                SurfaceResidualCode.SCHEMA_OWNER_RATIFICATION_MISSING,
-                descriptor_schema_id,
-                "descriptor registry has no owner-ratified schema decision; public schema freeze remains blocked",
+                code=SurfaceResidualCode.SCHEMA_OWNER_RATIFICATION_MISSING,
+                schema_id=descriptor_schema_id,
+                detail="descriptor registry has no owner-ratified schema decision; public schema freeze remains blocked",
             )
         )
     else:
@@ -1035,7 +1035,7 @@ def admit_owner_public_schema_qualification(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicSchemaContextBinding:
     """Bind one registered schema descriptor to one exact claim context."""
 
@@ -1103,29 +1103,29 @@ def bind_public_schema_context(
         # different context body.
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.CONTEXT_ID_MISMATCH,
-                schema_id,
-                "schema context id does not rederive from the exact typed context bindings",
-                (),
+                code=SurfaceResidualCode.CONTEXT_ID_MISMATCH,
+                subject=schema_id,
+                detail="schema context id does not rederive from the exact typed context bindings",
+                references=(),
             )
         )
     descriptor = registry.descriptor_for(schema_id)
     if descriptor is None:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.SCHEMA_DESCRIPTOR_MISSING,
-                schema_id,
-                "schema id is not present in the supplied descriptor registry",
+                code=SurfaceResidualCode.SCHEMA_DESCRIPTOR_MISSING,
+                subject=schema_id,
+                detail="schema id is not present in the supplied descriptor registry",
             )
         )
         return None, tuple(residuals)
     if descriptor.rebuild is PublicSchemaRebuild.EXTERNAL_DEPENDENCY:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.SCHEMA_DESCRIPTOR_NOT_REBUILDABLE,
-                schema_id,
-                "external-dependency schema cannot be used by a rebuildable projection",
-                (descriptor.descriptor_root,),
+                code=SurfaceResidualCode.SCHEMA_DESCRIPTOR_NOT_REBUILDABLE,
+                subject=schema_id,
+                detail="external-dependency schema cannot be used by a rebuildable projection",
+                references=(descriptor.descriptor_root,),
             )
         )
     registry_root = context.get("public_schema_registry_root")
@@ -1133,37 +1133,37 @@ def bind_public_schema_context(
     if registry_root is None:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.SCHEMA_CONTEXT_MISSING,
-                schema_id,
-                "exact context lacks public_schema_registry_root",
-                (context.context_id,),
+                code=SurfaceResidualCode.SCHEMA_CONTEXT_MISSING,
+                subject=schema_id,
+                detail="exact context lacks public_schema_registry_root",
+                references=(context.context_id,),
             )
         )
     elif registry_root != registry.registry_root:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.SCHEMA_CONTEXT_MISMATCH,
-                schema_id,
-                "context schema registry root differs from the supplied registry",
-                (registry.registry_root, registry_root),
+                code=SurfaceResidualCode.SCHEMA_CONTEXT_MISMATCH,
+                subject=schema_id,
+                detail="context schema registry root differs from the supplied registry",
+                references=(registry.registry_root, registry_root),
             )
         )
     if descriptor_root is None:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.SCHEMA_CONTEXT_MISSING,
-                schema_id,
-                "exact context lacks public_schema_descriptor_root",
-                (context.context_id,),
+                code=SurfaceResidualCode.SCHEMA_CONTEXT_MISSING,
+                subject=schema_id,
+                detail="exact context lacks public_schema_descriptor_root",
+                references=(context.context_id,),
             )
         )
     elif descriptor_root != descriptor.descriptor_root:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.SCHEMA_CONTEXT_MISMATCH,
-                schema_id,
-                "context schema descriptor root differs from the registered descriptor",
-                (descriptor.descriptor_root, descriptor_root),
+                code=SurfaceResidualCode.SCHEMA_CONTEXT_MISMATCH,
+                subject=schema_id,
+                detail="context schema descriptor root differs from the registered descriptor",
+                references=(descriptor.descriptor_root, descriptor_root),
             )
         )
     if residuals:
@@ -1196,9 +1196,9 @@ def check_public_schema_registry(
         if previous is not None:
             residuals.append(
                 PublicSchemaRegistryResidual(
-                    SurfaceResidualCode.DUPLICATE_SCHEMA,
-                    descriptor.schema_id,
-                    "schema id occurs more than once in the registry",
+                    code=SurfaceResidualCode.DUPLICATE_SCHEMA,
+                    schema_id=descriptor.schema_id,
+                    detail="schema id occurs more than once in the registry",
                 )
             )
         else:
@@ -1207,9 +1207,9 @@ def check_public_schema_registry(
         if recomputed_descriptor_root != descriptor.descriptor_root:
             residuals.append(
                 PublicSchemaRegistryResidual(
-                    SurfaceResidualCode.SCHEMA_DESCRIPTOR_ROOT_MISMATCH,
-                    descriptor.schema_id,
-                    "schema descriptor root does not rederive from its typed body",
+                    code=SurfaceResidualCode.SCHEMA_DESCRIPTOR_ROOT_MISMATCH,
+                    schema_id=descriptor.schema_id,
+                    detail="schema descriptor root does not rederive from its typed body",
                 )
             )
         expected_authority = {
@@ -1220,9 +1220,9 @@ def check_public_schema_registry(
         if descriptor.authority is not expected_authority:
             residuals.append(
                 PublicSchemaRegistryResidual(
-                    SurfaceResidualCode.INVALID_PLANE_AUTHORITY,
-                    descriptor.schema_id,
-                    "schema authority is incompatible with its plane",
+                    code=SurfaceResidualCode.INVALID_PLANE_AUTHORITY,
+                    schema_id=descriptor.schema_id,
+                    detail="schema authority is incompatible with its plane",
                 )
             )
     return tuple(residuals)
@@ -1384,7 +1384,7 @@ class PublicClaimImplicationRegistry:
 PublicClaimRuleRegistry = PublicClaimImplicationRegistry
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimSurfaceResidual:
     code: SurfaceResidualCode
     subject: str
@@ -1431,9 +1431,9 @@ def validate_implication_rule_registry(
     if rule_registry is None:
         return (
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.IMPLICATION_RULE_REGISTRY_MISSING,
-                manifest.manifest_root,
-                "positive implication checking requires a manifest-bound implication rule registry",
+                code=SurfaceResidualCode.IMPLICATION_RULE_REGISTRY_MISSING,
+                subject=manifest.manifest_root,
+                detail="positive implication checking requires a manifest-bound implication rule registry",
             ),
         )
     if type(rule_registry) is not PublicClaimImplicationRegistry:
@@ -1445,20 +1445,20 @@ def validate_implication_rule_registry(
     if rule_registry.manifest_root != manifest.manifest_root:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.IMPLICATION_RULE_REGISTRY_MISMATCH,
-                rule_registry.manifest_root,
-                "implication rule registry is bound to a different declaration manifest",
-                (manifest.manifest_root, rule_registry.manifest_root),
+                code=SurfaceResidualCode.IMPLICATION_RULE_REGISTRY_MISMATCH,
+                subject=rule_registry.manifest_root,
+                detail="implication rule registry is bound to a different declaration manifest",
+                references=(manifest.manifest_root, rule_registry.manifest_root),
             )
         )
     recomputed_registry_root = rule_registry.recompute_registry_root()
     if recomputed_registry_root != rule_registry.registry_root:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.IMPLICATION_RULE_REGISTRY_MISMATCH,
-                rule_registry.manifest_root,
-                "implication rule registry root does not rederive from its exact rules",
-                (rule_registry.registry_root, recomputed_registry_root),
+                code=SurfaceResidualCode.IMPLICATION_RULE_REGISTRY_MISMATCH,
+                subject=rule_registry.manifest_root,
+                detail="implication rule registry root does not rederive from its exact rules",
+                references=(rule_registry.registry_root, recomputed_registry_root),
             )
         )
     residuals.extend(validate_implication_graph(manifest, rule_registry.rules))
@@ -1496,28 +1496,28 @@ def validate_implication_graph(
         if edge.antecedent_claim_id not in claim_ids:
             residuals.append(
                 PublicClaimSurfaceResidual(
-                    SurfaceResidualCode.UNKNOWN_IMPLICATION_CLAIM,
-                    edge.antecedent_claim_id,
-                    "implication antecedent is not in the exact declaration manifest",
-                    (edge.rule_id,),
+                    code=SurfaceResidualCode.UNKNOWN_IMPLICATION_CLAIM,
+                    subject=edge.antecedent_claim_id,
+                    detail="implication antecedent is not in the exact declaration manifest",
+                    references=(edge.rule_id,),
                 )
             )
         if edge.consequent_claim_id not in claim_ids:
             residuals.append(
                 PublicClaimSurfaceResidual(
-                    SurfaceResidualCode.UNKNOWN_IMPLICATION_CLAIM,
-                    edge.consequent_claim_id,
-                    "implication consequent is not in the exact declaration manifest",
-                    (edge.rule_id,),
+                    code=SurfaceResidualCode.UNKNOWN_IMPLICATION_CLAIM,
+                    subject=edge.consequent_claim_id,
+                    detail="implication consequent is not in the exact declaration manifest",
+                    references=(edge.rule_id,),
                 )
             )
         if edge.antecedent_claim_id == edge.consequent_claim_id:
             residuals.append(
                 PublicClaimSurfaceResidual(
-                    SurfaceResidualCode.SELF_IMPLICATION,
-                    edge.antecedent_claim_id,
-                    "self-implication cannot establish a narrower claim",
-                    (edge.rule_id,),
+                    code=SurfaceResidualCode.SELF_IMPLICATION,
+                    subject=edge.antecedent_claim_id,
+                    detail="self-implication cannot establish a narrower claim",
+                    references=(edge.rule_id,),
                 )
             )
         edges.setdefault(edge.antecedent_claim_id, []).append(edge.consequent_claim_id)
@@ -1530,10 +1530,10 @@ def validate_implication_graph(
             cycle = (*path, node)
             residuals.append(
                 PublicClaimSurfaceResidual(
-                    SurfaceResidualCode.IMPLICATION_CYCLE,
-                    node,
-                    "implication graph contains a cycle; no Python/list order selects a winner",
-                    cycle,
+                    code=SurfaceResidualCode.IMPLICATION_CYCLE,
+                    subject=node,
+                    detail="implication graph contains a cycle; no Python/list order selects a winner",
+                    references=cycle,
                 )
             )
             return
@@ -1554,25 +1554,25 @@ def validate_implication_graph(
             if registered_rule is None:
                 residuals.append(
                     PublicClaimSurfaceResidual(
-                        SurfaceResidualCode.IMPLICATION_RULE_UNREGISTERED,
-                        edge.rule_id,
-                        "supplied implication edge is absent from the validated manifest-bound registry",
-                        (edge.implication_root,),
+                        code=SurfaceResidualCode.IMPLICATION_RULE_UNREGISTERED,
+                        subject=edge.rule_id,
+                        detail="supplied implication edge is absent from the validated manifest-bound registry",
+                        references=(edge.implication_root,),
                     )
                 )
             elif registered_rule.recompute_implication_root() != edge.recompute_implication_root():
                 residuals.append(
                     PublicClaimSurfaceResidual(
-                        SurfaceResidualCode.IMPLICATION_RULE_REGISTRY_MISMATCH,
-                        edge.rule_id,
-                        "supplied implication edge body differs from its registered rule body",
-                        (registered_rule.implication_root, edge.implication_root),
+                        code=SurfaceResidualCode.IMPLICATION_RULE_REGISTRY_MISMATCH,
+                        subject=edge.rule_id,
+                        detail="supplied implication edge body differs from its registered rule body",
+                        references=(registered_rule.implication_root, edge.implication_root),
                     )
                 )
     return tuple(sorted({item.residual_id: item for item in residuals}.values(), key=lambda item: item.residual_id))
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClaimDependencyObservation:
     """Derived dependency status; it is not itself a lifecycle event."""
 
@@ -1635,10 +1635,10 @@ def derive_dependency_observation(
             status = "invalid"
         else:
             status = "stable" if observed_root == expected_root else "stale"
-    return ClaimDependencyObservation(evaluation_id, dependency_kind, expected_root, observed_root, status)
+    return ClaimDependencyObservation(evaluation_id=evaluation_id, dependency_kind=dependency_kind, expected_root=expected_root, observed_root=observed_root, status=status)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimBinding:
     """Exact declaration/result/report binding used by projections."""
 
@@ -1696,41 +1696,41 @@ def bind_public_claim_evaluation(
     if declared is None:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.CLAIM_NOT_DECLARED,
-                evaluation.claim_id,
-                "evaluation claim id is absent from the exact declaration manifest",
+                code=SurfaceResidualCode.CLAIM_NOT_DECLARED,
+                subject=evaluation.claim_id,
+                detail="evaluation claim id is absent from the exact declaration manifest",
             )
         )
     elif declared.claim_body_hash != evaluation.claim_body_hash:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.CLAIM_BODY_MISMATCH,
-                evaluation.claim_id,
-                "evaluation claim body hash differs from the declared ClaimSpec",
+                code=SurfaceResidualCode.CLAIM_BODY_MISMATCH,
+                subject=evaluation.claim_id,
+                detail="evaluation claim body hash differs from the declared ClaimSpec",
             )
         )
     if report.manifest_root != manifest.manifest_root or evaluation.manifest_root != manifest.manifest_root:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.REPORT_MANIFEST_MISMATCH,
-                evaluation.claim_id,
-                "report/evaluation manifest root is not the exact declaration root",
+                code=SurfaceResidualCode.REPORT_MANIFEST_MISMATCH,
+                subject=evaluation.claim_id,
+                detail="report/evaluation manifest root is not the exact declaration root",
             )
         )
     if report.context_id != evaluation.context_id:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.REPORT_CONTEXT_MISMATCH,
-                evaluation.claim_id,
-                "report context does not match the evaluation context",
+                code=SurfaceResidualCode.REPORT_CONTEXT_MISMATCH,
+                subject=evaluation.claim_id,
+                detail="report context does not match the evaluation context",
             )
         )
     if report.policy_root != evaluation.policy_root:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.REPORT_POLICY_MISMATCH,
-                evaluation.claim_id,
-                "report policy does not match the evaluation policy",
+                code=SurfaceResidualCode.REPORT_POLICY_MISMATCH,
+                subject=evaluation.claim_id,
+                detail="report policy does not match the evaluation policy",
             )
         )
     report_row = next(
@@ -1740,10 +1740,10 @@ def bind_public_claim_evaluation(
     if report_row is None:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.MISSING_PROJECTION_ROW,
-                evaluation.claim_id,
-                "evaluation is not present in the committed report rows",
-                (evaluation.evaluation_id,),
+                code=SurfaceResidualCode.MISSING_PROJECTION_ROW,
+                subject=evaluation.claim_id,
+                detail="evaluation is not present in the committed report rows",
+                references=(evaluation.evaluation_id,),
             )
         )
     elif report_row._semantic_body() != evaluation._semantic_body():
@@ -1753,10 +1753,10 @@ def bind_public_claim_evaluation(
         # not let an id-only join project that uncommitted payload.
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.REPORT_EVALUATION_BODY_MISMATCH,
-                evaluation.claim_id,
-                "report row semantic body differs from the supplied evaluation",
-                (evaluation.evaluation_id,),
+                code=SurfaceResidualCode.REPORT_EVALUATION_BODY_MISMATCH,
+                subject=evaluation.claim_id,
+                detail="report row semantic body differs from the supplied evaluation",
+                references=(evaluation.evaluation_id,),
             )
         )
     if residuals:
@@ -1775,7 +1775,7 @@ def bind_public_claim_evaluation(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimProjection:
     """Rebuildable wording/projection row; never a semantic authority carrier."""
 
@@ -1855,9 +1855,9 @@ def project_public_claim(
         return None, (
             *residuals,
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.REPORT_CONTEXT_MISMATCH,
-                evaluation.claim_id,
-                "supplied ClaimContext is not the exact evaluation context",
+                code=SurfaceResidualCode.REPORT_CONTEXT_MISMATCH,
+                subject=evaluation.claim_id,
+                detail="supplied ClaimContext is not the exact evaluation context",
             ),
         )
     if not context.context_id_matches_body():
@@ -1868,10 +1868,10 @@ def project_public_claim(
         return None, (
             *residuals,
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.CONTEXT_ID_MISMATCH,
-                evaluation.claim_id,
-                "supplied ClaimContext context_id does not rederive from the exact typed context bindings",
-                (),
+                code=SurfaceResidualCode.CONTEXT_ID_MISMATCH,
+                subject=evaluation.claim_id,
+                detail="supplied ClaimContext context_id does not rederive from the exact typed context bindings",
+                references=(),
             ),
         )
     claim = next(item for item in manifest.claims if item.claim_id == evaluation.claim_id)
@@ -1880,9 +1880,9 @@ def project_public_claim(
         if schema_registry is None or schema_id is None:
             return None, (
                 PublicClaimSurfaceResidual(
-                    SurfaceResidualCode.SCHEMA_DESCRIPTOR_MISSING,
-                    evaluation.claim_id,
-                    "schema_registry and schema_id must be supplied together",
+                    code=SurfaceResidualCode.SCHEMA_DESCRIPTOR_MISSING,
+                    subject=evaluation.claim_id,
+                    detail="schema_registry and schema_id must be supplied together",
                 ),
             )
         schema_binding, schema_residuals = bind_public_schema_context(
@@ -1898,10 +1898,10 @@ def project_public_claim(
         if status is None:
             return None, (
                 PublicClaimSurfaceResidual(
-                    SurfaceResidualCode.LIFECYCLE_RESULT_MISSING,
-                    evaluation.claim_id,
-                    "lifecycle projection has no status for the evaluation",
-                    (evaluation.evaluation_id,),
+                    code=SurfaceResidualCode.LIFECYCLE_RESULT_MISSING,
+                    subject=evaluation.claim_id,
+                    detail="lifecycle projection has no status for the evaluation",
+                    references=(evaluation.evaluation_id,),
                 ),
             )
         lifecycle_status = status.status
@@ -1985,10 +1985,10 @@ def check_implication_results(
         if recomputed_root != projection.projection_root:
             residuals.append(
                 PublicClaimSurfaceResidual(
-                    SurfaceResidualCode.CONTEXT_PROJECTION_ROOT_MISMATCH,
-                    projection.rule_id,
-                    "context projection root does not rederive from its exact typed body",
-                    (projection.projection_root, recomputed_root),
+                    code=SurfaceResidualCode.CONTEXT_PROJECTION_ROOT_MISMATCH,
+                    subject=projection.rule_id,
+                    detail="context projection root does not rederive from its exact typed body",
+                    references=(projection.projection_root, recomputed_root),
                 )
             )
             continue
@@ -2017,10 +2017,10 @@ def check_implication_results(
             else "multiple current evaluator rows for one exact claim/context cannot be ordered by input"
         )
         residuals_by_subject[(claim_id, context_id)] = PublicClaimSurfaceResidual(
-            code,
-            claim_id,
-            detail,
-            (
+            code=code,
+            subject=claim_id,
+            detail=detail,
+            references=(
                 *sorted({row.evaluation_id for row in subject_rows}),
                 f"count:{len(subject_rows)}",
             ),
@@ -2044,20 +2044,20 @@ def check_implication_results(
             if registered_rule is None:
                 residuals.append(
                     PublicClaimSurfaceResidual(
-                        SurfaceResidualCode.IMPLICATION_RULE_UNREGISTERED,
-                        edge.rule_id,
-                        "positive implication rule id is absent from the validated manifest-bound registry",
-                        (edge.implication_root,),
+                        code=SurfaceResidualCode.IMPLICATION_RULE_UNREGISTERED,
+                        subject=edge.rule_id,
+                        detail="positive implication rule id is absent from the validated manifest-bound registry",
+                        references=(edge.implication_root,),
                     )
                 )
                 continue
             if registered_rule.recompute_implication_root() != edge.recompute_implication_root():
                 residuals.append(
                     PublicClaimSurfaceResidual(
-                        SurfaceResidualCode.IMPLICATION_RULE_REGISTRY_MISMATCH,
-                        edge.rule_id,
-                        "positive implication edge body differs from its registered rule body",
-                        (registered_rule.implication_root, edge.implication_root),
+                        code=SurfaceResidualCode.IMPLICATION_RULE_REGISTRY_MISMATCH,
+                        subject=edge.rule_id,
+                        detail="positive implication edge body differs from its registered rule body",
+                        references=(registered_rule.implication_root, edge.implication_root),
                     )
                 )
                 continue
@@ -2070,10 +2070,10 @@ def check_implication_results(
             if not edge_projections:
                 residuals.append(
                     PublicClaimSurfaceResidual(
-                        SurfaceResidualCode.CONTEXT_PROJECTION_MISSING,
-                        edge.antecedent_claim_id,
-                        "positive implication has no exact typed context projection witness",
-                        (edge.rule_id, edge.context_projection_root, context_id),
+                        code=SurfaceResidualCode.CONTEXT_PROJECTION_MISSING,
+                        subject=edge.antecedent_claim_id,
+                        detail="positive implication has no exact typed context projection witness",
+                        references=(edge.rule_id, edge.context_projection_root, context_id),
                     )
                 )
                 continue
@@ -2085,10 +2085,10 @@ def check_implication_results(
             if not matching_projections:
                 residuals.append(
                     PublicClaimSurfaceResidual(
-                        SurfaceResidualCode.CONTEXT_PROJECTION_MISMATCH,
-                        edge.antecedent_claim_id,
-                        "context projection witness does not bind the positive antecedent context",
-                        (edge.rule_id, edge.context_projection_root, context_id),
+                        code=SurfaceResidualCode.CONTEXT_PROJECTION_MISMATCH,
+                        subject=edge.antecedent_claim_id,
+                        detail="context projection witness does not bind the positive antecedent context",
+                        references=(edge.rule_id, edge.context_projection_root, context_id),
                     )
                 )
                 continue
@@ -2099,10 +2099,10 @@ def check_implication_results(
                 # future mutable/lookalike carrier from selecting by order.
                 residuals.append(
                     PublicClaimSurfaceResidual(
-                        SurfaceResidualCode.CONTEXT_PROJECTION_MISMATCH,
-                        edge.antecedent_claim_id,
-                        "positive implication has multiple exact context projection witnesses",
-                        (
+                        code=SurfaceResidualCode.CONTEXT_PROJECTION_MISMATCH,
+                        subject=edge.antecedent_claim_id,
+                        detail="positive implication has multiple exact context projection witnesses",
+                        references=(
                             edge.rule_id,
                             edge.context_projection_root,
                             f"count:{len(matching_projections)}",
@@ -2117,16 +2117,16 @@ def check_implication_results(
             if len(consequent_rows) != 1 or consequent_rows[0].evaluator_verdict not in {EvaluationVerdict.ESTABLISHED, EvaluationVerdict.QUALIFIED}:
                 residuals.append(
                     PublicClaimSurfaceResidual(
-                        SurfaceResidualCode.IMPLICATION_UNPROVED,
-                        edge.antecedent_claim_id,
-                        "positive antecedent does not have a positive projected-context consequent",
-                        (edge.rule_id, edge.consequent_claim_id, consequent_context_id),
+                        code=SurfaceResidualCode.IMPLICATION_UNPROVED,
+                        subject=edge.antecedent_claim_id,
+                        detail="positive antecedent does not have a positive projected-context consequent",
+                        references=(edge.rule_id, edge.consequent_claim_id, consequent_context_id),
                     )
                 )
     return tuple(sorted({item.residual_id: item for item in residuals}.values(), key=lambda item: item.residual_id))
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimProjectionBatch:
     rows: tuple[PublicClaimProjection, ...]
     residuals: tuple[PublicClaimSurfaceResidual, ...]
@@ -2195,10 +2195,10 @@ def project_public_claim_report(
     for rejection in report.rejections:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.CLAIM_REJECTED,
-                rejection.claim_id,
-                "manifest claim was retained as a typed evaluation rejection; no projection row is emitted",
-                (rejection.rejection_id,),
+                code=SurfaceResidualCode.CLAIM_REJECTED,
+                subject=rejection.claim_id,
+                detail="manifest claim was retained as a typed evaluation rejection; no projection row is emitted",
+                references=(rejection.rejection_id,),
             )
         )
     represented = {row.claim_id for row in report.rows}
@@ -2206,12 +2206,12 @@ def project_public_claim_report(
         if claim.claim_id not in represented and not any(item.claim_id == claim.claim_id for item in report.rejections):
             residuals.append(
                 PublicClaimSurfaceResidual(
-                    SurfaceResidualCode.MISSING_PROJECTION_ROW,
-                    claim.claim_id,
-                    "manifest claim has neither an evaluation row nor a typed rejection",
+                    code=SurfaceResidualCode.MISSING_PROJECTION_ROW,
+                    subject=claim.claim_id,
+                    detail="manifest claim has neither an evaluation row nor a typed rejection",
                 )
             )
-    return PublicClaimProjectionBatch(tuple(sorted(rows, key=lambda row: row.binding.claim_id)), tuple(residuals))
+    return PublicClaimProjectionBatch(rows=tuple(sorted(rows, key=lambda row: row.binding.claim_id)), residuals=tuple(residuals))
 
 
 def rebuild_public_claim_projection(
@@ -2249,10 +2249,10 @@ def rebuild_public_claim_projection(
         return rebuilt, (
             *residuals,
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.PROJECTION_ROOT_MISMATCH,
-                evaluation.claim_id,
-                "projection root does not rederive from the exact declaration/report/context carriers",
-                (expected.projection_root, rebuilt.projection_root),
+                code=SurfaceResidualCode.PROJECTION_ROOT_MISMATCH,
+                subject=evaluation.claim_id,
+                detail="projection root does not rederive from the exact declaration/report/context carriers",
+                references=(expected.projection_root, rebuilt.projection_root),
             ),
         )
     return rebuilt, residuals
@@ -2284,10 +2284,10 @@ def rebuild_public_claim_report(
     if rebuilt.projection_root != expected.projection_root:
         residuals.append(
             PublicClaimSurfaceResidual(
-                SurfaceResidualCode.PROJECTION_ROOT_MISMATCH,
-                report.context_id,
-                "projection batch root does not rederive from the exact report/context carriers",
-                (expected.projection_root, rebuilt.projection_root),
+                code=SurfaceResidualCode.PROJECTION_ROOT_MISMATCH,
+                subject=report.context_id,
+                detail="projection batch root does not rederive from the exact report/context carriers",
+                references=(expected.projection_root, rebuilt.projection_root),
             )
         )
     return rebuilt, tuple(sorted({item.residual_id: item for item in residuals}.values(), key=lambda item: item.residual_id))

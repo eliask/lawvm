@@ -209,7 +209,7 @@ class ProvisionEntityId:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProvisionIncarnationId:
     """Continuous lifecycle segment of one intrinsic provision entity."""
 
@@ -262,7 +262,7 @@ class ProvisionIncarnationId:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProvisionVersionId:
     """One content/version state of an intrinsic provision incarnation."""
 
@@ -334,7 +334,7 @@ class ProvisionVersionId:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AddressAssignmentId:
     """A time-varying address assignment for one provision incarnation."""
 
@@ -396,7 +396,7 @@ class AddressAssignmentId:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class IntrinsicIdentityResidual:
     """Evidence row for a migration event without a bound provision identity.
 
@@ -472,7 +472,7 @@ class IntrinsicIdentityResidual:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class IdentityNotComputedResidual:
     """A selected-state subject with no owned entity/incarnation binding.
 
@@ -592,7 +592,7 @@ class IdentityNotComputedResidual:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class IdentityCrosswalkRow:
     """One total old-identity row; ``new_ids`` supports split and merge."""
 
@@ -644,7 +644,7 @@ class IdentityCrosswalkRow:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class IdentityCrosswalk:
     """A total, source/evidence-bound old→new identity-schema crosswalk."""
 

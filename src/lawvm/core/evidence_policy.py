@@ -324,7 +324,7 @@ class EvidenceGraphPredicate:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class EvidencePolicyRegistry:
     """Versioned, hashed container of EvidenceGraphPredicates.
 
@@ -675,7 +675,7 @@ _EVID_ATTESTATION_PROOF_KERNEL_PATH = ("detail", "evidence_kernel", "policy_id")
 _EVID_ATTESTATION_PROOF_ROW_ID_KEY = "row_id"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AttestationPolicyGap:
     """One cited-but-unknown attestation policy id (typed carrier).
 

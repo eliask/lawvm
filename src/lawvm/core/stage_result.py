@@ -260,7 +260,7 @@ def coverage_universe_identity(
     return universe_member_set_identity(member_ids, population_kind=population_kind)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CoverageCertificate:
     """A typed coverage account: owned/benign/residual/violation + assertion state.
 
@@ -563,7 +563,7 @@ NOT_ASSERTED_COVERAGE: CoverageCertificate = CoverageCertificate(
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AuthoritySurface:
     """The authority half of a stage result — composed, firewalled by default.
 
@@ -634,7 +634,7 @@ NEUTRAL_AUTHORITY: AuthoritySurface = AuthoritySurface()
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StageResult[T]:
     """The canonical stage contract (Pro §2): value + the four accounts + authority.
 

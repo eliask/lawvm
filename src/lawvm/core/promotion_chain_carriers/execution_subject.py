@@ -1253,7 +1253,7 @@ def validate_closed_executable_projection(projection: JsonValue) -> dict[str, Js
     return validated
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExecutionSubjectMember:
     """One executable operation bound into the subject.
 
@@ -1427,7 +1427,7 @@ class ExecutionSubjectMember:
         return {**self._identity_body(), "member_leaf_hash": self.member_leaf_hash}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExecutionSubjectDescriptor:
     """Closed commitment to the exact operation(s) a permit may execute.
 

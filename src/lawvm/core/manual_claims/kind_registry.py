@@ -15,7 +15,7 @@ from collections.abc import Callable
 
 from lawvm.substrate.canonical_json import JsonValue
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClaimKindSpec:
     """Schema and validator references for one ClaimKind."""
 
@@ -43,7 +43,7 @@ class ClaimKindSpec:
     per §6 of UNIFIED_MANUAL_CLAIMS_DESIGN.md. INLINE_STATUTE_RESOLUTION is False."""
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ValidationResult:
     """Result of a deterministic validator run."""
 

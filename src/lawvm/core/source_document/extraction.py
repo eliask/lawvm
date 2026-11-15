@@ -27,7 +27,7 @@ from typing import Protocol
 from lawvm.core.provenance_graph import Producer
 from lawvm.core.source_document.anchors import SourceAnchor
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceManifestation:
     """Raw observed source bytes + identity — the pipeline input.
 
@@ -60,7 +60,7 @@ class SourceManifestation:
         if not isinstance(self.fetched_at, datetime):
             raise TypeError('SourceManifestation.fetched_at must be a datetime')
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExtractionAffordances:
     """Deterministic signals handed to a proposal backend as scaffold.
 
@@ -73,7 +73,7 @@ class ExtractionAffordances:
     native_text: str = ''
     layout_digest: str = ''
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExtractionRun:
     """One run of one extractor over one source manifestation.
 
@@ -114,7 +114,7 @@ class ExtractionRun:
         if self.ended_at < self.started_at:
             raise ValueError('ExtractionRun.ended_at must be >= started_at')
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExtractionAssertion:
     """One extraction proposal: a claimed fragment anchored to a source region.
 

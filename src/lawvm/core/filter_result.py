@@ -82,7 +82,7 @@ def _ordered_occurrences_match[T](
     return all(left is right for left, right in zip(bound, actual, strict=True))
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FilterConservationReport[T]:
     """Conservation report bound to one original population and its terminals.
 
@@ -181,7 +181,7 @@ class FilterConservationReport[T]:
         return self.conservation_status == "proved"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RejectedItem[T]:
     item: T
     reason: str
@@ -211,7 +211,7 @@ class RejectedItem[T]:
             )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PendingItem[T]:
     """A temporally-deferred op (Fable UNIVERSAL_ALGEBRA §6.3 pending cell).
 
@@ -268,7 +268,7 @@ def _coerce_lane[T](value: Iterable[T], *, field_name: str) -> tuple[T, ...]:
     return tuple(value)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FilterResult[T]:
     accepted_items: tuple[T, ...] = ()
     rejected_items: tuple[RejectedItem[T], ...] = ()

@@ -181,7 +181,7 @@ def _permutation_root(domain: str, values: Iterable[str]) -> str:
     return leaf_hash(domain, {"schema": f"{domain}.duplicate", "values": list(ordered)})
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LifecycleResidual:
     """One retained lifecycle disagreement or blocking structural gap."""
 
@@ -254,7 +254,7 @@ class PublicClaimPublicationRefusal(PublicClaimLifecycleError):
         return False
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimLifecycleEvent:
     """One immutable status event for exactly one evaluation.
 
@@ -376,7 +376,7 @@ PublicClaimLifecycleStatusEvent = PublicClaimLifecycleEvent
 LifecycleEvent = PublicClaimLifecycleEvent
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LifecycleStatusEntry:
     """Current status projection for one exact evaluation id."""
 
@@ -422,7 +422,7 @@ class LifecycleStatusEntry:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimLifecycleProjection:
     """Pure current view plus all residuals found while deriving it."""
 
@@ -478,7 +478,7 @@ class PublicClaimLifecycleProjection:
 ClaimLifecycleProjection = PublicClaimLifecycleProjection
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimLifecycleQuery:
     """Typed result of a bounded current-status query.
 
@@ -619,7 +619,7 @@ class PublicClaimLifecycleLedger:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimLifecycleRebuild:
     """Rebuild result for an immutable lifecycle ledger."""
 
@@ -749,7 +749,7 @@ def _residual(
     detail: str,
     *references: str,
 ) -> LifecycleResidual:
-    return LifecycleResidual(code, subject, detail, tuple(references))
+    return LifecycleResidual(code=code, subject=subject, detail=detail, references=tuple(references))
 
 
 def _same_supersession_subject(
@@ -1189,7 +1189,7 @@ def query_lifecycle_status(
             )
         )
     unique = tuple(sorted({item.residual_id: item for item in residuals}.values(), key=lambda item: item.residual_id))
-    return PublicClaimLifecycleQuery(evaluation_id, status, projection, unique)
+    return PublicClaimLifecycleQuery(evaluation_id=evaluation_id, status=status, projection=projection, residuals=unique)
 
 
 def rebuild_lifecycle_ledger(
@@ -1236,7 +1236,7 @@ def rebuild_lifecycle_ledger(
                 ledger.ledger_root,
             )
         )
-    return PublicClaimLifecycleRebuild(ledger, rebuilt, tuple(residuals))
+    return PublicClaimLifecycleRebuild(source_ledger=ledger, rebuilt_ledger=rebuilt, residuals=tuple(residuals))
 
 
 def make_lifecycle_event(

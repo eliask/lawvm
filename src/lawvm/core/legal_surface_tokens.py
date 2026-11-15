@@ -67,7 +67,7 @@ class Token:
             raise ValueError("Token.normalized must be text.casefold()")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TokenTape:
     """A lossless, source-preserving token sequence over one source unit.
 
@@ -164,7 +164,7 @@ class _Ambiguous:
 AMBIGUOUS = _Ambiguous()
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClauseIndex:
     """A deterministic, source-anchored clause/sentence index over one unit.
 
@@ -366,7 +366,7 @@ class StructuralSegment:
             )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SegmentationGraph:
     """A deterministic, source-anchored STRUCTURAL segmentation of one unit.
 
@@ -506,7 +506,7 @@ class SegmentationGraph:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SegmentationCoverage:
     """The token-ownership census of a :class:`SegmentationGraph`.
 
@@ -625,7 +625,7 @@ class ProvisionSpan:
         return "/".join(parts)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProvisionIndex:
     """Maps body-text char ranges to their enclosing AKN provision.
 
@@ -726,7 +726,7 @@ class ProvisionIndex:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProvisionCoverage:
     """The mapped-vs-unmapped census of a :class:`ProvisionIndex`.
 
@@ -754,7 +754,7 @@ class ProvisionCoverage:
         return self.mapped_spans / self.total_spans
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MorphAnnotation:
     """A reverse-morphology annotation on a single :class:`Token` of a tape.
 
@@ -807,7 +807,7 @@ TOKEN_MORPH_STATUSES: frozenset[str] = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MorphCoverage:
     """The analyzed-vs-annotated census of a :class:`MorphOverlay`.
 
@@ -838,7 +838,7 @@ class MorphCoverage:
         return self.annotated_tokens / self.analyzed_tokens
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MorphOverlay:
     """A SPARSE per-token reverse-morphology view over one :class:`TokenTape`.
 

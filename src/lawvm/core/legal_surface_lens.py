@@ -43,7 +43,7 @@ class _Phase7LensAttachment(Protocol):
     """Optional Phase-7 lens attachment; opaque at the substrate waist."""
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceSurfaceUnit:
     """One addressable unit of source text the lenses analyze.
 
@@ -100,7 +100,7 @@ class SourceSurfaceUnit:
         object.__setattr__(self, "metadata", freeze_mapping(metadata))
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceSurfaceBundle:
     """The complete substrate a lens is permitted to read.
 
@@ -129,7 +129,7 @@ def source_bytes_of(unit: SourceSurfaceUnit) -> bytes | None:
 # ── Analysis context ─────────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SurfaceAnalysisContext:
     """Read-only context passed to a lens beyond the source bundle.
 
@@ -157,7 +157,7 @@ class SurfaceAnalysisContext:
 # ── Seeds emitted by lenses (§D2) ────────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SurfaceNodeSeed:
     """A node a lens proposes. The assembler mints the final ``node_id``."""
 
@@ -170,7 +170,7 @@ class SurfaceNodeSeed:
     authority_role: AuthorityRole = "surface_fact"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SurfaceEdgeSeed:
     """An edge a lens (or edge pass) proposes.
 
@@ -189,7 +189,7 @@ class SurfaceEdgeSeed:
     payload: Mapping[str, JsonValue]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SurfaceResidualSeed:
     """An explicit residual: something the lens saw but could not own.
 
@@ -206,7 +206,7 @@ class SurfaceResidualSeed:
     residual_status: str = "open"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SurfaceLensResult:
     """The full output of one lens analysis pass (§D2)."""
 

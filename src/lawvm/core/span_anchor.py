@@ -127,7 +127,7 @@ def _span_kind_for(kind: "IRNodeKind | str") -> SpanKind | None:  # pep649-forwa
 _NESTED_PARENT_KINDS = frozenset({IRNodeKind.SUBSECTION, IRNodeKind.PARAGRAPH})
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SpanAnchor:
     """A stable anchor to a sub-section text span.
 
@@ -164,7 +164,7 @@ class SpanAnchor:
         return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SectionAnchors:
     """All span anchors for one section."""
 

@@ -35,7 +35,7 @@ class PhaseReplayGateEvaluation:
     forbidden_present: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PhaseLocalReplayGate:
     """A phase-owned proof that one matched claim may be replay-authorizing.
 

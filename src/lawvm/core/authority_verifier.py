@@ -346,7 +346,7 @@ def _tuple_of_hashes(value, field_name: str) -> tuple[str, ...]:
     return tuple(_hash(item, f"{field_name}[{index}]") for index, item in enumerate(value))
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AccountLeaf:
     """One semantic account leaf, with its root derived locally.
 
@@ -396,7 +396,7 @@ class AccountLeaf:
         return leaf_hash(_ACCOUNT_LEAF_DOMAIN, self._body())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PrimitiveAccountObservation:
     """A primitive, independently owned observation used to rebuild actual state.
 
@@ -622,7 +622,7 @@ class ExactStateSnapshot:
         return leaf_hash(_STATE_HEAD_DOMAIN, self._head_body())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class IndependentVerifierInput:
     """All exact-context inputs to one independent check.
 
@@ -689,7 +689,7 @@ class IndependentVerifierInput:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class VerificationResidual:
     code: VerificationIssueCode
     detail: str
@@ -705,7 +705,7 @@ class VerificationResidual:
             raise ValueError("AF1/AF2 verification residuals are always blocking")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class IndependentVerificationReport:
     """Independent-verifier report.  ``status`` is derived, never caller-set."""
 
@@ -1119,7 +1119,7 @@ class AuthorityPolicy:
         return leaf_hash(_POLICY_DOMAIN, self._body())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AuthorityPolicyQualificationResidual:
     """One structural policy-contract residual.
 
@@ -1144,7 +1144,7 @@ class AuthorityPolicyQualificationResidual:
         _text(self.detail, "policy qualification residual detail")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AuthorityPolicyQualification:
     """Observation-only qualification of one AF2 acceptance-policy shape.
 
@@ -1236,8 +1236,8 @@ def qualify_authority_policy(
     if policy.policy_root != policy.recompute_root():
         residuals.append(
             AuthorityPolicyQualificationResidual(
-                AuthorityPolicyQualificationIssueCode.POLICY_ROOT_MUTATED,
-                "policy root is stale relative to the policy fields",
+                code=AuthorityPolicyQualificationIssueCode.POLICY_ROOT_MUTATED,
+                detail="policy root is stale relative to the policy fields",
             )
         )
 
@@ -1251,8 +1251,8 @@ def qualify_authority_policy(
     ):
         residuals.append(
             AuthorityPolicyQualificationResidual(
-                AuthorityPolicyQualificationIssueCode.POLICY_SHAPE_INVALID,
-                "policy_id must be stripped NFC text",
+                code=AuthorityPolicyQualificationIssueCode.POLICY_SHAPE_INVALID,
+                detail="policy_id must be stripped NFC text",
             )
         )
     if type(trusted_verifiers) is not tuple or any(
@@ -1264,8 +1264,8 @@ def qualify_authority_policy(
     ):
         residuals.append(
             AuthorityPolicyQualificationResidual(
-                AuthorityPolicyQualificationIssueCode.POLICY_SHAPE_INVALID,
-                "trusted_verifier_ids must be a tuple of stripped non-empty strings",
+                code=AuthorityPolicyQualificationIssueCode.POLICY_SHAPE_INVALID,
+                detail="trusted_verifier_ids must be a tuple of stripped non-empty strings",
             )
         )
         trusted_verifiers = ()
@@ -1278,8 +1278,8 @@ def qualify_authority_policy(
     ):
         residuals.append(
             AuthorityPolicyQualificationResidual(
-                AuthorityPolicyQualificationIssueCode.POLICY_SHAPE_INVALID,
-                "trusted_protocol_ids must be a tuple of stripped non-empty strings",
+                code=AuthorityPolicyQualificationIssueCode.POLICY_SHAPE_INVALID,
+                detail="trusted_protocol_ids must be a tuple of stripped non-empty strings",
             )
         )
         trusted_protocols = ()
@@ -1287,36 +1287,36 @@ def qualify_authority_policy(
     if len(trusted_verifiers) != len(set(trusted_verifiers)):
         residuals.append(
             AuthorityPolicyQualificationResidual(
-                AuthorityPolicyQualificationIssueCode.VERIFIER_SET_DUPLICATED,
-                "trusted_verifier_ids repeats an implementation identity",
+                code=AuthorityPolicyQualificationIssueCode.VERIFIER_SET_DUPLICATED,
+                detail="trusted_verifier_ids repeats an implementation identity",
             )
         )
     if len(trusted_protocols) != len(set(trusted_protocols)):
         residuals.append(
             AuthorityPolicyQualificationResidual(
-                AuthorityPolicyQualificationIssueCode.PROTOCOL_SET_DUPLICATED,
-                "trusted_protocol_ids repeats a protocol identity",
+                code=AuthorityPolicyQualificationIssueCode.PROTOCOL_SET_DUPLICATED,
+                detail="trusted_protocol_ids repeats a protocol identity",
             )
         )
     if trusted_protocols != (AUTHORITY_FOUNDATION_PROTOCOL_ID,):
         residuals.append(
             AuthorityPolicyQualificationResidual(
-                AuthorityPolicyQualificationIssueCode.PROTOCOL_SET_NOT_CANONICAL,
-                "AF2 model policy must name exactly its checker-owned protocol",
+                code=AuthorityPolicyQualificationIssueCode.PROTOCOL_SET_NOT_CANONICAL,
+                detail="AF2 model policy must name exactly its checker-owned protocol",
             )
         )
     if verifier_id not in trusted_verifiers:
         residuals.append(
             AuthorityPolicyQualificationResidual(
-                AuthorityPolicyQualificationIssueCode.VERIFIER_NOT_TRUSTED,
-                f"verifier {verifier_id!r} is not listed by the policy",
+                code=AuthorityPolicyQualificationIssueCode.VERIFIER_NOT_TRUSTED,
+                detail=f"verifier {verifier_id!r} is not listed by the policy",
             )
         )
     if protocol_id != AUTHORITY_FOUNDATION_PROTOCOL_ID or protocol_id not in trusted_protocols:
         residuals.append(
             AuthorityPolicyQualificationResidual(
-                AuthorityPolicyQualificationIssueCode.PROTOCOL_NOT_TRUSTED,
-                f"protocol {protocol_id!r} is not admitted by the policy",
+                code=AuthorityPolicyQualificationIssueCode.PROTOCOL_NOT_TRUSTED,
+                detail=f"protocol {protocol_id!r} is not admitted by the policy",
             )
         )
 
@@ -1328,7 +1328,7 @@ def qualify_authority_policy(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PolicyAssessmentResidual:
     code: AuthorityPolicyAssessmentIssueCode
     detail: str
@@ -1339,7 +1339,7 @@ class PolicyAssessmentResidual:
         _text(self.detail, "policy residual detail")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AuthorityPolicyAssessment:
     """Separate policy result; status is derived from typed residuals."""
 
@@ -1419,36 +1419,69 @@ def assess_verification(
     if fresh_report.report_root != report.report_root:
         residuals.append(
             PolicyAssessmentResidual(
-                AuthorityPolicyAssessmentIssueCode.REPORT_TAMPERED,
-                "report does not equal the fresh independent check for this input",
+                code=AuthorityPolicyAssessmentIssueCode.REPORT_TAMPERED,
+                detail="report does not equal the fresh independent check for this input",
             )
         )
     if report.report_root != report.recompute_report_root():
-        residuals.append(PolicyAssessmentResidual(AuthorityPolicyAssessmentIssueCode.REPORT_TAMPERED, "verification report root is stale"))
+        residuals.append(
+            PolicyAssessmentResidual(
+                code=AuthorityPolicyAssessmentIssueCode.REPORT_TAMPERED,
+                detail="verification report root is stale",
+            )
+        )
     if report.input_binding_root != value.recompute_binding_root():
-        residuals.append(PolicyAssessmentResidual(AuthorityPolicyAssessmentIssueCode.REPORT_BINDING_MISMATCH, "report is not bound to this exact verifier input"))
+        residuals.append(
+            PolicyAssessmentResidual(
+                code=AuthorityPolicyAssessmentIssueCode.REPORT_BINDING_MISMATCH,
+                detail="report is not bound to this exact verifier input",
+            )
+        )
     if report.status is not VerificationStatus.VERIFIED:
-        residuals.append(PolicyAssessmentResidual(AuthorityPolicyAssessmentIssueCode.VERIFICATION_NOT_VERIFIED, f"verification status is {report.status.value}"))
+        residuals.append(
+            PolicyAssessmentResidual(
+                code=AuthorityPolicyAssessmentIssueCode.VERIFICATION_NOT_VERIFIED,
+                detail=f"verification status is {report.status.value}",
+            )
+        )
     if value.verifier_id not in policy.trusted_verifier_ids:
-        residuals.append(PolicyAssessmentResidual(AuthorityPolicyAssessmentIssueCode.VERIFIER_NOT_TRUSTED, f"verifier {value.verifier_id!r} is not trusted by policy"))
+        residuals.append(
+            PolicyAssessmentResidual(
+                code=AuthorityPolicyAssessmentIssueCode.VERIFIER_NOT_TRUSTED,
+                detail=f"verifier {value.verifier_id!r} is not trusted by policy",
+            )
+        )
     if value.protocol_id != AUTHORITY_FOUNDATION_PROTOCOL_ID or value.protocol_id not in policy.trusted_protocol_ids:
-        residuals.append(PolicyAssessmentResidual(AuthorityPolicyAssessmentIssueCode.PROTOCOL_NOT_TRUSTED, f"protocol {value.protocol_id!r} is not trusted by policy"))
+        residuals.append(
+            PolicyAssessmentResidual(
+                code=AuthorityPolicyAssessmentIssueCode.PROTOCOL_NOT_TRUSTED,
+                detail=f"protocol {value.protocol_id!r} is not trusted by policy",
+            )
+        )
     if policy.policy_root != policy.recompute_root():
-        residuals.append(PolicyAssessmentResidual(AuthorityPolicyAssessmentIssueCode.POLICY_ROOT_MUTATED, "policy root is stale"))
+        residuals.append(
+            PolicyAssessmentResidual(
+                code=AuthorityPolicyAssessmentIssueCode.POLICY_ROOT_MUTATED,
+                detail="policy root is stale",
+            )
+        )
     if not policy_qualification.structurally_valid:
         residuals.append(
             PolicyAssessmentResidual(
-                AuthorityPolicyAssessmentIssueCode.POLICY_CONTRACT_UNQUALIFIED,
-                "policy qualification is blocked by: "
-                + ", ".join(
-                    residual.code.value for residual in policy_qualification.residuals
+                code=AuthorityPolicyAssessmentIssueCode.POLICY_CONTRACT_UNQUALIFIED,
+                detail=(
+                    "policy qualification is blocked by: "
+                    + ", ".join(
+                        residual.code.value
+                        for residual in policy_qualification.residuals
+                    )
                 ),
             )
         )
     residuals.append(
         PolicyAssessmentResidual(
-            AuthorityPolicyAssessmentIssueCode.POLICY_OWNER_UNBOUND,
-            "AuthorityPolicy is caller-constructed model evidence; no accepted local verifier-policy owner is bound",
+            code=AuthorityPolicyAssessmentIssueCode.POLICY_OWNER_UNBOUND,
+            detail="AuthorityPolicy is caller-constructed model evidence; no accepted local verifier-policy owner is bound",
         )
     )
     return AuthorityPolicyAssessment(
@@ -1461,7 +1494,7 @@ def assess_verification(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AuthorityAuthorizationProjection:
     """Non-granting projection into the shared authorization evidence carrier."""
 
@@ -1565,7 +1598,7 @@ class AuthorityAdmissionRequest:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AdmissionResidual:
     code: AuthorityAdmissionIssueCode
     detail: str
@@ -1576,7 +1609,7 @@ class AdmissionResidual:
         _text(self.detail, "admission residual detail")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AuthorityAdmissionDecision:
     """A phase-local result, not a reusable permit or capability."""
 
@@ -1643,76 +1676,122 @@ def evaluate_authority_admission(request: AuthorityAdmissionRequest) -> Authorit
     fresh_assessment = assess_verification(fresh_report, request.verifier_input, request.policy)
     fresh_projection = build_execution_authorization_projection(fresh_assessment)
     if request.request_binding_root != request.recompute_binding_root():
-        residuals.append(AdmissionResidual(AuthorityAdmissionIssueCode.INPUT_RECHECK_FAILED, "admission request binding root is stale"))
+        residuals.append(
+            AdmissionResidual(
+                code=AuthorityAdmissionIssueCode.INPUT_RECHECK_FAILED,
+                detail="admission request binding root is stale",
+            )
+        )
     if fresh_report.report_root != request.report.report_root:
-        residuals.append(AdmissionResidual(AuthorityAdmissionIssueCode.REPORT_REPLACED, "report changed at admission"))
+        residuals.append(
+            AdmissionResidual(
+                code=AuthorityAdmissionIssueCode.REPORT_REPLACED,
+                detail="report changed at admission",
+            )
+        )
     if fresh_assessment.assessment_root != request.assessment.assessment_root:
-        residuals.append(AdmissionResidual(AuthorityAdmissionIssueCode.ASSESSMENT_REPLACED, "policy assessment changed at admission"))
+        residuals.append(
+            AdmissionResidual(
+                code=AuthorityAdmissionIssueCode.ASSESSMENT_REPLACED,
+                detail="policy assessment changed at admission",
+            )
+        )
     if fresh_projection != request.projection:
-        residuals.append(AdmissionResidual(AuthorityAdmissionIssueCode.AUTHORIZATION_PROJECTION_MISMATCH, "authorization projection is not the fresh non-granting projection"))
+        residuals.append(
+            AdmissionResidual(
+                code=AuthorityAdmissionIssueCode.AUTHORIZATION_PROJECTION_MISMATCH,
+                detail="authorization projection is not the fresh non-granting projection",
+            )
+        )
     if fresh_report.status is not VerificationStatus.VERIFIED:
-        residuals.append(AdmissionResidual(AuthorityAdmissionIssueCode.EXACT_SUBJECT_REQUIRED, "fresh independent check did not prove exact subject/state"))
+        residuals.append(
+            AdmissionResidual(
+                code=AuthorityAdmissionIssueCode.EXACT_SUBJECT_REQUIRED,
+                detail="fresh independent check did not prove exact subject/state",
+            )
+        )
     if fresh_assessment.status is not AuthorityPolicyAssessmentStatus.ACCEPTED:
-        residuals.append(AdmissionResidual(AuthorityAdmissionIssueCode.POLICY_ASSESSMENT_REQUIRED, "fresh policy assessment is not accepted"))
+        residuals.append(
+            AdmissionResidual(
+                code=AuthorityAdmissionIssueCode.POLICY_ASSESSMENT_REQUIRED,
+                detail="fresh policy assessment is not accepted",
+            )
+        )
     if request.verifier_input.expected_subject.recompute_root() != request.verifier_input.actual_subject.recompute_root():
-        residuals.append(AdmissionResidual(AuthorityAdmissionIssueCode.EXACT_SUBJECT_REQUIRED, "exact subject roots differ"))
+        residuals.append(
+            AdmissionResidual(
+                code=AuthorityAdmissionIssueCode.EXACT_SUBJECT_REQUIRED,
+                detail="exact subject roots differ",
+            )
+        )
     if request.verifier_input.expected_state.recompute_head_id() != request.verifier_input.actual_state.recompute_head_id():
-        residuals.append(AdmissionResidual(AuthorityAdmissionIssueCode.EXACT_STATE_REQUIRED, "exact state-head identities differ"))
+        residuals.append(
+            AdmissionResidual(
+                code=AuthorityAdmissionIssueCode.EXACT_STATE_REQUIRED,
+                detail="exact state-head identities differ",
+            )
+        )
     residuals.extend(
         (
             AdmissionResidual(
-                AuthorityAdmissionIssueCode.ACTIVE_APPLY_TRANSACTION_OWNER_UNBOUND,
-                "no owner binds the verifier evidence to the active apply transaction before its first provisional write",
+                code=AuthorityAdmissionIssueCode.ACTIVE_APPLY_TRANSACTION_OWNER_UNBOUND,
+                detail="no owner binds the verifier evidence to the active apply transaction before its first provisional write",
             ),
             AdmissionResidual(
-                AuthorityAdmissionIssueCode.CALLER_ADMISSION_CALLBACK_FORBIDDEN,
-                "a caller-supplied phase-local validator callback cannot own trusted-kernel admission",
+                code=AuthorityAdmissionIssueCode.CALLER_ADMISSION_CALLBACK_FORBIDDEN,
+                detail="a caller-supplied phase-local validator callback cannot own trusted-kernel admission",
             ),
             AdmissionResidual(
-                AuthorityAdmissionIssueCode.PORTABLE_AUTHORIZATION_CARRIER_FORBIDDEN,
-                "ExecutionAuthorization and other portable assessment carriers cannot authorize reservation or mutation",
+                code=AuthorityAdmissionIssueCode.PORTABLE_AUTHORIZATION_CARRIER_FORBIDDEN,
+                detail="ExecutionAuthorization and other portable assessment carriers cannot authorize reservation or mutation",
             ),
             AdmissionResidual(
-                AuthorityAdmissionIssueCode.TRUSTED_KERNEL_OWNER_UNRATIFIED,
-                "the process-local reservation and admission owner has not been ratified",
+                code=AuthorityAdmissionIssueCode.TRUSTED_KERNEL_OWNER_UNRATIFIED,
+                detail="the process-local reservation and admission owner has not been ratified",
             ),
             AdmissionResidual(
-                AuthorityAdmissionIssueCode.VERIFIER_POLICY_OWNER_UNBOUND,
-                "the accepted verifier and local admission policy have no owner-controlled registry",
+                code=AuthorityAdmissionIssueCode.VERIFIER_POLICY_OWNER_UNBOUND,
+                detail="the accepted verifier and local admission policy have no owner-controlled registry",
             ),
             AdmissionResidual(
-                AuthorityAdmissionIssueCode.EXACT_HEAD_GENERATION_CAS_OWNER_UNBOUND,
-                "no maintained production owner binds exact-head/generation CAS to "
-                "reservation and commit; the banked mechanism model is not that owner",
+                code=AuthorityAdmissionIssueCode.EXACT_HEAD_GENERATION_CAS_OWNER_UNBOUND,
+                detail=(
+                    "no maintained production owner binds exact-head/generation CAS to "
+                    "reservation and commit; the banked mechanism model is not that owner"
+                ),
             ),
             AdmissionResidual(
-                AuthorityAdmissionIssueCode.NAMESPACE_ISOLATION_UNPROVED,
-                "provisional execution is not proved isolated from canonical namespace head and history views",
+                code=AuthorityAdmissionIssueCode.NAMESPACE_ISOLATION_UNPROVED,
+                detail="provisional execution is not proved isolated from canonical namespace head and history views",
             ),
             AdmissionResidual(
-                AuthorityAdmissionIssueCode.DURABLE_NAMESPACE_STORE_UNBOUND,
-                "no maintained production namespace-store owner binds crash-safe "
-                "head/history publication to this admission path",
+                code=AuthorityAdmissionIssueCode.DURABLE_NAMESPACE_STORE_UNBOUND,
+                detail=(
+                    "no maintained production namespace-store owner binds crash-safe "
+                    "head/history publication to this admission path"
+                ),
             ),
             AdmissionResidual(
-                AuthorityAdmissionIssueCode.CRASH_RECOVERY_CONTRACT_UNPROVED,
-                "the banked model witnesses do not prove a production old-or-new "
-                "recovery contract or bind reservation consumption into this path",
+                code=AuthorityAdmissionIssueCode.CRASH_RECOVERY_CONTRACT_UNPROVED,
+                detail=(
+                    "the banked model witnesses do not prove a production old-or-new "
+                    "recovery contract or bind reservation consumption into this path"
+                ),
             ),
             AdmissionResidual(
-                AuthorityAdmissionIssueCode.CURRENT_DEPENDENCY_RECHECK_OWNER_UNBOUND,
-                "no owner rechecks live source/status/policy dependency heads at reservation, first write, and commit",
+                code=AuthorityAdmissionIssueCode.CURRENT_DEPENDENCY_RECHECK_OWNER_UNBOUND,
+                detail="no owner rechecks live source/status/policy dependency heads at reservation, first write, and commit",
             ),
             AdmissionResidual(
-                AuthorityAdmissionIssueCode.HISTORY_RELIANCE_OWNER_UNBOUND,
-                "namespace history and current policy-scoped reliance have no separate query owners",
+                code=AuthorityAdmissionIssueCode.HISTORY_RELIANCE_OWNER_UNBOUND,
+                detail="namespace history and current policy-scoped reliance have no separate query owners",
             ),
         )
     )
     residuals.append(
         AdmissionResidual(
-            AuthorityAdmissionIssueCode.MODEL_ONLY_BRIDGE_BLOCKED,
-            "AF3--AF6 remain blocked by the typed prerequisite residuals on this decision",
+            code=AuthorityAdmissionIssueCode.MODEL_ONLY_BRIDGE_BLOCKED,
+            detail="AF3--AF6 remain blocked by the typed prerequisite residuals on this decision",
         )
     )
     return AuthorityAdmissionDecision(

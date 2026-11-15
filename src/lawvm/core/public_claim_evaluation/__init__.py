@@ -529,7 +529,7 @@ def manifest_rules(manifest: ClaimSurfaceManifest) -> tuple[PublicClaimRule, ...
     return tuple(rule_for_claim(manifest, claim) for claim in manifest.claims)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClaimIssue:
     code: ClaimIssueCode
     subject: str
@@ -713,7 +713,7 @@ class RootEqualityObservation:
         _require_hash(self.observed_root, "RootEqualityObservation.observed_root")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AtomicAssessment:
     atom: AtomicClaimKind
     verdict: EvaluationVerdict
@@ -968,7 +968,7 @@ class PublicClaimEvaluationReport:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimEvaluationRebuild:
     """Result of rederiving a report from its immutable typed rows.
 
@@ -1079,9 +1079,9 @@ def assess_atom(
             verdict=EvaluationVerdict.UNSUPPORTED,
             issues=(
                 ClaimIssue(
-                    ClaimIssueCode.EVALUATOR_UNSUPPORTED,
-                    atom.value,
-                    "this foundation has no independently owned evaluator for the atom",
+                    code=ClaimIssueCode.EVALUATOR_UNSUPPORTED,
+                    subject=atom.value,
+                    detail="this foundation has no independently owned evaluator for the atom",
                 ),
             ),
         )
@@ -1092,9 +1092,9 @@ def assess_atom(
             verdict=EvaluationVerdict.UNSUPPORTED,
             issues=(
                 ClaimIssue(
-                    ClaimIssueCode.EVALUATOR_UNSUPPORTED,
-                    atom.value,
-                    "the relying policy names no evaluator contract for this atomic proposition",
+                    code=ClaimIssueCode.EVALUATOR_UNSUPPORTED,
+                    subject=atom.value,
+                    detail="the relying policy names no evaluator contract for this atomic proposition",
                 ),
             ),
         )
@@ -1121,39 +1121,39 @@ def assess_atom(
     if invalid_matching:
         issues.append(
             ClaimIssue(
-                ClaimIssueCode.RESULT_ROOT_MISMATCH,
-                atom.value,
-                f"ignored {len(invalid_matching)} trusted result(s) whose result_id does not rederive from the typed body",
+                code=ClaimIssueCode.RESULT_ROOT_MISMATCH,
+                subject=atom.value,
+                detail=f"ignored {len(invalid_matching)} trusted result(s) whose result_id does not rederive from the typed body",
             )
         )
     if untrusted:
         issues.append(
             ClaimIssue(
-                ClaimIssueCode.UNTRUSTED_RESULT_IGNORED,
-                atom.value,
-                f"ignored {len(untrusted)} result(s) from evaluator contracts not selected by policy",
+                code=ClaimIssueCode.UNTRUSTED_RESULT_IGNORED,
+                subject=atom.value,
+                detail=f"ignored {len(untrusted)} result(s) from evaluator contracts not selected by policy",
             )
         )
     if not matching:
         if invalid_matching:
             return AtomicAssessment(
-                atom,
-                EvaluationVerdict.INVALID,
+                atom=atom,
+                verdict=EvaluationVerdict.INVALID,
                 reason_codes=(ClaimIssueCode.RESULT_ROOT_MISMATCH.value,),
                 issues=tuple(issues),
             )
         issues.append(
             ClaimIssue(
-                ClaimIssueCode.TRUSTED_RESULT_MISSING,
-                atom.value,
-                "no result exists for the evaluator contract selected by policy",
+                code=ClaimIssueCode.TRUSTED_RESULT_MISSING,
+                subject=atom.value,
+                detail="no result exists for the evaluator contract selected by policy",
             )
         )
-        return AtomicAssessment(atom, EvaluationVerdict.NOT_COMPUTED, issues=tuple(issues))
+        return AtomicAssessment(atom=atom, verdict=EvaluationVerdict.NOT_COMPUTED, issues=tuple(issues))
     if invalid_matching:
         return AtomicAssessment(
-            atom,
-            EvaluationVerdict.INVALID,
+            atom=atom,
+            verdict=EvaluationVerdict.INVALID,
             result_ids=tuple(sorted(result.result_id for result in matching)),
             reason_codes=(ClaimIssueCode.RESULT_ROOT_MISMATCH.value,),
             issues=tuple(issues),
@@ -1173,7 +1173,7 @@ def assess_atom(
             verdict = min(verdicts, key=lambda item: _PRECEDENCE[item])
             code = ClaimIssueCode.DUPLICATE_CURRENT_RESULT
             detail = "more than one current result exists for one selected evaluator contract"
-        issues.append(ClaimIssue(code, atom.value, detail))
+        issues.append(ClaimIssue(code=code, subject=atom.value, detail=detail))
     else:
         verdict = matching[0].verdict
     return AtomicAssessment(
@@ -1244,9 +1244,9 @@ def evaluate_claim(
             evaluator_verdict=EvaluationVerdict.INVALID,
             issues=(
                 ClaimIssue(
-                    ClaimIssueCode.CONTEXT_ID_MISMATCH,
-                    claim.claim_id,
-                    "context_id does not rederive from the exact typed context bindings",
+                    code=ClaimIssueCode.CONTEXT_ID_MISMATCH,
+                    subject=claim.claim_id,
+                    detail="context_id does not rederive from the exact typed context bindings",
                 ),
             ),
             non_guarantees=rule.non_guarantees,
@@ -1255,18 +1255,18 @@ def evaluate_claim(
     if context.kind not in rule.allowed_context_kinds:
         issues.append(
             ClaimIssue(
-                ClaimIssueCode.CONTEXT_KIND_MISMATCH,
-                context.context_id,
-                f"claim {rule.claim_id!r} does not admit context kind {context.kind.value!r}",
+                code=ClaimIssueCode.CONTEXT_KIND_MISMATCH,
+                subject=context.context_id,
+                detail=f"claim {rule.claim_id!r} does not admit context kind {context.kind.value!r}",
             )
         )
     for binding_key in rule.required_context_bindings:
         if not context.has(binding_key):
             issues.append(
                 ClaimIssue(
-                    ClaimIssueCode.CONTEXT_BINDING_MISSING,
-                    binding_key,
-                    f"claim {rule.claim_id!r} requires context binding {binding_key!r}",
+                    code=ClaimIssueCode.CONTEXT_BINDING_MISSING,
+                    subject=binding_key,
+                    detail=f"claim {rule.claim_id!r} requires context binding {binding_key!r}",
                 )
             )
     requirements = tuple(
@@ -1283,9 +1283,9 @@ def evaluate_claim(
         verdict = EvaluationVerdict.NOT_COMPUTED
         issues.append(
             ClaimIssue(
-                ClaimIssueCode.TRUSTED_RESULT_MISSING,
-                rule.claim_id,
-                "the declaration has no ratified required evaluator atoms in this foundation tranche",
+                code=ClaimIssueCode.TRUSTED_RESULT_MISSING,
+                subject=rule.claim_id,
+                detail="the declaration has no ratified required evaluator atoms in this foundation tranche",
             )
         )
     elif all(item.verdict in _POSITIVE for item in requirements):
@@ -1303,9 +1303,9 @@ def evaluate_claim(
         if assessment.verdict not in _POSITIVE:
             issues.append(
                 ClaimIssue(
-                    _reason_for(assessment.verdict),
-                    assessment.atom.value,
-                    f"required atomic proposition is {assessment.verdict.value}",
+                    code=_reason_for(assessment.verdict),
+                    subject=assessment.atom.value,
+                    detail=f"required atomic proposition is {assessment.verdict.value}",
                 )
             )
         issues.extend(assessment.issues)
@@ -1941,18 +1941,18 @@ def rebuild_public_claim_evaluation_report(
     if report.report_root != rebuilt.report_root:
         issues.append(
             ClaimIssue(
-                ClaimIssueCode.REPORT_ROOT_MISMATCH,
-                report.report_root,
-                "report_root does not rederive from the committed report rows",
+                code=ClaimIssueCode.REPORT_ROOT_MISMATCH,
+                subject=report.report_root,
+                detail="report_root does not rederive from the committed report rows",
             )
         )
     if manifest is not None:
         if report.manifest_root != manifest.manifest_root:
             issues.append(
                 ClaimIssue(
-                    ClaimIssueCode.REPORT_MANIFEST_MISMATCH,
-                    report.manifest_root,
-                    "report manifest root differs from the supplied declaration manifest",
+                    code=ClaimIssueCode.REPORT_MANIFEST_MISMATCH,
+                    subject=report.manifest_root,
+                    detail="report manifest root differs from the supplied declaration manifest",
                 )
             )
         declared = set(manifest.claim_ids)
@@ -1960,34 +1960,34 @@ def rebuild_public_claim_evaluation_report(
             if row.claim_id not in declared:
                 issues.append(
                     ClaimIssue(
-                        ClaimIssueCode.UNKNOWN_CLAIM,
-                        row.claim_id,
-                        "report row is not declared by the supplied ClaimSurfaceManifest",
+                        code=ClaimIssueCode.UNKNOWN_CLAIM,
+                        subject=row.claim_id,
+                        detail="report row is not declared by the supplied ClaimSurfaceManifest",
                     )
                 )
         for rejection in report.rejections:
             if rejection.claim_id not in declared:
                 issues.append(
                     ClaimIssue(
-                        ClaimIssueCode.UNKNOWN_CLAIM,
-                        rejection.claim_id,
-                        "report rejection is not declared by the supplied ClaimSurfaceManifest",
+                        code=ClaimIssueCode.UNKNOWN_CLAIM,
+                        subject=rejection.claim_id,
+                        detail="report rejection is not declared by the supplied ClaimSurfaceManifest",
                     )
                 )
     if context is not None and report.context_id != context.context_id:
         issues.append(
             ClaimIssue(
-                ClaimIssueCode.REPORT_CONTEXT_MISMATCH,
-                report.context_id,
-                "report context id differs from the supplied ClaimContext",
+                code=ClaimIssueCode.REPORT_CONTEXT_MISMATCH,
+                subject=report.context_id,
+                detail="report context id differs from the supplied ClaimContext",
             )
         )
     if policy is not None and report.policy_root != policy.policy_root:
         issues.append(
             ClaimIssue(
-                ClaimIssueCode.REPORT_POLICY_MISMATCH,
-                report.policy_root,
-                "report policy root differs from the supplied PublicClaimPolicy",
+                code=ClaimIssueCode.REPORT_POLICY_MISMATCH,
+                subject=report.policy_root,
+                detail="report policy root differs from the supplied PublicClaimPolicy",
             )
         )
     return PublicClaimEvaluationRebuild(

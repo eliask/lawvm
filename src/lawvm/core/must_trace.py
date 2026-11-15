@@ -123,7 +123,7 @@ class MustTraceError(ValueError):
     """A MUST-trace object violates a v0 schema invariant."""
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MustClause:
     """``lawvm.must_clause.v0`` — one normative MUST mapped to one target.
 

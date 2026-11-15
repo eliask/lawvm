@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from lawvm.core.ir import LegalAddress
     from lawvm.core.mutation_boundary import TreePath
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExpiryOverride:
     """One link in a temporary amendment's expiry extension chain."""
 
@@ -302,7 +302,7 @@ def unique_byte_run_texts(raw_bytes: bytes, candidate_texts: list[str]) -> list[
     ]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationSource:
     """Provenance for a legal operation.
 
@@ -355,7 +355,7 @@ class OperationSource:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MigrationEvent:
     """Address continuity through an explicit migration event."""
 

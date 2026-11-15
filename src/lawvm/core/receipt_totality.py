@@ -84,7 +84,7 @@ ReceiptTotalityFindingArm = Literal[
 ]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ReceiptLedgerEntry:
     """One per-op outcome in the accumulated receipt ledger.
 
@@ -156,7 +156,7 @@ class ReceiptLedgerEntry:
                 )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ReceiptTotalityReport:
     """The result of running the receipt-totality contract over a ledger.
 

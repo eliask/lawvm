@@ -91,7 +91,7 @@ def _validate_required_iso_date(value: str, *, field: str) -> None:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ActivationRule:
     """Typed activation rule for a legal temporal effect."""
 
@@ -158,7 +158,7 @@ _TRIGGER_COVERAGE_STATUSES = frozenset({
 })
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TriggerCoverage:
     """Epistemic coverage record for contingent trigger source searches."""
 
@@ -219,7 +219,7 @@ class TriggerCoverage:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ResolutionFact:
     """Resolution state for a contingent activation rule.
 
@@ -412,7 +412,7 @@ def project_temporal_status(
     return "inactive"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporalScope:
     """Operational scope for a temporal event.
 
@@ -441,7 +441,7 @@ class TemporalScope:
             raise ValueError("TemporalScope.include_future_descendants must be a boolean")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporalOperationSelector:
     """Exact operation identity selected by a cross-effect temporal rewrite."""
 
@@ -488,7 +488,7 @@ class TemporalEventBindingMode(StrEnum):
     SCOPE_STANDALONE = "scope_standalone"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporalEvent:
     """Operational temporal carrier for executable timeline/PIT selection."""
 

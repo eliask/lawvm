@@ -406,7 +406,7 @@ class TextSelector:
             raise ValueError("TextSelector Nth selection requires occurrence >= 1")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TextPatchSpec:
     """Typed text-patch payload carried by text-level operations."""
 
@@ -421,7 +421,7 @@ class TextPatchSpec:
             raise ValueError("TextPatchSpec(kind='delete') must not set replacement")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ParameterUpdateSpec:
     """Typed source-owned parameter family attached to one operation.
 
@@ -490,7 +490,7 @@ class TextSplitChildSpec:
             )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TextSplitSpec:
     """Typed program for wrapping and splitting one existing IR node.
 
@@ -533,7 +533,7 @@ class TextSplitSpec:
                 )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TargetVersionDependency:
     """Typed claim that an op addresses state produced by one cited source.
 
@@ -630,7 +630,7 @@ class OperationOccurrenceDerivation:
             )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalOperation:
     """A single compiled legal state change."""
 
@@ -1011,7 +1011,7 @@ def build_legal_operation_without_scope_confidence(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _ProvisionWriteOriginSeal:
     """Private compile-time binding to the exact LegalOperation occurrence.
 
@@ -1054,7 +1054,7 @@ class _ProvisionWriteOriginSeal:
             raise TypeError("_ProvisionWriteOriginSeal.accepted_operation_root must be a string")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProvisionWriteOrigin:
     """Exact typed origin of one timeline write.
 
@@ -1437,7 +1437,7 @@ def operation_write_origin_or_none(
     return origin if type(origin) is ProvisionWriteOrigin else None
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProvisionVersion:
     """A single version of a provision in the temporal graph."""
 

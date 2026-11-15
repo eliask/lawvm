@@ -46,7 +46,7 @@ class FamilyTransitionEffect(StrEnum):
     APPLICATION_TO_OLD_FACTS = "application_to_old_facts"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FamilyTransitionEffectEvidence:
     """One separately witnessed effect on a work-transition boundary.
 
@@ -321,7 +321,7 @@ class NodeSnapshot:
             raise FamilyValidationError("node text must be a string or None")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FamilyMatch:
     """One evidence-bearing comparison row between two segment baselines."""
 
@@ -339,7 +339,7 @@ class FamilyMatch:
     successor_text: str | None = None
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CrossWorkCorrespondence:
     """A ranked text correspondence observation, never a legal mapping.
 
@@ -446,28 +446,28 @@ def compare_segment_nodes(
         ):
             matches.append(
                 FamilyMatch(
-                    address,
-                    address,
-                    FamilyMatchStatus.CONFLICTING_EVIDENCE,
-                    CONFLICTING_EVIDENCE_RULE_ID,
-                    "equal structural content hash conflicts with unequal normalized text hashes",
-                    (address,),
-                    left.content_hash,
-                    right.content_hash,
-                    left.text_hash,
-                    right.text_hash,
-                    left.text,
-                    right.text,
+                    predecessor_address=address,
+                    successor_address=address,
+                    status=FamilyMatchStatus.CONFLICTING_EVIDENCE,
+                    rule_id=CONFLICTING_EVIDENCE_RULE_ID,
+                    evidence="equal structural content hash conflicts with unequal normalized text hashes",
+                    candidate_addresses=(address,),
+                    predecessor_content_hash=left.content_hash,
+                    successor_content_hash=right.content_hash,
+                    predecessor_text_hash=left.text_hash,
+                    successor_text_hash=right.text_hash,
+                    predecessor_text=left.text,
+                    successor_text=right.text,
                 )
             )
         elif left.content_hash == right.content_hash:
             matches.append(
                 FamilyMatch(
-                    address,
-                    address,
-                    FamilyMatchStatus.SAME_COORDINATE_EQUAL_CONTENT,
-                    EXACT_HASH_RULE_ID,
-                    "exact address and equal structural content hash",
+                    predecessor_address=address,
+                    successor_address=address,
+                    status=FamilyMatchStatus.SAME_COORDINATE_EQUAL_CONTENT,
+                    rule_id=EXACT_HASH_RULE_ID,
+                    evidence="exact address and equal structural content hash",
                     predecessor_content_hash=left.content_hash,
                     successor_content_hash=right.content_hash,
                     predecessor_text_hash=left.text_hash,
@@ -479,11 +479,11 @@ def compare_segment_nodes(
         elif left.text_hash and right.text_hash and left.text_hash == right.text_hash:
             matches.append(
                 FamilyMatch(
-                    address,
-                    address,
-                    FamilyMatchStatus.SAME_COORDINATE_EQUAL_TEXT,
-                    EXACT_TEXT_RULE_ID,
-                    "exact address and equal normalized text hash; structure/metadata differs",
+                    predecessor_address=address,
+                    successor_address=address,
+                    status=FamilyMatchStatus.SAME_COORDINATE_EQUAL_TEXT,
+                    rule_id=EXACT_TEXT_RULE_ID,
+                    evidence="exact address and equal normalized text hash; structure/metadata differs",
                     predecessor_content_hash=left.content_hash,
                     successor_content_hash=right.content_hash,
                     predecessor_text_hash=left.text_hash,
@@ -532,18 +532,18 @@ def compare_segment_nodes(
             consumed_successors.add(right.address)
             matches.append(
                 FamilyMatch(
-                    left.address,
-                    right.address,
-                    FamilyMatchStatus.SAME_CONTENT_CANDIDATE,
-                    CONTENT_CANDIDATE_RULE_ID,
-                    "unique equal structural content hash at a different address; migration not asserted",
-                    (right.address,),
-                    left.content_hash,
-                    right.content_hash,
-                    left.text_hash,
-                    right.text_hash,
-                    left.text,
-                    right.text,
+                    predecessor_address=left.address,
+                    successor_address=right.address,
+                    status=FamilyMatchStatus.SAME_CONTENT_CANDIDATE,
+                    rule_id=CONTENT_CANDIDATE_RULE_ID,
+                    evidence="unique equal structural content hash at a different address; migration not asserted",
+                    candidate_addresses=(right.address,),
+                    predecessor_content_hash=left.content_hash,
+                    successor_content_hash=right.content_hash,
+                    predecessor_text_hash=left.text_hash,
+                    successor_text_hash=right.text_hash,
+                    predecessor_text=left.text,
+                    successor_text=right.text,
                 )
             )
             continue
@@ -558,18 +558,18 @@ def compare_segment_nodes(
             )
             matches.append(
                 FamilyMatch(
-                    left.address,
-                    None,
-                    FamilyMatchStatus.AMBIGUOUS_CONTENT,
-                    AMBIGUOUS_CONTENT_RULE_ID,
-                    f"equal structural content hash is not unique in the {ambiguity_side}",
-                    tuple(sorted(node.address for node in candidates)),
-                    left.content_hash,
-                    None,
-                    left.text_hash,
-                    None,
-                    left.text,
-                    None,
+                    predecessor_address=left.address,
+                    successor_address=None,
+                    status=FamilyMatchStatus.AMBIGUOUS_CONTENT,
+                    rule_id=AMBIGUOUS_CONTENT_RULE_ID,
+                    evidence=f"equal structural content hash is not unique in the {ambiguity_side}",
+                    candidate_addresses=tuple(sorted(node.address for node in candidates)),
+                    predecessor_content_hash=left.content_hash,
+                    successor_content_hash=None,
+                    predecessor_text_hash=left.text_hash,
+                    successor_text_hash=None,
+                    predecessor_text=left.text,
+                    successor_text=None,
                 )
             )
             continue
@@ -597,18 +597,18 @@ def compare_segment_nodes(
             consumed_successors.add(right.address)
             matches.append(
                 FamilyMatch(
-                    left.address,
-                    right.address,
-                    FamilyMatchStatus.SAME_TEXT_CANDIDATE,
-                    TEXT_CANDIDATE_RULE_ID,
-                    "unique equal normalized text hash at a different address; migration not asserted",
-                    (right.address,),
-                    left.content_hash,
-                    right.content_hash,
-                    left.text_hash,
-                    right.text_hash,
-                    left.text,
-                    right.text,
+                    predecessor_address=left.address,
+                    successor_address=right.address,
+                    status=FamilyMatchStatus.SAME_TEXT_CANDIDATE,
+                    rule_id=TEXT_CANDIDATE_RULE_ID,
+                    evidence="unique equal normalized text hash at a different address; migration not asserted",
+                    candidate_addresses=(right.address,),
+                    predecessor_content_hash=left.content_hash,
+                    successor_content_hash=right.content_hash,
+                    predecessor_text_hash=left.text_hash,
+                    successor_text_hash=right.text_hash,
+                    predecessor_text=left.text,
+                    successor_text=right.text,
                 )
             )
         elif text_matches and (len(text_matches) > 1 or predecessor_text_count > 1):
@@ -622,18 +622,18 @@ def compare_segment_nodes(
             )
             matches.append(
                 FamilyMatch(
-                    left.address,
-                    None,
-                    FamilyMatchStatus.AMBIGUOUS_TEXT,
-                    AMBIGUOUS_TEXT_RULE_ID,
-                    f"equal normalized text hash is not unique in the {ambiguity_side}",
-                    tuple(sorted(node.address for node in text_matches)),
-                    left.content_hash,
-                    None,
-                    left.text_hash,
-                    None,
-                    left.text,
-                    None,
+                    predecessor_address=left.address,
+                    successor_address=None,
+                    status=FamilyMatchStatus.AMBIGUOUS_TEXT,
+                    rule_id=AMBIGUOUS_TEXT_RULE_ID,
+                    evidence=f"equal normalized text hash is not unique in the {ambiguity_side}",
+                    candidate_addresses=tuple(sorted(node.address for node in text_matches)),
+                    predecessor_content_hash=left.content_hash,
+                    successor_content_hash=None,
+                    predecessor_text_hash=left.text_hash,
+                    successor_text_hash=None,
+                    predecessor_text=left.text,
+                    successor_text=None,
                 )
             )
         else:
@@ -648,28 +648,28 @@ def compare_segment_nodes(
                 consumed_successors.add(right.address)
                 matches.append(
                     FamilyMatch(
-                        left.address,
-                        right.address,
-                    FamilyMatchStatus.SAME_COORDINATE_DIFFERENT_CONTENT,
-                    SAME_COORDINATE_DIFFERENT_RULE_ID,
-                    "equal coordinate in separate works; content differs and identity is not asserted",
-                        (right.address,),
-                        left.content_hash,
-                        right.content_hash,
-                        left.text_hash,
-                        right.text_hash,
-                        left.text,
-                        right.text,
+                        predecessor_address=left.address,
+                        successor_address=right.address,
+                    status=FamilyMatchStatus.SAME_COORDINATE_DIFFERENT_CONTENT,
+                    rule_id=SAME_COORDINATE_DIFFERENT_RULE_ID,
+                    evidence="equal coordinate in separate works; content differs and identity is not asserted",
+                        candidate_addresses=(right.address,),
+                        predecessor_content_hash=left.content_hash,
+                        successor_content_hash=right.content_hash,
+                        predecessor_text_hash=left.text_hash,
+                        successor_text_hash=right.text_hash,
+                        predecessor_text=left.text,
+                        successor_text=right.text,
                     )
                 )
                 continue
             matches.append(
                 FamilyMatch(
-                    left.address,
-                    None,
-                    FamilyMatchStatus.UNMAPPED_PREDECESSOR,
-                    UNMATCHED_RULE_ID,
-                    "no unique content/text match in successor baseline",
+                    predecessor_address=left.address,
+                    successor_address=None,
+                    status=FamilyMatchStatus.UNMAPPED_PREDECESSOR,
+                    rule_id=UNMATCHED_RULE_ID,
+                    evidence="no unique content/text match in successor baseline",
                     predecessor_content_hash=left.content_hash,
                     predecessor_text_hash=left.text_hash,
                     predecessor_text=left.text,
@@ -685,11 +685,11 @@ def compare_segment_nodes(
             continue
         matches.append(
             FamilyMatch(
-                None,
-                right.address,
-                FamilyMatchStatus.UNMAPPED_SUCCESSOR,
-                UNMATCHED_RULE_ID,
-                "no predecessor address or unique content/text match",
+                predecessor_address=None,
+                successor_address=right.address,
+                status=FamilyMatchStatus.UNMAPPED_SUCCESSOR,
+                rule_id=UNMATCHED_RULE_ID,
+                evidence="no predecessor address or unique content/text match",
                 successor_content_hash=right.content_hash,
                 successor_text_hash=right.text_hash,
                 successor_text=right.text,

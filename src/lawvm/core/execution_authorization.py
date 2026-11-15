@@ -118,7 +118,7 @@ class ExecutionAuthorizationWire(TypedDict):
     detail: dict[str, JsonValue]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExecutionAuthorization:
     """Non-granting evidence-policy assessment for one subject.
 
@@ -805,7 +805,7 @@ _EVID_AUTHORITY_AUDIT_STAGE = "apply_authority_audit"
 _EVID_AUTHORITY_AUDIT_OWNER = "execution_authorization"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ObservationPromotedToAuthority:
     """One observation-role finding kind that was cited as an authority source.
 

@@ -149,7 +149,7 @@ class CNFNodeIdentityBinding:
         object.__setattr__(self, "occupancy", occupancy)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFAdapterResidual:
     """One adapter-owned blocker with a tree locator witness."""
 
@@ -200,7 +200,7 @@ class CNFAdapterResidual:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFIdentityLocatorConsumption:
     """Evidence that a source eId/id was consumed beside an owner binding."""
 
@@ -236,7 +236,7 @@ class CNFIdentityLocatorConsumption:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFSelectedStateAdapterResult:
     """Re-derivable adapter output and its qualification residuals."""
 
@@ -316,7 +316,7 @@ class CNFSelectedStateAdapterResult:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFSelectedStateProjection:
     """Adapter output paired with the existing constructive CNF projection."""
 
@@ -327,7 +327,7 @@ class CNFSelectedStateProjection:
     replay_authorized: ClassVar[bool] = False
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _NodeVisit:
     node: IRNode
     parent: IRNode | None
@@ -357,20 +357,20 @@ def _walk_ir_tree(
         if node_key in active:
             residuals.append(
                 CNFAdapterResidual(
-                    CNFAdapterResidualCode.STRUCTURAL_CYCLE,
-                    locator,
-                    "materialized IR tree repeats an ancestor object",
-                    str(node.kind),
+                    code=CNFAdapterResidualCode.STRUCTURAL_CYCLE,
+                    locator=locator,
+                    detail="materialized IR tree repeats an ancestor object",
+                    node_kind=str(node.kind),
                 )
             )
             continue
         if node_key in seen:
             residuals.append(
                 CNFAdapterResidual(
-                    CNFAdapterResidualCode.STRUCTURAL_ALIAS,
-                    locator,
-                    "materialized IR graph reuses one node under multiple parents",
-                    str(node.kind),
+                    code=CNFAdapterResidualCode.STRUCTURAL_ALIAS,
+                    locator=locator,
+                    detail="materialized IR graph reuses one node under multiple parents",
+                    node_kind=str(node.kind),
                 )
             )
             continue
@@ -384,10 +384,10 @@ def _walk_ir_tree(
             if type(child) is not IRNode:
                 residuals.append(
                     CNFAdapterResidual(
-                        CNFAdapterResidualCode.INVALID_CHILD,
-                        child_locator,
-                        "IRNode child is not exactly IRNode",
-                        str(node.kind),
+                        code=CNFAdapterResidualCode.INVALID_CHILD,
+                        locator=child_locator,
+                        detail="IRNode child is not exactly IRNode",
+                        node_kind=str(node.kind),
                     )
                 )
                 continue
@@ -414,17 +414,21 @@ def _attribute_rows(
         if type(name) is not str or not name:
             residuals.append(
                 CNFAdapterResidual(
-                    CNFAdapterResidualCode.INVALID_ATTRIBUTE_NAME,
-                    locator,
-                    "IRNode attribute name is not a non-empty string",
-                    str(node.kind),
+                    code=CNFAdapterResidualCode.INVALID_ATTRIBUTE_NAME,
+                    locator=locator,
+                    detail="IRNode attribute name is not a non-empty string",
+                    node_kind=str(node.kind),
                 )
             )
             continue
         if name in _IDENTITY_LOCATOR_ATTRIBUTES:
             if has_binding and type(value) is str and value.strip():
                 consumptions.append(
-                    CNFIdentityLocatorConsumption(locator, name, value)
+            CNFIdentityLocatorConsumption(
+                locator=locator,
+                attribute_name=name,
+                value=value,
+            )
                 )
             elif not has_binding:
                 # The missing identity binding residual below owns this case;
@@ -433,20 +437,20 @@ def _attribute_rows(
             else:
                 residuals.append(
                     CNFAdapterResidual(
-                        CNFAdapterResidualCode.INVALID_IDENTITY_LOCATOR,
-                        locator,
-                        f"{name} locator is not a non-empty string",
-                        str(node.kind),
+                        code=CNFAdapterResidualCode.INVALID_IDENTITY_LOCATOR,
+                        locator=locator,
+                        detail=f"{name} locator is not a non-empty string",
+                        node_kind=str(node.kind),
                     )
                 )
             continue
         if not _is_json_value(value):
             residuals.append(
                 CNFAdapterResidual(
-                    CNFAdapterResidualCode.NON_CANONICAL_ATTRIBUTE,
-                    locator,
-                    f"attribute {name!r} is not canonical JSON",
-                    str(node.kind),
+                    code=CNFAdapterResidualCode.NON_CANONICAL_ATTRIBUTE,
+                    locator=locator,
+                    detail=f"attribute {name!r} is not canonical JSON",
+                    node_kind=str(node.kind),
                 )
             )
             continue
@@ -505,19 +509,19 @@ def adapt_materialized_ir_to_selected_state(
         if runtime_key in duplicate_runtime_nodes:
             residuals.append(
                 CNFAdapterResidual(
-                    CNFAdapterResidualCode.DUPLICATE_BINDING,
-                    (),
-                    "more than one identity binding names the same runtime node",
-                    str(binding.node.kind),
+                    code=CNFAdapterResidualCode.DUPLICATE_BINDING,
+                    locator=(),
+                    detail="more than one identity binding names the same runtime node",
+                    node_kind=str(binding.node.kind),
                 )
             )
         elif runtime_key not in visited_runtime_nodes:
             residuals.append(
                 CNFAdapterResidual(
-                    CNFAdapterResidualCode.ORPHAN_BINDING,
-                    (),
-                    "identity binding names a node outside the materialized tree",
-                    str(binding.node.kind),
+                    code=CNFAdapterResidualCode.ORPHAN_BINDING,
+                    locator=(),
+                    detail="identity binding names a node outside the materialized tree",
+                    node_kind=str(binding.node.kind),
                 )
             )
 
@@ -531,12 +535,12 @@ def adapt_materialized_ir_to_selected_state(
         if binding is None or runtime_key in duplicate_runtime_nodes:
             local_residuals.append(
                 CNFAdapterResidual(
-                    CNFAdapterResidualCode.MISSING_BINDING
+                    code=CNFAdapterResidualCode.MISSING_BINDING
                     if binding is None
                     else CNFAdapterResidualCode.DUPLICATE_BINDING,
-                    visit.locator,
-                    "every materialized node requires exactly one owner identity binding",
-                    str(node.kind),
+                    locator=visit.locator,
+                    detail="every materialized node requires exactly one owner identity binding",
+                    node_kind=str(node.kind),
                 )
             )
         parent_identity: str | None = None
@@ -546,10 +550,10 @@ def adapt_materialized_ir_to_selected_state(
             if parent_binding is None or parent_key in duplicate_runtime_nodes:
                 local_residuals.append(
                     CNFAdapterResidual(
-                        CNFAdapterResidualCode.PARENT_BINDING_MISSING,
-                        visit.locator,
-                        "child cannot carry a parent identity without its owner binding",
-                        str(node.kind),
+                        code=CNFAdapterResidualCode.PARENT_BINDING_MISSING,
+                        locator=visit.locator,
+                        detail="child cannot carry a parent identity without its owner binding",
+                        node_kind=str(node.kind),
                     )
                 )
             else:
@@ -560,20 +564,20 @@ def adapt_materialized_ir_to_selected_state(
         if label is not None and type(label) is not str:
             local_residuals.append(
                 CNFAdapterResidual(
-                    CNFAdapterResidualCode.INVALID_LABEL,
-                    visit.locator,
-                    "IRNode label is not a string",
-                    str(node.kind),
+                    code=CNFAdapterResidualCode.INVALID_LABEL,
+                    locator=visit.locator,
+                    detail="IRNode label is not a string",
+                    node_kind=str(node.kind),
                 )
             )
             label = ""
         if type(text) is not str:
             local_residuals.append(
                 CNFAdapterResidual(
-                    CNFAdapterResidualCode.INVALID_TEXT,
-                    visit.locator,
-                    "IRNode text is not a string",
-                    str(node.kind),
+                    code=CNFAdapterResidualCode.INVALID_TEXT,
+                    locator=visit.locator,
+                    detail="IRNode text is not a string",
+                    node_kind=str(node.kind),
                 )
             )
             text = ""
@@ -668,7 +672,7 @@ def project_materialized_ir_to_cnf(
         expected_context=expected_context,
         strict=strict,
     )
-    return CNFSelectedStateProjection(adaptation, projection)
+    return CNFSelectedStateProjection(adaptation=adaptation, projection=projection)
 
 
 __all__ = [

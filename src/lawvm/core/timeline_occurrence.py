@@ -639,7 +639,7 @@ def _timeline_base_seed_rows(
 
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineInputOccurrenceRef:
     """Exact input-account occurrence: root, population kind, coordinate.
 
@@ -769,7 +769,7 @@ class TimelineTargetBindingMethod(StrEnum):
     NONE = "none"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineNamedTargetBinding:
     """One named source target bound to an owned timeline key, or unbound.
 
@@ -926,7 +926,7 @@ class TimelineVersionDescendantPolicy(StrEnum):
     NONE = "none"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineVersionDelta:
     """One proposed ProvisionVersion at an exact bound address.
 
@@ -951,7 +951,7 @@ class TimelineVersionDelta:
         return False
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineVersionExecutionIssue:
     """Write-family construction residual.  Not a mutation authority."""
 
@@ -1550,7 +1550,7 @@ _INDEX_DISPOSITION_BY_EXECUTION = {
 }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineVersionIndexItem:
     """One executed item's landed ProvisionVersion at an owned address."""
 
@@ -1618,7 +1618,7 @@ class TimelineVersionIndexItem:
         return self.disposition is TimelineVersionIndexDisposition.INDEXED
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineVersionIndexAccount:
     """Typed index of already-executed bound versions.
 
@@ -10326,7 +10326,7 @@ _MV = TypeVar("_MV")
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _PVecLeaf[T]:
     values: tuple[T, ...]
 
@@ -10381,7 +10381,7 @@ def _pvec_new_path[T](level: int, node: _PVecLeaf[T]) -> _PVecNode[T]:
 
 
 def _pvec_push_tail[T](vector: _PVec[T]) -> tuple[_PVecNode[T], int]:
-    leaf = _PVecLeaf(vector.tail)
+    leaf = _PVecLeaf(values=vector.tail)
     if (vector.count >> 5) > (1 << vector.shift):
         return (vector.root, _pvec_new_path(vector.shift, leaf)), vector.shift + 5
     return _pvec_push_tail_node(vector.count, vector.root, vector.shift, leaf), vector.shift

@@ -96,7 +96,7 @@ EVIDENCE_KERNEL_SNAPSHOT_RULE_ID = "evidence_kernel.evidence_snapshot"
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AuthorizationResult:
     """Outcome of one authorization call.
 
@@ -824,7 +824,7 @@ def _compute_bundle_hash(
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class BuildTaintFinding:
     """One tainted build ID and the retracted assertion that taints it."""
 

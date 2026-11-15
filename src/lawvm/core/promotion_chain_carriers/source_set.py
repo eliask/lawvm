@@ -103,7 +103,7 @@ def _detail_commitment(detail: Mapping[str, JsonValue]) -> str:
     return detail_commitment(_DOMAIN_SOURCE_LANE_DETAIL, detail)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceWitnessRecord:
     """One source witness: record + manifestation + extracted unit + lane choice.
 
@@ -249,7 +249,7 @@ class SourceWitnessRecord:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceWitnessSet:
     """The promotion chain's first link: a correspondence-safe set of witnesses.
 

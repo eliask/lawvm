@@ -98,7 +98,7 @@ def expires_on_from_valid_until(valid_until: dt.date) -> dt.date:
     return valid_until + dt.timedelta(days=1)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FixedTermValidityProof:
     """Proof object for one governing fixed-term validity decision.
 
@@ -123,7 +123,7 @@ class FixedTermValidityProof:
     duration_spec: str | None = None
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StatuteValidityBound:
     """One stored statute-level validity bound fact.
 
@@ -377,7 +377,7 @@ class ValidityDisposition(StrEnum):
     NOT_COMPUTED = "not_computed"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StatuteValidityResidual:
     """Typed producer residue carried into the validity account."""
 
@@ -400,7 +400,7 @@ class StatuteValidityResidual:
             raise TypeError("validity residual blocking must be bool")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StatuteValidityRowKey:
     """Intrinsic key for one bound; never derived from source sequence/order."""
 
@@ -597,7 +597,7 @@ def _root_from_payload(payload: Mapping[str, JsonValue]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StatuteValidityAccount:
     """Immutable, query-local account over typed validity facts and residue."""
 
@@ -655,7 +655,7 @@ class StatuteValidityCheckStatus(StrEnum):
     INVALID = "invalid"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StatuteValidityCheckResult:
     status: StatuteValidityCheckStatus
     issue_codes: tuple[str, ...]

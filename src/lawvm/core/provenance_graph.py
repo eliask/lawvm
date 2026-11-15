@@ -148,7 +148,7 @@ def _freeze_provenance_mapping(value: JsonValue | None, *, owner: str) -> Frozen
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Interval:
     """Closed-open date interval.  ``end=None`` means open-ended."""
 
@@ -228,7 +228,7 @@ class Producer:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceRef:
     """Content-addressed reference to a span within a source artifact.
 
@@ -297,7 +297,7 @@ class ArtifactRef:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProvenanceAssertion:
     """Immutable, content-addressed epistemic assertion.
 
@@ -404,7 +404,7 @@ class ProvenanceAssertion:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProvenanceAttestation:
     """Immutable, content-addressed attestation about a graph artifact.
 
@@ -485,7 +485,7 @@ EDGE_TYPES: frozenset[str] = frozenset({
 })
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class GraphNode:
     """One node in the provenance graph, wrapping a content-addressed artifact."""
 
@@ -505,7 +505,7 @@ class GraphNode:
             raise ValueError("GraphNode.payload_hash must be non-empty")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class GraphEdge:
     """Directed edge in the provenance graph.
 
@@ -542,7 +542,7 @@ class GraphEdge:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProvenanceGraph:
     """Immutable, content-addressed provenance graph snapshot.
 
@@ -574,7 +574,7 @@ class ProvenanceGraph:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AttestationKindSpec:
     """Metadata for one attestation kind in the governed registry."""
 

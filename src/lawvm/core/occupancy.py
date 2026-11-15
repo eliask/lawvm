@@ -70,7 +70,7 @@ class OccupancyClass(Enum):
     SCAFFOLD = "scaffold"  # temporary placeholder for ordering
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SlotIdentity:
     """Exact identity of an addressable slot in a statute.
 
@@ -90,7 +90,7 @@ class SlotIdentity:
     label: str
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SlotState:
     """Current state of an addressable slot."""
 
@@ -100,7 +100,7 @@ class SlotState:
     tombstone_text: str | None = None  # e.g. "82 a § on kumottu L:lla 13.11.2020/766"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OccupancyTransition:
     """A valid occupancy transition caused by an operation.
 
@@ -119,7 +119,7 @@ class OccupancyTransition:
 # This is the canonical operation-level occupancy contract.  It lives beside
 # ``VALID_TRANSITIONS`` so the transition vocabulary and the richer
 # expected/allowed/result policy cannot silently fork in another module.
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OccupancyPolicy:
     """Typed occupancy contract for one legal operation.
 

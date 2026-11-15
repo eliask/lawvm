@@ -34,7 +34,7 @@ class _SelectionResult(Protocol):
     def version(self) -> ProvisionVersion | None: ...
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _PrefixMigrationEvent:
     from_address: LegalAddress
     to_address: LegalAddress
@@ -42,18 +42,18 @@ class _PrefixMigrationEvent:
     source_statute: str
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _PrefixMigrationWave:
     events_by_specificity: tuple[_PrefixMigrationEvent, ...]
     source_paths: frozenset[TreePath]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _PrefixMigrationWavePlan:
     waves: tuple[_PrefixMigrationWave, ...]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _PrefixMigrationEventSignature:
     event_id: str
     kind: str
@@ -228,7 +228,7 @@ def replace_address_prefix(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LineageSegment:
     from_address: LegalAddress
     to_address: LegalAddress
@@ -243,7 +243,7 @@ class LineageSegment:
             raise ValueError("LineageSegment.event must be a MigrationEvent or None")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _LineageOccupancyWindow:
     """One address-local interval occupied by a continuing provision."""
 
@@ -252,7 +252,7 @@ class _LineageOccupancyWindow:
     outgoing_event: MigrationEvent | None
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _MaterializedMigrationTransition:
     """Exact timeline rows proving both halves of one migration event."""
 
@@ -261,7 +261,7 @@ class _MaterializedMigrationTransition:
     destination_snapshot: ProvisionVersion
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SameWaveRenumberTransitSelection:
     """Typed selection proof for an address occupied by two same-wave lineages."""
 
@@ -272,7 +272,7 @@ class SameWaveRenumberTransitSelection:
     outgoing_tombstone: ProvisionVersion
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SameWaveRenumberVacatedDestinationSelection:
     """Typed proof that one same-wave renumber fills an exactly vacated slot."""
 
@@ -287,7 +287,7 @@ EXPIRED_TEMPORARY_DESTINATION_HANDOFF_RULE_ID = (
 )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExpiredTemporaryDestinationHandoff:
     """Exact proof that a migration destination was vacant before the event.
 
@@ -373,7 +373,7 @@ class LineageBranchAmbiguityError(ValueError):
     diagnostic_id = "LINEAGE.BRANCH_AMBIGUITY"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LineageAcyclicityResult:
     """Typed verdict for the lineage/migration DAG acyclicity audit (LS-11)."""
 
@@ -512,7 +512,7 @@ def assert_acyclic(
         raise LineageCycleError(result.cycle)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ScopeMigrationClassification:
     active_scope_changing: bool
     noncolliding: bool
@@ -528,7 +528,7 @@ class ScopeMigrationClassification:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MaterializationLineageBridgeClassification:
     """Typed bridge-family classification for PIT lineage planning."""
 
@@ -566,7 +566,7 @@ class MaterializationLineageBridgeClassification:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineSplitBucket:
     """Version bucket after splitting a timeline at a native-renumber boundary."""
 
@@ -591,7 +591,7 @@ class TimelineSplitBucket:
         object.__setattr__(self, "versions", versions)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RekeyTimelineEntry:
     """One timeline bucket projected to its migrated PIT address."""
 
@@ -601,7 +601,7 @@ class RekeyTimelineEntry:
     timeline: ProvisionTimeline
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MigrationBoundary:
     """A migration event paired with the effective date proven by a timeline."""
 

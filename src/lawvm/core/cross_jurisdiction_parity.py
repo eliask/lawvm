@@ -149,7 +149,7 @@ _APPLY_PROFILE_FRONTENDS: tuple[FrontendId, ...] = ("no", "se", "ee", "eu", "uk"
 # ── The matrix model (frozen typed) ───────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FrontendGates:
     """The five per-unit gate dispositions for one frontend (real registrations).
 
@@ -180,7 +180,7 @@ class FrontendGates:
         return mode
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ParityMatrix:
     """The frozen invariant × frontend parity matrix built from real code.
 
@@ -243,7 +243,7 @@ DivergenceKind = Literal[
 ]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class InvariantCoverageDivergence:
     """One typed XP-06 ``INVARIANT_COVERAGE_DIVERGENCE`` finding.
 

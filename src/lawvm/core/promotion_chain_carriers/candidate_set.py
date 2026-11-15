@@ -59,7 +59,7 @@ from .types import EffectiveTimeScope, PayloadMaterialityKind, PromotionResidual
 _DOMAIN_COVERAGE_DETAIL = "promotion_candidate_set_coverage_detail"
 _DOMAIN_CANDIDATE_MULTIPLICITY_DETAIL = "promotion_candidate_set_multiplicity_detail"
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CandidateRecord:
     """One alternative legal-operation interpretation, pre-claim.
 
@@ -225,7 +225,7 @@ def _detail_commitment[T](detail: Mapping[str, T]) -> str:
     return detail_commitment(_DOMAIN_COVERAGE_DETAIL, detail)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CandidateSet:
     """Conserved set of candidate interpretations for one resolution scope.
 

@@ -295,7 +295,7 @@ class CNFIntrinsicIdentity:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFAttribute:
     name: str
     value: JsonValue
@@ -308,7 +308,7 @@ class CNFAttribute:
         return {"name": self.name, "value": self.value}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFFacet:
     kind: str
     text_payload: str = ""
@@ -351,7 +351,7 @@ class CNFExtension:
         return {"kind": self.kind, "value": self.value}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFStateUnit:
     """One flat row from selected typed state (not a replacement IR node).
 
@@ -496,7 +496,7 @@ class CNFSelectedStateContext:
         return leaf_hash(_DOMAIN_CONTEXT, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFProfile:
     """A closed profile declaration; no profile rule is implied by text."""
 
@@ -646,7 +646,7 @@ class CNFSelectedState:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFPredecessorEvidence:
     """Optional CTSF shadow evidence; it has no CNF or replay authority."""
 
@@ -674,7 +674,7 @@ class CNFPredecessorEvidence:
         return leaf_hash(_DOMAIN_PREDECESSOR, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFProjectedUnit:
     identity: CNFIntrinsicIdentity
     kind: str
@@ -726,7 +726,7 @@ class CNFProjectedUnit:
         return leaf_hash(_DOMAIN_OUTPUT_UNIT, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFWitness:
     input_unit_hash: str
     rule_id: str
@@ -758,7 +758,7 @@ class CNFWitness:
         return leaf_hash(_DOMAIN_WITNESS, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFResidual:
     code: str
     input_unit_hash: str | None
@@ -792,7 +792,7 @@ class CNFResidual:
         return leaf_hash(_DOMAIN_RESIDUAL, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFDispositionRecord:
     input_unit_hash: str
     identity_key: str | None
@@ -841,7 +841,7 @@ def _population_root(domain: str, hashes: Iterable[str]) -> str:
     return leaf_hash(domain, {"members": ordered})
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFAccount:
     status: str
     selected_state_root: str
@@ -902,7 +902,7 @@ class CNFAccount:
         return leaf_hash(_DOMAIN_ACCOUNT, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFProjection:
     status: str
     selected_state_root: str
@@ -982,7 +982,7 @@ class CNFProjection:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFCheckIssue:
     code: str
     detail: str
@@ -1052,7 +1052,7 @@ class CNFCheckReport:
         return {**self._body(), "result_root": self.result_root}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _UnitDecision:
     index: int
     unit_hash: str
@@ -1440,7 +1440,16 @@ def project_selected_state(
         if residual_ids:
             disposition = CNFDisposition.BLOCKED.value
             projected = None
-        decision = _UnitDecision(index, unit_hash, identity_key, disposition, rule_id, projected, tuple(witness_ids), tuple(residual_ids))
+        decision = _UnitDecision(
+            index=index,
+            unit_hash=unit_hash,
+            identity_key=identity_key,
+            disposition=disposition,
+            rule_id=rule_id,
+            projected=projected,
+            witness_ids=tuple(witness_ids),
+            residual_ids=tuple(residual_ids),
+        )
         decisions.append(decision)
         if identity_key is not None:
             decision_by_identity[identity_key].append(index)
@@ -1475,14 +1484,17 @@ def project_selected_state(
                 residuals.append(item)
                 refreshed.append(
                     _UnitDecision(
-                        decision.index,
-                        decision.unit_hash,
-                        decision.identity_key,
-                        CNFDisposition.BLOCKED.value,
-                        decision.rule_id,
-                        None,
-                        decision.witness_ids,
-                        (*decision.residual_ids, item.residual_id),
+                        index=decision.index,
+                        unit_hash=decision.unit_hash,
+                        identity_key=decision.identity_key,
+                        disposition=CNFDisposition.BLOCKED.value,
+                        rule_id=decision.rule_id,
+                        projected=None,
+                        witness_ids=decision.witness_ids,
+                        residual_ids=(
+                            *decision.residual_ids,
+                            item.residual_id,
+                        ),
                     )
                 )
                 changed = True
@@ -1582,34 +1594,79 @@ def check_cnf_projection(
     issues: list[CNFCheckIssue] = []
     residual_codes = {residual.code for residual in projection.residuals}
     if projection.replay_authorized:
-        issues.append(CNFCheckIssue(CNFResidualCode.AUTHORITY_NOT_PROJECTION_ONLY.value, "projection marked replay_authorized"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.AUTHORITY_NOT_PROJECTION_ONLY.value,
+                detail="projection marked replay_authorized",
+            )
+        )
     if projection.account.authority != CNF_AUTHORITY:
-        issues.append(CNFCheckIssue(CNFResidualCode.AUTHORITY_NOT_PROJECTION_ONLY.value, "account authority is not projection_only"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.AUTHORITY_NOT_PROJECTION_ONLY.value,
+                detail="account authority is not projection_only",
+            )
+        )
     expected_context_root = expected_context.context_root if expected_context is not None else selected_state.context_root
     if (
         selected_state.context_root != selected_state.context.context_root
         or expected_context_root != selected_state.context_root
     ) and CNFResidualCode.CONTEXT_MISMATCH.value not in residual_codes:
-        issues.append(CNFCheckIssue(CNFResidualCode.CONTEXT_MISMATCH.value, "context root does not match the selected/context binding"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.CONTEXT_MISMATCH.value,
+                detail="context root does not match the selected/context binding",
+            )
+        )
     if (
         selected_state.profile_id != profile.profile_id
         or selected_state.profile_root != profile.profile_root
     ) and CNFResidualCode.PROFILE_MISMATCH.value not in residual_codes:
-        issues.append(CNFCheckIssue(CNFResidualCode.PROFILE_MISMATCH.value, "profile id/root does not match the selected binding"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.PROFILE_MISMATCH.value,
+                detail="profile id/root does not match the selected binding",
+            )
+        )
     if projection.account.selected_state_root != selected_state.selected_state_root:
-        issues.append(CNFCheckIssue(CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value, "selected_state_root differs"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value,
+                detail="selected_state_root differs",
+            )
+        )
     if projection.account.context_root != selected_state.context_root or projection.context_root != selected_state.context_root:
-        issues.append(CNFCheckIssue(CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value, "context_root differs"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value,
+                detail="context_root differs",
+            )
+        )
     if projection.account.profile_root != profile.profile_root or projection.profile_root != profile.profile_root:
-        issues.append(CNFCheckIssue(CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value, "profile_root differs"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value,
+                detail="profile_root differs",
+            )
+        )
 
     expected_hashes = [unit.input_unit_hash for unit in selected_state.units]
     actual_hashes = [record.input_unit_hash for record in projection.dispositions]
     if Counter(expected_hashes) != Counter(actual_hashes) or len(expected_hashes) != len(actual_hashes):
-        issues.append(CNFCheckIssue(CNFResidualCode.ACCOUNT_POPULATION_MISMATCH.value, "disposition population is not exactly the input population"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.ACCOUNT_POPULATION_MISMATCH.value,
+                detail="disposition population is not exactly the input population",
+            )
+        )
     input_population_root = _population_root(_DOMAIN_INPUT_POPULATION, expected_hashes)
     if projection.account.input_population_root != input_population_root:
-        issues.append(CNFCheckIssue(CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value, "input population root does not rederive"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value,
+                detail="input population root does not rederive",
+            )
+        )
 
     # The aggregate roots above are not enough to prove account conservation:
     # a forged projection could carry a well-formed witness/residual/output
@@ -1622,7 +1679,10 @@ def check_cnf_projection(
         detail: str,
     ) -> CNFCheckIssue:
         code_value = code.value if isinstance(code, CNFResidualCode) else code
-        return CNFCheckIssue(code_value, f"{subject}: {detail}")
+        return CNFCheckIssue(
+            code=code_value,
+            detail=f"{subject}: {detail}",
+        )
 
     selected_by_input: dict[str, list[CNFStateUnit]] = defaultdict(list)
     for unit in selected_state.units:
@@ -2074,30 +2134,60 @@ def check_cnf_projection(
     if projection.projected_units != ordered_outputs:
         issues.append(
             CNFCheckIssue(
-                CNFResidualCode.OUTPUT_ORDER_MISMATCH.value,
-                "projected output order is not the profile-independent canonical order",
+                code=CNFResidualCode.OUTPUT_ORDER_MISMATCH.value,
+                detail="projected output order is not the profile-independent canonical order",
             )
         )
 
     for key, count in identity_counts.items():
         if count > 1 and CNFResidualCode.DUPLICATE_INTRINSIC_IDENTITY.value not in residual_codes:
-            issues.append(CNFCheckIssue(CNFResidualCode.DUPLICATE_INTRINSIC_IDENTITY.value, f"identity {key!r} occurs {count} times"))
+            issues.append(
+                CNFCheckIssue(
+                    code=CNFResidualCode.DUPLICATE_INTRINSIC_IDENTITY.value,
+                    detail=f"identity {key!r} occurs {count} times",
+                )
+            )
     output_keys = [unit.identity.key for unit in projection.projected_units]
     if len(output_keys) != len(set(output_keys)):
-        issues.append(CNFCheckIssue(CNFResidualCode.DUPLICATE_INTRINSIC_IDENTITY.value, "projected output contains duplicate intrinsic identities"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.DUPLICATE_INTRINSIC_IDENTITY.value,
+                detail="projected output contains duplicate intrinsic identities",
+            )
+        )
 
     output_population_root = _population_root(_DOMAIN_OUTPUT_POPULATION, (unit.output_unit_hash for unit in projection.projected_units))
     coverage_root = _population_root(_DOMAIN_COVERAGE, (record.disposition_hash for record in projection.dispositions))
     witness_root = _population_root(_DOMAIN_WITNESS, (witness.witness_id for witness in projection.witnesses))
     residual_root = _population_root(_DOMAIN_RESIDUAL, (residual.residual_id for residual in projection.residuals))
     if projection.account.output_population_root != output_population_root:
-        issues.append(CNFCheckIssue(CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value, "output population root does not rederive"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value,
+                detail="output population root does not rederive",
+            )
+        )
     if projection.account.coverage_root != coverage_root:
-        issues.append(CNFCheckIssue(CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value, "coverage root does not rederive"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value,
+                detail="coverage root does not rederive",
+            )
+        )
     if projection.account.witness_root != witness_root:
-        issues.append(CNFCheckIssue(CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value, "witness root does not rederive"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value,
+                detail="witness root does not rederive",
+            )
+        )
     if projection.account.residual_root != residual_root:
-        issues.append(CNFCheckIssue(CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value, "residual root does not rederive"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value,
+                detail="residual root does not rederive",
+            )
+        )
 
     expected_cnf_root = None
     if not projection.residuals and all(record.disposition != CNFDisposition.BLOCKED.value for record in projection.dispositions):
@@ -2111,22 +2201,42 @@ def check_cnf_projection(
             },
         )
     if projection.account.cnf_root != expected_cnf_root:
-        issues.append(CNFCheckIssue(CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value, "cnf_root does not rederive"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value,
+                detail="cnf_root does not rederive",
+            )
+        )
     if projection.status == CNFStatus.BLOCKED.value and projection.account.cnf_root is not None:
-        issues.append(CNFCheckIssue(CNFResidualCode.BLOCKED_WITH_ROOT.value, "blocked projection carries a positive cnf_root"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.BLOCKED_WITH_ROOT.value,
+                detail="blocked projection carries a positive cnf_root",
+            )
+        )
     if projection.status == CNFStatus.COMPLETE.value and projection.residuals:
-        issues.append(CNFCheckIssue(CNFResidualCode.COMPLETE_WITH_RESIDUAL.value, "complete projection carries residuals"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.COMPLETE_WITH_RESIDUAL.value,
+                detail="complete projection carries residuals",
+            )
+        )
     if projection.status == CNFStatus.COMPLETE.value and any(
         record.disposition == CNFDisposition.BLOCKED.value for record in projection.dispositions
     ):
         issues.append(
             CNFCheckIssue(
-                CNFResidualCode.COMPLETE_WITH_BLOCKED_DISPOSITION.value,
-                "complete projection contains a blocked disposition",
+                code=CNFResidualCode.COMPLETE_WITH_BLOCKED_DISPOSITION.value,
+                detail="complete projection contains a blocked disposition",
             )
         )
     if projection.account.status != projection.status:
-        issues.append(CNFCheckIssue(CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value, "account status differs from projection status"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value,
+                detail="account status differs from projection status",
+            )
+        )
 
     recomputed_account = CNFAccount(
         status=projection.status,
@@ -2143,7 +2253,12 @@ def check_cnf_projection(
         predecessor_commitment=projection.predecessor.commitment if projection.predecessor is not None else None,
     )
     if projection.account.account_root != recomputed_account.account_root:
-        issues.append(CNFCheckIssue(CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value, "account root does not rederive"))
+        issues.append(
+            CNFCheckIssue(
+                code=CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value,
+                detail="account root does not rederive",
+            )
+        )
     if issues:
         return CNFCheckReport(CNFCheckStatus.INVALID.value, tuple(issues), recomputed_account.account_root)
     if projection.status == CNFStatus.BLOCKED.value:
@@ -2151,7 +2266,7 @@ def check_cnf_projection(
     return CNFCheckReport(CNFCheckStatus.VALID.value, (), recomputed_account.account_root)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFOneSidedPopulationAccount:
     """Total counts for one snapshot's typed CNF population.
 
@@ -2237,7 +2352,7 @@ class CNFOneSidedPopulationAccount:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFOneSidedDiagnostic:
     """Evidence-only result for one immutable selected-state snapshot.
 

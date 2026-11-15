@@ -119,7 +119,7 @@ class TokenLexeme:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TokenTape:
     """Immutable source-token tape shared by frontend proof surfaces."""
 
@@ -202,7 +202,7 @@ class TokenAnnotation:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AnnotatedTokenView:
     """A parser-visible view over an immutable token tape.
 

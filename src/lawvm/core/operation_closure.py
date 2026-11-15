@@ -72,7 +72,7 @@ class ClosureIssueCode(StrEnum):
 OPERATION_CLOSURE_RULE_ID = "core.operation_closure.family_closed.v1"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClosureRequirements:
     """Explicit closure policy for one lowering boundary.
 
@@ -99,7 +99,7 @@ class ClosureRequirements:
 _DEFAULT_CLOSURE_REQUIREMENTS = ClosureRequirements()
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClosureResidual:
     """One preserved closure failure; this carrier cannot authorize replay."""
 
@@ -123,7 +123,7 @@ class ClosureResidual:
             raise TypeError("ClosureResidual.blocking must be bool")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClosedOperation:
     """A family-closed operation assessment.
 
@@ -167,7 +167,7 @@ class ClosedOperation:
         return occurrence_id
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class BlockedOperationCandidate:
     """A typed operation candidate that cannot cross the closure boundary."""
 
@@ -202,7 +202,7 @@ class BlockedOperationCandidate:
             raise TypeError("BlockedOperationCandidate.strict_rejected must be bool")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationClosureResult:
     """Total closure result: exactly one closed or blocked branch."""
 

@@ -31,8 +31,6 @@ mix — every leaf string in an identity-bearing slot is checked.
 import re
 from dataclasses import dataclass, field, is_dataclass
 from collections.abc import Mapping, Sequence
-from typing import cast
-
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.substrate.dataclass_mapping import dataclass_as_mapping
 
@@ -55,61 +53,46 @@ _POSITIONAL_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # expr#42 / expr#0 — a bare emit-order counter masquerading as identity.
     (
         "expr_counter",
-        cast(
-            re.Pattern[str],
-            compile_classifier_regex(
-                r"\bexpr#\d+",
-                classifier_id="core.identity_intrinsic_audit.expr_counter",
-                enable_prefilter=False,
-            ),
+        compile_classifier_regex(
+            r"\bexpr#\d+",
+            classifier_id="core.identity_intrinsic_audit.expr_counter",
+            enable_prefilter=False,
         ),
     ),
     # tuple_index=3 / tuple_index:3 — Python tuple position as identity.
     (
         "tuple_index",
-        cast(
-            re.Pattern[str],
-            compile_classifier_regex(
-                r"\btuple_index\s*[=:]\s*\d+",
-                classifier_id="core.identity_intrinsic_audit.tuple_index",
-                enable_prefilter=False,
-            ),
+        compile_classifier_regex(
+            r"\btuple_index\s*[=:]\s*\d+",
+            classifier_id="core.identity_intrinsic_audit.tuple_index",
+            enable_prefilter=False,
         ),
     ),
     # row_ordinal=7 / row_index=7 / row#7 — a stored row position as identity.
     (
         "row_ordinal",
-        cast(
-            re.Pattern[str],
-            compile_classifier_regex(
-                r"\brow_(?:ordinal|index)\s*[=:]\s*\d+|\brow#\d+",
-                classifier_id="core.identity_intrinsic_audit.row_ordinal",
-                enable_prefilter=False,
-            ),
+        compile_classifier_regex(
+            r"\brow_(?:ordinal|index)\s*[=:]\s*\d+|\brow#\d+",
+            classifier_id="core.identity_intrinsic_audit.row_ordinal",
+            enable_prefilter=False,
         ),
     ),
     # lxml_ptr=0x7f... / 0x-prefixed object pointer — lxml object identity.
     (
         "lxml_ptr",
-        cast(
-            re.Pattern[str],
-            compile_classifier_regex(
-                r"\blxml_ptr\s*[=:]\s*0x[0-9a-fA-F]+|\b0x[0-9a-fA-F]{6,}\b",
-                classifier_id="core.identity_intrinsic_audit.lxml_ptr",
-                enable_prefilter=False,
-            ),
+        compile_classifier_regex(
+            r"\blxml_ptr\s*[=:]\s*0x[0-9a-fA-F]+|\b0x[0-9a-fA-F]{6,}\b",
+            classifier_id="core.identity_intrinsic_audit.lxml_ptr",
+            enable_prefilter=False,
         ),
     ),
     # html_ordinal=4 / list_ordinal=4 / child_ordinal=4 — render/list position.
     (
         "html_ordinal",
-        cast(
-            re.Pattern[str],
-            compile_classifier_regex(
-                r"\b(?:html|list|child|node)_ordinal\s*[=:]\s*\d+",
-                classifier_id="core.identity_intrinsic_audit.html_ordinal",
-                enable_prefilter=False,
-            ),
+        compile_classifier_regex(
+            r"\b(?:html|list|child|node)_ordinal\s*[=:]\s*\d+",
+            classifier_id="core.identity_intrinsic_audit.html_ordinal",
+            enable_prefilter=False,
         ),
     ),
 )
@@ -129,13 +112,10 @@ _SYNTHETIC_MARKER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # __n3 inside an eId-style path, or a standalone synthesized "n{N}" label.
     (
         "synthetic_n_ordinal",
-        cast(
-            re.Pattern[str],
-            compile_classifier_regex(
-                r"__n\d+\b|(?<![\w])n\d+__|^n\d+$",
-                classifier_id="core.identity_intrinsic_audit.synthetic_n_ordinal",
-                enable_prefilter=False,
-            ),
+        compile_classifier_regex(
+            r"__n\d+\b|(?<![\w])n\d+__|^n\d+$",
+            classifier_id="core.identity_intrinsic_audit.synthetic_n_ordinal",
+            enable_prefilter=False,
         ),
     ),
     # __test__/9999/synthetic — the synthetic statute-id marker family.
@@ -146,7 +126,7 @@ _SYNTHETIC_MARKER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 # ── Findings ────────────────────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class IdentityLeakFinding:
     """One stored-surface value that violates the identity-intrinsic rule.
 
@@ -163,7 +143,7 @@ class IdentityLeakFinding:
     value: str
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class IdentityAuditReport:
     """The result of a sweep over a dossier's stored surfaces."""
 

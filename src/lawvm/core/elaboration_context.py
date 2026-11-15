@@ -100,7 +100,7 @@ def _identity_row_anchor_normalizer(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LiveSubsectionSlot:
     """One subsection position in the live target section.
 
@@ -126,7 +126,7 @@ class LiveSubsectionSlot:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TargetContext:
     """Typed snapshot of the live replay state for one amendment group's target.
 
@@ -192,7 +192,7 @@ class TargetContext:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ReplayLookups:
     """Immutable global indexes from the current replay state.
 
@@ -551,7 +551,7 @@ def snapshot_target_context(
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PayloadElaborationContext:
     """Typed context for payload normalization — replaces raw master access.
 

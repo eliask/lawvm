@@ -313,7 +313,7 @@ class OperationOutcomeSubtype(StrEnum):
     UNCHECKABLE = "uncheckable"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationIdentityResidual:
     """A preserved identity gap; this carrier never authorizes an operation."""
 
@@ -337,7 +337,7 @@ class OperationIdentityResidual:
             raise ValueError("OperationIdentityResidual.detail must be non-empty text")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationOutcomeResidual:
     """One apply residual preserved alongside a typed outcome."""
 
@@ -358,7 +358,7 @@ class OperationOutcomeResidual:
             )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class NoOpRecord:
     """Typed account row for an explicitly idempotent zero-write attempt.
 
@@ -800,7 +800,7 @@ def _payload_digest(
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class EffectIdentityBody:
     """Typed semantic effect body; source occurrence facts are excluded."""
 
@@ -965,7 +965,7 @@ class EffectIdentityBody:
         return projection
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OccurrenceIdentityBody:
     """Typed source occurrence body bound to one semantic effect."""
 
@@ -1056,7 +1056,7 @@ class OccurrenceIdentityBody:
         return projection
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegacyOperationIdentity:
     """Old identifiers retained solely as an explicit compatibility witness."""
 
@@ -1084,7 +1084,7 @@ class LegacyOperationIdentity:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationIdentityCrosswalk:
     """One compatibility-only old-id to intrinsic-id crosswalk row.
 
@@ -1164,7 +1164,7 @@ class OperationIdentityCrosswalk:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationIdentityProjection:
     """Intrinsic effect/occurrence ids plus an old-id compatibility crosswalk."""
 

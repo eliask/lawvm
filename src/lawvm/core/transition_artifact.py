@@ -89,7 +89,7 @@ def _required_string_list(value: JsonValue, *, name: str) -> tuple[str, ...]:
     return result
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ReplayTransitionArtifactV0:
     """Complete immutable account for one governed state transition.
 
@@ -425,7 +425,7 @@ def _signal_offsets_to_wire(
     }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ReplayTransitionJournalResidual:
     """Typed refusal retained by an incomplete artifact journal.
 
@@ -494,7 +494,7 @@ class ReplayTransitionJournalResidual:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ReplayTransitionJournalEntry:
     """One exact artifact/checkpoint join in the observation journal."""
 
@@ -554,7 +554,7 @@ class ReplayTransitionJournalEntry:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ReplayTransitionJournal:
     """Command-scoped, evidence-only sequence of complete transition artifacts.
 

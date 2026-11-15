@@ -136,7 +136,7 @@ def _validate_coverage_date(value: str, *, field: str) -> None:
         raise ValueError(f"{VERSION_SELECTION_COVERAGE_RULE_ID}: {exc}") from exc
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class VersionSelectionCoverage:
     """Positive certificate explaining one version-selection decision."""
 
@@ -235,7 +235,7 @@ class VersionSelectionCoverage:
                 )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class VersionSelectionResult:
     """Explicit selection result that preserves every known ambiguity."""
 
@@ -337,7 +337,7 @@ class VersionSelectionResult:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class VersionSelectionCandidateState:
     """Legal-state and provenance dimensions one selection candidate carries."""
 
@@ -399,7 +399,7 @@ class VersionSelectionCandidateState:
         return ""
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class VersionSelectionConflict:
     """Selection candidates whose winner lacks an owned precedence proof."""
 

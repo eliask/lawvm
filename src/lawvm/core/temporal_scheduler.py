@@ -27,7 +27,7 @@ from lawvm.core.ir import (
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.semantic_types import StructuralAction
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporalWriteInterval:
     """One proved write payload occupying a legal-time interval."""
 
@@ -68,7 +68,7 @@ class TemporalWriteInterval:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporalScheduleDelta:
     """Read-model delta produced by scheduling a temporal write interval."""
 
@@ -90,7 +90,7 @@ class TemporalScheduleDelta:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporalScheduleResult:
     """Output of applying proved temporal windows to timelines."""
 
@@ -99,7 +99,7 @@ class TemporalScheduleResult:
     unresolved_breaks: tuple[_TimelineBreakLike, ...]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporalWindowPayload:
     """Proved temporal interval plus payload selected for scheduling."""
 

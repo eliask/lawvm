@@ -100,7 +100,7 @@ def _lineage_component_from_token(token: JsonValue) -> LineageComponent:
     return LineageComponent(LineageComponentKind(kind_value), class_id)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LoweringLineage:
     """The typed engine-lineage a single lowering PATH depends on.
 
@@ -158,7 +158,7 @@ class IndependenceFailureReason(Enum):
     SHARED_LINEAGE_COMPONENT = "shared_lineage_component"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LineageIndependent:
     """Verdict: the two lowering paths share NO engine-lineage component — independent by lineage.
 
@@ -233,7 +233,7 @@ class LineageIndependent:
         return verdict
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LineageDependent:
     """Verdict: the two paths share a component — NOT independent, the pair cannot certify.
 

@@ -38,7 +38,7 @@ CERTIFICATE_SCHEMA_V1 = "lawvm.certificate.v1"
 #: Parallel-claim composition envelope (design target, QA3 §9 A7).
 PARALLEL_CLAIM_SCHEMA = "lawvm.parallel_claim.v0"
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CertificateSubjectExpression:
     """The v1 ``subject.expression`` block — identity ONLY, never provenance.
 
@@ -65,7 +65,7 @@ class CertificateSubjectExpression:
         return cls(language=ref.language, expression_id=ref.derived_id())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CertificateSubjectV1:
     """The v1 certificate subject — work identity with an OPTIONAL expression.
 
@@ -115,7 +115,7 @@ class CertificateSubjectV1:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ParallelClaimComposition:
     """Design target: the bilingual parallel claim COMPOSES per-expression roots.
 

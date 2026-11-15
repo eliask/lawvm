@@ -113,7 +113,7 @@ class VerifySummaryWire(TypedDict):
     detail: dict[str, WireValue]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CurrentTextVerificationMatrix:
     """A-G gate for source-backed current-text review packets.
 
@@ -283,7 +283,7 @@ def current_text_verification_matrix_from_mapping(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class VerifyIssue:
     """Shared verification issue shape."""
 
@@ -318,7 +318,7 @@ class VerifyIssue:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DivergenceRecord:
     """Shared divergence row shape for replay-vs-oracle style comparisons."""
 
@@ -357,7 +357,7 @@ class DivergenceRecord:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FilteredDivergenceRecord:
     """A divergence intentionally removed from the primary mismatch lane."""
 
@@ -370,7 +370,7 @@ class FilteredDivergenceRecord:
         _require_field(self.reason, "FilteredDivergenceRecord.reason")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DivergencePartition:
     """Primary divergences plus filtered divergences with explicit rule IDs."""
 
@@ -385,7 +385,7 @@ class DivergencePartition:
         object.__setattr__(self, "filtered", filtered)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CoverageAttribution:
     """Shared summary of touched/untouched divergence attribution."""
 
@@ -428,7 +428,7 @@ class CoverageAttribution:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class VerifySummary:
     """Shared top-level verification result shape."""
 

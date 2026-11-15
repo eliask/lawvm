@@ -266,7 +266,7 @@ def render_summary(
     return lines
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Regression:
     unit_id: str
     previous_accuracy: float
@@ -294,6 +294,12 @@ def find_regressions(
             continue
         curr_acc = current[unit_id]
         if curr_acc - prev_acc < -tolerance:
-            regressions.append(Regression(unit_id, prev_acc, curr_acc))
+            regressions.append(
+                Regression(
+                    unit_id=unit_id,
+                    previous_accuracy=prev_acc,
+                    current_accuracy=curr_acc,
+                )
+            )
     regressions.sort(key=lambda r: r.delta)
     return regressions

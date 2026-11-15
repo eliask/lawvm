@@ -469,7 +469,7 @@ def no_op_occupancy(
 RECOVERED_OP_OBSERVED_FINDING_CODE = "APPLY.RECOVERED_OP_OBSERVED"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OpAcceptance:
     """A core-neutral provenance-acceptance verdict for one op (AM-01).
 
@@ -565,7 +565,7 @@ DEFAULT_PHASE_LOCAL_ADMISSION_RULE_ID = (
 )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PhaseLocalAdmissionRequest(Generic[State]):
     """Ephemeral exact-subject, exact-state request presented to a validator.
 
@@ -585,7 +585,7 @@ class PhaseLocalAdmissionRequest(Generic[State]):
     mutation_boundary_proof: PerOpMutationBoundaryAudit | CharSpanBoundaryVerdict | None
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PhaseLocalAdmissionDecision(Generic[State]):
     """One validator's decision for exactly one active apply request."""
 
@@ -725,7 +725,7 @@ class RegionMetric(Protocol[Region]):
         ...
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _IRPathMetric:
     """IR-path region metric: a region is the identity-pruned changed-path set.
 
@@ -754,7 +754,7 @@ class _IRPathMetric:
 IR_PATH_METRIC: _IRPathMetric = _IRPathMetric()
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _IRStatutePathMetric:
     """Collision-free IR-path metric over every ``IRStatute`` compartment.
 
@@ -791,7 +791,7 @@ IR_STATUTE_PATH_METRIC: _IRStatutePathMetric = _IRStatutePathMetric()
 # used as ``AppliedOp.outcome`` and never authorizes replay.
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ApplyOutcome:
     """Small, additive outcome projection for the universal apply seam."""
 
@@ -805,7 +805,7 @@ class ApplyOutcome:
 # ── Materializer: the per-op tree mutation (frontend-pluggable) ───────────────
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MaterializeResult(Generic[State]):
     """Result of one op's materialization (the frontend per-op tree dispatch).
 
@@ -873,7 +873,7 @@ Materializer = Callable[[State, LegalOperation], MaterializeResult[State]]
 # ── Recovery: the strict disposition mechanism (policy stays in the profile) ──
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ApplyFailure(Generic[State]):
     """A materializer-signalled per-op failure handed to ``profile.recover``.
 
@@ -901,7 +901,7 @@ RecoveryAction = Literal["skip", "rewrite", "raise"]
 _RECOVERY_ACTIONS = frozenset({"skip", "rewrite", "raise"})
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RecoveryDecision(Generic[State]):
     """The disposition ``profile.recover`` returns for an :class:`ApplyFailure`.
 
@@ -1009,7 +1009,7 @@ ReceiptLandedPathResolver = Callable[[LegalOperation, TreePaths], TreePath | Non
 # ── Coverage delta (the §3.1 coverage_delta feeding §3.3) ─────────────────────
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CoverageDelta:
     """The coverage units one op claimed (design §3.1 ``coverage_delta``).
 
@@ -1026,7 +1026,7 @@ class CoverageDelta:
 # ── The apply profile + per-op result ─────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ApplyProfile(Generic[State]):
     """Per-jurisdiction apply policy fed to :func:`apply_op` (design §3.1).
 
@@ -1237,7 +1237,7 @@ def _is_positive_execution_assessment(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ApplyInvariantAccount:
     """Total typed invariant account for one canonical apply attempt.
 
@@ -1475,7 +1475,7 @@ class ApplyInvariantAccount:
             raise ValueError("a landed write requires explicit coverage accounting")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _PhaseLocalAdmissionEvaluation:
     """Internal result of the exact-request admission seam."""
 
@@ -1584,7 +1584,7 @@ def _evaluate_phase_local_admission(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AppliedOp(Generic[State]):
     """The result of one :func:`apply_op` call (design §3.1).
 
@@ -2906,7 +2906,7 @@ def _is_tree_metric(metric: RegionMetric) -> bool:
     return isinstance(metric, (_IRPathMetric, _IRStatutePathMetric))
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _BoundaryInvariantEvaluation:
     status: MutationBoundaryAccountStatus
     proof: MutationBoundaryProof | None
@@ -3107,7 +3107,7 @@ def _execution_authorization_observe(
 # ── LS-03 occupancy-transition gate (observe + block) ─────────────────────────
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _OccupancyInvariantEvaluation:
     status: OccupancyAccountStatus
     current: OccupancyClass | None

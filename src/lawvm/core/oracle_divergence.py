@@ -132,7 +132,7 @@ def _identity(eid: str) -> str:
     return eid
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DivergenceClassifierInputs:
     """Frontend-supplied per-EID evidence the kernel consults to promote a kind.
 
@@ -172,7 +172,7 @@ class DivergenceClassifierInputs:
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OracleDivergenceReport:
     """The typed partition produced by :func:`classify_divergences`.
 

@@ -102,7 +102,7 @@ class AuthorityKind(StrEnum):
     LEGALLY_REVIEWED_HISTORICAL_SOURCE = "legally_reviewed_historical_source"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AuthorityCitation:
     """One typed citation backing a policy proposition.
 
@@ -121,7 +121,7 @@ class AuthorityCitation:
     effective_until: _dt.date | None = None
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExpressionRuleContext:
     """The evaluation input a predicate/rule matches against."""
 
@@ -147,7 +147,7 @@ class WorkKindPredicate:
         return context.work_kind == self.value
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class WorkSubkindPredicate:
     value: str
 
@@ -170,7 +170,7 @@ class EffectiveWithinPredicate:
         return True
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExpressionRequirementRule:
     """One sparse, versioned, AUTHORITY-BACKED policy rule."""
 
@@ -237,7 +237,7 @@ class ExpressionRequirementRule:
         return self.all_predicates_match(context)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExpressionRequirementResult:
     """Evaluation of one (work, expression_role, language) cell."""
 

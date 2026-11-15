@@ -49,7 +49,7 @@ SUPPORTED_INVARIANT_DETECTORS: tuple[InvariantDetectorName, ...] = (
 
 LabelNormalizer = Callable[[str], str]
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LabelNormalizationCollisionDetail:
     """Typed detail for labels that collide under a normalizer."""
 
@@ -69,7 +69,7 @@ class LabelNormalizationCollisionDetail:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MissingSiblingGroup:
     """Descendant sibling labels missing from a sparse replacement payload."""
 
@@ -78,7 +78,7 @@ class MissingSiblingGroup:
     labels: tuple[str, ...]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DescendantSiblingLossDetail:
     """Typed detail for sparse snapshots that drop live descendant siblings."""
 
@@ -104,7 +104,7 @@ class DescendantSiblingLossDetail:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SameSourceDescendantSnapshotShadowDetail:
     """Typed detail for ancestor snapshots shadowing same-source descendant ops."""
 
@@ -128,7 +128,7 @@ class SameSourceDescendantSnapshotShadowDetail:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class InvariantDetectorResult:
     """Typed detector result with a legacy message projection."""
 

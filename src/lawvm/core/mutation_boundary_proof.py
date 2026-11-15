@@ -81,7 +81,7 @@ _MUTATION_BOUNDARY_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "unresolved_boundary_as_successful_apply",
 )
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MutationBoundaryProof:
     """Typed proof surface for changed-path containment.
 
@@ -360,7 +360,7 @@ MUTATION_BOUNDARY_FINDING_AT_OP_CODE = "APPLY.MUTATION_BOUNDARY_FINDING_AT_OP"
 PerOpBoundaryStatus = Literal["within_boundary", "out_of_boundary"]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PerOpMutationBoundaryVerdict:
     """Typed per-op mutation-boundary verdict (LS-01).
 
@@ -386,7 +386,7 @@ class PerOpMutationBoundaryVerdict:
         return self.boundary_status == "within_boundary"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _TypedPerOpBoundaryPartition:
     allowed_prefixes: TreePaths
     changed_paths: TreePaths
@@ -664,7 +664,7 @@ def verify_per_op(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PerOpMutationBoundaryAudit:
     """Core-owned per-op mutation-boundary audit result (LS-01 / §1.0).
 

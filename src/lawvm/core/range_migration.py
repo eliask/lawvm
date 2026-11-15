@@ -37,7 +37,7 @@ def _address_projection(
     }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RangeMigrationStep:
     """One exact source-address to destination-address relabel."""
 
@@ -85,7 +85,7 @@ class RangeMigrationStep:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RangeMigrationSpec:
     """An atomic set of exact same-parent relabel steps.
 
@@ -144,7 +144,7 @@ class RangeMigrationSpec:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RangeMigrationApplyResult:
     """Typed result of the core copy-on-write range operation."""
 

@@ -125,7 +125,7 @@ def _walk_node_ids(root: IRNode) -> tuple[set[int], int]:
     return seen, malformed
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFReplayOwnerFrontierBlocker:
     """One typed, source-preserving owner gap."""
 
@@ -175,7 +175,7 @@ class CNFReplayOwnerFrontierBlocker:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFReplayOwnerFrontier:
     """Qualification report for identity/occupancy/context owner joins."""
 

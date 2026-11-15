@@ -46,7 +46,7 @@ class ConflictStatus(StrEnum):
     PRECEDED = "preceded"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DependencyIssue:
     """One preserved graph/group/conflict residual."""
 
@@ -68,7 +68,7 @@ class DependencyIssue:
             raise TypeError("DependencyIssue.blocking must be bool")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationOrderRecord:
     """Exact occurrence node used by the conservative predecessor graph."""
 
@@ -141,7 +141,7 @@ class OperationOrderRecord:
             )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClosedOperationDependencyInput:
     """Typed input row for the dependency-accounting evidence seam.
 
@@ -179,7 +179,7 @@ class ClosedOperationDependencyInput:
 DEPENDENCY_EVIDENCE_RULE_ID = "core.operation_dependencies.closed_rows.v1"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AtomicGroupAssessment:
     """Membership/ordinal report for one source-coupled group."""
 
@@ -228,7 +228,7 @@ class AtomicGroupAssessment:
         return self.same_effective and self.dense_ordinals and not self.issues
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationConflict:
     """Pairwise same-moment conflict/independence account."""
 
@@ -282,7 +282,7 @@ class OperationConflict:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DependencyGraphResult:
     """Total predecessor/group/conflict graph account."""
 
@@ -327,7 +327,7 @@ class DependencyGraphResult:
         return False
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationDependencyEvidence:
     """Production evidence over exact closed-operation dependency rows.
 

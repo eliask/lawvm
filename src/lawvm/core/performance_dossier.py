@@ -88,7 +88,7 @@ def _reject_duplicate_keys(pairs: list[tuple[str, JsonValue]]) -> Mapping[str, J
     return result
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DossierPart:
     """One complete canonical subject in the parity dossier."""
 
@@ -109,7 +109,7 @@ class DossierPart:
         return hashlib.sha256(self.payload).hexdigest()
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PerformanceDossier:
     """Complete detached output account for one exact workload."""
 
@@ -158,7 +158,7 @@ class PerformanceDossier:
             subject_id=subject_id,
             semantic_input_root=semantic_input_root,
             parts=tuple(
-                DossierPart(name, payloads[name][0], payloads[name][1])
+                DossierPart(name=name, payload=payloads[name][0], order_semantics=payloads[name][1])
                 for name in _PART_ORDER
             ),
         )
@@ -221,7 +221,7 @@ class PerformanceDossier:
             order_semantics = row["order_semantics"]
             if order_semantics not in {"ordered", "multiset"}:
                 raise ValueError("performance dossier part order semantics are invalid")
-            parts.append(DossierPart(name, payload, order_semantics))
+            parts.append(DossierPart(name=name, payload=payload, order_semantics=order_semantics))
         try:
             dossier = cls(
                 subject_id=_required_text("subject_id", decoded["subject_id"]),
@@ -240,7 +240,7 @@ class PerformanceDossier:
         return dossier
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DossierMismatch:
     """One bounded, typed difference between two complete dossiers."""
 
@@ -254,7 +254,7 @@ class DossierMismatch:
         _required_text("DossierMismatch.actual", self.actual)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class DossierComparison:
     """All differences, never only the first mismatch."""
 
@@ -288,33 +288,33 @@ def compare_performance_dossiers(
         raise TypeError("compare_performance_dossiers expects PerformanceDossier values")
     mismatches: list[DossierMismatch] = []
     if expected.subject_id != actual.subject_id:
-        mismatches.append(DossierMismatch("subject_id", expected.subject_id, actual.subject_id))
+        mismatches.append(DossierMismatch(field="subject_id", expected=expected.subject_id, actual=actual.subject_id))
     if expected.semantic_input_root != actual.semantic_input_root:
         mismatches.append(
             DossierMismatch(
-                "semantic_input_root",
-                expected.semantic_input_root,
-                actual.semantic_input_root,
+                field="semantic_input_root",
+                expected=expected.semantic_input_root,
+                actual=actual.semantic_input_root,
             )
         )
     for expected_part, actual_part in zip(expected.parts, actual.parts, strict=True):
         if expected_part.order_semantics != actual_part.order_semantics:
             mismatches.append(
                 DossierMismatch(
-                    f"{expected_part.name.value}.order_semantics",
-                    expected_part.order_semantics,
-                    actual_part.order_semantics,
+                    field=f"{expected_part.name.value}.order_semantics",
+                    expected=expected_part.order_semantics,
+                    actual=actual_part.order_semantics,
                 )
             )
         if expected_part.payload != actual_part.payload:
             mismatches.append(
                 DossierMismatch(
-                    expected_part.name.value,
-                    _digest_or_identity(expected_part.payload),
-                    _digest_or_identity(actual_part.payload),
+                    field=expected_part.name.value,
+                    expected=_digest_or_identity(expected_part.payload),
+                    actual=_digest_or_identity(actual_part.payload),
                 )
             )
-    return DossierComparison(not mismatches, tuple(mismatches))
+    return DossierComparison(equivalent=not mismatches, mismatches=tuple(mismatches))
 
 
 __all__ = [

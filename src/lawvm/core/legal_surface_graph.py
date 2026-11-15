@@ -331,7 +331,7 @@ AUTHORITY_ROLES: frozenset[str] = frozenset(
 # ── Source anchoring (§D8) ───────────────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceSpanRef:
     """A character span in one source unit, content-addressed by text_hash."""
 
@@ -358,7 +358,7 @@ class SourceSpanRef:
             raise ValueError("SourceSpanRef.char_end must be >= char_start")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceUnitRef:
     """Reference to a source unit participating in the graph subject slice."""
 
@@ -379,7 +379,7 @@ class SourceUnitRef:
 # ── Graph subject (§D1) ──────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SurfaceGraphSubject:
     """The declared *surface slice* a graph is built over.
 
@@ -411,7 +411,7 @@ class SurfaceGraphSubject:
 # ── Provenance of lens execution (§D1) ───────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SurfaceLensRun:
     """Record of one lens execution that contributed seeds to this graph."""
 
@@ -433,7 +433,7 @@ class SurfaceLensRun:
         object.__setattr__(self, "coverage", freeze_mapping(coverage))
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SurfaceDiagnostic:
     """A build/assembly diagnostic. Surface-only; never a legal conclusion."""
 
@@ -457,7 +457,7 @@ class SurfaceDiagnostic:
 # ── Core graph elements (§D1, §D8) ───────────────────────────────────────────
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SurfaceNode:
     """One surface-analysis node. Defaults to the firewall-safe configuration.
 
@@ -479,7 +479,7 @@ class SurfaceNode:
     effect_execution_authorization: bool = False
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SurfaceEdge:
     """One surface-analysis edge between two graph nodes.
 
@@ -498,7 +498,7 @@ class SurfaceEdge:
     effect_execution_authorization: bool = False
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalSurfaceGraph:
     """The single canonical typed graph container (§D1).
 

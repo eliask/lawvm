@@ -36,7 +36,7 @@ CORPUS_EVIDENCE_STRING_SEQUENCE_RULE_ID = "evidence_contracts.string_sequence"
 CORPUS_EVIDENCE_REQUIRED_STRING_RULE_ID = "evidence_contracts.required_string"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _StringSequenceValidation:
     """Typed result for validating an evidence-row string sequence."""
 
@@ -44,7 +44,7 @@ class _StringSequenceValidation:
     issues: tuple[str, ...]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class EvidenceSummary:
     """Reserved evidence/proof bundle summary shape."""
 
@@ -167,7 +167,7 @@ class CorpusRowStatus(Enum):
         return self.value
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CorpusOperationEvidenceRow:
     """Minimal shared operation/effect row for corpus evidence exports."""
 
@@ -242,7 +242,7 @@ class CorpusOperationEvidenceRow:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CorpusFindingEvidenceRow:
     """Minimal shared finding row for corpus evidence exports."""
 

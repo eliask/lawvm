@@ -86,7 +86,7 @@ def _optional_hash(value: str | None, field_name: str) -> str | None:
     return _hash(value, field_name)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFReplayContextEvidence:
     """Partially observed context supplied by a replay-product owner.
 
@@ -226,7 +226,7 @@ class CNFReplayContextEvidence:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFReplayDossier:
     """Real replay evidence plus owner-supplied CNF prerequisites.
 
@@ -316,7 +316,7 @@ class CNFReplayDossier:
         return leaf_hash(_DOSSIER_DOMAIN, self._body())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFReplayDossierBlocker:
     code: CNFReplayDossierBlockerCode
     missing_fields: tuple[str, ...]
@@ -354,7 +354,7 @@ class CNFReplayDossierBlocker:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFReplayDossierQualification:
     status: CNFQualificationStatus
     dossier: CNFReplayDossier
@@ -440,20 +440,20 @@ def qualify_replay_dossier(
     blockers: list[CNFReplayDossierBlocker] = []
     if dossier.selected_state_root is None:
         blockers.append(
-            CNFReplayDossierBlocker(
-                CNFReplayDossierBlockerCode.MISSING_SELECTED_STATE_ROOT,
-                ("selected_state_root",),
-                "replay product exposes materialized IR but no owner-supplied selected-state commitment",
-            )
+        CNFReplayDossierBlocker(
+            code=CNFReplayDossierBlockerCode.MISSING_SELECTED_STATE_ROOT,
+            missing_fields=("selected_state_root",),
+            detail="replay product exposes materialized IR but no owner-supplied selected-state commitment",
+        )
         )
     missing_context = dossier.context_evidence.missing_fields
     if missing_context:
         blockers.append(
-            CNFReplayDossierBlocker(
-                CNFReplayDossierBlockerCode.MISSING_CONTEXT_BINDING,
-                missing_context,
-                "replay product does not expose the complete exact context and account-head binding",
-            )
+        CNFReplayDossierBlocker(
+            code=CNFReplayDossierBlockerCode.MISSING_CONTEXT_BINDING,
+            missing_fields=missing_context,
+            detail="replay product does not expose the complete exact context and account-head binding",
+        )
         )
     context = dossier.context
     if blockers or context is None:
@@ -477,17 +477,21 @@ def qualify_replay_dossier(
     if not owner_qualification.qualified:
         blockers.append(
             CNFReplayDossierBlocker(
-                CNFReplayDossierBlockerCode.OWNER_JOIN_BLOCKED,
-                ("owner_identity.entity_id", "owner_identity.incarnation_id", "owner_occupancy"),
-                "owner identity/occupancy bindings did not qualify the materialized tree",
+                code=CNFReplayDossierBlockerCode.OWNER_JOIN_BLOCKED,
+                missing_fields=(
+                    "owner_identity.entity_id",
+                    "owner_identity.incarnation_id",
+                    "owner_occupancy",
+                ),
+                detail="owner identity/occupancy bindings did not qualify the materialized tree",
             )
         )
     if owner_qualification.projection.projection.status != CNFStatus.COMPLETE.value:
         blockers.append(
             CNFReplayDossierBlocker(
-                CNFReplayDossierBlockerCode.OWNER_PROJECTION_BLOCKED,
-                ("cnf_profile_input",),
-                "owner-bound input reached CNF but the conservative profile remained blocked",
+                code=CNFReplayDossierBlockerCode.OWNER_PROJECTION_BLOCKED,
+                missing_fields=("cnf_profile_input",),
+                detail="owner-bound input reached CNF but the conservative profile remained blocked",
             )
         )
     if blockers:

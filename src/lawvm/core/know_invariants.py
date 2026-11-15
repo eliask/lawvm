@@ -87,7 +87,7 @@ class CheckabilityStatus(StrEnum):
     UNCHECKABLE = "uncheckable"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceObservation:
     """One observation of an external source artifact (the KNOW read-model).
 
@@ -128,7 +128,7 @@ class SourceObservation:
         return f"{self.digest_algorithm}:{self.digest}" if self.digest else ""
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class KnowFinding:
     """A single KNOW invariant finding (self-evidencing — carries the witness)."""
 
@@ -143,7 +143,7 @@ class KnowFinding:
         return {"code": self.code, "locator": self.locator, "detail": dict(self.detail)}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceMonotonicityReport:
     """The KNOW-01 + KNOW-03 verdict over a stream of source observations.
 

@@ -249,8 +249,6 @@ import hashlib
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import cast
-
 from lawvm.core.unicode_folds import CF_FORMAT_CPS, ZS_NON_ASCII_SPACE_CPS
 from lawvm.core.dehyphenate import dehyphenate
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -357,7 +355,7 @@ def _rejoin_linebreak_hyphens(text: str) -> str:
     return _WS_RUN.sub(" ", dehyphenate(marked)).strip()
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FoldProfile:
     """Jurisdiction-specific punctuation / separator glyph sets injected into the
     otherwise jurisdiction-NEUTRAL inert-encoding fold algebra.
@@ -404,13 +402,10 @@ def make_fold_profile(
     ws_punct_pattern = (
         rf" +(?=[{re.escape(punct_before)}])|(?<=[{re.escape(punct_after_open)}]) +"
     )
-    ws_punct_re = cast(
-        re.Pattern[str],
-        compile_classifier_regex(
-            ws_punct_pattern,
-            classifier_id="core.op_equivalence.fold_profile_ws_punct",
-            enable_prefilter=False,
-        ),
+    ws_punct_re = compile_classifier_regex(
+        ws_punct_pattern,
+        classifier_id="core.op_equivalence.fold_profile_ws_punct",
+        enable_prefilter=False,
     )
     # WHITESPACE_SEP: delete a single ASCII space (the whitespace-normalised form) touching a
     # range/citation separator. Runs AFTER WHITESPACE_PUNCT, one non-overlapping pass, flat
@@ -426,13 +421,10 @@ def make_fold_profile(
         rf"|(?<=[{clitic}\d]:) (?=\w)" # space after a CLITIC COLON (colon following §/digit): "13 §: ssä"
         r"|(?<=\d\)) (?=\w)"           # space after a LIST-MARKER paren: "3) kohta"
     )
-    ws_sep_re = cast(
-        re.Pattern[str],
-        compile_classifier_regex(
-            ws_sep_pattern,
-            classifier_id="core.op_equivalence.fold_profile_ws_sep",
-            enable_prefilter=False,
-        ),
+    ws_sep_re = compile_classifier_regex(
+        ws_sep_pattern,
+        classifier_id="core.op_equivalence.fold_profile_ws_sep",
+        enable_prefilter=False,
     )
     return FoldProfile(
         punct_before=punct_before,
@@ -612,7 +604,7 @@ def _canonicalize_text(
     return sep_normed, frozenset(fired)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TextEquivalence:
     """Verdict of comparing two payload texts modulo the inert-encoding quotient.
 

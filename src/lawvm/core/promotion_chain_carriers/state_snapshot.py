@@ -320,7 +320,7 @@ class _CaptureStablePassResult(NamedTuple):
     encoded: bytes
 
 
-@dataclass(frozen=True, slots=True, init=False, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, init=False, match_args=False)
 class ImmutableIRStateSnapshot:
     """Deep, portable capture of one exact replay ``IRNode`` state.
 

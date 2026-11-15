@@ -103,7 +103,7 @@ class InvariantSpecError(ValueError):
     """An invariant-spec object violates a v0 schema invariant."""
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class InvariantSpec:
     """``lawvm.invariant_spec.v0`` — one machine-readable invariant row.
 
