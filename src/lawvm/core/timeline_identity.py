@@ -106,3 +106,28 @@ def timeline_identity_hash(
     canonical_bytes = _canonical_json_bytes(projection)
     digest = _sha256(canonical_bytes)
     return "sha256:" + digest.hexdigest()
+
+
+def timeline_identity_hex_digest(
+    body: JsonValue,
+    *,
+    path: str = "timeline.identity",
+    _validate_projection: Callable[..., JsonValue] = (
+        require_exact_timeline_identity_projection
+    ),
+    _canonical_json_bytes: Callable[[JsonValue], bytes] = (
+        _CAPTURED_SUBSTRATE_CANONICAL_JSON_BYTES
+    ),
+    _sha256: Callable[[bytes], _HexDigest] = _CAPTURED_SUBSTRATE_SHA256,
+) -> str:
+    """Return the checked bare hex digest for internal cache/tie-break keys.
+
+    Selection caches compare this exact value against previously stored keys, so
+    the ``sha256:`` root prefix of :func:`timeline_identity_hash` would change
+    their bytes.  Both forms cross the same projection validation and substrate
+    hash; timeline-facing roots use the prefixed form.
+    """
+
+    projection = _validate_projection(body, path=path)
+    canonical_bytes = _canonical_json_bytes(projection)
+    return _sha256(canonical_bytes).hexdigest()

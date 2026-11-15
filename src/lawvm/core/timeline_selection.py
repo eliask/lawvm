@@ -1,7 +1,6 @@
 """Version-selection helpers and carriers for timeline queries."""
 
 import datetime as dt
-import hashlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -28,7 +27,10 @@ from lawvm.core.ir import (
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import OperationSource
 from lawvm.core.timeline_plan import TimelineHistoryOrderPolicy
-from lawvm.core.timeline_identity import timeline_identity_hash
+from lawvm.core.timeline_identity import (
+    timeline_identity_hash,
+    timeline_identity_hex_digest,
+)
 
 VersionSelectionStatus = Literal[
     "selected", "absent", "ambiguous_missing_scope", "ambiguous_equal_rank"
@@ -700,7 +702,10 @@ def _materialization_hash(
         "content": projected,
         "snapshot_ownership": ownership,
     }
-    digest = hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+    digest = timeline_identity_hex_digest(
+        payload,
+        path="timeline.selection.materialization",
+    )
     if cache is not None and node is not None:
         cache[id(node)] = (node, ownership, digest)
     return digest
