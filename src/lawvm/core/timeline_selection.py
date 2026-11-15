@@ -2156,15 +2156,28 @@ def _check_timeline_raw_query(population: _RawQueryPopulation, candidate: Timeli
         errors.add("unsupported_subject")
     if candidate.producer_terminals != population.producer_terminals:
         errors.add("producer_population")
-    if len(candidate.loci) != len(population.loci):
+    original_loci = population.loci
+    proposed_loci = candidate.loci
+    if len(proposed_loci) != len(original_loci):
         errors.add("locus_population")
+        # An unequal candidate population is a rejected disposition, not a
+        # prefix that can authorize the paired loci.
+        original_loci = ()
+        proposed_loci = ()
     request = population.request
     instant = request.query.instant
-    for original, proposed in zip(population.loci, candidate.loci, strict=False):
+    for original, proposed in zip(original_loci, proposed_loci, strict=True):
         if proposed.address != original.address:
             errors.add("locus_address")
-        if tuple(row.output_occurrence_id for row in proposed.candidates) != tuple(row.output_occurrence_id for row in original.candidates):
+        original_candidate_ids = tuple(row.output_occurrence_id for row in original.candidates)
+        proposed_candidate_ids = tuple(row.output_occurrence_id for row in proposed.candidates)
+        if proposed_candidate_ids != original_candidate_ids:
             errors.add("candidate_population")
+            original_candidates = ()
+            proposed_candidates = ()
+        else:
+            original_candidates = original.candidates
+            proposed_candidates = proposed.candidates
         eligible: list[_RawQueryCandidate] = []
         exclusions: dict[str, tuple[RawQueryExclusion, ...]] = {}
         unsupported: dict[str, tuple[str, ...]] = {}
@@ -2204,7 +2217,7 @@ def _check_timeline_raw_query(population: _RawQueryPopulation, candidate: Timeli
                 maxima[group] = row.version.operation_sequence
         frontier = [row for row in at_moment if row.version.operation_sequence == maxima[version_source_grouping_key(row.version)]]
         frontier_ids = {row.output_occurrence_id for row in frontier}
-        for row, decision in zip(original.candidates, proposed.candidates, strict=False):
+        for row, decision in zip(original_candidates, proposed_candidates, strict=True):
             expected = (RawQueryFrontier.EXCLUDED if exclusions[row.output_occurrence_id]
                         else RawQueryFrontier.FRONTIER if row.output_occurrence_id in frontier_ids else RawQueryFrontier.LOWER_RANK)
             if decision.exclusions != exclusions[row.output_occurrence_id] or decision.frontier is not expected:
