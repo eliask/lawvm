@@ -28,7 +28,6 @@ from lawvm.ingest.llm_backends.docling_producer import (
 from lawvm.ingest.llm_backends.vision_producer import (
     PageAppraisal,
     VisionPageProducer,
-    VisionProducerTruncated,
 )
 from lawvm.ingest.page_elements import PageElementProducer, PageElements, PageLine
 from lawvm.ingest.page_level import (
@@ -238,7 +237,14 @@ def test_empty_region_read_is_not_a_complete_subdivided_page() -> None:
 
         def propose_page_struct(self, man: object, page_num: int, page_elements: object, *, leaf_mode: str = "patch") -> object:
             del man, page_elements, leaf_mode
-            raise VisionProducerTruncated(page_num=page_num, detail="dense")
+            # Resolve the live class: another test may have reloaded the
+            # vision_producer module, and converge_page imports the class from
+            # that live module inside its own body.
+            from lawvm.ingest.llm_backends.vision_producer import (
+                VisionProducerTruncated as LiveVisionProducerTruncated,
+            )
+
+            raise LiveVisionProducerTruncated(page_num=page_num, detail="dense")
 
         def read_region_cold(
             self,
