@@ -8,6 +8,11 @@
     "replay_mode": "official_consolidation",
     "module_count": 468,
     "post_snapshot_cold_additions": {
+      "lawvm.finland.selected_legal_state_projection": {
+        "reason": "Added 2026-11-15 as the public selected-value projection owner shared by replay_products and the CLI. replay-all does not call the projection; the tools layer does.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-11-15"
+      },
       "lawvm.finland.effective_time_programme_consumption": {
         "reason": "Added 2026-11-04 after the pinned full replay artifact. Live: production imports reach it through actual_enacted_fixed_date_plan and process_result_builder. Whether replay-all executes it is unmeasured until the heavy refresh.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
