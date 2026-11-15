@@ -140,13 +140,18 @@ def state_payload_for_outcome(
     query_type: str,
     territory: str | None,
     rendered: str = "",
+    provision_found: bool = True,
     admitted_ir: Mapping[str, object] | None = None,
     include_ir: bool = False,
 ) -> dict[str, object]:
     """Seam payload. Positive text exists only on an admitted completed value."""
 
     admitted = type(outcome) is MaterializationCompleted
-    text = rendered if admitted and type(rendered) is str else ""
+    text = (
+        rendered
+        if admitted and provision_found and type(rendered) is str
+        else ""
+    )
     query = {
         "statute_id": statute_id,
         "provision": provision,
@@ -155,12 +160,15 @@ def state_payload_for_outcome(
         "territory": territory,
     }
     if admitted:
+        provision_status = (
+            "selected" if provision_found else "address_not_found"
+        )
         payload: dict[str, object] = {
             "schema": "lawvm.provision_state.v1",
             "spec_version": "0.4",
             "jurisdiction": jurisdiction,
             "statute_id": statute_id,
-            "provision_status": "selected" if text else "absent",
+            "provision_status": provision_status,
             "query": query,
             "text": {"rendered": text, "available": bool(text)},
             "hashes": {

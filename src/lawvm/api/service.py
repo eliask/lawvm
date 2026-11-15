@@ -4497,9 +4497,11 @@ class LocalService:
         )
         rendered = ""
         admitted_ir: Mapping[str, object] | None = None
+        provision_found = False
         if type(outcome) is MaterializationCompleted:
             selected = _select_document_occurrence(outcome.value.body, provision)
             if selected is not None:
+                provision_found = True
                 rendered = _flatten_text(selected.node)
                 if include_ir:
                     admitted_ir = selected.node.to_jsonable_dict()
@@ -4512,6 +4514,7 @@ class LocalService:
             query_type=query_type,
             territory=territory,
             rendered=rendered,
+            provision_found=provision_found,
             admitted_ir=admitted_ir,
             include_ir=include_ir,
         )

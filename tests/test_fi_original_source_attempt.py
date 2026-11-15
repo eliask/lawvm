@@ -176,6 +176,46 @@ def test_empty_compile_remains_unverified() -> None:
     assert compiled.required_effect_influence_account is None
 
 
+def test_selected_read_payload_does_not_treat_empty_text_as_absence() -> None:
+    """A completed empty node is selected; only a proved query miss is absent."""
+    from lawvm.api.selected_read import state_payload_for_outcome
+
+    corpus = get_corpus()
+    owned = corpus.read_source("2022/368")
+    assert owned is not None
+    products = assemble_replay_products(_request(_plan("2022/368", owned), corpus))
+    completed = products.selected_legal_state
+    assert type(completed) is MaterializationCompleted
+
+    selected_empty = state_payload_for_outcome(
+        completed,
+        statute_id="2022/368",
+        jurisdiction="fi",
+        provision="1 §",
+        as_of="2024-01-01",
+        query_type="governing",
+        territory=None,
+        rendered="",
+        provision_found=True,
+    )
+    assert selected_empty["provision_status"] == "selected"
+    assert selected_empty["text"] == {"rendered": "", "available": False}
+
+    not_found = state_payload_for_outcome(
+        completed,
+        statute_id="2022/368",
+        jurisdiction="fi",
+        provision="999 §",
+        as_of="2024-01-01",
+        query_type="governing",
+        territory=None,
+        rendered="",
+        provision_found=False,
+    )
+    assert not_found["provision_status"] == "address_not_found"
+    assert not_found["text"] == {"rendered": "", "available": False}
+
+
 def test_forged_genesis_seed_population_refuses_verified_binding() -> None:
     """A coherently re-rooted genesis input cannot bind a different seed."""
     from lawvm.core.timeline import (
