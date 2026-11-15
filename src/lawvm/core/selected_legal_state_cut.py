@@ -580,7 +580,7 @@ def _subject(
         else:
             matches = crosswalk[address]
             if len(matches) == 1:
-                state_locus = matches[0]
+                (state_locus,) = matches
                 base_node = index.node_by_locus[state_locus]
             elif matches:
                 reasons = ("topology_crosswalk_ambiguous",)
@@ -746,8 +746,8 @@ def _select_locus(row: _SubjectLocus, instant: str) -> CutLocus:
             )
             dispositions[candidate.output_occurrence_id] = (
                 disposition,
-                candidate_rule_reasons.get(
-                    candidate.output_occurrence_id, ()
+                _candidate_rule_reasons(
+                    candidate_rule_reasons, candidate.output_occurrence_id
                 ),
             )
         if len(frontier) > 1:
@@ -789,6 +789,18 @@ def _cut_candidate(
     output_occurrence_id: str, disposition: CandidateDisposition, reasons: tuple[str, ...]
 ) -> CutCandidate:
     return CutCandidate(output_occurrence_id=output_occurrence_id, disposition=disposition, reasons=reasons)
+
+
+def _candidate_rule_reasons(
+    candidate_rule_reasons: Mapping[str, tuple[str, ...]], output_occurrence_id: str
+) -> tuple[str, ...]:
+    """Return the named rule reasons for one occurrence, or no extra reason."""
+
+    return (
+        candidate_rule_reasons[output_occurrence_id]
+        if output_occurrence_id in candidate_rule_reasons
+        else ()
+    )
 
 
 def _cut_locus(
@@ -886,9 +898,18 @@ class _ForestLocusPath:
     path: tuple[int, ...]
 
 
+def _locus_index(text: str) -> int:
+    """Parse one state-local locus position from ASCII decimal digits."""
+
+    digits = text
+    if not digits or not digits.isascii() or not digits.isdecimal():
+        raise ValueError(f"state-local locus position is not ASCII decimal: {text!r}")
+    return int(digits)
+
+
 def _locus_path(locus: str) -> _ForestLocusPath:
     compartment, _, tail = locus.partition(":")
-    steps = tuple(int(step) for step in tail.split("/")) if tail else ()
+    steps = tuple(_locus_index(step) for step in tail.split("/")) if tail else ()
     if compartment == BODY_COMPARTMENT:
         return _ForestLocusPath(compartment=compartment, root_index=0, path=steps)
     if compartment == ATTACHMENTS_COMPARTMENT and steps:
@@ -1227,7 +1248,9 @@ def _check_locus(source: _SubjectLocus, instant: str) -> CutLocus:
                 _cut_candidate(
                     c.output_occurrence_id,
                     CandidateDisposition.SUPERSEDED_BY_EXPLICIT_RELATION,
-                    candidate_rule_reasons.get(c.output_occurrence_id, ()),
+                    _candidate_rule_reasons(
+                        candidate_rule_reasons, c.output_occurrence_id
+                    ),
                 )
             )
         elif len(frontier) > 1:
@@ -1237,7 +1260,9 @@ def _check_locus(source: _SubjectLocus, instant: str) -> CutLocus:
                 _cut_candidate(
                     c.output_occurrence_id,
                     CandidateDisposition.ELIGIBLE_SELECTED,
-                    candidate_rule_reasons.get(c.output_occurrence_id, ()),
+                    _candidate_rule_reasons(
+                        candidate_rule_reasons, c.output_occurrence_id
+                    ),
                 )
             )
     return _cut_locus(source.address, source.state_locus, outcome, tuple(sorted(reasons)), tuple(decisions))
@@ -1266,7 +1291,7 @@ def _expected_value_root(base: AddressClosedLegalStateValue, installed: Mapping[
                 if not head:
                     head, _, tail = locus_id.partition(":")
                     head += ":"
-                parent, order = LocusParent(locus_id=head), int(tail)
+                parent, order = LocusParent(locus_id=head), _locus_index(tail)
             loci.append(
                 AddressClosedLocus(
                     locus_id=locus_id,

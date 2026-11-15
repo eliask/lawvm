@@ -1224,7 +1224,8 @@ def relabel_range_atomic(
                 return _SiblingResolution("missing", None)
             if len(matches) != 1:
                 return _SiblingResolution("ambiguous", None)
-            return _SiblingResolution("unique", matches[0])
+            (only_index,) = matches
+            return _SiblingResolution("unique", only_index)
         if ordinal > len(matches):
             return _SiblingResolution("missing", None)
         return _SiblingResolution("unique", matches[ordinal - 1])
@@ -1710,7 +1711,8 @@ def _reject_colliding_bound_raw_labels(tree: IRNode, path: Sequence[PathStep]) -
         if not rest:
             return
         if len(matches) == 1:
-            node = matches[0]
+            (only_match,) = matches
+            node = only_match
             continue
         selected = next(
             (child for child in matches if resolve(child, rest) is not None),
