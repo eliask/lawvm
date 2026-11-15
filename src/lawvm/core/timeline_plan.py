@@ -2018,6 +2018,19 @@ class PlannedGenesisOrigin:
             ),
         )
 
+    @property
+    def single_wave_instant(self) -> str | None:
+        """The one instant that can seed the whole origin, or None.
+
+        The incumbent timeline base seed places every base row at one
+        effective date. A multi-wave origin, or one that withholds a member,
+        has no single seed instant and must not be collapsed to one.
+        """
+
+        if len(self.waves) != 1 or self.withheld_members:
+            return None
+        return self.waves[0].instant
+
 
 def check_planned_genesis_origin(
     origin: PlannedGenesisOrigin,

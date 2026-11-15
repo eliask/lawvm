@@ -340,6 +340,45 @@ def _fixture_custody(
     )
 
 
+def test_committed_terminal_count_reads_ordinary_retained_accounts() -> None:
+    """The guard counts committed terminals on ordinary retained sources."""
+
+    from lawvm.core.timeline import _history_input_committed_terminal_count
+    from lawvm.core.timeline_results import (
+        OrdinaryCompositionCompileInput,
+        TimelineParentOrdinaryCompositionRelation,
+    )
+    from tests.test_timeline_history_input_account import (
+        _AFFECTING,
+        _positive_account,
+    )
+
+    compiler_root, base_value_root, base_snapshot = _compiler_footing()
+    work_b = "2021/200"
+    work_c = "2022/300"
+    selected = (_AFFECTING, work_b, work_c)
+    composition, expected = _assemble_population(
+        selected,
+        {
+            _AFFECTING: _positive_account(),
+            work_b: _source_account(work_b),
+            work_c: _source_account(work_c),
+        },
+        compiler_root=compiler_root,
+        base_value_root=base_value_root,
+        base_snapshot=base_snapshot,
+    )
+    compile_input = OrdinaryCompositionCompileInput(
+        relation=TimelineParentOrdinaryCompositionRelation(
+            composition=composition,
+            expected_population=expected,
+        ),
+        original_custody=_fixture_custody(composition, expected),
+    )
+
+    assert _history_input_committed_terminal_count(compile_input) == 1
+
+
 def _product_with_ordinary_profile(
     product: TimelineFrozenOutputProduct,
     projection: dict[str, object],

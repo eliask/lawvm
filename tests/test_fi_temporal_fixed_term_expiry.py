@@ -7,7 +7,8 @@ SEMANTICS are gated by LAWVM_ENABLE_FIXED_TERM_STATUTE_BOUNDS, set via monkeypat
 in the tests that assert the expired/blocked behaviour.
 """
 from dataclasses import replace
-from typing import Any, Literal
+import datetime as dt
+from typing import Any, Literal, cast
 
 import pytest
 
@@ -109,6 +110,46 @@ def _state(
         provision=provision,
         as_of=as_of,
         query_type=query_type,
+    )
+
+
+def test_bare_follow_on_expiry_is_same_act_only_when_context_is_asserted() -> None:
+    """The original-act form is opt-in; the amendment default stays conservative."""
+
+    from lawvm.finland.metadata import (
+        RULE_FI_FIXED_TERM_BARE_SUBJECT_SAME_ACT,
+        parse_whole_law_validity,
+    )
+
+    text = (
+        "Tämä asetus tulee voimaan 11 päivänä maaliskuuta 2021. "
+        "Asetus on voimassa 30 päivään huhtikuuta 2021."
+    )
+    assert parse_whole_law_validity(text) is None
+    parsed = parse_whole_law_validity(text, bare_subject_same_act=True)
+    assert parsed is not None
+    assert parsed.valid_until is not None
+    assert parsed.valid_until.isoformat() == "2021-04-30"
+    assert (
+        parsed.source_phrase_kind
+        == RULE_FI_FIXED_TERM_BARE_SUBJECT_SAME_ACT
+    )
+    # A standalone bare subject has no same-act antecedent.
+    assert (
+        parse_whole_law_validity(
+            "Asetus on voimassa 30 päivään huhtikuuta 2021.",
+            bare_subject_same_act=True,
+        )
+        is None
+    )
+    # A section-scoped follow-on is not the whole-act validity.
+    assert (
+        parse_whole_law_validity(
+            "Tämä laki tulee voimaan 1 päivänä tammikuuta 2021. "
+            "Lain 3 § on voimassa 30 päivään huhtikuuta 2021.",
+            bare_subject_same_act=True,
+        )
+        is None
     )
 
 
@@ -1446,6 +1487,36 @@ def _corpus_state(as_of: str, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
         as_of=as_of,
         query_type="in_force",
     )
+
+
+@_corpus_skip
+def test_corpus_2025_368_partition_derives_payload_fixed_term_expiry() -> None:
+    from lawvm.finland.frontend_compile import (
+        explicit_payload_fixed_term_expiry_date_from_source,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+    )
+    from tests.test_fi_parser_denominator_eligibility import _run_process
+
+    run = _run_process("2025/368", "2024/482")
+    partitions = cast(Any, run.result).parser_operation_partition_results
+    assert len(partitions) == 1
+    partition = partitions[0]
+    assert type(partition) is ParserOperationPartitionAgreement
+    evidence = partition.evidence
+    assert evidence.inputs.raw_source_bytes
+    assert (
+        explicit_payload_fixed_term_expiry_date_from_source(
+            evidence.inputs.raw_source_bytes,
+            "7",
+        )
+        == dt.date(2026, 12, 31)
+    )
+    [normalized] = evidence.inputs.normalization.ops
+    assert normalized.lo.source is not None
+    assert normalized.lo.source.expires == "2027-01-01"
+    assert normalized.is_temporary is True
 
 
 @_corpus_skip

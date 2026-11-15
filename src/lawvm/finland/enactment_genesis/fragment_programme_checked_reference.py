@@ -408,6 +408,10 @@ def _citation_subject_from_received_composition(
     grouping_disposition: str | None = None
     grouping_evidence: str | None = None
     if cited and commitment is not None and fpcp is not None:
+        from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+            TemporalExpressionKind,
+        )
+
         projections = tuple(
             FragmentProgrammeTemporalProjection(
                 member_id=row.member_id,
@@ -417,7 +421,15 @@ def _citation_subject_from_received_composition(
             )
             for row in commitment.temporal_claims
         )
-        calendar_dates = tuple(row.payload.calendar_date for row in fpcp.account.temporal_occurrences)
+        calendar_dates = tuple(
+            row.payload.calendar_date
+            for row in fpcp.account.temporal_occurrences
+            if row.expression_kind
+            in (
+                TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_COMMENCEMENT,
+                TemporalExpressionKind.MEMBER_LOCAL_FIXED_DATE_COMMENCEMENT,
+            )
+        )
         grouping_disposition = commitment.grouping_dependency_disposition
         grouping_evidence = commitment.grouping_dependency_evidence_root
     consumed_population_root = bound_original_content_population_root(genesis)

@@ -1933,7 +1933,7 @@ def timeline_raw_query_projection(value: TimelineRawQueryObservation) -> JsonVal
     }
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _RawQueryCandidate:
     """Boundary-local borrowed operands; never retained as another account."""
     output_occurrence_id: str
@@ -1943,13 +1943,13 @@ class _RawQueryCandidate:
     enrichment_chain_root: str | None
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _RawQueryLocus:
     address: LegalAddress
     candidates: tuple[_RawQueryCandidate, ...]
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _RawQueryPopulation:
     request: TimelineRawQueryRequest
     input_root: str

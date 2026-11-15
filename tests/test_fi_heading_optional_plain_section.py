@@ -1,7 +1,5 @@
 """Heading-optional plain-section profile for original provisions."""
 
-from pathlib import Path
-
 import pytest
 
 from lawvm.corpus_store import get_corpus_store
@@ -27,6 +25,7 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     TEMPORAL_APPLICABILITY_POPULATION,
     AtomDispositionKind,
     FragmentProgrammeClaimOutcome,
+    TemporalExpressionKind,
     _source_bytes_from_request,
     reconstruct_coverage_atoms,
 )
@@ -48,13 +47,9 @@ from lawvm.finland.enactment_genesis.original_source_scope import (
     _source_scope_from_original,
 )
 from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+    checked_commencement,
     consume_full_scope_whole_work_original,
     plan_finland_genesis_origin,
-)
-from lawvm.finland.original_enactment_source_completeness.package import (
-    CapturedOriginalPackagePopulation,
-    original_package_url,
-    produced_original_package_read,
 )
 from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
     index_syntax_units,
@@ -374,17 +369,17 @@ def test_2021_186_and_2022_368_produce_after_named_relation_rules() -> None:
                 and units[atom.unit_id].local_name == "p"
             )
             assert legal_body_atoms
-            if work == "2022/368":
-                assert account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
-                assert all(
-                    rows[(atom.atom_id, relation)].disposition
-                    is not AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
-                    for atom in legal_body_atoms
-                    for relation in (
-                        TEMPORAL_APPLICABILITY_POPULATION,
-                        GENESIS_GROUPING_DEPENDENCY_POPULATION,
-                    )
+            assert account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
+            assert all(
+                rows[(atom.atom_id, relation)].disposition
+                is not AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+                for atom in legal_body_atoms
+                for relation in (
+                    TEMPORAL_APPLICABILITY_POPULATION,
+                    GENESIS_GROUPING_DEPENDENCY_POPULATION,
                 )
+            )
+            if work == "2022/368":
                 assert {
                     FPCP_IRREL_DOCUMENT_IDENTITY_V1,
                     FPCP_IRREL_SIGNING_ISSUANCE_V1,
@@ -396,7 +391,14 @@ def test_2021_186_and_2022_368_produce_after_named_relation_rules() -> None:
                     row.irrelevance_rule_id for row in account.atom_dispositions
                 }
             else:
-                assert account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+                expire = [
+                    occ
+                    for occ in account.temporal_occurrences
+                    if occ.expression_kind
+                    is TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_EXPIRY
+                ]
+                assert len(expire) == 1
+                assert expire[0].payload.calendar_date == "2021-04-30"
                 sec_4_atom = next(
                     atom
                     for atom in legal_body_atoms
@@ -405,10 +407,150 @@ def test_2021_186_and_2022_368_produce_after_named_relation_rules() -> None:
                 temporal = rows[
                     (sec_4_atom.atom_id, TEMPORAL_APPLICABILITY_POPULATION)
                 ]
-                assert temporal.disposition is AtomDispositionKind.RESIDUAL_UNCONSUMED
+                assert (
+                    temporal.disposition
+                    is AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS
+                )
                 assert temporal.irrelevance_rule_id is None
     finally:
         store.close()
+
+
+def test_2021_186_mints_checked_origin_with_separate_expiry() -> None:
+    """An original-act expiry is a retained fact, not a second genesis wave."""
+
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        FragmentTemporalClaimKind,
+    )
+
+    store = get_corpus_store(readonly=True)
+    assert type(store) is TransparentCorpusStore
+    try:
+        capture = store.capture_original_source_population("2021/186")
+    finally:
+        store.close()
+    request = _request(
+        "2021/186",
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+    )
+    composition = body.compute_finland_body_fragment_composition(request)
+    scope_request = OriginalSourceScopeRequest(
+        original=request,
+        capture=capture,
+        claimed_product=SourceRegimeProductKind.FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED,
+    )
+    source_scope = _source_scope_from_original(scope_request, composition)
+    assert source_scope.blockers == ()
+    result = consume_full_scope_whole_work_original(
+        scope_request,
+        composition,
+        source_scope,
+    )
+    assert result.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    origin = result.full_work_checked_origin
+    assert origin is not None
+    assert checked_commencement(origin) == "2021-03-11"
+    facts = {
+        fact.claim_kind: fact.calendar_date
+        for fact in origin.source_owned_closure.fixed_dates
+    }
+    assert (
+        facts[FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED]
+        == "2021-03-11"
+    )
+    assert facts[FragmentTemporalClaimKind.SOURCE_FIXED_DATE_EXPIRY] == "2021-04-30"
+    assert composition.fpcp is not None
+    planned = plan_finland_genesis_origin(
+        origin,
+        fpcp_account=composition.fpcp.account,
+        branch_id="test:2021/186",
+    )
+    assert planned.withheld_members == ()
+    assert [
+        (wave.instant, len(wave.member_refs)) for wave in planned.waves
+    ] == [("2021-03-11", 4)]
+
+
+def test_2024_482_relative_one_year_expiry_mints_checked_origin() -> None:
+    """A relative fixed term resolves from the same-sentence commencement."""
+
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        FragmentTemporalClaimKind,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FPCP_IRREL_PARAGRAPH_NUM_MARKER_V1,
+        FPCP_IRREL_SCOPE_ONLY_APPLICABILITY_V1,
+        FPCP_IRREL_SECTION_HEADING_NO_CLAIM_V1,
+    )
+
+    store = get_corpus_store(readonly=True)
+    assert type(store) is TransparentCorpusStore
+    try:
+        capture = store.capture_original_source_population("2024/482")
+    finally:
+        store.close()
+    request = _request(
+        "2024/482",
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+    )
+    composition = body.compute_finland_body_fragment_composition(request)
+    assert composition.fpcp is not None
+    account = composition.fpcp.account
+    assert account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
+    assert account.named_residuals == ()
+    assert {
+        occurrence.expression_kind
+        for occurrence in account.temporal_occurrences
+    } == {
+        TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_COMMENCEMENT,
+        TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_EXPIRY,
+    }
+    rule_ids = {
+        row.irrelevance_rule_id for row in account.atom_dispositions
+    }
+    assert {
+        FPCP_IRREL_SECTION_HEADING_NO_CLAIM_V1,
+        FPCP_IRREL_PARAGRAPH_NUM_MARKER_V1,
+        FPCP_IRREL_SCOPE_ONLY_APPLICABILITY_V1,
+    } <= rule_ids
+
+    scope_request = OriginalSourceScopeRequest(
+        original=request,
+        capture=capture,
+        claimed_product=SourceRegimeProductKind.FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED,
+    )
+    source_scope = _source_scope_from_original(scope_request, composition)
+    assert source_scope.blockers == ()
+    result = consume_full_scope_whole_work_original(
+        scope_request,
+        composition,
+        source_scope,
+    )
+    assert result.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    origin = result.full_work_checked_origin
+    assert origin is not None
+    assert checked_commencement(origin) == "2024-07-22"
+    facts = {
+        fact.claim_kind: fact.calendar_date
+        for fact in origin.source_owned_closure.fixed_dates
+    }
+    assert (
+        facts[FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED]
+        == "2024-07-22"
+    )
+    assert (
+        facts[FragmentTemporalClaimKind.SOURCE_FIXED_DATE_EXPIRY]
+        == "2025-07-21"
+    )
+    planned = plan_finland_genesis_origin(
+        origin,
+        fpcp_account=account,
+        branch_id="test:2024/482",
+    )
+    assert planned.withheld_members == ()
+    assert [
+        (wave.instant, len(wave.member_refs)) for wave in planned.waves
+    ] == [("2024-07-22", 7)]
 
 
 def test_conditional_plain_body_commencement_remains_residual() -> None:
@@ -451,16 +593,24 @@ def test_conditional_plain_body_commencement_remains_residual() -> None:
     assert temporal.irrelevance_rule_id is None
 
 
-def test_2022_368_checked_origin_from_captured_publisher_package() -> None:
-    fixtures = Path(__file__).parent / "data" / "fi_original_packages"
-    reads = tuple(
-        produced_original_package_read(
-            original_package_url("2022/368", language),
-            (fixtures / f"2022_368_{language}.bin").read_bytes(),
-        )
-        for language in ("fin", "swe")
+def test_2022_368_checked_origin_from_farchive_main_xml_census() -> None:
+    """The farchive fin/main.xml census alone qualifies the original expression.
+
+    The captured fin/swe main-XML population is the source boundary. The
+    Swedish member is a parallel expression and contributes no legal state.
+    """
+
+    from lawvm.finland.enactment_genesis.original_source_scope import (
+        OriginalSourceDispositionKind,
     )
-    capture = CapturedOriginalPackagePopulation("2022/368", reads)
+
+    store = get_corpus_store(readonly=True)
+    assert type(store) is TransparentCorpusStore
+    try:
+        capture = store.capture_original_source_population("2022/368")
+    finally:
+        store.close()
+
     genesis_request = _request(
         "2022/368",
         FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
@@ -474,6 +624,12 @@ def test_2022_368_checked_origin_from_captured_publisher_package() -> None:
     )
     source_scope = _source_scope_from_original(scope_request, composition)
     assert source_scope.blockers == ()
+    assert source_scope.qualified_regime is not None
+    assert (
+        source_scope.qualified_regime.product
+        is SourceRegimeProductKind.FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED
+    )
+
     result = consume_full_scope_whole_work_original(
         scope_request,
         composition,
@@ -490,22 +646,28 @@ def test_2022_368_checked_origin_from_captured_publisher_package() -> None:
     )
     assert origin.title == "Puolustusministeriön asetus varusrahasta"
     assert [section.section_eid for section in origin.sections] == ["sec_1", "sec_2"]
-    assert origin.programme is not None
-    assert len(origin.programme.temporal_projections) == len(origin.sections)
-    assert result.qualified_source_regime is not None
-    closure = origin.source_owned_closure
-    assert closure.closed is True
-    assert closure.grouping_disposition == "evidenced_empty_na"
-    assert [fact.calendar_date for fact in closure.fixed_dates] == ["2022-06-01"]
-    planned = plan_finland_genesis_origin(
-        origin,
-        fpcp_account=composition.fpcp.account,
-        branch_id="test:2022/368",
+
+    fin_rows = tuple(
+        row
+        for row in source_scope.source_dispositions
+        if row.source_locator is not None
+        and row.source_locator.endswith("/fin/main.xml")
     )
-    assert planned.withheld_members == ()
-    assert len(planned.waves) == 1
-    assert planned.waves[0].instant == "2022-06-01"
-    assert len(planned.waves[0].member_refs) == len(origin.sections)
+    swe_rows = tuple(
+        row
+        for row in source_scope.source_dispositions
+        if row.source_locator is not None
+        and row.source_locator.endswith("/swe/main.xml")
+    )
+    assert fin_rows and swe_rows
+    assert any(
+        row.terminal is OriginalSourceDispositionKind.LEGAL_CONTRIBUTION
+        for row in fin_rows
+    )
+    assert all(
+        row.terminal is not OriginalSourceDispositionKind.LEGAL_CONTRIBUTION
+        for row in swe_rows
+    )
 
 
 def test_source_bytes_from_request_uses_the_bound_revision() -> None:
@@ -532,9 +694,6 @@ def test_generic_source_role_shortcut_is_refused_by_the_checker(
     from lawvm.finland.enactment_genesis.original_source_scope import (
         OriginalSourceDispositionKind,
     )
-    from lawvm.finland.original_enactment_source_completeness.package import (
-        PackageSyntaxUnitCoordinate,
-    )
 
     request = _request(
         "2022/368",
@@ -549,14 +708,13 @@ def test_generic_source_role_shortcut_is_refused_by_the_checker(
                 OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE,
             ):
                 continue
-            unit_id = (
-                disposition.unit_id.unit_id
-                if type(disposition.unit_id) is PackageSyntaxUnitCoordinate
-                else disposition.unit_id
-            )
-            if type(unit_id) is str:
+            if type(disposition.unit_id) is str:
                 classified.add(
-                    (disposition.revision_id, unit_id, str(disposition.channel))
+                    (
+                        disposition.revision_id,
+                        disposition.unit_id,
+                        str(disposition.channel),
+                    )
                 )
         atoms_by_id = {atom.atom_id: atom for atom in atoms}
         out = []

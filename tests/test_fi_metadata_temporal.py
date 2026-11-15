@@ -20,6 +20,8 @@ from lawvm.finland.metadata import (
     _temporary_section_applicability_windows,
     _temporary_section_expiry_overrides,
     _temporary_section_expiry_override,
+    parse_whole_law_validity,
+    RULE_FI_FIXED_TERM_RELATIVE_ONE_YEAR,
 )
 
 def _assert_section_expiry_override(
@@ -57,6 +59,19 @@ def test_amendment_expiry_date_matches_whole_act_expiry_only() -> None:
     expiry = _amendment_expiry_date(tree)
     assert expiry is not None
     assert expiry.isoformat() == "2020-12-31"
+
+
+def test_relative_one_year_from_commencement_resolves_to_last_valid_day() -> None:
+    parse = parse_whole_law_validity(
+        "Tämä laki tulee voimaan 22 päivänä heinäkuuta 2024 ja on "
+        "voimassa vuoden voimaantulosta."
+    )
+    assert parse is not None
+    assert parse.rule_id == RULE_FI_FIXED_TERM_RELATIVE_ONE_YEAR
+    assert parse.effective_from is not None
+    assert parse.effective_from.isoformat() == "2024-07-22"
+    assert parse.valid_until is not None
+    assert parse.valid_until.isoformat() == "2025-07-21"
 
 
 def test_amendment_expiry_date_section_scoped_en_dash() -> None:

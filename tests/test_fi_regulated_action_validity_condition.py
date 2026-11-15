@@ -736,13 +736,20 @@ def test_profiles_helpers_and_bound_bytes_stay() -> None:
 
 
 def test_native_archive_rebind_and_fpcp_keep_the_residual() -> None:
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+    )
+
     source = get_corpus().read_source("2023/127")
     assert isinstance(source, bytes)
     assert hashlib.sha256(source).hexdigest() == NATIVE_SOURCE_SHA256
     request, genesis, composition = _native("2023/127")
     assert composition.fpcp is not None
     account = composition.fpcp.account
-    assert account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    assert (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
+    )
     assert account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
     matches = [
         atom

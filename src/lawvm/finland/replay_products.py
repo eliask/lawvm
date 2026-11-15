@@ -165,6 +165,9 @@ if TYPE_CHECKING:
     from lawvm.finland.enactment_genesis.account import (
         InterpretationResidualWitnessRow,
     )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        GenesisBaseSeedProjectionReceipt,
+    )
     from lawvm.finland.transparent_direct_section_family_assembly import (
         DocumentaryOutsideValueResidual,
     )
@@ -943,6 +946,11 @@ class ReplayProducts:
     # residual/finding single-channel; this carrier is the additive checkable
     # account.
     canonical_op_stage: "StageResult[None] | None" = None
+    # Evidence-only join from the planned genesis origin's member population
+    # to the exact base-seed inputs of the private checked-history compile.
+    genesis_base_seed_projection_receipt: (
+        "GenesisBaseSeedProjectionReceipt | None"
+    ) = None
 
     def __setattr__(self, name: str, value: Any) -> None:
         # AUTHORITY CONTAINMENT (S0-03): the apply-outcome consistency carrier is

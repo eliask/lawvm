@@ -191,6 +191,7 @@ _PARTITIONS = (
 )
 _WRITABLE_PARTITIONS = ("base", "operation", "temporal_event", "committed_contribution")
 _CONTRIBUTION_INTRINSIC_VARIANT_KIND = "permanent"
+_CONTRIBUTION_TEMPORARY_VARIANT_KIND = "temporary"
 _CONTRIBUTION_INTRINSIC_SNAPSHOT_OWNERSHIP = "complete_subtree"
 _ROOT_HEX = frozenset("0123456789abcdef")
 _VERSION_VARIANT_KINDS = frozenset({"permanent", "temporary"})
@@ -1314,11 +1315,22 @@ def _validate_contribution_intrinsic_version_invariants(
             f"{path}.enacted",
             "committed-contribution version requires empty enactment",
         )
-    if row["expires"] != "":
+    expires = _text(
+        row["expires"],
+        path=f"{path}.expires",
+        code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
+    variant_kind = _closed_text(
+        row["variant_kind"],
+        allowed=_VERSION_VARIANT_KINDS,
+        path=f"{path}.variant_kind",
+        code=TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
+    if (expires == "") != (variant_kind == _CONTRIBUTION_INTRINSIC_VARIANT_KIND):
         _fail(
             TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
-            f"{path}.expires",
-            "committed-contribution version requires empty expiry",
+            f"{path}.variant_kind",
+            "committed-contribution expiry and variant_kind must agree",
         )
     if row["source"] is not None:
         _fail(
@@ -1331,12 +1343,6 @@ def _validate_contribution_intrinsic_version_invariants(
             TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
             f"{path}.snapshot_ownership",
             "committed-contribution version requires complete_subtree ownership",
-        )
-    if row["variant_kind"] != _CONTRIBUTION_INTRINSIC_VARIANT_KIND:
-        _fail(
-            TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
-            f"{path}.variant_kind",
-            "committed-contribution version requires permanent variant_kind",
         )
     if applicability:
         _fail(
@@ -7068,6 +7074,8 @@ _COMMITTED_TERMINAL_FROZEN_FIELDS = frozenset(
         "transition_instant",
         "state_revision",
         "source_member_order",
+        "expires",
+        "variant_kind",
         "landed_section",
         "landed_section_root",
         "checked_postcondition_root",
@@ -7482,6 +7490,19 @@ def _reconstruct_committed_contribution_candidate(
         path=f"{path}.source_member_order",
         code=code,
     )
+    expires = _text(terminal["expires"], path=f"{path}.expires", code=code)
+    variant_kind = _closed_text(
+        terminal["variant_kind"],
+        allowed=_VERSION_VARIANT_KINDS,
+        path=f"{path}.variant_kind",
+        code=code,
+    )
+    if (expires == "") != (variant_kind == _CONTRIBUTION_INTRINSIC_VARIANT_KIND):
+        _fail(
+            code,
+            f"{path}.variant_kind",
+            "committed-terminal expiry and variant_kind must agree",
+        )
     landed_section = terminal["landed_section"]
     content_root = _content_digest_from_detached(
         landed_section,
@@ -7587,8 +7608,8 @@ def _reconstruct_committed_contribution_candidate(
             "schema": _CONTRIBUTION_CANDIDATE_VERSION_SCHEMA,
             "effective": transition_instant,
             "enacted": "",
-            "expires": "",
-            "variant_kind": _CONTRIBUTION_INTRINSIC_VARIANT_KIND,
+            "expires": expires,
+            "variant_kind": variant_kind,
             "content_hash": content_root,
             "operation_sequence": source_member_order,
             "applicability_count": 0,
@@ -7612,8 +7633,8 @@ def _reconstruct_committed_contribution_candidate(
         "schema": _INTRINSIC_VERSION_SCHEMA,
         "effective": transition_instant,
         "enacted": "",
-        "expires": "",
-        "variant_kind": _CONTRIBUTION_INTRINSIC_VARIANT_KIND,
+        "expires": expires,
+        "variant_kind": variant_kind,
         "applicability": [],
         "content_root": content_root,
         "content": landed_section,
@@ -7626,8 +7647,8 @@ def _reconstruct_committed_contribution_candidate(
             "schema": _CONTRIBUTION_CANDIDATE_FACTS_SCHEMA,
             "effective": transition_instant,
             "enacted": "",
-            "expires": "",
-            "variant_kind": _CONTRIBUTION_INTRINSIC_VARIANT_KIND,
+            "expires": expires,
+            "variant_kind": variant_kind,
             "source_representation": _CONTRIBUTION_SOURCE_REPRESENTATION,
             "operation_sequence": source_member_order,
             "applicability_count": 0,

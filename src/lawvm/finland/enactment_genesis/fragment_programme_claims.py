@@ -305,10 +305,23 @@ FPCP_IRREL_PLAIN_BODY_NO_GROUPING_CUE_V1 = (
     "fpcp_irrel_plain_body_no_grouping_cue_v1"
 )
 FPCP_IRREL_PREAMBLE_NO_META_CLAUSE_V1 = "fpcp_irrel_preamble_no_meta_clause_v1"
+FPCP_IRREL_SECTION_HEADING_NO_CLAIM_V1 = (
+    "fpcp_irrel_section_heading_no_claim_v1"
+)
+FPCP_IRREL_PARAGRAPH_NUM_MARKER_V1 = "fpcp_irrel_paragraph_num_marker_v1"
+FPCP_IRREL_SCOPE_ONLY_APPLICABILITY_V1 = (
+    "fpcp_irrel_scope_only_applicability_v1"
+)
 FPCP_EMPTY_NA_EQUIVALENCE_V1 = "fpcp_empty_na_equivalence_v1"
 _INLINE_DEFINITION_JOIN_GRAMMAR_ID = "fi.inline_definition_join.v1"
 _PLAN_MEMBERSHIP_ANTECEDENT_GRAMMAR_ID = "fi.plan_membership_antecedent.v1"
 _RAVC_GRAMMAR_ID = "fi.regulated_action_validity_condition.v1"
+_TERRITORIAL_APPLICABILITY_CUES = (
+    "vesialue",
+    "maantieteell",
+    "rajajoki",
+    "valtakunnanraja",
+)
 _TAIL_LAYOUT_EXPECTED = (
     ("unconsumed_sentence_1", 0, 24),
     ("unconsumed_whitespace", 24, 25),
@@ -330,6 +343,11 @@ _F9_PREMISE_RULE_IDS: frozenset[str] = frozenset(
 _SECTION_LABEL_S1 = compile_classifier_regex(
     "[1-9][0-9]{0,3} \u00a7",
     classifier_id="fpcp_section_label_leaf_s1_a2",
+)
+_PARAGRAPH_NUM_MARKER_RE = compile_classifier_regex(
+    r"\d{1,3}\)",
+    classifier_id="fpcp_paragraph_num_marker",
+    required_literals=(")",),
 )
 _SECTION_LABEL_S2 = compile_classifier_regex(
     "[1-9][0-9]{0,3} [a-z] \u00a7",
@@ -390,6 +408,18 @@ _SENTENCE_SPLIT = compile_classifier_regex(
 _EID_ATTR_SUFFIX = "eId"
 
 
+def _sentence_char_spans(text: str) -> tuple[tuple[int, int], ...]:
+    """Non-whitespace sentence spans in one atom, in source order."""
+    boundaries = list(_SENTENCE_SPLIT.finditer(text))
+    starts = [0] + [match.end() for match in boundaries]
+    ends = [match.start() for match in boundaries] + [len(text)]
+    return tuple(
+        (start, end)
+        for start, end in zip(starts, ends, strict=True)
+        if text[start:end].strip()
+    )
+
+
 # ---------------------------------------------------------------------------
 # Enums
 # ---------------------------------------------------------------------------
@@ -409,6 +439,7 @@ class OccurrenceDisposition(StrEnum):
 class TemporalExpressionKind(StrEnum):
     ACT_LEVEL_FIXED_DATE_COMMENCEMENT = "act_level_fixed_date_commencement"
     MEMBER_LOCAL_FIXED_DATE_COMMENCEMENT = "member_local_fixed_date_commencement"
+    ACT_LEVEL_FIXED_DATE_EXPIRY = "act_level_fixed_date_expiry"
 
 
 class BindingKind(StrEnum):
@@ -1437,7 +1468,15 @@ def _observe_meta_clauses(text: str) -> tuple[SurfaceMetaClause, ...]:
     """Observation seam — meta_parse only; cue is never sole admission."""
     if not text or not text.strip():
         return ()
-    return tuple(extract_meta_surface_clauses(text))
+    # FPCP observes both clauses when one sentence states commencement and
+    # validity together; other consumers keep the single-classification
+    # default.
+    return tuple(
+        extract_meta_surface_clauses(
+            text,
+            split_combined_commencement_expiry=True,
+        )
+    )
 
 
 def _admit_fixed_date_commencement(
@@ -1520,6 +1559,109 @@ def _admit_fixed_date_commencement(
     )
 
 
+def _admit_fixed_date_expiry(
+    clause: SurfaceMetaClause,
+    *,
+    atom: CoverageAtom,
+    text: str,
+) -> TemporalApplicabilityClaimOccurrence | None:
+    """Admit a whole-act fixed expiry only in an original whole-work source.
+
+    The metadata owner stays conservative for amendment texts: a bare
+    follow-on "Asetus on voimassa ..." may name the target act. The caller
+    here is the original whole-work plain-section profile, which has
+    established same-act context, so it opts into that anchor explicitly.
+    """
+    if clause.kind is not MetaClauseKind.EXPIRY:
+        return None
+    if clause.scope not in (
+        MetaClauseScope.LAW_WIDE,
+        MetaClauseScope.UNRESOLVED,
+    ):
+        return None
+    from lawvm.finland.metadata import whole_law_expiry_date_from_text
+
+    expiry = whole_law_expiry_date_from_text(
+        text, bare_subject_same_act=True
+    )
+    if expiry is None:
+        return None
+    surface = clause.text or text
+    start = text.find(surface)
+    if start < 0:
+        start = 0
+        end = len(text)
+    else:
+        end = start + len(surface)
+    witness = CommencementSyntaxWitness(
+        revision_id=atom.revision_id,
+        coverage_atom_id=atom.atom_id,
+        char_span_start=start,
+        char_span_end=end,
+        surface_text_digest=_text_digest(surface),
+        cue_rule_id="meta_parse:expiry",
+        observation_seam_id=FI_FRAGMENT_COMMENCEMENT_SURFACE_OBSERVATION_V1,
+    )
+    expression = TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_EXPIRY
+    disposition = OccurrenceDisposition.ADMITTED_FIXED_DATE
+    payload = FixedDateCommencementPayload(
+        calendar_date=expiry.isoformat(),
+        temporal_qualifier="",
+    )
+    binding = ExactScopeBinding(kind=BindingKind.ACT_WIDE, provision_ref=None)
+    root = occurrence_evidence_root_for(
+        construction_family_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1,
+        expression_kind=expression,
+        calendar_date=payload.calendar_date,
+        temporal_qualifier=payload.temporal_qualifier,
+        binding_kind=binding.kind,
+        provision_ref=binding.provision_ref,
+        syntax_witness=witness,
+        disposition=disposition,
+    )
+    return TemporalApplicabilityClaimOccurrence(
+        occurrence_id=f"fpcp_occ:{atom.atom_id}:{payload.calendar_date}:{expression}",
+        construction_family_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1,
+        expression_kind=expression,
+        payload=payload,
+        target_binding=binding,
+        syntax_witness=witness,
+        disposition=disposition,
+        occurrence_evidence_root=root,
+    )
+
+
+def _admit_temporal_occurrences(
+    clauses: tuple[SurfaceMetaClause, ...],
+    *,
+    atom: CoverageAtom,
+    text: str,
+    admit_expiry: bool,
+) -> tuple[TemporalApplicabilityClaimOccurrence, ...]:
+    """Canonical admission for one atom; expiry is profile-gated."""
+    admitted: list[TemporalApplicabilityClaimOccurrence] = []
+    for clause in clauses:
+        commencement = _admit_fixed_date_commencement(
+            clause, atom=atom, text=text
+        )
+        if commencement is not None:
+            admitted.append(commencement)
+        if admit_expiry:
+            expiry = _admit_fixed_date_expiry(clause, atom=atom, text=text)
+            if expiry is not None:
+                admitted.append(expiry)
+    return tuple(admitted)
+
+
+def _same_act_expiry_admitted(
+    request: FinlandEnactmentGenesisRequest,
+) -> bool:
+    """The bare-subject expiry anchor is safe only for an original act."""
+    from lawvm.finland.base_source_set.request import BaseSourceHorizon
+
+    return request.source_horizon is BaseSourceHorizon.ORIGINAL_ENACTMENT
+
+
 def _named_residual_for_atom(
     *,
     atom: CoverageAtom,
@@ -1544,9 +1686,17 @@ def _named_residual_for_atom(
                 ),
             )
     # Territorial applicability: meta_parse yields 0 hits on asetus-form
-    # sovelletaan; residual remains unknown-relevance (do not invent empty).
+    # sovelletaan. The territorial cue is only a prefilter for retaining the
+    # unknown-relevance residual; a cross-reference or material-scope clause
+    # does not acquire this named residual.
     lowered = text.casefold()
-    if eid == "sec_5" and "sovelletaan" in lowered and not clauses and text.strip():
+    if (
+        eid == "sec_5"
+        and "sovelletaan" in lowered
+        and not clauses
+        and text.strip()
+        and any(cue in lowered for cue in _TERRITORIAL_APPLICABILITY_CUES)
+    ):
         return NamedResidualRow(
             residual_id=RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5,
             relation_id=TEMPORAL_APPLICABILITY_POPULATION,
@@ -2655,14 +2805,42 @@ def _dispose_atom_relations(
 
     # Temporal disposition.
     if admitted_for_atom:
-        # Full-atom consumption only when a single admitted clause covers the
-        # sole sentence; otherwise residual unconsumed remainder.
-        sentences = [s for s in _SENTENCE_SPLIT.split(text) if s.strip()]
-        if len(sentences) <= 1 and len(admitted_for_atom) == 1:
-            occ = admitted_for_atom[0]
+        # Full-atom consumption only when every sentence has its own admitted
+        # occurrence. A single-sentence atom consumes through its admitted
+        # clause even when that sentence states commencement and expiry.
+        sentences = _sentence_char_spans(text)
+        fully_covered = False
+        single_occurrence_span: tuple[int, int] | None = None
+        if len(sentences) == 1 and len(admitted_for_atom) == 1:
+            fully_covered = True
+            single_occurrence_span = (
+                admitted_for_atom[0].syntax_witness.char_span_start,
+                admitted_for_atom[0].syntax_witness.char_span_end,
+            )
+        elif len(sentences) == 1:
+            fully_covered = True
+        elif len(sentences) == len(admitted_for_atom):
+            assigned: set[int] = set()
+            fully_covered = True
+            for occ in admitted_for_atom:
+                start = occ.syntax_witness.char_span_start
+                end = occ.syntax_witness.char_span_end
+                matches = [
+                    index
+                    for index, (sentence_start, sentence_end) in enumerate(sentences)
+                    if sentence_start <= start and end <= sentence_end
+                ]
+                if len(matches) != 1 or matches[0] in assigned:
+                    fully_covered = False
+                    break
+                assigned.add(matches[0])
+        if fully_covered:
             temporal_disposition = AtomDispositionKind.COMPLETELY_CONSUMED_BY_ADMITTED_PRODUCTIONS
-            span_start = occ.syntax_witness.char_span_start
-            span_end = occ.syntax_witness.char_span_end
+            if single_occurrence_span is None:
+                span_start = 0
+                span_end = len(text)
+            else:
+                span_start, span_end = single_occurrence_span
             residual_id = None
         else:
             temporal_disposition = AtomDispositionKind.RESIDUAL_UNCONSUMED
@@ -2765,6 +2943,30 @@ def _apply_f9_then_j2_profile_conjunction(
     )
 
 
+def _scope_only_applicability_clause(
+    clauses: tuple[SurfaceMetaClause, ...],
+) -> bool:
+    """Whether one meta clause states material scope, not a legal-time event."""
+
+    if len(clauses) != 1:
+        return False
+    clause = clauses[0]
+    return (
+        clause.kind is MetaClauseKind.TRANSITION
+        and clause.scope in (
+            MetaClauseScope.UNRESOLVED,
+            MetaClauseScope.LAW_WIDE,
+        )
+        and clause.temporal_shape is MetaClauseTemporalShape.UNRESOLVED
+        and not clause.effective_date
+        and not clause.target_instrument_id
+        and not clause.target_instrument_version_ids
+        and clause.provision is None
+        and not clause.target_statute_id
+        and not clause.temporal_qualifier
+    )
+
+
 def _apply_plain_section_source_scope_overlay(
     request: FinlandEnactmentGenesisRequest,
     atoms: tuple[CoverageAtom, ...],
@@ -2783,10 +2985,8 @@ def _apply_plain_section_source_scope_overlay(
         LegalStateProfileDisposition,
         LegalStateProfileFamily,
         OriginalSourceCompartment,
+        OriginalSourceDisposition,
         OriginalSourceDispositionKind,
-    )
-    from lawvm.finland.original_enactment_source_completeness.package import (
-        PackageSyntaxUnitCoordinate,
     )
     from lawvm.finland.enactment_genesis.reusable_documentary_slots import (
         ReusableDocumentIdentityEvidence,
@@ -2830,16 +3030,12 @@ def _apply_plain_section_source_scope_overlay(
         return None
 
     dispositions_by_key: dict[
-        tuple[str, str, str], object
+        tuple[str, str, str], OriginalSourceDisposition
     ] = {}
     for disposition in source_scope.source_dispositions:
         if disposition.revision_id is None:
             continue
-        unit_id = (
-            disposition.unit_id.unit_id
-            if type(disposition.unit_id) is PackageSyntaxUnitCoordinate
-            else disposition.unit_id
-        )
+        unit_id = disposition.unit_id
         if type(unit_id) is not str:
             continue
         dispositions_by_key[
@@ -2860,6 +3056,7 @@ def _apply_plain_section_source_scope_overlay(
                 AtomDispositionKind.RESIDUAL_UNCONSUMED,
             )
             or atom is None
+            or row.residual_id is not None
         ):
             rows.append(row)
             continue
@@ -2894,18 +3091,28 @@ def _apply_plain_section_source_scope_overlay(
                 and atom.section_eid is not None
             ):
                 unit = units_by_revision.get(atom.revision_id, {}).get(atom.unit_id)
-                if unit is not None and unit.local_name in {"p", "content"}:
-                    clauses = _observe_meta_clauses(text)
-                    if (
-                        row.relation_id == TEMPORAL_APPLICABILITY_POPULATION
-                        and not clauses
-                    ):
-                        rule_id = FPCP_IRREL_PLAIN_BODY_NO_META_CLAUSE_V1
+                if unit is not None:
+                    if unit.local_name == "heading":
+                        rule_id = FPCP_IRREL_SECTION_HEADING_NO_CLAIM_V1
                     elif (
-                        row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
-                        and _first_cue_hit(atom.atom_id, text) is None
+                        unit.local_name == "num"
+                        and _PARAGRAPH_NUM_MARKER_RE.fullmatch(text.strip())
+                        is not None
                     ):
-                        rule_id = FPCP_IRREL_PLAIN_BODY_NO_GROUPING_CUE_V1
+                        rule_id = FPCP_IRREL_PARAGRAPH_NUM_MARKER_V1
+                    elif unit.local_name in {"p", "content"}:
+                        clauses = _observe_meta_clauses(text)
+                        if row.relation_id == TEMPORAL_APPLICABILITY_POPULATION:
+                            if _scope_only_applicability_clause(clauses):
+                                rule_id = FPCP_IRREL_SCOPE_ONLY_APPLICABILITY_V1
+                            elif not clauses:
+                                rule_id = FPCP_IRREL_PLAIN_BODY_NO_META_CLAUSE_V1
+                        elif (
+                            row.relation_id
+                            == GENESIS_GROUPING_DEPENDENCY_POPULATION
+                            and _first_cue_hit(atom.atom_id, text) is None
+                        ):
+                            rule_id = FPCP_IRREL_PLAIN_BODY_NO_GROUPING_CUE_V1
             elif (
                 type(construction_ref) is LegalStateProfileDisposition
                 and construction_ref.family
@@ -3196,6 +3403,11 @@ def _apply_commencement_grouping_lemma(
             for occ in occurrences
             if occ.syntax_witness.coverage_atom_id == atom.atom_id
             and occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
+            and occ.expression_kind
+            in (
+                TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_COMMENCEMENT,
+                TemporalExpressionKind.MEMBER_LOCAL_FIXED_DATE_COMMENCEMENT,
+            )
         )
         if len(bound) != 1:
             continue
@@ -4008,16 +4220,17 @@ def produce_fragment_programme_claims(
     for atom in atoms:
         text = _atom_text(request, atom)
         clauses = _observe_meta_clauses(text)
-        admitted: list[TemporalApplicabilityClaimOccurrence] = []
-        for clause in clauses:
-            occ = _admit_fixed_date_commencement(clause, atom=atom, text=text)
-            if occ is not None:
-                admitted.append(occ)
-                occurrences.append(occ)
+        admitted = _admit_temporal_occurrences(
+            clauses,
+            atom=atom,
+            text=text,
+            admit_expiry=_same_act_expiry_admitted(request),
+        )
+        occurrences.extend(admitted)
         rows, named = _dispose_atom_relations(
             atom=atom,
             text=text,
-            admitted_for_atom=tuple(admitted),
+            admitted_for_atom=admitted,
         )
         dispositions.extend(rows)
         residuals.extend(named)
@@ -4177,11 +4390,24 @@ def _assemble_fpcp_account(
         if occ.target_binding.kind is BindingKind.ACT_WIDE
         and occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
     )
+    commencement_act_wide = tuple(
+        occ
+        for occ in act_wide
+        if occ.expression_kind
+        in (
+            TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_COMMENCEMENT,
+            TemporalExpressionKind.MEMBER_LOCAL_FIXED_DATE_COMMENCEMENT,
+        )
+    )
     attachment: ActLevelAttachment | None = None
-    if act_wide:
-        roots = tuple(occ.occurrence_evidence_root for occ in act_wide)
+    if commencement_act_wide:
+        roots = tuple(
+            occ.occurrence_evidence_root for occ in commencement_act_wide
+        )
         attachment = ActLevelAttachment(
-            attached_occurrence_ids=tuple(occ.occurrence_id for occ in act_wide),
+            attached_occurrence_ids=tuple(
+                occ.occurrence_id for occ in commencement_act_wide
+            ),
             attached_occurrence_evidence_roots=roots,
             attachment_evidence_root=attachment_evidence_root_for(attached_occurrence_evidence_roots=roots),
         )
@@ -4195,7 +4421,7 @@ def _assemble_fpcp_account(
         contrib = contrib_by_key[key]
         member_id = f"fragment_member:{key}"
         # Act-wide commencement binds every fragment member (M2).
-        bound = list(act_wide)
+        bound = list(commencement_act_wide)
         # Member-local admissions targeting this contribution (if any).
         for occ in occurrences:
             if occ.target_binding.kind is BindingKind.NAMED_PROVISION and occ not in bound:
@@ -4568,10 +4794,13 @@ def check_fragment_programme_claims(
     for atom in expected_atoms:
         text = _atom_text(request, atom)
         atom_text_by_id[atom.atom_id] = text
-        for clause in _observe_meta_clauses(text):
-            occ = _admit_fixed_date_commencement(clause, atom=atom, text=text)
-            if occ is not None:
-                readmitted[occ.occurrence_id] = occ
+        for occ in _admit_temporal_occurrences(
+            _observe_meta_clauses(text),
+            atom=atom,
+            text=text,
+            admit_expiry=_same_act_expiry_admitted(request),
+        ):
+            readmitted[occ.occurrence_id] = occ
 
     # Independently re-derive disposition kinds from reconstructed horizon
     # text + admitted occurrences (§3.3.4 / §6.3). Claimed kinds alone are
@@ -4731,6 +4960,9 @@ def check_fragment_programme_claims(
                     FPCP_IRREL_PLAIN_BODY_NO_META_CLAUSE_V1,
                     FPCP_IRREL_PLAIN_BODY_NO_GROUPING_CUE_V1,
                     FPCP_IRREL_PREAMBLE_NO_META_CLAUSE_V1,
+                    FPCP_IRREL_SECTION_HEADING_NO_CLAIM_V1,
+                    FPCP_IRREL_PARAGRAPH_NUM_MARKER_V1,
+                    FPCP_IRREL_SCOPE_ONLY_APPLICABILITY_V1,
                 )
             ):
                 # Named documentary construction. Expected-row comparison is
@@ -4829,6 +5061,11 @@ def check_fragment_programme_claims(
         for occ in account.temporal_occurrences
         if occ.target_binding.kind is BindingKind.ACT_WIDE
         and occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
+        and occ.expression_kind
+        in (
+            TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_COMMENCEMENT,
+            TemporalExpressionKind.MEMBER_LOCAL_FIXED_DATE_COMMENCEMENT,
+        )
     )
     for key, bundle in zip(keys, account.member_bundles, strict=False):
         if len(account.member_bundles) != len(keys):
@@ -5082,6 +5319,11 @@ def _act_wide_admitted_evidence_roots(
         for occ in account.temporal_occurrences
         if occ.target_binding.kind is BindingKind.ACT_WIDE
         and occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
+        and occ.expression_kind
+        in (
+            TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_COMMENCEMENT,
+            TemporalExpressionKind.MEMBER_LOCAL_FIXED_DATE_COMMENCEMENT,
+        )
     )
 
 
@@ -8188,10 +8430,11 @@ def _check_unavailable_grid_account(
     syntax_residuals: list[NamedResidualRow] = []
     for atom in atoms:
         text = _atom_text(request, atom)
-        admitted = tuple(
-            occ
-            for clause in _observe_meta_clauses(text)
-            if (occ := _admit_fixed_date_commencement(clause, atom=atom, text=text)) is not None
+        admitted = _admit_temporal_occurrences(
+            _observe_meta_clauses(text),
+            atom=atom,
+            text=text,
+            admit_expiry=_same_act_expiry_admitted(request),
         )
         occurrences.extend(admitted)
         rows, named = _dispose_atom_relations(atom=atom, text=text, admitted_for_atom=admitted)

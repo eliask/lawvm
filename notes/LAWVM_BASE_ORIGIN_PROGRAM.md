@@ -220,65 +220,37 @@ the full-work legal-state slot with a warning.
 Viewer or export policy does not decide whether an attachment is legally
 operative.
 
-The current Finland package-scope construction receives the independently
-requested original Finnish and Swedish publisher responses and every physical
-member before source-role filtering. It binds the Finnish main XML to the
-separately selected Body bytes and checks declared AKN manifestation/local
-component references. Each capture species has one current profile, derived
-from the capture; the earlier captured-census, documentary and package profiles
-were retired with no committed wire or root depending on them. Complete
-captured package accounting does not establish source-regime adequacy,
+The current Finland original-source construction receives the farchive
+`fin/main.xml` census as its only capture species. It binds the selected
+Finnish main XML to the separately selected Body bytes and checks its declared
+AKN identity. A coherent census does not establish source-regime adequacy,
 interpret an opaque PDF, prove attachment absence across opaque media, or
 elaborate another language. For the whole captured source the full-scope
 original receiver retains those blockers and acquires no checked origin.
 
-The package boundary closes original and retained source-read graphs before
-request/profile comparisons, hashing or member decoding. Existing child owners
+The farchive boundary closes original and retained source-read graphs before
+request/profile comparisons, hashing or source decoding. Existing child owners
 validate their fields and account joins; required capture slots are received
 before dereference. Scalar subclasses and unregistered enum instances are not a
 substitute for exact source identity and canonical declared enum membership. This initial local-reference profile
-supports base-free root-level XML members only. Inherited/reset `xml:base` or
-nested member locations retain their source evidence without a positive local
-component binding; no URI resolution or normalization is inferred. Known malformed
-ZIP metadata/member failures retain unreadable population obligations, and known
-remote HTTP protocol failures retain unavailable request outcomes while the fixed
-two-request capture continues. Programming errors and interruptions still raise.
+supports base-free root-level XML sources only. Inherited/reset `xml:base` or
+nested source locations retain their source evidence without a positive local
+component binding; no URI resolution or normalization is inferred. Known unreadable
+census reads retain unreadable population obligations, and known remote HTTP
+protocol failures retain unavailable request outcomes. Programming errors and
+interruptions still raise.
 
 A caller may declare a claimed product on the source-scope request. The default
 claims the whole captured source. A declared product is honoured only when the
-exact-source regime for that product holds in the same attempt. The classified
-members it does not select then keep their rows with the typed
-`OutsideClaimedProduct` terminal, except the Finnish PDF that the same read's
-checked manifestation names. That PDF member is `AlternativeRepresentation`.
-Its construction reference is the manifestation, not the ZIP entry name, and
-only when that PDF already has an unqualified page account. The page account
-stays semantics-unqualified: the PDF is not compiled as legal content and is
-not interchangeable with the selected XML. The Swedish PDF is the same
-`AlternativeRepresentation` terminal when the parallel Swedish expression's
-own manifestation names it and that PDF has an unqualified page account.
-Its construction reference is that manifestation. It is not Swedish legal
-text and it is not the Finnish PDF. A wrapper whose checked manifestation
-names one of those PDFs is `SourceRepresentation` on its member row. The
-`componentRef` `src` that manifestation already resolved is the same
-`SourceRepresentation` on that attribute. The wrapper's own text, including
-`showAs`, stays outside the legal product. A wrapper with no
-admitted manifestation stays unsupported, not outside. The Swedish XML member is a `ParallelExpression` when its own FRBR
-work and expression identities are the canonical ones for that work and
-`swe`, and its expression language is `swe`. That relationship is not
-Swedish legal text, not translation equivalence, and not a multilingual
-product. The same member's canonical work, expression and manifestation
-identities, and its FRBR lifecycle date labels, are documentary evidence.
-Those date labels are not legal time, and the rows carry no Finnish
-revision. Element identifiers on that expression stay untyped. A changed
-language or a missing identity withholds the expression role, the Swedish
-PDF role, and these identity and date rows. A missing
-page account, a broken component reference, or an unqualified regime does not
-mint the alternative role or the wrapper's source-representation role. Attachment/supplement absence is judged
-over the selected member's own carriers; the package-wide account still records
-every hit. A member with a read issue or an unclassified role is never outside
-the product. This is a scope declaration, not a finding that the excluded
-expression or manifestation is legally irrelevant, and a scoped account is
-never a multilingual admission.
+exact-source regime for that product holds in the same attempt. The farchive
+`fin/main.xml` census is the only capture species: the selected Finnish read
+and its owned bytes are bound to the request, and each syntax unit is
+classified as legal contribution, documentary evidence, projection evidence,
+or outside the claimed product. The parallel Swedish `main.xml` expression is
+retained as a separate expression row; it is never Finnish legal text and
+never a multilingual product. There is no ZIP member, wrapper, or
+publisher-package role in this boundary, and a PDF cannot mint an alternative
+representation, a source-representation role, or a multilingual admission.
 
 The owner ruled on 2026-11-06
 that the checked original of `2023/127` claims the Finnish expression as
@@ -306,10 +278,10 @@ identifiers, temporal restrictions, references, omission and entry-into-force
 markers) keep the documentary-semantics blocker unless their own construction
 carries them. `2023/301` exercises the same classification with no
 statute-specific code and keeps exactly its seven meaning-bearing body
-attributes unqualified. The Finnish-expression regime is the same packaged
-six-member construction, not a digest pin: it admits a work whose composition
-already has the original-enactment horizon and whose capture matches its own
-member digests. Those unqualified attributes still withhold `2023/301`'s
+attributes unqualified. The Finnish-expression regime is the same captured-census
+construction, not a digest pin: it admits a work whose composition already has
+the original-enactment horizon and whose `fin/main.xml` read matches its own
+content digest. Those unqualified attributes still withhold `2023/301`'s
 origin. The checked origin below is the declared Finnish product with no
 remaining blocker, which `2023/127` reaches.
 
@@ -397,12 +369,12 @@ Frontiers carried with this adapter:
   commencement dates the history base (`2023-01-31` for `2023/127`); a query
   before it is unavailable, at/after it the checked original is served, and
   the `2026/87` successor is selected at its admitted instant.
-  The serving attempt forms a publisher-package capture from bytes the
-  archive already stores. That capture is not the census population and
-  replay does not fetch it. The family evaluator turns a closed capture
-  into the Finnish main-XML scope operands. An empty composition slot with
-  those operands is recomputed by the checked-base owner; without them the
-  slot stays unavailable on the account.
+  The serving attempt reads the farchive `fin/main.xml` census from bytes the
+  archive already stores. That census is the only capture species and replay
+  does not fetch it. The family evaluator turns a closed census into the
+  Finnish main-XML scope operands. An empty composition slot with those
+  operands is recomputed by the checked-base owner; without them the slot
+  stays unavailable on the account.
 - Refusal custody. The adapter binds the attr profile and its acceptance
   revision into a persisted closure refusal; the generic
   `AddressClosedClosureUnavailable` has no revision field, so any other
@@ -439,10 +411,11 @@ the IR, so that removal is a no-op for the current `2023/127` value nodes.
 `style` stay unqualified and block the origin. Non-claim: the agreement rule does not check labels or table-cell
 boundaries against an independent reading of the source, so the value's
 labels and cell splits are those of the canonical FI parse. The serving
-attempt reaches that adapter only when the archive already stores the
-publisher package; a missing stored package leaves the base unavailable.
+attempt reads the farchive `fin/main.xml` census; no publisher ZIP package,
+wrapper, or PDF is required. A missing or contradicted census read leaves the
+base unavailable.
 
-The current package documentary profile derives declared title and printed
+The current documentary profile derives declared title and printed
 role/person values from bounded canonical source frames, including the actual
 Finlex conclusions/signatures containers. It receives each exact field against
 its original physical occurrence, work, language and digest; it does not infer
@@ -452,14 +425,15 @@ Generic field evidence does not replace Source5's exact-source temporal
 and grouping propositions or close source-regime, compartment, transformation,
 initial-state or full-origin obligations.
 
-The captured-census route uses `DOCUMENTARY_V6`. In addition
-to its source-local references and canonical FRBR URI declarations, it receives
-declared source lifecycle dates and expression-local element identifiers at
-their original occurrences. A declared source date is not a planner-resolved
-legal instant, and an expression-local identifier is not legal entity identity
-or cross-expression equivalence. This route still retains source-regime and other outstanding
-full-scope blockers; captured member accounting and matching source bytes do
-not establish publisher-product completeness or a checked full origin.
+The farchive `fin/main.xml` census route uses the current documentary profile.
+In addition to its source-local references and canonical FRBR URI declarations,
+it receives declared source lifecycle dates and expression-local element
+identifiers at their original occurrences. A declared source date is not a
+planner-resolved legal instant, and an expression-local identifier is not legal
+entity identity or cross-expression equivalence. This route still retains
+source-regime and other outstanding full-scope blockers; census accounting and
+matching source bytes do not establish full-work completeness or a checked full
+origin.
 
 ## 4. Source normalization and legal elaboration
 

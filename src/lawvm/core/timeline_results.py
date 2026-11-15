@@ -31,7 +31,7 @@ from itertools import pairwise
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Literal, TypeVar, assert_never, final, get_args
+from typing import TYPE_CHECKING, ClassVar, Literal, TypeVar, assert_never, cast, final, get_args
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_occurrence import TimelineMapWorkspaceFinishBundle
@@ -2452,7 +2452,7 @@ class TimelineIssueCandidateStateCommitment:
     replay_origin_commitment: str
     effective: str
     enacted: str
-    variant_kind: str
+    variant_kind: Literal["permanent", "temporary"]
     state_commitment: str
 
     def __post_init__(
@@ -2476,9 +2476,9 @@ class TimelineIssueCandidateStateCommitment:
             raise ValueError(
                 "candidate-state content_commitment must be non-empty"
             )
-        if not self.effective or not self.variant_kind:
+        if not self.effective:
             raise ValueError(
-                "candidate-state effective and variant_kind must be non-empty"
+                "candidate-state effective must be non-empty"
             )
         if type(self.operation_sequence) is not int or self.operation_sequence < 0:
             raise TypeError(
@@ -2546,7 +2546,7 @@ def build_timeline_issue_candidate_state_commitment(
     *,
     effective: str,
     enacted: str,
-    variant_kind: str,
+    variant_kind: Literal["permanent", "temporary"],
     _state_type: type[VersionSelectionCandidateState] = (
         VersionSelectionCandidateState
     ),
@@ -4421,6 +4421,7 @@ _TIMELINE_INFLUENCE_ACCOUNT_CLASSIFICATION_SCHEMA = (
 _CONTRIBUTION_ZERO_OUTPUT_SPECIES = frozenset({"benign", "exclusion", "unresolved"})
 _CONTRIBUTION_SNAPSHOT_OWNERSHIP = "complete_subtree"
 _CONTRIBUTION_VARIANT_KIND = "permanent"
+_CONTRIBUTION_TEMPORARY_VARIANT_KIND = "temporary"
 
 
 class TimelineHistoryInputSourceTerminalKind(Enum):
@@ -4899,7 +4900,7 @@ class TimelineContributionCandidateFacts:
     effective: str
     enacted: str
     expires: str
-    variant_kind: str
+    variant_kind: Literal["permanent", "temporary"]
     source_representation: TimelineContributionSourceRepresentation
     operation_sequence: int
     applicability_count: int
@@ -4925,15 +4926,28 @@ class TimelineContributionCandidateFacts:
             raise ValueError(
                 "TimelineContributionCandidateFacts.enacted is the fixed empty absence"
             )
-        if type(self.expires) is not str or self.expires != "":
-            raise ValueError(
-                "TimelineContributionCandidateFacts.expires is fixed empty by profile"
+        if type(self.expires) is not str:
+            raise TypeError(
+                "TimelineContributionCandidateFacts.expires must be exact text"
             )
-        if type(self.variant_kind) is not str or (
-            self.variant_kind != _CONTRIBUTION_VARIANT_KIND
-        ):
+        if self.expires:
+            _require_date(
+                self.expires,
+                "TimelineContributionCandidateFacts.expires",
+            )
+        if type(self.variant_kind) is not str or self.variant_kind not in {
+            _CONTRIBUTION_VARIANT_KIND,
+            _CONTRIBUTION_TEMPORARY_VARIANT_KIND,
+        }:
             raise ValueError(
-                "TimelineContributionCandidateFacts.variant_kind is fixed permanent"
+                "TimelineContributionCandidateFacts.variant_kind must be "
+                "permanent or temporary"
+            )
+        if (self.expires == "") != (self.variant_kind == _CONTRIBUTION_VARIANT_KIND):
+            raise ValueError(
+                "TimelineContributionCandidateFacts.expires and variant_kind "
+                "must agree: a permanent contribution has no expiry and a "
+                "temporary contribution has one"
             )
         if type(self.source_representation) is not TimelineContributionSourceRepresentation:
             raise TypeError(
@@ -5068,6 +5082,7 @@ class TimelineCommittedVersionInput:
     landed_section: ImmutableIRStateSnapshot
     checked_postcondition_root: str
     returned_afterstate_root: str
+    source_expiry: str = ""
     landed_section_root: str = field(init=False)
     contribution_occurrence_root: str = field(init=False)
     candidate_facts: TimelineContributionCandidateFacts = field(init=False)
@@ -5124,6 +5139,10 @@ class TimelineCommittedVersionInput:
         _require_date(self.transition_instant, f"{name}.transition_instant")
         _require_int(self.state_revision, f"{name}.state_revision")
         _require_int(self.source_member_order, f"{name}.source_member_order")
+        if type(self.source_expiry) is not str:
+            raise TypeError(f"{name}.source_expiry must be exact text")
+        if self.source_expiry:
+            _require_date(self.source_expiry, f"{name}.source_expiry")
         if type(self.landed_section) is not ImmutableIRStateSnapshot:
             raise TypeError(f"{name}.landed_section must be an exact ImmutableIRStateSnapshot")
         if self.landed_section.snapshot_root != self.landed_section.recompute_root():
@@ -5164,8 +5183,12 @@ class TimelineCommittedVersionInput:
             _facts_type(
                 effective=self.transition_instant,
                 enacted="",
-                expires="",
-                variant_kind=_CONTRIBUTION_VARIANT_KIND,
+                expires=self.source_expiry,
+                variant_kind=(
+                    _CONTRIBUTION_TEMPORARY_VARIANT_KIND
+                    if self.source_expiry
+                    else _CONTRIBUTION_VARIANT_KIND
+                ),
                 source_representation=(
                     TimelineContributionSourceRepresentation.ABSENT_OPERATION_SOURCE
                 ),
@@ -13025,33 +13048,8 @@ def _parent_empty_ordinary_process_rails_are_proven(
     if (
         not is_timeline_parent_process_terminal(terminal)
         or type(execution) is not TimelineParentProcessExecutionEvidence
-        or not terminal.process_evidence_present
-        or terminal.process_initial_state is None
-        or terminal.process_before_apply_state is None
-        or terminal.process_before_apply_revision is None
-        or terminal.process_attempted_state is None
-        or terminal.process_attempted_revision is None
-        or terminal.process_returned_state is None
-        or terminal.process_returned_revision is None
-        or terminal.returned_state is None
-        or terminal.returned_revision is None
-        or terminal.rollback_present
+        or not _parent_process_state_rails_are_proven(terminal)
         or execution.unresolved_member_emission_population is not None
-    ):
-        return False
-    if (
-        terminal.process_initial_state.to_ir_node()
-        != terminal.input_state.to_ir_node()
-        or terminal.process_attempted_state.to_ir_node()
-        != terminal.process_before_apply_state.to_ir_node()
-        or terminal.process_returned_state.to_ir_node()
-        != terminal.process_attempted_state.to_ir_node()
-        or terminal.returned_state.to_ir_node()
-        != terminal.process_returned_state.to_ir_node()
-        or terminal.process_attempted_revision
-        != terminal.process_before_apply_revision
-        or terminal.process_returned_revision != terminal.process_attempted_revision
-        or terminal.returned_revision != terminal.process_returned_revision
     ):
         return False
     return not any(
@@ -13074,6 +13072,177 @@ def _parent_empty_ordinary_process_rails_are_proven(
             terminal.attempted_write_receipts,
             terminal.attempted_write_audits,
             terminal.attempted_temporal_events,
+            terminal.attempted_migration_events,
+            terminal.attempted_mutation_events,
+        )
+    )
+
+
+def _parent_process_state_rails_are_proven(
+    terminal: TimelineParentCompositionProcessTerminal,
+) -> bool:
+    """Prove the retained process state/revision rails join the input/return."""
+
+    if (
+        not is_timeline_parent_process_terminal(terminal)
+        or not terminal.process_evidence_present
+        or terminal.process_initial_state is None
+        or terminal.process_before_apply_state is None
+        or terminal.process_before_apply_revision is None
+        or terminal.process_attempted_state is None
+        or terminal.process_attempted_revision is None
+        or terminal.process_returned_state is None
+        or terminal.process_returned_revision is None
+        or terminal.returned_state is None
+        or terminal.returned_revision is None
+        or terminal.rollback_present
+    ):
+        return False
+    return (
+        terminal.process_initial_state.to_ir_node()
+        == terminal.input_state.to_ir_node()
+        and terminal.process_attempted_state.to_ir_node()
+        == terminal.process_before_apply_state.to_ir_node()
+        and terminal.process_returned_state.to_ir_node()
+        == terminal.process_attempted_state.to_ir_node()
+        and terminal.returned_state.to_ir_node()
+        == terminal.process_returned_state.to_ir_node()
+        and terminal.process_attempted_revision
+        == terminal.process_before_apply_revision
+        and terminal.process_returned_revision == terminal.process_attempted_revision
+        and terminal.returned_revision == terminal.process_returned_revision
+    )
+
+
+def _parent_checked_contribution_without_ordinary_attempt_is_proven(
+    terminal: TimelineParentCompositionProcessTerminal | None,
+    execution: TimelineParentProcessExecutionEvidence,
+) -> bool:
+    """Prove one complete checked contribution with no ordinary attempt.
+
+    An eligible verified source may substitute a checked contribution for an
+    executable attempt. When the ordinary process intentionally emits nothing,
+    the checked wave owns the change and the member-emission relation has no
+    ordinary population to join. This proof admits only that exact shape:
+    the checked wave is complete over the expected source/plan members, its
+    consumer installed a change, and every ordinary/apply/admission rail is
+    empty. A profile gap, residual, influence row, or any ordinary population
+    still refuses through the unchanged member-emission relation. Source-owned
+    temporal events may remain; this proof requires them to join the
+    contribution's source and exact target, and the timeline owner still
+    decides whether the contribution profile admits them.
+    """
+
+    if (
+        terminal is None
+        or type(terminal) is not TimelineParentCheckedProcessTerminal
+        or terminal.expected_source_wave is None
+        or terminal.checked_wave_evidence is None
+        or type(execution) is not TimelineParentProcessExecutionEvidence
+        or not _parent_process_state_rails_are_proven(terminal)
+    ):
+        return False
+    expected = terminal.expected_source_wave
+    wave = terminal.checked_wave_evidence
+    account = wave.account
+    if (
+        wave.consumer_disposition
+        is not TimelineCompositionConsumerDisposition.INSTALLED_CHANGED
+        or account.affecting_work_id != terminal.source_work_id
+        or account.affected_work_id != expected.affected_work_id
+        or account.account_residual_terminals
+        or account.committed_version_terminal_count
+        != len(expected.plan_member_refs)
+        or len(account.member_terminals) != len(expected.plan_member_refs)
+        or account.influence_count != 0
+        or expected.account_residual_refs
+        or expected.unpositioned_source_member_refs
+        or not expected.plan_member_refs
+        or len(wave.members) != len(expected.plan_member_refs)
+    ):
+        return False
+    if tuple(member.input_unit_ref for member in wave.members) != (
+        expected.source_member_refs
+    ):
+        return False
+    if tuple(member.plan_member_ref for member in wave.members) != (
+        expected.plan_member_refs
+    ):
+        return False
+    if any(
+        member.disposition
+        is not TimelineCompositionMemberDisposition.APPLIED
+        for member in wave.members
+    ):
+        return False
+    committed_rows = account.member_terminals
+    if any(type(row) is not TimelineCommittedVersionInput for row in committed_rows):
+        return False
+    committed = tuple(
+        cast(TimelineCommittedVersionInput, row) for row in committed_rows
+    )
+    if tuple(row.input_unit_ref for row in committed) != (
+        expected.source_member_refs
+    ):
+        return False
+    if tuple(row.plan_member_ref for row in committed) != (
+        expected.plan_member_refs
+    ):
+        return False
+    if any(
+        row.source_terminal_kind
+        is not TimelineHistoryInputSourceTerminalKind.REPLACE_SUCCESSOR_INPUT
+        for row in committed
+    ):
+        return False
+    checked_paths = tuple(row.resolved_target_path for row in committed)
+    if tuple(terminal.temporal_events) != tuple(terminal.attempted_temporal_events):
+        return False
+    for event in terminal.temporal_events:
+        if (
+            event.source is None
+            or event.source.statute_id != terminal.source_work_id
+            or event.scope.target_statute != expected.affected_work_id
+            or event.scope.address_prefixes
+            or event.scope.predicates
+            or not event.scope.exact_addresses
+            or any(address.path not in checked_paths for address in event.scope.exact_addresses)
+            or event.target_operation is not None
+            or (
+                event.group_id is not None
+                and terminal.source_work_id not in event.group_id
+            )
+        ):
+            return False
+    unresolved = execution.unresolved_member_emission_population
+    if (
+        unresolved is None
+        or unresolved.reason
+        is not TimelineParentUnresolvedMemberEmissionReason.EMPTY_CAPTURE_NOT_ZERO
+        or unresolved.applied_members
+        or unresolved.coalescence_input_operations
+        or unresolved.emitted_operations
+    ):
+        return False
+    return not any(
+        (
+            execution.resolved_source_operations,
+            execution.applied_members,
+            execution.coalescence_input_operations,
+            execution.coalesced_candidate_operations,
+            execution.admission_input_operations,
+            execution.admission_accepted_operations,
+            execution.admission_rejections,
+            execution.emitted_operations,
+            execution.member_emission_relations,
+            execution.projected_sparse_process_account,
+            terminal.operations,
+            terminal.write_receipts,
+            terminal.write_audits,
+            terminal.migration_events,
+            terminal.mutation_events,
+            terminal.attempted_write_receipts,
+            terminal.attempted_write_audits,
             terminal.attempted_migration_events,
             terminal.attempted_mutation_events,
         )
@@ -13501,6 +13670,10 @@ def check_timeline_parent_member_emission_relations(
                     terminal,
                     execution,
                 )
+                or _parent_checked_contribution_without_ordinary_attempt_is_proven(
+                    terminal,
+                    execution,
+                )
                 or _parent_zero_output_empty_ordinary_interval_is_proven(
                     terminal,
                     execution,
@@ -13561,12 +13734,16 @@ def check_timeline_parent_member_emission_relations(
                     f"{path}.unresolved_member_emission_population.emitted_operations",
                     "unresolved account must retain the full emitted population",
                 )
-            refuse(
-                TimelineParentCompositionRefusalCode.PROCESS_JOIN,
-                f"{path}.unresolved_member_emission_population",
-                "member-emission population remains unqualified; "
-                "the retained unresolved account does not admit a successful relation",
-            )
+            if not _parent_checked_contribution_without_ordinary_attempt_is_proven(
+                terminal,
+                execution,
+            ):
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{path}.unresolved_member_emission_population",
+                    "member-emission population remains unqualified; "
+                    "the retained unresolved account does not admit a successful relation",
+                )
     elif unmatched_members or unmatched_coalescence or unmatched_emitted:
         if unresolved is None:
             refuse(
@@ -19042,7 +19219,6 @@ def _check_terminal_closed_grammar(
     _unresolved_kinds: frozenset[TimelineHistoryInputSourceTerminalKind] = (
         _UNRESOLVED_REQUIRED_EFFECT_KINDS
     ),
-    _contribution_variant_kind: str = _CONTRIBUTION_VARIANT_KIND,
     _snapshot_ownership: str = _CONTRIBUTION_SNAPSHOT_OWNERSHIP,
 ) -> None:
     """Validate one supplied terminal's primitive domains and local relations."""
@@ -19160,13 +19336,23 @@ def _check_terminal_closed_grammar(
             _require_date(facts.effective, f"{path}.candidate_facts.effective")
             if type(facts.enacted) is not str or facts.enacted != "":
                 raise ValueError(f"{path}.candidate_facts.enacted must be exactly empty")
-            if type(facts.expires) is not str or facts.expires != "":
-                raise ValueError(f"{path}.candidate_facts.expires must be exactly empty")
-            if type(facts.variant_kind) is not str or (
-                facts.variant_kind != _contribution_variant_kind
+            if type(facts.expires) is not str:
+                raise TypeError(f"{path}.candidate_facts.expires must be exact text")
+            if facts.expires:
+                _require_date(facts.expires, f"{path}.candidate_facts.expires")
+            if type(facts.variant_kind) is not str or facts.variant_kind not in {
+                _CONTRIBUTION_VARIANT_KIND,
+                _CONTRIBUTION_TEMPORARY_VARIANT_KIND,
+            }:
+                raise ValueError(
+                    f"{path}.candidate_facts.variant_kind must be permanent "
+                    "or temporary"
+                )
+            if (facts.expires == "") != (
+                facts.variant_kind == _CONTRIBUTION_VARIANT_KIND
             ):
                 raise ValueError(
-                    f"{path}.candidate_facts.variant_kind must be fixed permanent"
+                    f"{path}.candidate_facts.expires and variant_kind must agree"
                 )
             if (
                 type(facts.source_representation)
@@ -19999,8 +20185,13 @@ def _check_complete_history_input_account_or_raise(
                 if (
                     facts.effective != terminal.transition_instant
                     or facts.enacted != ""
-                    or facts.expires != ""
-                    or facts.variant_kind != "permanent"
+                    or facts.expires != terminal.source_expiry
+                    or facts.variant_kind
+                    != (
+                        _CONTRIBUTION_TEMPORARY_VARIANT_KIND
+                        if terminal.source_expiry
+                        else _CONTRIBUTION_VARIANT_KIND
+                    )
                     or facts.source_representation
                     is not TimelineContributionSourceRepresentation.ABSENT_OPERATION_SOURCE
                     or facts.operation_sequence != terminal.source_member_order
@@ -21018,10 +21209,23 @@ class TimelineCommittedContributionCandidateDerivation:
             )
         if self.candidate.source is not None:
             raise ValueError(f"{name}.candidate.source must be the ruled empty absence")
-        if self.candidate.enacted != "" or self.candidate.expires != "":
-            raise ValueError(f"{name}.candidate carries non-empty enactment or expiry")
-        if self.candidate.variant_kind != _CONTRIBUTION_VARIANT_KIND:
-            raise ValueError(f"{name}.candidate.variant_kind is not fixed permanent")
+        if self.candidate.enacted != "":
+            raise ValueError(f"{name}.candidate carries non-empty enactment")
+        if type(self.candidate.expires) is not str:
+            raise TypeError(f"{name}.candidate.expires must be exact text")
+        if self.candidate.variant_kind not in {
+            _CONTRIBUTION_VARIANT_KIND,
+            _CONTRIBUTION_TEMPORARY_VARIANT_KIND,
+        }:
+            raise ValueError(
+                f"{name}.candidate.variant_kind must be permanent or temporary"
+            )
+        if (self.candidate.expires == "") != (
+            self.candidate.variant_kind == _CONTRIBUTION_VARIANT_KIND
+        ):
+            raise ValueError(
+                f"{name}.candidate.expires and variant_kind must agree"
+            )
         if self.candidate.applicability != ():
             raise ValueError(f"{name}.candidate.applicability must be exactly empty")
         if self.candidate.snapshot_ownership != _CONTRIBUTION_SNAPSHOT_OWNERSHIP:
@@ -21094,7 +21298,7 @@ def _derive_committed_contribution_candidate(
         effective=facts.effective,
         enacted=facts.enacted,
         expires=facts.expires,
-        variant_kind="permanent",
+        variant_kind=facts.variant_kind,
         content=content,
         source=None,
         operation_sequence=facts.operation_sequence,
@@ -21636,7 +21840,6 @@ def contribution_checked_transition_history_input_projection(
     _origin_codec: str = COMMITTED_CONTRIBUTION_WRITE_ORIGIN_CODEC,
     _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
     _project_path: Callable[[tuple[tuple[str, str], ...]], list[list[str]]] = _path_wire,
-    _variant_kind: str = _CONTRIBUTION_VARIANT_KIND,
     _snapshot_ownership: str = _CONTRIBUTION_SNAPSHOT_OWNERSHIP,
 ) -> dict[str, JsonValue]:
     """Freeze CORE-1 facts the independent checker reconstructs the account root from.
@@ -21692,8 +21895,8 @@ def contribution_checked_transition_history_input_projection(
                 "schema": _candidate_schema,
                 "effective": terminal.transition_instant,
                 "enacted": "",
-                "expires": "",
-                "variant_kind": _variant_kind,
+                "expires": terminal.candidate_facts.expires,
+                "variant_kind": terminal.candidate_facts.variant_kind,
                 "content_hash": terminal.candidate_facts.content_hash,
                 "operation_sequence": terminal.source_member_order,
                 "applicability_count": 0,
@@ -21723,6 +21926,8 @@ def contribution_checked_transition_history_input_projection(
                 "transition_instant": terminal.transition_instant,
                 "state_revision": terminal.state_revision,
                 "source_member_order": terminal.source_member_order,
+                "expires": terminal.candidate_facts.expires,
+                "variant_kind": terminal.candidate_facts.variant_kind,
                 "landed_section": terminal.landed_section.to_ir_node().to_jsonable_dict(),
                 "landed_section_root": terminal.landed_section_root,
                 "checked_postcondition_root": terminal.checked_postcondition_root,

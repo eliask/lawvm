@@ -6637,40 +6637,28 @@ class TimelineCheckedHistoryCompositionRefusal(ValueError):
         )
 
 
-def _history_input_committed_terminal_count(history_input: object) -> int:
+def _history_input_committed_terminal_count(
+    history_input: HistoryCompileInput,
+) -> int:
     """Count committed-version terminals on the admitted history input."""
 
-    terminals: list[TimelineCommittedVersionInput] = []
     if type(history_input) is TimelineCheckedTransitionHistoryInputAccount:
-        terminals.extend(
-            terminal
-            for terminal in (
-                *history_input.member_terminals,
-                *history_input.account_residual_terminals,
-            )
-            if type(terminal) is TimelineCommittedVersionInput
+        return history_input.committed_version_terminal_count
+    if type(history_input) is TimelineParentCheckedCompositionRelation:
+        return sum(
+            wave.account.committed_version_terminal_count
+            for wave in history_input.composition.waves
         )
-    elif type(history_input) is TimelineParentCheckedCompositionRelation:
-        for wave in history_input.composition.waves:
-            terminals.extend(
-                terminal
-                for terminal in (
-                    *wave.account.member_terminals,
-                    *wave.account.account_residual_terminals,
-                )
-                if type(terminal) is TimelineCommittedVersionInput
+    if type(history_input) is OrdinaryCompositionCompileInput:
+        return sum(
+            retained.account.committed_version_terminal_count
+            for retained in (
+                history_input.relation.composition.retained_source_accounts
             )
-    elif type(history_input) is OrdinaryCompositionCompileInput:
-        for wave in history_input.relation.composition.waves:
-            terminals.extend(
-                terminal
-                for terminal in (
-                    *wave.account.member_terminals,
-                    *wave.account.account_residual_terminals,
-                )
-                if type(terminal) is TimelineCommittedVersionInput
-            )
-    return len(terminals)
+        )
+    if type(history_input) is NoContributionHistory:
+        return 0
+    raise TypeError("history input must be an exact admitted history carrier")
 
 
 def _compile_timelines_ex_captured(

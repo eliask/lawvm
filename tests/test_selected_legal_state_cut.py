@@ -5,9 +5,9 @@ checked-source histories of ``test_verified_checked_parent_timeline_compilation`
 (the separate protected-family setup guard disabled there, as in that file).
 The compatibility base title is the ``Unknown`` default, so the honest real
 value is a BODY_FRAGMENT. Its checked-base slot is asserted by these tests;
-the one src minter (the Finnish checked-origin adapter) is exercised in
-``test_fi_original_package_scope.py``. None of this is genesis, a checked
-origin, or a protected W2D positive.
+the one src minter (the Finnish checked-origin adapter) is exercised through
+the farchive main-XML census tests. None of this is genesis, a checked origin,
+or a protected W2D positive.
 """
 
 import ast
@@ -31,7 +31,13 @@ from lawvm.core.address_closed_legal_state import (
     close_address_closed_legal_state,
     same_address_closed_legal_value,
 )
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionVersion
+from lawvm.core.ir import (
+    CommittedContributionWriteOrigin,
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    ProvisionVersion,
+)
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline_occurrence import TimelineProducedVersionOutputRole as Role
 from lawvm.core.selected_legal_state_cut import (
@@ -195,6 +201,7 @@ def test_unresolved_equal_rank_locus_is_withheld_not_zero_output() -> None:
     def row(*versions: ProvisionVersion) -> owner._SubjectLocus:
         roles = (Role.BASE_STRUCTURAL_SEED,) + (Role.OPERATION_PRIMARY,) * (len(versions) - 1)
         return owner._SubjectLocus(
+            work_id="test/work/1",
             address=LegalAddress(path=(("section", "1"),)),
             state_locus="body:0",
             crosswalk_reasons=(),
@@ -220,6 +227,176 @@ def test_unresolved_equal_rank_locus_is_withheld_not_zero_output() -> None:
         CandidateDisposition.WITHHELD_CONFLICT,
         CandidateDisposition.WITHHELD_CONFLICT,
     ]
+
+
+def test_same_instant_committed_contribution_overrides_base_seed() -> None:
+    """An explicit checked contribution outranks the base seed at its instant."""
+
+    node = IRNode(kind=IRNodeKind.SECTION, label="2")
+    origin = CommittedContributionWriteOrigin(
+        compiled_occurrence_root="sha256:" + "1" * 64,
+        plan_value_root="sha256:" + "2" * 64,
+        plan_member_ref="member:1",
+        checked_transition_outcome_root="sha256:" + "3" * 64,
+        affecting_work_id="2021/194",
+        affected_work_id="2021/186",
+        resolved_target_path=(("section", "2"),),
+        transition_instant="2021-03-11",
+        state_revision=0,
+        contribution_producer_root="sha256:" + "4" * 64,
+    )
+
+    def subject(origin_value: CommittedContributionWriteOrigin) -> owner._SubjectLocus:
+        return owner._SubjectLocus(
+            work_id="2021/186",
+            address=LegalAddress(path=(("section", "2"),)),
+            state_locus="body:1",
+            crosswalk_reasons=(),
+            base_node=node,
+            base_title=None,
+            candidates=(
+                owner._SubjectCandidate(
+                    output_occurrence_id="sha256:base",
+                    role=Role.BASE_STRUCTURAL_SEED,
+                    enriched=False,
+                    version=ProvisionVersion(effective="2021-03-11", content=node),
+                ),
+                owner._SubjectCandidate(
+                    output_occurrence_id="sha256:amended",
+                    role=Role.COMMITTED_CONTRIBUTION_PRIMARY,
+                    enriched=False,
+                    version=ProvisionVersion(
+                        effective="2021-03-11",
+                        content=replace(node, text="amended"),
+                        snapshot_ownership="complete_subtree",
+                        replay_origin=origin_value,
+                    ),
+                ),
+            ),
+        )
+
+    row = subject(origin)
+    selected = owner._select_locus(row, "2021-12-31")
+    assert selected == owner._check_locus(row, "2021-12-31")
+    assert selected.outcome is LocusOutcome.SELECTED_VERSION
+    assert selected.reasons == ()
+    rule_id = owner.FI_SELECTED_CUT_COMMITTED_CONTRIBUTION_OVERRIDES_BASE_V1
+    assert {
+        candidate.output_occurrence_id: (candidate.disposition, candidate.reasons)
+        for candidate in selected.candidates
+    } == {
+        "sha256:base": (
+            CandidateDisposition.SUPERSEDED_BY_EXPLICIT_RELATION,
+            (rule_id,),
+        ),
+        "sha256:amended": (
+            CandidateDisposition.ELIGIBLE_SELECTED,
+            (rule_id,),
+        ),
+    }
+
+    wrong_work = replace(origin, affected_work_id="2021/999")
+    withheld = owner._select_locus(subject(wrong_work), "2021-12-31")
+    assert withheld.outcome is LocusOutcome.WITHHELD_AMBIGUOUS
+    assert withheld.reasons == ("equal_rank_frontier",)
+
+
+def test_complete_ancestor_masks_same_instant_retained_base_descendant() -> None:
+    """A complete subtree replacement also masks the base state at its instant."""
+
+    ancestor_address = LegalAddress(path=(("section", "2"),))
+    descendant_address = LegalAddress(
+        path=(("section", "2"), ("subsection", "1"))
+    )
+
+    def source(
+        address: LegalAddress,
+        locus: str,
+        role: Role,
+        occurrence_id: str,
+    ) -> owner._SubjectLocus:
+        return owner._SubjectLocus(
+            work_id="2021/186",
+            address=address,
+            state_locus=locus,
+            crosswalk_reasons=(),
+            base_node=None,
+            base_title=None,
+            candidates=(
+                owner._SubjectCandidate(
+                    output_occurrence_id=occurrence_id,
+                    role=role,
+                    enriched=False,
+                    version=ProvisionVersion(
+                        effective="2021-03-11",
+                        content=IRNode(kind=IRNodeKind.SECTION, label="2"),
+                    ),
+                ),
+            ),
+        )
+
+    def relation(descendant_outcome: LocusOutcome) -> SnapshotRelationKind:
+        cut = owner.selected_legal_state_cut(
+            request_root="r",
+            base_value_root="b",
+            loci=(
+                owner._cut_locus(
+                    ancestor_address,
+                    "body:1",
+                    LocusOutcome.SELECTED_VERSION,
+                    (),
+                    (
+                        owner.CutCandidate(
+                            output_occurrence_id="sha256:ancestor",
+                            disposition=CandidateDisposition.ELIGIBLE_SELECTED,
+                            reasons=(),
+                        ),
+                    ),
+                ),
+                owner._cut_locus(
+                    descendant_address,
+                    "body:1/1",
+                    descendant_outcome,
+                    (),
+                    (
+                        owner.CutCandidate(
+                            output_occurrence_id="sha256:descendant",
+                            disposition=CandidateDisposition.ELIGIBLE_SELECTED,
+                            reasons=(),
+                        ),
+                    ),
+                ),
+            ),
+            active_influence_roots=(),
+        )
+        subject = owner._Subject(
+            loci=(
+                source(
+                    ancestor_address,
+                    "body:1",
+                    Role.OPERATION_PRIMARY,
+                    "sha256:ancestor",
+                ),
+                source(
+                    descendant_address,
+                    "body:1/1",
+                    Role.BASE_STRUCTURAL_SEED,
+                    "sha256:descendant",
+                ),
+            ),
+            active_influence_roots=(),
+        )
+        (row,) = owner._relate(cut, subject).relations
+        return row.kind
+
+    assert (
+        relation(LocusOutcome.RETAIN_BASE_STATE)
+        is SnapshotRelationKind.COMPLETE_ANCESTOR_MASKS_DESCENDANT
+    )
+    assert (
+        relation(LocusOutcome.SELECTED_VERSION)
+        is SnapshotRelationKind.CONFLICT_WITHHELD
+    )
 
 
 def test_later_complete_snapshot_supersedes_and_each_instant_has_its_own_value(dependent: _Subject) -> None:
@@ -349,6 +526,7 @@ def test_masking_relation_is_explicit_and_overlay_is_withheld() -> None:
             output_occurrence_id="sha256:x", role=Role.OPERATION_PRIMARY, enriched=False, version=version
         )
         return owner._SubjectLocus(
+            work_id="test/work/1",
             address=LegalAddress(path=(("section", locus),)),
             state_locus=locus,
             crosswalk_reasons=(),
@@ -357,16 +535,28 @@ def test_masking_relation_is_explicit_and_overlay_is_withheld() -> None:
             candidates=(candidate,),
         )
 
-    def relate(descendant_effective: str) -> owner.SnapshotRelationSet:
+    def relate(
+        descendant_outcome: LocusOutcome,
+        descendant_effective: str,
+    ) -> owner.SnapshotRelationSet:
         sources = (source("body:0", "2100-01-01"), source("body:0/1", descendant_effective))
+        rows = (
+            cut_row("body:0", LocusOutcome.SELECTED_VERSION),
+            cut_row("body:0/1", descendant_outcome),
+        )
+        cut = owner.selected_legal_state_cut(
+            request_root="r",
+            base_value_root="b",
+            loci=rows,
+            active_influence_roots=(),
+        )
         return owner._relate(cut, owner._Subject(loci=sources, active_influence_roots=()))
 
-    rows = (cut_row("body:0", LocusOutcome.SELECTED_VERSION), cut_row("body:0/1", LocusOutcome.RETAIN_BASE_STATE))
-    cut = owner.selected_legal_state_cut(request_root="r", base_value_root="b", loci=rows, active_influence_roots=())
-    masked = relate("0000-00-00")
+    masked = relate(LocusOutcome.RETAIN_BASE_STATE, "0000-00-00")
     assert [r.kind for r in masked.relations] == [SnapshotRelationKind.COMPLETE_ANCESTOR_MASKS_DESCENDANT]
     assert owner.assembled_snapshot_loci(masked) == ("body:0",)
-    assert [r.kind for r in relate("2100-01-01").relations] == [SnapshotRelationKind.CONFLICT_WITHHELD]
+    overlay = relate(LocusOutcome.SELECTED_VERSION, "2100-01-01")
+    assert [r.kind for r in overlay.relations] == [SnapshotRelationKind.CONFLICT_WITHHELD]
 
 
 _SLOT = "CheckedBaseLegalState"

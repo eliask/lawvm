@@ -23,6 +23,7 @@ from lawvm.finland.enactment_genesis.body_fragment_composition import (
     MISSING_GENESIS_GROUPING_DEPENDENCY_RELATION,
     MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION,
     _grouping_dependency_evidence_available,
+    _plain_section_source_scope,
     _source_owned_temporal_claim_available,
 )
 from lawvm.finland.enactment_genesis.fragment_programme_claims import (
@@ -181,7 +182,7 @@ def _forge_empty_channel_irrel(row):
         (
             "2024/716",
             "2025-01-01",
-            4,
+            5,
             RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5,
         ),
     ],
@@ -229,6 +230,12 @@ def test_q_n_native_withhold_honest_fpcp(
     assert shared_exact_subject_account_ready(account, fpcp.check_violations) is False
 
     # Public checker re-entry on the carried account stays clean.
+    source_scope = _plain_section_source_scope(
+        request,
+        genesis,
+        composition.cut2,
+        composition.cut3,
+    )
     assert (
         check_fragment_programme_claims(
             request,
@@ -238,6 +245,7 @@ def test_q_n_native_withhold_honest_fpcp(
             ordered_contribution_keys=(
                 composition.cut2.account.ordered_contribution_keys
             ),
+            source_scope=source_scope,
         )
         == ()
     )

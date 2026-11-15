@@ -276,7 +276,10 @@ def _exact_retained_date(value: object) -> str:
 def _copy_fixed_date(fact: object) -> SourceOwnedTemporalFact:
     if type(fact) is not SourceOwnedTemporalFact:
         raise TypeError("source-owned temporal fact has the wrong species")
-    if fact.claim_kind is not FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED:
+    if fact.claim_kind not in (
+        FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED,
+        FragmentTemporalClaimKind.SOURCE_FIXED_DATE_EXPIRY,
+    ):
         raise ValueError("retained date fact has the wrong kind")
     if fact.retained_classification is not None or type(fact.evidence_root) is not str:
         raise ValueError("closed source-owned closure dropped its retained date")

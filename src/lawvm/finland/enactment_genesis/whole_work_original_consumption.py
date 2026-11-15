@@ -1500,7 +1500,6 @@ def _checked_finnish_base_origin(
         selected_body_section_eids,
         selected_body_sections,
     )
-    from lawvm.finland.original_enactment_source_completeness.package import PackageSyntaxUnitCoordinate
 
     original = request.original
     regime = source_scope.qualified_regime
@@ -1561,7 +1560,7 @@ def _checked_finnish_base_origin(
     # Every body identifier the scope disposed as legal contribution is read
     # once from its section, and nothing else is.
     disposed = {
-        row.unit_id.unit_id if isinstance(row.unit_id, PackageSyntaxUnitCoordinate) else row.unit_id
+        row.unit_id
         for row in source_scope.source_dispositions
         if row.revision_id == regime.revision_id and row.channel == "attribute:eId"
         and row.terminal is OriginalSourceDispositionKind.LEGAL_CONTRIBUTION
@@ -2028,6 +2027,7 @@ def checked_commencement(origin: CheckedFinlandBaseOrigin) -> str | None:
     dates = {
         fact.calendar_date
         for fact in closure.fixed_dates
+        if fact.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED
         if fact.calendar_date is not None
     }
     if len(dates) != 1:
@@ -2184,6 +2184,7 @@ def plan_finland_genesis_origin(
     closure_dates = {
         fact.calendar_date
         for fact in closure.fixed_dates
+        if fact.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED
         if fact.calendar_date is not None
     }
     if not closure_dates:

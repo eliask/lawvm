@@ -158,7 +158,7 @@ def _snapshot(node: IRNode) -> ImmutableIRStateSnapshot:
 
 
 def _committed(**overrides: object) -> TimelineCommittedVersionInput:
-    values: dict[str, object] = {
+    values: dict[str, Any] = {
         "profile_id": _PROFILE,
         "source_terminal_kind": _K.REPLACE_SUCCESSOR_INPUT,
         "input_unit_ref": _root("occ-3"),
@@ -184,7 +184,7 @@ def _committed(**overrides: object) -> TimelineCommittedVersionInput:
 
 
 def _benign(**overrides: object) -> TimelineBenignNoWriteInput:
-    values: dict[str, object] = {
+    values: dict[str, Any] = {
         "profile_id": _PROFILE,
         "source_terminal_kind": _K.REPLACE_BENIGN_HEAD_PRESERVED,
         "input_unit_ref": _root("occ-4"),
@@ -446,11 +446,40 @@ def test_committed_terminal_derives_identity_facts_and_roots() -> None:
         {"profile_id": " "},
         {"affected_work_id": ""},
         {"plan_member_ref": "member"},
+        {"source_expiry": "2027-1-1"},
+        {"source_expiry": 20270101},
     ),
 )
 def test_committed_terminal_rejects_one_mutation_per_arm(mutation: dict[str, object]) -> None:
     with pytest.raises((TypeError, ValueError)):
         _committed(**mutation)
+
+
+def test_committed_terminal_derives_temporary_profile_from_source_expiry() -> None:
+    permanent = _committed()
+    temporary = _committed(source_expiry="2027-01-01")
+    assert temporary.candidate_facts.expires == "2027-01-01"
+    assert temporary.candidate_facts.variant_kind == "temporary"
+    assert permanent.candidate_facts.expires == ""
+    assert permanent.candidate_facts.variant_kind == "permanent"
+    assert temporary.candidate_facts.facts_root != permanent.candidate_facts.facts_root
+    assert temporary.contribution_occurrence_root == permanent.contribution_occurrence_root
+    assert temporary.terminal_root != permanent.terminal_root
+
+
+def test_contribution_candidate_facts_reject_expiry_variant_disagreement() -> None:
+    temporary = _committed(source_expiry="2027-01-01")
+    with pytest.raises(ValueError, match="must agree"):
+        dataclasses.replace(
+            temporary.candidate_facts,
+            variant_kind="permanent",
+        )
+    permanent = _committed()
+    with pytest.raises(ValueError, match="must agree"):
+        dataclasses.replace(
+            permanent.candidate_facts,
+            variant_kind="temporary",
+        )
 
 
 @pytest.mark.parametrize(
@@ -2559,6 +2588,8 @@ def test_frozen_account_lists_committed_terminal_facts_for_candidate_reconstruct
     assert row["landed_section_root"] == terminal.landed_section_root
     assert row["transition_instant"] == terminal.transition_instant
     assert row["source_member_order"] == terminal.source_member_order
+    assert row["expires"] == ""
+    assert row["variant_kind"] == "permanent"
     assert row["landed_section"] == terminal.landed_section.to_ir_node().to_jsonable_dict()
     assert row["candidate_version_root"] == candidate.candidate_version_root
     origin = candidate.candidate.replay_origin
@@ -2568,6 +2599,28 @@ def test_frozen_account_lists_committed_terminal_facts_for_candidate_reconstruct
     assert produced["replay_origin"]["origin_root"] == origin.origin_root
     assert produced["content"] == row["landed_section"]
     assert type(verify_timeline_frozen_output(product)) is (TimelineOutputVerificationAgreement)
+
+
+def test_temporary_committed_contribution_freezes_and_verifies() -> None:
+    terminal = _committed(source_expiry="2027-01-01")
+    account = _positive_account(terminal)
+    _terminal, producer, candidate, address, workspace = _contribution_land_fixture(
+        history_account=account
+    )
+    _land_contribution_primary(workspace, producer, candidate, address)
+    product = workspace.finish().frozen_product
+    frozen_account = json.loads(product.output_account.canonical_preimage)
+    history = frozen_account["checked_transition_history_input"]
+    row = history["committed_terminals"][0]
+    assert row["expires"] == "2027-01-01"
+    assert row["variant_kind"] == "temporary"
+    serving = json.loads(product.serving_value_map_projection)
+    produced = serving["timelines"][0]["versions"][0]
+    assert produced["expires"] == "2027-01-01"
+    assert produced["variant_kind"] == "temporary"
+    assert type(verify_timeline_frozen_output(product)) is (
+        TimelineOutputVerificationAgreement
+    )
 
 
 def test_frozen_contribution_checker_refuses_hash_coherent_content_swap() -> None:
@@ -2590,6 +2643,21 @@ def test_frozen_contribution_checker_refuses_hash_coherent_content_swap() -> Non
         verify_timeline_frozen_output(forged),
         TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
     )
+
+
+def test_frozen_checker_refuses_expiry_variant_disagreement() -> None:
+    product = _contribution_frozen_product()
+    account = json.loads(product.output_account.canonical_preimage)
+    history = account["checked_transition_history_input"]
+    row = history["committed_terminals"][0]
+    assert row["expires"] == ""
+    row["variant_kind"] = "temporary"
+    forged = _forge_contribution_account_product(product, account)
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(forged),
+        TimelineOutputVerificationDisagreementCode.OUTPUT_KEY,
+    )
+    assert disagreement.path.endswith(".variant_kind")
 
 
 def _forged_committed_listing_matching_version_product(

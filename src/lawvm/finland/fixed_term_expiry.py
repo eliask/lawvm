@@ -25,7 +25,12 @@ from dataclasses import dataclass
 from collections.abc import Callable, Mapping
 
 from lawvm.contracts import WireValue
-from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.ir import (
+    LegalAddress,
+    ProvisionTimeline,
+    ProvisionVersion,
+    version_source_grouping_key,
+)
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import MetaClauseKind
 from lawvm.core.statute_validity import (
@@ -634,9 +639,7 @@ def _content_hash(version: ProvisionVersion) -> str:
 
 
 def _version_source_id(version: ProvisionVersion, statute_id: str) -> str:
-    if version.source is not None and version.source.statute_id:
-        return version.source.statute_id
-    return statute_id
+    return version_source_grouping_key(version) or statute_id
 
 
 def extract_fixed_term_bounds(
@@ -760,48 +763,63 @@ def extract_fixed_term_bounds(
                 continue
 
             computed: _ComputedClauseBound | None = None
-            if valid_until is None:
-                if parse is not None and parse.ambiguous_years:
-                    # Anaphoric "sanotun vuoden loppuun" with more than one
-                    # plausible same-sentence antecedent year: blocking, never
-                    # a guess (Pro V4).
-                    diagnostics.append(
-                        FixedTermDiagnostic(
-                            code=FIXED_TERM_EXPIRY_ANAPHORA_AMBIGUOUS,
-                            statute_id=statute_id,
-                            address=str(address),
-                            effective=version.effective,
-                            detail=(
-                                "anaphoric year-end ('sanotun vuoden loppuun') has "
-                                f"multiple plausible antecedent years: "
-                                f"{list(parse.ambiguous_years)}"
-                            ),
-                            clause_text=clause_text[:_CLAUSE_TEXT_LIMIT],
-                        )
+            duration_form = (
+                _DURATION_FORM_RE.search(clause_text) is not None
+                or _ELIDED_YEAR_END_RE.search(clause_text) is not None
+            )
+            if valid_until is None or duration_form:
+                if duration_form and valid_until is not None:
+                    # The direct whole-law parser can resolve a duration form
+                    # to the same date without carrying the pinned arithmetic
+                    # provenance.  Prefer the duration owner so the bound
+                    # retains its 150/1930 authority and commencement source.
+                    resolution = _resolve_duration_form(
+                        clause_text, statute_commencements
                     )
-                    claimed[key] = depth
-                    continue
-                resolution = _classify_unresolved_validity_clause(
-                    clause_text, statute_commencements
-                )
-                if not isinstance(resolution, _ComputedClauseBound):
-                    diagnostics.append(
-                        FixedTermDiagnostic(
-                            code=resolution.code,
-                            statute_id=statute_id,
-                            address=str(address),
-                            effective=version.effective,
-                            detail=resolution.detail,
-                            clause_text=clause_text[:_CLAUSE_TEXT_LIMIT],
+                    if isinstance(resolution, _ComputedClauseBound):
+                        computed = resolution
+                if valid_until is None:
+                    if parse is not None and parse.ambiguous_years:
+                        # Anaphoric "sanotun vuoden loppuun" with more than one
+                        # plausible same-sentence antecedent year: blocking, never
+                        # a guess (Pro V4).
+                        diagnostics.append(
+                            FixedTermDiagnostic(
+                                code=FIXED_TERM_EXPIRY_ANAPHORA_AMBIGUOUS,
+                                statute_id=statute_id,
+                                address=str(address),
+                                effective=version.effective,
+                                detail=(
+                                    "anaphoric year-end ('sanotun vuoden loppuun') has "
+                                    f"multiple plausible antecedent years: "
+                                    f"{list(parse.ambiguous_years)}"
+                                ),
+                                clause_text=clause_text[:_CLAUSE_TEXT_LIMIT],
+                            )
                         )
+                        claimed[key] = depth
+                        continue
+                    resolution = _classify_unresolved_validity_clause(
+                        clause_text, statute_commencements
                     )
-                    # Do not record a bound; mark the key so deeper duplicates of
-                    # the same unparseable/ambiguous clause do not re-diagnose.
-                    claimed[key] = depth
-                    continue
-                # Duration/elided-year end computed under a named, pinned rule:
-                # lift it into a bound carrying its arithmetic provenance.
-                computed = resolution
+                    if not isinstance(resolution, _ComputedClauseBound):
+                        diagnostics.append(
+                            FixedTermDiagnostic(
+                                code=resolution.code,
+                                statute_id=statute_id,
+                                address=str(address),
+                                effective=version.effective,
+                                detail=resolution.detail,
+                                clause_text=clause_text[:_CLAUSE_TEXT_LIMIT],
+                            )
+                        )
+                        # Do not record a bound; mark the key so deeper duplicates of
+                        # the same unparseable/ambiguous clause do not re-diagnose.
+                        claimed[key] = depth
+                        continue
+                    # Duration/elided-year end computed under a named, pinned rule:
+                    # lift it into a bound carrying its arithmetic provenance.
+                    computed = resolution
 
             if computed is not None:
                 bound = StatuteValidityBound(

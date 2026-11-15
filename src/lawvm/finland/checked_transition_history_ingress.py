@@ -653,7 +653,33 @@ def _committed_terminal(
         landed_section=disposition.landed_section,
         checked_postcondition_root=disposition.checked_postcondition_root,
         returned_afterstate_root=returned.snapshot_root,
+        source_expiry=_landed_section_source_expiry(disposition.landed_section),
     )
+
+
+def _landed_section_source_expiry(
+    landed_section: ImmutableIRStateSnapshot,
+) -> str:
+    """Derive the landed section's own whole-law expiry, when stated.
+
+    The checked contribution's temporal footprint is part of the landed
+    section, not an amendment-level guess.  The canonical whole-law parser
+    owns the source interpretation; this helper only converts its inclusive
+    last-valid day to the kernel's exclusive ``expires`` cutoff.
+    """
+
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.core.statute_validity import expires_on_from_valid_until
+    from lawvm.finland.metadata import (
+        _normalize_fi_parse_text,
+        parse_whole_law_validity,
+    )
+
+    text = irnode_to_text(landed_section.to_ir_node())
+    parsed = parse_whole_law_validity(_normalize_fi_parse_text(text))
+    if parsed is None or parsed.valid_until is None:
+        return ""
+    return expires_on_from_valid_until(parsed.valid_until).isoformat()
 
 
 def _benign_terminal(

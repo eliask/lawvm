@@ -17,7 +17,7 @@ tuple is never sufficient for a positive composition arm.
 import contextvars
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from lawvm.core.address_closed_legal_state import (
     AddressClosedCandidate, AddressClosedLocus, AddressClosedProfile,
@@ -149,6 +149,7 @@ class FragmentTemporalClaimKind(StrEnum):
     EVIDENCED_EMPTY_NA = "evidenced_empty_na"
     MISSING_SEMANTICS = "missing_semantics"
     SOURCE_FIXED_DATE_RETAINED = "source_fixed_date_retained"
+    SOURCE_FIXED_DATE_EXPIRY = "source_fixed_date_expiry"
 
 
 class FragmentCompositionCheckViolation(StrEnum):
@@ -404,7 +405,10 @@ class SourceOwnedTemporalFact:
     calendar_date: str | None
 
     def __post_init__(self) -> None:
-        if self.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED:
+        if self.claim_kind in (
+            FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED,
+            FragmentTemporalClaimKind.SOURCE_FIXED_DATE_EXPIRY,
+        ):
             if (
                 not self.calendar_date
                 or not self.evidence_root
@@ -2475,6 +2479,7 @@ def _source_owned_closure_from_account(
         GroupingArmDisposition,
         NamedResidualRow,
         OccurrenceDisposition,
+        TemporalExpressionKind,
     )
     from lawvm.finland.enactment_genesis.furniture_source_construction import (
         DOCUMENT_NUMBER_RETAINED,
@@ -2528,7 +2533,12 @@ def _source_owned_closure_from_account(
                 return _withheld_source_owned_closure()
             fixed_dates.append(
                 SourceOwnedTemporalFact(
-                    claim_kind=FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED,
+                    claim_kind=(
+                        FragmentTemporalClaimKind.SOURCE_FIXED_DATE_EXPIRY
+                        if occ.expression_kind
+                        is TemporalExpressionKind.ACT_LEVEL_FIXED_DATE_EXPIRY
+                        else FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED
+                    ),
                     evidence_root=occ.occurrence_evidence_root,
                     section_eid=atom.section_eid,
                     retained_classification=None,
@@ -2791,7 +2801,7 @@ def _plain_section_profile_pairing(request: FinlandEnactmentGenesisRequest) -> s
 
 
 def _plain_section_source_scope(request, genesis, cut2, cut3):
-    """Source scope for a plain-section programme, without a package capture.
+    """Source scope for a plain-section programme from the farchive census.
 
     Coverage atoms are the request horizon. Legal contribution still requires
     the cut2 assignment and the cut3-produced whole-work section. Unclassified
@@ -2818,7 +2828,7 @@ def _plain_section_source_scope(request, genesis, cut2, cut3):
     )
     return _source_scope_from_original(
         OriginalSourceScopeRequest(request, None),
-        view,
+        cast("FinlandBaseBodyFragmentComputation", view),
         _coverage_atoms=reconstruct_coverage_atoms(request),
     )
 

@@ -15,6 +15,13 @@ other family are unavailable, never a positive with warnings. A missing
 checked base origin or an uncompiled history is a named prerequisite of the
 unavailable outcome.
 
+At a same-instant frontier, a checked committed contribution whose
+``CommittedContributionWriteOrigin`` names the exact affected work, a target
+ancestor of the locus, and that instant supersedes the base structural seed
+(``fi.selected_cut.committed_contribution_overrides_base.v1``). A same-instant
+retained base descendant is masked by the complete ancestor snapshot; two
+independent checked contributions remain an unresolved conflict.
+
 Assembly installs complete snapshots into the base forest by exact state-local
 locus, rebuilding only the changed path (``with_children``), and closes the
 result with the address-closed V1 owner. It does not execute operations, clean
@@ -59,7 +66,13 @@ from lawvm.core.address_closed_legal_state import (
 )
 from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT, branch_context_from_source
 from lawvm.core.certificate_hashing import leaf_hash
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionVersion
+from lawvm.core.ir import (
+    CommittedContributionWriteOrigin,
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    ProvisionVersion,
+)
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.timeline_occurrence import (
     TimelineProducedVersionOutputRole,
@@ -92,6 +105,9 @@ _SNAPSHOT_ROLES = frozenset(
         TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
         TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY,
     }
+)
+FI_SELECTED_CUT_COMMITTED_CONTRIBUTION_OVERRIDES_BASE_V1 = (
+    "fi.selected_cut.committed_contribution_overrides_base.v1"
 )
 
 
@@ -457,7 +473,7 @@ def selected_legal_state_request_root(request: SelectedLegalStateRequest) -> str
 
 
 @final
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _SubjectCandidate:
     output_occurrence_id: str
     role: TimelineProducedVersionOutputRole
@@ -466,8 +482,9 @@ class _SubjectCandidate:
 
 
 @final
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _SubjectLocus:
+    work_id: str
     address: LegalAddress
     state_locus: str | None
     crosswalk_reasons: tuple[str, ...]
@@ -477,7 +494,7 @@ class _SubjectLocus:
 
 
 @final
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _Subject:
     loci: tuple[_SubjectLocus, ...]
     active_influence_roots: tuple[str, ...]
@@ -551,6 +568,7 @@ def _subject(
                 reasons = ("missing_topology",)
         rows.append(
             _SubjectLocus(
+                work_id=request.work_id,
                 address=address,
                 state_locus=state_locus,
                 crosswalk_reasons=reasons,
@@ -581,8 +599,6 @@ def _candidate_reasons(candidate: _SubjectCandidate) -> tuple[str, ...]:
         reasons.append("output_family")
     if candidate.enriched:
         reasons.append("enrichment")
-    if version.variant_kind != "permanent" or version.expires:
-        reasons.append("temporary_or_expiry")
     if version.applicability:
         reasons.append("scoped_version")
     if version.content is None:
@@ -593,6 +609,45 @@ def _candidate_reasons(candidate: _SubjectCandidate) -> tuple[str, ...]:
         if version.source is not None and branch_context_from_source(version.source) != DEFAULT_ENACTED_CONTEXT:
             reasons.append("source_branch")
     return tuple(reasons)
+
+
+def _committed_contribution_overrides_base(
+    row: _SubjectLocus,
+    frontier: list[_SubjectCandidate],
+) -> tuple[_SubjectCandidate, _SubjectCandidate, str] | None:
+    """Return the exact explicit-relation override for one same-instant pair."""
+
+    if (
+        len(frontier) != 2
+        or row.address.special is not None
+        or not row.address.path
+    ):
+        return None
+    base = [candidate for candidate in frontier if candidate.role in _BASE_ROLES]
+    contribution = [
+        candidate
+        for candidate in frontier
+        if candidate.role
+        is TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
+    ]
+    if len(base) != 1 or len(contribution) != 1:
+        return None
+    winner = contribution[0]
+    loser = base[0]
+    origin = winner.version.replay_origin
+    if type(origin) is not CommittedContributionWriteOrigin:
+        return None
+    target_path = origin.resolved_target_path
+    if (
+        not target_path
+        or origin.affected_work_id != row.work_id
+        or origin.affecting_work_id == origin.affected_work_id
+        or origin.transition_instant != winner.version.effective
+        or winner.version.effective != loser.version.effective
+        or row.address.path[: len(target_path)] != target_path
+    ):
+        return None
+    return winner, loser, FI_SELECTED_CUT_COMMITTED_CONTRIBUTION_OVERRIDES_BASE_V1
 
 
 def _select_locus(row: _SubjectLocus, instant: str) -> CutLocus:
@@ -627,17 +682,29 @@ def _select_locus(row: _SubjectLocus, instant: str) -> CutLocus:
     else:
         latest = max(candidate.version.effective for candidate in eligible)
         frontier = [candidate for candidate in eligible if candidate.version.effective == latest]
+        candidate_rule_reasons: dict[str, tuple[str, ...]] = {}
+        override = _committed_contribution_overrides_base(row, frontier)
+        if override is not None:
+            winner, loser, rule_id = override
+            frontier = [winner]
+            candidate_rule_reasons[winner.output_occurrence_id] = (rule_id,)
+            candidate_rule_reasons[loser.output_occurrence_id] = (rule_id,)
         frontier_ids = {candidate.output_occurrence_id for candidate in frontier}
         for candidate in eligible:
-            dispositions[candidate.output_occurrence_id] = (
+            disposition = (
                 (
                     CandidateDisposition.WITHHELD_CONFLICT
                     if len(frontier) > 1
                     else CandidateDisposition.ELIGIBLE_SELECTED
                 )
                 if candidate.output_occurrence_id in frontier_ids
-                else CandidateDisposition.SUPERSEDED_BY_EXPLICIT_RELATION,
-                (),
+                else CandidateDisposition.SUPERSEDED_BY_EXPLICIT_RELATION
+            )
+            dispositions[candidate.output_occurrence_id] = (
+                disposition,
+                candidate_rule_reasons.get(
+                    candidate.output_occurrence_id, ()
+                ),
             )
         if len(frontier) > 1:
             if not locus_reasons:
@@ -707,12 +774,16 @@ def _relate(cut: SelectedLegalStateCut, subject: _Subject) -> SnapshotRelationSe
     """Relate each selected snapshot to every selected or retained descendant.
 
     A complete snapshot masks a descendant whose governing version is strictly
-    older. A newer or equal descendant would be an overlay; this profile has no
-    owner for that relation and withholds it.
+    older, and a same-instant descendant that still retains the base state:
+    the ancestor is a complete replacement of that subtree, so the retained
+    base descendant is not an independent later version. A newer or equal
+    *selected* descendant would be an overlay; this profile has no owner for
+    that relation and withholds it.
     """
 
     effective: dict[str, str] = {}
     selected: list[str] = []
+    retained: set[str] = set()
     for row, source in zip(cut.loci, subject.loci, strict=True):
         if row.state_locus is None or row.outcome not in (
             LocusOutcome.SELECTED_VERSION,
@@ -722,6 +793,8 @@ def _relate(cut: SelectedLegalStateCut, subject: _Subject) -> SnapshotRelationSe
         effective[row.state_locus] = _chosen(row, source).version.effective
         if row.outcome is LocusOutcome.SELECTED_VERSION:
             selected.append(row.state_locus)
+        else:
+            retained.add(row.state_locus)
     relations: list[SnapshotRelation] = []
     for ancestor in sorted(selected):
         for descendant in sorted(effective):
@@ -729,6 +802,10 @@ def _relate(cut: SelectedLegalStateCut, subject: _Subject) -> SnapshotRelationSe
                 kind = (
                     SnapshotRelationKind.COMPLETE_ANCESTOR_MASKS_DESCENDANT
                     if effective[descendant] < effective[ancestor]
+                    or (
+                        descendant in retained
+                        and effective[descendant] == effective[ancestor]
+                    )
                     else SnapshotRelationKind.CONFLICT_WITHHELD
                 )
                 relations.append(SnapshotRelation(ancestor_locus=ancestor, descendant_locus=descendant, kind=kind))
@@ -935,7 +1012,10 @@ def check_selected_legal_state(
             continue
         for descendant, (_kind, descendant_effective, _c) in governing.items():
             if descendant != ancestor and _check_nested(descendant, ancestor):
-                if descendant_effective < effective:
+                if descendant_effective < effective or (
+                    _kind is LocusOutcome.RETAIN_BASE_STATE
+                    and descendant_effective == effective
+                ):
                     masked.add(descendant)
                 else:
                     conflicts.append((ancestor, descendant))
@@ -1010,7 +1090,6 @@ def _check_locus(source: _SubjectLocus, instant: str) -> CutLocus:
             for name, holds in (
                 ("output_family", c.role not in _BASE_ROLES and not snapshot),
                 ("enrichment", c.enriched),
-                ("temporary_or_expiry", v.variant_kind != "permanent" or bool(v.expires)),
                 ("scoped_version", bool(v.applicability)),
                 ("negative_snapshot", v.content is None),
                 ("snapshot_ownership", snapshot and v.snapshot_ownership != "complete_subtree"),
@@ -1028,6 +1107,16 @@ def _check_locus(source: _SubjectLocus, instant: str) -> CutLocus:
     eligible = [c for c in active if c.output_occurrence_id not in blocked]
     top = max((c.version.effective for c in eligible), default=None)
     frontier = {c.output_occurrence_id for c in eligible if c.version.effective == top}
+    candidate_rule_reasons: dict[str, tuple[str, ...]] = {}
+    override = _committed_contribution_overrides_base(
+        source,
+        [c for c in eligible if c.version.effective == top],
+    )
+    if override is not None:
+        winner, loser, rule_id = override
+        frontier = {winner.output_occurrence_id}
+        candidate_rule_reasons[winner.output_occurrence_id] = (rule_id,)
+        candidate_rule_reasons[loser.output_occurrence_id] = (rule_id,)
     reasons = set(source.crosswalk_reasons)
     if blocked:
         reasons.add("unavailable_candidate")
@@ -1065,12 +1154,22 @@ def _check_locus(source: _SubjectLocus, instant: str) -> CutLocus:
             )
         elif c.output_occurrence_id not in frontier:
             decisions.append(
-                _cut_candidate(c.output_occurrence_id, CandidateDisposition.SUPERSEDED_BY_EXPLICIT_RELATION, ())
+                _cut_candidate(
+                    c.output_occurrence_id,
+                    CandidateDisposition.SUPERSEDED_BY_EXPLICIT_RELATION,
+                    candidate_rule_reasons.get(c.output_occurrence_id, ()),
+                )
             )
         elif len(frontier) > 1:
             decisions.append(_cut_candidate(c.output_occurrence_id, CandidateDisposition.WITHHELD_CONFLICT, ()))
         else:
-            decisions.append(_cut_candidate(c.output_occurrence_id, CandidateDisposition.ELIGIBLE_SELECTED, ()))
+            decisions.append(
+                _cut_candidate(
+                    c.output_occurrence_id,
+                    CandidateDisposition.ELIGIBLE_SELECTED,
+                    candidate_rule_reasons.get(c.output_occurrence_id, ()),
+                )
+            )
     return _cut_locus(source.address, source.state_locus, outcome, tuple(sorted(reasons)), tuple(decisions))
 
 
