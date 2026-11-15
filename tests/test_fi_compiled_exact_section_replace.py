@@ -82,8 +82,6 @@ from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks, ProcessResultBuilder
 from lawvm.finland.process_result_builder import (
     FinlandCheckedCompiledExactSectionReplace,
-    FinlandCompiledExactSectionReplaceHandoffDisagreement,
-    FinlandCompiledExactSectionReplaceUnknownVerificationResult,
     FinlandFixedDatePlanRouteAdmissionError,
     FinlandFixedDatePlanRouteBlockReason,
     FinlandFixedDatePlanRouteBlocked,
@@ -461,6 +459,7 @@ def _run_process_route(
     selected_accounts_out: (
         list[SelectedCompilerSourceCompilationAccount] | None
     ) = None,
+    formula_results_out: list[FinlandSourceFormulaOccurrenceResult] | None = None,
     compiler_source_handoff: (
         FinlandSelectedFamilyProcessHandoffBundle
         | StagedCompilerSourceAdmission
@@ -545,6 +544,8 @@ def _run_process_route(
     )
     if request is not None:
         assert len(formula_rows) == 1
+        if formula_results_out is not None:
+            formula_results_out.extend(formula_rows)
     state_root = ImmutableIRStateSnapshot(
         exclusively_owned_root=result.output.ir
     ).snapshot_root
@@ -2012,26 +2013,22 @@ def test_plan_verifier_disagreement_blocks_before_seal(
 
 
 @pytest.mark.parametrize(
-    ("checker_result", "expected_exception"),
+    "checker_result",
     (
-        (
-            FinlandCompiledExactSectionReplaceVerificationDisagreement(
-                code=FinlandCompiledExactSectionReplaceDisagreementCode.ROOT_MISMATCH,
-                path="product.account_root",
-                detail="synthetic W2A disagreement",
-            ),
-            FinlandCompiledExactSectionReplaceHandoffDisagreement,
+        FinlandCompiledExactSectionReplaceVerificationDisagreement(
+            code=FinlandCompiledExactSectionReplaceDisagreementCode.ROOT_MISMATCH,
+            path="product.account_root",
+            detail="synthetic W2A disagreement",
         ),
-        (None, FinlandCompiledExactSectionReplaceUnknownVerificationResult),
+        None,
     ),
     ids=("disagreement", "unknown"),
 )
 def test_w2a_non_agreement_is_loud_and_pre_execution(
     monkeypatch: pytest.MonkeyPatch,
     checker_result: object,
-    expected_exception: type[Exception],
 ) -> None:
-    """W2A disagreement/unknown results cannot construct a plan or seal."""
+    """W2A disagreement/unknown results become a typed pre-seal refusal."""
 
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
@@ -2039,16 +2036,11 @@ def test_w2a_non_agreement_is_loud_and_pre_execution(
 
     plan_verifier_calls: list[str] = []
 
-    import lawvm.finland.amendment_source_unit.build_checked_handoff_from_unit as unit_handoff_owner
     import lawvm.finland.amendment_source_unit.member_population_product as member_product_owner
 
-    # The W2A verifier is owned by the unit-owned product/bridge modules on
-    # the maintained route; it is no longer re-exported by process_pipeline.
-    monkeypatch.setattr(
-        unit_handoff_owner,
-        "verify_finland_compiled_exact_section_replace",
-        lambda **_kwargs: checker_result,
-    )
+    # The maintained unit compile verifies through the unit-owned product
+    # module. A non-agreement there makes the unit value CONTRADICTED, so the
+    # selected partition disagrees and the route must refuse loudly.
     monkeypatch.setattr(
         member_product_owner,
         "verify_finland_compiled_exact_section_replace",
@@ -2063,13 +2055,20 @@ def test_w2a_non_agreement_is_loud_and_pre_execution(
     )
     side_effects = _install_preseal_side_effect_traps(monkeypatch)
 
-    with pytest.raises(expected_exception):
+    with pytest.raises(FinlandFixedDatePlanRouteAdmissionError) as raised:
         _run_process_route(
             amendment_id="2026/87",
             parent_id="2023/127",
             request=_request(),
             member_sink_present=True,
         )
+    error = raised.value
+    assert (
+        error.diagnostic_code
+        == "FI_FIXED_DATE_PLAN_ROUTE_SELECTED_UNIT_PARTITION_DISAGREEMENT"
+    )
+    assert error.field_path == "selected_partition.violations"
+    assert error.repair.startswith("fail closed: selected unit partition disagreed")
     assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
     assert plan_verifier_calls == []
 
@@ -2134,10 +2133,15 @@ def test_real_route_retains_an_excess_lookup_as_a_preseal_residual(
     assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
 
 
-def test_near_miss_selected_request_has_no_w2a_or_plan_entry(
+def test_near_miss_selected_request_keeps_the_verified_subject(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A source-formula near miss remains on the ordinary route."""
+    """A caller near miss changes only the published observation.
+
+    Production follows the verified producer-owned subject when the complete
+    maintained handoff is present. An observation request that names a
+    different route does not decide whether that subject executes.
+    """
 
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
@@ -2166,18 +2170,27 @@ def test_near_miss_selected_request_has_no_w2a_or_plan_entry(
         request=None,
         member_sink_present=True,
     )
+    near_miss_rows: list[FinlandSourceFormulaOccurrenceResult] = []
     surface, populations = _run_process_route(
         amendment_id="2026/100",
         parent_id="2024/716",
         request=_request(),
         member_sink_present=True,
+        formula_results_out=near_miss_rows,
     )
-    assert populations == ()
-    assert no_request_populations == ()
+    assert len(populations) == len(no_request_populations) == 1
+    assert populations == no_request_populations
     assert surface == no_request_surface
-    assert surface.transition_populations == ()
-    assert surface.transition_consumers == ()
-    assert calls == []
+    assert len(surface.transition_populations) == 1
+    assert len(surface.transition_consumers) == 1
+    assert calls == ["w2a-adapt", "plan-verify", "w2a-adapt", "plan-verify"]
+    assert len(near_miss_rows) == 1
+    observation = near_miss_rows[0]
+    assert observation.request == _request()
+    assert observation.account.disposition is (
+        FinlandPhysicalOccurrenceDisposition.SOURCE_PROFILE_INVALID
+    )
+    assert "does not match this process call" in observation.account.detail
 
 
 def test_mixed_non_positive_population_blocks_without_installing_state(

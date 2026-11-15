@@ -6066,6 +6066,7 @@ def _process_muutoslaki_resolved_body(
             )
             from lawvm.finland.amendment_source_unit.selected_unit_partition import (
                 FinlandSelectedUnitPartitionAgreement,
+                FinlandSelectedUnitPartitionDisagreement,
                 FinlandSelectedUnitPartitionInputs,
                 check_finland_selected_unit_partition,
             )
@@ -6140,6 +6141,13 @@ def _process_muutoslaki_resolved_body(
                     unit_account=unit_account,
                 )
             )
+            if type(selected_partition) is FinlandSelectedUnitPartitionDisagreement:
+                _raise_fixed_date_plan_route_admission(
+                    "FI_FIXED_DATE_PLAN_ROUTE_SELECTED_UNIT_PARTITION_DISAGREEMENT",
+                    "selected_partition.violations",
+                    "fail closed: selected unit partition disagreed "
+                    f"({'; '.join(selected_partition.violations)})",
+                )
             unit_check = selected_partition.unit_check
             remainder = selected_partition.ordinary_remainder
             if unit_check is None or remainder is None:
