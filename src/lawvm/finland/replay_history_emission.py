@@ -3311,7 +3311,6 @@ def emit_granular_subsection_timeline_ops(
                 and finland_parent_original_subsection_member_emission_profile_supported(
                     evidence.rop
                 )
-                and evidence.rop.resolved_action_type == "INSERT"
             ):
                 exact_state = evidence.exact_target_state
                 operation = evidence.rop.op.lo

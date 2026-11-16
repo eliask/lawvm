@@ -12205,10 +12205,18 @@ def _parent_member_emission_exact_subsection_payload_holds(
                 False,
                 "whole-subsection INSERT requires the sparse-certified preservation witness",
             )
-    elif not _parent_member_emission_completeness_supported(witness):
+    elif not (
+        _parent_member_emission_completeness_supported(witness)
+        or (
+            witness.kind == "sparse_certified"
+            and witness.tail_policy == "preserve_unstated_tail"
+            and "mapped_tail_omission" in witness.reasons
+        )
+    ):
         return (
             False,
-            "exact subsection payload correspondence lacks the complete receiving completeness witness",
+            "exact subsection payload correspondence lacks the complete or "
+            "mapped-tail sparse completeness witness",
         )
     target = member.exact_target_state
     if target is None or target.after_node is None:
@@ -12224,14 +12232,6 @@ def _parent_member_emission_exact_subsection_payload_holds(
         return (
             False,
             "exact subsection payload correspondence requires the normalized payload to equal the landed target",
-        )
-    if (
-        normalized.action is StructuralAction.REPLACE
-        and normalized.payload is None
-    ):
-        return (
-            False,
-            "whole-subsection REPLACE requires the normalized payload",
         )
     if normalized.action not in (StructuralAction.INSERT, StructuralAction.REPLACE):
         return False, "exact subsection payload profile admits only whole-subsection INSERT or REPLACE"
@@ -12907,13 +12907,13 @@ def _parent_member_emission_occupancy_and_complement_hold(
         )
         or (
             normalized.action is StructuralAction.REPLACE
-            and leaf_kind != "section"
+            and leaf_kind not in {"section", "subsection"}
         )
         or not typed_path
     ):
         return False, (
             "member emission storage correspondence requires an unqualified "
-            "body section target, or a whole-subsection INSERT"
+            "body section/subsection target"
         )
     before_node = target_state.before_node
     after_node = target_state.after_node
@@ -13186,7 +13186,7 @@ def _parent_member_emission_storage_prefix_proves(
         or normalized.target.root is not None
         or (
             normalized.action is StructuralAction.REPLACE
-            and leaf_kind != "section"
+            and leaf_kind not in {"section", "subsection"}
         )
         or (
             normalized.action is StructuralAction.INSERT
@@ -13194,8 +13194,8 @@ def _parent_member_emission_storage_prefix_proves(
         )
     ):
         return False, (
-            "storage correspondence requires an unqualified body section target, "
-            "or a whole-subsection INSERT"
+            "storage correspondence requires an unqualified body section or "
+            "subsection target"
         )
     storage_path = storage_root_prefix + typed_path
     if storage_path[-len(typed_path) :] != typed_path:

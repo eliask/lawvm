@@ -1118,7 +1118,13 @@ def _build_synthetic_member_emission_profile_rop(
     )
     descendant_scope = resolved_op._source_descendant_scope_result
     assert descendant_scope is not None
-    object.__setattr__(descendant_scope, "_target_address", target_address)
+    object.__setattr__(
+        descendant_scope,
+        "_target_address",
+        target_address
+        if unit == "section"
+        else LegalAddress(path=target_path[:-1]),
+    )
     return resolved_op
 
 
@@ -1158,7 +1164,11 @@ def _retarget_member_emission_rop_to_subsection(
         retargeted = dataclasses.replace(retargeted, _provenance=None)
     descendant_scope = retargeted._source_descendant_scope_result
     assert descendant_scope is not None
-    object.__setattr__(descendant_scope, "_target_address", subsection_address)
+    object.__setattr__(
+        descendant_scope,
+        "_target_address",
+        LegalAddress(path=subsection_address.path[:-1]),
+    )
     if retargeted.scope_confidence is not None:
         retargeted._provenance = None
     assert retargeted.targets_whole_unit("subsection") is True
@@ -19639,6 +19649,36 @@ def test_subsection_sparse_insert_profile_supported_with_section_witnesses() -> 
             ),
         )
     ) is False
+
+
+def test_subsection_sparse_replace_profile_requires_mapped_tail_omission() -> None:
+    """Sparse whole-subsection REPLACE is admitted only for mapped tail omission."""
+
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+
+    predicate = (
+        ingress_check.finland_parent_original_subsection_member_emission_profile_supported
+    )
+    rop = _build_synthetic_member_emission_profile_rop(unit="subsection")
+    mapped = dataclasses.replace(
+        rop,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="sparse_certified",
+            reasons=("omission_marked_sparse_payload", "mapped_tail_omission"),
+            tail_policy="preserve_unstated_tail",
+        ),
+    )
+    assert predicate(mapped) is True
+
+    unmapped = dataclasses.replace(
+        mapped,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="sparse_certified",
+            reasons=("omission_marked_sparse_payload",),
+            tail_policy="preserve_unstated_tail",
+        ),
+    )
+    assert predicate(unmapped) is False
 
 
 def test_subsection_payload_correspondence_from_member_emission_capture() -> None:

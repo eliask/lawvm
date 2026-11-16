@@ -4086,11 +4086,7 @@ def finland_parent_original_member_emission_profile_supported(
         and resolved_op.resolved_source_statute != operation_source.statute_id
     ):
         return False
-    expected_descendant_target = (
-        normalize_section_host_address(resolved_target)
-        if type(intent) is Insert
-        else resolved_target
-    )
+    expected_descendant_target = normalize_section_host_address(resolved_target)
     if descendant_scope.target_address != expected_descendant_target:
         return False
     if descendant_scope.source_text_hash != _source_descendant_scope_text_hash(
@@ -4256,8 +4252,15 @@ def finland_parent_original_subsection_member_emission_profile_supported(
         return False
     if type(intent) is Replace:
         if (
-            witness.kind != "complete"
-            or witness.tail_policy != "replace_if_target_scope_requires"
+            not (
+                witness.kind == "complete"
+                and witness.tail_policy == "replace_if_target_scope_requires"
+            )
+            and not (
+                witness.kind == "sparse_certified"
+                and witness.tail_policy == "preserve_unstated_tail"
+                and "mapped_tail_omission" in witness.reasons
+            )
         ):
             return False
         if resolved_op.resolved_action_type != "REPLACE":
@@ -4282,8 +4285,9 @@ def finland_parent_original_subsection_member_emission_profile_supported(
         return False
     if intent.target.address != legal_operation.target:
         return False
-    if intent.payload != legal_operation.payload and not (
-        type(intent) is Insert and legal_operation.payload is None
+    if (
+        intent.payload != legal_operation.payload
+        and legal_operation.payload is not None
     ):
         return False
     if type(intent.contract) is not ExecutionContract:
@@ -4333,11 +4337,7 @@ def finland_parent_original_subsection_member_emission_profile_supported(
         and resolved_op.resolved_source_statute != operation_source.statute_id
     ):
         return False
-    expected_descendant_target = (
-        normalize_section_host_address(resolved_target)
-        if type(intent) is Insert
-        else resolved_target
-    )
+    expected_descendant_target = normalize_section_host_address(resolved_target)
     if descendant_scope.target_address != expected_descendant_target:
         return False
     if descendant_scope.source_text_hash != _source_descendant_scope_text_hash(
