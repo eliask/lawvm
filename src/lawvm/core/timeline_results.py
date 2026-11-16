@@ -9271,6 +9271,41 @@ class ExactSubsectionPayloadCorrespondence:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ExactFacetPayloadCorrespondence:
+    """Finite exact named-facet payload correspondence for one member emission.
+
+    The carrier names the facet explicitly. ``INTRO`` is the first admitted
+    facet and retains the sparse-certified preservation witness of the source
+    payload; the host node and its siblings are conserved by the occupancy
+    complement.
+    """
+
+    payload_completeness: PayloadCompletenessWitness
+    facet: FacetKind
+    emitted_witness_rule_id: str
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError(
+                "exact facet payload correspondence requires its completeness witness"
+            )
+        if type(self.facet) is not FacetKind:
+            raise TypeError("exact facet payload correspondence requires an exact FacetKind")
+        if self.facet in (FacetKind.NONE, FacetKind.WHOLE_ACT):
+            raise ValueError(
+                "exact facet payload correspondence requires a concrete node facet"
+            )
+        if (
+            type(self.emitted_witness_rule_id) is not str
+            or not self.emitted_witness_rule_id
+        ):
+            raise ValueError(
+                "exact facet payload correspondence requires its emitted witness rule id"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CarriedSectionHeadingCorrespondence:
     """Finite carried-heading correspondence locating one unchanged heading after NUM."""
 
@@ -9287,6 +9322,7 @@ class CarriedSectionHeadingCorrespondence:
 TimelineParentPayloadCorrespondence = (
     ExactSectionPayloadCorrespondence
     | ExactSubsectionPayloadCorrespondence
+    | ExactFacetPayloadCorrespondence
     | CarriedSectionHeadingCorrespondence
     | UnassignedSparseSiblingPreserveCorrespondence
 )
@@ -9333,6 +9369,7 @@ class TimelineParentMemberEmissionRelation:
         if type(self.payload_correspondence) not in (
             ExactSectionPayloadCorrespondence,
             ExactSubsectionPayloadCorrespondence,
+            ExactFacetPayloadCorrespondence,
             CarriedSectionHeadingCorrespondence,
             UnassignedSparseSiblingPreserveCorrespondence,
         ):
@@ -11486,6 +11523,7 @@ def _check_projected_sparse_member_relation(
         normalized=normalized,
         emitted=candidate,
         member=member,
+        correspondence=relation.payload_correspondence,
     )
     if not transport_ok:
         refuse(
@@ -12021,13 +12059,24 @@ def _parent_member_emission_transport_agrees(
     normalized: LegalOperation,
     emitted: LegalOperation,
     member: TimelineParentAppliedMemberEvidence,
+    correspondence: TimelineParentPayloadCorrespondence,
 ) -> tuple[bool, str]:
     """Require exact riders except proved payload and observed output labels."""
 
     if normalized.action is not emitted.action:
         return False, "emitted action differs from the normalized typed action"
     if normalized.target != emitted.target:
-        return False, "emitted target differs from the normalized typed target"
+        from lawvm.core.mutation_boundary import tree_path_from_legal_address
+
+        facet_transport = (
+            normalized.target.special is not None
+            and emitted.target.special is None
+            and tree_path_from_legal_address(emitted.target)
+            == tree_path_from_legal_address(normalized.target)
+            + ((str(normalized.target.special), ""),)
+        )
+        if not facet_transport:
+            return False, "emitted target differs from the normalized typed target"
     if emitted.sequence != member.apply_sequence:
         return False, "emitted sequence does not equal the actual member sequence"
     if not _parent_member_emission_operation_riders_agree(normalized, emitted):
@@ -12043,7 +12092,12 @@ def _parent_member_emission_transport_agrees(
     if normalized.text_patch != emitted.text_patch:
         return False, "operation rider text_patch changed without a proved transport rule"
     if normalized.witness_rule_id != emitted.witness_rule_id:
-        return False, "operation rider witness_rule_id changed without a proved transport rule"
+        facet_witness_transport = (
+            type(correspondence) is ExactFacetPayloadCorrespondence
+            and correspondence.emitted_witness_rule_id == emitted.witness_rule_id
+        )
+        if not facet_witness_transport:
+            return False, "operation rider witness_rule_id changed without a proved transport rule"
     if normalized.parse_witness != emitted.parse_witness:
         return False, "operation rider parse_witness changed without a proved transport rule"
     if normalized.scope_confidence != emitted.scope_confidence:
@@ -12167,6 +12221,69 @@ def _parent_member_emission_exact_subsection_payload_holds(
         return False, "exact subsection payload profile admits only whole-subsection INSERT or REPLACE"
     if normalized.target.leaf_kind() != "subsection":
         return False, "exact subsection payload profile requires a whole-subsection target"
+    return True, ""
+
+
+def _parent_member_emission_exact_facet_payload_holds(
+    *,
+    normalized: LegalOperation,
+    emitted: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    correspondence: ExactFacetPayloadCorrespondence,
+    storage_root_prefix: TreePath | None,
+) -> tuple[bool, str]:
+    """Prove one exact named-facet REPLACE payload against the full trees."""
+
+    if not (
+        correspondence.payload_completeness.kind == "sparse_certified"
+        and correspondence.payload_completeness.tail_policy
+        == "preserve_unstated_tail"
+    ):
+        return (
+            False,
+            "exact facet payload correspondence requires the sparse-certified preservation witness",
+        )
+    if (
+        normalized.action is not StructuralAction.REPLACE
+        or emitted.action is not StructuralAction.REPLACE
+    ):
+        return False, "exact facet payload profile admits only REPLACE"
+    from lawvm.core.mutation_boundary import tree_path_from_legal_address
+
+    facet_path = tree_path_from_legal_address(normalized.target)
+    if normalized.target.special is not None:
+        facet_path = facet_path + ((str(normalized.target.special), ""),)
+    if (
+        len(facet_path) < 2
+        or facet_path[-1] != (correspondence.facet.value, "")
+    ):
+        return False, "exact facet payload profile requires the exact facet address"
+    if emitted.payload is None:
+        return False, "exact facet payload profile requires the emitted facet payload"
+    if normalized.payload is not None and normalized.payload != emitted.payload:
+        return False, "exact facet payload profile requires equal normalized and emitted payloads"
+    if member.full_tree_before is None or member.full_tree_after is None:
+        return False, "exact facet payload profile requires complete before/after trees"
+    if storage_root_prefix is None:
+        return False, "exact facet payload profile requires a proved storage root prefix"
+    before_tree = member.full_tree_before.to_ir_node()
+    after_tree = member.full_tree_after.to_ir_node()
+    before_facet = _parent_member_emission_storage_path_node(
+        before_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=facet_path,
+    )
+    after_facet = _parent_member_emission_storage_path_node(
+        after_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=facet_path,
+    )
+    if before_facet is None or after_facet is None:
+        return False, "exact facet payload route is missing or ambiguous"
+    if after_facet != emitted.payload:
+        return False, "exact facet payload does not equal the emitted facet node"
+    if normalized.payload is not None and after_facet != normalized.payload:
+        return False, "exact facet payload does not equal the normalized facet node"
     return True, ""
 
 
@@ -12609,6 +12726,118 @@ def _parent_member_emission_section_insert_complement_holds(
         return False, (
             "removing the inserted section does not recover the exact before tree"
         )
+    if member.migration_events:
+        return False, "member emission profile admits no migration events"
+    if member.boundary_disposition != "clear" or member.out_of_scope_paths:
+        return False, "member emission profile requires a clear mutation boundary"
+    return True, ""
+
+
+def _parent_member_emission_exact_facet_occupancy_and_complement_hold(
+    *,
+    normalized: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    storage_root_prefix: TreePath | None,
+    correspondence: ExactFacetPayloadCorrespondence,
+) -> tuple[bool, str]:
+    """Prove one named-facet REPLACE changed only that facet under its host."""
+
+    from lawvm.core.mutation_boundary import (
+        diff_ir_paths_identity_pruned,
+        tree_path_from_legal_address,
+    )
+
+    if member.full_tree_before is None or member.full_tree_after is None:
+        return False, "member emission relation requires complete before/after trees"
+    if storage_root_prefix is None:
+        return False, "member emission relation lacks a proved storage root prefix"
+    facet_path = tree_path_from_legal_address(normalized.target)
+    if normalized.target.special is not None:
+        facet_path = facet_path + ((str(normalized.target.special), ""),)
+    if (
+        len(facet_path) < 2
+        or facet_path[-1] != (correspondence.facet.value, "")
+    ):
+        return False, "facet occupancy requires the exact facet address"
+    host_path = facet_path[:-1]
+    target_state = member.exact_target_state
+    if target_state is None or target_state.path != host_path:
+        return False, "facet occupancy requires the exact host path state"
+    if target_state.before_node is None or target_state.after_node is None:
+        return False, "facet REPLACE occupancy requires the host present before and after"
+    receipt = member.write_receipt
+    if (
+        receipt is None
+        or receipt.action != "replace"
+        or receipt.bound_target_path != host_path
+        or receipt.landed_primary_path != facet_path
+        or tuple(receipt.replaced_paths) != (facet_path,)
+        or receipt.created_paths
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+    ):
+        return (
+            False,
+            "facet REPLACE requires a host-bound prefix-of-landed receipt that "
+            "replaces exactly the facet path",
+        )
+    before_tree = member.full_tree_before.to_ir_node()
+    after_tree = member.full_tree_after.to_ir_node()
+    storage_facet = storage_root_prefix + facet_path
+    changed_paths = tuple(diff_ir_paths_identity_pruned(before_tree, after_tree))
+    if changed_paths != (storage_facet,):
+        return False, "facet REPLACE full-tree diff must stop at the exact facet path"
+    before_host = _parent_member_emission_storage_path_node(
+        before_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=host_path,
+    )
+    after_host = _parent_member_emission_storage_path_node(
+        after_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=host_path,
+    )
+    if before_host is None or after_host is None:
+        return False, "facet REPLACE host route is missing or ambiguous"
+    if (
+        before_host.kind is not after_host.kind
+        or before_host.label != after_host.label
+        or before_host.text != after_host.text
+        or before_host.attrs != after_host.attrs
+    ):
+        return False, "facet REPLACE changed the host node metadata"
+    facet_key = facet_path[-1]
+
+    def _child_key(child: IRNode) -> tuple[str, str]:
+        kind = child.kind.value if isinstance(child.kind, IRNodeKind) else str(child.kind)
+        return (kind, child.label or "")
+
+    before_indices = tuple(
+        index
+        for index, child in enumerate(before_host.children)
+        if _child_key(child) == facet_key
+    )
+    after_indices = tuple(
+        index
+        for index, child in enumerate(after_host.children)
+        if _child_key(child) == facet_key
+    )
+    if len(before_indices) != 1 or len(after_indices) != 1:
+        return False, "facet REPLACE facet occurrence is missing or ambiguous"
+    (before_index,) = before_indices
+    (after_index,) = after_indices
+    after_facet = after_host.children[after_index]
+    if normalized.payload is not None and after_facet != normalized.payload:
+        return False, "facet REPLACE landed facet differs from the normalized payload"
+    expected_after_children = tuple(
+        after_facet if index == before_index else child
+        for index, child in enumerate(before_host.children)
+    )
+    if expected_after_children != after_host.children:
+        return False, "facet REPLACE changed a host sibling or the facet position"
     if member.migration_events:
         return False, "member emission profile admits no migration events"
     if member.boundary_disposition != "clear" or member.out_of_scope_paths:
@@ -13742,6 +13971,7 @@ def check_timeline_parent_member_emission_relations(
             normalized=normalized,
             emitted=emitted,
             member=member,
+            correspondence=relation.payload_correspondence,
         )
         if not transport_ok:
             refuse(
@@ -13764,6 +13994,14 @@ def check_timeline_parent_member_emission_relations(
                 emitted=emitted,
                 member=member,
                 correspondence=correspondence,
+            )
+        elif type(correspondence) is ExactFacetPayloadCorrespondence:
+            ok, detail = _parent_member_emission_exact_facet_payload_holds(
+                normalized=normalized,
+                emitted=emitted,
+                member=member,
+                correspondence=correspondence,
+                storage_root_prefix=relation.storage_root_prefix,
             )
         elif type(correspondence) is CarriedSectionHeadingCorrespondence:
             ok, detail = _parent_member_emission_carried_heading_holds(
@@ -13792,6 +14030,15 @@ def check_timeline_parent_member_emission_relations(
         if type(correspondence) is UnassignedSparseSiblingPreserveCorrespondence:
             occupancy_ok, occupancy_detail = (
                 _parent_member_emission_unassigned_sparse_occupancy_and_complement_hold(
+                    normalized=normalized,
+                    member=member,
+                    storage_root_prefix=relation.storage_root_prefix,
+                    correspondence=correspondence,
+                )
+            )
+        elif type(correspondence) is ExactFacetPayloadCorrespondence:
+            occupancy_ok, occupancy_detail = (
+                _parent_member_emission_exact_facet_occupancy_and_complement_hold(
                     normalized=normalized,
                     member=member,
                     storage_root_prefix=relation.storage_root_prefix,
@@ -13839,7 +14086,14 @@ def check_timeline_parent_member_emission_relations(
                 "receipt bound path differs from the exact target path",
             )
             continue
-        if member.write_receipt.landed_primary_path != member.exact_target_state.path:
+        landed_path = member.write_receipt.landed_primary_path
+        host_path = member.exact_target_state.path
+        facet_landed = (
+            type(relation.payload_correspondence) is ExactFacetPayloadCorrespondence
+            and landed_path
+            == host_path + ((relation.payload_correspondence.facet.value, ""),)
+        )
+        if landed_path != host_path and not facet_landed:
             refuse(
                 TimelineParentCompositionRefusalCode.PROCESS_JOIN,
                 f"{relation_path}.write_receipt.landed_target",
@@ -14663,6 +14917,14 @@ def check_timeline_parent_composition_receiving(
                             )
                             if storage_proved:
                                 member_storage_prefix = proposed_prefix
+                            elif (
+                                type(relation.payload_correspondence)
+                                is ExactFacetPayloadCorrespondence
+                            ):
+                                # The facet relation independently resolved this
+                                # prefix in both full trees; reuse it for the
+                                # member-local receipt/audit consistency checks.
+                                member_storage_prefix = proposed_prefix
                         if (
                             member.write_receipt is None
                             or member.write_audit is None
@@ -14918,7 +15180,16 @@ def check_timeline_parent_composition_receiving(
                                     f"{member_path}.write_receipt.target",
                                     "the receipt bound path does not equal the normalized typed target",
                                 )
-                            if receipt.landed_primary_path != target_path:
+                            landed_target_ok = receipt.landed_primary_path == target_path
+                            if (
+                                not landed_target_ok
+                                and normalized.target.special is not None
+                            ):
+                                landed_target_ok = receipt.landed_primary_path == (
+                                    target_path
+                                    + ((str(normalized.target.special), ""),)
+                                )
+                            if not landed_target_ok:
                                 refuse(
                                     TimelineParentCompositionRefusalCode.PROCESS_JOIN,
                                     f"{member_path}.write_receipt.landed_target",

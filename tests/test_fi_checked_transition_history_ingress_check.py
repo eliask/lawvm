@@ -1253,6 +1253,103 @@ def _build_synthetic_section_insert_profile_rop(
     return resolved_op
 
 
+def _build_synthetic_intro_facet_profile_rop() -> ResolvedOp:
+    """Build one sparse-certified whole-intro REPLACE under a subsection host."""
+
+    from lawvm.core.canonical_intent import (
+        CoverageMode,
+        ExecutionContract,
+        FacetTarget,
+        IntentKind,
+        OccupancyPolicy,
+        Replace,
+    )
+    from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
+    from lawvm.finland.ops import AmendmentOp, OpType
+
+    host_path = (("section", "6"), ("subsection", "2"))
+    host = LegalAddress(path=host_path)
+    facet_target = LegalAddress(path=host_path, special=FacetKind.INTRO)
+    intro = IRNode(
+        kind=IRNodeKind.INTRO,
+        text="Mitä 1 momentissa on säädetty, ei kuitenkaan koske alistamista:",
+    )
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="6",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(intro,),
+            ),
+        ),
+    )
+    source = OperationSource(
+        statute_id="2099/3",
+        effective="2099-01-01",
+        raw_text="muutetaan 6 §:n 2 momentin johdantokappale näin kuuluvaksi",
+    )
+    amendment = AmendmentOp(
+        op_id="synthetic-intro-facet-profile",
+        op_type=OpType.REPLACE,
+        target_section="6",
+        target_chapter=None,
+        target_unit_kind="section",
+        source_statute=source.statute_id,
+    )
+    amendment.lo = LegalOperation(
+        op_id=amendment.op_id,
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=facet_target,
+        payload=None,
+        source=source,
+        snapshot_ownership="complete_subtree",
+        scope_confidence=None,
+    )
+    resolved_op = ResolvedOp.from_amendment_op(
+        amendment,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="6",
+        target_chapter=None,
+        target_address=facet_target,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="sparse_certified",
+            reasons=("omission_marked_sparse_payload",),
+            tail_policy="preserve_unstated_tail",
+        ),
+        op_source=source,
+    )
+    resolved_op.intent = Replace(
+        kind=IntentKind.REPLACE,
+        target=FacetTarget(host=host, facet=FacetKind.INTRO),
+        payload=cast(_IRNodeLike, payload),
+        contract=ExecutionContract(
+            coverage=CoverageMode.EXACT,
+            occupancy=OccupancyPolicy(
+                primary_expected_from=frozenset({OccupancyClass.SUBSTANTIVE}),
+                allowed_from=frozenset(
+                    {OccupancyClass.SUBSTANTIVE, OccupancyClass.TOMBSTONE}
+                ),
+                result=OccupancyClass.SUBSTANTIVE,
+            ),
+        ),
+    )
+    descendant_scope = resolved_op._source_descendant_scope_result
+    assert descendant_scope is not None
+    object.__setattr__(
+        descendant_scope,
+        "_target_address",
+        LegalAddress(path=(("section", "6"),)),
+    )
+    return resolved_op
+
+
 def _synthetic_subsection_member_emission_capture() -> FiAppliedMemberEmissionCapture:
     """Minimal landed-subsection capture for correspondence projection tests."""
 
@@ -19315,6 +19412,75 @@ def test_section_insert_member_emission_profile_accepts_sorted_family_insert() -
             ),
         )
     ) is False
+
+
+def test_intro_facet_member_emission_profile_accepts_sparse_certified_replace() -> None:
+    """The intro facet profile admits the exact sparse-certified whole-intro REPLACE."""
+
+    from lawvm.core.canonical_intent import CoverageMode, FacetTarget, Replace
+    from lawvm.core.semantic_types import FacetKind
+
+    predicate = (
+        ingress_check.finland_parent_original_intro_facet_member_emission_profile_supported
+    )
+    intro_rop = _build_synthetic_intro_facet_profile_rop()
+    assert predicate(intro_rop) is True
+
+    intent = intro_rop.intent
+    assert type(intent) is Replace
+    assert type(intent.target) is FacetTarget
+    assert intent.target.facet is FacetKind.INTRO
+    contract = intent.contract
+
+    # Whole-unit and section profiles must not claim the facet.
+    assert (
+        ingress_check.finland_parent_original_member_emission_profile_supported(
+            intro_rop
+        )
+        is False
+    )
+    assert (
+        ingress_check.finland_parent_original_subsection_member_emission_profile_supported(
+            intro_rop
+        )
+        is False
+    )
+
+    # A non-EXACT coverage or non-sparse completeness is a different relation.
+    assert predicate(
+        dataclasses.replace(
+            intro_rop,
+            intent=dataclasses.replace(
+                intent,
+                contract=dataclasses.replace(
+                    contract,
+                    coverage=CoverageMode.PRESERVE_UNSPECIFIED_WITHIN_TARGET,
+                ),
+            ),
+        )
+    ) is False
+    assert predicate(
+        dataclasses.replace(
+            intro_rop,
+            payload_completeness=dataclasses.replace(
+                intro_rop.payload_completeness,
+                kind="complete",
+                tail_policy="replace_if_target_scope_requires",
+            ),
+        )
+    ) is False
+
+    # A host-whole Replace is not the facet relation.
+    from lawvm.core.canonical_intent import NodeTarget
+
+    host_only = dataclasses.replace(
+        intro_rop,
+        intent=dataclasses.replace(
+            intent,
+            target=NodeTarget(intent.target.host),
+        ),
+    )
+    assert predicate(host_only) is False
 
 
 def test_subsection_whole_unit_replace_profile_supported_with_section_witnesses() -> None:

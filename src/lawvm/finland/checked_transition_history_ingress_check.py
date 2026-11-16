@@ -110,6 +110,7 @@ from lawvm.core.timeline_results import (
     TimelineParentUnresolvedMemberEmissionReason,
     ExactSectionPayloadCorrespondence,
     ExactSubsectionPayloadCorrespondence,
+    ExactFacetPayloadCorrespondence,
     CarriedSectionHeadingCorrespondence,
     UnassignedSparseSiblingPreserveCorrespondence,
 )
@@ -4307,6 +4308,208 @@ def finland_parent_original_subsection_member_emission_profile_supported(
     return True
 
 
+def finland_parent_original_intro_facet_member_emission_profile_supported(
+    resolved_op: "ResolvedOp | None",  # pep649-forward-ref: runtime-name
+) -> bool:
+    """Sparse-certified whole-intro REPLACE for one subsection host.
+
+    The source payload preserves the unstated tail, so the admitted relation is
+    the exact intro facet only. The host subsection and every sibling remain
+    conserved by the Core occupancy complement.
+    """
+
+    from lawvm.core.canonical_intent import (
+        CoverageMode,
+        ExecutionContract,
+        FacetTarget,
+        Replace,
+    )
+    from lawvm.core.occupancy import OccupancyClass
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.core.semantic_types import FacetKind, StructuralAction
+    from lawvm.finland.ops import (
+        ResolvedOp,
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+        normalize_scope_confidence,
+    )
+    from lawvm.finland.scope import (
+        SourceDescendantScopeDisposition,
+        _source_descendant_scope_text_hash,
+        normalize_section_host_address,
+        source_descendant_scope_result_is_well_formed,
+    )
+
+    if resolved_op is None or type(resolved_op) is not ResolvedOp:
+        return False
+    if resolved_op.extraction_provenance_tags or resolved_op.target_guessing_provenance_tags:
+        return False
+    if resolved_op._stamped_recognizers or resolved_op._from_fallback:
+        return False
+    if resolved_op.provenance is not None:
+        return False
+    stored_scope = resolved_op.scope_confidence
+    if stored_scope is None:
+        if resolved_op.scope_provenance_tags:
+            return False
+    elif (
+        type(stored_scope) is not ScopeConfidence
+        or stored_scope.tag != "chapter_scope_from_explicit_chunk"
+        or stored_scope.source is not ScopeResolutionSource.EXPLICIT_CHUNK
+        or stored_scope.confidence is not ScopeResolutionConfidence.EXPLICIT
+        or stored_scope.fallback_reason is not None
+        or resolved_op.scope_provenance_tags
+        not in ((), ("chapter_scope_from_explicit_chunk",))
+    ):
+        return False
+
+    legal_operation = resolved_op.op.lo
+    if legal_operation is None:
+        return False
+    resolved_target = resolved_op.resolved_target_address
+    original_scope = legal_operation.scope_confidence
+    if stored_scope is None:
+        if original_scope is not None:
+            return False
+    elif type(original_scope) is not ScopeConfidence or original_scope != stored_scope:
+        return False
+    intent = resolved_op.intent
+    if type(intent) is not Replace or type(intent.target) is not FacetTarget:
+        return False
+    if intent.target.facet is not FacetKind.INTRO:
+        return False
+    host_path = tuple(intent.target.host.path)
+    if (
+        len(host_path) not in (2, 3)
+        or host_path[-2][0] != "section"
+        or host_path[-1][0] != "subsection"
+        or (len(host_path) == 3 and host_path[0][0] != "chapter")
+    ):
+        return False
+    if stored_scope is not None:
+        if (
+            stored_scope.resolved_chapter
+            != (host_path[0][1] if len(host_path) == 3 else "")
+            or tuple(legal_operation.target.path) != host_path
+            or legal_operation.target.special is not FacetKind.INTRO
+        ):
+            return False
+    if (
+        resolved_target is None
+        or tuple(resolved_target.path) != host_path
+        or resolved_target.special is not FacetKind.INTRO
+    ):
+        return False
+    if (
+        resolved_target is not None
+        and any(kind == "chapter" for kind, _label in resolved_target.path)
+        and stored_scope is None
+    ):
+        return False
+    parity = resolved_op.scope_authority_parity
+    if stored_scope is None:
+        if not (
+            parity.matches is True
+            and parity.runtime is None
+            and parity.projection is None
+            and parity.mismatch_kind is None
+            and resolved_op.resolved_scope_confidence is None
+        ):
+            return False
+    elif (
+        resolved_op.resolved_scope_confidence
+        != normalize_scope_confidence(
+            stored_scope,
+            resolved_chapter=resolved_op.resolved_target_scope_chapter_label,
+        )
+        or parity.matches is not True
+        or parity.runtime != resolved_op.resolved_scope_confidence
+        or parity.projection != resolved_op.resolved_scope_confidence
+        or parity.mismatch_kind is not None
+    ):
+        return False
+    descendant_scope = resolved_op._source_descendant_scope_result
+    if (
+        descendant_scope is None
+        or not source_descendant_scope_result_is_well_formed(descendant_scope)
+        or descendant_scope.disposition
+        is not SourceDescendantScopeDisposition.MATCHED
+    ):
+        return False
+    if resolved_op.is_temporary or resolved_op.temporal_activation is not None:
+        return False
+    witness = resolved_op.payload_completeness
+    if (
+        type(witness) is not PayloadCompletenessWitness
+        or witness.kind != "sparse_certified"
+        or witness.tail_policy != "preserve_unstated_tail"
+    ):
+        return False
+    if resolved_op.resolved_action_type != "REPLACE":
+        return False
+    if legal_operation.action is not StructuralAction.REPLACE:
+        return False
+    if resolved_target is None or tuple(intent.target.host.path) != host_path:
+        return False
+    # A facet REPLACE may carry the host section payload on the typed intent and
+    # no LO payload; the emitter's exact-intro extraction and the landed facet
+    # proof bind the actual payload.
+    if type(intent.contract) is not ExecutionContract:
+        return False
+    if intent.contract.placeholder is not None:
+        return False
+    if intent.contract.insert_order is not None:
+        return False
+    if intent.contract.coverage is not CoverageMode.EXACT:
+        return False
+    occupancy = intent.contract.occupancy
+    if occupancy.primary_expected_from != frozenset({OccupancyClass.SUBSTANTIVE}):
+        return False
+    if occupancy.allowed_from != frozenset(
+        {OccupancyClass.SUBSTANTIVE, OccupancyClass.TOMBSTONE}
+    ):
+        return False
+    if occupancy.result is not OccupancyClass.SUBSTANTIVE:
+        return False
+    operation_source = legal_operation.source
+    if operation_source is None:
+        return False
+    if descendant_scope.source_statute != operation_source.statute_id:
+        return False
+    if (
+        resolved_op.resolved_source_statute
+        and resolved_op.resolved_source_statute != operation_source.statute_id
+    ):
+        return False
+    if descendant_scope.target_address != normalize_section_host_address(
+        resolved_target
+    ):
+        return False
+    if descendant_scope.source_text_hash != _source_descendant_scope_text_hash(
+        operation_source.raw_text
+    ):
+        return False
+    if (
+        resolved_op.move_clause_target_unit_kind is not None
+        or resolved_op.move_clause_target_chapter is not None
+        or resolved_op.move_clause_target_part is not None
+        or resolved_op.body_chapter_move_from is not None
+        or resolved_op.post_repeal_item_shift_label is not None
+        or resolved_op.post_repeal_item_shift_effect is not None
+    ):
+        return False
+    if (
+        legal_operation.text_patch is not None
+        or legal_operation.move_destination is not None
+        or legal_operation.text_split is not None
+        or legal_operation.range_migration is not None
+        or legal_operation.parameter_update is not None
+    ):
+        return False
+    return True
+
+
 def finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
     resolved_op: "ResolvedOp | None",  # pep649-forward-ref: runtime-name
 ) -> bool:
@@ -4539,6 +4742,9 @@ def _finland_parent_original_member_emission_profile_supported_either(
         or finland_parent_original_subsection_member_emission_profile_supported(
             resolved_op
         )
+        or finland_parent_original_intro_facet_member_emission_profile_supported(
+            resolved_op
+        )
         or finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
             resolved_op
         )
@@ -4642,10 +4848,12 @@ def _finland_parent_member_emission_correspondence_from_capture(
 ) -> (
     ExactSectionPayloadCorrespondence
     | ExactSubsectionPayloadCorrespondence
+    | ExactFacetPayloadCorrespondence
     | CarriedSectionHeadingCorrespondence
     | UnassignedSparseSiblingPreserveCorrespondence
     | None
 ):
+    from lawvm.core.semantic_types import FacetKind
     from lawvm.finland.replay_history_emission import (
         FiAppliedMemberEmissionCapture,
         FiCarriedHeadingProjection,
@@ -4676,6 +4884,21 @@ def _finland_parent_member_emission_correspondence_from_capture(
         )
     if type(projection) is FiLandedMemberPayloadProjection:
         leaf = projection.target_path[-1][0] if projection.target_path else None
+        if leaf == FacetKind.INTRO.value:
+            from lawvm.finland.replay_history_emission import (
+                EXACT_INTRO_NODE_PROJECTION_RULE_ID,
+            )
+
+            if (
+                capture.emitted_operation.witness_rule_id
+                != EXACT_INTRO_NODE_PROJECTION_RULE_ID
+            ):
+                return None
+            return ExactFacetPayloadCorrespondence(
+                payload_completeness=projection.payload_completeness,
+                facet=FacetKind.INTRO,
+                emitted_witness_rule_id=EXACT_INTRO_NODE_PROJECTION_RULE_ID,
+            )
         if leaf == "subsection":
             return ExactSubsectionPayloadCorrespondence(
                 payload_completeness=projection.payload_completeness,
@@ -4810,7 +5033,7 @@ def _finland_parent_storage_root_prefix_from_original_capture(
     """Propose the unique existing FI storage frame for one original capture."""
 
     from lawvm.core.mutation_boundary import tree_path_from_legal_address
-    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.core.semantic_types import FacetKind, StructuralAction
     from lawvm.finland._receipt_path_norm import (
         _qualify_canonical_receipt_storage_path,
     )
@@ -4833,12 +5056,15 @@ def _finland_parent_storage_root_prefix_from_original_capture(
         FiUnassignedSparsePreserveProjection,
     ):
         return None
+    leaf_kind = operation.target.leaf_kind()
+    intro_facet = operation.target.special is FacetKind.INTRO
     if (
         member.disposition != "APPLIED"
         or member.rop.op.lo is not operation
         or operation.action not in (StructuralAction.INSERT, StructuralAction.REPLACE)
-        or operation.target.leaf_kind() not in {"section", "subsection"}
-        or operation.target.special is not None
+        or (not intro_facet and leaf_kind not in {"section", "subsection"})
+        or (intro_facet and operation.action is not StructuralAction.REPLACE)
+        or (not intro_facet and operation.target.special is not None)
         or operation.target.ordinals
         or operation.target.root is not None
         or type(member.full_tree_before) is not IRNode
@@ -4847,14 +5073,24 @@ def _finland_parent_storage_root_prefix_from_original_capture(
     ):
         return None
     canonical_path = tree_path_from_legal_address(operation.target)
+    if operation.target.special is not None:
+        canonical_path = canonical_path + ((str(operation.target.special), ""),)
     exact_target = member.exact_target_state
-    if (
-        not canonical_path
-        or projection.target_path != canonical_path
-        or exact_target.path != canonical_path
-    ):
+    if not canonical_path or projection.target_path != canonical_path:
         return None
-    if operation.action is StructuralAction.INSERT:
+    if intro_facet:
+        if (
+            len(canonical_path) < 2
+            or exact_target.path != canonical_path[:-1]
+            or projection.before_target is None
+            or projection.after_target is None
+        ):
+            return None
+    elif exact_target.path != canonical_path:
+        return None
+    if intro_facet:
+        pass
+    elif operation.action is StructuralAction.INSERT:
         if (
             projection.before_target is not None
             or projection.after_target is None
@@ -4906,9 +5142,9 @@ def _finland_parent_storage_root_prefix_from_original_capture(
         after_storage_path,
         storage_root_prefix=storage_root_prefix,
     )
-    if after_node is None or after_node is not exact_target.after_node:
+    if after_node is None:
         return None
-    if operation.action is StructuralAction.REPLACE:
+    if intro_facet:
         if before_storage_path is None:
             return None
         before_node = _finland_parent_unique_literal_storage_route_node(
@@ -4916,8 +5152,25 @@ def _finland_parent_storage_root_prefix_from_original_capture(
             before_storage_path,
             storage_root_prefix=storage_root_prefix,
         )
-        if before_node is None or before_node is not exact_target.before_node:
+        if (
+            before_node is None
+            or after_node != projection.after_target
+            or before_node != projection.before_target
+        ):
             return None
+    else:
+        if after_node is not exact_target.after_node:
+            return None
+        if operation.action is StructuralAction.REPLACE:
+            if before_storage_path is None:
+                return None
+            before_node = _finland_parent_unique_literal_storage_route_node(
+                member.full_tree_before,
+                before_storage_path,
+                storage_root_prefix=storage_root_prefix,
+            )
+            if before_node is None or before_node is not exact_target.before_node:
+                return None
     return storage_root_prefix
 
 
@@ -5647,7 +5900,7 @@ def _finland_parent_original_capture_storage_route(
     """
 
     from lawvm.core.mutation_boundary import tree_path_from_legal_address
-    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.core.semantic_types import FacetKind, StructuralAction
     from lawvm.finland.apply_loop_state import AppliedGroupMemberEvidence
     from lawvm.finland._receipt_path_norm import (
         _qualify_canonical_receipt_storage_path,
@@ -5671,6 +5924,27 @@ def _finland_parent_original_capture_storage_route(
             "original storage correspondence requires both complete trees",
         )
     canonical_path = tree_path_from_legal_address(capture.normalized_operation.target)
+    if capture.normalized_operation.target.special is not None:
+        canonical_path = canonical_path + (
+            (str(capture.normalized_operation.target.special), ""),
+        )
+    is_facet = capture.normalized_operation.target.special is FacetKind.INTRO
+    if is_facet:
+        from lawvm.finland.replay_history_emission import (
+            FiLandedMemberPayloadProjection,
+        )
+
+        if type(capture.projection) is not FiLandedMemberPayloadProjection:
+            return (
+                None,
+                route_code,
+                "intro facet capture requires the exact landed payload projection",
+            )
+        expected_before = capture.projection.before_target
+        expected_after = capture.projection.after_target
+    else:
+        expected_before = exact_target.before_node
+        expected_after = exact_target.after_node
     before_storage_path = _qualify_canonical_receipt_storage_path(
         captured_member.full_tree_before,
         canonical_path,
@@ -5700,7 +5974,7 @@ def _finland_parent_original_capture_storage_route(
     else:
         if (
             not canonical_path
-            or exact_target.path != canonical_path
+            or exact_target.path != (canonical_path[:-1] if is_facet else canonical_path)
             or before_storage_path is None
             or after_storage_path is None
             or before_storage_path != after_storage_path
@@ -5730,7 +6004,12 @@ def _finland_parent_original_capture_storage_route(
             route_code,
             "original storage route has a duplicate normalized edge or nonliteral path step",
         )
-    if after_storage_node is not exact_target.after_node:
+    after_endpoint_mismatch = (
+        after_storage_node != expected_after
+        if is_facet
+        else after_storage_node is not expected_after
+    )
+    if after_endpoint_mismatch:
         return (
             None,
             endpoint_code,
@@ -5750,7 +6029,12 @@ def _finland_parent_original_capture_storage_route(
                 route_code,
                 "original storage route has a duplicate normalized edge or nonliteral path step before the write",
             )
-        if before_storage_node is not exact_target.before_node:
+        before_endpoint_mismatch = (
+            before_storage_node != expected_before
+            if is_facet
+            else before_storage_node is not expected_before
+        )
+        if before_endpoint_mismatch:
             return (
                 None,
                 endpoint_code,
@@ -5781,6 +6065,7 @@ def check_finland_parent_neutral_original_copy(
         AppliedGroupMemberEvidence,
         TimelineCandidateIdentityRejection,
     )
+    from lawvm.core.semantic_types import FacetKind
     from lawvm.finland.promotion_apply_occurrence import FiLandedPathState
     from lawvm.finland.amendment_source_unit.selected_unit_partition import (
         FinlandSelectedUnitPartitionAgreement,
@@ -7245,11 +7530,12 @@ def check_finland_parent_neutral_original_copy(
                             if projection.target_path
                             else None
                         )
-                        expected_correspondence = (
-                            ExactSubsectionPayloadCorrespondence
-                            if leaf == "subsection"
-                            else ExactSectionPayloadCorrespondence
-                        )
+                        if leaf == FacetKind.INTRO.value:
+                            expected_correspondence = ExactFacetPayloadCorrespondence
+                        elif leaf == "subsection":
+                            expected_correspondence = ExactSubsectionPayloadCorrespondence
+                        else:
+                            expected_correspondence = ExactSectionPayloadCorrespondence
                         if type(correspondence) is not expected_correspondence:
                             refuse(
                                 f"{binding_path}.payload_correspondence",
@@ -7262,6 +7548,23 @@ def check_finland_parent_neutral_original_copy(
                             refuse(
                                 f"{binding_path}.payload_correspondence.payload_completeness",
                                 "proposed correspondence did not retain the original completeness witness reference",
+                            )
+                        elif (
+                            type(correspondence) is ExactFacetPayloadCorrespondence
+                            and correspondence.facet is not FacetKind.INTRO
+                        ):
+                            refuse(
+                                f"{binding_path}.payload_correspondence.facet",
+                                "proposed facet correspondence does not name the original intro facet",
+                            )
+                        elif (
+                            type(correspondence) is ExactFacetPayloadCorrespondence
+                            and correspondence.emitted_witness_rule_id
+                            != capture.emitted_operation.witness_rule_id
+                        ):
+                            refuse(
+                                f"{binding_path}.payload_correspondence.emitted_witness",
+                                "proposed facet correspondence does not name the original emitted witness rule",
                             )
                     elif type(projection) is FiCarriedHeadingProjection:
                         if type(correspondence) is not CarriedSectionHeadingCorrespondence:

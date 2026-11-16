@@ -310,6 +310,14 @@ def _member_emission_capture(
     normalized_operation = evidence.rop.op.lo
     payload_completeness = evidence.rop.payload_completeness
     leaf_kind = target_path[-1][0] if target_path else None
+    intent = evidence.rop.intent
+    intro_facet_ok = (
+        type(intent) is Replace
+        and type(intent.target) is FacetTarget
+        and intent.target.facet is FacetKind.INTRO
+        and leaf_kind == FacetKind.INTRO.value
+        and evidence.rop.resolved_action_type == "REPLACE"
+    )
     whole_unit_ok = (
         (leaf_kind == "section" and evidence.rop.targets_whole_unit("section"))
         or (
@@ -317,6 +325,7 @@ def _member_emission_capture(
             and evidence.rop.targets_whole_unit("subsection")
             and carried_heading_projection is None
         )
+        or intro_facet_ok
     )
     if (
         source_operation is None
@@ -3259,13 +3268,42 @@ def emit_granular_subsection_timeline_ops(
         rows.append(exact_row)
         if member_emission_captures_out is not None:
             from lawvm.finland.checked_transition_history_ingress_check import (
+                finland_parent_original_intro_facet_member_emission_profile_supported,
                 finland_parent_unassigned_sparse_subsection_member_emission_profile_supported,
             )
             from lawvm.finland.subsection_context_account import (
                 domain_candidate_for_resolved_op,
             )
 
-            if domain_candidate_for_resolved_op(evidence.rop):
+            if (
+                finland_parent_original_intro_facet_member_emission_profile_supported(
+                    evidence.source_rop
+                )
+                and finland_parent_original_intro_facet_member_emission_profile_supported(
+                    evidence.rop
+                )
+            ):
+                facet_state = next(
+                    (
+                        state
+                        for state in evidence.path_states
+                        if state.path == target_path
+                    ),
+                    None,
+                )
+                operation = evidence.rop.op.lo
+                if facet_state is not None and operation is not None:
+                    capture = _member_emission_capture(
+                        evidence,
+                        exact_row,
+                        target_path=facet_state.path,
+                        canonical_payload=payload,
+                        path_state=facet_state,
+                        carried_heading_projection=None,
+                    )
+                    if capture is not None:
+                        member_emission_captures_out.append(capture)
+            elif domain_candidate_for_resolved_op(evidence.rop):
                 sparse_profile = (
                     finland_parent_unassigned_sparse_subsection_member_emission_profile_supported
                 )
