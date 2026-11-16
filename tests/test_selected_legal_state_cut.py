@@ -911,6 +911,7 @@ def _influence_adjudication(
     from datetime import UTC, date, datetime
 
     from lawvm.core.evidence_kernel import AuthorizationResult
+    from lawvm.core.frontier_work_item import FrontierWorkItem
     from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
     from lawvm.core.provenance_graph import (
         ArtifactRef,
@@ -923,6 +924,9 @@ def _influence_adjudication(
         assertion_canonical_payload,
     )
     from lawvm.core.required_effect_influence_adjudication import (
+        REQUIRED_EFFECT_INFLUENCE_FRONTIER_FAMILY,
+        REQUIRED_EFFECT_INFLUENCE_FRONTIER_FORBIDDEN_SHORTCUT,
+        REQUIRED_EFFECT_INFLUENCE_FRONTIER_SAFE_DEFAULT,
         REQUIRED_EFFECT_INFLUENCE_DISCHARGE_CLAIM_KIND,
         RequiredEffectInfluenceAdjudication,
     )
@@ -1039,11 +1043,40 @@ def _influence_adjudication(
         required_proofs=("source_binding",),
         satisfied_proofs=("source_binding",),
     )
+    affected_target = str(target["affected_target"])
+    frontier_work_item = FrontierWorkItem(
+        work_item_id=frontier_ref,
+        jurisdiction="fi",
+        source_artifact_id=influence.affected_work_id,
+        source_unit_id=f"influence:{influence.influence_root}",
+        owner_phase="selected_legal_state",
+        frontier_family=REQUIRED_EFFECT_INFLUENCE_FRONTIER_FAMILY,
+        frontier_status="manual_claim_needed",
+        required_claim_kind=REQUIRED_EFFECT_INFLUENCE_DISCHARGE_CLAIM_KIND,
+        safe_default=REQUIRED_EFFECT_INFLUENCE_FRONTIER_SAFE_DEFAULT,
+        authorization_status="blocked_manual_claim_required",
+        source_witness={
+            "influence_root": influence.influence_root,
+            "history_input_root": history_root,
+        },
+        target_witness={
+            "influence_root": influence.influence_root,
+            "affected_target": affected_target,
+        },
+        compare_witness={"history_input_root": history_root},
+        candidate_operation_family="required_effect_influence",
+        candidate_targets=(affected_target,),
+        required_proofs=("source_binding",),
+        forbidden_shortcuts=(
+            REQUIRED_EFFECT_INFLUENCE_FRONTIER_FORBIDDEN_SHORTCUT,
+        ),
+    )
     return RequiredEffectInfluenceAdjudication(
         assertion=assertion,
         attestations=attestations,
         authorization_result=authorization,
         phase_gate=gate,
+        frontier_work_item=frontier_work_item,
         influence_account_root=account.influence_account_root,
         history_input_root=history_root,
     )
@@ -1093,6 +1126,7 @@ def test_required_effect_adjudication_completes_selected_cut(
         ("dependency", "influence_mismatch"),
         ("policy", "policy_not_authorized"),
         ("gate", "phase_gate_not_authorized"),
+        ("frontier", "frontier_work_item_mismatch"),
         ("source", "source_binding_missing"),
         ("resolution", "resolution_not_discharging"),
         ("retracted", "lifecycle_not_accepted"),
@@ -1142,6 +1176,8 @@ def test_required_effect_adjudication_adverse_substitution_withdraws_discharge(
         overrides["authorization_authorized"] = False
     elif attack == "gate":
         overrides["gate_frontier_ref"] = "different-frontier"
+    elif attack == "frontier":
+        pass
     elif attack == "source":
         overrides["source_refs"] = ()
     elif attack == "resolution":
@@ -1175,6 +1211,14 @@ def test_required_effect_adjudication_adverse_substitution_withdraws_discharge(
         index=0,
         **overrides,
     )
+    if attack == "frontier":
+        bad = replace(
+            bad,
+            frontier_work_item=replace(
+                bad.frontier_work_item,
+                required_claim_kind="fi.v1.INLINE_STATUTE_RESOLUTION",
+            ),
+        )
     outcome = compute_selected_legal_state(
         request,
         influence_adjudications=(bad, valid[1]),

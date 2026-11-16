@@ -12,6 +12,7 @@ from enum import StrEnum
 
 from lawvm.core.certificate_hashing import leaf_hash
 from lawvm.core.evidence_kernel import AuthorizationResult
+from lawvm.core.frontier_work_item import FrontierWorkItem
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.manual_claims.native import manual_claim_lifecycle_status
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
@@ -28,6 +29,13 @@ REQUIRED_EFFECT_INFLUENCE_DISCHARGE_CLAIM_KIND = (
 REQUIRED_EFFECT_INFLUENCE_DISCHARGE_OWNER_PHASE = "selected_legal_state"
 REQUIRED_EFFECT_INFLUENCE_DISCHARGE_RULE_ID = (
     "fi.selected_cut.required_effect_influence_discharge.v1"
+)
+REQUIRED_EFFECT_INFLUENCE_FRONTIER_FAMILY = "fi_required_effect_influence"
+REQUIRED_EFFECT_INFLUENCE_FRONTIER_SAFE_DEFAULT = (
+    "withhold_selected_state_until_source_bound_adjudication_is_authorized"
+)
+REQUIRED_EFFECT_INFLUENCE_FRONTIER_FORBIDDEN_SHORTCUT = (
+    "influence_adjudication_as_replay_authorization"
 )
 _DISCHARGE_DOMAIN = "required-effect-influence-discharge-v1"
 _SOURCE_DOMAIN = "required-effect-influence-adjudication-source-v1"
@@ -54,6 +62,7 @@ class InfluenceDischargeRefusalCode(StrEnum):
     LIFECYCLE = "lifecycle_not_accepted"
     POLICY = "policy_not_authorized"
     GATE = "phase_gate_not_authorized"
+    FRONTIER = "frontier_work_item_mismatch"
     SOURCE = "source_binding_missing"
     CONFLICT = "conflicting_discharges"
 
@@ -143,6 +152,7 @@ class RequiredEffectInfluenceAdjudication:
     attestations: tuple[ProvenanceAttestation, ...]
     authorization_result: AuthorizationResult
     phase_gate: PhaseLocalReplayGate
+    frontier_work_item: FrontierWorkItem
     influence_account_root: str
     history_input_root: str
 
@@ -162,6 +172,10 @@ class RequiredEffectInfluenceAdjudication:
             )
         if type(self.phase_gate) is not PhaseLocalReplayGate:
             raise TypeError("influence adjudication requires an exact phase gate")
+        if type(self.frontier_work_item) is not FrontierWorkItem:
+            raise TypeError(
+                "influence adjudication requires the exact frontier work item"
+            )
         _require_text(self.influence_account_root, "influence_account_root")
         _require_text(self.history_input_root, "history_input_root")
 
@@ -299,6 +313,49 @@ def verify_required_effect_influence_discharge(
         return refuse(
             InfluenceDischargeRefusalCode.GATE,
             f"phase gate refused: {evaluation.reason_code}",
+        )
+
+    frontier = adjudication.frontier_work_item
+    if (
+        frontier.work_item_id != frontier_ref
+        or frontier.jurisdiction != assertion.jurisdiction
+        or frontier.source_artifact_id != influence.affected_work_id
+        or frontier.owner_phase
+        != REQUIRED_EFFECT_INFLUENCE_DISCHARGE_OWNER_PHASE
+        or frontier.frontier_family
+        != REQUIRED_EFFECT_INFLUENCE_FRONTIER_FAMILY
+        or frontier.required_claim_kind != assertion.kind
+        or frontier.safe_default
+        != REQUIRED_EFFECT_INFLUENCE_FRONTIER_SAFE_DEFAULT
+        or frontier.executable is not False
+        or frontier.effect_execution_authorization is not False
+        or REQUIRED_EFFECT_INFLUENCE_FRONTIER_FORBIDDEN_SHORTCUT
+        not in frontier.forbidden_shortcuts
+    ):
+        return refuse(
+            InfluenceDischargeRefusalCode.FRONTIER,
+            "frontier work item does not bind the exact influence question",
+        )
+    if (
+        _text(frontier.source_witness, "influence_root")
+        != influence.influence_root
+        or _text(frontier.source_witness, "history_input_root")
+        != adjudication.history_input_root
+        or _text(frontier.target_witness, "influence_root")
+        != influence.influence_root
+        or _text(frontier.target_witness, "affected_target")
+        != _text(assertion.target, "affected_target")
+        or _text(frontier.compare_witness, "history_input_root")
+        != adjudication.history_input_root
+    ):
+        return refuse(
+            InfluenceDischargeRefusalCode.FRONTIER,
+            "frontier witnesses do not bind the exact influence and history",
+        )
+    if not set(frontier.required_proofs) <= set(gate.required_proofs):
+        return refuse(
+            InfluenceDischargeRefusalCode.FRONTIER,
+            "phase gate does not require every frontier proof obligation",
         )
 
     try:
