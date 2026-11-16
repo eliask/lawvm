@@ -35,6 +35,7 @@ from lawvm.finland.replay_history_emission import (
     emit_landed_migration_timeline_ops,
     emit_landed_recovery_timeline_ops,
     emit_source_complete_chapter_omission_timeline_ops,
+    emit_uncovered_section_replace_member_captures,
 )
 from lawvm.finland.source_pathology import (
     build_timeline_export_authority_unresolved_pathology,
@@ -227,6 +228,20 @@ def emit_apply_group_snapshot_if_allowed(
     amendment_effective_date = request.amendment_effective_date
     migration_ledger = request.migration_ledger
     source_model = request.source_model
+
+    def _capture_uncovered_rows(rows: list[LegalOperation]) -> None:
+        captures_out = (
+            sinks.member_emission_captures_out
+            if sinks is not None
+            else None
+        )
+        if captures_out is None:
+            return
+        emit_uncovered_section_replace_member_captures(
+            tuple(group.member_evidence),
+            rows,
+            captures_out,
+        )
 
     if (lo_ops_out is None) != (source_pathologies_out is None):
         raise RuntimeError(
@@ -433,6 +448,7 @@ def emit_apply_group_snapshot_if_allowed(
                 ),
             )
         candidate_rows.sort(key=lambda row: row.sequence)
+        _capture_uncovered_rows(lo_ops_out)
         lo_ops_out.extend(candidate_rows)
         return _with_omission_rows(
             SameEffectiveTargetPartition(accepted=tuple(candidate_rows))
@@ -531,6 +547,7 @@ def emit_apply_group_snapshot_if_allowed(
                 "and production exporter disagree"
             )
         candidate_rows.sort(key=lambda row: row.sequence)
+        _capture_uncovered_rows(lo_ops_out)
         lo_ops_out.extend(candidate_rows)
         return _with_omission_rows(
             SameEffectiveTargetPartition(
@@ -569,6 +586,7 @@ def emit_apply_group_snapshot_if_allowed(
     )
     owned_op_ids.update(_proved_no_apply_pass_op_ids(group))
     if owned_op_ids == {rop.op_id or "" for rop in group.group_rops}:
+        _capture_uncovered_rows(lo_ops_out)
         lo_ops_out.extend(candidate_rows)
         return _with_omission_rows(
             SameEffectiveTargetPartition(
@@ -605,6 +623,7 @@ def emit_apply_group_snapshot_if_allowed(
             reason_code="timeline_export_member_unaccounted",
             only_op_ids=unowned,
         )
+    _capture_uncovered_rows(lo_ops_out)
     lo_ops_out.extend(candidate_rows)
     return _with_omission_rows(
         SameEffectiveTargetPartition(

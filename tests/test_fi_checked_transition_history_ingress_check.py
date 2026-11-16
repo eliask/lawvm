@@ -19938,6 +19938,92 @@ def test_subsection_sparse_replace_profile_requires_mapped_tail_omission() -> No
     assert predicate(unmapped) is False
 
 
+def test_uncovered_section_replace_profile_requires_exact_recovery_shape() -> None:
+    """Uncovered whole-section REPLACE is admitted only with its exact proof."""
+
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.op_provenance import (
+        ConfidenceTier,
+        RecognitionCoverage,
+        RecognizerId,
+        Recovered,
+        RecoverySurface,
+    )
+    from lawvm.finland.ops import (
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+    )
+
+    predicate = (
+        ingress_check.finland_parent_uncovered_section_replace_member_emission_profile_supported
+    )
+    rop = _build_synthetic_member_emission_profile_rop(
+        unit="section",
+        explicit_chapter_scope=True,
+    )
+    scope = ScopeConfidence(
+        tag="chapter_scope_from_base_unique_section",
+        source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+        confidence=ScopeResolutionConfidence.INFERRED,
+        resolved_chapter="1",
+    )
+    legal_operation = rop.op.lo
+    assert legal_operation is not None
+    uncovered = dataclasses.replace(
+        rop,
+        op=dataclasses.replace(
+            rop.op,
+            scope_confidence=scope,
+            lo=dataclasses.replace(
+                legal_operation,
+                scope_confidence=scope,
+                snapshot_ownership="complete_subtree",
+            ),
+        ),
+        scope_confidence=scope,
+        scope_provenance_tags=(),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("uncovered_whole_section_replace",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+        _stamped_recognizers=frozenset({RecognizerId.UNCOVERED_BODY}),
+        _provenance=Recovered(
+            surface=RecoverySurface.BODY,
+            recognizer_ids=frozenset({RecognizerId.UNCOVERED_BODY}),
+            tier=ConfidenceTier.HEURISTIC,
+            coverage=RecognitionCoverage(),
+        ),
+    )
+    assert predicate(uncovered) is True
+
+    assert predicate(
+        dataclasses.replace(
+            uncovered,
+            payload_completeness=PayloadCompletenessWitness(
+                kind="complete",
+                reasons=("ordinary_section_replace",),
+                tail_policy="replace_if_target_scope_requires",
+            ),
+        )
+    ) is False
+    assert predicate(
+        dataclasses.replace(
+            uncovered,
+            _stamped_recognizers=frozenset(
+                {
+                    RecognizerId.UNCOVERED_BODY,
+                    RecognizerId.SCOPE_CARRY_FORWARD,
+                }
+            ),
+        )
+    ) is False
+    assert predicate(
+        _retarget_member_emission_rop_to_subsection(uncovered)
+    ) is False
+
+
 def test_item_paragraph_profile_accepts_replace_and_repeal() -> None:
     """Item-targeted REPLACE/REPEAL is admitted only with the mapped-tail witness."""
 

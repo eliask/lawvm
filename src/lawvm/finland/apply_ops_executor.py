@@ -1859,6 +1859,7 @@ def _apply_ops_to_tree_typed(
                 write_audits_out=write_audits_out,
                 write_receipts_out=write_receipts_out,
                 group_member_evidence_out=sinks.group_member_evidence_out,
+                member_emission_captures_out=member_emission_captures_out,
             ),
         )
         state = supplemental_result.state

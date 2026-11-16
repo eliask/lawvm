@@ -1,7 +1,7 @@
 """Supplemental recovery tail for Finland resolved-op replay apply."""
 import datetime as dt
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as dc_replace
 from typing import TYPE_CHECKING, Literal, final
 
 from lawvm.core import tree_ops as _tops
@@ -12,7 +12,7 @@ from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.phase_result import Finding
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.write_receipt import WriteReceipt
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.statute_validity import expires_on_from_valid_until
 from lawvm.finland.amendment_chapter_precreate import (
     ChapterMembershipResidual,
@@ -41,7 +41,9 @@ from lawvm.finland.promotion_apply_occurrence import (
 )
 from lawvm.finland.apply_runtime_support import _emit_section_snapshot
 from lawvm.finland.replay_history_emission import (
+    FiAppliedMemberEmissionCapture,
     emit_granular_subsection_timeline_ops,
+    emit_uncovered_section_replace_member_captures,
 )
 from lawvm.finland.future_repeal import RepealTargetRef
 from lawvm.finland.uncovered_body_recovery import (
@@ -150,6 +152,7 @@ class ApplySupplementalRecoverySinks:
     write_audits_out: list[ObservedWriteAudit] | None = None
     write_receipts_out: list[WriteReceipt] | None = None
     group_member_evidence_out: list[AppliedGroupMemberEvidence] | None = None
+    member_emission_captures_out: list[FiAppliedMemberEmissionCapture] | None = None
 
 
 @final
@@ -630,6 +633,7 @@ def run_apply_supplemental_recovery(
                     observed_touch_results_out=sinks.observed_touch_results_out,
                 ),
             )
+            member_evidence: AppliedGroupMemberEvidence | None = None
             if sinks.group_member_evidence_out is not None:
                 if type(sinks.group_member_evidence_out) is not list:
                     raise TypeError(
@@ -658,8 +662,7 @@ def run_apply_supplemental_recovery(
                         else None
                     )
                 )
-                sinks.group_member_evidence_out.append(
-                    AppliedGroupMemberEvidence(
+                member_evidence = AppliedGroupMemberEvidence(
                         rop=normalized_rop,
                         source_rop=source_rop,
                         disposition=apply_result.disposition,
@@ -738,8 +741,8 @@ def run_apply_supplemental_recovery(
                             if landed is not None
                             else None
                         ),
-                    )
                 )
+                sinks.group_member_evidence_out.append(member_evidence)
             state = apply_result.state
             if sinks.observations_out is not None:
                 sinks.observations_out.append(
@@ -747,6 +750,9 @@ def run_apply_supplemental_recovery(
                 )
             if apply_result.disposition == "APPLY_FAILED":
                 continue
+            snapshot_start = (
+                len(lo_ops_out) if lo_ops_out is not None else 0
+            )
             if lo_ops_out is not None:
                 snapshot_group = rop.resolved_group_key_view
                 if not emit_granular_subsection_timeline_ops(
@@ -792,6 +798,47 @@ def run_apply_supplemental_recovery(
                             )
                         ),
                     )
+            if member_evidence is not None and lo_ops_out is not None:
+                member_template = member_evidence.rop.op.lo
+                member_path = (
+                    member_evidence.exact_target_state.path
+                    if member_evidence.exact_target_state is not None
+                    else None
+                )
+                for index in range(snapshot_start, len(lo_ops_out)):
+                    row = lo_ops_out[index]
+                    if (
+                        member_template is not None
+                        and member_path is not None
+                        and row.target.path == member_path
+                        and row.action is StructuralAction.REPLACE
+                    ):
+                        lo_ops_out[index] = dc_replace(
+                            member_template,
+                            op_id=row.op_id,
+                            sequence=member_evidence.apply_sequence,
+                            action=row.action,
+                            target=row.target,
+                            payload=row.payload,
+                            anchor=row.anchor,
+                            destination=row.destination,
+                            snapshot_ownership=row.snapshot_ownership,
+                        )
+                    else:
+                        lo_ops_out[index] = dc_replace(
+                            row,
+                            sequence=member_evidence.apply_sequence,
+                        )
+            if (
+                member_evidence is not None
+                and sinks.member_emission_captures_out is not None
+                and lo_ops_out is not None
+            ):
+                emit_uncovered_section_replace_member_captures(
+                    (member_evidence,),
+                    lo_ops_out,
+                    sinks.member_emission_captures_out,
+                )
             if rop.is_replace_action:
                 replaced_labels.append(rop.target_norm)
             else:

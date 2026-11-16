@@ -413,6 +413,67 @@ def _member_emission_capture(
         projection=projection,
     )
 
+
+def emit_uncovered_section_replace_member_captures(
+    member_evidence: tuple[AppliedGroupMemberEvidence, ...],
+    rows: list[_LegalOperation],
+    captures_out: list[FiAppliedMemberEmissionCapture],
+) -> None:
+    """Bind uncovered whole-section recovery members to their snapshot rows."""
+
+    from lawvm.finland.checked_transition_history_ingress_check import (
+        finland_parent_uncovered_section_replace_member_emission_profile_supported,
+    )
+
+    for evidence in member_evidence:
+        if any(capture.applied_member is evidence for capture in captures_out):
+            continue
+        if not (
+            finland_parent_uncovered_section_replace_member_emission_profile_supported(
+                evidence.source_rop
+            )
+            and finland_parent_uncovered_section_replace_member_emission_profile_supported(
+                evidence.rop
+            )
+        ):
+            continue
+        exact_state = evidence.exact_target_state
+        if exact_state is None or exact_state.after_node is None:
+            continue
+        source = (
+            evidence.rop.op.lo.source
+            if evidence.rop.op.lo is not None
+            else None
+        )
+        matches = [
+            row
+            for row in rows
+            if row.op_id.startswith("snapshot_")
+            and row.target.path == exact_state.path
+            and row.action is StructuralAction.REPLACE
+            and row.payload == exact_state.after_node
+            and (
+                source is None
+                or (
+                    row.source is not None
+                    and row.source.statute_id == source.statute_id
+                )
+            )
+        ]
+        if len(matches) != 1:
+            continue
+        capture = _member_emission_capture(
+            evidence,
+            matches[0],
+            target_path=exact_state.path,
+            canonical_payload=matches[0].payload,
+            path_state=exact_state,
+            carried_heading_projection=None,
+        )
+        if capture is not None:
+            captures_out.append(capture)
+
+
 def _semantic_ir_equal(left: IRNode | None, right: IRNode | None) -> bool:
     """Compare payloads without treating source-only labels as legal state."""
 
@@ -3303,6 +3364,7 @@ def emit_granular_subsection_timeline_ops(
                 finland_parent_original_item_paragraph_member_emission_profile_supported,
                 finland_parent_original_section_repeal_member_emission_profile_supported,
                 finland_parent_original_subsection_member_emission_profile_supported,
+                finland_parent_uncovered_section_replace_member_emission_profile_supported,
                 finland_parent_unassigned_sparse_subsection_member_emission_profile_supported,
             )
             from lawvm.finland.subsection_context_account import (
@@ -3399,6 +3461,27 @@ def emit_granular_subsection_timeline_ops(
                         exact_row,
                         target_path=target_path,
                         canonical_payload=None,
+                        path_state=exact_state,
+                        carried_heading_projection=None,
+                    )
+                    if capture is not None:
+                        member_emission_captures_out.append(capture)
+            elif (
+                finland_parent_uncovered_section_replace_member_emission_profile_supported(
+                    evidence.source_rop
+                )
+                and finland_parent_uncovered_section_replace_member_emission_profile_supported(
+                    evidence.rop
+                )
+            ):
+                exact_state = evidence.exact_target_state
+                operation = evidence.rop.op.lo
+                if exact_state is not None and operation is not None:
+                    capture = _member_emission_capture(
+                        evidence,
+                        exact_row,
+                        target_path=target_path,
+                        canonical_payload=payload,
                         path_state=exact_state,
                         carried_heading_projection=None,
                     )

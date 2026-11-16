@@ -1608,10 +1608,10 @@ def test_fi_parent_zero_wave_composition_activates_v11_retained_influence(
     assert type(verification) is TimelineOutputVerificationAgreement
 
 
-def test_2021_613_member_emission_closes_before_next_source_population_gate(
+def test_2021_613_uncovered_section_members_close_before_snapshot_expansion_gate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two real sources close their member population; the next gate is 2025/576."""
+    """2025/576's 12 members close; child snapshot expansion is the next gate."""
 
     from lawvm.core.timeline_results import (
         ExactSparseTargetCompleteSubsectionCorrespondence,
@@ -1627,7 +1627,9 @@ def test_2021_613_member_emission_closes_before_next_source_population_gate(
 
     def capture_fi_disagreement(disagreement: Any) -> Any:
         captured["disagreement"] = disagreement
-        return real_adapt(disagreement)
+        neutral = real_adapt(disagreement)
+        captured["neutral"] = neutral
+        return neutral
 
     monkeypatch.setattr(
         ingress_check,
@@ -1642,7 +1644,8 @@ def test_2021_613_member_emission_closes_before_next_source_population_gate(
         )
     disagreement = exc.value.evidence.disagreement
     assert disagreement.path == (
-        "source_terminals[2].execution_evidence.applied_members"
+        "source_terminals[2].execution_evidence."
+        "unresolved_member_emission_population"
     )
     candidate = captured["disagreement"].candidate
     assert tuple(
@@ -1676,6 +1679,44 @@ def test_2021_613_member_emission_closes_before_next_source_population_gate(
             member.rop
         )
         for member in repeal_process.applied_members
+    )
+
+    snapshot_terminal = candidate.source_terminals[2]
+    snapshot_process = snapshot_terminal.process_evidence
+    assert snapshot_process is not None
+    assert len(snapshot_process.applied_members) == 12
+    assert len(snapshot_process.member_emission_captures) == 12
+    assert all(
+        any(
+            capture.applied_member is member
+            for capture in snapshot_process.member_emission_captures
+        )
+        for member in snapshot_process.applied_members
+    )
+    assert all(
+        ingress_check._finland_parent_original_member_emission_profile_supported_either(
+            member.rop
+        )
+        for member in snapshot_process.applied_members
+    )
+    assert {
+        capture.normalized_operation.op_id
+        for capture in snapshot_process.member_emission_captures
+        if capture.normalized_operation.op_id.startswith("uncovered_replace_")
+    } == {"uncovered_replace_14", "uncovered_replace_15"}
+
+    neutral_execution = (
+        captured["neutral"].receiving_input.source_terminals[2].execution_evidence
+    )
+    assert len(neutral_execution.resolved_source_operations) == 12
+    assert len(neutral_execution.applied_members) == 12
+    assert all(
+        operation is member.source_operation
+        for operation, member in zip(
+            neutral_execution.resolved_source_operations,
+            neutral_execution.applied_members,
+            strict=True,
+        )
     )
 
 

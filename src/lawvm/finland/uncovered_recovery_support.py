@@ -229,6 +229,12 @@ def build_uncovered_rop(
         group_id=f"finland-johto:{amendment_id}",
         witness_rule_id=FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
         scope_confidence=draft.scope_confidence,
+        snapshot_ownership=(
+            "complete_subtree"
+            if action is StructuralAction.REPLACE
+            and draft.muutos_ir.kind is IRNodeKind.SECTION
+            else "unresolved"
+        ),
         target_version_dependency=target_version_dependency,
     )
     am_op = AmendmentOp(

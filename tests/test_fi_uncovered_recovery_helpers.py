@@ -988,6 +988,7 @@ def _empty_run(
     rstate = _empty_state(None)
     return _UncoveredRecoveryRun(
         state=cast(Any, _MinimalRunState()),
+        base_ir=IRNode(kind=IRNodeKind.BODY),
         source_model=AmendmentSourceModel.from_tree(
             etree.fromstring(b"<akomaNtoso><act><body/></act></akomaNtoso>")
         ),

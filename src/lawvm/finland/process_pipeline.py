@@ -8134,6 +8134,14 @@ def _process_muutoslaki_resolved_body(
             returned_state=returned_snapshot,
             returned_revision=final_state.revision,
         ) if emission_sanitizer_pairs else None
+        applied_source_rops: list[ResolvedOp] = []
+        for member in composition_member_evidence:
+            if member.source_rop is None:
+                raise RuntimeError(
+                    "FI_COMPOSITION_PROCESS_SOURCE_ROP_MISSING: an applied "
+                    "member has no exact source ResolvedOp"
+                )
+            applied_source_rops.append(member.source_rop)
         result_builder.composition_process_evidence = FinlandCompositionProcessEvidence(
             initial_state=composition_initial_snapshot,
             before_apply_state=before_apply_snapshot,
@@ -8142,7 +8150,7 @@ def _process_muutoslaki_resolved_body(
             attempted_revision=composition_attempted_state.revision,
             returned_state=returned_snapshot,
             returned_revision=final_state.revision,
-            resolved_operations=tuple(resolved),
+            resolved_operations=tuple(applied_source_rops),
             applied_members=tuple(composition_member_evidence),
             candidate_admission=final_candidate_admission,
             emitted_operations=tuple(amendment_timeline_candidates),

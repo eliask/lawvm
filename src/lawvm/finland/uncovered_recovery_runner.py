@@ -28,6 +28,7 @@ from lawvm.finland.ops import (
 )
 from lawvm.finland.payload_realization_binding import PayloadRealizationBinding
 from lawvm.finland.replay_notices import replay_print as _replay_print
+from lawvm.finland.scope import _section_chapter_candidates_in_base_ir
 from lawvm.finland.uncovered_dispose import (
     ExistingDisposition,
     classify_existing_disposition,
@@ -86,6 +87,7 @@ class UncoveredRecoveryRun:
     """
 
     state: "ReplayState"
+    base_ir: IRNode
     source_model: "AmendmentSourceModel"
     ops: list[AmendmentOp]
     amendment_id: str
@@ -652,16 +654,42 @@ class UncoveredRecoveryRun:
                 )
                 return
         if edisp.outcome is ExistingDisposition.REPLACE:
+            replacement_chapter = amend_chapter_label
+            replacement_scope: ScopeConfidence | None = None
+            if replacement_chapter is None:
+                base_chapters = _section_chapter_candidates_in_base_ir(
+                    self.base_ir,
+                    label,
+                    part_label=amend_part_label,
+                )
+                if len(base_chapters) == 1:
+                    base_chapter = base_chapters[0]
+                    if (
+                        self.state.find_section_path(
+                            label,
+                            base_chapter,
+                            amend_part_label,
+                        )
+                        is not None
+                    ):
+                        replacement_chapter = base_chapter
+                        replacement_scope = ScopeConfidence(
+                            tag="chapter_scope_from_base_unique_section",
+                            source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+                            confidence=ScopeResolutionConfidence.INFERRED,
+                            resolved_chapter=base_chapter,
+                        )
             self.append_recovered_rop(
                 self.make_uncovered_rop(
                     UncoveredRopDraft(
                         op_type=OpType.REPLACE,
                         target_label=label,
-                        target_chapter=amend_chapter_label,
+                        target_chapter=replacement_chapter,
                         target_part=amend_part_label or _part_label_from_path(existing_path),
                         muutos_ir=sec_ir,
                         cross_ir=cross_ir,
                         op_id=f"uncovered_replace_{label}",
+                        scope_confidence=replacement_scope,
                     )
                 )
             )
