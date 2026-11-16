@@ -106,12 +106,14 @@ from lawvm.core.timeline_results import (
     TimelineParentCandidateRejection,
     TimelineParentProcessExecutionEvidence,
     TimelineParentMemberEmissionRelation,
+    TimelineParentPayloadCorrespondence,
     TimelineParentUnresolvedMemberEmissionPopulation,
     TimelineParentUnresolvedMemberEmissionReason,
     ExactSectionPayloadCorrespondence,
     ExactSubsectionPayloadCorrespondence,
     ExactFacetPayloadCorrespondence,
     ExactItemParagraphCorrespondence,
+    ExactSectionRepealCorrespondence,
     CarriedSectionHeadingCorrespondence,
     UnassignedSparseSiblingPreserveCorrespondence,
 )
@@ -4681,19 +4683,33 @@ def finland_parent_original_item_paragraph_member_emission_profile_supported(
     if resolved_op.is_temporary or resolved_op.temporal_activation is not None:
         return False
     witness = resolved_op.payload_completeness
-    if (
-        type(witness) is not PayloadCompletenessWitness
-        or witness.kind != "sparse_certified"
-        or witness.tail_policy != "preserve_unstated_tail"
-        or "mapped_tail_omission" not in witness.reasons
-    ):
+    if type(witness) is not PayloadCompletenessWitness:
         return False
     if type(intent) is Replace:
+        if (
+            witness.kind != "sparse_certified"
+            or witness.tail_policy != "preserve_unstated_tail"
+            or "mapped_tail_omission" not in witness.reasons
+        ):
+            return False
         if resolved_op.resolved_action_type != "REPLACE":
             return False
         if legal_operation.action is not StructuralAction.REPLACE:
             return False
     else:
+        if not (
+            (
+                witness.kind == "sparse_certified"
+                and witness.tail_policy == "preserve_unstated_tail"
+                and "mapped_tail_omission" in witness.reasons
+            )
+            or (
+                witness.kind == "complete"
+                and witness.tail_policy == "replace_if_target_scope_requires"
+                and "payloadless_repeal_group" in witness.reasons
+            )
+        ):
+            return False
         if resolved_op.resolved_action_type != "REPEAL":
             return False
         if legal_operation.action is not StructuralAction.REPEAL:
@@ -4719,6 +4735,182 @@ def finland_parent_original_item_paragraph_member_emission_profile_supported(
         else OccupancyClass.TOMBSTONE
     )
     if occupancy.result is not expected_result:
+        return False
+    operation_source = legal_operation.source
+    if operation_source is None:
+        return False
+    if descendant_scope.source_statute != operation_source.statute_id:
+        return False
+    if (
+        resolved_op.resolved_source_statute
+        and resolved_op.resolved_source_statute != operation_source.statute_id
+    ):
+        return False
+    if descendant_scope.target_address != normalize_section_host_address(
+        resolved_target
+    ):
+        return False
+    if descendant_scope.source_text_hash != _source_descendant_scope_text_hash(
+        operation_source.raw_text
+    ):
+        return False
+    if (
+        resolved_op.move_clause_target_unit_kind is not None
+        or resolved_op.move_clause_target_chapter is not None
+        or resolved_op.move_clause_target_part is not None
+        or resolved_op.body_chapter_move_from is not None
+        or resolved_op.post_repeal_item_shift_label is not None
+        or resolved_op.post_repeal_item_shift_effect is not None
+    ):
+        return False
+    if (
+        legal_operation.text_patch is not None
+        or legal_operation.move_destination is not None
+        or legal_operation.text_split is not None
+        or legal_operation.range_migration is not None
+        or legal_operation.parameter_update is not None
+    ):
+        return False
+    return True
+
+
+def finland_parent_original_section_repeal_member_emission_profile_supported(
+    resolved_op: "ResolvedOp | None",  # pep649-forward-ref: runtime-name
+) -> bool:
+    """Whole-section payloadless REPEAL landing one tombstone."""
+
+    from lawvm.core.canonical_intent import (
+        CoverageMode,
+        ExecutionContract,
+        NodeTarget,
+        Repeal,
+    )
+    from lawvm.core.occupancy import OccupancyClass
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.finland.ops import (
+        ResolvedOp,
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+        normalize_scope_confidence,
+    )
+    from lawvm.finland.scope import (
+        SourceDescendantScopeDisposition,
+        _source_descendant_scope_text_hash,
+        normalize_section_host_address,
+    )
+
+    if resolved_op is None or type(resolved_op) is not ResolvedOp:
+        return False
+    if resolved_op.extraction_provenance_tags or resolved_op.target_guessing_provenance_tags:
+        return False
+    if resolved_op._stamped_recognizers or resolved_op._from_fallback:
+        return False
+    if resolved_op.provenance is not None:
+        return False
+    stored_scope = resolved_op.scope_confidence
+    if stored_scope is None:
+        if resolved_op.scope_provenance_tags:
+            return False
+    elif (
+        type(stored_scope) is not ScopeConfidence
+        or stored_scope.tag != "chapter_scope_from_explicit_chunk"
+        or stored_scope.source is not ScopeResolutionSource.EXPLICIT_CHUNK
+        or stored_scope.confidence is not ScopeResolutionConfidence.EXPLICIT
+        or stored_scope.fallback_reason is not None
+        or resolved_op.scope_provenance_tags
+        not in ((), ("chapter_scope_from_explicit_chunk",))
+    ):
+        return False
+    legal_operation = resolved_op.op.lo
+    if legal_operation is None:
+        return False
+    resolved_target = resolved_op.resolved_target_address
+    original_scope = legal_operation.scope_confidence
+    if stored_scope is None:
+        if original_scope is not None:
+            return False
+    elif type(original_scope) is not ScopeConfidence or original_scope != stored_scope:
+        return False
+    intent = resolved_op.intent
+    if type(intent) is not Repeal or type(intent.target) is not NodeTarget:
+        return False
+    if (
+        resolved_target is None
+        or intent.target.address != resolved_target
+        or legal_operation.target != resolved_target
+        or resolved_target.leaf_kind() != "section"
+    ):
+        return False
+    if (
+        resolved_target is not None
+        and any(kind == "chapter" for kind, _label in resolved_target.path)
+        and stored_scope is None
+    ):
+        return False
+    parity = resolved_op.scope_authority_parity
+    if stored_scope is None:
+        if not (
+            parity.matches is True
+            and parity.runtime is None
+            and parity.projection is None
+            and parity.mismatch_kind is None
+            and resolved_op.resolved_scope_confidence is None
+        ):
+            return False
+    elif (
+        resolved_op.resolved_scope_confidence
+        != normalize_scope_confidence(
+            stored_scope,
+            resolved_chapter=resolved_op.resolved_target_scope_chapter_label,
+        )
+        or parity.matches is not True
+        or parity.runtime != resolved_op.resolved_scope_confidence
+        or parity.projection != resolved_op.resolved_scope_confidence
+        or parity.mismatch_kind is not None
+    ):
+        return False
+    descendant_scope = resolved_op._source_descendant_scope_result
+    if (
+        descendant_scope is None
+        or descendant_scope.disposition
+        not in (
+            SourceDescendantScopeDisposition.CLEAN_NEGATIVE,
+            SourceDescendantScopeDisposition.MATCHED,
+        )
+    ):
+        return False
+    if resolved_op.is_temporary or resolved_op.temporal_activation is not None:
+        return False
+    witness = resolved_op.payload_completeness
+    if (
+        type(witness) is not PayloadCompletenessWitness
+        or witness.kind != "complete"
+        or witness.tail_policy != "replace_if_target_scope_requires"
+        or "payloadless_repeal_group" not in witness.reasons
+    ):
+        return False
+    if resolved_op.resolved_action_type != "REPEAL":
+        return False
+    if legal_operation.action is not StructuralAction.REPEAL:
+        return False
+    if type(intent.contract) is not ExecutionContract:
+        return False
+    if intent.contract.placeholder is not None:
+        return False
+    if intent.contract.insert_order is not None:
+        return False
+    if intent.contract.coverage is not CoverageMode.EXACT:
+        return False
+    occupancy = intent.contract.occupancy
+    if occupancy.primary_expected_from != frozenset({OccupancyClass.SUBSTANTIVE}):
+        return False
+    if occupancy.allowed_from != frozenset(
+        {OccupancyClass.SUBSTANTIVE, OccupancyClass.TOMBSTONE}
+    ):
+        return False
+    if occupancy.result is not OccupancyClass.TOMBSTONE:
         return False
     operation_source = legal_operation.source
     if operation_source is None:
@@ -4996,6 +5188,9 @@ def _finland_parent_original_member_emission_profile_supported_either(
         or finland_parent_original_item_paragraph_member_emission_profile_supported(
             resolved_op
         )
+        or finland_parent_original_section_repeal_member_emission_profile_supported(
+            resolved_op
+        )
         or finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
             resolved_op
         )
@@ -5101,11 +5296,12 @@ def _finland_parent_member_emission_correspondence_from_capture(
     | ExactSubsectionPayloadCorrespondence
     | ExactFacetPayloadCorrespondence
     | ExactItemParagraphCorrespondence
+    | ExactSectionRepealCorrespondence
     | CarriedSectionHeadingCorrespondence
     | UnassignedSparseSiblingPreserveCorrespondence
     | None
 ):
-    from lawvm.core.semantic_types import FacetKind
+    from lawvm.core.semantic_types import FacetKind, StructuralAction
     from lawvm.finland.replay_history_emission import (
         FiAppliedMemberEmissionCapture,
         FiCarriedHeadingProjection,
@@ -5170,6 +5366,13 @@ def _finland_parent_member_emission_correspondence_from_capture(
             )
         if leaf == "subsection":
             return ExactSubsectionPayloadCorrespondence(
+                payload_completeness=projection.payload_completeness,
+            )
+        if (
+            leaf == "section"
+            and capture.normalized_operation.action is StructuralAction.REPEAL
+        ):
+            return ExactSectionRepealCorrespondence(
                 payload_completeness=projection.payload_completeness,
             )
         return ExactSectionPayloadCorrespondence(
@@ -5335,8 +5538,8 @@ def _finland_parent_storage_root_prefix_from_original_capture(
             operation.action
             not in (StructuralAction.INSERT, StructuralAction.REPLACE)
             and not (
-                item_paragraph
-                and operation.action is StructuralAction.REPEAL
+                operation.action is StructuralAction.REPEAL
+                and (item_paragraph or leaf_kind == "section")
             )
         )
         or (
@@ -6336,6 +6539,123 @@ def _finland_parent_original_capture_storage_route(
     return storage_root_prefix, None, None
 
 
+def _finland_neutral_capture_correspondence_mismatch(
+    *,
+    capture: "FiAppliedMemberEmissionCapture",
+    correspondence: TimelineParentPayloadCorrespondence,
+) -> tuple[str, str] | None:
+    """Return the proposed-correspondence refusal suffix/detail, or None."""
+
+    from lawvm.core.semantic_types import FacetKind
+    from lawvm.finland.replay_history_emission import (
+        FiCarriedHeadingProjection,
+        FiLandedMemberPayloadProjection,
+        FiUnassignedSparsePreserveProjection,
+    )
+
+    projection = capture.projection
+    if type(projection) is FiLandedMemberPayloadProjection:
+        leaf = projection.target_path[-1][0] if projection.target_path else None
+        if leaf == FacetKind.INTRO.value:
+            expected_correspondence = ExactFacetPayloadCorrespondence
+        elif (
+            leaf == "paragraph"
+            and capture.normalized_operation.target.leaf_kind() == "item"
+        ):
+            expected_correspondence = ExactItemParagraphCorrespondence
+        elif (
+            leaf == "section"
+            and capture.normalized_operation.action.value == "repeal"
+        ):
+            expected_correspondence = ExactSectionRepealCorrespondence
+        elif leaf == "subsection":
+            expected_correspondence = ExactSubsectionPayloadCorrespondence
+        else:
+            expected_correspondence = ExactSectionPayloadCorrespondence
+        if type(correspondence) is not expected_correspondence:
+            return (
+                "",
+                "proposed correspondence variant does not match the original capture projection",
+            )
+        if correspondence.payload_completeness is not projection.payload_completeness:
+            return (
+                ".payload_completeness",
+                "proposed correspondence did not retain the original completeness witness reference",
+            )
+        if (
+            type(correspondence) is ExactFacetPayloadCorrespondence
+            and correspondence.facet is not FacetKind.INTRO
+        ):
+            return (
+                ".facet",
+                "proposed facet correspondence does not name the original intro facet",
+            )
+        if (
+            type(correspondence) is ExactFacetPayloadCorrespondence
+            and correspondence.emitted_witness_rule_id
+            != capture.emitted_operation.witness_rule_id
+        ):
+            return (
+                ".emitted_witness",
+                "proposed facet correspondence does not name the original emitted witness rule",
+            )
+        if (
+            type(correspondence) is ExactItemParagraphCorrespondence
+            and correspondence.emitted_witness_rule_id
+            != capture.emitted_operation.witness_rule_id
+        ):
+            return (
+                ".emitted_witness",
+                "proposed item/paragraph correspondence does not name the original emitted witness rule",
+            )
+        return None
+    if type(projection) is FiCarriedHeadingProjection:
+        if type(correspondence) is not CarriedSectionHeadingCorrespondence:
+            return (
+                "",
+                "proposed correspondence variant does not match the original capture projection",
+            )
+        if correspondence.payload_completeness is not projection.payload_completeness:
+            return (
+                ".payload_completeness",
+                "proposed correspondence did not retain the original completeness witness reference",
+            )
+        if correspondence.heading_position != projection.heading_position:
+            return (
+                ".heading_position",
+                "proposed heading position does not equal the original capture projection",
+            )
+        return None
+    if type(projection) is FiUnassignedSparsePreserveProjection:
+        if type(correspondence) is not UnassignedSparseSiblingPreserveCorrespondence:
+            return (
+                "",
+                "proposed correspondence variant does not match the original capture projection",
+            )
+        if correspondence.payload_completeness is not projection.payload_completeness:
+            return (
+                ".payload_completeness",
+                "proposed correspondence did not retain the original completeness witness reference",
+            )
+        if correspondence.rows is not projection.rows:
+            return (
+                ".rows",
+                "proposed correspondence did not retain the original preserve rows",
+            )
+        if correspondence.leftover_tokens != tuple(
+            row.slot_token for row in projection.rows
+        ):
+            return (
+                ".leftover_tokens",
+                "proposed leftover token population does not match the capture projection",
+            )
+        return None
+    return (
+        "",
+        "original capture projection has an unsupported exact type",
+    )
+
+
 def check_finland_parent_neutral_original_copy(
     *,
     expected_population: FinlandParentSourcePopulation,
@@ -6358,7 +6678,6 @@ def check_finland_parent_neutral_original_copy(
         AppliedGroupMemberEvidence,
         TimelineCandidateIdentityRejection,
     )
-    from lawvm.core.semantic_types import FacetKind
     from lawvm.finland.promotion_apply_occurrence import FiLandedPathState
     from lawvm.finland.amendment_source_unit.selected_unit_partition import (
         FinlandSelectedUnitPartitionAgreement,
@@ -7815,117 +8134,14 @@ def check_finland_parent_neutral_original_copy(
                             f"{binding_path}.emitted_operation",
                             "proposed relation emitted operation is not the original capture reference",
                         )
-                    projection = capture.projection
                     correspondence = relation.payload_correspondence
-                    if type(projection) is FiLandedMemberPayloadProjection:
-                        leaf = (
-                            projection.target_path[-1][0]
-                            if projection.target_path
-                            else None
-                        )
-                        if leaf == FacetKind.INTRO.value:
-                            expected_correspondence = ExactFacetPayloadCorrespondence
-                        elif (
-                            leaf == "paragraph"
-                            and capture.normalized_operation.target.leaf_kind()
-                            == "item"
-                        ):
-                            expected_correspondence = ExactItemParagraphCorrespondence
-                        elif leaf == "subsection":
-                            expected_correspondence = ExactSubsectionPayloadCorrespondence
-                        else:
-                            expected_correspondence = ExactSectionPayloadCorrespondence
-                        if type(correspondence) is not expected_correspondence:
-                            refuse(
-                                f"{binding_path}.payload_correspondence",
-                                "proposed correspondence variant does not match the original capture projection",
-                            )
-                        elif (
-                            correspondence.payload_completeness
-                            is not projection.payload_completeness
-                        ):
-                            refuse(
-                                f"{binding_path}.payload_correspondence.payload_completeness",
-                                "proposed correspondence did not retain the original completeness witness reference",
-                            )
-                        elif (
-                            type(correspondence) is ExactFacetPayloadCorrespondence
-                            and correspondence.facet is not FacetKind.INTRO
-                        ):
-                            refuse(
-                                f"{binding_path}.payload_correspondence.facet",
-                                "proposed facet correspondence does not name the original intro facet",
-                            )
-                        elif (
-                            type(correspondence) is ExactFacetPayloadCorrespondence
-                            and correspondence.emitted_witness_rule_id
-                            != capture.emitted_operation.witness_rule_id
-                        ):
-                            refuse(
-                                f"{binding_path}.payload_correspondence.emitted_witness",
-                                "proposed facet correspondence does not name the original emitted witness rule",
-                            )
-                        elif (
-                            type(correspondence)
-                            is ExactItemParagraphCorrespondence
-                            and correspondence.emitted_witness_rule_id
-                            != capture.emitted_operation.witness_rule_id
-                        ):
-                            refuse(
-                                f"{binding_path}.payload_correspondence.emitted_witness",
-                                "proposed item/paragraph correspondence does not name the original emitted witness rule",
-                            )
-                    elif type(projection) is FiCarriedHeadingProjection:
-                        if type(correspondence) is not CarriedSectionHeadingCorrespondence:
-                            refuse(
-                                f"{binding_path}.payload_correspondence",
-                                "proposed correspondence variant does not match the original capture projection",
-                            )
-                        elif (
-                            correspondence.payload_completeness
-                            is not projection.payload_completeness
-                        ):
-                            refuse(
-                                f"{binding_path}.payload_correspondence.payload_completeness",
-                                "proposed correspondence did not retain the original completeness witness reference",
-                            )
-                        elif correspondence.heading_position != projection.heading_position:
-                            refuse(
-                                f"{binding_path}.payload_correspondence.heading_position",
-                                "proposed heading position does not equal the original capture projection",
-                            )
-                    elif type(projection) is FiUnassignedSparsePreserveProjection:
-                        if type(correspondence) is not UnassignedSparseSiblingPreserveCorrespondence:
-                            refuse(
-                                f"{binding_path}.payload_correspondence",
-                                "proposed correspondence variant does not match the original capture projection",
-                            )
-                        elif (
-                            correspondence.payload_completeness
-                            is not projection.payload_completeness
-                        ):
-                            refuse(
-                                f"{binding_path}.payload_correspondence.payload_completeness",
-                                "proposed correspondence did not retain the original completeness witness reference",
-                            )
-                        elif correspondence.rows is not projection.rows:
-                            refuse(
-                                f"{binding_path}.payload_correspondence.rows",
-                                "proposed correspondence did not retain the original preserve rows",
-                            )
-                        elif (
-                            correspondence.leftover_tokens
-                            != tuple(row.slot_token for row in projection.rows)
-                        ):
-                            refuse(
-                                f"{binding_path}.payload_correspondence.leftover_tokens",
-                                "proposed leftover token population does not match the capture projection",
-                            )
-                    else:
-                        refuse(
-                            f"{binding_path}.payload_correspondence",
-                            "original capture projection has an unsupported exact type",
-                        )
+                    mismatch = _finland_neutral_capture_correspondence_mismatch(
+                        capture=capture,
+                        correspondence=correspondence,
+                    )
+                    if mismatch is not None:
+                        suffix, detail = mismatch
+                        refuse(f"{binding_path}.payload_correspondence{suffix}", detail)
                     original_storage_prefix = (
                         _finland_parent_storage_root_prefix_from_original_capture(
                             capture

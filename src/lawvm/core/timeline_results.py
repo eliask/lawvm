@@ -9333,6 +9333,20 @@ class ExactItemParagraphCorrespondence:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ExactSectionRepealCorrespondence:
+    """Finite whole-section payloadless REPEAL landing one tombstone."""
+
+    payload_completeness: PayloadCompletenessWitness
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError(
+                "exact section repeal correspondence requires its completeness witness"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CarriedSectionHeadingCorrespondence:
     """Finite carried-heading correspondence locating one unchanged heading after NUM."""
 
@@ -9351,6 +9365,7 @@ TimelineParentPayloadCorrespondence = (
     | ExactSubsectionPayloadCorrespondence
     | ExactFacetPayloadCorrespondence
     | ExactItemParagraphCorrespondence
+    | ExactSectionRepealCorrespondence
     | CarriedSectionHeadingCorrespondence
     | UnassignedSparseSiblingPreserveCorrespondence
 )
@@ -9399,6 +9414,7 @@ class TimelineParentMemberEmissionRelation:
             ExactSubsectionPayloadCorrespondence,
             ExactFacetPayloadCorrespondence,
             ExactItemParagraphCorrespondence,
+            ExactSectionRepealCorrespondence,
             CarriedSectionHeadingCorrespondence,
             UnassignedSparseSiblingPreserveCorrespondence,
         ):
@@ -12356,13 +12372,22 @@ def _parent_member_emission_exact_item_paragraph_payload_holds(
 
     witness = correspondence.payload_completeness
     if not (
-        witness.kind == "sparse_certified"
-        and witness.tail_policy == "preserve_unstated_tail"
-        and "mapped_tail_omission" in witness.reasons
+        (
+            witness.kind == "sparse_certified"
+            and witness.tail_policy == "preserve_unstated_tail"
+            and "mapped_tail_omission" in witness.reasons
+        )
+        or (
+            normalized.action is StructuralAction.REPEAL
+            and witness.kind == "complete"
+            and witness.tail_policy == "replace_if_target_scope_requires"
+            and "payloadless_repeal_group" in witness.reasons
+        )
     ):
         return (
             False,
-            "item/paragraph correspondence requires the mapped-tail sparse witness",
+            "item/paragraph correspondence requires the mapped-tail sparse witness "
+            "or a complete payloadless repeal witness",
         )
     if normalized.action is not emitted.action:
         return False, "item/paragraph transport changes the normalized action"
@@ -13085,6 +13110,127 @@ def _parent_member_emission_exact_item_paragraph_occupancy_and_complement_hold(
     )
     if expected_after_children != after_host.children:
         return False, "item/paragraph occupancy changed a host sibling or the position"
+    if member.migration_events:
+        return False, "member emission profile admits no migration events"
+    if member.boundary_disposition != "clear" or member.out_of_scope_paths:
+        return False, "member emission profile requires a clear mutation boundary"
+    return True, ""
+
+
+def _parent_member_emission_exact_section_repeal_payload_holds(
+    *,
+    normalized: LegalOperation,
+    emitted: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    correspondence: ExactSectionRepealCorrespondence,
+    storage_root_prefix: TreePath | None,
+) -> tuple[bool, str]:
+    """Prove one whole-section payloadless REPEAL against its tombstone."""
+
+    witness = correspondence.payload_completeness
+    if not (
+        witness.kind == "complete"
+        and witness.tail_policy == "replace_if_target_scope_requires"
+        and "payloadless_repeal_group" in witness.reasons
+    ):
+        return False, "section repeal correspondence requires the payloadless repeal witness"
+    if (
+        normalized.action is not StructuralAction.REPEAL
+        or emitted.action is not StructuralAction.REPEAL
+    ):
+        return False, "section repeal correspondence admits only REPEAL"
+    if normalized.target != emitted.target or normalized.target.leaf_kind() != "section":
+        return False, "section repeal correspondence requires the same whole-section target"
+    if emitted.payload is not None:
+        return False, "section repeal correspondence must not carry an emitted payload"
+    if member.full_tree_before is None or member.full_tree_after is None:
+        return False, "section repeal correspondence requires complete before/after trees"
+    if storage_root_prefix is None:
+        return False, "section repeal correspondence requires a proved storage root prefix"
+    from lawvm.core.mutation_boundary import tree_path_from_legal_address
+
+    target_path = tree_path_from_legal_address(normalized.target)
+    before_tree = member.full_tree_before.to_ir_node()
+    after_tree = member.full_tree_after.to_ir_node()
+    before_node = _parent_member_emission_storage_path_node(
+        before_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=target_path,
+    )
+    after_node = _parent_member_emission_storage_path_node(
+        after_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=target_path,
+    )
+    if before_node is None or after_node is None or after_node == before_node:
+        return False, "section repeal requires a landed tombstone change"
+    return True, ""
+
+
+def _parent_member_emission_exact_section_repeal_occupancy_and_complement_hold(
+    *,
+    normalized: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    storage_root_prefix: TreePath | None,
+    correspondence: ExactSectionRepealCorrespondence,
+) -> tuple[bool, str]:
+    """Prove one whole-section REPEAL changed only its exact target."""
+
+    from lawvm.core.mutation_boundary import (
+        diff_ir_paths_identity_pruned,
+        tree_path_from_legal_address,
+    )
+
+    if member.full_tree_before is None or member.full_tree_after is None:
+        return False, "member emission relation requires complete before/after trees"
+    if storage_root_prefix is None:
+        return False, "member emission relation lacks a proved storage root prefix"
+    target_path = tree_path_from_legal_address(normalized.target)
+    target_state = member.exact_target_state
+    if target_state is None or target_state.path != target_path:
+        return False, "section repeal occupancy requires the exact target path state"
+    if target_state.before_node is None or target_state.after_node is None:
+        return False, "section repeal occupancy requires presence before and after"
+    receipt = member.write_receipt
+    if (
+        receipt is None
+        or receipt.action != "repeal"
+        or receipt.bound_target_path != target_path
+        or receipt.landed_primary_path != target_path
+        or tuple(receipt.placeholder_created_paths) != (target_path,)
+        or receipt.replaced_paths
+        or receipt.created_paths
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_consumed_paths
+    ):
+        return (
+            False,
+            "section repeal occupancy requires a target-bound receipt that "
+            "creates exactly the target tombstone",
+        )
+    before_tree = member.full_tree_before.to_ir_node()
+    after_tree = member.full_tree_after.to_ir_node()
+    storage_target = storage_root_prefix + target_path
+    changed_paths = tuple(diff_ir_paths_identity_pruned(before_tree, after_tree))
+    if changed_paths != (storage_target,):
+        return False, "section repeal diff must stop at the exact target"
+    before_node = _parent_member_emission_storage_path_node(
+        before_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=target_path,
+    )
+    after_node = _parent_member_emission_storage_path_node(
+        after_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=target_path,
+    )
+    if (
+        before_node != target_state.before_node
+        or after_node != target_state.after_node
+    ):
+        return False, "section repeal endpoints differ from the exact target state"
     if member.migration_events:
         return False, "member emission profile admits no migration events"
     if member.boundary_disposition != "clear" or member.out_of_scope_paths:
@@ -14289,6 +14435,14 @@ def check_timeline_parent_member_emission_relations(
                 correspondence=correspondence,
                 storage_root_prefix=relation.storage_root_prefix,
             )
+        elif type(correspondence) is ExactSectionRepealCorrespondence:
+            ok, detail = _parent_member_emission_exact_section_repeal_payload_holds(
+                normalized=normalized,
+                emitted=emitted,
+                member=member,
+                correspondence=correspondence,
+                storage_root_prefix=relation.storage_root_prefix,
+            )
         elif type(correspondence) is CarriedSectionHeadingCorrespondence:
             ok, detail = _parent_member_emission_carried_heading_holds(
                 normalized=normalized,
@@ -14334,6 +14488,15 @@ def check_timeline_parent_member_emission_relations(
         elif type(correspondence) is ExactItemParagraphCorrespondence:
             occupancy_ok, occupancy_detail = (
                 _parent_member_emission_exact_item_paragraph_occupancy_and_complement_hold(
+                    normalized=normalized,
+                    member=member,
+                    storage_root_prefix=relation.storage_root_prefix,
+                    correspondence=correspondence,
+                )
+            )
+        elif type(correspondence) is ExactSectionRepealCorrespondence:
+            occupancy_ok, occupancy_detail = (
+                _parent_member_emission_exact_section_repeal_occupancy_and_complement_hold(
                     normalized=normalized,
                     member=member,
                     storage_root_prefix=relation.storage_root_prefix,

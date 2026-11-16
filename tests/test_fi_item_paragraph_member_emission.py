@@ -81,7 +81,11 @@ def _operations(
     return normalized, emitted
 
 
-def _execution(*, action: StructuralAction = StructuralAction.REPLACE):
+def _execution(
+    *,
+    action: StructuralAction = StructuralAction.REPLACE,
+    complete_witness: bool = False,
+):
     sibling = IRNode(kind=IRNodeKind.PARAGRAPH, label="2", text="Pysyy")
     before_target = _paragraph("Vanha")
     after_target = (
@@ -134,12 +138,20 @@ def _execution(*, action: StructuralAction = StructuralAction.REPLACE):
         emitted_operation=emitted,
         payload_correspondence=core.ExactItemParagraphCorrespondence(
             payload_completeness=PayloadCompletenessWitness(
-                kind="sparse_certified",
+                kind="complete" if complete_witness else "sparse_certified",
                 reasons=(
-                    "omission_marked_sparse_payload",
-                    "mapped_tail_omission",
+                    ("payloadless_repeal_group",)
+                    if complete_witness
+                    else (
+                        "omission_marked_sparse_payload",
+                        "mapped_tail_omission",
+                    )
                 ),
-                tail_policy="preserve_unstated_tail",
+                tail_policy=(
+                    "replace_if_target_scope_requires"
+                    if complete_witness
+                    else "preserve_unstated_tail"
+                ),
             ),
             emitted_witness_rule_id=_WITNESS,
         ),
@@ -174,6 +186,18 @@ def test_item_paragraph_replace_is_accepted() -> None:
 
 def test_item_paragraph_repeal_is_accepted() -> None:
     assert _findings(_execution(action=StructuralAction.REPEAL)) == []
+
+
+def test_item_paragraph_complete_repeal_is_accepted() -> None:
+    assert (
+        _findings(
+            _execution(
+                action=StructuralAction.REPEAL,
+                complete_witness=True,
+            )
+        )
+        == []
+    )
 
 
 def test_item_paragraph_transport_requires_the_same_label() -> None:

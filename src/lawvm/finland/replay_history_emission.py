@@ -9,6 +9,7 @@ from lawvm.core.canonical_intent import (
     Insert,
     Move,
     NodeTarget,
+    Repeal,
     Replace,
 )
 from lawvm.core.branch_authority import branch_context_from_source
@@ -330,6 +331,12 @@ def _member_emission_capture(
         and evidence.rop.resolved_action_type in {"REPLACE", "REPEAL"}
     )
     repeal_item_ok = item_paragraph_ok and evidence.rop.resolved_action_type == "REPEAL"
+    section_repeal_ok = (
+        leaf_kind == "section"
+        and type(intent) is Repeal
+        and evidence.rop.resolved_action_type == "REPEAL"
+    )
+    repeal_landed_ok = repeal_item_ok or section_repeal_ok
     whole_unit_ok = (
         (leaf_kind == "section" and evidence.rop.targets_whole_unit("section"))
         or (
@@ -349,14 +356,14 @@ def _member_emission_capture(
         or path_state.after_node is None
         or (
             emitted_operation.payload != path_state.after_node
-            and not repeal_item_ok
+            and not repeal_landed_ok
         )
-        or (repeal_item_ok and emitted_operation.payload is not None)
+        or (repeal_landed_ok and emitted_operation.payload is not None)
         or not target_path
         or not (whole_unit_ok or item_paragraph_ok)
         or (
             evidence.rop.resolved_action_type not in {"INSERT", "REPLACE"}
-            and not repeal_item_ok
+            and not repeal_landed_ok
         )
     ):
         return None
@@ -373,7 +380,7 @@ def _member_emission_capture(
         before_tree = evidence.full_tree_before
         after_tree = evidence.full_tree_after
         action = evidence.rop.resolved_action_type
-        if not repeal_item_ok and (
+        if not repeal_landed_ok and (
             canonical_payload is None
             or canonical_payload != path_state.after_node
         ):
@@ -386,7 +393,7 @@ def _member_emission_capture(
                 after_tree,
                 target_path=target_path,
                 action=action,
-                repeal_placeholder_landed=repeal_item_ok,
+                repeal_placeholder_landed=repeal_landed_ok,
             )
         ):
             return None
@@ -3294,6 +3301,7 @@ def emit_granular_subsection_timeline_ops(
             from lawvm.finland.checked_transition_history_ingress_check import (
                 finland_parent_original_intro_facet_member_emission_profile_supported,
                 finland_parent_original_item_paragraph_member_emission_profile_supported,
+                finland_parent_original_section_repeal_member_emission_profile_supported,
                 finland_parent_original_subsection_member_emission_profile_supported,
                 finland_parent_unassigned_sparse_subsection_member_emission_profile_supported,
             )
@@ -3370,6 +3378,27 @@ def emit_granular_subsection_timeline_ops(
                             if evidence.rop.resolved_action_type == "REPEAL"
                             else payload
                         ),
+                        path_state=exact_state,
+                        carried_heading_projection=None,
+                    )
+                    if capture is not None:
+                        member_emission_captures_out.append(capture)
+            elif (
+                finland_parent_original_section_repeal_member_emission_profile_supported(
+                    evidence.source_rop
+                )
+                and finland_parent_original_section_repeal_member_emission_profile_supported(
+                    evidence.rop
+                )
+            ):
+                exact_state = evidence.exact_target_state
+                operation = evidence.rop.op.lo
+                if exact_state is not None and operation is not None:
+                    capture = _member_emission_capture(
+                        evidence,
+                        exact_row,
+                        target_path=target_path,
+                        canonical_payload=None,
                         path_state=exact_state,
                         carried_heading_projection=None,
                     )
