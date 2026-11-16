@@ -159,6 +159,9 @@ from lawvm.finland.tree_invariant_allowances import (
 
 if TYPE_CHECKING:
     from lawvm.core.address_closed_legal_state import AddressClosedLegalStateValue
+    from lawvm.core.address_occupancy_materialization import (
+        AddressOccupancyMaterializationOutcome,
+    )
     from lawvm.core.selected_legal_state_cut import MaterializationCompleted
     from lawvm.core.timeline_results import (
         TimelineCompilationResult,
@@ -861,6 +864,13 @@ class ReplayProducts:
     # carries the body of the full-work projection; title and attachments stay
     # on ``materialization_stage`` and ``selected_legal_state``.
     selected_legal_state: "MaterializationCompleted | None" = None
+    # The V2 address-occupancy value produced from the same checked cut.
+    # Its positive value is the unchanged V1 value; this carrier adds the
+    # explicit vacancy rows. Evidence only; it does not authorize serving.
+    selected_legal_state_occupancy: (
+        "AddressOccupancyMaterializationOutcome | None"
+    ) = None
+    selected_legal_state_occupancy_check_violations: tuple[str, ...] = ()
     # Evidence only: the transparent-family gate's outside-fragment population
     # for the served selected-state value. ``documentary`` rows are outside the
     # value; any row outside that subset is an unresolved obligation and blocks
@@ -5947,6 +5957,27 @@ def validate_replay_products(
         violations.append("materialization_spec_without_timelines")
     if products.timelines is not None and products.materialization_spec is None:
         violations.append("timelines_without_materialization_spec")
+    if products.selected_legal_state_occupancy is not None:
+        from lawvm.core.address_occupancy_materialization import (
+            AddressOccupancyMaterializationCompleted,
+        )
+        from lawvm.core.selected_legal_state_cut import MaterializationCompleted
+
+        occupancy = products.selected_legal_state_occupancy
+        if type(occupancy) is AddressOccupancyMaterializationCompleted:
+            if products.selected_legal_state_occupancy_check_violations:
+                violations.append(
+                    "selected_legal_state_occupancy_check_failed"
+                )
+            served = products.selected_legal_state
+            if (
+                type(served) is MaterializationCompleted
+                and occupancy.value.positive.value_root
+                != served.value.value_root
+            ):
+                violations.append(
+                    "selected_legal_state_occupancy_positive_diverges"
+                )
 
     if products.replay_fold_state.ir.kind is not IRNodeKind.BODY:
         violations.append(f"replay_fold_not_body:{products.replay_fold_state.ir.kind}")

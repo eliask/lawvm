@@ -644,6 +644,11 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                     served_spec = MaterializationSpec(
                         as_of=horizon.materialize_as_of,
                     )
+            occupancy_outcome = (
+                evaluation.selected_legal_state_occupancy_outcome
+                if not evaluation.selected_legal_state_occupancy_check_violations
+                else None
+            )
             served_products = replace(
                 private_products,
                 materialized_state=private_products.replay_fold_state.with_ir(
@@ -664,6 +669,10 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                     outcome=served,
                 ),
                 selected_legal_state=served,
+                selected_legal_state_occupancy=occupancy_outcome,
+                selected_legal_state_occupancy_check_violations=(
+                    evaluation.selected_legal_state_occupancy_check_violations
+                ),
                 selected_legal_state_residuals=(
                     evaluation.outside_fragment_residuals
                 ),

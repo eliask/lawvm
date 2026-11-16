@@ -495,6 +495,119 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
     assert checked.selected_legal_state_present is True
     assert type(checked.selected_legal_state_outcome) is MaterializationCompleted
     assert checked.selected_legal_state_check_violations == ()
+    selected_outcome = cast(
+        MaterializationCompleted,
+        checked.selected_legal_state_outcome,
+    )
+    from lawvm.core.address_occupancy_materialization import (
+        AddressOccupancyMaterializationCompleted,
+        check_address_occupancy_legal_state,
+        compute_address_occupancy_legal_state,
+    )
+
+    occupancy = compute_address_occupancy_legal_state(
+        checked.selected_legal_state_request
+    )
+    assert type(occupancy) is AddressOccupancyMaterializationCompleted
+    assert (
+        occupancy.value.positive.value_root
+        == selected_outcome.value.value_root
+    )
+    assert occupancy.value.vacant == ()
+    assert (
+        check_address_occupancy_legal_state(
+            checked.selected_legal_state_request,
+            occupancy,
+        )
+        == ()
+    )
+    assert (
+        type(checked.selected_legal_state_occupancy_outcome)
+        is AddressOccupancyMaterializationCompleted
+    )
+    assert checked.selected_legal_state_occupancy_outcome == occupancy
+    assert checked.selected_legal_state_occupancy_check_violations == ()
+    product_occupancy = result.products.selected_legal_state_occupancy
+    assert type(product_occupancy) is AddressOccupancyMaterializationCompleted
+    assert product_occupancy == occupancy
+    assert product_occupancy.value.positive.value_root == outcome.value.value_root
+    assert product_occupancy.value.vacant == ()
+    assert result.products.selected_legal_state_occupancy_check_violations == ()
+    from copy import copy
+
+    import lawvm.core.address_occupancy_materialization as occupancy_module
+
+    monkeypatch.setattr(
+        occupancy_module,
+        "check_address_occupancy_legal_state",
+        lambda _request, _outcome: ("forced",),
+    )
+    forced_result = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        as_of="2100-01-01",
+        quiet=True,
+        build_full_products=False,
+        strict_profile=default_finland_strict_profile(),
+    )
+    assert forced_result.products.selected_legal_state_occupancy is None
+    assert (
+        forced_result.products.selected_legal_state_occupancy_check_violations
+        == ("forced",)
+    )
+    monkeypatch.setattr(
+        occupancy_module,
+        "check_address_occupancy_legal_state",
+        check_address_occupancy_legal_state,
+    )
+    forged_positive = copy(product_occupancy.value.positive)
+    object.__setattr__(forged_positive, "value_root", "sha256:" + "0" * 64)
+    forged_value = copy(product_occupancy.value)
+    object.__setattr__(forged_value, "positive", forged_positive)
+    forged_occupancy = copy(product_occupancy)
+    object.__setattr__(forged_occupancy, "value", forged_value)
+    monkeypatch.setattr(
+        occupancy_module,
+        "compute_address_occupancy_legal_state",
+        lambda _request: forged_occupancy,
+    )
+    divergent = evaluate_transparent_family_selected_state(
+        evaluation,
+        history=history,
+        instant="2100-01-01",
+    )
+    assert (
+        "positive_diverges_from_v1"
+        in divergent.selected_legal_state_occupancy_check_violations
+    )
+    forged_products = replace(
+        result.products,
+        selected_legal_state_occupancy=forged_occupancy,
+    )
+    assert "selected_legal_state_occupancy_positive_diverges" in (
+        validate_replay_products(
+            result.ctx,
+            forged_products,
+            statute_id="2023/127",
+        )
+    )
+    monkeypatch.setattr(
+        occupancy_module,
+        "compute_address_occupancy_legal_state",
+        compute_address_occupancy_legal_state,
+    )
+    forced_violation = replace(
+        result.products,
+        selected_legal_state_occupancy_check_violations=("forced",),
+    )
+    assert "selected_legal_state_occupancy_check_failed" in (
+        validate_replay_products(
+            result.ctx,
+            forced_violation,
+            statute_id="2023/127",
+        )
+    )
+    assert "occupancy_present" in checked.reason_code.split(";")
     assert checked.reason_code.startswith(
         "selected_legal_state_present;fold_free_assembly_not_wired;"
     )
