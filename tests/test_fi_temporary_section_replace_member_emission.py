@@ -8,7 +8,10 @@ from typing import Any
 import pytest
 
 from lawvm.core import timeline_results as core
-from lawvm.core.timeline import TimelineCheckedHistoryCompositionRefusal
+from lawvm.core.timeline import (
+    TimelineCheckedHistoryCompositionRefusal,
+    TimelineOutputVerificationRefusal,
+)
 from lawvm.finland import checked_transition_history_ingress_check as ingress
 from lawvm.finland.replay_entrypoint import ReplayXmlRequest, replay_xml
 from lawvm.finland.scope import SourceDescendantScopeDisposition
@@ -29,17 +32,23 @@ def terminal_two():
             "adapt_finland_parent_receiving_to_core_input",
             capture,
         )
-        with pytest.raises(TimelineCheckedHistoryCompositionRefusal):
+        with pytest.raises(
+            (
+                TimelineCheckedHistoryCompositionRefusal,
+                TimelineOutputVerificationRefusal,
+            )
+        ) as exc:
             replay_xml(
                 request=ReplayXmlRequest(parent_id="1988/718", quiet=True)
             )
+        captured["refusal"] = exc.value
     disagreement = captured["disagreement"]
     process = disagreement.candidate.source_terminals[2].process_evidence
     neutral = real_adapt(disagreement)
     execution = (
         neutral.receiving_input.source_terminals[2].execution_evidence
     )
-    return process, execution
+    return process, execution, captured["refusal"]
 
 
 def _temporary_resolved_op(process):
@@ -51,19 +60,28 @@ def _temporary_resolved_op(process):
     )
 
 
-def test_1988_718_temporary_section_replace_joins_but_cue_repeals_remain(
+def test_1988_718_temporary_section_replace_and_heading_facet_repeals_join(
     terminal_two,
 ) -> None:
-    process, execution = terminal_two
+    process, execution, _refusal = terminal_two
     assert len(process.applied_members) == 10
-    assert len(execution.member_emission_relations) == 8
+    assert len(execution.member_emission_relations) == 10
     relation_members = {
         relation.member.normalized_operation.op_id
         for relation in execution.member_emission_relations
     }
-    assert "op_11" in relation_members
-    assert "op_6" not in relation_members
-    assert "op_7" not in relation_members
+    assert relation_members == {
+        "op_0",
+        "op_1",
+        "op_2",
+        "op_3",
+        "op_4",
+        "op_5",
+        "op_6",
+        "op_7",
+        "op_10",
+        "op_11",
+    }
 
     temporary = _temporary_resolved_op(process)
     assert (
@@ -80,9 +98,9 @@ def test_1988_718_temporary_section_replace_joins_but_cue_repeals_remain(
         )
         assert (
             member.rop._source_descendant_scope_result.disposition
-            is SourceDescendantScopeDisposition.UNRESOLVED_CUE
+            is SourceDescendantScopeDisposition.CLEAN_NEGATIVE
         )
-        assert not ingress._finland_parent_original_member_emission_profile_supported_either(
+        assert ingress._finland_parent_original_member_emission_profile_supported_either(
             member.rop
         )
 
@@ -90,7 +108,7 @@ def test_1988_718_temporary_section_replace_joins_but_cue_repeals_remain(
 def test_temporary_section_replace_relation_passes_core_consumer(
     terminal_two,
 ) -> None:
-    _process, execution = terminal_two
+    _process, execution, _refusal = terminal_two
     findings: list[tuple[str, str, str]] = []
     core.check_timeline_parent_member_emission_relations(
         execution,
@@ -108,16 +126,13 @@ def test_temporary_section_replace_relation_passes_core_consumer(
     assert not any(
         path.startswith(relation_prefix) for _code, path, _detail in findings
     )
-    assert any(
-        path == "execution.unresolved_member_emission_population"
-        for _code, path, _detail in findings
-    )
+    assert findings == []
 
 
 def test_temporary_section_replace_profile_requires_temporary_op(
     terminal_two,
 ) -> None:
-    process, _execution = terminal_two
+    process, _execution, _refusal = terminal_two
     temporary = _temporary_resolved_op(process)
     assert not ingress.finland_parent_temporary_section_replace_member_emission_profile_supported(
         dataclasses.replace(temporary, is_temporary=False)
@@ -127,7 +142,7 @@ def test_temporary_section_replace_profile_requires_temporary_op(
 def test_temporary_section_replace_profile_requires_source_expiry(
     terminal_two,
 ) -> None:
-    process, _execution = terminal_two
+    process, _execution, _refusal = terminal_two
     temporary = _temporary_resolved_op(process)
     legal_operation = temporary.op.lo
     assert legal_operation is not None and legal_operation.source is not None
@@ -154,7 +169,7 @@ def test_temporary_section_replace_profile_requires_section_replace(
 ) -> None:
     from lawvm.core.semantic_types import StructuralAction
 
-    process, _execution = terminal_two
+    process, _execution, _refusal = terminal_two
     temporary = _temporary_resolved_op(process)
     legal_operation = temporary.op.lo
     assert legal_operation is not None
@@ -168,3 +183,11 @@ def test_temporary_section_replace_profile_requires_section_replace(
     assert not ingress.finland_parent_temporary_section_replace_member_emission_profile_supported(
         inserted
     )
+
+
+def test_1988_718_member_closure_reaches_frozen_output_verification(
+    terminal_two,
+) -> None:
+    _process, _execution, refusal = terminal_two
+    assert type(refusal) is TimelineOutputVerificationRefusal
+    assert "ordinary_history_composition.ordinary_intervals" in str(refusal)

@@ -22,7 +22,7 @@ import lxml.etree as etree
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.provenance import OperationSource
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.body_pairing import ObservedBodyUnit, build_observed_body_inventory
 from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 from lawvm.finland.johto_scope_mentions import collect_johto_chapter_scope_mentions
@@ -1363,6 +1363,7 @@ def _source_descendant_scope_parse_auth_tag(
     matched: frozenset[LegalAddress],
     whole_section: frozenset[LegalAddress],
     unresolved: frozenset[LegalAddress],
+    facet_subsumed: frozenset[LegalAddress],
 ) -> bytes:
     def address_key(address: LegalAddress) -> tuple[str, str]:
         return (address.root or "", repr((address.path, address.ordinals, address.special)))
@@ -1374,6 +1375,7 @@ def _source_descendant_scope_parse_auth_tag(
             tuple(sorted(matched, key=address_key)),
             tuple(sorted(whole_section, key=address_key)),
             tuple(sorted(unresolved, key=address_key)),
+            tuple(sorted(facet_subsumed, key=address_key)),
         )
     ).encode("utf-8")
     return hmac.digest(_SOURCE_DESCENDANT_SCOPE_PARSE_AUTH_KEY, body, "sha256")
@@ -1388,6 +1390,7 @@ class SourceDescendantScopeParse:
     matched: frozenset[LegalAddress]
     whole_section: frozenset[LegalAddress]
     unresolved: frozenset[LegalAddress]
+    facet_subsumed: frozenset[LegalAddress]
     _parser_auth_tag: bytes = field(repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -1403,6 +1406,7 @@ class SourceDescendantScopeParse:
             ("matched", self.matched),
             ("whole_section", self.whole_section),
             ("unresolved", self.unresolved),
+            ("facet_subsumed", self.facet_subsumed),
         ):
             if type(addresses) is not frozenset or any(
                 type(address) is not LegalAddress
@@ -1411,6 +1415,14 @@ class SourceDescendantScopeParse:
                 raise TypeError(
                     f"source descendant-scope {field_name} must be a frozenset of LegalAddress"
                 )
+        if not self.facet_subsumed <= self.whole_section:
+            raise ValueError(
+                "source descendant-scope subsumed facets must be whole-section targets"
+            )
+        if self.facet_subsumed & (self.matched | self.unresolved):
+            raise ValueError(
+                "source descendant-scope subsumed facets must be disjoint from matched and unresolved targets"
+            )
         if (
             (self.matched & self.whole_section)
             or (self.matched & self.unresolved)
@@ -1423,6 +1435,7 @@ class SourceDescendantScopeParse:
             matched=self.matched,
             whole_section=self.whole_section,
             unresolved=self.unresolved,
+            facet_subsumed=self.facet_subsumed,
         )
         if (
             type(self._parser_auth_tag) is not bytes
@@ -1440,6 +1453,7 @@ def _source_descendant_scope_parse(
     matched: frozenset[LegalAddress],
     whole_section: frozenset[LegalAddress],
     unresolved: frozenset[LegalAddress],
+    facet_subsumed: frozenset[LegalAddress],
 ) -> SourceDescendantScopeParse:
     return SourceDescendantScopeParse(
         source_text_hash=source_text_hash,
@@ -1447,12 +1461,14 @@ def _source_descendant_scope_parse(
         matched=matched,
         whole_section=whole_section,
         unresolved=unresolved,
+        facet_subsumed=facet_subsumed,
         _parser_auth_tag=_source_descendant_scope_parse_auth_tag(
             source_text_hash=source_text_hash,
             authority_blocked=authority_blocked,
             matched=matched,
             whole_section=whole_section,
             unresolved=unresolved,
+            facet_subsumed=facet_subsumed,
         ),
     )
 
@@ -1583,6 +1599,7 @@ def _project_source_descendant_scope_targets(
     matched: set[LegalAddress] = set()
     whole_section: set[LegalAddress] = set()
     unresolved: set[LegalAddress] = set()
+    facet_hosts: dict[LegalAddress, set[FacetKind]] = {}
     authority_blocked = bool(
         parse_result.used_legacy_fallback
         or parse_result.is_failed
@@ -1605,12 +1622,25 @@ def _project_source_descendant_scope_targets(
         if section_index >= 0 and section_index < len(op.target.path) - 1:
             matched.add(host_address)
         elif op.target.special is not None:
-            # This carrier currently authorizes structural descendant targets,
-            # not section facets such as an intro/heading. Keep the facet cue
-            # unresolved rather than widening it to a whole-section negative.
-            unresolved.add(host_address)
+            if op.target.path == host_address.path:
+                facet_hosts.setdefault(host_address, set()).add(
+                    op.target.special
+                )
+            else:
+                # A facet on a deeper unit is not the host section's own facet.
+                unresolved.add(host_address)
         else:
             whole_section.add(host_address)
+    facet_subsumed: set[LegalAddress] = set()
+    for host_address, facets in facet_hosts.items():
+        if (
+            host_address in whole_section
+            and host_address not in matched
+            and facets == {FacetKind.HEADING}
+        ):
+            facet_subsumed.add(host_address)
+        else:
+            unresolved.add(host_address)
     ambiguous_hosts = (
         (matched & whole_section)
         | (matched & unresolved)
@@ -1626,6 +1656,7 @@ def _project_source_descendant_scope_targets(
         matched=frozenset(matched),
         whole_section=frozenset(whole_section),
         unresolved=frozenset(unresolved),
+        facet_subsumed=frozenset(facet_subsumed),
     )
 
 
