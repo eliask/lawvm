@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace as dc_replace
 from enum import Enum, StrEnum
 import json
 from types import FunctionType, MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, Never, TypeVar, final
+from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, Never, TypeVar, cast, final
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineCompilationInputAccount, TimelineCompleteHistoryInputAccount, TimelineParentCompilerInputRelation
@@ -1775,8 +1775,21 @@ TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_ROOT_PROFILE = (
     "timeline.output_account.complete_declared_output_account."
     "checked_history_single_wave_sibling_source_negative.v13"
 )
+TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_POPULATION_ROOT_SCHEMA = (
+    "timeline.output_account_root.internal.v14"
+)
+TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_POPULATION_ROOT_PROFILE = (
+    "timeline.output_account.complete_declared_output_account."
+    "checked_history_zero_wave_influence_population.v14"
+)
 TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA = (
     "timeline.checked_history_zero_wave_retained_influence.internal.v1"
+)
+TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_ACCOUNT_SCHEMA = (
+    "timeline.checked_history_zero_wave_retained_influence_account.internal.v1"
+)
+TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_POPULATION_SCHEMA = (
+    "timeline.checked_history_zero_wave_retained_influence_population.internal.v1"
 )
 TIMELINE_CHECKED_HISTORY_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_SCHEMA = (
     "timeline.checked_history_single_wave_sibling_source_negative.internal.v1"
@@ -6182,6 +6195,25 @@ def _timeline_output_account_zero_wave_influence_composition_root(
     )
 
 
+def _timeline_output_account_zero_wave_influence_population_root(
+    preimage: bytes,
+    _resolve_root: Callable[..., str] = _timeline_root_from_canonical_preimage,
+    _schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_POPULATION_ROOT_SCHEMA
+    ),
+    _profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_POPULATION_ROOT_PROFILE
+    ),
+) -> str:
+    """Recompute the plural zero-wave retained-influence composition root."""
+
+    return _resolve_root(
+        preimage=preimage,
+        schema=_schema,
+        profile=_profile,
+    )
+
+
 def _timeline_output_account_single_wave_sibling_source_negative_root(
     preimage: bytes,
     _resolve_root: Callable[..., str] = _timeline_root_from_canonical_preimage,
@@ -6247,6 +6279,9 @@ def _require_timeline_output_root_inventory(
     _zero_wave_influence_composition_history_account_root: Callable[[bytes], str] = (
         _timeline_output_account_zero_wave_influence_composition_root
     ),
+    _zero_wave_influence_population_account_root: Callable[[bytes], str] = (
+        _timeline_output_account_zero_wave_influence_population_root
+    ),
     _ordinary_history_composition_history_account_root: Callable[[bytes], str] = (
         _timeline_output_account_ordinary_history_composition_root
     ),
@@ -6292,6 +6327,12 @@ def _require_timeline_output_root_inventory(
     ),
     _zero_wave_influence_composition_history_account_profile: str = (
         TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE
+    ),
+    _zero_wave_influence_population_account_schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_POPULATION_ROOT_SCHEMA
+    ),
+    _zero_wave_influence_population_account_profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_POPULATION_ROOT_PROFILE
     ),
     _ordinary_history_composition_history_account_schema: str = (
         TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_SCHEMA
@@ -6348,6 +6389,7 @@ def _require_timeline_output_root_inventory(
             _composition_history_account_schema,
             _single_wave_composition_history_account_schema,
             _zero_wave_influence_composition_history_account_schema,
+            _zero_wave_influence_population_account_schema,
             TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_SCHEMA,
             _single_wave_sibling_source_negative_account_schema,
         }
@@ -6375,6 +6417,10 @@ def _require_timeline_output_root_inventory(
         ):
             raise ValueError("root inventory schema/profile identity is incorrect")
         account_root_resolver = _zero_wave_influence_composition_history_account_root
+    elif account_entry.schema == _zero_wave_influence_population_account_schema:
+        if account_entry.profile != _zero_wave_influence_population_account_profile:
+            raise ValueError("root inventory schema/profile identity is incorrect")
+        account_root_resolver = _zero_wave_influence_population_account_root
     elif account_entry.schema == _ordinary_history_composition_history_account_schema:
         if account_entry.profile != _ordinary_history_composition_history_account_profile:
             raise ValueError("root inventory schema/profile identity is incorrect")
@@ -8562,6 +8608,72 @@ def _detach_timeline_serving_map(
     return MappingProxyType(detached)
 
 
+def _validate_zero_wave_retained_influence_wire(
+    value: JsonValue,
+    *,
+    path: str,
+    schema: str,
+) -> None:
+    if type(value) is not dict:
+        raise ValueError(f"{path} must be an exact retained-influence object")
+    required = frozenset(
+        {
+            "schema",
+            "influence_account_root",
+            "influence_count",
+            "unresolved_terminals",
+            "source_history_input_account_root",
+            "profile_id",
+            "affecting_work_id",
+            "source_account_roots_root",
+            "source_compilation_provenance_root",
+        }
+    )
+    if frozenset(value) != required:
+        raise ValueError(f"{path} retained-influence fields are incomplete")
+    if value["schema"] != schema:
+        raise ValueError(f"{path}.schema is incorrect")
+    influence_count = value["influence_count"]
+    if type(influence_count) is not int or influence_count < 1:
+        raise ValueError(
+            "zero-wave influence composition requires a positive retained influence count"
+        )
+    for field_name in (
+        "influence_account_root",
+        "source_history_input_account_root",
+        "profile_id",
+        "affecting_work_id",
+    ):
+        if type(value[field_name]) is not str or not value[field_name]:
+            raise ValueError(f"{path}.{field_name} must be non-empty text")
+    source_account_roots_root = value["source_account_roots_root"]
+    source_compilation_provenance_root = value[
+        "source_compilation_provenance_root"
+    ]
+    if source_account_roots_root is not None and (
+        type(source_account_roots_root) is not str
+        or not source_account_roots_root
+    ):
+        raise ValueError(f"{path}.source_account_roots_root must be text or null")
+    if source_compilation_provenance_root is not None and (
+        type(source_compilation_provenance_root) is not str
+        or not source_compilation_provenance_root
+    ):
+        raise ValueError(
+            f"{path}.source_compilation_provenance_root must be text or null"
+        )
+    if (
+        source_account_roots_root is None
+        and source_compilation_provenance_root is None
+    ):
+        raise ValueError(f"{path} requires source custody")
+    terminals = value["unresolved_terminals"]
+    if type(terminals) is not list or len(terminals) != influence_count:
+        raise ValueError(
+            f"{path}.unresolved_terminals must match the influence count"
+        )
+
+
 def _freeze_timeline_output_product(
     *,
     timelines: Mapping[LegalAddress, ProvisionTimeline],
@@ -8645,6 +8757,9 @@ def _freeze_timeline_output_product(
     _single_wave_sibling_source_negative_account_root: Callable[[bytes], str] = (
         _timeline_output_account_single_wave_sibling_source_negative_root
     ),
+    _zero_wave_influence_population_account_root: Callable[[bytes], str] = (
+        _timeline_output_account_zero_wave_influence_population_root
+    ),
     _serving_schema: str = _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA,
     _produced_schema: str = _TIMELINE_FROZEN_PRODUCED_OUTPUT_SCHEMA,
     _transformation_schema: str = _TIMELINE_FROZEN_TRANSFORMATION_SCHEMA,
@@ -8693,6 +8808,12 @@ def _freeze_timeline_output_product(
     _zero_wave_influence_composition_history_account_profile: str = (
         TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE
     ),
+    _zero_wave_influence_population_account_schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_POPULATION_ROOT_SCHEMA
+    ),
+    _zero_wave_influence_population_account_profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_POPULATION_ROOT_PROFILE
+    ),
     _ordinary_history_composition_history_account_schema: str = (
         TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_SCHEMA
     ),
@@ -8707,6 +8828,12 @@ def _freeze_timeline_output_product(
     ),
     _zero_wave_retained_influence_schema: str = (
         TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA
+    ),
+    _zero_wave_retained_influence_account_schema: str = (
+        TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_ACCOUNT_SCHEMA
+    ),
+    _zero_wave_retained_influence_population_schema: str = (
+        TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_POPULATION_SCHEMA
     ),
     _single_wave_sibling_source_negative_schema: str = (
         TIMELINE_CHECKED_HISTORY_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_SCHEMA
@@ -8732,6 +8859,7 @@ def _freeze_timeline_output_product(
     single_wave_composition_history_profile = False
     single_wave_sibling_source_negative_profile = False
     zero_wave_influence_composition_history_profile = False
+    zero_wave_influence_population_profile = False
     ordinary_history_composition_history_profile = False
     projection_waves: list[JsonValue] | None = None
     if composition_history_profile:
@@ -8751,85 +8879,98 @@ def _freeze_timeline_output_product(
             retained_influence = contribution_history_composition_projection.get(
                 "retained_unresolved_influence"
             )
-            if type(retained_influence) is not dict:
+            retained_influences = contribution_history_composition_projection.get(
+                "retained_unresolved_influences"
+            )
+            if retained_influence is not None:
+                _validate_zero_wave_retained_influence_wire(
+                    retained_influence,
+                    path="retained_unresolved_influence",
+                    schema=_zero_wave_retained_influence_schema,
+                )
+                zero_wave_influence_composition_history_profile = True
+            elif retained_influences is not None:
+                if type(retained_influences) is not dict:
+                    raise ValueError(
+                        "zero-wave influence population must be an exact object"
+                    )
+                population_fields = frozenset(
+                    {
+                        "schema",
+                        "population_root",
+                        "union_influence_account_root",
+                        "rows",
+                    }
+                )
+                if frozenset(retained_influences) != population_fields:
+                    raise ValueError(
+                        "zero-wave influence population fields are incomplete"
+                    )
+                if (
+                    retained_influences["schema"]
+                    != _zero_wave_retained_influence_population_schema
+                ):
+                    raise ValueError(
+                        "zero-wave influence population schema is incorrect"
+                    )
+                if type(retained_influences["population_root"]) is not str:
+                    raise ValueError(
+                        "zero-wave influence population root is incorrect"
+                    )
+                if (
+                    type(retained_influences["union_influence_account_root"])
+                    is not str
+                ):
+                    raise ValueError(
+                        "zero-wave influence union account root is incorrect"
+                    )
+                population_rows = retained_influences["rows"]
+                if type(population_rows) is not list or len(population_rows) < 2:
+                    raise ValueError(
+                        "zero-wave influence population requires at least two rows"
+                    )
+                for index, raw_row in enumerate(population_rows):
+                    row_path = f"retained_unresolved_influences.rows[{index}]"
+                    if type(raw_row) is not dict:
+                        raise ValueError(f"{row_path} must be an exact object")
+                    row = cast(dict[str, JsonValue], raw_row)
+                    if frozenset(row) != frozenset(
+                        {
+                            "schema",
+                            "source_work_id",
+                            "source_slot_order",
+                            "account_row_root",
+                            "retained_unresolved_influence",
+                        }
+                    ):
+                        raise ValueError(f"{row_path} fields are incomplete")
+                    if (
+                        row["schema"]
+                        != _zero_wave_retained_influence_account_schema
+                    ):
+                        raise ValueError(f"{row_path}.schema is incorrect")
+                    if (
+                        type(row["source_work_id"]) is not str
+                        or not row["source_work_id"]
+                    ):
+                        raise ValueError(f"{row_path}.source_work_id is incorrect")
+                    if (
+                        type(row["source_slot_order"]) is not int
+                        or row["source_slot_order"] < 0
+                    ):
+                        raise ValueError(f"{row_path}.source_slot_order is incorrect")
+                    if type(row["account_row_root"]) is not str:
+                        raise ValueError(f"{row_path}.account_row_root is incorrect")
+                    _validate_zero_wave_retained_influence_wire(
+                        row["retained_unresolved_influence"],
+                        path=f"{row_path}.retained_unresolved_influence",
+                        schema=_zero_wave_retained_influence_schema,
+                    )
+                zero_wave_influence_population_profile = True
+            else:
                 raise ValueError(
                     "zero-wave influence composition requires retained unresolved influence"
                 )
-            retained_fields = frozenset(retained_influence)
-            required_retained_fields = frozenset(
-                {
-                    "schema",
-                    "influence_account_root",
-                    "influence_count",
-                    "unresolved_terminals",
-                    "source_history_input_account_root",
-                    "profile_id",
-                    "affecting_work_id",
-                    "source_account_roots_root",
-                    "source_compilation_provenance_root",
-                }
-            )
-            if retained_fields != required_retained_fields:
-                raise ValueError(
-                    "zero-wave influence composition retained-influence fields are incomplete"
-                )
-            if retained_influence.get("schema") != _zero_wave_retained_influence_schema:
-                raise ValueError(
-                    "zero-wave influence composition retained-influence schema is incorrect"
-                )
-            influence_count = retained_influence.get("influence_count")
-            if type(influence_count) is not int or influence_count < 1:
-                raise ValueError(
-                    "zero-wave influence composition requires a positive retained influence count"
-                )
-            if type(retained_influence.get("influence_account_root")) is not str:
-                raise ValueError(
-                    "zero-wave influence composition requires an exact influence account root"
-                )
-            if type(retained_influence.get("source_history_input_account_root")) is not str:
-                raise ValueError(
-                    "zero-wave influence composition requires retained source-history custody"
-                )
-            if type(retained_influence.get("profile_id")) is not str:
-                raise ValueError(
-                    "zero-wave influence composition requires retained source-history profile custody"
-                )
-            if type(retained_influence.get("affecting_work_id")) is not str:
-                raise ValueError(
-                    "zero-wave influence composition requires retained source-history affecting-work custody"
-                )
-            source_account_roots_root = retained_influence.get("source_account_roots_root")
-            if source_account_roots_root is not None and type(source_account_roots_root) is not str:
-                raise ValueError(
-                    "zero-wave influence composition source-account roots must be exact or null"
-                )
-            source_compilation_provenance_root = retained_influence.get(
-                "source_compilation_provenance_root"
-            )
-            if (
-                source_compilation_provenance_root is not None
-                and type(source_compilation_provenance_root) is not str
-            ):
-                raise ValueError(
-                    "zero-wave influence composition source-compilation provenance must be exact or null"
-                )
-            if (
-                source_account_roots_root is None
-                and source_compilation_provenance_root is None
-            ):
-                raise ValueError(
-                    "zero-wave influence composition requires source-account or compilation provenance custody"
-                )
-            unresolved_terminals = retained_influence.get("unresolved_terminals")
-            if type(unresolved_terminals) is not list or not unresolved_terminals:
-                raise ValueError(
-                    "zero-wave influence composition requires reconstructible unresolved terminals"
-                )
-            if len(unresolved_terminals) != influence_count:
-                raise ValueError(
-                    "zero-wave influence composition influence count does not match unresolved terminals"
-                )
-            zero_wave_influence_composition_history_profile = True
         elif not ordinary_history_composition_history_profile:
             if projection_waves is None or type(projection_waves) is not list:
                 raise TypeError("composition output waves must be an exact list")
@@ -8956,6 +9097,8 @@ def _freeze_timeline_output_product(
         if ordinary_history_composition_history_profile
         else _single_wave_sibling_source_negative_account_schema
         if single_wave_sibling_source_negative_profile
+        else _zero_wave_influence_population_account_schema
+        if zero_wave_influence_population_profile
         else _zero_wave_influence_composition_history_account_schema
         if zero_wave_influence_composition_history_profile
         else _single_wave_composition_history_account_schema
@@ -8971,6 +9114,8 @@ def _freeze_timeline_output_product(
         if ordinary_history_composition_history_profile
         else _single_wave_sibling_source_negative_account_profile
         if single_wave_sibling_source_negative_profile
+        else _zero_wave_influence_population_account_profile
+        if zero_wave_influence_population_profile
         else _zero_wave_influence_composition_history_account_profile
         if zero_wave_influence_composition_history_profile
         else _single_wave_composition_history_account_profile
@@ -8986,6 +9131,8 @@ def _freeze_timeline_output_product(
         if ordinary_history_composition_history_profile
         else _single_wave_sibling_source_negative_account_root
         if single_wave_sibling_source_negative_profile
+        else _zero_wave_influence_population_account_root
+        if zero_wave_influence_population_profile
         else _zero_wave_influence_composition_history_account_root
         if zero_wave_influence_composition_history_profile
         else _single_wave_composition_history_account_root
@@ -13278,8 +13425,20 @@ class TimelineMapWorkspace:
             elif (
                 type(expected_waves_probe) is list
                 and len(expected_waves_probe) == 0
-                and type(history_composition_projection.get("retained_unresolved_influence"))
-                is dict
+                and (
+                    type(
+                        history_composition_projection.get(
+                            "retained_unresolved_influence"
+                        )
+                    )
+                    is dict
+                    or type(
+                        history_composition_projection.get(
+                            "retained_unresolved_influences"
+                        )
+                    )
+                    is dict
+                )
             ):
                 zero_wave_influence_composition = True
         if ordinary_history_composition:

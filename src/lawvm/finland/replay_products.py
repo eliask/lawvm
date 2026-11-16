@@ -88,6 +88,7 @@ from lawvm.core.timeline_results import (
     MaterializationLineagePlan,
     TimelineAbsenceAdmissionContext,
     TimelineCheckedTransitionHistoryInputAccount,
+    TimelineCheckedHistoryZeroWaveRetainedInfluenceAccount,
     TimelineCheckedHistoryComposition,
     TimelineCheckedHistoryCompositionExpectedPopulation,
     TimelineCheckedHistoryCompositionRunInput,
@@ -3649,12 +3650,12 @@ def _build_parent_zero_wave_influence_composition(
         timeline_temporal_event_occurrence_root,
     )
 
-    history_accounts = tuple(
-        terminal.source_compilation_history_account
+    history_terminals = tuple(
+        terminal
         for terminal in parent_input.source_terminals
         if terminal.source_compilation_history_account is not None
     )
-    if len(history_accounts) != 1:
+    if not history_terminals:
         raise _ParentZeroWaveInfluenceRefusal(
             path=(
                 "source_terminals.source_compilation_history_account"
@@ -3662,24 +3663,48 @@ def _build_parent_zero_wave_influence_composition(
             ),
             detail=(
                 "parent checked composition has zero original checked waves; "
-                "zero-wave influence-only composition requires exactly one "
+                "zero-wave influence-only composition requires at least one "
                 "retained source-compilation history account"
             ),
         )
-    retained_account = history_accounts[0]
-    if retained_account.influence_count < 1:
-        raise _ParentZeroWaveInfluenceRefusal(
-            path="source_terminals.source_compilation_history_account.influence_count",
-            detail=(
-                "zero-wave influence-only composition requires positive "
-                "retained unresolved influence"
-            ),
-        )
-    if retained_account.affected_work_id != parent_input.expected_population.parent_id:
-        raise _ParentZeroWaveInfluenceRefusal(
-            path="source_terminals.source_compilation_history_account.affected_work_id",
-            detail="zero-wave retained influence must join the parent affected work",
-        )
+    retained_account = None
+    retained_accounts: tuple[
+        TimelineCheckedHistoryZeroWaveRetainedInfluenceAccount, ...
+    ] = ()
+    if len(history_terminals) == 1:
+        retained_account = history_terminals[0].source_compilation_history_account
+        assert retained_account is not None
+    else:
+        rows: list[TimelineCheckedHistoryZeroWaveRetainedInfluenceAccount] = []
+        for terminal in sorted(history_terminals, key=lambda item: item.order_index):
+            account = terminal.source_compilation_history_account
+            assert account is not None
+            rows.append(
+                TimelineCheckedHistoryZeroWaveRetainedInfluenceAccount(
+                    source_work_id=terminal.source_work_id,
+                    source_slot_order=terminal.order_index,
+                    account=account,
+                )
+            )
+        retained_accounts = tuple(rows)
+    for account in (
+        (retained_account,)
+        if retained_account is not None
+        else tuple(row.account for row in retained_accounts)
+    ):
+        if account.influence_count < 1:
+            raise _ParentZeroWaveInfluenceRefusal(
+                path="source_terminals.source_compilation_history_account.influence_count",
+                detail=(
+                    "zero-wave influence-only composition requires positive "
+                    "retained unresolved influence"
+                ),
+            )
+        if account.affected_work_id != parent_input.expected_population.parent_id:
+            raise _ParentZeroWaveInfluenceRefusal(
+                path="source_terminals.source_compilation_history_account.affected_work_id",
+                detail="zero-wave retained influence must join the parent affected work",
+            )
 
     compiler_account = _build_timeline_compilation_input_account(
         base,
@@ -3763,6 +3788,7 @@ def _build_parent_zero_wave_influence_composition(
         waves=(),
         ordinary_intervals=(sole_interval,),
         retained_unresolved_influence_account=retained_account,
+        retained_unresolved_influence_accounts=retained_accounts,
     )
     composition = TimelineCheckedHistoryComposition(
         expected_population=expected_population,
@@ -3770,6 +3796,7 @@ def _build_parent_zero_wave_influence_composition(
         ordinary_intervals=(sole_interval,),
         parent_receiving_input=parent_input,
         retained_unresolved_influence_account=retained_account,
+        retained_unresolved_influence_accounts=retained_accounts,
     )
     return composition, expected_population
 

@@ -2066,6 +2066,9 @@ def _compile_timelines_owner(
         retained_influence_account = (
             checked_history_composition.retained_unresolved_influence_account
         )
+        retained_influence_accounts = (
+            checked_history_composition.retained_unresolved_influence_accounts
+        )
         sibling_source_negative = checked_history_composition.sibling_source_negative
         composition_accounts = tuple(
             wave.account for wave in checked_history_composition.waves
@@ -2073,6 +2076,7 @@ def _compile_timelines_owner(
         if (
             not composition_accounts
             and retained_influence_account is None
+            and not retained_influence_accounts
             and sibling_source_negative is None
         ):
             raise ValueError("checked-history composition has no intact wave accounts")
@@ -2082,6 +2086,18 @@ def _compile_timelines_owner(
                     "zero-wave retained influence composition refuses nonempty wave accounts"
                 )
             if retained_influence_account.affected_work_id != base.statute_id:
+                raise ValueError(
+                    "checked-history composition and compile base name different affected works"
+                )
+        elif retained_influence_accounts:
+            if composition_accounts or sibling_source_negative is not None:
+                raise ValueError(
+                    "zero-wave retained influence composition refuses nonempty wave accounts"
+                )
+            if any(
+                row.account.affected_work_id != base.statute_id
+                for row in retained_influence_accounts
+            ):
                 raise ValueError(
                     "checked-history composition and compile base name different affected works"
                 )
@@ -7082,6 +7098,9 @@ def _compile_timelines_ex_captured(
         retained_influence_account = (
             checked_history_composition.retained_unresolved_influence_account
         )
+        retained_influence_accounts = (
+            checked_history_composition.retained_unresolved_influence_accounts
+        )
         sibling_source_negative = checked_history_composition.sibling_source_negative
         history_accounts = tuple(
             wave.account for wave in checked_history_composition.waves
@@ -7089,6 +7108,7 @@ def _compile_timelines_ex_captured(
         if (
             not history_accounts
             and retained_influence_account is None
+            and not retained_influence_accounts
             and sibling_source_negative is None
         ):
             raise ValueError("checked history composition has no intact wave accounts")

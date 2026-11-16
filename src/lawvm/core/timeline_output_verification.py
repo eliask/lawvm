@@ -19,7 +19,7 @@ import datetime as _checker_datetime
 from enum import StrEnum
 from hashlib import sha256 as _checker_sha256
 import json as _checker_json
-from typing import TYPE_CHECKING, Mapping, Never, Protocol, Sequence, TypeIs, final
+from typing import TYPE_CHECKING, Mapping, Never, Protocol, Sequence, TypeIs, cast, final
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import (
@@ -72,6 +72,13 @@ _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_OUTPUT_ACCOUNT_PROFILE = (
     "timeline.output_account.complete_declared_output_account."
     "checked_history_single_wave_sibling_source_negative.v13"
 )
+_ZERO_WAVE_INFLUENCE_POPULATION_OUTPUT_ACCOUNT_SCHEMA = (
+    "timeline.output_account_root.internal.v14"
+)
+_ZERO_WAVE_INFLUENCE_POPULATION_OUTPUT_ACCOUNT_PROFILE = (
+    "timeline.output_account.complete_declared_output_account."
+    "checked_history_zero_wave_influence_population.v14"
+)
 _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_SCHEMA = (
     "timeline.checked_history_single_wave_sibling_source_negative.internal.v1"
 )
@@ -85,6 +92,29 @@ _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_FIELDS = frozenset(
 )
 _ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA = (
     "timeline.checked_history_zero_wave_retained_influence.internal.v1"
+)
+_ZERO_WAVE_RETAINED_INFLUENCE_ACCOUNT_SCHEMA = (
+    "timeline.checked_history_zero_wave_retained_influence_account.internal.v1"
+)
+_ZERO_WAVE_RETAINED_INFLUENCE_POPULATION_SCHEMA = (
+    "timeline.checked_history_zero_wave_retained_influence_population.internal.v1"
+)
+_ZERO_WAVE_RETAINED_INFLUENCE_ACCOUNT_FIELDS = frozenset(
+    {
+        "schema",
+        "source_work_id",
+        "source_slot_order",
+        "account_row_root",
+        "retained_unresolved_influence",
+    }
+)
+_ZERO_WAVE_RETAINED_INFLUENCE_POPULATION_FIELDS = frozenset(
+    {
+        "schema",
+        "population_root",
+        "union_influence_account_root",
+        "rows",
+    }
 )
 _ZERO_WAVE_RETAINED_INFLUENCE_FIELDS = frozenset(
     {
@@ -8459,13 +8489,13 @@ def _reconstruct_influence_account_root_from_unresolved_terminal_rows(
     )
 
 
-def _reconstruct_zero_wave_retained_unresolved_influence(
+def _reconstruct_zero_wave_retained_influence_detail(
     retained_influence_value: Primitive,
     *,
     path: str,
     affected_work_id: str,
     code: TimelineOutputVerificationDisagreementCode,
-) -> str:
+) -> _ReconstructedInfluenceAccount:
     """Reconstruct retained unresolved influence from terminal bodies.
 
     Mirrors ``derive_timeline_required_effect_influence`` over the retained
@@ -8656,7 +8686,187 @@ def _reconstruct_zero_wave_retained_unresolved_influence(
             f"{path}.source_history_input_account_root",
             "source-history account root does not reconstruct from retained unresolved terminals",
         )
-    return expected_influence_account_root
+    return reconstructed_influence
+
+
+def _reconstruct_zero_wave_retained_unresolved_influence(
+    retained_influence_value: Primitive,
+    *,
+    path: str,
+    affected_work_id: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> str:
+    return _reconstruct_zero_wave_retained_influence_detail(
+        retained_influence_value,
+        path=path,
+        affected_work_id=affected_work_id,
+        code=code,
+    ).influence_account_root
+
+
+def _reconstruct_zero_wave_retained_influence_population(
+    population_value: Primitive,
+    *,
+    path: str,
+    affected_work_id: str,
+    code: TimelineOutputVerificationDisagreementCode,
+) -> tuple[str, str]:
+    population = _mapping(
+        population_value,
+        path=path,
+        fields=_ZERO_WAVE_RETAINED_INFLUENCE_POPULATION_FIELDS,
+        code=code,
+    )
+    if population["schema"] != _ZERO_WAVE_RETAINED_INFLUENCE_POPULATION_SCHEMA:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+            f"{path}.schema",
+            "zero-wave retained-influence population schema is unsupported",
+        )
+    carried_population_root = _root(
+        population["population_root"],
+        path=f"{path}.population_root",
+        code=code,
+    )
+    carried_union_root = _root(
+        population["union_influence_account_root"],
+        path=f"{path}.union_influence_account_root",
+        code=code,
+    )
+    rows = _list(population["rows"], path=f"{path}.rows", code=code)
+    if len(rows) < 2:
+        _fail(
+            code,
+            f"{path}.rows",
+            "zero-wave retained-influence population requires at least two rows",
+        )
+    row_roots: list[str] = []
+    union_rows: list[tuple[str, str]] = []
+    for index, raw_row in enumerate(rows):
+        row_path = f"{path}.rows[{index}]"
+        row = _mapping(
+            raw_row,
+            path=row_path,
+            fields=_ZERO_WAVE_RETAINED_INFLUENCE_ACCOUNT_FIELDS,
+            code=code,
+        )
+        if row["schema"] != _ZERO_WAVE_RETAINED_INFLUENCE_ACCOUNT_SCHEMA:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+                f"{row_path}.schema",
+                "zero-wave retained-influence account schema is unsupported",
+            )
+        source_work_id = _history_input_anchor_text(
+            row["source_work_id"],
+            path=f"{row_path}.source_work_id",
+            code=code,
+        )
+        source_slot_order = _integer(
+            row["source_slot_order"],
+            path=f"{row_path}.source_slot_order",
+            minimum=0,
+            code=code,
+        )
+        nested = _mapping(
+            row["retained_unresolved_influence"],
+            path=f"{row_path}.retained_unresolved_influence",
+            fields=_ZERO_WAVE_RETAINED_INFLUENCE_FIELDS,
+            code=code,
+        )
+        nested_affecting_work_id = _history_input_anchor_text(
+            nested["affecting_work_id"],
+            path=f"{row_path}.retained_unresolved_influence.affecting_work_id",
+            code=code,
+        )
+        if nested_affecting_work_id != source_work_id:
+            _fail(
+                code,
+                f"{row_path}.retained_unresolved_influence.affecting_work_id",
+                "retained influence row affecting work differs from its source slot",
+            )
+        detail = _reconstruct_zero_wave_retained_influence_detail(
+            nested,
+            path=f"{row_path}.retained_unresolved_influence",
+            affected_work_id=affected_work_id,
+            code=code,
+        )
+        nested_count = _integer(
+            nested["influence_count"],
+            path=f"{row_path}.retained_unresolved_influence.influence_count",
+            minimum=1,
+            code=code,
+        )
+        source_history_root = _root(
+            nested["source_history_input_account_root"],
+            path=(
+                f"{row_path}.retained_unresolved_influence."
+                "source_history_input_account_root"
+            ),
+            code=code,
+        )
+        expected_row_root = _identity_hash(
+            {
+                "schema": _ZERO_WAVE_RETAINED_INFLUENCE_ACCOUNT_SCHEMA,
+                "source_work_id": source_work_id,
+                "source_slot_order": source_slot_order,
+                "history_input_account_root": source_history_root,
+                "influence_account_root": detail.influence_account_root,
+                "influence_count": nested_count,
+            }
+        )
+        supplied_row_root = _root(
+            row["account_row_root"],
+            path=f"{row_path}.account_row_root",
+            code=code,
+        )
+        if supplied_row_root != expected_row_root:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+                f"{row_path}.account_row_root",
+                "retained influence row root does not reconstruct",
+            )
+        row_roots.append(expected_row_root)
+        union_rows.extend(
+            (derived.terminal_root, derived.influence_root)
+            for derived in detail.derived_rows
+        )
+    expected_population_root = _identity_hash(
+        {
+            "schema": _ZERO_WAVE_RETAINED_INFLUENCE_POPULATION_SCHEMA,
+            "account_row_roots": row_roots,
+        }
+    )
+    if carried_population_root != expected_population_root:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            f"{path}.population_root",
+            "retained influence population root does not reconstruct",
+        )
+    ordered_union = sorted(union_rows, key=lambda item: item[0])
+    terminal_roots = [terminal_root for terminal_root, _ in ordered_union]
+    if len(terminal_roots) != len(set(terminal_roots)):
+        _fail(
+            code,
+            f"{path}.rows",
+            "retained influence population contains duplicate terminal roots",
+        )
+    expected_union_root = _identity_hash(
+        {
+            "schema": _INFLUENCE_ACCOUNT_SCHEMA,
+            "affected_work_id": affected_work_id,
+            "influence_count": len(ordered_union),
+            "influence_roots": [
+                influence_root for _, influence_root in ordered_union
+            ],
+        }
+    )
+    if carried_union_root != expected_union_root:
+        _fail(
+            TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
+            f"{path}.union_influence_account_root",
+            "retained influence population union root does not reconstruct",
+        )
+    return expected_population_root, expected_union_root
 
 
 _ORDINARY_HISTORY_PROCESS_SOURCE_SUBJECT_SCHEMA = (
@@ -10313,6 +10523,220 @@ def _ordinary_history_composition_relations(
             )
 
 
+class _CompositionProjectionDisagreement(Exception):
+    def __init__(self, path: str, detail: str) -> None:
+        self.path = path
+        self.detail = detail
+        super().__init__(detail)
+
+
+def _zero_wave_composition_output_profile(
+    expected_projection: dict[str, Primitive],
+) -> tuple[str, str]:
+    if "sibling_source_negative" in expected_projection:
+        raise _CompositionProjectionDisagreement(
+            "expected.checked_history_composition.sibling_source_negative",
+            "zero-wave composition refuses a sibling source-negative beside empty waves",
+        )
+    population_value = expected_projection.get("retained_unresolved_influences")
+    if type(population_value) is dict:
+        population = cast(dict[str, Primitive], population_value)
+        path = "expected.checked_history_composition.retained_unresolved_influences"
+        if frozenset(population) != _ZERO_WAVE_RETAINED_INFLUENCE_POPULATION_FIELDS:
+            raise _CompositionProjectionDisagreement(
+                path,
+                "retained influence population fields do not match the closed schema",
+            )
+        if population.get("schema") != _ZERO_WAVE_RETAINED_INFLUENCE_POPULATION_SCHEMA:
+            raise _CompositionProjectionDisagreement(
+                f"{path}.schema",
+                "zero-wave retained-influence population schema is unsupported",
+            )
+        if type(population.get("population_root")) is not str:
+            raise _CompositionProjectionDisagreement(
+                f"{path}.population_root",
+                "zero-wave retained-influence population requires its root",
+            )
+        if type(population.get("union_influence_account_root")) is not str:
+            raise _CompositionProjectionDisagreement(
+                f"{path}.union_influence_account_root",
+                "zero-wave retained-influence population requires its union root",
+            )
+        rows = population.get("rows")
+        if type(rows) is not list or len(rows) < 2:
+            raise _CompositionProjectionDisagreement(
+                f"{path}.rows",
+                "zero-wave retained-influence population requires at least two rows",
+            )
+        slot_orders: list[int] = []
+        source_works: list[str] = []
+        for index, raw_row in enumerate(rows):
+            row_path = f"{path}.rows[{index}]"
+            if type(raw_row) is not dict:
+                raise _CompositionProjectionDisagreement(
+                    row_path,
+                    "retained influence row must be an exact object",
+                )
+            row = cast(dict[str, Primitive], raw_row)
+            if (
+                frozenset(row)
+                != _ZERO_WAVE_RETAINED_INFLUENCE_ACCOUNT_FIELDS
+            ):
+                raise _CompositionProjectionDisagreement(
+                    row_path,
+                    "retained influence row fields do not match the closed schema",
+                )
+            if row.get("schema") != _ZERO_WAVE_RETAINED_INFLUENCE_ACCOUNT_SCHEMA:
+                raise _CompositionProjectionDisagreement(
+                    f"{row_path}.schema",
+                    "retained influence row schema is unsupported",
+                )
+            source_work_id = row.get("source_work_id")
+            if type(source_work_id) is not str or not source_work_id:
+                raise _CompositionProjectionDisagreement(
+                    f"{row_path}.source_work_id",
+                    "retained influence row requires its source work",
+                )
+            slot_order = row.get("source_slot_order")
+            if type(slot_order) is not int or slot_order < 0:
+                raise _CompositionProjectionDisagreement(
+                    f"{row_path}.source_slot_order",
+                    "retained influence row requires a non-negative slot order",
+                )
+            if type(row.get("account_row_root")) is not str:
+                raise _CompositionProjectionDisagreement(
+                    f"{row_path}.account_row_root",
+                    "retained influence row requires its account root",
+                )
+            nested_value = row.get("retained_unresolved_influence")
+            if type(nested_value) is not dict:
+                raise _CompositionProjectionDisagreement(
+                    f"{row_path}.retained_unresolved_influence",
+                    "retained influence row lacks its closed influence object",
+                )
+            nested = cast(dict[str, Primitive], nested_value)
+            if frozenset(nested) != _ZERO_WAVE_RETAINED_INFLUENCE_FIELDS:
+                raise _CompositionProjectionDisagreement(
+                    f"{row_path}.retained_unresolved_influence",
+                    "retained influence row lacks its closed influence object",
+                )
+            if nested.get("schema") != _ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA:
+                raise _CompositionProjectionDisagreement(
+                    f"{row_path}.retained_unresolved_influence.schema",
+                    "retained influence row schema is unsupported",
+                )
+            count = nested.get("influence_count")
+            terminals = nested.get("unresolved_terminals")
+            if (
+                type(count) is not int
+                or count < 1
+                or type(terminals) is not list
+                or len(terminals) != count
+            ):
+                raise _CompositionProjectionDisagreement(
+                    f"{row_path}.retained_unresolved_influence.influence_count",
+                    "retained influence row count does not match its terminals",
+                )
+            if type(nested.get("influence_account_root")) is not str:
+                raise _CompositionProjectionDisagreement(
+                    f"{row_path}.retained_unresolved_influence.influence_account_root",
+                    "retained influence row requires an influence account root",
+                )
+            if type(nested.get("source_history_input_account_root")) is not str:
+                raise _CompositionProjectionDisagreement(
+                    f"{row_path}.retained_unresolved_influence.source_history_input_account_root",
+                    "retained influence row requires source-history custody",
+                )
+            if type(nested.get("profile_id")) is not str:
+                raise _CompositionProjectionDisagreement(
+                    f"{row_path}.retained_unresolved_influence.profile_id",
+                    "retained influence row requires its profile",
+                )
+            affecting = nested.get("affecting_work_id")
+            if affecting != source_work_id:
+                raise _CompositionProjectionDisagreement(
+                    f"{row_path}.retained_unresolved_influence.affecting_work_id",
+                    "retained influence row affecting work differs from its source slot",
+                )
+            source_account_roots_root = nested.get("source_account_roots_root")
+            provenance_root = nested.get("source_compilation_provenance_root")
+            if (
+                source_account_roots_root is None
+                and provenance_root is None
+            ):
+                raise _CompositionProjectionDisagreement(
+                    f"{row_path}.retained_unresolved_influence",
+                    "retained influence row requires source custody",
+                )
+            slot_orders.append(slot_order)
+            source_works.append(source_work_id)
+        if (
+            slot_orders != sorted(slot_orders)
+            or len(slot_orders) != len(set(slot_orders))
+            or len(source_works) != len(set(source_works))
+        ):
+            raise _CompositionProjectionDisagreement(
+                f"{path}.rows",
+                "retained influence row order or source identity is not unique",
+            )
+        return (
+            _ZERO_WAVE_INFLUENCE_POPULATION_OUTPUT_ACCOUNT_SCHEMA,
+            _ZERO_WAVE_INFLUENCE_POPULATION_OUTPUT_ACCOUNT_PROFILE,
+        )
+    path = "expected.checked_history_composition.retained_unresolved_influence"
+    retained_influence = expected_projection.get("retained_unresolved_influence")
+    if not _is_exact_mapping(retained_influence):
+        raise _CompositionProjectionDisagreement(
+            path,
+            "zero-wave composition requires retained unresolved influence",
+        )
+    if frozenset(retained_influence) != _ZERO_WAVE_RETAINED_INFLUENCE_FIELDS:
+        raise _CompositionProjectionDisagreement(
+            path,
+            "retained unresolved influence mapping fields do not match the closed schema",
+        )
+    if retained_influence.get("schema") != _ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA:
+        raise _CompositionProjectionDisagreement(
+            f"{path}.schema",
+            "zero-wave retained-influence schema is unsupported",
+        )
+    count = retained_influence.get("influence_count")
+    terminals = retained_influence.get("unresolved_terminals")
+    if (
+        type(count) is not int
+        or count < 1
+        or type(terminals) is not list
+        or len(terminals) != count
+    ):
+        raise _CompositionProjectionDisagreement(
+            f"{path}.influence_count",
+            "zero-wave composition requires positive reconstructible influence",
+        )
+    for field_name in (
+        "influence_account_root",
+        "source_history_input_account_root",
+        "profile_id",
+        "affecting_work_id",
+    ):
+        if type(retained_influence.get(field_name)) is not str:
+            raise _CompositionProjectionDisagreement(
+                f"{path}.{field_name}",
+                "zero-wave composition requires retained account custody",
+            )
+    if (
+        retained_influence.get("source_account_roots_root") is None
+        and retained_influence.get("source_compilation_provenance_root") is None
+    ):
+        raise _CompositionProjectionDisagreement(
+            path,
+            "zero-wave composition requires source-account or compilation provenance custody",
+        )
+    return (
+        _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+        _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
+    )
+
+
 def _composition_history_relations(
     account: dict[str, Primitive],
     *,
@@ -10341,6 +10765,12 @@ def _composition_history_relations(
         and account_profile
         == _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
     )
+    zero_wave_influence_population_profile = (
+        account_schema
+        == _ZERO_WAVE_INFLUENCE_POPULATION_OUTPUT_ACCOUNT_SCHEMA
+        and account_profile
+        == _ZERO_WAVE_INFLUENCE_POPULATION_OUTPUT_ACCOUNT_PROFILE
+    )
     single_wave_sibling_profile = (
         account_schema == _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_OUTPUT_ACCOUNT_SCHEMA
         and account_profile
@@ -10368,6 +10798,10 @@ def _composition_history_relations(
         composition_fields = composition_fields | {
             "retained_unresolved_influence"
         }
+    elif zero_wave_influence_population_profile:
+        composition_fields = composition_fields | {
+            "retained_unresolved_influences"
+        }
     elif single_wave_sibling_profile:
         composition_fields = composition_fields | {"sibling_source_negative"}
     expected_value = _decode(
@@ -10380,7 +10814,12 @@ def _composition_history_relations(
         fields=composition_fields,
         code=code,
     )
-    if expected["schema"] != "timeline.checked_history_composition_output.v1":
+    expected_output_schema = (
+        "timeline.checked_history_composition_output.v2"
+        if zero_wave_influence_population_profile
+        else "timeline.checked_history_composition_output.v1"
+    )
+    if expected["schema"] != expected_output_schema:
         _fail(code, f"{path}.schema", "composition output schema is unsupported")
     if account.get("checked_transition_history_composition") != expected:
         _fail(
@@ -10441,6 +10880,7 @@ def _composition_history_relations(
         code=code,
     )
     reconstructed_influence_account_root: str | None = None
+    reconstructed_retained_influence_population_root: str | None = None
     sibling_source_work_id: str | None = None
     sibling_source_slot_order: int | None = None
     sibling_history_root: str | None = None
@@ -10477,6 +10917,21 @@ def _composition_history_relations(
         cardinality_detail = (
             "zero-wave influence composition requires zero waves, one ordinary "
             "interval, and reconstructible retained unresolved influence"
+        )
+    elif zero_wave_influence_population_profile:
+        (
+            reconstructed_retained_influence_population_root,
+            reconstructed_influence_account_root,
+        ) = _reconstruct_zero_wave_retained_influence_population(
+            expected["retained_unresolved_influences"],
+            path=f"{path}.retained_unresolved_influences",
+            affected_work_id=affected_work_id,
+            code=code,
+        )
+        valid_cardinality = len(wave_rows) == 0 and len(interval_rows) == 1
+        cardinality_detail = (
+            "zero-wave influence population requires zero waves, one ordinary "
+            "interval, and reconstructible per-source retained influence"
         )
     elif single_wave_sibling_profile:
         sibling_path = f"{path}.sibling_source_negative"
@@ -11201,6 +11656,26 @@ def _composition_history_relations(
         composition_preimage["influence_account_root"] = (
             reconstructed_influence_account_root
         )
+    if zero_wave_influence_population_profile:
+        if (
+            reconstructed_influence_account_root is None
+            or reconstructed_retained_influence_population_root is None
+        ):
+            raise RuntimeError(
+                "zero-wave influence population lost its reconstructed roots"
+            )
+        for preimage in (expected_population_preimage, composition_preimage):
+            preimage["schema"] = (
+                "timeline.checked_history_composition_expected_population.v2"
+                if preimage is expected_population_preimage
+                else "timeline.checked_history_composition.internal.v2"
+            )
+            preimage["retained_influence_population_root"] = (
+                reconstructed_retained_influence_population_root
+            )
+            preimage["union_influence_account_root"] = (
+                reconstructed_influence_account_root
+            )
     if single_wave_sibling_profile:
         if (
             reconstructed_influence_account_root is None
@@ -12084,6 +12559,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
         ),
         (
+            _ZERO_WAVE_INFLUENCE_POPULATION_OUTPUT_ACCOUNT_SCHEMA,
+            _ZERO_WAVE_INFLUENCE_POPULATION_OUTPUT_ACCOUNT_PROFILE,
+        ),
+        (
             _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
             _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
         ),
@@ -12233,6 +12712,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
         ),
         (
+            _ZERO_WAVE_INFLUENCE_POPULATION_OUTPUT_ACCOUNT_SCHEMA,
+            _ZERO_WAVE_INFLUENCE_POPULATION_OUTPUT_ACCOUNT_PROFILE,
+        ),
+        (
             _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
             _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
         ),
@@ -12321,6 +12804,7 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
         _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
         _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+        _ZERO_WAVE_INFLUENCE_POPULATION_OUTPUT_ACCOUNT_SCHEMA,
         _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_OUTPUT_ACCOUNT_SCHEMA,
     }:
         _composition_history_relations(
@@ -12597,103 +13081,13 @@ def bind_checked_history_input_to_frozen_output(
                     "expected.checked_history_composition.sibling_source_negative",
                     "zero-wave composition refuses a sibling source-negative beside empty waves",
                 )
-            retained_influence_path = (
-                "expected.checked_history_composition.retained_unresolved_influence"
-            )
-            retained_influence_value = expected_projection.get(
-                "retained_unresolved_influence"
-            )
-            if not _is_exact_mapping(retained_influence_value):
-                return disagree(
-                    retained_influence_path,
-                    "zero-wave composition requires retained unresolved influence",
-                )
-            retained_influence = retained_influence_value
-            if frozenset(retained_influence) != _ZERO_WAVE_RETAINED_INFLUENCE_FIELDS:
-                return disagree(
-                    retained_influence_path,
-                    "retained unresolved influence mapping fields do not match the closed schema",
-                )
-            if retained_influence.get("schema") != _ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA:
-                return disagree(
-                    f"{retained_influence_path}.schema",
-                    "zero-wave retained-influence schema is unsupported",
-                )
-            influence_count = retained_influence.get("influence_count")
-            if type(influence_count) is not int or influence_count < 1:
-                return disagree(
-                    f"{retained_influence_path}.influence_count",
-                    "zero-wave composition requires positive retained unresolved influence",
-                )
-            influence_account_root = retained_influence.get("influence_account_root")
-            if type(influence_account_root) is not str:
-                return disagree(
-                    f"{retained_influence_path}.influence_account_root",
-                    "zero-wave composition requires an exact retained influence account root",
-                )
-            source_history_root = retained_influence.get(
-                "source_history_input_account_root"
-            )
-            if type(source_history_root) is not str:
-                return disagree(
-                    f"{retained_influence_path}.source_history_input_account_root",
-                    "zero-wave composition requires retained source-history custody",
-                )
-            if type(retained_influence.get("profile_id")) is not str:
-                return disagree(
-                    f"{retained_influence_path}.profile_id",
-                    "zero-wave composition requires retained source-history profile custody",
-                )
-            if type(retained_influence.get("affecting_work_id")) is not str:
-                return disagree(
-                    f"{retained_influence_path}.affecting_work_id",
-                    "zero-wave composition requires retained source-history affecting-work custody",
-                )
-            source_account_roots_root = retained_influence.get(
-                "source_account_roots_root"
-            )
-            if source_account_roots_root is not None and type(
-                source_account_roots_root
-            ) is not str:
-                return disagree(
-                    f"{retained_influence_path}.source_account_roots_root",
-                    "zero-wave composition source-account roots must be exact or null",
-                )
-            source_compilation_provenance_root = retained_influence.get(
-                "source_compilation_provenance_root"
-            )
-            if source_compilation_provenance_root is not None and type(
-                source_compilation_provenance_root
-            ) is not str:
-                return disagree(
-                    f"{retained_influence_path}.source_compilation_provenance_root",
-                    "zero-wave composition source-compilation provenance must be exact or null",
-                )
-            if (
-                source_account_roots_root is None
-                and source_compilation_provenance_root is None
-            ):
-                return disagree(
-                    retained_influence_path,
-                    "zero-wave composition requires source-account or compilation provenance custody",
-                )
-            unresolved_terminals = retained_influence.get("unresolved_terminals")
-            if type(unresolved_terminals) is not list or not unresolved_terminals:
-                return disagree(
-                    f"{retained_influence_path}.unresolved_terminals",
-                    "zero-wave composition requires reconstructible unresolved terminals",
-                )
-            if len(unresolved_terminals) != influence_count:
-                return disagree(
-                    f"{retained_influence_path}.influence_count",
-                    "retained influence count does not equal the unresolved terminal population",
-                )
-            expected_account_schema = (
-                _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
-            )
-            expected_account_profile = (
-                _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
-            )
+            try:
+                (
+                    expected_account_schema,
+                    expected_account_profile,
+                ) = _zero_wave_composition_output_profile(expected_projection)
+            except _CompositionProjectionDisagreement as exc:
+                return disagree(exc.path, exc.detail)
         elif len(expected_wave_rows) == 1:
             sibling_value = expected_projection.get("sibling_source_negative")
             if sibling_value is None:

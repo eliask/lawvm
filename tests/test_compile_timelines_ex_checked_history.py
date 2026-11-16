@@ -3076,6 +3076,206 @@ def test_typed_zero_wave_composition_compiles_freezes_and_verifies_v11() -> None
     assert type(verification) is TimelineOutputVerificationAgreement
 
 
+def test_zero_wave_plural_retained_influence_reaches_v14_freeze_and_verify() -> None:
+    """Two influence-only source accounts compose without inventing a wave."""
+
+    from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
+    from lawvm.core.timeline_results import (
+        TimelineCheckedHistoryZeroWaveRetainedInfluenceAccount,
+        TimelineHistoryCompositionOrdinaryInterval,
+        timeline_checked_history_composition_output_projection,
+    )
+
+    kind = TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+    affecting_a = _AFFECTING
+    affecting_b = _AFFECTING + "-b"
+    terminal_a = _unresolved(kind, tag="typedzw-pop-a")
+    terminal_b = _unresolved(
+        kind,
+        tag="typedzw-pop-b",
+        overrides={"affecting_work_id": affecting_b},
+    )
+    account_a = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=_PROFILE,
+        affecting_work_id=affecting_a,
+        affected_work_id=_AFFECTED,
+        member_terminals=(terminal_a,),
+        account_residual_terminals=(),
+        source_account_roots=None,
+        source_compilation_provenance=_compilation_roots(terminal=terminal_a),
+        schema=(
+            _timeline_results_for_schema._TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        ),
+    )
+    account_b = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=_PROFILE,
+        affecting_work_id=affecting_b,
+        affected_work_id=_AFFECTED,
+        member_terminals=(terminal_b,),
+        account_residual_terminals=(),
+        source_account_roots=None,
+        source_compilation_provenance=_compilation_roots(
+            terminal=terminal_b,
+            affecting_work_id=affecting_b,
+        ),
+        schema=(
+            _timeline_results_for_schema._TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        ),
+    )
+    rows = (
+        TimelineCheckedHistoryZeroWaveRetainedInfluenceAccount(
+            source_work_id=affecting_a,
+            source_slot_order=0,
+            account=account_a,
+        ),
+        TimelineCheckedHistoryZeroWaveRetainedInfluenceAccount(
+            source_work_id=affecting_b,
+            source_slot_order=1,
+            account=account_b,
+        ),
+    )
+    base = _statute(statute_id=_AFFECTED)
+    legacy = timeline_module._build_timeline_compilation_input_account(
+        base,
+        (),
+        base_date="",
+        base_enacted_date="",
+        label_norm=None,
+        label_normalization_policy_id=None,
+        temporal_events=(),
+        authority_context=DEFAULT_ENACTED_CONTEXT,
+        authorizations=(),
+        migration_events=(),
+    )
+    base_snapshot = legacy.base_root
+    sole_interval = TimelineHistoryCompositionOrdinaryInterval(
+        before_source_subject_root=None,
+        after_source_subject_root=None,
+        before_state_root=base_snapshot,
+        after_state_root=base_snapshot,
+        before_revision=0,
+        after_revision=0,
+        operation_occurrence_roots=(),
+        temporal_event_occurrence_roots=(),
+        migration_event_occurrence_roots=(),
+    )
+    source_run_root = timeline_identity_hash(
+        {
+            "schema": "timeline.checked_history_composition_source_run.v1",
+            "selected_source_work_ids": [],
+            "source_subject_roots": [],
+        }
+    )
+    expected = TimelineCheckedHistoryCompositionExpectedPopulation(
+        affected_work_id=_AFFECTED,
+        source_run_root=source_run_root,
+        compiler_input_account_root=legacy.account_root,
+        base_value_root=legacy.base_root,
+        base_snapshot_root=base_snapshot,
+        base_revision=0,
+        final_snapshot_root=base_snapshot,
+        final_revision=0,
+        waves=(),
+        ordinary_intervals=(sole_interval,),
+        retained_unresolved_influence_accounts=rows,
+    )
+    composition = TimelineCheckedHistoryComposition(
+        expected_population=expected,
+        waves=(),
+        ordinary_intervals=(sole_interval,),
+        retained_unresolved_influence_accounts=rows,
+    )
+    projection = timeline_checked_history_composition_output_projection(
+        composition,
+        expected_population=expected,
+    )
+    assert projection["schema"] == "timeline.checked_history_composition_output.v2"
+    assert projection["waves"] == []
+    population = projection["retained_unresolved_influences"]
+    assert type(population) is dict
+    assert len(population["rows"]) == 2
+    compiled = compile_timelines_ex(
+        base,
+        [],
+        checked_history_composition=composition,
+        checked_history_composition_expected_population=expected,
+    )
+    assert compiled.required_effect_influence_account is not None
+    assert compiled.required_effect_influence_account.influence_count == 2
+    assert compiled.frozen_output_product is not None
+    product = compiled.frozen_output_product
+    assert (
+        product.root_inventory.output_account.schema
+        == timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_POPULATION_ROOT_SCHEMA
+    )
+    assert (
+        product.root_inventory.output_account.profile
+        == timeline_occurrence.TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_POPULATION_ROOT_PROFILE
+    )
+    verification = verify_timeline_frozen_output(product)
+    assert type(verification) is TimelineOutputVerificationAgreement
+
+
+def test_zero_wave_plural_retained_influence_refuses_reversed_slot_order() -> None:
+    from lawvm.core.timeline_results import (
+        TimelineCheckedHistoryZeroWaveRetainedInfluenceAccount,
+        _validate_zero_wave_retained_influence_population,
+    )
+
+    kind = TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+    affecting_a = _AFFECTING
+    affecting_b = _AFFECTING + "-b"
+    terminal_a = _unresolved(kind, tag="typedzw-order-a")
+    terminal_b = _unresolved(
+        kind,
+        tag="typedzw-order-b",
+        overrides={"affecting_work_id": affecting_b},
+    )
+    account_a = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=_PROFILE,
+        affecting_work_id=affecting_a,
+        affected_work_id=_AFFECTED,
+        member_terminals=(terminal_a,),
+        account_residual_terminals=(),
+        source_account_roots=None,
+        source_compilation_provenance=_compilation_roots(terminal=terminal_a),
+        schema=(
+            _timeline_results_for_schema._TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        ),
+    )
+    account_b = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=_PROFILE,
+        affecting_work_id=affecting_b,
+        affected_work_id=_AFFECTED,
+        member_terminals=(terminal_b,),
+        account_residual_terminals=(),
+        source_account_roots=None,
+        source_compilation_provenance=_compilation_roots(
+            terminal=terminal_b,
+            affecting_work_id=affecting_b,
+        ),
+        schema=(
+            _timeline_results_for_schema._TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        ),
+    )
+    with pytest.raises(ValueError, match="slot order"):
+        _validate_zero_wave_retained_influence_population(
+            (
+                TimelineCheckedHistoryZeroWaveRetainedInfluenceAccount(
+                    source_work_id=affecting_a,
+                    source_slot_order=1,
+                    account=account_a,
+                ),
+                TimelineCheckedHistoryZeroWaveRetainedInfluenceAccount(
+                    source_work_id=affecting_b,
+                    source_slot_order=0,
+                    account=account_b,
+                ),
+            ),
+            affected_work_id=_AFFECTED,
+        )
+
+
 def test_zero_wave_locally_unchanged_interval_disagrees_when_revision_leaves_base_final_pair() -> None:
     """A zero-wave interval equal to its expectation still must join base and final."""
 
