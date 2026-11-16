@@ -613,27 +613,25 @@ def _complete_all_outside_population(
     )
 
 
-def _outside_only_forward_without_selected_family(
+def eligibility_population_forwards_to_outside_ordinary(
     *,
     denominator: SourceExpressionDenominatorAccount,
-    eligibility: FinlandParserDenominatorEligibilityAgreement,
-    normalized: tuple[AmendmentOp, ...],
+    eligibility_account: FinlandExactWholeSectionReplaceEligibilityAccount,
 ) -> bool:
-    """Forward the incumbent ordinary stream when no selected-family custody exists.
+    """Say whether no selected-family custody exists for this population.
 
-    Complete Outside populations use `_complete_all_outside_population`. This
-    path covers Outside units beside neighbouring selection-withheld /
-    selection-unavailable in-profile expressions: nothing is eligible or
-    contradicted, so selected-family exclusion never took custody and the
-    ordinary stream remains the incumbent owner. ACTION_OUTSIDE_REPLACE with
-    bound occurrences remains Outside and may forward here. Residual
-    terminals must themselves be Outside, or an accounted
+    This is the population-level predicate shared by the partition owner and
+    the source-compilation influence projection. Complete Outside populations
+    use `_complete_all_outside_population`; this path covers Outside units
+    beside neighbouring selection-withheld / selection-unavailable in-profile
+    expressions. Nothing is eligible or contradicted, so selected-family
+    exclusion never took custody and the ordinary stream remains the incumbent
+    owner. Residual terminals must themselves be Outside, or an accounted
     ``CONTINUATION_CONSUMED`` parser residual (sentinel without surface).
-    Other parser-residual / overflow unavailability still refuses.
-    Contradicted/invalid/overflow populations still refuse.
+    Other parser-residual / overflow unavailability still refuses, and a
+    contradicted, invalid or overflowing population never forwards here.
     """
-    _ = normalized  # Population-level forward; per-expression witness joins stay elsewhere.
-    account = eligibility.account
+    account = eligibility_account
     if (
         denominator.unit_count == 0
         or denominator.overflows
@@ -669,6 +667,21 @@ def _outside_only_forward_without_selected_family(
         terminal.source_unit_root not in expression_roots
         and terminal.source_unit_root not in residual_roots
         for terminal in account.terminals
+    )
+
+
+def _outside_only_forward_without_selected_family(
+    *,
+    denominator: SourceExpressionDenominatorAccount,
+    eligibility: FinlandParserDenominatorEligibilityAgreement,
+    normalized: tuple[AmendmentOp, ...],
+) -> bool:
+    """Forward the incumbent ordinary stream when no selected-family custody exists."""
+
+    _ = normalized  # Population-level forward; per-expression witness joins stay elsewhere.
+    return eligibility_population_forwards_to_outside_ordinary(
+        denominator=denominator,
+        eligibility_account=eligibility.account,
     )
 
 

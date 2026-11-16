@@ -1310,3 +1310,19 @@ def test_unresolved_influence_is_inactive_for_narrower_query() -> None:
         )
         is TimelineInfluenceActivation.ACTIVE
     )
+
+
+def test_1988_718_outside_forward_populations_mint_no_required_effect_influence() -> None:
+    """Outside-forwarded source units are ordinary, not unresolved influence."""
+
+    from lawvm.finland.replay_entrypoint import ReplayXmlRequest, replay_xml
+
+    result = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="1988/718",
+            mode="legal_pit",
+            as_of="1993-01-01",
+            quiet=True,
+        )
+    )
+    assert result.products.required_effect_influence_account is None

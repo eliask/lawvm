@@ -205,3 +205,44 @@ def test_show_json_emits_canonical_ir_json() -> None:
     assert doc["statute_id"] == "2002/1248"
     assert isinstance(doc["body"], dict)
     assert doc["body"]["kind"] in ("BODY", "body")
+
+
+def test_show_1988_718_legal_pit_serves_true_removal_consumer(capsys) -> None:
+    """The real show consumer observes the checked vacancy and replacement."""
+
+    import argparse
+
+    from lawvm.tools.cli import _build_parser
+    from lawvm.tools.show import main as show_main
+
+    parser: argparse.ArgumentParser = _build_parser()
+    removed_args = parser.parse_args(
+        [
+            "show",
+            "1988/718",
+            "--as-of",
+            "1993-01-01",
+            "--address",
+            "section:5",
+            "--hyperlinks",
+            "never",
+        ]
+    )
+    with pytest.raises(SystemExit):
+        show_main(removed_args)
+    assert "(provision section:5 not found in replay output)" in capsys.readouterr().err
+
+    retained_args = parser.parse_args(
+        [
+            "show",
+            "1988/718",
+            "--as-of",
+            "1993-01-01",
+            "--address",
+            "section:15",
+            "--hyperlinks",
+            "never",
+        ]
+    )
+    show_main(retained_args)
+    assert "31 päivään joulukuuta 1996" in capsys.readouterr().out

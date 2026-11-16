@@ -1296,12 +1296,27 @@ def _require_source_compilation_join(
 
 def _eligibility_source_negative_unit_specs(
     eligibility_account: "FinlandExactWholeSectionReplaceEligibilityAccount",
+    *,
+    denominator: "SourceExpressionDenominatorAccount",
 ) -> tuple[FinlandSourceCompilationNegativeUnitSpec, ...]:
     from lawvm.finland.parser_denominator_eligibility import (
         ExactWholeSectionReplaceEligibilityContradicted,
         ExactWholeSectionReplaceEligibilityInvalid,
         ExactWholeSectionReplaceEligibilityUnavailable,
     )
+    from lawvm.finland.parser_operation_partition_check import (
+        eligibility_population_forwards_to_outside_ordinary,
+    )
+
+    if eligibility_population_forwards_to_outside_ordinary(
+        denominator=denominator,
+        eligibility_account=eligibility_account,
+    ):
+        # The canonical partition owner forwards this complete population to
+        # the incumbent ordinary stream. Its unavailable terminals are not
+        # unresolved required-effect influence; minting them would contradict
+        # the owner that already decided the population.
+        return ()
 
     specs: list[FinlandSourceCompilationNegativeUnitSpec] = []
     for terminal in eligibility_account.terminals:
@@ -1482,7 +1497,10 @@ def rebuild_finland_source_compilation_eligibility_negatives_history_input(
         receiving_relation=receiving_relation,
         acquired_source_bytes=acquired_source_bytes,
         denominator=denominator,
-        unit_specs=_eligibility_source_negative_unit_specs(eligibility_account),
+        unit_specs=_eligibility_source_negative_unit_specs(
+            eligibility_account,
+            denominator=denominator,
+        ),
     )
 
 
@@ -1525,7 +1543,10 @@ def rebuild_finland_source_compilation_eligible_pre_occurrence_block_history_inp
     """Independently reconstruct eligible pre-occurrence blocker history."""
 
     unit_specs = (
-        *_eligibility_source_negative_unit_specs(eligibility_account),
+        *_eligibility_source_negative_unit_specs(
+            eligibility_account,
+            denominator=denominator,
+        ),
         *_eligible_pre_occurrence_block_unit_specs(
             eligibility_account=eligibility_account,
             blocked_upstream_root=blocked_upstream_root,

@@ -1137,3 +1137,56 @@ def test_normalized_value_capture_ignores_only_selector_memo_caches() -> None:
     operation.target_cols
     assert operation._target_cols_cache is not None
     assert frontend_compile._amendment_op_value_root(operation) == before
+
+
+def test_outside_forward_predicate_accepts_continuation_consumed_shape() -> None:
+    from lawvm.finland.parser_operation_partition_check import (
+        eligibility_population_forwards_to_outside_ordinary,
+    )
+
+    inputs = _synthetic_partition_inputs(
+        "muutetaan asetuksen (127/2023) 2 §:n 2 momentti, sellaisena kuin se on "
+        "laissa 99/2022, seuraavasti:"
+    )
+    account = inputs.eligibility_result.account  # type: ignore[union-attr]
+    denominator = inputs.parse_result.source_expression_denominator
+    assert eligibility_population_forwards_to_outside_ordinary(
+        denominator=denominator,
+        eligibility_account=account,
+    )
+
+
+def test_outside_forward_predicate_refuses_unaccounted_residual() -> None:
+    from lawvm.finland.parser_operation_partition_check import (
+        eligibility_population_forwards_to_outside_ordinary,
+    )
+
+    inputs = _synthetic_partition_inputs(
+        "kumotaan asetuksen (127/2023) 8 § ja muutetaan otsikko"
+    )
+    account = inputs.eligibility_result.account  # type: ignore[union-attr]
+    denominator = inputs.parse_result.source_expression_denominator
+    assert not eligibility_population_forwards_to_outside_ordinary(
+        denominator=denominator,
+        eligibility_account=account,
+    )
+
+
+def test_influence_projection_keeps_unaccounted_parser_residual() -> None:
+    """A genuine residual population still mints its source-compilation negative."""
+
+    from lawvm.finland.checked_transition_history_ingress import (
+        _eligibility_source_negative_unit_specs,
+    )
+
+    inputs = _synthetic_partition_inputs(
+        "kumotaan asetuksen (127/2023) 8 § ja muutetaan otsikko"
+    )
+    account = inputs.eligibility_result.account  # type: ignore[union-attr]
+    denominator = inputs.parse_result.source_expression_denominator
+    specs = _eligibility_source_negative_unit_specs(
+        account,
+        denominator=denominator,
+    )
+    assert specs
+    assert any("parser_residual" in spec.reason_code for spec in specs)
