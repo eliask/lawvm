@@ -184,6 +184,70 @@ def _sealed_repeal(
     return captured, owner._Subject(loci=(row,), active_influence_roots=()), version, binding
 
 
+def _sealed_repeal_locus(
+    captured: Any,
+    *,
+    address: LegalAddress,
+    state_locus: str,
+    op_id: str,
+    occurrence_id: str,
+) -> tuple[owner._SubjectLocus, TimelineAbsenceWriteBinding]:
+    source = OperationSource(
+        statute_id="2099/17",
+        title="Synthetic repeal",
+        raw_text="kumotaan",
+    )
+    operation = LegalOperation(
+        op_id=op_id,
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=address,
+        source=source,
+    )
+    context = captured.compiled.absence_admission_context
+    origin = ProvisionWriteOrigin._from_compilation(
+        operation,
+        address,
+        compile_context_root=context.compile_context_root,
+        accepted_operation_root=context.accepted_operation_root,
+    )
+    version = ProvisionVersion(
+        effective="2100-01-01",
+        content=None,
+        source=source,
+        operation_sequence=1,
+        replay_origin=origin,
+    )
+    binding = TimelineAbsenceWriteBinding.from_version(address, version)
+    assert binding is not None
+    row = owner._SubjectLocus(
+        work_id=captured.base.statute_id,
+        address=address,
+        state_locus=state_locus,
+        crosswalk_reasons=(),
+        base_node=IRNode(kind=IRNodeKind.SECTION, label="1"),
+        base_title=None,
+        candidates=(
+            owner._SubjectCandidate(
+                output_occurrence_id=f"{occurrence_id}-base",
+                role=Role.BASE_STRUCTURAL_SEED,
+                enriched=False,
+                version=ProvisionVersion(
+                    effective="0000-00-00",
+                    content=IRNode(kind=IRNodeKind.SECTION, label="1"),
+                ),
+            ),
+            owner._SubjectCandidate(
+                output_occurrence_id=occurrence_id,
+                role=Role.OPERATION_PRIMARY,
+                enriched=False,
+                version=version,
+            ),
+        ),
+    )
+    return row, binding
+
+
 def test_vacancy_under_selected_snapshot_withholds() -> None:
     parent_address = LegalAddress(path=(("section", "1"),))
     child_address = LegalAddress(
@@ -247,6 +311,50 @@ def test_vacancy_under_selected_snapshot_withholds() -> None:
         outcome = compute_address_occupancy_legal_state(request)
         assert type(outcome) is AddressOccupancyMaterializationWithheld
         assert outcome.reasons == ("vacancy_under_selected_snapshot",)
+
+
+def test_nested_vacancies_withhold_before_assembly() -> None:
+    captured = _capture("single")
+    parent_address = LegalAddress(path=(("section", "2"),))
+    child_address = LegalAddress(
+        path=(("section", "2"), ("subsection", "1"))
+    )
+    parent_row, parent_binding = _sealed_repeal_locus(
+        captured,
+        address=parent_address,
+        state_locus="body:1",
+        op_id="op-parent-repeal",
+        occurrence_id="sha256:parent-repeal",
+    )
+    child_row, child_binding = _sealed_repeal_locus(
+        captured,
+        address=child_address,
+        state_locus="body:1/subsection:0",
+        op_id="op-child-repeal",
+        occurrence_id="sha256:child-repeal",
+    )
+    context = captured.compiled.absence_admission_context
+    history = replace(
+        captured.compiled,
+        absence_admission_context=TimelineAbsenceAdmissionContext._from_compile(
+            input_account=context.input_account,
+            operations=context.operations,
+            compile_context_root=context.compile_context_root,
+            accepted_operation_root=context.accepted_operation_root,
+            write_bindings=(parent_binding, child_binding),
+        ),
+    )
+    subject = owner._Subject(
+        loci=(parent_row, child_row),
+        active_influence_roots=(),
+    )
+    request = replace(_request(captured, "2100-01-01"), history=history)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
+        monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
+        outcome = compute_address_occupancy_legal_state(request)
+        assert type(outcome) is AddressOccupancyMaterializationWithheld
+        assert outcome.reasons == ("nested_vacancy",)
 
 
 def test_missing_history_binding_withholds() -> None:

@@ -285,7 +285,25 @@ def _vacancies_for_cut(
         if vacancy.binding != matches[0]:
             return (), "vacancy_binding_mismatch"
         vacancies.append(vacancy)
-    return tuple(sorted(vacancies, key=_vacancy_sort_key)), None
+    ordered = tuple(sorted(vacancies, key=_vacancy_sort_key))
+    population_conflict = _vacancy_population_conflict(ordered)
+    if population_conflict is not None:
+        return (), population_conflict
+    return ordered, None
+
+
+def _vacancy_population_conflict(
+    vacancies: tuple[AddressVacancyV1, ...],
+) -> str | None:
+    for index, left in enumerate(vacancies):
+        for right in vacancies[index + 1 :]:
+            if left.address == right.address:
+                return "duplicate_vacancy"
+            if left.address.has_prefix(right.address) or right.address.has_prefix(
+                left.address
+            ):
+                return "nested_vacancy"
+    return None
 
 
 def _vacancy_sort_key(vacancy: AddressVacancyV1) -> bytes:
