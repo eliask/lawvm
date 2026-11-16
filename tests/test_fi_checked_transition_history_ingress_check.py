@@ -1350,6 +1350,98 @@ def _build_synthetic_intro_facet_profile_rop() -> ResolvedOp:
     return resolved_op
 
 
+def _build_synthetic_sparse_subsection_insert_profile_rop() -> ResolvedOp:
+    """Build one sparse-certified whole-subsection INSERT original."""
+
+    from lawvm.core.canonical_intent import (
+        CoverageMode,
+        ExecutionContract,
+        Insert,
+        IntentKind,
+        NodeTarget,
+        OccupancyPolicy,
+    )
+    from lawvm.core.insert_order import InsertOrder
+    from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.finland.ops import AmendmentOp, OpType
+
+    target_path = (("section", "1"), ("subsection", "2"))
+    target = LegalAddress(path=target_path)
+    payload = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="2",
+        children=(IRNode(kind=IRNodeKind.INTRO, text="Uusi momentti"),),
+    )
+    source = OperationSource(
+        statute_id="2099/4",
+        effective="2099-01-01",
+        raw_text="lisätään 1 §:ään uusi 2 momentti",
+    )
+    amendment = AmendmentOp(
+        op_id="synthetic-sparse-subsection-insert",
+        op_type=OpType.INSERT,
+        target_section="1",
+        target_chapter=None,
+        target_unit_kind="section",
+        source_statute=source.statute_id,
+    )
+    amendment.lo = LegalOperation(
+        op_id=amendment.op_id,
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=None,
+        source=source,
+        snapshot_ownership="complete_subtree",
+        scope_confidence=None,
+    )
+    resolved_op = ResolvedOp.from_amendment_op(
+        amendment,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter=None,
+        target_address=target,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="sparse_certified",
+            reasons=("omission_marked_sparse_payload",),
+            tail_policy="preserve_unstated_tail",
+        ),
+        op_source=source,
+    )
+    resolved_op.intent = Insert(
+        kind=IntentKind.INSERT,
+        target=NodeTarget(target),
+        payload=cast(_IRNodeLike, payload),
+        contract=ExecutionContract(
+            coverage=CoverageMode.EXACT,
+            occupancy=OccupancyPolicy(
+                primary_expected_from=frozenset({OccupancyClass.ABSENT}),
+                allowed_from=frozenset(
+                    {
+                        OccupancyClass.ABSENT,
+                        OccupancyClass.SCAFFOLD,
+                        OccupancyClass.TOMBSTONE,
+                    }
+                ),
+                result=OccupancyClass.SUBSTANTIVE,
+            ),
+            insert_order=InsertOrder.SORTED_FAMILY,
+        ),
+    )
+    descendant_scope = resolved_op._source_descendant_scope_result
+    assert descendant_scope is not None
+    object.__setattr__(
+        descendant_scope,
+        "_target_address",
+        LegalAddress(path=(("section", "1"),)),
+    )
+    return resolved_op
+
+
 def _synthetic_subsection_member_emission_capture() -> FiAppliedMemberEmissionCapture:
     """Minimal landed-subsection capture for correspondence projection tests."""
 
@@ -19505,6 +19597,48 @@ def test_subsection_whole_unit_replace_profile_supported_with_section_witnesses(
     )
     assert subsection_predicate(scoped_subsection) is True
     assert section_predicate(scoped_subsection) is False
+
+
+def test_subsection_sparse_insert_profile_supported_with_section_witnesses() -> None:
+    """Whole-subsection sparse-certified INSERT uses the subsection profile."""
+
+    from lawvm.core.canonical_intent import Insert
+    from lawvm.core.insert_order import InsertOrder
+
+    predicate = (
+        ingress_check.finland_parent_original_subsection_member_emission_profile_supported
+    )
+    insert_rop = _build_synthetic_sparse_subsection_insert_profile_rop()
+    assert type(insert_rop.intent) is Insert
+    assert insert_rop.intent.contract.insert_order is InsertOrder.SORTED_FAMILY
+    assert predicate(insert_rop) is True
+
+    # A complete witness is the REPLACE family, not this sparse INSERT.
+    assert predicate(
+        dataclasses.replace(
+            insert_rop,
+            payload_completeness=dataclasses.replace(
+                insert_rop.payload_completeness,
+                kind="complete",
+                tail_policy="replace_if_target_scope_requires",
+            ),
+        )
+    ) is False
+
+    # Anchored placement is a different insertion relation.
+    assert predicate(
+        dataclasses.replace(
+            insert_rop,
+            intent=dataclasses.replace(
+                insert_rop.intent,
+                contract=dataclasses.replace(
+                    insert_rop.intent.contract,
+                    insert_order=InsertOrder.BEFORE_ANCHOR,
+                ),
+                anchor=insert_rop.intent.target.address,
+            ),
+        )
+    ) is False
 
 
 def test_subsection_payload_correspondence_from_member_emission_capture() -> None:

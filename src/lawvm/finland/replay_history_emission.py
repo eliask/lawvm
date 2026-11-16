@@ -3269,6 +3269,7 @@ def emit_granular_subsection_timeline_ops(
         if member_emission_captures_out is not None:
             from lawvm.finland.checked_transition_history_ingress_check import (
                 finland_parent_original_intro_facet_member_emission_profile_supported,
+                finland_parent_original_subsection_member_emission_profile_supported,
                 finland_parent_unassigned_sparse_subsection_member_emission_profile_supported,
             )
             from lawvm.finland.subsection_context_account import (
@@ -3299,6 +3300,28 @@ def emit_granular_subsection_timeline_ops(
                         target_path=facet_state.path,
                         canonical_payload=payload,
                         path_state=facet_state,
+                        carried_heading_projection=None,
+                    )
+                    if capture is not None:
+                        member_emission_captures_out.append(capture)
+            elif (
+                finland_parent_original_subsection_member_emission_profile_supported(
+                    evidence.source_rop
+                )
+                and finland_parent_original_subsection_member_emission_profile_supported(
+                    evidence.rop
+                )
+                and evidence.rop.resolved_action_type == "INSERT"
+            ):
+                exact_state = evidence.exact_target_state
+                operation = evidence.rop.op.lo
+                if exact_state is not None and operation is not None:
+                    capture = _member_emission_capture(
+                        evidence,
+                        exact_row,
+                        target_path=target_path,
+                        canonical_payload=payload,
+                        path_state=exact_state,
                         carried_heading_projection=None,
                     )
                     if capture is not None:

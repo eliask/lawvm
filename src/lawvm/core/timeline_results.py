@@ -12195,7 +12195,17 @@ def _parent_member_emission_exact_subsection_payload_holds(
     member: TimelineParentAppliedMemberEvidence,
     correspondence: ExactSubsectionPayloadCorrespondence,
 ) -> tuple[bool, str]:
-    if not _parent_member_emission_completeness_supported(correspondence.payload_completeness):
+    witness = correspondence.payload_completeness
+    if normalized.action is StructuralAction.INSERT:
+        if not (
+            witness.kind == "sparse_certified"
+            and witness.tail_policy == "preserve_unstated_tail"
+        ):
+            return (
+                False,
+                "whole-subsection INSERT requires the sparse-certified preservation witness",
+            )
+    elif not _parent_member_emission_completeness_supported(witness):
         return (
             False,
             "exact subsection payload correspondence lacks the complete receiving completeness witness",
@@ -12203,19 +12213,25 @@ def _parent_member_emission_exact_subsection_payload_holds(
     target = member.exact_target_state
     if target is None or target.after_node is None:
         return False, "exact subsection payload correspondence lacks the actual after target node"
-    if normalized.payload is None or emitted.payload is None:
+    if emitted.payload is None:
+        return False, "exact subsection payload correspondence requires the emitted payload"
+    if emitted.payload != target.after_node:
         return (
             False,
-            "exact subsection payload correspondence requires both normalized and emitted payloads",
+            "exact subsection payload correspondence requires the emitted payload to equal the landed target",
+        )
+    if normalized.payload is not None and normalized.payload != target.after_node:
+        return (
+            False,
+            "exact subsection payload correspondence requires the normalized payload to equal the landed target",
         )
     if (
-        normalized.payload != target.after_node
-        or emitted.payload != target.after_node
-        or normalized.payload != emitted.payload
+        normalized.action is StructuralAction.REPLACE
+        and normalized.payload is None
     ):
         return (
             False,
-            "exact subsection payload correspondence requires normalized, landed, and emitted payloads equal",
+            "whole-subsection REPLACE requires the normalized payload",
         )
     if normalized.action not in (StructuralAction.INSERT, StructuralAction.REPLACE):
         return False, "exact subsection payload profile admits only whole-subsection INSERT or REPLACE"
@@ -12633,20 +12649,20 @@ def _parent_member_emission_carried_heading_holds(
     return True, ""
 
 
-def _parent_member_emission_section_insert_complement_holds(
+def _parent_member_emission_insert_complement_holds(
     *,
     member: TimelineParentAppliedMemberEvidence,
     typed_path: TreePath,
     storage_root_prefix: TreePath,
     after_node: IRNode,
 ) -> tuple[bool, str]:
-    """Prove one whole-section INSERT changed only its exact host slot.
+    """Prove one whole-unit INSERT changed only its unique host slot.
 
-    The canonical receipt grammar admits a body section directly or under one
-    unlabeled body wrapper. Removing the unique inserted target from that host
-    must reproduce the complete before tree exactly, so sibling values, order,
-    every other wrapper, and every other subtree are conserved. No migration or
-    boundary rider is admitted.
+    Removing the unique inserted target from its direct host must reproduce the
+    complete before tree exactly, so sibling values, order, every wrapper, and
+    every other subtree are conserved. The full concrete target route must be
+    absent before and occur exactly once after. No migration or boundary rider
+    is admitted.
     """
 
     if member.full_tree_before is None or member.full_tree_after is None:
@@ -12654,35 +12670,23 @@ def _parent_member_emission_section_insert_complement_holds(
 
     before_tree = member.full_tree_before.to_ir_node()
     after_tree = member.full_tree_after.to_ir_node()
-    storage_path = storage_root_prefix + typed_path
-    target_key = typed_path[-1]
+    full_target = storage_root_prefix + typed_path
 
     def _child_key(child: IRNode) -> tuple[str, str]:
         kind = child.kind.value if isinstance(child.kind, IRNodeKind) else str(child.kind)
         return (kind, child.label or "")
 
-    def _contains_target(root: IRNode) -> bool:
-        if any(_child_key(child) == target_key for child in root.children):
-            return True
-        return any(_contains_target(child) for child in root.children)
+    def _contains_target(root: IRNode, path: TreePath = ()) -> bool:
+        for child in root.children:
+            child_path = path + (_child_key(child),)
+            if child_path == full_target:
+                return True
+            if _contains_target(child, child_path):
+                return True
+        return False
 
     if _contains_target(before_tree):
-        return False, "whole-section INSERT target was already present before the write"
-
-    def _children_without_target(host: IRNode) -> tuple[IRNode, ...] | None:
-        indices = tuple(
-            index
-            for index, child in enumerate(host.children)
-            if _child_key(child) == target_key
-        )
-        if not indices:
-            return None
-        if len(indices) != 1:
-            return None
-        (target_index,) = indices
-        if host.children[target_index] != after_node:
-            return None
-        return host.children[:target_index] + host.children[target_index + 1 :]
+        return False, "whole-unit INSERT target was already present before the write"
 
     def _rebuilt(node: IRNode, children: tuple[IRNode, ...]) -> IRNode:
         return IRNode(
@@ -12693,38 +12697,54 @@ def _parent_member_emission_section_insert_complement_holds(
             children=children,
         )
 
-    complemented: IRNode | None = None
-    root_children = _children_without_target(after_tree)
-    if root_children is not None:
-        complemented = _rebuilt(after_tree, root_children)
-    elif len(storage_path) == 2:
-        wrapper_key = storage_path[0]
-        candidates = []
-        for index, child in enumerate(after_tree.children):
-            if _child_key(child) != wrapper_key:
-                continue
-            host_children = _children_without_target(child)
-            if host_children is None:
-                continue
-            candidates.append((index, host_children))
-        if len(candidates) != 1:
-            return (
-                False,
-                "whole-section INSERT wrapper host is missing or ambiguous after the write",
-            )
-        (host_index, host_children) = candidates[0]
-        host = after_tree.children[host_index]
-        complemented = _rebuilt(
-            after_tree,
-            after_tree.children[:host_index]
-            + (_rebuilt(host, host_children),)
-            + after_tree.children[host_index + 1 :],
+    def _remove_unique_target(
+        node: IRNode, path: TreePath = ()
+    ) -> tuple[int, IRNode | None]:
+        indices = tuple(
+            index
+            for index, child in enumerate(node.children)
+            if path + (_child_key(child),) == full_target
         )
-    if complemented is None:
-        return False, "whole-section INSERT target host is outside the receipt grammar"
+        if indices:
+            if len(indices) != 1:
+                return 2, None
+            (target_index,) = indices
+            if node.children[target_index] != after_node:
+                return 0, None
+            return (
+                1,
+                _rebuilt(
+                    node,
+                    node.children[:target_index]
+                    + node.children[target_index + 1 :],
+                ),
+            )
+        removed = 0
+        new_children: list[IRNode] = []
+        for child in node.children:
+            child_removed, new_child = _remove_unique_target(
+                child, path + (_child_key(child),)
+            )
+            if child_removed > 1:
+                return 2, None
+            removed += child_removed
+            if removed > 1:
+                return 2, None
+            new_children.append(new_child if new_child is not None else child)
+        return (
+            removed,
+            _rebuilt(node, tuple(new_children)) if removed == 1 else None,
+        )
+
+    removed, complemented = _remove_unique_target(after_tree)
+    if removed != 1 or complemented is None:
+        return (
+            False,
+            "whole-unit INSERT target occurrence is missing or ambiguous after the write",
+        )
     if complemented != before_tree:
         return False, (
-            "removing the inserted section does not recover the exact before tree"
+            "removing the inserted unit does not recover the exact before tree"
         )
     if member.migration_events:
         return False, "member emission profile admits no migration events"
@@ -12874,16 +12894,27 @@ def _parent_member_emission_occupancy_and_complement_hold(
     if normalized.action not in (StructuralAction.INSERT, StructuralAction.REPLACE):
         return (
             False,
-            "member emission storage correspondence admits only whole-section INSERT or REPLACE",
+            "member emission storage correspondence admits only INSERT or REPLACE",
         )
+    leaf_kind = normalized.target.leaf_kind()
     if (
         normalized.target.special is not None
         or normalized.target.ordinals
         or normalized.target.root is not None
-        or normalized.target.leaf_kind() != "section"
+        or (
+            normalized.action is StructuralAction.INSERT
+            and leaf_kind not in {"section", "subsection"}
+        )
+        or (
+            normalized.action is StructuralAction.REPLACE
+            and leaf_kind != "section"
+        )
         or not typed_path
     ):
-        return False, "member emission storage correspondence requires an unqualified body section target"
+        return False, (
+            "member emission storage correspondence requires an unqualified "
+            "body section target, or a whole-subsection INSERT"
+        )
     before_node = target_state.before_node
     after_node = target_state.after_node
     if normalized.action is StructuralAction.REPLACE:
@@ -12919,7 +12950,7 @@ def _parent_member_emission_occupancy_and_complement_hold(
     if not storage_ok:
         return False, storage_detail
     if normalized.action is StructuralAction.INSERT:
-        return _parent_member_emission_section_insert_complement_holds(
+        return _parent_member_emission_insert_complement_holds(
             member=member,
             typed_path=typed_path,
             storage_root_prefix=storage_root_prefix,
@@ -13125,7 +13156,7 @@ def _parent_member_emission_storage_prefix_proves(
     member: TimelineParentAppliedMemberEvidence,
     storage_root_prefix: TreePath | None,
 ) -> tuple[bool, str]:
-    """Prove one supplied prefix maps the canonical whole-section target."""
+    """Prove one supplied prefix maps the canonical whole-unit target."""
 
     if storage_root_prefix is None:
         return False, "member emission relation lacks a proved storage root prefix"
@@ -13146,15 +13177,26 @@ def _parent_member_emission_storage_prefix_proves(
     from lawvm.core.mutation_boundary import tree_path_from_legal_address
 
     typed_path = tree_path_from_legal_address(normalized.target)
+    leaf_kind = normalized.target.leaf_kind()
     if (
         not typed_path
         or target_state.path != typed_path
         or normalized.target.special is not None
         or normalized.target.ordinals
         or normalized.target.root is not None
-        or normalized.target.leaf_kind() != "section"
+        or (
+            normalized.action is StructuralAction.REPLACE
+            and leaf_kind != "section"
+        )
+        or (
+            normalized.action is StructuralAction.INSERT
+            and leaf_kind not in {"section", "subsection"}
+        )
     ):
-        return False, "storage correspondence requires an unqualified body section target"
+        return False, (
+            "storage correspondence requires an unqualified body section target, "
+            "or a whole-subsection INSERT"
+        )
     storage_path = storage_root_prefix + typed_path
     if storage_path[-len(typed_path) :] != typed_path:
         return False, "supplied storage path does not retain the exact canonical target suffix"
@@ -13178,7 +13220,7 @@ def _parent_member_emission_storage_prefix_proves(
     if normalized.action is StructuralAction.INSERT:
         if before_node is not None:
             return False, (
-                "whole-section INSERT requires the storage target absent at the "
+                "whole-unit INSERT requires the storage target absent at the "
                 "before snapshot"
             )
     elif before_node is None:
@@ -14955,11 +14997,38 @@ def check_timeline_parent_composition_receiving(
                                         after_tree,
                                         normalized,
                                     )
+                                elif normalized.action is StructuralAction.INSERT:
+                                    canonical_prefixes = (
+                                        operation_storage_boundary_prefixes(normalized)
+                                    )
+                                    storage_prefixes = tuple(
+                                        member_storage_prefix + prefix
+                                        for prefix in canonical_prefixes
+                                    )
+                                    storage_report = build_mutation_boundary_report(
+                                        before_tree,
+                                        after_tree,
+                                        storage_prefixes,
+                                    )
+                                    if storage_report.unexplained_changed_paths:
+                                        boundary_report = (
+                                            build_operation_mutation_boundary_report(
+                                                before_tree,
+                                                after_tree,
+                                                normalized,
+                                            )
+                                        )
+                                    else:
+                                        boundary_report = storage_report
                                 else:
                                     canonical_prefixes = operation_storage_boundary_prefixes(
                                         normalized
                                     )
-                                    if canonical_prefixes != (target_path,):
+                                    if (
+                                        normalized.action
+                                        is StructuralAction.REPLACE
+                                        and canonical_prefixes != (target_path,)
+                                    ):
                                         refuse(
                                             TimelineParentCompositionRefusalCode.PROCESS_JOIN,
                                             f"{member_path}.actual_write_boundary.canonical_scope",
@@ -14997,16 +15066,24 @@ def check_timeline_parent_composition_receiving(
                             refinement = member.complete_section_replace_audit_refinement
                             if refinement is None:
                                 try:
-                                    rebuilt_audit = build_observed_write_audit(
-                                        before_tree,
-                                        after_tree,
-                                        receipt,
-                                        strip_root_prefix=(
-                                            member_storage_prefix
-                                            if member_storage_prefix is not None
-                                            else ()
-                                        ),
-                                    )
+                                    if normalized.action is StructuralAction.INSERT:
+                                        rebuilt_audit = build_observed_write_audit(
+                                            before_tree,
+                                            after_tree,
+                                            receipt,
+                                            observed_paths=(target_path,),
+                                        )
+                                    else:
+                                        rebuilt_audit = build_observed_write_audit(
+                                            before_tree,
+                                            after_tree,
+                                            receipt,
+                                            strip_root_prefix=(
+                                                member_storage_prefix
+                                                if member_storage_prefix is not None
+                                                else ()
+                                            ),
+                                        )
                                 except (TypeError, ValueError, KeyError) as error:
                                     refuse(
                                         TimelineParentCompositionRefusalCode.PROCESS_JOIN,

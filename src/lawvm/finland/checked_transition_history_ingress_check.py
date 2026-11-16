@@ -3904,6 +3904,7 @@ def finland_parent_original_member_emission_profile_supported(
     from lawvm.finland.scope import (
         SourceDescendantScopeDisposition,
         _source_descendant_scope_text_hash,
+        normalize_section_host_address,
     )
 
     if resolved_op is None:
@@ -4085,7 +4086,12 @@ def finland_parent_original_member_emission_profile_supported(
         and resolved_op.resolved_source_statute != operation_source.statute_id
     ):
         return False
-    if descendant_scope.target_address != resolved_target:
+    expected_descendant_target = (
+        normalize_section_host_address(resolved_target)
+        if type(intent) is Insert
+        else resolved_target
+    )
+    if descendant_scope.target_address != expected_descendant_target:
         return False
     if descendant_scope.source_text_hash != _source_descendant_scope_text_hash(
         operation_source.raw_text
@@ -4121,7 +4127,14 @@ def finland_parent_original_subsection_member_emission_profile_supported(
     ``targets_whole_unit("subsection")``.
     """
 
-    from lawvm.core.canonical_intent import CoverageMode, ExecutionContract, NodeTarget, Replace
+    from lawvm.core.canonical_intent import (
+        CoverageMode,
+        ExecutionContract,
+        Insert,
+        NodeTarget,
+        Replace,
+    )
+    from lawvm.core.insert_order import InsertOrder
     from lawvm.core.occupancy import OccupancyClass
     from lawvm.core.semantic_types import StructuralAction
     from lawvm.core.payload_elaboration import PayloadCompletenessWitness
@@ -4135,6 +4148,7 @@ def finland_parent_original_subsection_member_emission_profile_supported(
     from lawvm.finland.scope import (
         SourceDescendantScopeDisposition,
         _source_descendant_scope_text_hash,
+        normalize_section_host_address,
     )
 
     if resolved_op is None:
@@ -4222,55 +4236,92 @@ def finland_parent_original_subsection_member_emission_profile_supported(
         or parity.mismatch_kind is not None
     ):
         return False
-    if type(resolved_op.intent) is not Replace:
+    intent = resolved_op.intent
+    if type(intent) is not Replace and type(intent) is not Insert:
         return False
     descendant_scope = resolved_op._source_descendant_scope_result
     if (
         descendant_scope is None
         or descendant_scope.disposition
-        is not SourceDescendantScopeDisposition.CLEAN_NEGATIVE
+        not in (
+            SourceDescendantScopeDisposition.CLEAN_NEGATIVE,
+            SourceDescendantScopeDisposition.MATCHED,
+        )
     ):
         return False
     if resolved_op.is_temporary or resolved_op.temporal_activation is not None:
         return False
     witness = resolved_op.payload_completeness
-    if (
-        type(witness) is not PayloadCompletenessWitness
-        or witness.kind != "complete"
-        or witness.tail_policy != "replace_if_target_scope_requires"
-    ):
+    if type(witness) is not PayloadCompletenessWitness:
         return False
-    if resolved_op.resolved_action_type != "REPLACE":
-        return False
-    if legal_operation.action is not StructuralAction.REPLACE:
-        return False
+    if type(intent) is Replace:
+        if (
+            witness.kind != "complete"
+            or witness.tail_policy != "replace_if_target_scope_requires"
+        ):
+            return False
+        if resolved_op.resolved_action_type != "REPLACE":
+            return False
+        if legal_operation.action is not StructuralAction.REPLACE:
+            return False
+    else:
+        if (
+            witness.kind != "sparse_certified"
+            or witness.tail_policy != "preserve_unstated_tail"
+        ):
+            return False
+        if resolved_op.resolved_action_type != "INSERT":
+            return False
+        if legal_operation.action is not StructuralAction.INSERT:
+            return False
     if not resolved_op.targets_whole_unit("subsection"):
         return False
-    intent = resolved_op.intent
     if type(intent.target) is not NodeTarget:
         return False
     if resolved_target is None or intent.target.address != resolved_target:
         return False
     if intent.target.address != legal_operation.target:
         return False
-    if intent.payload != legal_operation.payload:
+    if intent.payload != legal_operation.payload and not (
+        type(intent) is Insert and legal_operation.payload is None
+    ):
         return False
     if type(intent.contract) is not ExecutionContract:
         return False
     if intent.contract.placeholder is not None:
         return False
-    if intent.contract.insert_order is not None:
-        return False
     if intent.contract.coverage is not CoverageMode.EXACT:
         return False
     occupancy = intent.contract.occupancy
-    if occupancy.primary_expected_from != frozenset({OccupancyClass.SUBSTANTIVE}):
-        return False
-    if occupancy.allowed_from != frozenset(
-        {OccupancyClass.SUBSTANTIVE, OccupancyClass.TOMBSTONE}
-    ):
-        return False
-    if occupancy.result is not OccupancyClass.SUBSTANTIVE:
+    if type(intent) is Replace:
+        if intent.contract.insert_order is not None:
+            return False
+        if occupancy.primary_expected_from != frozenset({OccupancyClass.SUBSTANTIVE}):
+            return False
+        if occupancy.allowed_from != frozenset(
+            {OccupancyClass.SUBSTANTIVE, OccupancyClass.TOMBSTONE}
+        ):
+            return False
+        if occupancy.result is not OccupancyClass.SUBSTANTIVE:
+            return False
+    elif type(intent) is Insert:
+        if intent.contract.insert_order is not InsertOrder.SORTED_FAMILY:
+            return False
+        if intent.anchor is not None:
+            return False
+        if occupancy.primary_expected_from != frozenset({OccupancyClass.ABSENT}):
+            return False
+        if occupancy.allowed_from != frozenset(
+            {
+                OccupancyClass.ABSENT,
+                OccupancyClass.SCAFFOLD,
+                OccupancyClass.TOMBSTONE,
+            }
+        ):
+            return False
+        if occupancy.result is not OccupancyClass.SUBSTANTIVE:
+            return False
+    else:
         return False
     operation_source = legal_operation.source
     if operation_source is None:
@@ -4282,7 +4333,12 @@ def finland_parent_original_subsection_member_emission_profile_supported(
         and resolved_op.resolved_source_statute != operation_source.statute_id
     ):
         return False
-    if descendant_scope.target_address != resolved_target:
+    expected_descendant_target = (
+        normalize_section_host_address(resolved_target)
+        if type(intent) is Insert
+        else resolved_target
+    )
+    if descendant_scope.target_address != expected_descendant_target:
         return False
     if descendant_scope.source_text_hash != _source_descendant_scope_text_hash(
         operation_source.raw_text
