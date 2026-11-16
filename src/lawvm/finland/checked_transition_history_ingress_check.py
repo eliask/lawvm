@@ -114,6 +114,7 @@ from lawvm.core.timeline_results import (
     ExactFacetPayloadCorrespondence,
     ExactItemParagraphCorrespondence,
     ExactSectionRepealCorrespondence,
+    ExactSparseTargetCompleteSubsectionCorrespondence,
     CarriedSectionHeadingCorrespondence,
     UnassignedSparseSiblingPreserveCorrespondence,
 )
@@ -4264,6 +4265,11 @@ def finland_parent_original_subsection_member_emission_profile_supported(
                 and witness.tail_policy == "preserve_unstated_tail"
                 and "mapped_tail_omission" in witness.reasons
             )
+            and not (
+                witness.kind == "sparse_certified"
+                and witness.tail_policy == "preserve_unstated_tail"
+                and _fi_target_owned_payload_has_no_omission(resolved_op)
+            )
         ):
             return False
         if resolved_op.resolved_action_type != "REPLACE":
@@ -5297,10 +5303,12 @@ def _finland_parent_member_emission_correspondence_from_capture(
     | ExactFacetPayloadCorrespondence
     | ExactItemParagraphCorrespondence
     | ExactSectionRepealCorrespondence
+    | ExactSparseTargetCompleteSubsectionCorrespondence
     | CarriedSectionHeadingCorrespondence
     | UnassignedSparseSiblingPreserveCorrespondence
     | None
 ):
+    from lawvm.core.recovery_kind import RecoveryKind
     from lawvm.core.semantic_types import FacetKind, StructuralAction
     from lawvm.finland.replay_history_emission import (
         FiAppliedMemberEmissionCapture,
@@ -5365,6 +5373,25 @@ def _finland_parent_member_emission_correspondence_from_capture(
                 emitted_witness_rule_id=EXACT_ITEM_NODE_PROJECTION_RULE_ID,
             )
         if leaf == "subsection":
+            if (
+                projection.payload_completeness.kind == "sparse_certified"
+                and "mapped_tail_omission"
+                not in projection.payload_completeness.reasons
+                and capture.normalized_operation.action
+                is StructuralAction.REPLACE
+                and capture.emitted_operation.witness_rule_id
+                == RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND.value
+                and capture.applied_member.rop is not None
+                and _fi_target_owned_payload_has_no_omission(
+                    capture.applied_member.rop
+                )
+            ):
+                return ExactSparseTargetCompleteSubsectionCorrespondence(
+                    payload_completeness=projection.payload_completeness,
+                    emitted_witness_rule_id=(
+                        RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND.value
+                    ),
+                )
             return ExactSubsectionPayloadCorrespondence(
                 payload_completeness=projection.payload_completeness,
             )
@@ -6377,6 +6404,45 @@ def check_finland_source_compilation_history_binding(
     )
 
 
+def _fi_ir_contains_omission(node: object) -> bool:
+    from lawvm.core.ir import IRNode
+    from lawvm.core.semantic_types import IRNodeKind
+
+    if type(node) is not IRNode:
+        return False
+    if node.kind is IRNodeKind.OMISSION:
+        return True
+    return any(_fi_ir_contains_omission(child) for child in node.children)
+
+
+def _fi_target_owned_payload_has_no_omission(resolved_op: object) -> bool:
+    """Prove the target-owned subsection payload has no omission marker.
+
+    The group-level sparse witness may still carry an omission outside the
+    target-owned slot. The target payload must be one exact direct child of the
+    group payload and carry no omission of its own.
+    """
+
+    from lawvm.finland.ops import ResolvedOp
+
+    if type(resolved_op) is not ResolvedOp:
+        return False
+    target_payload = resolved_op.amend_sub_ir
+    group_payload = resolved_op.muutos_ir
+    if target_payload is None or group_payload is None:
+        return False
+    if _fi_ir_contains_omission(target_payload):
+        return False
+    return (
+        sum(
+            1
+            for child in group_payload.children
+            if child is target_payload or child == target_payload
+        )
+        == 1
+    )
+
+
 def _finland_parent_original_capture_storage_route(
     *,
     capture: "FiAppliedMemberEmissionCapture",
@@ -6546,7 +6612,8 @@ def _finland_neutral_capture_correspondence_mismatch(
 ) -> tuple[str, str] | None:
     """Return the proposed-correspondence refusal suffix/detail, or None."""
 
-    from lawvm.core.semantic_types import FacetKind
+    from lawvm.core.recovery_kind import RecoveryKind
+    from lawvm.core.semantic_types import FacetKind, StructuralAction
     from lawvm.finland.replay_history_emission import (
         FiCarriedHeadingProjection,
         FiLandedMemberPayloadProjection,
@@ -6568,6 +6635,22 @@ def _finland_neutral_capture_correspondence_mismatch(
             and capture.normalized_operation.action.value == "repeal"
         ):
             expected_correspondence = ExactSectionRepealCorrespondence
+        elif (
+            leaf == "subsection"
+            and projection.payload_completeness.kind == "sparse_certified"
+            and "mapped_tail_omission"
+            not in projection.payload_completeness.reasons
+            and capture.normalized_operation.action is StructuralAction.REPLACE
+            and capture.emitted_operation.witness_rule_id
+            == RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND.value
+            and capture.applied_member.rop is not None
+            and _fi_target_owned_payload_has_no_omission(
+                capture.applied_member.rop
+            )
+        ):
+            expected_correspondence = (
+                ExactSparseTargetCompleteSubsectionCorrespondence
+            )
         elif leaf == "subsection":
             expected_correspondence = ExactSubsectionPayloadCorrespondence
         else:
@@ -6607,6 +6690,16 @@ def _finland_neutral_capture_correspondence_mismatch(
             return (
                 ".emitted_witness",
                 "proposed item/paragraph correspondence does not name the original emitted witness rule",
+            )
+        if (
+            type(correspondence)
+            is ExactSparseTargetCompleteSubsectionCorrespondence
+            and correspondence.emitted_witness_rule_id
+            != capture.emitted_operation.witness_rule_id
+        ):
+            return (
+                ".emitted_witness",
+                "proposed sparse target-complete correspondence does not name the original emitted witness rule",
             )
         return None
     if type(projection) is FiCarriedHeadingProjection:

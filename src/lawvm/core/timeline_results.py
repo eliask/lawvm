@@ -9347,6 +9347,33 @@ class ExactSectionRepealCorrespondence:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ExactSparseTargetCompleteSubsectionCorrespondence:
+    """Target-owned sparse subsection payload with no target-local omission.
+
+    The group-level sparse witness is retained, but the target-owned subsection
+    payload contains no omission marker: the unstated group content lies outside
+    this target slot. The landed payload must equal the emitted row value.
+    """
+
+    payload_completeness: PayloadCompletenessWitness
+    emitted_witness_rule_id: str
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError(
+                "sparse target-complete correspondence requires its completeness witness"
+            )
+        if (
+            type(self.emitted_witness_rule_id) is not str
+            or not self.emitted_witness_rule_id
+        ):
+            raise ValueError(
+                "sparse target-complete correspondence requires its emitted witness rule id"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CarriedSectionHeadingCorrespondence:
     """Finite carried-heading correspondence locating one unchanged heading after NUM."""
 
@@ -9366,6 +9393,7 @@ TimelineParentPayloadCorrespondence = (
     | ExactFacetPayloadCorrespondence
     | ExactItemParagraphCorrespondence
     | ExactSectionRepealCorrespondence
+    | ExactSparseTargetCompleteSubsectionCorrespondence
     | CarriedSectionHeadingCorrespondence
     | UnassignedSparseSiblingPreserveCorrespondence
 )
@@ -9415,6 +9443,7 @@ class TimelineParentMemberEmissionRelation:
             ExactFacetPayloadCorrespondence,
             ExactItemParagraphCorrespondence,
             ExactSectionRepealCorrespondence,
+            ExactSparseTargetCompleteSubsectionCorrespondence,
             CarriedSectionHeadingCorrespondence,
             UnassignedSparseSiblingPreserveCorrespondence,
         ):
@@ -12153,7 +12182,16 @@ def _parent_member_emission_transport_agrees(
             type(correspondence) is ExactItemParagraphCorrespondence
             and correspondence.emitted_witness_rule_id == emitted.witness_rule_id
         )
-        if not facet_witness_transport and not item_paragraph_witness_transport:
+        target_complete_witness_transport = (
+            type(correspondence)
+            is ExactSparseTargetCompleteSubsectionCorrespondence
+            and correspondence.emitted_witness_rule_id == emitted.witness_rule_id
+        )
+        if not (
+            facet_witness_transport
+            or item_paragraph_witness_transport
+            or target_complete_witness_transport
+        ):
             return False, "operation rider witness_rule_id changed without a proved transport rule"
     if normalized.parse_witness != emitted.parse_witness:
         return False, "operation rider parse_witness changed without a proved transport rule"
@@ -13236,6 +13274,92 @@ def _parent_member_emission_exact_section_repeal_occupancy_and_complement_hold(
     if member.boundary_disposition != "clear" or member.out_of_scope_paths:
         return False, "member emission profile requires a clear mutation boundary"
     return True, ""
+
+
+def _parent_member_emission_exact_sparse_target_complete_payload_holds(
+    *,
+    normalized: LegalOperation,
+    emitted: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    correspondence: ExactSparseTargetCompleteSubsectionCorrespondence,
+) -> tuple[bool, str]:
+    """Prove one target-complete sparse subsection REPLACE landed as emitted."""
+
+    witness = correspondence.payload_completeness
+    if not (
+        witness.kind == "sparse_certified"
+        and witness.tail_policy == "preserve_unstated_tail"
+        and "mapped_tail_omission" not in witness.reasons
+    ):
+        return (
+            False,
+            "sparse target-complete correspondence requires the unmapped sparse-certified witness",
+        )
+    if (
+        normalized.action is not StructuralAction.REPLACE
+        or emitted.action is not StructuralAction.REPLACE
+    ):
+        return False, "sparse target-complete correspondence admits only REPLACE"
+    if normalized.target != emitted.target or normalized.target.leaf_kind() != "subsection":
+        return False, "sparse target-complete correspondence requires the same whole-subsection target"
+    target = member.exact_target_state
+    if target is None or target.after_node is None:
+        return False, "sparse target-complete correspondence lacks the landed target"
+    if target.after_node.kind is not IRNodeKind.SUBSECTION:
+        return False, "sparse target-complete correspondence requires a subsection target node"
+    if _parent_member_emission_node_contains_omission(target.after_node):
+        return False, "sparse target-complete correspondence target payload contains an omission"
+    if emitted.payload is None or emitted.payload != target.after_node:
+        return False, "sparse target-complete correspondence requires the emitted payload to equal the landed target"
+    if normalized.payload is not None and normalized.payload != target.after_node:
+        return False, "sparse target-complete correspondence normalized payload differs from the landed target"
+    return True, ""
+
+
+def _parent_member_emission_node_contains_omission(node: IRNode) -> bool:
+    """Return whether one retained node or any descendant is an omission marker."""
+
+    if node.kind is IRNodeKind.OMISSION:
+        return True
+    return any(
+        _parent_member_emission_node_contains_omission(child)
+        for child in node.children
+    )
+
+
+def _parent_member_emission_exact_sparse_target_complete_occupancy_hold(
+    *,
+    normalized: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    storage_root_prefix: TreePath | None,
+) -> tuple[bool, str]:
+    """Require the exact target replacement receipt, then the generic complement."""
+
+    target_state = member.exact_target_state
+    receipt = member.write_receipt
+    if target_state is None or receipt is None:
+        return False, "sparse target-complete occupancy requires the target state and receipt"
+    if (
+        receipt.action != "replace"
+        or receipt.bound_target_path != target_state.path
+        or receipt.landed_primary_path != target_state.path
+        or tuple(receipt.replaced_paths) != (target_state.path,)
+        or receipt.created_paths
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+    ):
+        return (
+            False,
+            "sparse target-complete occupancy requires the exact target replacement receipt",
+        )
+    return _parent_member_emission_occupancy_and_complement_hold(
+        normalized=normalized,
+        member=member,
+        storage_root_prefix=storage_root_prefix,
+    )
 
 
 def _parent_member_emission_occupancy_and_complement_hold(
@@ -14443,6 +14567,15 @@ def check_timeline_parent_member_emission_relations(
                 correspondence=correspondence,
                 storage_root_prefix=relation.storage_root_prefix,
             )
+        elif type(correspondence) is ExactSparseTargetCompleteSubsectionCorrespondence:
+            ok, detail = (
+                _parent_member_emission_exact_sparse_target_complete_payload_holds(
+                    normalized=normalized,
+                    emitted=emitted,
+                    member=member,
+                    correspondence=correspondence,
+                )
+            )
         elif type(correspondence) is CarriedSectionHeadingCorrespondence:
             ok, detail = _parent_member_emission_carried_heading_holds(
                 normalized=normalized,
@@ -14501,6 +14634,14 @@ def check_timeline_parent_member_emission_relations(
                     member=member,
                     storage_root_prefix=relation.storage_root_prefix,
                     correspondence=correspondence,
+                )
+            )
+        elif type(correspondence) is ExactSparseTargetCompleteSubsectionCorrespondence:
+            occupancy_ok, occupancy_detail = (
+                _parent_member_emission_exact_sparse_target_complete_occupancy_hold(
+                    normalized=normalized,
+                    member=member,
+                    storage_root_prefix=relation.storage_root_prefix,
                 )
             )
         else:
