@@ -259,6 +259,8 @@ def _vacancies_for_cut(
             continue
         if row.state_locus is None:
             return (), "vacant_locus_has_no_base_state"
+        if not _vacancy_locus_is_removable(row.state_locus):
+            return (), "vacant_locus_outside_supported_forest"
         selected = _chosen(row, source)
         if not _exact_source_backed_permanent_repeal(
             selected.version, row.address
@@ -290,6 +292,18 @@ def _vacancies_for_cut(
     if population_conflict is not None:
         return (), population_conflict
     return ordered, None
+
+
+def _vacancy_locus_is_removable(state_locus: str) -> bool:
+    """Whether V2 assembly can remove this locus without touching a forest root."""
+
+    compartment, _, tail = state_locus.partition(":")
+    steps = tuple(step for step in tail.split("/") if step)
+    if compartment == BODY_COMPARTMENT:
+        return bool(steps)
+    if compartment == ATTACHMENTS_COMPARTMENT:
+        return len(steps) >= 2
+    return False
 
 
 def _vacancy_population_conflict(

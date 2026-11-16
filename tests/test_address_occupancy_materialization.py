@@ -25,6 +25,7 @@ from lawvm.core.ir import (
     ProvisionWriteOrigin,
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.statute_facets import statute_title_address
 from lawvm.core.timeline_occurrence import TimelineProducedVersionOutputRole as Role
 from lawvm.core.timeline_results import (
     TimelineAbsenceAdmissionContext,
@@ -355,6 +356,31 @@ def test_nested_vacancies_withhold_before_assembly() -> None:
         outcome = compute_address_occupancy_legal_state(request)
         assert type(outcome) is AddressOccupancyMaterializationWithheld
         assert outcome.reasons == ("nested_vacancy",)
+
+
+def test_title_vacancy_withholds_outside_supported_forest() -> None:
+    captured, subject, _version, binding = _sealed_repeal(
+        address=statute_title_address(),
+        state_locus="title:",
+    )
+    context = captured.compiled.absence_admission_context
+    history = replace(
+        captured.compiled,
+        absence_admission_context=TimelineAbsenceAdmissionContext._from_compile(
+            input_account=context.input_account,
+            operations=context.operations,
+            compile_context_root=context.compile_context_root,
+            accepted_operation_root=context.accepted_operation_root,
+            write_bindings=(binding,),
+        ),
+    )
+    request = replace(_request(captured, "2100-01-01"), history=history)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
+        monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
+        outcome = compute_address_occupancy_legal_state(request)
+        assert type(outcome) is AddressOccupancyMaterializationWithheld
+        assert outcome.reasons == ("vacant_locus_outside_supported_forest",)
 
 
 def test_missing_history_binding_withholds() -> None:
