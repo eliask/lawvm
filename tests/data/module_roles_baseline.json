@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 113,
-    "live": 1742,
+    "live": 1747,
     "test_only_live": 86
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 416,
-    "in_scope": 657
+    "cold": 417,
+    "in_scope": 658
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -303,6 +303,7 @@
     "lawvm.finland.enactment_genesis.plain_section_content_syntax",
     "lawvm.finland.enactment_genesis.request",
     "lawvm.finland.enactment_genesis.reusable_documentary_slots",
+    "lawvm.finland.enactment_genesis.rich_inline_source_scope",
     "lawvm.finland.enactment_genesis.whole_work_original_consumption",
     "lawvm.finland.exact_node_replace_seal_adapter",
     "lawvm.finland.exact_prestate_binding",
@@ -954,6 +955,7 @@
     "lawvm.finland.enactment_genesis.plain_section_content_syntax": false,
     "lawvm.finland.enactment_genesis.request": false,
     "lawvm.finland.enactment_genesis.reusable_documentary_slots": false,
+    "lawvm.finland.enactment_genesis.rich_inline_source_scope": false,
     "lawvm.finland.enactment_genesis.whole_work_original_consumption": false,
     "lawvm.finland.evidence_projector": true,
     "lawvm.finland.exact_node_replace_seal_adapter": false,
