@@ -685,11 +685,10 @@ def _outside_only_forward_without_selected_family(
     )
 
 
-def _outside_forward_with_accounted_expression_overflow(
+def eligibility_population_forwards_with_expression_overflow(
     *,
     denominator: SourceExpressionDenominatorAccount,
-    eligibility: FinlandParserDenominatorEligibilityAgreement,
-    normalized: tuple[AmendmentOp, ...],
+    eligibility_account: FinlandExactWholeSectionReplaceEligibilityAccount,
 ) -> bool:
     """Forward when Outside retained units sit beside conservation expression overflow.
 
@@ -699,11 +698,10 @@ def _outside_forward_with_accounted_expression_overflow(
     path when every retained expression/residual is already admissible and no
     selected-family custody exists.
     """
-    _ = normalized
     overflow_roots = _denominator_has_only_accounted_expression_overflow(denominator)
     if overflow_roots is None:
         return False
-    account = eligibility.account
+    account = eligibility_account
     if (
         denominator.unit_count == 0
         or account.outside_count == 0
@@ -748,6 +746,21 @@ def _outside_forward_with_accounted_expression_overflow(
         if root not in expression_roots and root not in residual_roots:
             return False
     return True
+
+
+def _outside_forward_with_accounted_expression_overflow(
+    *,
+    denominator: SourceExpressionDenominatorAccount,
+    eligibility: FinlandParserDenominatorEligibilityAgreement,
+    normalized: tuple[AmendmentOp, ...],
+) -> bool:
+    """Forward an Outside population with accounted expression overflow."""
+
+    _ = normalized
+    return eligibility_population_forwards_with_expression_overflow(
+        denominator=denominator,
+        eligibility_account=eligibility.account,
+    )
 
 
 def _partition_source(

@@ -1306,11 +1306,18 @@ def _eligibility_source_negative_unit_specs(
     )
     from lawvm.finland.parser_operation_partition_check import (
         eligibility_population_forwards_to_outside_ordinary,
+        eligibility_population_forwards_with_expression_overflow,
     )
 
-    if eligibility_population_forwards_to_outside_ordinary(
-        denominator=denominator,
-        eligibility_account=eligibility_account,
+    if (
+        eligibility_population_forwards_to_outside_ordinary(
+            denominator=denominator,
+            eligibility_account=eligibility_account,
+        )
+        or eligibility_population_forwards_with_expression_overflow(
+            denominator=denominator,
+            eligibility_account=eligibility_account,
+        )
     ):
         # The canonical partition owner forwards this complete population to
         # the incumbent ordinary stream. Its unavailable terminals are not

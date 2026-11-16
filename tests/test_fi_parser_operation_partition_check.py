@@ -1190,3 +1190,36 @@ def test_influence_projection_keeps_unaccounted_parser_residual() -> None:
     )
     assert specs
     assert any("parser_residual" in spec.reason_code for spec in specs)
+
+
+def test_outside_forward_predicate_accepts_accounted_expression_overflow() -> None:
+    from lawvm.finland.checked_transition_history_ingress import (
+        _eligibility_source_negative_unit_specs,
+    )
+    from lawvm.finland.johtolause.source_expression_denominator import (
+        MAX_RETAINED_EXPRESSIONS,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        eligibility_population_forwards_with_expression_overflow,
+    )
+
+    sections = ", ".join(
+        f"2 luvun {index} §" for index in range(1, MAX_RETAINED_EXPRESSIONS + 6)
+    )
+    inputs = _synthetic_partition_inputs(
+        f"muutetaan asetuksen (127/2023) {sections}, sellaisena kuin se on "
+        "laissa 99/2022, seuraavasti:"
+    )
+    account = inputs.eligibility_result.account  # type: ignore[union-attr]
+    denominator = inputs.parse_result.source_expression_denominator
+    assert eligibility_population_forwards_with_expression_overflow(
+        denominator=denominator,
+        eligibility_account=account,
+    )
+    assert (
+        _eligibility_source_negative_unit_specs(
+            account,
+            denominator=denominator,
+        )
+        == ()
+    )
