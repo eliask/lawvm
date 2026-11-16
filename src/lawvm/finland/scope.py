@@ -1522,6 +1522,30 @@ def _section_host_grammar_key(
     return LegalAddress(path=path)
 
 
+def _grammar_key_contains_source_host(
+    target_key: LegalAddress,
+    source_host: LegalAddress,
+) -> bool:
+    """Whether one source-named host is the suffix of the resolved replay host.
+
+    The canonical parser emits only the levels the operative formula names. The
+    resolved host may carry an independently proved part/chapter prefix (for
+    example a unique immutable-base descendant). Binding the source-named
+    suffix keeps the cue tied to that host without pretending the source named
+    the inferred prefix; a conflicting source-named prefix does not match.
+    """
+
+    if (
+        source_host.special is not None
+        or source_host.root is not None
+        or source_host.ordinals
+        or not source_host.path
+        or len(source_host.path) > len(target_key.path)
+    ):
+        return False
+    return target_key.path[-len(source_host.path) :] == source_host.path
+
+
 def _legal_address_identity_is_well_formed(
     address: LegalAddress | None,
 ) -> bool:
@@ -1946,14 +1970,20 @@ def source_names_descendant_scope_below_section(
             source_text_hash=text_hash,
             cue_text=text,
         )
-    if target in parsed.matched:
+    if any(
+        _grammar_key_contains_source_host(target, source_host)
+        for source_host in parsed.matched
+    ):
         return _source_descendant_scope_result(
             disposition=SourceDescendantScopeDisposition.MATCHED,
             target_address=target_binding,
             source_statute=source_statute,
             source_text_hash=text_hash,
         )
-    if target in parsed.unresolved:
+    if any(
+        _grammar_key_contains_source_host(target, source_host)
+        for source_host in parsed.unresolved
+    ):
         return _source_descendant_scope_result(
             disposition=SourceDescendantScopeDisposition.UNRESOLVED_CUE,
             target_address=target_binding,
@@ -1963,7 +1993,10 @@ def source_names_descendant_scope_below_section(
         )
     # A whole-section target parsed by the same grammar is proof of a clean
     # negative even when a sibling target in the clause is descendant-scoped.
-    if target in parsed.whole_section:
+    if any(
+        _grammar_key_contains_source_host(target, source_host)
+        for source_host in parsed.whole_section
+    ):
         return _source_descendant_scope_result(
             disposition=SourceDescendantScopeDisposition.CLEAN_NEGATIVE,
             target_address=target_binding,
@@ -2508,6 +2541,44 @@ def assign_chapter_scope_from_johtolause(
                 chapter_section_index=chapter_section_index,
             )
         ):
+            base_descendant_chapter = None
+            if base_ir is not None and relative_target_path:
+                base_chapters = _section_chapter_candidates_in_base_ir(
+                    base_ir,
+                    section_label,
+                    part_label=part_label,
+                )
+                base_chapter = (
+                    next(iter(base_chapters)) if len(base_chapters) == 1 else None
+                )
+                if base_chapter is not None:
+                    base_descendant_chapter = (
+                        _unique_live_chapter_for_base_descendant(
+                            master,
+                            section_label,
+                            relative_target_path,
+                            base_chapter=base_chapter,
+                            part_label=part_label,
+                        )
+                    )
+            if (
+                base_descendant_chapter is not None
+                and base_descendant_chapter == last_section_chapter
+            ):
+                lo_new = _lo_with_path_update(lo, chapter=base_descendant_chapter)
+                result[i] = lo_with_scope_confidence(
+                    lo_with_added_scope_tag(
+                        lo_new,
+                        "chapter_scope_from_base_unique_descendant",
+                    ),
+                    ScopeConfidence(
+                        tag="chapter_scope_from_base_unique_descendant",
+                        source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+                        confidence=ScopeResolutionConfidence.INFERRED,
+                        resolved_chapter=base_descendant_chapter,
+                    ),
+                )
+                continue
             lo_new = _lo_with_path_update(lo, chapter=last_section_chapter)
             result[i] = lo_with_added_scope_tag(lo_new, "chapter_scope_carry_forward")
             continue

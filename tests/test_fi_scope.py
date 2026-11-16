@@ -1243,6 +1243,61 @@ def test_assign_scope_from_renumber_destinations_preserves_immutable_base_identi
     assert "jolloin_renumber_scope_from_companion_target" not in scoped[0].provenance_tags
 
 
+def test_sibling_subsections_both_get_base_unique_descendant_scope() -> None:
+    """A later sibling keeps the base-descendant proof instead of carry-forward."""
+
+    base_ir = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="3",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="9",
+                        children=(
+                            IRNode(kind=IRNodeKind.SUBSECTION, label="2"),
+                            IRNode(kind=IRNodeKind.SUBSECTION, label="3"),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    live = ReplayState(ir=base_ir)
+    subsection_two = LegalOperation(
+        op_id="replace_9_2",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "9"), ("subsection", "2"))),
+    )
+    subsection_three = LegalOperation(
+        op_id="replace_9_3",
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "9"), ("subsection", "3"))),
+    )
+
+    scoped = assign_chapter_scope_from_johtolause(
+        [subsection_two, subsection_three],
+        "",
+        live,
+        base_ir=base_ir,
+    )
+
+    for operation, subsection in zip(scoped, ("2", "3"), strict=True):
+        assert operation.target.path == (
+            ("chapter", "3"),
+            ("section", "9"),
+            ("subsection", subsection),
+        )
+        witness = lo_scope_confidence(operation)
+        assert witness is not None
+        assert witness.tag == "chapter_scope_from_base_unique_descendant"
+        assert "chapter_scope_carry_forward" not in operation.provenance_tags
+
+
 def test_assign_scope_from_renumber_destinations_witnesses_exact_jolloin_pair() -> None:
     renumber = LegalOperation(
         op_id="renumber_4_2_to_3",

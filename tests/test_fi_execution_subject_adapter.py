@@ -1551,6 +1551,52 @@ def test_descendant_scope_parser_preserves_unavailable_and_unparsed_cues() -> No
     assert source_descendant_scope_result_is_well_formed(unavailable) is False
 
 
+def test_descendant_scope_binds_source_named_levels_under_inferred_chapter() -> None:
+    """A source-named section host binds under an independently proved chapter."""
+
+    from lawvm.finland.scope import (
+        SourceDescendantScopeDisposition,
+        source_names_descendant_scope_below_section,
+    )
+
+    descendant_source = OperationSource(
+        statute_id="2022/352",
+        raw_text=(
+            "muutetaan pelastustoimen järjestämisestä annetun lain "
+            "(613/2021) 9 §:n 2 ja 3 momentti seuraavasti:"
+        ),
+    )
+    matched = source_names_descendant_scope_below_section(
+        descendant_source,
+        LegalAddress(path=(("chapter", "3"), ("section", "9"))),
+    )
+    assert matched.disposition is SourceDescendantScopeDisposition.MATCHED
+
+    whole_source = OperationSource(
+        statute_id="2024/470",
+        raw_text=(
+            "kumotaan pelastustoimen järjestämisestä annetun lain "
+            "(613/2021) 9 ja 10 §, sellaisena kuin niistä on 9 § osaksi "
+            "laissa 352/2022, sekä muutetaan 8 ja 15 § seuraavasti:"
+        ),
+    )
+    whole = source_names_descendant_scope_below_section(
+        whole_source,
+        LegalAddress(path=(("chapter", "3"), ("section", "8"))),
+    )
+    assert whole.disposition is SourceDescendantScopeDisposition.CLEAN_NEGATIVE
+
+    conflicting_source = OperationSource(
+        statute_id="1234/2020",
+        raw_text="muutetaan 1 luvun 9 §:n 2 momentti seuraavasti:",
+    )
+    conflicting = source_names_descendant_scope_below_section(
+        conflicting_source,
+        LegalAddress(path=(("chapter", "3"), ("section", "9"))),
+    )
+    assert conflicting.disposition is SourceDescendantScopeDisposition.UNRESOLVED_CUE
+
+
 def test_is_temporary_rider_fails_closed():
     # sol HIGH 3: a populated tree/timeline rider blocks (default-valued != inert).
     rop, _, _ = _replace_rop()
