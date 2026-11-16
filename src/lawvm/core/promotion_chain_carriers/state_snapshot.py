@@ -45,6 +45,28 @@ class IRStateSnapshotError(ValueError):
     """The supplied IR tree cannot be captured by the closed snapshot grammar."""
 
 
+def exclusively_owned_tree_copy(root: IRNode) -> IRNode:
+    """Materialize one tree-shaped copy with unique node identities.
+
+    ``IRNode`` is immutable and CoW operations share unchanged subtrees. A
+    snapshot commits tree state, not object identity, so a caller that holds a
+    shared DAG materializes it here before crossing the exclusive-ownership
+    boundary. Attrs are immutable and may be shared; nodes and child tuples
+    are rebuilt.
+    """
+    if type(root) is not IRNode:
+        raise TypeError("exclusive tree copy requires exactly IRNode")
+    return IRNode(
+        kind=root.kind,
+        label=root.label,
+        text=root.text,
+        attrs=root.attrs,
+        children=tuple(
+            exclusively_owned_tree_copy(child) for child in root.children
+        ),
+    )
+
+
 def _bounded_attr_path(parent: str, key: str) -> str:
     """Build a diagnostic-only path without retaining an unbounded key prefix."""
 

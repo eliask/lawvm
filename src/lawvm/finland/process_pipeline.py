@@ -82,6 +82,7 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
 )
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
+    exclusively_owned_tree_copy,
 )
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
 from lawvm.core.source_acquisition import SourceBundleAdmission
@@ -2857,7 +2858,9 @@ def _process_muutoslaki_resolved_body(
                 "retained call work pair, edge kind, and observation request"
             )
     composition_initial_snapshot = (
-        ImmutableIRStateSnapshot(exclusively_owned_root=state.ir)
+        ImmutableIRStateSnapshot(
+            exclusively_owned_root=exclusively_owned_tree_copy(state.ir)
+        )
         if retain_composition_process_evidence
         else None
     )
@@ -7983,7 +7986,7 @@ def _process_muutoslaki_resolved_body(
             append_draft_main_fold_publication_terminal(publication)
         elif type(publication) is FiMainFoldPublicationReceipt:
             returned_snapshot = ImmutableIRStateSnapshot(
-                exclusively_owned_root=final_state.ir
+                exclusively_owned_root=exclusively_owned_tree_copy(final_state.ir)
             )
             if (
                 returned_snapshot.snapshot_root
@@ -8107,13 +8110,15 @@ def _process_muutoslaki_resolved_body(
                 "FI_COMPOSITION_PROCESS_ADMISSION_MISSING: completed process lacks its owner result"
             )
         attempted_snapshot = ImmutableIRStateSnapshot(
-            exclusively_owned_root=composition_attempted_state.ir
+            exclusively_owned_root=exclusively_owned_tree_copy(
+                composition_attempted_state.ir
+            )
         )
         returned_snapshot = ImmutableIRStateSnapshot(
-            exclusively_owned_root=final_state.ir
+            exclusively_owned_root=exclusively_owned_tree_copy(final_state.ir)
         )
         before_apply_snapshot = ImmutableIRStateSnapshot(
-            exclusively_owned_root=before_apply_ir
+            exclusively_owned_root=exclusively_owned_tree_copy(before_apply_ir)
         )
         final_emission_captures = projected_captures(
             tuple(composition_member_emission_captures),

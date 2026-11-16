@@ -56,6 +56,7 @@ from lawvm.finland.sparse_emission_projection import (
 )
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
+    exclusively_owned_tree_copy,
 )
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline_results import (
@@ -774,7 +775,9 @@ def _check_landed_content(
         raise _fail(_C.CONTENT, path_label, "live witness canonical path differs")
     afterstate = returned.to_ir_node()
     traversed = ImmutableIRStateSnapshot(
-        exclusively_owned_root=_traverse_checked_legal_path(afterstate, path)
+        exclusively_owned_root=exclusively_owned_tree_copy(
+            _traverse_checked_legal_path(afterstate, path)
+        )
     )
     if traversed != terminal.landed_section:
         raise _fail(_C.CONTENT, f"{path_label}.landed_section", "does not equal the traversed afterstate node")
@@ -4981,14 +4984,18 @@ def adapt_finland_parent_receiving_to_core_input(
                     process_after_revision=member.process_after_revision,
                     full_tree_before=(
                         ImmutableIRStateSnapshot(
-                            exclusively_owned_root=member.full_tree_before
+                            exclusively_owned_root=exclusively_owned_tree_copy(
+                                member.full_tree_before
+                            )
                         )
                         if type(member.full_tree_before) is IRNode
                         else None
                     ),
                     full_tree_after=(
                         ImmutableIRStateSnapshot(
-                            exclusively_owned_root=member.full_tree_after
+                            exclusively_owned_root=exclusively_owned_tree_copy(
+                                member.full_tree_after
+                            )
                         )
                         if type(member.full_tree_after) is IRNode
                         else None

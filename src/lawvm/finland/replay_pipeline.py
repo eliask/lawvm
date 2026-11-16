@@ -85,7 +85,10 @@ from lawvm.core.compile_result import SourcePathology
 from lawvm.core.frozen_values import FrozenDiagnosticValue, require_frozen_diagnostic_mapping
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.provenance import MigrationEvent
-from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    ImmutableIRStateSnapshot,
+    exclusively_owned_tree_copy,
+)
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE, PhaseResult
@@ -1514,6 +1517,19 @@ def _snapshot_commitment_matches_owned_tree(
     )
 
 
+def _owned_state_snapshot(root: IRNode) -> ImmutableIRStateSnapshot:
+    """Capture replay tree state across the exclusive-ownership boundary.
+
+    Replay state is immutable and copy-on-write, so a live tree may hold
+    repeated node identities. The snapshot commits tree state, not object
+    identity, and the caller therefore materializes one exclusive copy here.
+    """
+
+    return ImmutableIRStateSnapshot(
+        exclusively_owned_root=exclusively_owned_tree_copy(root)
+    )
+
+
 def _nested_process_accounting_is_benign_empty(
     evidence: "FinlandCompositionProcessEvidence",
 ) -> bool:
@@ -2110,9 +2126,7 @@ def execute_replay_plan(
         ),
         source_slots=tuple(source_slots),
         selection_residuals=tuple(plan.amendment_selection_residuals),
-        initial_state=ImmutableIRStateSnapshot(
-            exclusively_owned_root=plan.initial_state.ir
-        ),
+        initial_state=_owned_state_snapshot(plan.initial_state.ir),
         initial_revision=plan.initial_state.revision,
     )
     state = plan.initial_state
@@ -2305,9 +2319,7 @@ def execute_replay_plan(
         )
 
     if initial_population is not None:
-        signals.parent_pre_process_state = ImmutableIRStateSnapshot(
-            exclusively_owned_root=state.ir
-        )
+        signals.parent_pre_process_state = _owned_state_snapshot(state.ir)
         signals.parent_pre_process_revision = state.revision
 
     vts_skipped_targets: list[VtsSkippedTarget] = []
@@ -2501,7 +2513,7 @@ def execute_replay_plan(
             else:
                 detail = missing_custody_detail
         returned_snapshot = (
-            ImmutableIRStateSnapshot(exclusively_owned_root=returned_state.ir)
+            _owned_state_snapshot(returned_state.ir)
             if returned_state is not None
             else None
         )
@@ -2786,9 +2798,7 @@ def execute_replay_plan(
             else None
         )
         parent_input_state = (
-            ImmutableIRStateSnapshot(exclusively_owned_root=state.ir)
-            if parent_slot is not None
-            else None
+            _owned_state_snapshot(state.ir) if parent_slot is not None else None
         )
         parent_input_revision = state.revision
         parent_process_offsets = _ParentSourceProcessOffsets(
@@ -3194,9 +3204,7 @@ def execute_replay_plan(
                 FinlandParentSourceTerminalKind,
             )
 
-            returned_snapshot = ImmutableIRStateSnapshot(
-                exclusively_owned_root=state.ir
-            )
+            returned_snapshot = _owned_state_snapshot(state.ir)
             returned_body_matches_input = returned_snapshot.same_canonical_tree(
                 parent_input_state
             )
@@ -3421,9 +3429,7 @@ def execute_replay_plan(
             FinlandParentFinalizationObservation,
         )
 
-        finalizer_before = ImmutableIRStateSnapshot(
-            exclusively_owned_root=state.ir
-        )
+        finalizer_before = _owned_state_snapshot(state.ir)
         finalizer_before_revision = state.revision
         operations_before_finalizer = tuple(lo_ops_out or ())
         temporal_events_before_finalizer = tuple(signals.temporal_events)
@@ -3435,16 +3441,10 @@ def execute_replay_plan(
             state.ir,
             plan.replay_profile.normalize_replay_text,
         )
-        finalized_snapshot = ImmutableIRStateSnapshot(
-            exclusively_owned_root=finalized_ir
-        )
+        finalized_snapshot = _owned_state_snapshot(finalized_ir)
         state = state.with_ir(finalized_ir)
-        installed_snapshot = ImmutableIRStateSnapshot(
-            exclusively_owned_root=state.ir
-        )
-        raw_parent_return = ImmutableIRStateSnapshot(
-            exclusively_owned_root=state.ir
-        )
+        installed_snapshot = _owned_state_snapshot(state.ir)
+        raw_parent_return = _owned_state_snapshot(state.ir)
         signals.parent_finalization_observation = FinlandParentFinalizationObservation(
             before_state=finalizer_before,
             before_revision=finalizer_before_revision,
