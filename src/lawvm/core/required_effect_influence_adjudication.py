@@ -9,11 +9,11 @@ history compiler.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from collections.abc import Mapping
 
 from lawvm.core.certificate_hashing import leaf_hash
 from lawvm.core.evidence_kernel import AuthorizationResult
 from lawvm.core.frontier_work_item import FrontierWorkItem
-from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.manual_claims.native import manual_claim_lifecycle_status
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
 from lawvm.core.provenance_graph import ProvenanceAssertion, ProvenanceAttestation
@@ -63,8 +63,13 @@ class InfluenceDischargeRefusalCode(StrEnum):
     POLICY = "policy_not_authorized"
     GATE = "phase_gate_not_authorized"
     FRONTIER = "frontier_work_item_mismatch"
+    MALFORMED_CLAIM = "malformed_claim"
     SOURCE = "source_binding_missing"
     CONFLICT = "conflicting_discharges"
+
+
+class _ClaimFieldError(ValueError):
+    """A claim mapping omits or mistypes a required field."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -194,6 +199,28 @@ def verify_required_effect_influence_discharge(
         raise TypeError("discharge requires an exact influence")
     if type(adjudication) is not RequiredEffectInfluenceAdjudication:
         raise TypeError("discharge requires an exact adjudication")
+    try:
+        return _verify_required_effect_influence_discharge(
+            influence=influence,
+            adjudication=adjudication,
+        )
+    except _ClaimFieldError as exc:
+        return RequiredEffectInfluenceDischargeRefusal(
+            influence_root=influence.influence_root,
+            code=InfluenceDischargeRefusalCode.MALFORMED_CLAIM,
+            detail=str(exc),
+        )
+
+
+def _verify_required_effect_influence_discharge(
+    *,
+    influence: TimelineRequiredEffectInfluence,
+    adjudication: RequiredEffectInfluenceAdjudication,
+) -> (
+    RequiredEffectInfluenceDischarge
+    | RequiredEffectInfluenceDischargeRefusal
+):
+    """Implementation of the public discharge check."""
 
     assertion = adjudication.assertion
 
@@ -477,13 +504,13 @@ def _source_subject_root(assertion: ProvenanceAssertion) -> str:
 
 
 def _text(mapping: object, key: str) -> str:
-    if not isinstance(mapping, FrozenDict) and not isinstance(mapping, dict):
-        raise TypeError("claim field container must be a mapping")
+    if not isinstance(mapping, Mapping):
+        raise _ClaimFieldError("claim field container must be a mapping")
     value = mapping.get(key)
     if not isinstance(value, str):
-        raise ValueError(f"claim field {key!r} must be text")
+        raise _ClaimFieldError(f"claim field {key!r} must be text")
     if not value.strip():
-        raise ValueError(f"claim field {key!r} must be non-empty")
+        raise _ClaimFieldError(f"claim field {key!r} must be non-empty")
     return value
 
 
