@@ -9306,6 +9306,33 @@ class ExactFacetPayloadCorrespondence:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ExactItemParagraphCorrespondence:
+    """Finite item-targeted REPLACE/REPEAL landing on the item's paragraph host.
+
+    The Finnish source names an ``item`` while the landed legal-state node is
+    the item's ``paragraph`` host. The correspondence binds that exact lowering
+    and retains the mapped-tail sparse witness.
+    """
+
+    payload_completeness: PayloadCompletenessWitness
+    emitted_witness_rule_id: str
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError(
+                "exact item/paragraph correspondence requires its completeness witness"
+            )
+        if (
+            type(self.emitted_witness_rule_id) is not str
+            or not self.emitted_witness_rule_id
+        ):
+            raise ValueError(
+                "exact item/paragraph correspondence requires its emitted witness rule id"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CarriedSectionHeadingCorrespondence:
     """Finite carried-heading correspondence locating one unchanged heading after NUM."""
 
@@ -9323,6 +9350,7 @@ TimelineParentPayloadCorrespondence = (
     ExactSectionPayloadCorrespondence
     | ExactSubsectionPayloadCorrespondence
     | ExactFacetPayloadCorrespondence
+    | ExactItemParagraphCorrespondence
     | CarriedSectionHeadingCorrespondence
     | UnassignedSparseSiblingPreserveCorrespondence
 )
@@ -9370,6 +9398,7 @@ class TimelineParentMemberEmissionRelation:
             ExactSectionPayloadCorrespondence,
             ExactSubsectionPayloadCorrespondence,
             ExactFacetPayloadCorrespondence,
+            ExactItemParagraphCorrespondence,
             CarriedSectionHeadingCorrespondence,
             UnassignedSparseSiblingPreserveCorrespondence,
         ):
@@ -12075,7 +12104,15 @@ def _parent_member_emission_transport_agrees(
             == tree_path_from_legal_address(normalized.target)
             + ((str(normalized.target.special), ""),)
         )
-        if not facet_transport:
+        item_paragraph_transport = (
+            type(correspondence) is ExactItemParagraphCorrespondence
+            and normalized.target.leaf_kind() == "item"
+            and emitted.target.leaf_kind() == "paragraph"
+            and tree_path_from_legal_address(emitted.target)
+            == tree_path_from_legal_address(normalized.target)[:-1]
+            + (("paragraph", normalized.target.path[-1][1]),)
+        )
+        if not facet_transport and not item_paragraph_transport:
             return False, "emitted target differs from the normalized typed target"
     if emitted.sequence != member.apply_sequence:
         return False, "emitted sequence does not equal the actual member sequence"
@@ -12096,7 +12133,11 @@ def _parent_member_emission_transport_agrees(
             type(correspondence) is ExactFacetPayloadCorrespondence
             and correspondence.emitted_witness_rule_id == emitted.witness_rule_id
         )
-        if not facet_witness_transport:
+        item_paragraph_witness_transport = (
+            type(correspondence) is ExactItemParagraphCorrespondence
+            and correspondence.emitted_witness_rule_id == emitted.witness_rule_id
+        )
+        if not facet_witness_transport and not item_paragraph_witness_transport:
             return False, "operation rider witness_rule_id changed without a proved transport rule"
     if normalized.parse_witness != emitted.parse_witness:
         return False, "operation rider parse_witness changed without a proved transport rule"
@@ -12300,6 +12341,76 @@ def _parent_member_emission_exact_facet_payload_holds(
         return False, "exact facet payload does not equal the emitted facet node"
     if normalized.payload is not None and after_facet != normalized.payload:
         return False, "exact facet payload does not equal the normalized facet node"
+    return True, ""
+
+
+def _parent_member_emission_exact_item_paragraph_payload_holds(
+    *,
+    normalized: LegalOperation,
+    emitted: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    correspondence: ExactItemParagraphCorrespondence,
+    storage_root_prefix: TreePath | None,
+) -> tuple[bool, str]:
+    """Prove one item-targeted REPLACE/REPEAL against its landed paragraph host."""
+
+    witness = correspondence.payload_completeness
+    if not (
+        witness.kind == "sparse_certified"
+        and witness.tail_policy == "preserve_unstated_tail"
+        and "mapped_tail_omission" in witness.reasons
+    ):
+        return (
+            False,
+            "item/paragraph correspondence requires the mapped-tail sparse witness",
+        )
+    if normalized.action is not emitted.action:
+        return False, "item/paragraph transport changes the normalized action"
+    if normalized.action not in (
+        StructuralAction.REPLACE,
+        StructuralAction.REPEAL,
+    ):
+        return False, "item/paragraph transport admits only REPLACE or REPEAL"
+    from lawvm.core.mutation_boundary import tree_path_from_legal_address
+
+    normalized_path = tree_path_from_legal_address(normalized.target)
+    emitted_path = tree_path_from_legal_address(emitted.target)
+    if (
+        len(normalized_path) < 2
+        or normalized_path[-1][0] != "item"
+        or len(emitted_path) != len(normalized_path)
+        or emitted_path[:-1] != normalized_path[:-1]
+        or emitted_path[-1] != ("paragraph", normalized_path[-1][1])
+    ):
+        return False, "item/paragraph transport requires the same host and label"
+    if member.full_tree_before is None or member.full_tree_after is None:
+        return False, "item/paragraph correspondence requires complete before/after trees"
+    if storage_root_prefix is None:
+        return False, "item/paragraph correspondence requires a proved storage root prefix"
+    before_tree = member.full_tree_before.to_ir_node()
+    after_tree = member.full_tree_after.to_ir_node()
+    before_node = _parent_member_emission_storage_path_node(
+        before_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=emitted_path,
+    )
+    after_node = _parent_member_emission_storage_path_node(
+        after_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=emitted_path,
+    )
+    if before_node is None or after_node is None:
+        return False, "item/paragraph route is missing or ambiguous"
+    if normalized.action is StructuralAction.REPLACE:
+        if emitted.payload is None or after_node != emitted.payload:
+            return False, "item/paragraph REPLACE requires the emitted paragraph payload"
+        if normalized.payload is not None and normalized.payload != after_node:
+            return False, "item/paragraph REPLACE normalized payload differs from the landed paragraph"
+    else:
+        if emitted.payload is not None:
+            return False, "item/paragraph REPEAL must not carry an emitted payload"
+        if after_node == before_node:
+            return False, "item/paragraph REPEAL requires a landed tombstone change"
     return True, ""
 
 
@@ -12865,6 +12976,122 @@ def _parent_member_emission_exact_facet_occupancy_and_complement_hold(
     return True, ""
 
 
+def _parent_member_emission_exact_item_paragraph_occupancy_and_complement_hold(
+    *,
+    normalized: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    storage_root_prefix: TreePath | None,
+    correspondence: ExactItemParagraphCorrespondence,
+) -> tuple[bool, str]:
+    """Prove one item/paragraph REPLACE/REPEAL changed only the paragraph host."""
+
+    from lawvm.core.mutation_boundary import (
+        diff_ir_paths_identity_pruned,
+        tree_path_from_legal_address,
+    )
+
+    if member.full_tree_before is None or member.full_tree_after is None:
+        return False, "member emission relation requires complete before/after trees"
+    if storage_root_prefix is None:
+        return False, "member emission relation lacks a proved storage root prefix"
+    normalized_path = tree_path_from_legal_address(normalized.target)
+    if len(normalized_path) < 2 or normalized_path[-1][0] != "item":
+        return False, "item/paragraph occupancy requires an item target"
+    paragraph_path = normalized_path[:-1] + (("paragraph", normalized_path[-1][1]),)
+    target_state = member.exact_target_state
+    if target_state is None or target_state.path != paragraph_path:
+        return False, "item/paragraph occupancy requires the exact paragraph path state"
+    if target_state.before_node is None or target_state.after_node is None:
+        return False, "item/paragraph occupancy requires presence before and after"
+    receipt = member.write_receipt
+    expected_action = (
+        "replace"
+        if normalized.action is StructuralAction.REPLACE
+        else "repeal"
+    )
+    if (
+        receipt is None
+        or receipt.action != expected_action
+        or receipt.bound_target_path != paragraph_path
+        or receipt.landed_primary_path != paragraph_path
+        or tuple(receipt.replaced_paths) != (paragraph_path,)
+        or receipt.created_paths
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+    ):
+        return (
+            False,
+            "item/paragraph occupancy requires a paragraph-bound receipt that "
+            "replaces exactly the paragraph path",
+        )
+    before_tree = member.full_tree_before.to_ir_node()
+    after_tree = member.full_tree_after.to_ir_node()
+    storage_paragraph = storage_root_prefix + paragraph_path
+    changed_paths = tuple(diff_ir_paths_identity_pruned(before_tree, after_tree))
+    if changed_paths != (storage_paragraph,):
+        return False, "item/paragraph diff must stop at the exact paragraph path"
+    host_path = paragraph_path[:-1]
+    before_host = _parent_member_emission_storage_path_node(
+        before_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=host_path,
+    )
+    after_host = _parent_member_emission_storage_path_node(
+        after_tree,
+        storage_root_prefix=storage_root_prefix,
+        canonical_path=host_path,
+    )
+    if before_host is None or after_host is None:
+        return False, "item/paragraph host route is missing or ambiguous"
+    if (
+        before_host.kind is not after_host.kind
+        or before_host.label != after_host.label
+        or before_host.text != after_host.text
+        or before_host.attrs != after_host.attrs
+    ):
+        return False, "item/paragraph occupancy changed the host node metadata"
+    paragraph_key = paragraph_path[-1]
+
+    def _child_key(child: IRNode) -> tuple[str, str]:
+        kind = child.kind.value if isinstance(child.kind, IRNodeKind) else str(child.kind)
+        return (kind, child.label or "")
+
+    before_indices = tuple(
+        index
+        for index, child in enumerate(before_host.children)
+        if _child_key(child) == paragraph_key
+    )
+    after_indices = tuple(
+        index
+        for index, child in enumerate(after_host.children)
+        if _child_key(child) == paragraph_key
+    )
+    if len(before_indices) != 1 or len(after_indices) != 1:
+        return False, "item/paragraph occurrence is missing or ambiguous"
+    (before_index,) = before_indices
+    (after_index,) = after_indices
+    after_paragraph = after_host.children[after_index]
+    if after_paragraph != target_state.after_node:
+        return False, "item/paragraph landed node differs from the exact target state"
+    if normalized.action is StructuralAction.REPLACE:
+        if normalized.payload is not None and normalized.payload != after_paragraph:
+            return False, "item/paragraph REPLACE payload differs from the landed paragraph"
+    expected_after_children = tuple(
+        after_paragraph if index == before_index else child
+        for index, child in enumerate(before_host.children)
+    )
+    if expected_after_children != after_host.children:
+        return False, "item/paragraph occupancy changed a host sibling or the position"
+    if member.migration_events:
+        return False, "member emission profile admits no migration events"
+    if member.boundary_disposition != "clear" or member.out_of_scope_paths:
+        return False, "member emission profile requires a clear mutation boundary"
+    return True, ""
+
+
 def _parent_member_emission_occupancy_and_complement_hold(
     *,
     normalized: LegalOperation,
@@ -13169,7 +13396,11 @@ def _parent_member_emission_storage_prefix_proves(
         return False, "storage correspondence requires the exact target path state"
     if member.full_tree_before is None or member.full_tree_after is None:
         return False, "storage correspondence requires complete before/after trees"
-    if normalized.action not in (StructuralAction.INSERT, StructuralAction.REPLACE):
+    if normalized.action not in (
+        StructuralAction.INSERT,
+        StructuralAction.REPLACE,
+        StructuralAction.REPEAL,
+    ):
         return (
             False,
             "storage correspondence admits only whole-section INSERT or REPLACE",
@@ -13178,6 +13409,13 @@ def _parent_member_emission_storage_prefix_proves(
 
     typed_path = tree_path_from_legal_address(normalized.target)
     leaf_kind = normalized.target.leaf_kind()
+    item_paragraph = leaf_kind == "item" and normalized.action in (
+        StructuralAction.REPLACE,
+        StructuralAction.REPEAL,
+    )
+    if item_paragraph:
+        typed_path = typed_path[:-1] + (("paragraph", typed_path[-1][1]),)
+        leaf_kind = "paragraph"
     if (
         not typed_path
         or target_state.path != typed_path
@@ -13185,17 +13423,15 @@ def _parent_member_emission_storage_prefix_proves(
         or normalized.target.ordinals
         or normalized.target.root is not None
         or (
-            normalized.action is StructuralAction.REPLACE
-            and leaf_kind not in {"section", "subsection"}
-        )
-        or (
-            normalized.action is StructuralAction.INSERT
+            not item_paragraph
+            and normalized.action
+            in (StructuralAction.REPLACE, StructuralAction.INSERT)
             and leaf_kind not in {"section", "subsection"}
         )
     ):
         return False, (
-            "storage correspondence requires an unqualified body section or "
-            "subsection target"
+            "storage correspondence requires an unqualified body section, "
+            "subsection, or item-lowered paragraph target"
         )
     storage_path = storage_root_prefix + typed_path
     if storage_path[-len(typed_path) :] != typed_path:
@@ -14045,6 +14281,14 @@ def check_timeline_parent_member_emission_relations(
                 correspondence=correspondence,
                 storage_root_prefix=relation.storage_root_prefix,
             )
+        elif type(correspondence) is ExactItemParagraphCorrespondence:
+            ok, detail = _parent_member_emission_exact_item_paragraph_payload_holds(
+                normalized=normalized,
+                emitted=emitted,
+                member=member,
+                correspondence=correspondence,
+                storage_root_prefix=relation.storage_root_prefix,
+            )
         elif type(correspondence) is CarriedSectionHeadingCorrespondence:
             ok, detail = _parent_member_emission_carried_heading_holds(
                 normalized=normalized,
@@ -14081,6 +14325,15 @@ def check_timeline_parent_member_emission_relations(
         elif type(correspondence) is ExactFacetPayloadCorrespondence:
             occupancy_ok, occupancy_detail = (
                 _parent_member_emission_exact_facet_occupancy_and_complement_hold(
+                    normalized=normalized,
+                    member=member,
+                    storage_root_prefix=relation.storage_root_prefix,
+                    correspondence=correspondence,
+                )
+            )
+        elif type(correspondence) is ExactItemParagraphCorrespondence:
+            occupancy_ok, occupancy_detail = (
+                _parent_member_emission_exact_item_paragraph_occupancy_and_complement_hold(
                     normalized=normalized,
                     member=member,
                     storage_root_prefix=relation.storage_root_prefix,
@@ -14947,8 +15200,13 @@ def check_timeline_parent_composition_receiving(
                             for relation in execution.member_emission_relations
                             if relation.member is member
                         )
+                        item_relation = False
                         if len(relation_matches) == 1:
                             (relation,) = relation_matches
+                            item_relation = (
+                                type(relation.payload_correspondence)
+                                is ExactItemParagraphCorrespondence
+                            )
                             proposed_prefix = relation.storage_root_prefix
                             storage_proved, _storage_detail = (
                                 _parent_member_emission_storage_prefix_proves(
@@ -14986,6 +15244,10 @@ def check_timeline_parent_composition_receiving(
                             target_path = tree_path_from_legal_address(
                                 normalized.target
                             )
+                            if item_relation and target_path and target_path[-1][0] == "item":
+                                target_path = target_path[:-1] + (
+                                    ("paragraph", target_path[-1][1]),
+                                )
                             changed_paths = diff_ir_paths_identity_pruned(
                                 before_tree,
                                 after_tree,
@@ -15021,8 +15283,12 @@ def check_timeline_parent_composition_receiving(
                                     else:
                                         boundary_report = storage_report
                                 else:
-                                    canonical_prefixes = operation_storage_boundary_prefixes(
-                                        normalized
+                                    canonical_prefixes = (
+                                        (target_path,)
+                                        if item_relation
+                                        else operation_storage_boundary_prefixes(
+                                            normalized
+                                        )
                                     )
                                     if (
                                         normalized.action

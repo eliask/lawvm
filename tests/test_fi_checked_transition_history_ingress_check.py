@@ -1452,6 +1452,115 @@ def _build_synthetic_sparse_subsection_insert_profile_rop() -> ResolvedOp:
     return resolved_op
 
 
+def _build_synthetic_item_paragraph_profile_rop(
+    *,
+    action: str = "REPLACE",
+) -> ResolvedOp:
+    """Build one item-targeted REPLACE/REPEAL with the mapped-tail sparse witness."""
+
+    from lawvm.core.canonical_intent import (
+        CoverageMode,
+        ExecutionContract,
+        IntentKind,
+        NodeTarget,
+        OccupancyPolicy,
+        Repeal,
+        Replace,
+    )
+    from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.finland.ops import AmendmentOp, OpType
+
+    target_path = (("section", "1"), ("subsection", "1"), ("item", "1"))
+    target = LegalAddress(path=target_path)
+    payload = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="Uusi"),),
+    )
+    source = OperationSource(
+        statute_id="2099/5",
+        effective="2099-01-01",
+        raw_text="muutetaan 1 §:n 1 momentin 1 kohta",
+    )
+    op_type = OpType.REPLACE if action == "REPLACE" else OpType.REPEAL
+    amendment = AmendmentOp(
+        op_id=f"synthetic-item-{action.lower()}",
+        op_type=op_type,
+        target_section="1",
+        target_chapter=None,
+        target_unit_kind="section",
+        source_statute=source.statute_id,
+    )
+    amendment.lo = LegalOperation(
+        op_id=amendment.op_id,
+        sequence=0,
+        action=(
+            StructuralAction.REPLACE
+            if action == "REPLACE"
+            else StructuralAction.REPEAL
+        ),
+        target=target,
+        payload=None,
+        source=source,
+        snapshot_ownership="complete_subtree",
+        scope_confidence=None,
+    )
+    resolved_op = ResolvedOp.from_amendment_op(
+        amendment,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter=None,
+        target_address=target,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="sparse_certified",
+            reasons=("omission_marked_sparse_payload", "mapped_tail_omission"),
+            tail_policy="preserve_unstated_tail",
+        ),
+        op_source=source,
+    )
+    occupancy = OccupancyPolicy(
+        primary_expected_from=frozenset({OccupancyClass.SUBSTANTIVE}),
+        allowed_from=frozenset(
+            {OccupancyClass.SUBSTANTIVE, OccupancyClass.TOMBSTONE}
+        ),
+        result=(
+            OccupancyClass.SUBSTANTIVE
+            if action == "REPLACE"
+            else OccupancyClass.TOMBSTONE
+        ),
+    )
+    contract = ExecutionContract(
+        coverage=CoverageMode.EXACT,
+        occupancy=occupancy,
+    )
+    resolved_op.intent = (
+        Replace(
+            kind=IntentKind.REPLACE,
+            target=NodeTarget(target),
+            payload=cast(_IRNodeLike, payload),
+            contract=contract,
+        )
+        if action == "REPLACE"
+        else Repeal(
+            kind=IntentKind.REPEAL,
+            target=NodeTarget(target),
+            contract=contract,
+        )
+    )
+    descendant_scope = resolved_op._source_descendant_scope_result
+    assert descendant_scope is not None
+    object.__setattr__(
+        descendant_scope,
+        "_target_address",
+        LegalAddress(path=(("section", "1"),)),
+    )
+    return resolved_op
+
+
 def _synthetic_subsection_member_emission_capture() -> FiAppliedMemberEmissionCapture:
     """Minimal landed-subsection capture for correspondence projection tests."""
 
@@ -19672,6 +19781,30 @@ def test_subsection_sparse_replace_profile_requires_mapped_tail_omission() -> No
 
     unmapped = dataclasses.replace(
         mapped,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="sparse_certified",
+            reasons=("omission_marked_sparse_payload",),
+            tail_policy="preserve_unstated_tail",
+        ),
+    )
+    assert predicate(unmapped) is False
+
+
+def test_item_paragraph_profile_accepts_replace_and_repeal() -> None:
+    """Item-targeted REPLACE/REPEAL is admitted only with the mapped-tail witness."""
+
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+
+    predicate = (
+        ingress_check.finland_parent_original_item_paragraph_member_emission_profile_supported
+    )
+    replace_rop = _build_synthetic_item_paragraph_profile_rop(action="REPLACE")
+    repeal_rop = _build_synthetic_item_paragraph_profile_rop(action="REPEAL")
+    assert predicate(replace_rop) is True
+    assert predicate(repeal_rop) is True
+
+    unmapped = dataclasses.replace(
+        replace_rop,
         payload_completeness=PayloadCompletenessWitness(
             kind="sparse_certified",
             reasons=("omission_marked_sparse_payload",),

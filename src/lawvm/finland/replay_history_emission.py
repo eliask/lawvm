@@ -257,7 +257,10 @@ class FiAppliedMemberEmissionCapture:
             FiUnassignedSparsePreserveProjection,
         ):
             raise TypeError("emission capture requires a supported projection witness")
-        if self.emitted_operation.payload != self.projection.after_target:
+        if (
+            self.emitted_operation.action is not StructuralAction.REPEAL
+            and self.emitted_operation.payload != self.projection.after_target
+        ):
             raise ValueError("captured row payload must equal its retained after target")
         if self.emitted_operation.target.path != self.projection.target_path:
             raise ValueError("captured row target must equal its retained target path")
@@ -318,6 +321,15 @@ def _member_emission_capture(
         and leaf_kind == FacetKind.INTRO.value
         and evidence.rop.resolved_action_type == "REPLACE"
     )
+    item_paragraph_ok = (
+        leaf_kind == "paragraph"
+        and normalized_operation is not None
+        and normalized_operation.target.leaf_kind() == "item"
+        and normalized_operation.target.path[:-1] == target_path[:-1]
+        and normalized_operation.target.path[-1][1] == target_path[-1][1]
+        and evidence.rop.resolved_action_type in {"REPLACE", "REPEAL"}
+    )
+    repeal_item_ok = item_paragraph_ok and evidence.rop.resolved_action_type == "REPEAL"
     whole_unit_ok = (
         (leaf_kind == "section" and evidence.rop.targets_whole_unit("section"))
         or (
@@ -335,10 +347,17 @@ def _member_emission_capture(
         or type(payload_completeness) is not PayloadCompletenessWitness
         or path_state.path != target_path
         or path_state.after_node is None
-        or emitted_operation.payload != path_state.after_node
+        or (
+            emitted_operation.payload != path_state.after_node
+            and not repeal_item_ok
+        )
+        or (repeal_item_ok and emitted_operation.payload is not None)
         or not target_path
-        or not whole_unit_ok
-        or evidence.rop.resolved_action_type not in {"INSERT", "REPLACE"}
+        or not (whole_unit_ok or item_paragraph_ok)
+        or (
+            evidence.rop.resolved_action_type not in {"INSERT", "REPLACE"}
+            and not repeal_item_ok
+        )
     ):
         return None
 
@@ -353,22 +372,27 @@ def _member_emission_capture(
     else:
         before_tree = evidence.full_tree_before
         after_tree = evidence.full_tree_after
-        if (
+        action = evidence.rop.resolved_action_type
+        if not repeal_item_ok and (
             canonical_payload is None
             or canonical_payload != path_state.after_node
-            or before_tree is None
+        ):
+            return None
+        if (
+            before_tree is None
             or after_tree is None
             or not _proves_exact_full_tree_transition(
                 before_tree,
                 after_tree,
                 target_path=target_path,
-                action=evidence.rop.resolved_action_type,
+                action=action,
+                repeal_placeholder_landed=repeal_item_ok,
             )
         ):
             return None
         projection = FiLandedMemberPayloadProjection(
             payload_completeness=payload_completeness,
-            canonical_payload=canonical_payload,
+            canonical_payload=path_state.after_node,
             target_path=target_path,
             before_target=path_state.before_node,
             after_target=path_state.after_node,
@@ -3269,6 +3293,7 @@ def emit_granular_subsection_timeline_ops(
         if member_emission_captures_out is not None:
             from lawvm.finland.checked_transition_history_ingress_check import (
                 finland_parent_original_intro_facet_member_emission_profile_supported,
+                finland_parent_original_item_paragraph_member_emission_profile_supported,
                 finland_parent_original_subsection_member_emission_profile_supported,
                 finland_parent_unassigned_sparse_subsection_member_emission_profile_supported,
             )
@@ -3320,6 +3345,31 @@ def emit_granular_subsection_timeline_ops(
                         exact_row,
                         target_path=target_path,
                         canonical_payload=payload,
+                        path_state=exact_state,
+                        carried_heading_projection=None,
+                    )
+                    if capture is not None:
+                        member_emission_captures_out.append(capture)
+            elif (
+                finland_parent_original_item_paragraph_member_emission_profile_supported(
+                    evidence.source_rop
+                )
+                and finland_parent_original_item_paragraph_member_emission_profile_supported(
+                    evidence.rop
+                )
+            ):
+                exact_state = evidence.exact_target_state
+                operation = evidence.rop.op.lo
+                if exact_state is not None and operation is not None:
+                    capture = _member_emission_capture(
+                        evidence,
+                        exact_row,
+                        target_path=target_path,
+                        canonical_payload=(
+                            None
+                            if evidence.rop.resolved_action_type == "REPEAL"
+                            else payload
+                        ),
                         path_state=exact_state,
                         carried_heading_projection=None,
                     )
