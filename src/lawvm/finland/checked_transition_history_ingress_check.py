@@ -4126,6 +4126,41 @@ def finland_parent_original_member_emission_profile_supported(
     return True
 
 
+def finland_parent_temporary_section_replace_member_emission_profile_supported(
+    resolved_op: "ResolvedOp | None",  # pep649-forward-ref: runtime-name
+) -> bool:
+    """Temporary whole-section REPLACE with a source-owned expiry rider.
+
+    The temporary classification is not evaluated here. The source expiry and
+    the exact whole-section payload stay on the normalized and emitted
+    operations; the ordinary section REPLACE proof is reused after removing
+    only the temporary flag.
+    """
+
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.finland.ops import ResolvedOp
+
+    if resolved_op is None or type(resolved_op) is not ResolvedOp:
+        return False
+    if not resolved_op.is_temporary or resolved_op.temporal_activation is not None:
+        return False
+    if resolved_op.resolved_action_type != "REPLACE":
+        return False
+    legal_operation = resolved_op.op.lo
+    if legal_operation is None or legal_operation.source is None:
+        return False
+    source = legal_operation.source
+    if not (source.expires or source.expires_original or source.expiry_chain):
+        return False
+    if legal_operation.action is not StructuralAction.REPLACE:
+        return False
+    if not resolved_op.targets_whole_unit("section"):
+        return False
+    return finland_parent_original_member_emission_profile_supported(
+        replace(resolved_op, is_temporary=False)
+    )
+
+
 def _fi_exact_scope_recovery_provenance(
     provenance: object,
     recognizer_id: RecognizerId,
@@ -5457,6 +5492,9 @@ def _finland_parent_original_member_emission_profile_supported_either(
             resolved_op
         )
         or finland_parent_original_section_repeal_member_emission_profile_supported(
+            resolved_op
+        )
+        or finland_parent_temporary_section_replace_member_emission_profile_supported(
             resolved_op
         )
         or finland_parent_uncovered_section_replace_member_emission_profile_supported(
