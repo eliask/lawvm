@@ -2856,18 +2856,17 @@ def _plain_section_claim_profile(
     )
 
     if (
-        allow_rich_successor
-        and not nested
+        not nested
         and expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
         and cut2.outcome is FragmentElaborationOutcome.PRODUCED
         and cut3.outcome is ContributionConstructionOutcome.PRODUCED
         and tuple(cut2.account.assignments)
     ):
         from lawvm.finland.enactment_genesis.rich_inline_source_scope import (
-            produce_rich_inline_source_scope_evidence,
+            produce_inline_source_scope_evidence,
         )
 
-        if allow_rich_successor and produce_rich_inline_source_scope_evidence(
+        if allow_rich_successor and produce_inline_source_scope_evidence(
             genesis.request, genesis
         ).bindings:
             return (

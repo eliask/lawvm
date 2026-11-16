@@ -34,6 +34,8 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     reconstruct_coverage_atoms,
 )
 from lawvm.finland.enactment_genesis.rich_inline_source_scope import (
+    produce_inline_source_scope_evidence,
+    produce_plain_inline_source_scope_evidence,
     produce_rich_inline_source_scope_evidence,
 )
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
@@ -805,9 +807,9 @@ def test_2022_1169_rich_inline_scope_consumes_only_cue_free_atoms() -> None:
         account.profile_id
         == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE
     )
-    assert account.rich_source_scope_root
+    assert account.inline_source_scope_root
 
-    evidence = produce_rich_inline_source_scope_evidence(
+    evidence = produce_inline_source_scope_evidence(
         request, composition.observation_genesis
     )
     assert len(evidence.bindings) == 10
@@ -822,6 +824,24 @@ def test_2022_1169_rich_inline_scope_consumes_only_cue_free_atoms() -> None:
     }
     assert "sec_1" not in plain_eids
     assert {"sec_2", "sec_4"} <= plain_eids
+    rich = produce_rich_inline_source_scope_evidence(
+        request, composition.observation_genesis
+    )
+    plain = produce_plain_inline_source_scope_evidence(
+        request, composition.observation_genesis
+    )
+    assert {row.section_eid for row in rich.bindings} == {"sec_1"}
+    assert {row.section_eid for row in plain.bindings} == {"sec_2", "sec_4"}
+    assert all(
+        row.owner_kind == "rich_section" for row in rich.bindings
+    )
+    assert all(
+        row.owner_kind == "plain_contribution" for row in plain.bindings
+    )
+    assert all(
+        row.atom_span_start == 0 and row.atom_span_end == len(row.text)
+        for row in evidence.bindings
+    )
 
     grouping_residuals = [
         row
@@ -847,7 +867,7 @@ def test_2022_1169_rich_inline_scope_consumes_only_cue_free_atoms() -> None:
     )
     forged = replace(
         account,
-        rich_source_scope_root="sha256:" + "0" * 64,
+        inline_source_scope_root="sha256:" + "0" * 64,
     )
     violations = check_fragment_programme_claims(
         request,

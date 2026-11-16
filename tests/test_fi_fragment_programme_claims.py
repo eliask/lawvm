@@ -150,7 +150,7 @@ def _reseal_account_dispositions(
         outcome=account.outcome,
         span_disposition_records=account.span_disposition_records,
         span_supersession=account.span_supersession,
-        rich_source_scope_root=account.rich_source_scope_root,
+        inline_source_scope_root=account.inline_source_scope_root,
     )
     return replace(
         account,
@@ -666,6 +666,41 @@ def test_a_i1_honest_whitespace_only_empty_channel_still_passes() -> None:
         == ()
     )
     _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+
+def test_rich_profile_rejects_an_empty_inline_evidence_population() -> None:
+    from dataclasses import replace
+
+    from lawvm.finland.enactment_genesis import body_fragment_composition as body
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
+    )
+    from lawvm.finland.enactment_genesis.rich_inline_source_scope import (
+        produce_inline_source_scope_evidence,
+    )
+
+    request, genesis, composition = _native_composition("2024/716")
+    evidence = produce_inline_source_scope_evidence(request, genesis)
+    assert evidence.bindings == ()
+    source_scope = body._plain_section_source_scope(
+        request, genesis, composition.cut2, composition.cut3
+    )
+    forged = replace(
+        composition.fpcp.account,
+        profile_id=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE
+        ),
+        inline_source_scope_root=evidence.evidence_root,
+    )
+    violations = check_fragment_programme_claims(
+        request,
+        genesis,
+        forged,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+        source_scope=source_scope,
+    )
+    assert FpcpCheckViolation.PROFILE_MISMATCH in violations
 
 
 # ---------------------------------------------------------------------------
