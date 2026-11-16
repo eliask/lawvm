@@ -19760,6 +19760,154 @@ def test_subsection_sparse_insert_profile_supported_with_section_witnesses() -> 
     ) is False
 
 
+def test_member_profiles_admit_exact_base_identity_scope_shapes() -> None:
+    """Base-section and base-descendant proofs are admitted; carry-forward is not."""
+
+    from lawvm.finland.op_provenance import (
+        ConfidenceTier,
+        RecognitionCoverage,
+        RecognizerId,
+        Recovered,
+        RecoverySurface,
+    )
+    from lawvm.finland.ops import (
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+    )
+
+    def scope(
+        tag: str,
+        source: ScopeResolutionSource,
+        confidence: ScopeResolutionConfidence,
+    ) -> ScopeConfidence:
+        return ScopeConfidence(
+            tag=tag,
+            source=source,
+            confidence=confidence,
+            resolved_chapter="1",
+        )
+
+    def provenance(recognizer: RecognizerId) -> Recovered:
+        return Recovered(
+            surface=RecoverySurface.SCOPE,
+            recognizer_ids=frozenset({recognizer}),
+            tier=ConfidenceTier.ANCHORED,
+            coverage=RecognitionCoverage(),
+        )
+
+    def with_scope(
+        rop: ResolvedOp,
+        new_scope: ScopeConfidence,
+        tag: str,
+        new_provenance: Recovered,
+    ) -> ResolvedOp:
+        legal_operation = rop.op.lo
+        assert legal_operation is not None
+        return dataclasses.replace(
+            rop,
+            op=dataclasses.replace(
+                rop.op,
+                scope_confidence=new_scope,
+                lo=dataclasses.replace(
+                    legal_operation,
+                    scope_confidence=new_scope,
+                ),
+            ),
+            scope_confidence=new_scope,
+            scope_provenance_tags=(tag,),
+            _provenance=new_provenance,
+        )
+
+    base_section = scope(
+        "chapter_scope_from_base_unique_section",
+        ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+        ScopeResolutionConfidence.INFERRED,
+    )
+    base_section_provenance = provenance(
+        RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_SECTION
+    )
+    section_rop = _build_synthetic_member_emission_profile_rop(
+        unit="section",
+        explicit_chapter_scope=True,
+    )
+    scoped_section = with_scope(
+        section_rop,
+        base_section,
+        "chapter_scope_from_base_unique_section",
+        base_section_provenance,
+    )
+    section_predicate = (
+        ingress_check.finland_parent_original_member_emission_profile_supported
+    )
+    assert section_predicate(scoped_section) is True
+    assert section_predicate(
+        dataclasses.replace(scoped_section, _from_fallback=True)
+    ) is False
+    extra_recognizer = dataclasses.replace(scoped_section)
+    object.__setattr__(
+        extra_recognizer,
+        "_provenance",
+        dataclasses.replace(
+            base_section_provenance,
+            recognizer_ids=frozenset(
+                {
+                    RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_SECTION,
+                    RecognizerId.SCOPE_CARRY_FORWARD,
+                }
+            ),
+        ),
+    )
+    assert section_predicate(extra_recognizer) is False
+    fallback_provenance = dataclasses.replace(scoped_section)
+    object.__setattr__(
+        fallback_provenance,
+        "_provenance",
+        dataclasses.replace(
+            base_section_provenance,
+            from_fallback_provenance=True,
+        ),
+    )
+    assert section_predicate(fallback_provenance) is False
+
+    base_descendant = scope(
+        "chapter_scope_from_base_unique_descendant",
+        ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+        ScopeResolutionConfidence.INFERRED,
+    )
+    base_descendant_provenance = provenance(
+        RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_DESCENDANT
+    )
+    subsection_rop = _build_synthetic_member_emission_profile_rop(
+        unit="subsection",
+        explicit_chapter_scope=True,
+    )
+    scoped_subsection = with_scope(
+        subsection_rop,
+        base_descendant,
+        "chapter_scope_from_base_unique_descendant",
+        base_descendant_provenance,
+    )
+    subsection_predicate = (
+        ingress_check.finland_parent_original_subsection_member_emission_profile_supported
+    )
+    assert subsection_predicate(scoped_subsection) is True
+
+    carry_forward = scope(
+        "chapter_scope_carry_forward",
+        ScopeResolutionSource.CARRY_FORWARD,
+        ScopeResolutionConfidence.INFERRED,
+    )
+    assert subsection_predicate(
+        with_scope(
+            scoped_subsection,
+            carry_forward,
+            "chapter_scope_carry_forward",
+            provenance(RecognizerId.SCOPE_CARRY_FORWARD),
+        )
+    ) is False
+
+
 def test_subsection_sparse_replace_profile_requires_mapped_tail_omission() -> None:
     """Sparse whole-subsection REPLACE is admitted only for mapped tail omission."""
 

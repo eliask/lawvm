@@ -40,6 +40,13 @@ from lawvm.finland.parser_operation_partition_check import (
     ParserOperationPartitionDisagreement,
     check_parser_operation_partition,
 )
+from lawvm.finland.op_provenance import (
+    ConfidenceTier,
+    RecognitionCoverage,
+    RecognizerId,
+    Recovered,
+    RecoverySurface,
+)
 
 from lawvm.core.ir import IRNode
 from lawvm.core.timeline_results import (
@@ -3788,6 +3795,7 @@ if TYPE_CHECKING:
     from lawvm.finland.promotion_apply_occurrence import FiLandedPathState
     from lawvm.finland.replay_history_emission import (
         FiAppliedMemberEmissionCapture,
+        FiLandedMemberPayloadProjection,
         FiUnassignedSparsePreserveProjection,
     )
 
@@ -3907,8 +3915,6 @@ def finland_parent_original_member_emission_profile_supported(
     from lawvm.finland.ops import (
         ResolvedOp,
         ScopeConfidence,
-        ScopeResolutionConfidence,
-        ScopeResolutionSource,
         normalize_scope_confidence,
     )
     from lawvm.finland.scope import (
@@ -3925,22 +3931,17 @@ def finland_parent_original_member_emission_profile_supported(
         return False
     if resolved_op._stamped_recognizers or resolved_op._from_fallback:
         return False
-    if resolved_op.provenance is not None:
-        return False
-    stored_scope = resolved_op.scope_confidence
-    if stored_scope is None:
-        if resolved_op.scope_provenance_tags:
-            return False
-    elif (
-        type(stored_scope) is not ScopeConfidence
-        or stored_scope.tag != "chapter_scope_from_explicit_chunk"
-        or stored_scope.source is not ScopeResolutionSource.EXPLICIT_CHUNK
-        or stored_scope.confidence is not ScopeResolutionConfidence.EXPLICIT
-        or stored_scope.fallback_reason is not None
-        or resolved_op.scope_provenance_tags
-        not in ((), ("chapter_scope_from_explicit_chunk",))
+    if not _fi_member_scope_shape_supported(
+        resolved_op,
+        allowed_tags=frozenset(
+            {
+                "chapter_scope_from_explicit_chunk",
+                "chapter_scope_from_base_unique_section",
+            }
+        ),
     ):
         return False
+    stored_scope = resolved_op.scope_confidence
 
     legal_operation = resolved_op.op.lo
     if legal_operation is None:
@@ -4123,6 +4124,77 @@ def finland_parent_original_member_emission_profile_supported(
     return True
 
 
+def _fi_exact_scope_recovery_provenance(
+    provenance: object,
+    recognizer_id: RecognizerId,
+) -> bool:
+    """Admit exactly one anchored scope recognizer with no extra recovery bits."""
+
+    if type(provenance) is not Recovered:
+        return False
+    return (
+        provenance.surface is RecoverySurface.SCOPE
+        and provenance.recognizer_ids == frozenset({recognizer_id})
+        and provenance.tier is ConfidenceTier.ANCHORED
+        and provenance.coverage == RecognitionCoverage()
+        and provenance.from_fallback_provenance is False
+    )
+
+
+def _fi_member_scope_shape_supported(
+    resolved_op: "ResolvedOp",
+    *,
+    allowed_tags: frozenset[str],
+) -> bool:
+    """Admit one exact member-emission scope shape from a closed tag allowlist."""
+
+    from lawvm.finland.ops import (
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+    )
+
+    stored_scope = resolved_op.scope_confidence
+    if stored_scope is None:
+        return not resolved_op.scope_provenance_tags and resolved_op.provenance is None
+    if (
+        type(stored_scope) is not ScopeConfidence
+        or stored_scope.fallback_reason is not None
+        or stored_scope.tag not in allowed_tags
+    ):
+        return False
+    shapes = {
+        "chapter_scope_from_explicit_chunk": (
+            ScopeResolutionSource.EXPLICIT_CHUNK,
+            ScopeResolutionConfidence.EXPLICIT,
+            RecognizerId.SCOPE_FROM_EXPLICIT_CHUNK,
+        ),
+        "chapter_scope_from_base_unique_section": (
+            ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+            ScopeResolutionConfidence.INFERRED,
+            RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_SECTION,
+        ),
+        "chapter_scope_from_base_unique_descendant": (
+            ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+            ScopeResolutionConfidence.INFERRED,
+            RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_DESCENDANT,
+        ),
+    }
+    expected_source, expected_confidence, recognizer_id = shapes[stored_scope.tag]
+    if (
+        stored_scope.source is not expected_source
+        or stored_scope.confidence is not expected_confidence
+        or resolved_op.scope_provenance_tags not in ((), (stored_scope.tag,))
+    ):
+        return False
+    if not resolved_op.scope_provenance_tags:
+        return resolved_op.provenance is None
+    return _fi_exact_scope_recovery_provenance(
+        resolved_op.provenance,
+        recognizer_id,
+    )
+
+
 def finland_parent_original_subsection_member_emission_profile_supported(
     resolved_op: "ResolvedOp | None",  # pep649-forward-ref: runtime-name
 ) -> bool:
@@ -4147,8 +4219,6 @@ def finland_parent_original_subsection_member_emission_profile_supported(
     from lawvm.finland.ops import (
         ResolvedOp,
         ScopeConfidence,
-        ScopeResolutionConfidence,
-        ScopeResolutionSource,
         normalize_scope_confidence,
     )
     from lawvm.finland.scope import (
@@ -4165,22 +4235,17 @@ def finland_parent_original_subsection_member_emission_profile_supported(
         return False
     if resolved_op._stamped_recognizers or resolved_op._from_fallback:
         return False
-    if resolved_op.provenance is not None:
-        return False
-    stored_scope = resolved_op.scope_confidence
-    if stored_scope is None:
-        if resolved_op.scope_provenance_tags:
-            return False
-    elif (
-        type(stored_scope) is not ScopeConfidence
-        or stored_scope.tag != "chapter_scope_from_explicit_chunk"
-        or stored_scope.source is not ScopeResolutionSource.EXPLICIT_CHUNK
-        or stored_scope.confidence is not ScopeResolutionConfidence.EXPLICIT
-        or stored_scope.fallback_reason is not None
-        or resolved_op.scope_provenance_tags
-        not in ((), ("chapter_scope_from_explicit_chunk",))
+    if not _fi_member_scope_shape_supported(
+        resolved_op,
+        allowed_tags=frozenset(
+            {
+                "chapter_scope_from_explicit_chunk",
+                "chapter_scope_from_base_unique_descendant",
+            }
+        ),
     ):
         return False
+    stored_scope = resolved_op.scope_confidence
 
     legal_operation = resolved_op.op.lo
     if legal_operation is None:
@@ -4803,8 +4868,6 @@ def finland_parent_original_section_repeal_member_emission_profile_supported(
     from lawvm.finland.ops import (
         ResolvedOp,
         ScopeConfidence,
-        ScopeResolutionConfidence,
-        ScopeResolutionSource,
         normalize_scope_confidence,
     )
     from lawvm.finland.scope import (
@@ -4819,22 +4882,17 @@ def finland_parent_original_section_repeal_member_emission_profile_supported(
         return False
     if resolved_op._stamped_recognizers or resolved_op._from_fallback:
         return False
-    if resolved_op.provenance is not None:
-        return False
-    stored_scope = resolved_op.scope_confidence
-    if stored_scope is None:
-        if resolved_op.scope_provenance_tags:
-            return False
-    elif (
-        type(stored_scope) is not ScopeConfidence
-        or stored_scope.tag != "chapter_scope_from_explicit_chunk"
-        or stored_scope.source is not ScopeResolutionSource.EXPLICIT_CHUNK
-        or stored_scope.confidence is not ScopeResolutionConfidence.EXPLICIT
-        or stored_scope.fallback_reason is not None
-        or resolved_op.scope_provenance_tags
-        not in ((), ("chapter_scope_from_explicit_chunk",))
+    if not _fi_member_scope_shape_supported(
+        resolved_op,
+        allowed_tags=frozenset(
+            {
+                "chapter_scope_from_explicit_chunk",
+                "chapter_scope_from_base_unique_section",
+            }
+        ),
     ):
         return False
+    stored_scope = resolved_op.scope_confidence
     legal_operation = resolved_op.op.lo
     if legal_operation is None:
         return False
@@ -5301,6 +5359,42 @@ def _finland_parent_unassigned_sparse_rows_project_carried_slots(
     return True, ""
 
 
+def _fi_sparse_target_complete_emitted_witness_rule_id(
+    capture: "FiAppliedMemberEmissionCapture",
+    projection: "FiLandedMemberPayloadProjection",
+) -> str | None:
+    """Return the emitted witness for one target-complete sparse subsection REPLACE.
+
+    The variant is selected only for a profile-admitted member whose target-owned
+    payload has no omission marker. The Core consumer independently re-proves
+    that the landed target contains no omission and that the emitted payload
+    equals the landed node.
+    """
+
+    from lawvm.core.semantic_types import StructuralAction
+
+    witness = projection.payload_completeness
+    if (
+        witness.kind != "sparse_certified"
+        or witness.tail_policy != "preserve_unstated_tail"
+        or "mapped_tail_omission" in witness.reasons
+    ):
+        return None
+    if capture.normalized_operation.action is not StructuralAction.REPLACE:
+        return None
+    emitted_witness_rule_id = capture.emitted_operation.witness_rule_id
+    if not emitted_witness_rule_id:
+        return None
+    rop = capture.applied_member.rop
+    if (
+        rop is None
+        or not _fi_target_owned_payload_has_no_omission(rop)
+        or not _finland_parent_original_member_emission_profile_supported_either(rop)
+    ):
+        return None
+    return emitted_witness_rule_id
+
+
 def _finland_parent_member_emission_correspondence_from_capture(
     capture: "FiAppliedMemberEmissionCapture",
 ) -> (
@@ -5314,7 +5408,6 @@ def _finland_parent_member_emission_correspondence_from_capture(
     | UnassignedSparseSiblingPreserveCorrespondence
     | None
 ):
-    from lawvm.core.recovery_kind import RecoveryKind
     from lawvm.core.semantic_types import FacetKind, StructuralAction
     from lawvm.finland.replay_history_emission import (
         FiAppliedMemberEmissionCapture,
@@ -5379,24 +5472,16 @@ def _finland_parent_member_emission_correspondence_from_capture(
                 emitted_witness_rule_id=EXACT_ITEM_NODE_PROJECTION_RULE_ID,
             )
         if leaf == "subsection":
-            if (
-                projection.payload_completeness.kind == "sparse_certified"
-                and "mapped_tail_omission"
-                not in projection.payload_completeness.reasons
-                and capture.normalized_operation.action
-                is StructuralAction.REPLACE
-                and capture.emitted_operation.witness_rule_id
-                == RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND.value
-                and capture.applied_member.rop is not None
-                and _fi_target_owned_payload_has_no_omission(
-                    capture.applied_member.rop
+            emitted_witness_rule_id = (
+                _fi_sparse_target_complete_emitted_witness_rule_id(
+                    capture,
+                    projection,
                 )
-            ):
+            )
+            if emitted_witness_rule_id is not None:
                 return ExactSparseTargetCompleteSubsectionCorrespondence(
                     payload_completeness=projection.payload_completeness,
-                    emitted_witness_rule_id=(
-                        RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND.value
-                    ),
+                    emitted_witness_rule_id=emitted_witness_rule_id,
                 )
             return ExactSubsectionPayloadCorrespondence(
                 payload_completeness=projection.payload_completeness,
@@ -6618,8 +6703,7 @@ def _finland_neutral_capture_correspondence_mismatch(
 ) -> tuple[str, str] | None:
     """Return the proposed-correspondence refusal suffix/detail, or None."""
 
-    from lawvm.core.recovery_kind import RecoveryKind
-    from lawvm.core.semantic_types import FacetKind, StructuralAction
+    from lawvm.core.semantic_types import FacetKind
     from lawvm.finland.replay_history_emission import (
         FiCarriedHeadingProjection,
         FiLandedMemberPayloadProjection,
@@ -6643,16 +6727,11 @@ def _finland_neutral_capture_correspondence_mismatch(
             expected_correspondence = ExactSectionRepealCorrespondence
         elif (
             leaf == "subsection"
-            and projection.payload_completeness.kind == "sparse_certified"
-            and "mapped_tail_omission"
-            not in projection.payload_completeness.reasons
-            and capture.normalized_operation.action is StructuralAction.REPLACE
-            and capture.emitted_operation.witness_rule_id
-            == RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND.value
-            and capture.applied_member.rop is not None
-            and _fi_target_owned_payload_has_no_omission(
-                capture.applied_member.rop
+            and _fi_sparse_target_complete_emitted_witness_rule_id(
+                capture,
+                projection,
             )
+            is not None
         ):
             expected_correspondence = (
                 ExactSparseTargetCompleteSubsectionCorrespondence

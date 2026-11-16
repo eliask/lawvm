@@ -2555,6 +2555,21 @@ def execute_replay_plan(
                     "migration_events",
                     terminal_migrations,
                 )
+            # The Outside terminal publishes the post-process temporal/migration
+            # prefix. Retain that same aggregate on the attempt-owned slice so
+            # the checked non-rollback return preserves its exact event custody.
+            if process_evidence.attempted_temporal_events != terminal_temporal:
+                object.__setattr__(
+                    process_evidence,
+                    "attempted_temporal_events",
+                    terminal_temporal,
+                )
+            if process_evidence.attempted_migration_events != terminal_migrations:
+                object.__setattr__(
+                    process_evidence,
+                    "attempted_migration_events",
+                    terminal_migrations,
+                )
             if process_evidence.rollback is None:
                 terminal_mutations = process_evidence.attempted_mutation_events
                 terminal_audits = process_evidence.attempted_write_audits

@@ -1608,13 +1608,32 @@ def test_fi_parent_zero_wave_composition_activates_v11_retained_influence(
     assert type(verification) is TimelineOutputVerificationAgreement
 
 
-def test_2021_613_nonblocking_selection_residual_reaches_member_emission_gate() -> None:
-    """A non-blocking selection residual is retained, not treated as blocking."""
+def test_2021_613_member_emission_closes_before_next_source_population_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two real sources close their member population; the next gate is 2025/576."""
+
+    from lawvm.core.timeline_results import (
+        ExactSparseTargetCompleteSubsectionCorrespondence,
+    )
+    from lawvm.finland import checked_transition_history_ingress_check as ingress_check
 
     if not _farchive_available():
         pytest.skip(
             "data/finlex.farchive not present; skipping ordinary cutover qualification"
         )
+    captured: dict[str, Any] = {}
+    real_adapt = ingress_check.adapt_finland_parent_receiving_to_core_input
+
+    def capture_fi_disagreement(disagreement: Any) -> Any:
+        captured["disagreement"] = disagreement
+        return real_adapt(disagreement)
+
+    monkeypatch.setattr(
+        ingress_check,
+        "adapt_finland_parent_receiving_to_core_input",
+        capture_fi_disagreement,
+    )
     with pytest.raises(
         timeline_module.TimelineCheckedHistoryCompositionRefusal
     ) as exc:
@@ -1623,8 +1642,40 @@ def test_2021_613_nonblocking_selection_residual_reaches_member_emission_gate() 
         )
     disagreement = exc.value.evidence.disagreement
     assert disagreement.path == (
-        "source_terminals[0].execution_evidence."
-        "unresolved_member_emission_population"
+        "source_terminals[2].execution_evidence.applied_members"
+    )
+    candidate = captured["disagreement"].candidate
+    assert tuple(
+        terminal.source_work_id for terminal in candidate.source_terminals[:3]
+    ) == ("2022/352", "2024/470", "2025/576")
+
+    subsection_terminal = candidate.source_terminals[0]
+    subsection_process = subsection_terminal.process_evidence
+    assert subsection_process is not None
+    assert len(subsection_process.applied_members) == 2
+    assert len(subsection_process.member_emission_captures) == 2
+    for capture in subsection_process.member_emission_captures:
+        assert any(
+            capture.applied_member is member
+            for member in subsection_process.applied_members
+        )
+        correspondence = (
+            ingress_check._finland_parent_member_emission_correspondence_from_capture(
+                capture
+            )
+        )
+        assert type(correspondence) is ExactSparseTargetCompleteSubsectionCorrespondence
+
+    repeal_terminal = candidate.source_terminals[1]
+    repeal_process = repeal_terminal.process_evidence
+    assert repeal_process is not None
+    assert len(repeal_process.applied_members) == 4
+    assert len(repeal_process.member_emission_captures) == 4
+    assert all(
+        ingress_check._finland_parent_original_member_emission_profile_supported_either(
+            member.rop
+        )
+        for member in repeal_process.applied_members
     )
 
 
