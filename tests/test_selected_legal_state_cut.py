@@ -12,7 +12,7 @@ or a protected W2D positive.
 
 import ast
 from collections.abc import Iterator
-from typing import Literal
+from typing import Any, Literal
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -58,7 +58,10 @@ from lawvm.core.selected_legal_state_cut import (
     check_selected_legal_state,
     compute_selected_legal_state,
 )
-from lawvm.core.timeline_results import VerifiedTimelineCompilation
+from lawvm.core.timeline_results import (
+    TimelineRequiredEffectInfluence,
+    VerifiedTimelineCompilation,
+)
 from tests.test_verified_checked_parent_timeline_compilation import _run
 
 _ASSERTED_ORIGIN = "test-asserted-base-origin:archived-2023-127-body"
@@ -855,3 +858,411 @@ def test_only_the_base_origin_owner_mints_the_checked_base_slot() -> None:
     assert routes == [
         ("construct", "finland/enactment_genesis/whole_work_original_consumption.py", "_checked_base_value"),
     ]
+
+
+# --- source-bound adjudication continuation --------------------------------
+
+
+def _adjudicated_cut_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[
+    SelectedLegalStateRequest,
+    VerifiedTimelineCompilation,
+    tuple[TimelineRequiredEffectInfluence, ...],
+]:
+    from tests.test_fi_outside_ordinary_composition import (
+        _honest_ordinary_run,
+        _permit_synthetic_parent_query_setup,
+    )
+
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    run, _kwargs, args, _separate = _honest_ordinary_run(
+        monkeypatch,
+        mode="legal_pit",
+    )
+    compiled = run.compilation_results[0]
+    base = args[0]
+    assert type(compiled) is VerifiedTimelineCompilation
+    request = SelectedLegalStateRequest(
+        work_id=base.statute_id,
+        instant="2027-06-01",
+        scope=LegalStateScope.BODY_FRAGMENT,
+        base=_asserted(_fragment(base)),
+        history=compiled,
+    )
+    influences = compiled.required_effect_influence_account.influences
+    assert all(type(influence) is TimelineRequiredEffectInfluence for influence in influences)
+    return request, compiled, influences
+
+
+def _influence_adjudication(
+    influence: TimelineRequiredEffectInfluence,
+    compiled: VerifiedTimelineCompilation,
+    *,
+    index: int,
+    target_overrides: dict[str, Any] | None = None,
+    value_overrides: dict[str, Any] | None = None,
+    dependency_refs: tuple[Any, ...] | None = None,
+    source_refs: tuple[Any, ...] | None = None,
+    extra_attestations: tuple[Any, ...] = (),
+    authorization_authorized: bool = True,
+    gate_frontier_ref: str | None = None,
+) -> Any:
+    from datetime import UTC, date, datetime
+
+    from lawvm.core.evidence_kernel import AuthorizationResult
+    from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
+    from lawvm.core.provenance_graph import (
+        ArtifactRef,
+        Interval,
+        Producer,
+        ProvenanceAssertion,
+        ProvenanceAttestation,
+        SourceRef,
+        _sha256,
+        assertion_canonical_payload,
+    )
+    from lawvm.core.required_effect_influence_adjudication import (
+        REQUIRED_EFFECT_INFLUENCE_DISCHARGE_CLAIM_KIND,
+        RequiredEffectInfluenceAdjudication,
+    )
+
+    account = compiled.required_effect_influence_account
+    history_root = compiled.input_account.account_root
+    frontier_ref = f"influence-frontier-{index}"
+    target: dict[str, object] = {
+        "source_statute": compiled.input_account.base_statute_id,
+        "affected_target": f"work:{influence.affected_work_id}",
+        "failure_reason_code": influence.reason_codes[0],
+        "influence_root": influence.influence_root,
+        "influence_account_root": account.influence_account_root,
+        "history_input_root": history_root,
+        "frontier_ref": frontier_ref,
+    }
+    if target_overrides:
+        target.update(target_overrides)
+    value: dict[str, object] = {
+        "source_quote": "synthetic outside prefix",
+        "resolution_kind": "influence_inapplicable",
+        "resolution_basis": "controlled source-bound adjudication",
+        "mutation_boundary_proof_ref": f"mutation-proof-{index}",
+    }
+    if value_overrides:
+        value.update(value_overrides)
+    source = SourceRef(
+        artifact_digest="a" * 64,
+        structural_locator=f"finlex://synthetic/{influence.affected_work_id}#section:1",
+        bounded_quote_hash="b" * 64,
+        normalization_policy_id="v1",
+        byte_range=(0, 23),
+    )
+    if source_refs is None:
+        source_refs = (source,)
+    if dependency_refs is None:
+        dependency_refs = (
+            ArtifactRef(
+                artifact_type="influence",
+                artifact_id=influence.influence_root,
+                content_hash=influence.influence_root,
+            ),
+            ArtifactRef(
+                artifact_type="history_input",
+                artifact_id=history_root,
+                content_hash=history_root,
+            ),
+        )
+    partial = ProvenanceAssertion(
+        assertion_id="placeholder",
+        schema_version="v1",
+        jurisdiction="fi",
+        kind=REQUIRED_EFFECT_INFLUENCE_DISCHARGE_CLAIM_KIND,
+        layer="adjudication",
+        scope={"statute_id": influence.affected_work_id},
+        target=target,
+        value=value,
+        source_refs=source_refs,
+        dependency_refs=dependency_refs,
+        valid_at=Interval(start=date(2024, 1, 1)),
+    )
+    assertion_id = _sha256(assertion_canonical_payload(partial))
+    assertion = replace(partial, assertion_id=assertion_id)
+    subject = ArtifactRef(
+        artifact_type="assertion",
+        artifact_id=assertion_id,
+        content_hash=assertion_id,
+    )
+    producer = Producer(
+        producer_id="test.adjudication",
+        producer_kind="human",
+        public_key=None,
+        metadata={},
+    )
+    attestations = (
+        ProvenanceAttestation(
+            attestation_id=f"submitted:{assertion_id}",
+            attestation_kind="claim_submitted",
+            subject=subject,
+            materials=(),
+            producer=producer,
+            produced_at=datetime(2024, 1, 1, tzinfo=UTC),
+            payload={},
+        ),
+        ProvenanceAttestation(
+            attestation_id=f"reviewed:{assertion_id}",
+            attestation_kind="reviewed",
+            subject=subject,
+            materials=(),
+            producer=producer,
+            produced_at=datetime(2024, 1, 2, tzinfo=UTC),
+            payload={"accepted": True},
+        ),
+        *extra_attestations,
+    )
+    authorization = AuthorizationResult(
+        subject=subject,
+        policy_id=f"{REQUIRED_EFFECT_INFLUENCE_DISCHARGE_CLAIM_KIND}.strict",
+        profile_name="fi_strict",
+        authorized=authorization_authorized,
+        satisfied_clauses=(),
+        unsatisfied_clauses=(),
+        forbidden_present=(),
+        evidence_bundle_hash="c" * 64,
+    )
+    gate = PhaseLocalReplayGate(
+        gate_id=f"influence-gate-{index}",
+        jurisdiction="fi",
+        claim_id=assertion_id,
+        claim_kind=REQUIRED_EFFECT_INFLUENCE_DISCHARGE_CLAIM_KIND,
+        frontier_ref=gate_frontier_ref or frontier_ref,
+        owner_phase="selected_legal_state",
+        authorization_rule_id="fi_influence_adjudication_phase_gate_v1",
+        required_proofs=("source_binding",),
+        satisfied_proofs=("source_binding",),
+    )
+    return RequiredEffectInfluenceAdjudication(
+        assertion=assertion,
+        attestations=attestations,
+        authorization_result=authorization,
+        phase_gate=gate,
+        influence_account_root=account.influence_account_root,
+        history_input_root=history_root,
+    )
+
+
+def test_required_effect_adjudication_completes_selected_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two accepted source-bound adjudications discharge the two live influences."""
+
+    request, compiled, influences = _adjudicated_cut_context(monkeypatch)
+    before = compute_selected_legal_state(request)
+    assert type(before) is MaterializationWithheld
+    assert before.cut is not None
+    assert before.cut.active_influence_roots == tuple(
+        influence.influence_root for influence in influences
+    )
+
+    adjudications = tuple(
+        _influence_adjudication(influence, compiled, index=index)
+        for index, influence in enumerate(influences)
+    )
+    after = compute_selected_legal_state(
+        request,
+        influence_adjudications=adjudications,
+    )
+    assert type(after) is MaterializationCompleted
+    assert after.cut.active_influence_roots == ()
+    assert len(after.influence_discharges) == 2
+    assert after.influence_discharge_refusals == ()
+    assert (
+        check_selected_legal_state(
+            request,
+            after,
+            influence_adjudications=adjudications,
+        )
+        == ()
+    )
+
+
+@pytest.mark.parametrize(
+    ("attack", "expected_code"),
+    (
+        ("account", "influence_account_mismatch"),
+        ("history", "history_input_mismatch"),
+        ("scope", "scope_mismatch"),
+        ("dependency", "influence_mismatch"),
+        ("policy", "policy_not_authorized"),
+        ("gate", "phase_gate_not_authorized"),
+        ("source", "source_binding_missing"),
+        ("resolution", "resolution_not_discharging"),
+        ("retracted", "lifecycle_not_accepted"),
+        ("superseded", "lifecycle_not_accepted"),
+    ),
+)
+def test_required_effect_adjudication_adverse_substitution_withdraws_discharge(
+    monkeypatch: pytest.MonkeyPatch,
+    attack: str,
+    expected_code: str,
+) -> None:
+    """A substituted, withdrawn or incomplete claim never discharges its influence."""
+
+    from datetime import UTC, datetime
+
+    from lawvm.core.provenance_graph import ArtifactRef, Producer, ProvenanceAttestation
+    from lawvm.core.required_effect_influence_adjudication import (
+        InfluenceDischargeRefusalCode,
+    )
+
+    request, compiled, influences = _adjudicated_cut_context(monkeypatch)
+    valid = tuple(
+        _influence_adjudication(influence, compiled, index=index)
+        for index, influence in enumerate(influences)
+    )
+    overrides: dict[str, Any] = {}
+    extra_attestations: tuple[ProvenanceAttestation, ...] = ()
+    if attack == "account":
+        overrides["target_overrides"] = {
+            "influence_account_root": "sha256:" + "0" * 64,
+        }
+    elif attack == "history":
+        overrides["target_overrides"] = {
+            "history_input_root": "sha256:" + "0" * 64,
+        }
+    elif attack == "scope":
+        overrides["target_overrides"] = {"affected_target": "work:9999/1"}
+    elif attack == "dependency":
+        overrides["dependency_refs"] = (
+            ArtifactRef(
+                artifact_type="influence",
+                artifact_id="sha256:" + "0" * 64,
+                content_hash="sha256:" + "0" * 64,
+            ),
+        )
+    elif attack == "policy":
+        overrides["authorization_authorized"] = False
+    elif attack == "gate":
+        overrides["gate_frontier_ref"] = "different-frontier"
+    elif attack == "source":
+        overrides["source_refs"] = ()
+    elif attack == "resolution":
+        overrides["value_overrides"] = {"resolution_kind": "effect_occurred"}
+    elif attack in {"retracted", "superseded"}:
+        subject = valid[0].authorization_result.subject
+        producer = Producer(
+            producer_id="test.adjudication",
+            producer_kind="human",
+            public_key=None,
+            metadata={},
+        )
+        extra_attestations = (
+            ProvenanceAttestation(
+                attestation_id=f"{attack}:{subject.artifact_id}",
+                attestation_kind=attack,
+                subject=subject,
+                materials=(),
+                producer=producer,
+                produced_at=datetime(2024, 1, 3, tzinfo=UTC),
+                payload={},
+            ),
+        )
+        overrides["extra_attestations"] = extra_attestations
+    else:
+        raise AssertionError(attack)
+
+    bad = _influence_adjudication(
+        influences[0],
+        compiled,
+        index=0,
+        **overrides,
+    )
+    outcome = compute_selected_legal_state(
+        request,
+        influence_adjudications=(bad, valid[1]),
+    )
+    assert type(outcome) is MaterializationWithheld
+    assert outcome.cut is not None
+    assert influences[0].influence_root in outcome.cut.active_influence_roots
+    assert any(
+        refusal.code is InfluenceDischargeRefusalCode(expected_code)
+        for refusal in outcome.influence_discharge_refusals
+    )
+
+
+def test_unresolved_influence_is_inactive_for_narrower_query() -> None:
+    """An influence outside the query instant or path cannot change the answer."""
+
+    from dataclasses import replace as dc_replace
+
+    from lawvm.core.timeline_results import (
+        ExactInfluenceScope,
+        KnownEffectiveInstant,
+        TimelineInfluenceActivation,
+        TimelineInfluenceQuery,
+        TimelineInfluenceQueryType,
+        classify_timeline_required_effect_influence,
+    )
+
+    import pytest as _pytest
+
+    with _pytest.MonkeyPatch.context() as monkeypatch:
+        _request, _compiled, influences = _adjudicated_cut_context(monkeypatch)
+    influence = dc_replace(
+        influences[0],
+        scope=ExactInfluenceScope(
+            write_region=(("section", "8"),),
+            dependency_paths=(),
+        ),
+        activation=KnownEffectiveInstant(value="2027-01-01"),
+    )
+    earlier = TimelineInfluenceQuery(
+        affected_work_id=influence.affected_work_id,
+        instant="2026-01-01",
+        query_type=TimelineInfluenceQueryType.GOVERNING,
+        requested_path=(("section", "8"),),
+    )
+    later = TimelineInfluenceQuery(
+        affected_work_id=influence.affected_work_id,
+        instant="2028-01-01",
+        query_type=TimelineInfluenceQueryType.GOVERNING,
+        requested_path=(("section", "8"),),
+    )
+    disjoint = TimelineInfluenceQuery(
+        affected_work_id=influence.affected_work_id,
+        instant="2028-01-01",
+        query_type=TimelineInfluenceQueryType.GOVERNING,
+        requested_path=(("section", "9"),),
+    )
+    whole_work = TimelineInfluenceQuery(
+        affected_work_id=influence.affected_work_id,
+        instant="2028-01-01",
+        query_type=TimelineInfluenceQueryType.GOVERNING,
+        requested_path=None,
+    )
+    assert (
+        classify_timeline_required_effect_influence(
+            influence=influence,
+            query=earlier,
+        )
+        is TimelineInfluenceActivation.INACTIVE
+    )
+    assert (
+        classify_timeline_required_effect_influence(
+            influence=influence,
+            query=disjoint,
+        )
+        is TimelineInfluenceActivation.INACTIVE
+    )
+    assert (
+        classify_timeline_required_effect_influence(
+            influence=influence,
+            query=later,
+        )
+        is TimelineInfluenceActivation.ACTIVE
+    )
+    assert (
+        classify_timeline_required_effect_influence(
+            influence=influence,
+            query=whole_work,
+        )
+        is TimelineInfluenceActivation.ACTIVE
+    )

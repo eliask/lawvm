@@ -320,6 +320,35 @@ def test_failed_operation_resolution_validates_without_pathology_code() -> None:
     assert spec.entailment_validator(claim, source).passed is True
 
 
+def test_failed_operation_resolution_binds_required_effect_influence_fields() -> None:
+    """The existing failed-operation kind carries exact influence coordinates."""
+
+    source = b"<p>source compilation unit unresolved; reviewed outside prefix</p>"
+    claim = _claim(
+        claim_kind="fi.v1.FAILED_OPERATION_RESOLUTION",
+        target=(
+            ("source_statute", "2023/127"),
+            ("affected_target", "work:2023/127"),
+            ("failure_reason_code", "source_compilation_unit_unresolved"),
+            ("influence_root", "sha256:" + "1" * 64),
+            ("influence_account_root", "sha256:" + "2" * 64),
+            ("history_input_root", "sha256:" + "3" * 64),
+            ("frontier_ref", "fi-frontier-influence-1"),
+        ),
+        value=(
+            ("source_quote", "source compilation unit unresolved"),
+            ("resolution_kind", "influence_inapplicable"),
+            ("resolution_basis", "reviewed source-bound adjudication"),
+            ("mutation_boundary_proof_ref", "proof-influence-1"),
+        ),
+        source_bytes=source,
+    )
+    spec = get_claim_kind_spec("fi.v1.FAILED_OPERATION_RESOLUTION")
+    assert spec is not None
+    assert spec.entailment_validator is not None
+    assert spec.entailment_validator(claim, source).passed is True
+
+
 def test_source_pathology_resolution_validates_grounded_quote() -> None:
     source = b"<p>published XML has no operative body; alternative source witness reviewed</p>"
     claim = _claim(

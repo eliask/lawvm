@@ -89,6 +89,12 @@ from lawvm.core.timeline_results import (
     VerifiedTimelineCompilation,
     classify_timeline_required_effect_influence,
 )
+from lawvm.core.required_effect_influence_adjudication import (
+    RequiredEffectInfluenceAdjudication,
+    RequiredEffectInfluenceDischarge,
+    RequiredEffectInfluenceDischargeRefusal,
+    verify_required_effect_influence_discharges,
+)
 from lawvm.core.tree_ops import with_children
 from lawvm.substrate.canonical_json import canonical_json_bytes
 
@@ -335,6 +341,16 @@ class MaterializationCompleted:
     cut: SelectedLegalStateCut
     relations: SnapshotRelationSet
     value: AddressClosedLegalStateValue
+    influence_discharges: tuple[RequiredEffectInfluenceDischarge, ...] = ()
+    influence_discharge_refusals: tuple[
+        RequiredEffectInfluenceDischargeRefusal, ...
+    ] = ()
+
+    def __post_init__(self) -> None:
+        _require_influence_evidence(
+            self.influence_discharges,
+            self.influence_discharge_refusals,
+        )
 
 
 @final
@@ -342,6 +358,16 @@ class MaterializationCompleted:
 class MaterializationWithheld:
     cut: SelectedLegalStateCut
     relations: SnapshotRelationSet | None
+    influence_discharges: tuple[RequiredEffectInfluenceDischarge, ...] = ()
+    influence_discharge_refusals: tuple[
+        RequiredEffectInfluenceDischargeRefusal, ...
+    ] = ()
+
+    def __post_init__(self) -> None:
+        _require_influence_evidence(
+            self.influence_discharges,
+            self.influence_discharge_refusals,
+        )
 
 
 @final
@@ -349,27 +375,65 @@ class MaterializationWithheld:
 class MaterializationUnavailable:
     prerequisites: tuple[SelectedLegalStatePrerequisite, ...]
     cut: SelectedLegalStateCut | None
+    influence_discharges: tuple[RequiredEffectInfluenceDischarge, ...] = ()
+    influence_discharge_refusals: tuple[
+        RequiredEffectInfluenceDischargeRefusal, ...
+    ] = ()
 
     def __post_init__(self) -> None:
         if type(self.prerequisites) is not tuple or not self.prerequisites:
             raise ValueError("an unavailable outcome names at least one prerequisite")
+        _require_influence_evidence(
+            self.influence_discharges,
+            self.influence_discharge_refusals,
+        )
 
 
 SelectedLegalStateOutcome = MaterializationCompleted | MaterializationWithheld | MaterializationUnavailable
 
 
-def compute_selected_legal_state(request: SelectedLegalStateRequest) -> SelectedLegalStateOutcome:
+def compute_selected_legal_state(
+    request: SelectedLegalStateRequest,
+    *,
+    influence_adjudications: tuple[
+        RequiredEffectInfluenceAdjudication, ...
+    ] = (),
+) -> SelectedLegalStateOutcome:
     """Select, relate and assemble one legal value, or name why not."""
 
     if type(request) is not SelectedLegalStateRequest:
         raise TypeError("selection requires a SelectedLegalStateRequest")
+    if type(influence_adjudications) is not tuple or any(
+        type(adjudication) is not RequiredEffectInfluenceAdjudication
+        for adjudication in influence_adjudications
+    ):
+        raise TypeError(
+            "influence adjudications must be an exact typed tuple"
+        )
     missing = selected_legal_state_prerequisites(request)
     base, history = request.base, request.history
     if missing or type(base) is not CheckedBaseLegalState or type(history) is not VerifiedTimelineCompilation:
         return MaterializationUnavailable(
-            prerequisites=missing or (SelectedLegalStatePrerequisite.HISTORY_NOT_COMPILED,), cut=None
+            prerequisites=missing or (SelectedLegalStatePrerequisite.HISTORY_NOT_COMPILED,),
+            cut=None,
         )
-    subject = _subject(request, base, history)
+    discharges, refusals = verify_required_effect_influence_discharges(
+        influences=history.required_effect_influence_account.influences,
+        adjudications=influence_adjudications,
+    )
+    discharged_roots = frozenset(
+        discharge.influence_root for discharge in discharges
+    )
+    subject = (
+        _subject(
+            request,
+            base,
+            history,
+            discharged_influence_roots=discharged_roots,
+        )
+        if discharged_roots
+        else _subject(request, base, history)
+    )
     cut = selected_legal_state_cut(
         request_root=selected_legal_state_request_root(request),
         base_value_root=base.value.value_root,
@@ -377,22 +441,51 @@ def compute_selected_legal_state(request: SelectedLegalStateRequest) -> Selected
         active_influence_roots=subject.active_influence_roots,
     )
     if any(row.outcome is LocusOutcome.UNAVAILABLE for row in cut.loci):
-        return MaterializationUnavailable(prerequisites=(SelectedLegalStatePrerequisite.LOCUS_UNAVAILABLE,), cut=cut)
+        return MaterializationUnavailable(
+            prerequisites=(SelectedLegalStatePrerequisite.LOCUS_UNAVAILABLE,),
+            cut=cut,
+            influence_discharges=discharges,
+            influence_discharge_refusals=refusals,
+        )
     if any(row.outcome is LocusOutcome.VACANT for row in cut.loci):
         # V1 has no explicit negative-occupancy component. The cut retains the
         # checked vacancy, but a completed value must wait for that profile.
-        return MaterializationWithheld(cut=cut, relations=None)
+        return MaterializationWithheld(
+            cut=cut,
+            relations=None,
+            influence_discharges=discharges,
+            influence_discharge_refusals=refusals,
+        )
     if not selected_legal_state_cut_complete(cut):
-        return MaterializationWithheld(cut=cut, relations=None)
+        return MaterializationWithheld(
+            cut=cut,
+            relations=None,
+            influence_discharges=discharges,
+            influence_discharge_refusals=refusals,
+        )
     relations = _relate(cut, subject)
     if any(row.kind is SnapshotRelationKind.CONFLICT_WITHHELD for row in relations.relations):
-        return MaterializationWithheld(cut=cut, relations=relations)
+        return MaterializationWithheld(
+            cut=cut,
+            relations=relations,
+            influence_discharges=discharges,
+            influence_discharge_refusals=refusals,
+        )
     assembled = _assemble(base.value, cut, relations, subject)
     if type(assembled) is not AddressClosedClosureProduced:
         return MaterializationUnavailable(
-            prerequisites=(SelectedLegalStatePrerequisite.ASSEMBLED_VALUE_NOT_CLOSED,), cut=cut
+            prerequisites=(SelectedLegalStatePrerequisite.ASSEMBLED_VALUE_NOT_CLOSED,),
+            cut=cut,
+            influence_discharges=discharges,
+            influence_discharge_refusals=refusals,
         )
-    return MaterializationCompleted(cut=cut, relations=relations, value=assembled.value)
+    return MaterializationCompleted(
+        cut=cut,
+        relations=relations,
+        value=assembled.value,
+        influence_discharges=discharges,
+        influence_discharge_refusals=refusals,
+    )
 
 
 def selected_legal_state_prerequisites(
@@ -524,6 +617,8 @@ def _subject(
     request: SelectedLegalStateRequest,
     base: CheckedBaseLegalState,
     history: VerifiedTimelineCompilation,
+    *,
+    discharged_influence_roots: frozenset[str] = frozenset(),
 ) -> _Subject:
     """Borrow the admitted placement join and the base crosswalk once."""
 
@@ -606,6 +701,7 @@ def _subject(
     active = tuple(
         influence.influence_root
         for influence in history.required_effect_influence_account.influences
+        if influence.influence_root not in discharged_influence_roots
         if classify_timeline_required_effect_influence(influence=influence, query=query)
         is TimelineInfluenceActivation.ACTIVE
     )
@@ -1001,12 +1097,36 @@ def _require_text(value: str, label: str) -> None:
         raise ValueError(f"{label} must be nonempty text")
 
 
+def _require_influence_evidence(
+    discharges: object,
+    refusals: object,
+) -> None:
+    if type(discharges) is not tuple or any(
+        type(discharge) is not RequiredEffectInfluenceDischarge
+        for discharge in discharges
+    ):
+        raise TypeError(
+            "influence discharges must be an exact typed tuple"
+        )
+    if type(refusals) is not tuple or any(
+        type(refusal) is not RequiredEffectInfluenceDischargeRefusal
+        for refusal in refusals
+    ):
+        raise TypeError(
+            "influence discharge refusals must be an exact typed tuple"
+        )
+
+
 # --- independent checker ------------------------------------------------------
 
 
 def check_selected_legal_state(
     request: SelectedLegalStateRequest,
     outcome: SelectedLegalStateOutcome,
+    *,
+    influence_adjudications: tuple[
+        RequiredEffectInfluenceAdjudication, ...
+    ] = (),
 ) -> tuple[str, ...]:
     """Recompute the outcome from the request; return every disagreement.
 
@@ -1017,6 +1137,13 @@ def check_selected_legal_state(
 
     if type(request) is not SelectedLegalStateRequest:
         raise TypeError("check requires a SelectedLegalStateRequest")
+    if type(influence_adjudications) is not tuple or any(
+        type(adjudication) is not RequiredEffectInfluenceAdjudication
+        for adjudication in influence_adjudications
+    ):
+        raise TypeError(
+            "influence adjudications must be an exact typed tuple"
+        )
     errors: set[str] = set()
     missing = selected_legal_state_prerequisites(request)
     base, history = request.base, request.history
@@ -1029,7 +1156,27 @@ def check_selected_legal_state(
         ):
             errors.add("prerequisites")
         return tuple(sorted(errors))
-    subject = _subject(request, base, history)
+    discharges, refusals = verify_required_effect_influence_discharges(
+        influences=history.required_effect_influence_account.influences,
+        adjudications=influence_adjudications,
+    )
+    discharged_roots = frozenset(
+        discharge.influence_root for discharge in discharges
+    )
+    subject = (
+        _subject(
+            request,
+            base,
+            history,
+            discharged_influence_roots=discharged_roots,
+        )
+        if discharged_roots
+        else _subject(request, base, history)
+    )
+    if outcome.influence_discharges != discharges:
+        errors.add("influence_discharges")
+    if outcome.influence_discharge_refusals != refusals:
+        errors.add("influence_discharge_refusals")
     if type(outcome) is MaterializationUnavailable and outcome.cut is None:
         return ("prerequisites",)
     cut = outcome.cut
