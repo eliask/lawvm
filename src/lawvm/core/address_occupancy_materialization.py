@@ -43,10 +43,12 @@ from lawvm.core.selected_legal_state_cut import (
     _chosen,
     _exact_source_backed_permanent_repeal,
     _install,
+    _is_descendant,
     _locus_path,
     _relate,
     _select_locus,
     _subject,
+    assembled_snapshot_loci,
     selected_legal_state_cut,
     selected_legal_state_prerequisites,
     selected_legal_state_request_root,
@@ -141,11 +143,6 @@ def compute_address_occupancy_legal_state(
         return AddressOccupancyMaterializationWithheld(
             cut=cut, reasons=("ambiguous_frontier",)
         )
-    vacancies, reason = _vacancies_for_cut(cut, subject, history)
-    if reason is not None:
-        return AddressOccupancyMaterializationWithheld(
-            cut=cut, reasons=(reason,)
-        )
     relations = _relate(cut, subject)
     if any(
         row.kind is SnapshotRelationKind.CONFLICT_WITHHELD
@@ -153,6 +150,15 @@ def compute_address_occupancy_legal_state(
     ):
         return AddressOccupancyMaterializationWithheld(
             cut=cut, reasons=("snapshot_relation_conflict",)
+        )
+    if _vacancy_under_selected_snapshot(cut, subject, relations):
+        return AddressOccupancyMaterializationWithheld(
+            cut=cut, reasons=("vacancy_under_selected_snapshot",)
+        )
+    vacancies, reason = _vacancies_for_cut(cut, subject, history)
+    if reason is not None:
+        return AddressOccupancyMaterializationWithheld(
+            cut=cut, reasons=(reason,)
         )
     positive = _assemble_positive(base.value, cut, relations, subject, vacancies)
     if positive is None:
@@ -202,6 +208,9 @@ def check_address_occupancy_legal_state(
     relations = _relate(cut, subject)
     if outcome.relations != relations:
         errors.append("relations")
+    if _vacancy_under_selected_snapshot(cut, subject, relations):
+        errors.append("vacancy_under_selected_snapshot")
+        return tuple(errors)
     vacancies, reason = _vacancies_for_cut(cut, subject, history)
     if reason is not None:
         errors.append(reason)
@@ -216,6 +225,27 @@ def check_address_occupancy_legal_state(
     if check_address_occupancy_legal_state_value(outcome.value):
         errors.append("value")
     return tuple(errors)
+
+
+def _vacancy_under_selected_snapshot(
+    cut: SelectedLegalStateCut,
+    subject: _Subject,
+    relations: SnapshotRelationSet,
+) -> bool:
+    """Whether a vacancy's base locus lies under a selected ancestor snapshot."""
+
+    assembled = assembled_snapshot_loci(relations)
+    if not assembled:
+        return False
+    return any(
+        row.outcome is LocusOutcome.VACANT
+        and row.state_locus is not None
+        and any(
+            _is_descendant(row.state_locus, ancestor)
+            for ancestor in assembled
+        )
+        for row, _source in zip(cut.loci, subject.loci, strict=True)
+    )
 
 
 def _vacancies_for_cut(

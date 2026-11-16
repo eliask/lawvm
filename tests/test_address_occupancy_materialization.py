@@ -115,14 +115,19 @@ def test_exact_repeal_becomes_a_checked_address_vacancy() -> None:
         assert type(owner.compute_selected_legal_state(request)) is owner.MaterializationWithheld
 
 
-def _sealed_repeal() -> tuple[
+def _sealed_repeal(
+    *,
+    address: LegalAddress | None = None,
+    state_locus: str = "body:0",
+) -> tuple[
     Any,
     owner._Subject,
     ProvisionVersion,
     TimelineAbsenceWriteBinding,
 ]:
     captured = _capture("single")
-    address = LegalAddress(path=(("section", "1"),))
+    if address is None:
+        address = LegalAddress(path=(("section", "1"),))
     source = OperationSource(
         statute_id="2099/17",
         title="Synthetic repeal",
@@ -154,7 +159,7 @@ def _sealed_repeal() -> tuple[
     row = owner._SubjectLocus(
         work_id=captured.base.statute_id,
         address=address,
-        state_locus="body:0",
+        state_locus=state_locus,
         crosswalk_reasons=(),
         base_node=IRNode(kind=IRNodeKind.SECTION, label="1"),
         base_title=None,
@@ -177,6 +182,71 @@ def _sealed_repeal() -> tuple[
         ),
     )
     return captured, owner._Subject(loci=(row,), active_influence_roots=()), version, binding
+
+
+def test_vacancy_under_selected_snapshot_withholds() -> None:
+    parent_address = LegalAddress(path=(("section", "1"),))
+    child_address = LegalAddress(
+        path=(("section", "1"), ("subsection", "1"))
+    )
+    captured, child_subject, _child_version, binding = _sealed_repeal(
+        address=child_address,
+        state_locus="body:0/subsection:0",
+    )
+    context = captured.compiled.absence_admission_context
+    history = replace(
+        captured.compiled,
+        absence_admission_context=TimelineAbsenceAdmissionContext._from_compile(
+            input_account=context.input_account,
+            operations=context.operations,
+            compile_context_root=context.compile_context_root,
+            accepted_operation_root=context.accepted_operation_root,
+            write_bindings=(binding,),
+        ),
+    )
+    snapshot_source = OperationSource(
+        statute_id="2099/18",
+        title="Synthetic parent replacement",
+        raw_text="korvataan 1 §",
+    )
+    snapshot_version = ProvisionVersion(
+        effective="2100-01-01",
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            children=(IRNode(kind=IRNodeKind.CONTENT, text="Uusi"),),
+        ),
+        source=snapshot_source,
+        operation_sequence=2,
+        snapshot_ownership="complete_subtree",
+    )
+    parent_row = owner._SubjectLocus(
+        work_id=captured.base.statute_id,
+        address=parent_address,
+        state_locus="body:0",
+        crosswalk_reasons=(),
+        base_node=IRNode(kind=IRNodeKind.SECTION, label="1"),
+        base_title=None,
+        candidates=(
+            owner._SubjectCandidate(
+                output_occurrence_id="sha256:parent-replace",
+                role=Role.OPERATION_PRIMARY,
+                enriched=False,
+                version=snapshot_version,
+            ),
+        ),
+    )
+    subject = owner._Subject(
+        loci=(parent_row, *child_subject.loci),
+        active_influence_roots=(),
+    )
+    request = replace(_request(captured, "2100-01-01"), history=history)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
+        monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
+        outcome = compute_address_occupancy_legal_state(request)
+        assert type(outcome) is AddressOccupancyMaterializationWithheld
+        assert outcome.reasons == ("vacancy_under_selected_snapshot",)
 
 
 def test_missing_history_binding_withholds() -> None:
