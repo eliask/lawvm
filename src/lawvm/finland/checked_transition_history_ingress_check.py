@@ -5508,6 +5508,26 @@ def _finland_parent_original_member_emission_profile_supported_either(
     )
 
 
+def _finland_parent_removal_capture_projection(capture: object) -> bool:
+    """Whether this capture carries an exact true-removal projection.
+
+    A removal projection is its own exact profile: it requires a payloadless
+    REPEAL, before-present/after-absent target state, and a full-tree removal
+    proof. The later Core correspondence check still owns the final relation.
+    """
+
+    from lawvm.finland.replay_history_emission import (
+        FiItemParagraphRemovalProjection,
+        FiSectionRemovalProjection,
+    )
+
+    projection = getattr(capture, "projection", None)
+    return type(projection) in (
+        FiItemParagraphRemovalProjection,
+        FiSectionRemovalProjection,
+    )
+
+
 def _finland_parent_unassigned_sparse_rows_project_carried_slots(
     capture: "FiAppliedMemberEmissionCapture",
     projection: "FiUnassignedSparsePreserveProjection",
@@ -6283,14 +6303,18 @@ def adapt_finland_parent_receiving_to_core_input(
                 normalized_rop = capture.applied_member.rop
                 if source_rop is None:
                     continue
-                if not _finland_parent_original_member_emission_profile_supported_either(
-                    source_rop
-                ):
-                    continue
-                if not _finland_parent_original_member_emission_profile_supported_either(
-                    normalized_rop
-                ):
-                    continue
+                removal_capture = _finland_parent_removal_capture_projection(
+                    capture
+                )
+                if not removal_capture:
+                    if not _finland_parent_original_member_emission_profile_supported_either(
+                        source_rop
+                    ):
+                        continue
+                    if not _finland_parent_original_member_emission_profile_supported_either(
+                        normalized_rop
+                    ):
+                        continue
                 # Preserve current capture LO consistency: captured LOs must be
                 # the original member references before any relation is proposed.
                 if capture.source_operation is not source_rop.op.lo:
@@ -8741,11 +8765,16 @@ def check_finland_parent_neutral_original_copy(
                 captured_member = capture.applied_member
                 if (
                     captured_member.source_rop is None
-                    or not _finland_parent_original_member_emission_profile_supported_either(
-                        captured_member.source_rop
-                    )
-                    or not _finland_parent_original_member_emission_profile_supported_either(
-                        captured_member.rop
+                    or (
+                        not _finland_parent_removal_capture_projection(capture)
+                        and (
+                            not _finland_parent_original_member_emission_profile_supported_either(
+                                captured_member.source_rop
+                            )
+                            or not _finland_parent_original_member_emission_profile_supported_either(
+                                captured_member.rop
+                            )
+                        )
                     )
                 ):
                     continue
@@ -8912,20 +8941,29 @@ def check_finland_parent_neutral_original_copy(
                             "the proposed storage prefix differs from the retained original capture trees",
                         )
                     source_rop = capture.applied_member.source_rop
+                    removal_capture = (
+                        _finland_parent_removal_capture_projection(capture)
+                    )
                     if source_rop is None:
                         refuse(
                             f"{binding_path}.original_profile.source_rop",
                             "binding lacks the original source ResolvedOp",
                         )
-                    elif not _finland_parent_original_member_emission_profile_supported_either(
-                        source_rop
+                    elif (
+                        not removal_capture
+                        and not _finland_parent_original_member_emission_profile_supported_either(
+                            source_rop
+                        )
                     ):
                         refuse(
                             f"{binding_path}.original_profile",
                             "binding retains a capture outside the live FI original emission profile",
                         )
-                    if not _finland_parent_original_member_emission_profile_supported_either(
-                        capture.applied_member.rop
+                    if (
+                        not removal_capture
+                        and not _finland_parent_original_member_emission_profile_supported_either(
+                            capture.applied_member.rop
+                        )
                     ):
                         refuse(
                             f"{binding_path}.original_profile",

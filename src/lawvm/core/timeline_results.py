@@ -13044,6 +13044,26 @@ def _parent_member_emission_exact_item_paragraph_payload_holds(
     return True, ""
 
 
+def _complete_payloadless_repeal_witness(
+    witness: PayloadCompletenessWitness,
+) -> bool:
+    """Accept the complete payloadless repeal reasons for a true removal.
+
+    A grouped payloadless repeal carries ``payloadless_repeal_group``; a
+    single exact target carries ``no_sparse_or_fragmentary_signals``. Both
+    are complete, non-sparse witnesses with no payload to land.
+    """
+
+    return (
+        witness.kind == "complete"
+        and witness.tail_policy == "replace_if_target_scope_requires"
+        and (
+            "payloadless_repeal_group" in witness.reasons
+            or "no_sparse_or_fragmentary_signals" in witness.reasons
+        )
+    )
+
+
 def _parent_member_emission_exact_item_paragraph_removal_holds(
     *,
     normalized: LegalOperation,
@@ -13060,11 +13080,7 @@ def _parent_member_emission_exact_item_paragraph_removal_holds(
             and witness.tail_policy == "preserve_unstated_tail"
             and "mapped_tail_omission" in witness.reasons
         )
-        or (
-            witness.kind == "complete"
-            and witness.tail_policy == "replace_if_target_scope_requires"
-            and "payloadless_repeal_group" in witness.reasons
-        )
+        or _complete_payloadless_repeal_witness(witness)
     ):
         return (
             False,
@@ -13979,11 +13995,7 @@ def _parent_member_emission_exact_section_removal_holds(
     """Prove one legal-PIT whole-section payloadless REPEAL true removal."""
 
     witness = correspondence.payload_completeness
-    if not (
-        witness.kind == "complete"
-        and witness.tail_policy == "replace_if_target_scope_requires"
-        and "payloadless_repeal_group" in witness.reasons
-    ):
+    if not _complete_payloadless_repeal_witness(witness):
         return False, "section removal requires the payloadless repeal witness"
     if (
         normalized.action is not StructuralAction.REPEAL

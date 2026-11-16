@@ -1,21 +1,20 @@
-"""Legal-PIT whole-section true removals through the checked history owners.
+"""Legal-PIT whole-section true removals through the ordinary parent history.
 
 The 1992/1015 amendment repeals 5, 8, 9 and 10 § outright while replacing
-2 §:n 2 momentti and 15 §.  The checked base-origin consumer is the replay
-product population; ``lawvm show`` keeps its existing unresolved-influence
-refusal for this work and date, so this module reads the materialized state
-directly instead of bypassing that safety gate.
+2 §:n 2 momentti and 15 §. The production path for 1988/718 is the ordinary
+verified parent history; the materialized state and `lawvm show` are the real
+consumers. The checked member-emission relation for a single-section repeal is
+covered separately by `test_fi_single_section_removal_member_emission.py`
+(`2016/607` / `2020/681`).
 """
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 
-from lawvm.core import timeline_results as core
 from lawvm.core import tree_ops
-from lawvm.finland import checked_transition_history_ingress_check as ingress
+from lawvm.core.ir import LegalAddress
+from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.finland.replay_entrypoint import ReplayXmlRequest, replay_xml
 from lawvm.finland.statute import ReplayResult
 
@@ -28,72 +27,43 @@ _SECTION_TARGETS = {
 
 
 @pytest.fixture(scope="module")
-def pit_1993() -> tuple[Any, Any, ReplayResult]:
-    captured: dict[str, Any] = {}
-    real_adapt = ingress.adapt_finland_parent_receiving_to_core_input
-
-    def capture(disagreement: Any) -> Any:
-        captured["disagreement"] = disagreement
-        return real_adapt(disagreement)
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(
-            ingress,
-            "adapt_finland_parent_receiving_to_core_input",
-            capture,
+def pit_1993() -> ReplayResult:
+    return replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="1988/718",
+            mode="legal_pit",
+            as_of="1993-01-01",
+            quiet=True,
         )
-        captured["result"] = replay_xml(
-            request=ReplayXmlRequest(
-                parent_id="1988/718",
-                mode="legal_pit",
-                as_of="1993-01-01",
-                quiet=True,
-            )
-        )
-    process = captured["disagreement"].candidate.source_terminals[2].process_evidence
-    execution = real_adapt(captured["disagreement"]).receiving_input.source_terminals[2].execution_evidence
-    return process, execution, captured["result"]
-
-
-def test_1988_718_1993_section_removal_members_all_join(pit_1993) -> None:
-    process, execution, result = pit_1993
-
-    assert type(result) is ReplayResult
-    assert len(process.applied_members) == 10
-    assert len(process.member_emission_captures) == 10
-    assert len(execution.member_emission_relations) == 10
-
-    removed_targets = {
-        member.rop.op.lo.target.path
-        for member in process.applied_members
-        if member.rop.resolved_action_type == "REPEAL"
-        and member.rop.op.lo is not None
-        and member.rop.op.lo.target.path in _SECTION_TARGETS
-    }
-    assert removed_targets == _SECTION_TARGETS
-    captured_targets = {
-        capture.emitted_operation.target.path
-        for capture in process.member_emission_captures
-        if capture.emitted_operation.target.path in _SECTION_TARGETS
-    }
-    assert captured_targets == _SECTION_TARGETS
-
-    findings: list[tuple[str, str, str]] = []
-    core.check_timeline_parent_member_emission_relations(
-        execution,
-        path="execution",
-        refuse=lambda code, path, detail: findings.append(
-            (code.value, path, detail)
-        ),
     )
-    assert findings == []
+
+
+def test_1988_718_1993_timelines_hold_true_section_removals(
+    pit_1993: ReplayResult,
+) -> None:
+    timelines = pit_1993.products.timelines
+    assert timelines is not None
+
+    for target in sorted(_SECTION_TARGETS):
+        timeline = timelines[LegalAddress(path=target)]
+        assert any(
+            version.effective == "1993-01-01" and version.content is None
+            for version in timeline.versions
+        )
+
+    replacement = timelines[LegalAddress(path=(("section", "15"),))]
+    replacement_text = " ".join(
+        irnode_to_text(version.content)
+        for version in replacement.versions
+        if version.effective == "1993-01-01" and version.content is not None
+    )
+    assert "31 päivään joulukuuta 1996" in replacement_text
 
 
 def test_1988_718_1993_materialized_state_holds_removals_and_replacements(
-    pit_1993,
+    pit_1993: ReplayResult,
 ) -> None:
-    _process, _execution, result = pit_1993
-    ir = result.products.materialized_state.ir
+    ir = pit_1993.products.materialized_state.ir
 
     for target in sorted(_SECTION_TARGETS):
         assert tree_ops.resolve(ir, target) is None
@@ -113,6 +83,8 @@ def test_1988_718_1993_materialized_state_holds_removals_and_replacements(
     section_six = tree_ops.resolve(ir, (("section", "6"), ("subsection", "2")))
     assert section_six is not None
     remaining_labels = {
-        child.label for child in section_six.children if child.kind.value == "paragraph"
+        child.label
+        for child in section_six.children
+        if child.kind.value == "paragraph"
     }
     assert remaining_labels == {"1", "3", "7", "8", "9"}

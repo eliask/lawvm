@@ -266,3 +266,65 @@ def test_removal_projections_do_not_require_an_emitted_witness_rule_id() -> None
         ),
         before_target=paragraph,
     ).before_target is paragraph
+
+
+def test_section_removal_accepts_single_payloadless_repeal_witness() -> None:
+    target = (("section", "2"),)
+    before = IRNode(kind=IRNodeKind.SECTION, label="2", text="removed")
+    state = core.TimelineParentAppliedPathState(
+        path=target,
+        before_node=before,
+        after_node=None,
+    )
+    source = OperationSource(
+        statute_id="2020/681",
+        effective="2020-01-01",
+        raw_text="kumotaan 2 §",
+    )
+    operation = LegalOperation(
+        op_id="single-section-repeal",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=target),
+        payload=None,
+        source=source,
+        witness_rule_id="fi.timeline.exact_section_repeal.v1",
+    )
+    member = core.TimelineParentAppliedMemberEvidence(
+        source_operation=operation,
+        normalized_operation=operation,
+        disposition="APPLIED",
+        write_receipt=None,
+        write_audit=None,
+        boundary_disposition="clear",
+        boundary_diagnostic_code="",
+        out_of_scope_paths=(),
+        path_states=(state,),
+        exact_target_state=state,
+        migration_events=(),
+        apply_sequence=0,
+        process_before_revision=0,
+        process_after_revision=1,
+        full_tree_before=None,
+        full_tree_after=None,
+    )
+
+    def holds(reason: str) -> bool:
+        correspondence = core.ExactSectionRemovalCorrespondence(
+            payload_completeness=PayloadCompletenessWitness(
+                kind="complete",
+                reasons=(reason,),
+                tail_policy="replace_if_target_scope_requires",
+            )
+        )
+        ok, _detail = core._parent_member_emission_exact_section_removal_holds(
+            normalized=operation,
+            emitted=operation,
+            member=member,
+            correspondence=correspondence,
+        )
+        return ok
+
+    assert holds("payloadless_repeal_group")
+    assert holds("no_sparse_or_fragmentary_signals")
+    assert not holds("sparse_fragmentary_signal")
