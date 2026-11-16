@@ -8,13 +8,10 @@ from typing import Any
 import pytest
 
 from lawvm.core import timeline_results as core
-from lawvm.core.timeline import (
-    TimelineCheckedHistoryCompositionRefusal,
-    TimelineOutputVerificationRefusal,
-)
 from lawvm.finland import checked_transition_history_ingress_check as ingress
 from lawvm.finland.replay_entrypoint import ReplayXmlRequest, replay_xml
 from lawvm.finland.scope import SourceDescendantScopeDisposition
+from lawvm.finland.statute import ReplayResult
 
 
 @pytest.fixture(scope="module")
@@ -32,23 +29,16 @@ def terminal_two():
             "adapt_finland_parent_receiving_to_core_input",
             capture,
         )
-        with pytest.raises(
-            (
-                TimelineCheckedHistoryCompositionRefusal,
-                TimelineOutputVerificationRefusal,
-            )
-        ) as exc:
-            replay_xml(
-                request=ReplayXmlRequest(parent_id="1988/718", quiet=True)
-            )
-        captured["refusal"] = exc.value
+        captured["result"] = replay_xml(
+            request=ReplayXmlRequest(parent_id="1988/718", quiet=True)
+        )
     disagreement = captured["disagreement"]
     process = disagreement.candidate.source_terminals[2].process_evidence
     neutral = real_adapt(disagreement)
     execution = (
         neutral.receiving_input.source_terminals[2].execution_evidence
     )
-    return process, execution, captured["refusal"]
+    return process, execution, captured["result"]
 
 
 def _temporary_resolved_op(process):
@@ -63,7 +53,7 @@ def _temporary_resolved_op(process):
 def test_1988_718_temporary_section_replace_and_heading_facet_repeals_join(
     terminal_two,
 ) -> None:
-    process, execution, _refusal = terminal_two
+    process, execution, _result = terminal_two
     assert len(process.applied_members) == 10
     assert len(execution.member_emission_relations) == 10
     relation_members = {
@@ -108,7 +98,7 @@ def test_1988_718_temporary_section_replace_and_heading_facet_repeals_join(
 def test_temporary_section_replace_relation_passes_core_consumer(
     terminal_two,
 ) -> None:
-    _process, execution, _refusal = terminal_two
+    _process, execution, _result = terminal_two
     findings: list[tuple[str, str, str]] = []
     core.check_timeline_parent_member_emission_relations(
         execution,
@@ -132,7 +122,7 @@ def test_temporary_section_replace_relation_passes_core_consumer(
 def test_temporary_section_replace_profile_requires_temporary_op(
     terminal_two,
 ) -> None:
-    process, _execution, _refusal = terminal_two
+    process, _execution, _result = terminal_two
     temporary = _temporary_resolved_op(process)
     assert not ingress.finland_parent_temporary_section_replace_member_emission_profile_supported(
         dataclasses.replace(temporary, is_temporary=False)
@@ -142,7 +132,7 @@ def test_temporary_section_replace_profile_requires_temporary_op(
 def test_temporary_section_replace_profile_requires_source_expiry(
     terminal_two,
 ) -> None:
-    process, _execution, _refusal = terminal_two
+    process, _execution, _result = terminal_two
     temporary = _temporary_resolved_op(process)
     legal_operation = temporary.op.lo
     assert legal_operation is not None and legal_operation.source is not None
@@ -169,7 +159,7 @@ def test_temporary_section_replace_profile_requires_section_replace(
 ) -> None:
     from lawvm.core.semantic_types import StructuralAction
 
-    process, _execution, _refusal = terminal_two
+    process, _execution, _result = terminal_two
     temporary = _temporary_resolved_op(process)
     legal_operation = temporary.op.lo
     assert legal_operation is not None
@@ -185,9 +175,8 @@ def test_temporary_section_replace_profile_requires_section_replace(
     )
 
 
-def test_1988_718_member_closure_reaches_frozen_output_verification(
+def test_1988_718_parent_replays_to_frozen_product(
     terminal_two,
 ) -> None:
-    _process, _execution, refusal = terminal_two
-    assert type(refusal) is TimelineOutputVerificationRefusal
-    assert "ordinary_history_composition.ordinary_intervals" in str(refusal)
+    _process, _execution, result = terminal_two
+    assert type(result) is ReplayResult

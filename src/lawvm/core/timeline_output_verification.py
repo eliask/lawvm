@@ -10501,8 +10501,10 @@ def _ordinary_history_composition_relations(
             )
         declared_event_roots = tuple(
             producer.primary_fact_root
-            for producer in producers
-            if producer.variant == "temporal_event"
+            for producer in sorted(
+                (row for row in producers if row.variant == "temporal_event"),
+                key=lambda row: row.occurrence_coordinate or -1,
+            )
         )
         if tuple(carried_event_roots) != declared_event_roots:
             _fail(
@@ -10512,8 +10514,10 @@ def _ordinary_history_composition_relations(
             )
         declared_migration_roots = tuple(
             producer.primary_fact_root
-            for producer in producers
-            if producer.variant == "migration"
+            for producer in sorted(
+                (row for row in producers if row.variant == "migration"),
+                key=lambda row: row.occurrence_coordinate or -1,
+            )
         )
         if tuple(carried_migration_roots) != declared_migration_roots:
             _fail(
