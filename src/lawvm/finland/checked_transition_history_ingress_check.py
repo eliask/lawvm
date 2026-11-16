@@ -3774,6 +3774,7 @@ if TYPE_CHECKING:
     from lawvm.finland.ops import (
         ResolvedOp,
     )
+    from lawvm.finland.promotion_apply_occurrence import FiLandedPathState
     from lawvm.finland.replay_history_emission import (
         FiAppliedMemberEmissionCapture,
         FiUnassignedSparsePreserveProjection,
@@ -3873,15 +3874,22 @@ def finland_parent_original_member_emission_profile_supported(
     matched-empty scope parity (not N/A), and the exact original
     explicit-chapter ScopeConfidence branch (tag
     chapter_scope_from_explicit_chunk, EXPLICIT_CHUNK/EXPLICIT, matching LO
-    carrier and target chapter). Present Replace intent, present
-    clean_negative descendant-scope, complete completeness witness, and
-    whole-section REPLACE with intent/scope bound to this same operation.
-    Unsupported INSERT remains a residual. Explicitly excludes unused
-    move/recovery/text-patch riders. Does not infer absence from LO tags or
-    treat capture_supported / truncated intent repr as proof.
+    carrier and target chapter). Present intent, present clean_negative
+    descendant-scope, complete completeness witness, and whole-section
+    REPLACE or SORTED_FAMILY INSERT with intent/scope bound to this same
+    operation. Explicitly excludes unused move/recovery/text-patch riders.
+    Does not infer absence from LO tags or treat capture_supported /
+    truncated intent repr as proof.
     """
 
-    from lawvm.core.canonical_intent import CoverageMode, ExecutionContract, NodeTarget, Replace
+    from lawvm.core.canonical_intent import (
+        CoverageMode,
+        ExecutionContract,
+        Insert,
+        NodeTarget,
+        Replace,
+    )
+    from lawvm.core.insert_order import InsertOrder
     from lawvm.core.occupancy import OccupancyClass
     from lawvm.core.semantic_types import StructuralAction
     from lawvm.core.payload_elaboration import PayloadCompletenessWitness
@@ -3940,7 +3948,9 @@ def finland_parent_original_member_emission_profile_supported(
         return False
     if stored_scope is not None:
         intent = resolved_op.intent
-        if type(intent) is not Replace or type(intent.target) is not NodeTarget:
+        if type(intent) is not Replace and type(intent) is not Insert:
+            return False
+        if type(intent.target) is not NodeTarget:
             return False
         if resolved_target is None:
             return False
@@ -3981,7 +3991,7 @@ def finland_parent_original_member_emission_profile_supported(
         or parity.mismatch_kind is not None
     ):
         return False
-    if type(resolved_op.intent) is not Replace:
+    if type(resolved_op.intent) not in (Replace, Insert):
         return False
     descendant_scope = resolved_op._source_descendant_scope_result
     if (
@@ -3999,15 +4009,11 @@ def finland_parent_original_member_emission_profile_supported(
         or witness.tail_policy != "replace_if_target_scope_requires"
     ):
         return False
-    # Action/intent consistency: only coherent REPLACE is supported. INSERT
-    # stays an unsupported residual without a separate typed control.
-    if resolved_op.resolved_action_type != "REPLACE":
-        return False
-    if legal_operation.action is not StructuralAction.REPLACE:
-        return False
     if not resolved_op.targets_whole_unit("section"):
         return False
     intent = resolved_op.intent
+    if type(intent) is not Replace and type(intent) is not Insert:
+        return False
     if type(intent.target) is not NodeTarget:
         return False
     if intent.target.address != resolved_target:
@@ -4020,21 +4026,53 @@ def finland_parent_original_member_emission_profile_supported(
         return False
     if intent.contract.placeholder is not None:
         return False
-    if intent.contract.insert_order is not None:
-        return False
     if intent.contract.coverage is not CoverageMode.EXACT:
         return False
     occupancy = intent.contract.occupancy
-    # Finite retained FI ordinary REPLACE contract: primary exactly
-    # SUBSTANTIVE; allowed_from exactly SUBSTANTIVE∪TOMBSTONE; result
-    # SUBSTANTIVE. Distinct from OccupancyPolicy.same_slot_replace().
-    if occupancy.primary_expected_from != frozenset({OccupancyClass.SUBSTANTIVE}):
-        return False
-    if occupancy.allowed_from != frozenset(
-        {OccupancyClass.SUBSTANTIVE, OccupancyClass.TOMBSTONE}
-    ):
-        return False
-    if occupancy.result is not OccupancyClass.SUBSTANTIVE:
+    if type(intent) is Replace:
+        # Finite retained FI ordinary REPLACE contract: primary exactly
+        # SUBSTANTIVE; allowed_from exactly SUBSTANTIVE∪TOMBSTONE; result
+        # SUBSTANTIVE. Distinct from OccupancyPolicy.same_slot_replace().
+        if resolved_op.resolved_action_type != "REPLACE":
+            return False
+        if legal_operation.action is not StructuralAction.REPLACE:
+            return False
+        if intent.contract.insert_order is not None:
+            return False
+        if occupancy.primary_expected_from != frozenset({OccupancyClass.SUBSTANTIVE}):
+            return False
+        if occupancy.allowed_from != frozenset(
+            {OccupancyClass.SUBSTANTIVE, OccupancyClass.TOMBSTONE}
+        ):
+            return False
+        if occupancy.result is not OccupancyClass.SUBSTANTIVE:
+            return False
+    elif type(intent) is Insert:
+        # Finite retained FI ordinary INSERT contract: sorted-family placement
+        # with no anchor. The target must be ABSENT and the insert lands one
+        # SUBSTANTIVE whole section; scaffold and tombstone predecessors are the
+        # canonical reenact surface.
+        if resolved_op.resolved_action_type != "INSERT":
+            return False
+        if legal_operation.action is not StructuralAction.INSERT:
+            return False
+        if intent.contract.insert_order is not InsertOrder.SORTED_FAMILY:
+            return False
+        if intent.anchor is not None:
+            return False
+        if occupancy.primary_expected_from != frozenset({OccupancyClass.ABSENT}):
+            return False
+        if occupancy.allowed_from != frozenset(
+            {
+                OccupancyClass.ABSENT,
+                OccupancyClass.SCAFFOLD,
+                OccupancyClass.TOMBSTONE,
+            }
+        ):
+            return False
+        if occupancy.result is not OccupancyClass.SUBSTANTIVE:
+            return False
+    else:
         return False
     operation_source = legal_operation.source
     if operation_source is None:
@@ -4798,7 +4836,7 @@ def _finland_parent_storage_root_prefix_from_original_capture(
     if (
         member.disposition != "APPLIED"
         or member.rop.op.lo is not operation
-        or operation.action is not StructuralAction.REPLACE
+        or operation.action not in (StructuralAction.INSERT, StructuralAction.REPLACE)
         or operation.target.leaf_kind() not in {"section", "subsection"}
         or operation.target.special is not None
         or operation.target.ordinals
@@ -4814,7 +4852,18 @@ def _finland_parent_storage_root_prefix_from_original_capture(
         not canonical_path
         or projection.target_path != canonical_path
         or exact_target.path != canonical_path
-        or exact_target.before_node is not projection.before_target
+    ):
+        return None
+    if operation.action is StructuralAction.INSERT:
+        if (
+            projection.before_target is not None
+            or projection.after_target is None
+            or exact_target.before_node is not None
+            or exact_target.after_node is None
+        ):
+            return None
+    elif (
+        exact_target.before_node is not projection.before_target
         or exact_target.after_node is not projection.after_target
         or exact_target.before_node is None
         or exact_target.after_node is None
@@ -4828,37 +4877,47 @@ def _finland_parent_storage_root_prefix_from_original_capture(
         member.full_tree_after,
         canonical_path,
     )
-    if (
-        before_storage_path is None
-        or after_storage_path is None
-        or before_storage_path != after_storage_path
-        or len(before_storage_path) < len(canonical_path)
-        or before_storage_path[-len(canonical_path) :] != canonical_path
-    ):
-        return None
-    storage_root_prefix = before_storage_path[: -len(canonical_path)]
+    if operation.action is StructuralAction.INSERT:
+        if (
+            before_storage_path is not None
+            or after_storage_path is None
+            or len(after_storage_path) < len(canonical_path)
+            or after_storage_path[-len(canonical_path) :] != canonical_path
+        ):
+            return None
+        storage_root_prefix = after_storage_path[: -len(canonical_path)]
+    else:
+        if (
+            before_storage_path is None
+            or after_storage_path is None
+            or before_storage_path != after_storage_path
+            or len(before_storage_path) < len(canonical_path)
+            or before_storage_path[-len(canonical_path) :] != canonical_path
+        ):
+            return None
+        storage_root_prefix = before_storage_path[: -len(canonical_path)]
     if (
         not _finland_parent_storage_prefix_is_supported(storage_root_prefix)
-        or storage_root_prefix + canonical_path != before_storage_path
+        or storage_root_prefix + canonical_path != after_storage_path
     ):
         return None
-    before_node = _finland_parent_unique_literal_storage_route_node(
-        member.full_tree_before,
-        before_storage_path,
-        storage_root_prefix=storage_root_prefix,
-    )
     after_node = _finland_parent_unique_literal_storage_route_node(
         member.full_tree_after,
         after_storage_path,
         storage_root_prefix=storage_root_prefix,
     )
-    if (
-        before_node is None
-        or after_node is None
-        or before_node is not exact_target.before_node
-        or after_node is not exact_target.after_node
-    ):
+    if after_node is None or after_node is not exact_target.after_node:
         return None
+    if operation.action is StructuralAction.REPLACE:
+        if before_storage_path is None:
+            return None
+        before_node = _finland_parent_unique_literal_storage_route_node(
+            member.full_tree_before,
+            before_storage_path,
+            storage_root_prefix=storage_root_prefix,
+        )
+        if before_node is None or before_node is not exact_target.before_node:
+            return None
     return storage_root_prefix
 
 
@@ -5573,6 +5632,133 @@ def check_finland_source_compilation_history_binding(
     )
 
 
+def _finland_parent_original_capture_storage_route(
+    *,
+    capture: "FiAppliedMemberEmissionCapture",
+    captured_member: object,
+    exact_target: "FiLandedPathState",
+) -> tuple[tuple[tuple[str, str], ...] | None, str | None, str | None]:
+    """Qualify one original capture's storage frame and exact endpoints.
+
+    Returns ``(prefix, None, None)`` on success, or ``(None, refusal_path,
+    detail)`` when the capture has no unique permitted route. REPLACE captures
+    must hold the same route in both trees; INSERT captures are absent before
+    the write and routed only after it.
+    """
+
+    from lawvm.core.mutation_boundary import tree_path_from_legal_address
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.finland.apply_loop_state import AppliedGroupMemberEvidence
+    from lawvm.finland._receipt_path_norm import (
+        _qualify_canonical_receipt_storage_path,
+    )
+
+    if type(captured_member) is not AppliedGroupMemberEvidence:
+        raise TypeError("original capture route requires exact applied-member evidence")
+    route_code = (
+        "source_terminals.member_emission_captures.storage_root_prefix.original_route"
+    )
+    endpoint_code = (
+        "source_terminals.member_emission_captures.storage_root_prefix.original_endpoint"
+    )
+    if (
+        captured_member.full_tree_before is None
+        or captured_member.full_tree_after is None
+    ):
+        return (
+            None,
+            route_code,
+            "original storage correspondence requires both complete trees",
+        )
+    canonical_path = tree_path_from_legal_address(capture.normalized_operation.target)
+    before_storage_path = _qualify_canonical_receipt_storage_path(
+        captured_member.full_tree_before,
+        canonical_path,
+    )
+    after_storage_path = _qualify_canonical_receipt_storage_path(
+        captured_member.full_tree_after,
+        canonical_path,
+    )
+    is_insert = capture.normalized_operation.action is StructuralAction.INSERT
+    if is_insert:
+        if (
+            not canonical_path
+            or exact_target.path != canonical_path
+            or exact_target.before_node is not None
+            or exact_target.after_node is None
+            or before_storage_path is not None
+            or after_storage_path is None
+            or len(after_storage_path) < len(canonical_path)
+            or after_storage_path[-len(canonical_path) :] != canonical_path
+        ):
+            return (
+                None,
+                route_code,
+                "INSERT capture must be absent before and uniquely routed after the write",
+            )
+        storage_root_prefix = after_storage_path[: -len(canonical_path)]
+    else:
+        if (
+            not canonical_path
+            or exact_target.path != canonical_path
+            or before_storage_path is None
+            or after_storage_path is None
+            or before_storage_path != after_storage_path
+            or len(before_storage_path) < len(canonical_path)
+            or before_storage_path[-len(canonical_path) :] != canonical_path
+        ):
+            return (
+                None,
+                route_code,
+                "original capture has no same unique permitted storage route in both trees",
+            )
+        storage_root_prefix = before_storage_path[: -len(canonical_path)]
+    if not _finland_parent_storage_prefix_is_supported(storage_root_prefix):
+        return (
+            None,
+            route_code,
+            "original capture storage frame is not direct or one unlabeled body wrapper",
+        )
+    after_storage_node = _finland_parent_unique_literal_storage_route_node(
+        captured_member.full_tree_after,
+        after_storage_path,
+        storage_root_prefix=storage_root_prefix,
+    )
+    if after_storage_node is None:
+        return (
+            None,
+            route_code,
+            "original storage route has a duplicate normalized edge or nonliteral path step",
+        )
+    if after_storage_node is not exact_target.after_node:
+        return (
+            None,
+            endpoint_code,
+            "qualified original route endpoints are not the retained exact target references",
+        )
+    if not is_insert:
+        if before_storage_path is None:
+            return (None, route_code, "non-INSERT capture has no routed target before the write")
+        before_storage_node = _finland_parent_unique_literal_storage_route_node(
+            captured_member.full_tree_before,
+            before_storage_path,
+            storage_root_prefix=storage_root_prefix,
+        )
+        if before_storage_node is None:
+            return (
+                None,
+                route_code,
+                "original storage route has a duplicate normalized edge or nonliteral path step before the write",
+            )
+        if before_storage_node is not exact_target.before_node:
+            return (
+                None,
+                endpoint_code,
+                "qualified original route endpoints are not the retained exact target references",
+            )
+    return storage_root_prefix, None, None
+
+
 def check_finland_parent_neutral_original_copy(
     *,
     expected_population: FinlandParentSourcePopulation,
@@ -5596,10 +5782,6 @@ def check_finland_parent_neutral_original_copy(
         TimelineCandidateIdentityRejection,
     )
     from lawvm.finland.promotion_apply_occurrence import FiLandedPathState
-    from lawvm.core.mutation_boundary import tree_path_from_legal_address
-    from lawvm.finland._receipt_path_norm import (
-        _qualify_canonical_receipt_storage_path,
-    )
     from lawvm.finland.amendment_source_unit.selected_unit_partition import (
         FinlandSelectedUnitPartitionAgreement,
         check_finland_selected_unit_partition,
@@ -6932,32 +7114,21 @@ def check_finland_parent_neutral_original_copy(
                         "original storage correspondence requires both complete trees and the exact target state",
                     )
                     continue
-                canonical_path = tree_path_from_legal_address(
-                    capture.normalized_operation.target
+                (
+                    storage_root_prefix,
+                    route_refusal_path,
+                    route_refusal_detail,
+                ) = _finland_parent_original_capture_storage_route(
+                    capture=capture,
+                    captured_member=captured_member,
+                    exact_target=exact_target,
                 )
-                before_storage_path = _qualify_canonical_receipt_storage_path(
-                    captured_member.full_tree_before,
-                    canonical_path,
-                )
-                after_storage_path = _qualify_canonical_receipt_storage_path(
-                    captured_member.full_tree_after,
-                    canonical_path,
-                )
-                if (
-                    not canonical_path
-                    or exact_target.path != canonical_path
-                    or before_storage_path is None
-                    or after_storage_path is None
-                    or before_storage_path != after_storage_path
-                    or len(before_storage_path) < len(canonical_path)
-                    or before_storage_path[-len(canonical_path) :] != canonical_path
-                ):
+                if storage_root_prefix is None:
                     refuse(
-                        "source_terminals.member_emission_captures.storage_root_prefix.original_route",
-                        "original capture has no same unique permitted storage route in both trees",
+                        route_refusal_path or "source_terminals.member_emission_captures.storage_root_prefix.original_route",
+                        route_refusal_detail or "original capture has no unique permitted storage route",
                     )
                     continue
-                storage_root_prefix = before_storage_path[: -len(canonical_path)]
                 if type(capture.projection) is FiUnassignedSparsePreserveProjection:
                     rows_ok, rows_detail = _finland_parent_unassigned_sparse_rows_project_carried_slots(
                         capture, capture.projection, storage_root_prefix=storage_root_prefix
@@ -6967,35 +7138,6 @@ def check_finland_parent_neutral_original_copy(
                             "source_terminals.member_emission_captures.unassigned_sparse_partition",
                             rows_detail,
                         )
-                if not _finland_parent_storage_prefix_is_supported(storage_root_prefix):
-                    refuse(
-                        "source_terminals.member_emission_captures.storage_root_prefix.original_route",
-                        "original capture storage frame is not direct or one unlabeled body wrapper",
-                    )
-                    continue
-                before_storage_node = _finland_parent_unique_literal_storage_route_node(
-                    captured_member.full_tree_before,
-                    before_storage_path,
-                    storage_root_prefix=storage_root_prefix,
-                )
-                after_storage_node = _finland_parent_unique_literal_storage_route_node(
-                    captured_member.full_tree_after,
-                    after_storage_path,
-                    storage_root_prefix=storage_root_prefix,
-                )
-                if before_storage_node is None or after_storage_node is None:
-                    refuse(
-                        "source_terminals.member_emission_captures.storage_root_prefix.original_route",
-                        "original storage route has a duplicate normalized edge or nonliteral path step",
-                    )
-                elif (
-                    before_storage_node is not exact_target.before_node
-                    or after_storage_node is not exact_target.after_node
-                ):
-                    refuse(
-                        "source_terminals.member_emission_captures.storage_root_prefix.original_endpoint",
-                        "qualified original route endpoints are not the retained exact target references",
-                    )
 
             # Bind original capture/member/emitted joins BEFORE population order
             # checks on the proposed neutral member-emission relations.

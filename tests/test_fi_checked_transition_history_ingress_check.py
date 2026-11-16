@@ -1166,6 +1166,93 @@ def _retarget_member_emission_rop_to_subsection(
     return retargeted
 
 
+def _build_synthetic_section_insert_profile_rop(
+    *,
+    section_label: str = "3a",
+) -> ResolvedOp:
+    """Build one typed sorted-family whole-section INSERT original."""
+
+    from lawvm.core.canonical_intent import (
+        CoverageMode,
+        ExecutionContract,
+        Insert,
+        IntentKind,
+        NodeTarget,
+        OccupancyPolicy,
+    )
+    from lawvm.core.insert_order import InsertOrder
+    from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.finland.ops import AmendmentOp, OpType
+
+    target_path = (("section", section_label),)
+    target_address = LegalAddress(path=target_path)
+    payload = IRNode(kind=IRNodeKind.SECTION, label=section_label, text="synthetic")
+    source = OperationSource(
+        statute_id="2099/2",
+        effective="2099-01-01",
+        raw_text=f"lisätään {section_label} § seuraavasti",
+    )
+    amendment = AmendmentOp(
+        op_id="synthetic-section-insert-profile",
+        op_type=OpType.INSERT,
+        target_section=section_label,
+        target_chapter=None,
+        target_unit_kind="section",
+        source_statute=source.statute_id,
+    )
+    amendment.lo = LegalOperation(
+        op_id=amendment.op_id,
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=target_address,
+        payload=payload,
+        source=source,
+        snapshot_ownership="complete_subtree",
+        scope_confidence=None,
+    )
+    resolved_op = ResolvedOp.from_amendment_op(
+        amendment,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm=section_label,
+        target_chapter=None,
+        target_address=target_address,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("synthetic_section_insert_profile",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+        op_source=source,
+    )
+    resolved_op.intent = Insert(
+        kind=IntentKind.INSERT,
+        target=NodeTarget(target_address),
+        payload=cast(_IRNodeLike, payload),
+        contract=ExecutionContract(
+            coverage=CoverageMode.EXACT,
+            occupancy=OccupancyPolicy(
+                primary_expected_from=frozenset({OccupancyClass.ABSENT}),
+                allowed_from=frozenset(
+                    {
+                        OccupancyClass.ABSENT,
+                        OccupancyClass.SCAFFOLD,
+                        OccupancyClass.TOMBSTONE,
+                    }
+                ),
+                result=OccupancyClass.SUBSTANTIVE,
+            ),
+            insert_order=InsertOrder.SORTED_FAMILY,
+        ),
+    )
+    descendant_scope = resolved_op._source_descendant_scope_result
+    assert descendant_scope is not None
+    object.__setattr__(descendant_scope, "_target_address", target_address)
+    return resolved_op
+
+
 def _synthetic_subsection_member_emission_capture() -> FiAppliedMemberEmissionCapture:
     """Minimal landed-subsection capture for correspondence projection tests."""
 
@@ -19117,6 +19204,117 @@ def test_section_member_emission_profile_rejects_subsection_leaf_rop() -> None:
     assert subsection_leaf.scope_confidence is not None
     assert section_predicate(subsection_leaf) is False
     assert subsection_predicate(subsection_leaf) is True
+
+
+def test_section_insert_member_emission_profile_accepts_sorted_family_insert() -> None:
+    """The section profile admits the exact sorted-family whole-section INSERT."""
+
+    from lawvm.core.canonical_intent import CoverageMode, ExecutionContract, Insert
+    from lawvm.core.insert_order import InsertOrder
+
+    predicate = ingress_check.finland_parent_original_member_emission_profile_supported
+    insert_rop = _build_synthetic_section_insert_profile_rop()
+    assert insert_rop.resolved_action_type == "INSERT"
+    assert predicate(insert_rop) is True
+
+    intent = insert_rop.intent
+    assert type(intent) is Insert
+    contract = intent.contract
+    assert contract.insert_order is InsertOrder.SORTED_FAMILY
+
+    # Anchored placement is a different insertion relation.
+    target_address = intent.target.address
+    anchored = dataclasses.replace(
+        insert_rop,
+        intent=dataclasses.replace(
+            intent,
+            contract=dataclasses.replace(
+                contract, insert_order=InsertOrder.BEFORE_ANCHOR
+            ),
+            anchor=target_address,
+        ),
+    )
+    assert predicate(anchored) is False
+
+    # INSERT is not a same-slot replacement: substantive-before occupancy is wrong.
+    wrong_occupancy = dataclasses.replace(
+        contract.occupancy,
+        primary_expected_from=frozenset({OccupancyClass.SUBSTANTIVE}),
+        allowed_from=frozenset(
+            {OccupancyClass.SUBSTANTIVE, OccupancyClass.TOMBSTONE}
+        ),
+    )
+    assert predicate(
+        dataclasses.replace(
+            insert_rop,
+            intent=dataclasses.replace(
+                intent,
+                contract=dataclasses.replace(
+                    contract, occupancy=wrong_occupancy
+                ),
+            ),
+        )
+    ) is False
+
+    # Dropping the reenact surface from allowed_from is refused.
+    narrowed = dataclasses.replace(
+        contract.occupancy,
+        allowed_from=frozenset({OccupancyClass.ABSENT}),
+    )
+    assert predicate(
+        dataclasses.replace(
+            insert_rop,
+            intent=dataclasses.replace(
+                intent,
+                contract=dataclasses.replace(contract, occupancy=narrowed),
+            ),
+        )
+    ) is False
+
+    # Coverage must stay exact.
+    assert predicate(
+        dataclasses.replace(
+            insert_rop,
+            intent=dataclasses.replace(
+                intent,
+                contract=dataclasses.replace(
+                    contract,
+                    coverage=CoverageMode.PRESERVE_UNSPECIFIED_WITHIN_TARGET,
+                ),
+            ),
+        )
+    ) is False
+
+    # The LO action and resolved action must not diverge from INSERT.
+    legal_operation = insert_rop.op.lo
+    assert legal_operation is not None
+    from lawvm.core.semantic_types import StructuralAction
+
+    assert predicate(
+        dataclasses.replace(
+            insert_rop,
+            op=dataclasses.replace(
+                insert_rop.op,
+                lo=dataclasses.replace(
+                    legal_operation, action=StructuralAction.REPLACE
+                ),
+            ),
+        )
+    ) is False
+    assert predicate(
+        dataclasses.replace(
+            insert_rop,
+            intent=dataclasses.replace(
+                intent,
+                contract=ExecutionContract(
+                    coverage=CoverageMode.EXACT,
+                    occupancy=contract.occupancy,
+                    insert_order=contract.insert_order,
+                    placeholder=PlaceholderPolicy.MATERIALIZE,
+                ),
+            ),
+        )
+    ) is False
 
 
 def test_subsection_whole_unit_replace_profile_supported_with_section_witnesses() -> None:
