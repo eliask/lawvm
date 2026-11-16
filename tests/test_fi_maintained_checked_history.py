@@ -1608,13 +1608,15 @@ def test_fi_parent_zero_wave_composition_activates_v11_retained_influence(
     assert type(verification) is TimelineOutputVerificationAgreement
 
 
-def test_2021_613_uncovered_section_members_close_before_snapshot_expansion_gate(
+def test_2021_613_uncovered_section_members_close_through_child_snapshot_expansion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """2025/576's 12 members close; child snapshot expansion is the next gate."""
+    """2025/576's 12 members and 4 derivative child snapshots close the parent."""
 
     from lawvm.core.timeline_results import (
+        ExactSectionChildSnapshotCorrespondence,
         ExactSparseTargetCompleteSubsectionCorrespondence,
+        ExactSubsectionPayloadCorrespondence,
     )
     from lawvm.finland import checked_transition_history_ingress_check as ingress_check
 
@@ -1636,21 +1638,14 @@ def test_2021_613_uncovered_section_members_close_before_snapshot_expansion_gate
         "adapt_finland_parent_receiving_to_core_input",
         capture_fi_disagreement,
     )
-    with pytest.raises(
-        timeline_module.TimelineCheckedHistoryCompositionRefusal
-    ) as exc:
-        replay_entrypoint_module.replay_xml(
-            request=ReplayXmlRequest(parent_id="2021/613", quiet=True)
-        )
-    disagreement = exc.value.evidence.disagreement
-    assert disagreement.path == (
-        "source_terminals[2].execution_evidence."
-        "unresolved_member_emission_population"
+    result = replay_entrypoint_module.replay_xml(
+        request=ReplayXmlRequest(parent_id="2021/613", quiet=True)
     )
+    assert type(result) is ReplayResult
     candidate = captured["disagreement"].candidate
     assert tuple(
-        terminal.source_work_id for terminal in candidate.source_terminals[:3]
-    ) == ("2022/352", "2024/470", "2025/576")
+        terminal.source_work_id for terminal in candidate.source_terminals
+    ) == ("2022/352", "2024/470", "2025/576", "2025/1425")
 
     subsection_terminal = candidate.source_terminals[0]
     subsection_process = subsection_terminal.process_evidence
@@ -1710,6 +1705,10 @@ def test_2021_613_uncovered_section_members_close_before_snapshot_expansion_gate
     )
     assert len(neutral_execution.resolved_source_operations) == 12
     assert len(neutral_execution.applied_members) == 12
+    assert len(neutral_execution.coalescence_input_operations) == 16
+    assert len(neutral_execution.emitted_operations) == 16
+    assert len(neutral_execution.member_emission_relations) == 12
+    assert neutral_execution.unresolved_member_emission_population is None
     assert all(
         operation is member.source_operation
         for operation, member in zip(
@@ -1718,6 +1717,47 @@ def test_2021_613_uncovered_section_members_close_before_snapshot_expansion_gate
             strict=True,
         )
     )
+    child_snapshots = {
+        relation.emitted_operation.op_id: relation.derivative_child_snapshots
+        for relation in neutral_execution.member_emission_relations
+        if relation.derivative_child_snapshots
+    }
+    assert {
+        parent: tuple(
+            derivative.emitted_operation.op_id for derivative in derivatives
+        )
+        for parent, derivatives in child_snapshots.items()
+    } == {
+        "snapshot_section_14": (
+            "snapshot_subsection_1_from_section_14",
+            "snapshot_subsection_2_from_section_14",
+            "snapshot_subsection_3_from_section_14",
+        ),
+        "snapshot_section_15": ("snapshot_subsection_1_from_section_15",),
+    }
+    assert all(
+        type(derivative.correspondence)
+        is ExactSectionChildSnapshotCorrespondence
+        and derivative.emitted_operation.scope_confidence is None
+        and derivative.emitted_operation.target_version_dependency is None
+        for derivatives in child_snapshots.values()
+        for derivative in derivatives
+    )
+
+    recovery_execution = (
+        captured["neutral"].receiving_input.source_terminals[3].execution_evidence
+    )
+    assert len(recovery_execution.member_emission_relations) == 4
+    assert {
+        relation.payload_correspondence.emitted_witness_rule_id
+        for relation in recovery_execution.member_emission_relations
+        if type(relation.payload_correspondence)
+        is ExactSubsectionPayloadCorrespondence
+        and relation.payload_correspondence.emitted_witness_rule_id is not None
+    } == {
+        "subsection_replace_omission_merge_fallback",
+        "subsection_replace_standalone_tail_append",
+    }
 
 
 def test_ordinary_influence_only_retains_attempted_process_custody_or_refuses(

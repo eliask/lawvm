@@ -31,7 +31,7 @@ The private final revision is checked against the private computations only;
 the process post pair is checked against the checkpoint expectation only.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, ClassVar, TypeVar, assert_never, final
 from lawvm.finland.parser_operation_partition_check import (
@@ -113,10 +113,12 @@ from lawvm.core.timeline_results import (
     TimelineParentCandidateRejection,
     TimelineParentProcessExecutionEvidence,
     TimelineParentMemberEmissionRelation,
+    TimelineParentDerivativeChildSnapshotEmission,
     TimelineParentPayloadCorrespondence,
     TimelineParentUnresolvedMemberEmissionPopulation,
     TimelineParentUnresolvedMemberEmissionReason,
     ExactSectionPayloadCorrespondence,
+    ExactSectionChildSnapshotCorrespondence,
     ExactSubsectionPayloadCorrespondence,
     ExactFacetPayloadCorrespondence,
     ExactItemParagraphCorrespondence,
@@ -5682,6 +5684,23 @@ def _finland_parent_member_emission_correspondence_from_capture(
                     payload_completeness=projection.payload_completeness,
                     emitted_witness_rule_id=emitted_witness_rule_id,
                 )
+            from lawvm.finland.replay_history_emission import (
+                SUPPORTED_SUBSECTION_LANDING_WITNESS_RULE_IDS,
+            )
+
+            if (
+                capture.emitted_operation.witness_rule_id is not None
+                and capture.emitted_operation.witness_rule_id
+                != capture.normalized_operation.witness_rule_id
+                and capture.emitted_operation.witness_rule_id
+                in SUPPORTED_SUBSECTION_LANDING_WITNESS_RULE_IDS
+            ):
+                return ExactSubsectionPayloadCorrespondence(
+                    payload_completeness=projection.payload_completeness,
+                    emitted_witness_rule_id=(
+                        capture.emitted_operation.witness_rule_id
+                    ),
+                )
             return ExactSubsectionPayloadCorrespondence(
                 payload_completeness=projection.payload_completeness,
             )
@@ -6135,6 +6154,7 @@ def adapt_finland_parent_receiving_to_core_input(
             neutral_pairs = tuple(neutral_projection_pair(pair) for pair in projection_account.pairs) if projection_account is not None else ()
             neutral_account = neutral_projection_account(projection_account, neutral_pairs) if projection_account is not None else None
             terminal_emission_bindings: list[FiNeutralMemberEmissionBinding] = []
+            fi_member_by_neutral_id: dict[int, AppliedGroupMemberEvidence] = {}
             for original_capture in process_evidence.member_emission_captures:
                 capture = original_member_capture(original_capture)
                 if type(capture) is not FiAppliedMemberEmissionCapture:
@@ -6147,6 +6167,7 @@ def adapt_finland_parent_receiving_to_core_input(
                 if len(neutral_matches) != 1:
                     continue
                 neutral_member = neutral_matches[0]
+                fi_member_by_neutral_id[id(neutral_member)] = capture.applied_member
                 source_rop = capture.applied_member.source_rop
                 normalized_rop = capture.applied_member.rop
                 if source_rop is None:
@@ -6212,15 +6233,157 @@ def adapt_finland_parent_receiving_to_core_input(
                         neutral_emission=relation,
                     )
                 )
+            from lawvm.core.mutation_boundary import tree_path_from_legal_address
+            from lawvm.core.semantic_types import StructuralAction
+
+            derivative_groups: dict[
+                int, list[TimelineParentDerivativeChildSnapshotEmission]
+            ] = {}
+            parent_emission_ids = {
+                id(
+                    row.final_operation
+                    if type(row) is TimelineParentProjectedSparseMemberEmissionRelation
+                    else row.emitted_operation
+                )
+                for row in member_emission_relations
+            }
+            candidate_emission_ids = {
+                id(row.original_candidate)
+                for row in member_emission_relations
+                if type(row) is TimelineParentProjectedSparseMemberEmissionRelation
+            }
+            for emitted_operation in process_evidence.emitted_operations:
+                if id(emitted_operation) in parent_emission_ids:
+                    continue
+                if id(emitted_operation) in candidate_emission_ids:
+                    continue
+                matches: list[
+                    tuple[
+                        int,
+                        TimelineParentMemberEmissionRelation,
+                        IRNode,
+                        AppliedGroupMemberEvidence,
+                    ]
+                ] = []
+                child_kind, child_label = (
+                    emitted_operation.target.path[-1]
+                    if emitted_operation.target.path
+                    else ("", "")
+                )
+                for relation_index, relation in enumerate(member_emission_relations):
+                    if type(relation) is not TimelineParentMemberEmissionRelation:
+                        continue
+                    if type(
+                        relation.payload_correspondence
+                    ) is not ExactSectionPayloadCorrespondence:
+                        continue
+                    member = relation.member
+                    fi_member = fi_member_by_neutral_id.get(id(member))
+                    if fi_member is None:
+                        continue
+                    normalized = member.normalized_operation
+                    target = member.exact_target_state
+                    if normalized is None or target is None or target.after_node is None:
+                        continue
+                    if normalized.action is not StructuralAction.REPLACE:
+                        continue
+                    if normalized.target.leaf_kind() != "section":
+                        continue
+                    if not normalized.witness_rule_id:
+                        continue
+                    if not (
+                        finland_parent_uncovered_section_replace_member_emission_profile_supported(
+                            fi_member.rop
+                        )
+                    ):
+                        continue
+                    parent_path = tree_path_from_legal_address(normalized.target)
+                    if target.path != parent_path:
+                        continue
+                    if len(emitted_operation.target.path) != len(parent_path) + 1:
+                        continue
+                    if emitted_operation.target.path[:-1] != parent_path:
+                        continue
+                    if child_kind not in {"subsection", "item", "paragraph"}:
+                        continue
+                    after_children = tuple(
+                        child
+                        for child in target.after_node.children
+                        if child.kind.value == child_kind
+                        and (child.label or "") == child_label
+                    )
+                    if len(after_children) != 1:
+                        continue
+                    after_child = after_children[0]
+                    if emitted_operation.payload != after_child:
+                        continue
+                    if emitted_operation.action not in (
+                        StructuralAction.INSERT,
+                        StructuralAction.REPLACE,
+                    ):
+                        continue
+                    matches.append((relation_index, relation, after_child, fi_member))
+                if len(matches) != 1:
+                    continue
+                relation_index, relation, _after_child, fi_member = matches[0]
+                normalized = relation.member.normalized_operation
+                target = relation.member.exact_target_state
+                payload_completeness = fi_member.rop.payload_completeness
+                if (
+                    normalized is None
+                    or target is None
+                    or not normalized.witness_rule_id
+                    or payload_completeness is None
+                ):
+                    continue
+                derivative_groups.setdefault(relation_index, []).append(
+                    TimelineParentDerivativeChildSnapshotEmission(
+                        emitted_operation=emitted_operation,
+                        correspondence=ExactSectionChildSnapshotCorrespondence(
+                            parent_path=target.path,
+                            child_path=emitted_operation.target.path,
+                            payload_completeness=payload_completeness,
+                            parent_witness_rule_id=normalized.witness_rule_id,
+                        ),
+                    )
+                )
+            for relation_index, derivatives in derivative_groups.items():
+                relation = member_emission_relations[relation_index]
+                if type(relation) is not TimelineParentMemberEmissionRelation:
+                    continue
+                replaced_relation = replace(
+                    relation,
+                    derivative_child_snapshots=tuple(derivatives),
+                )
+                member_emission_relations[relation_index] = replaced_relation
+                terminal_emission_bindings = [
+                    (
+                        replace(binding, neutral_emission=replaced_relation)
+                        if binding.neutral_emission is relation
+                        else binding
+                    )
+                    for binding in terminal_emission_bindings
+                ]
             joined_members = tuple(row.member for row in member_emission_relations)
-            joined_emissions = tuple(
-                row.original_candidate if type(row) is TimelineParentProjectedSparseMemberEmissionRelation else row.emitted_operation
-                for row in member_emission_relations
-            )
-            joined_final_emissions = tuple(
-                row.final_operation if type(row) is TimelineParentProjectedSparseMemberEmissionRelation else row.emitted_operation
-                for row in member_emission_relations
-            )
+            joined_emissions_list = []
+            joined_final_emissions_list = []
+            for row in member_emission_relations:
+                if type(row) is TimelineParentProjectedSparseMemberEmissionRelation:
+                    joined_emissions_list.append(row.original_candidate)
+                    joined_final_emissions_list.append(row.final_operation)
+                else:
+                    joined_emissions_list.append(row.emitted_operation)
+                    joined_final_emissions_list.append(row.emitted_operation)
+                    joined_emissions_list.extend(
+                        derivative.emitted_operation
+                        for derivative in row.derivative_child_snapshots
+                    )
+                    joined_final_emissions_list.extend(
+                        derivative.emitted_operation
+                        for derivative in row.derivative_child_snapshots
+                    )
+            joined_emissions = tuple(joined_emissions_list)
+            joined_final_emissions = tuple(joined_final_emissions_list)
             unmatched_members = tuple(
                 member
                 for member in applied_members

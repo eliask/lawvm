@@ -9563,6 +9563,44 @@ class ExactSectionPayloadCorrespondence:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ExactSectionChildSnapshotCorrespondence:
+    """One child snapshot emitted from a whole-section replacement payload."""
+
+    parent_path: TreePath
+    child_path: TreePath
+    payload_completeness: PayloadCompletenessWitness
+    parent_witness_rule_id: str
+
+    def __post_init__(self) -> None:
+        if type(self.parent_path) is not tuple or not self.parent_path:
+            raise TypeError("child snapshot parent path must be a non-empty TreePath")
+        if type(self.child_path) is not tuple or len(self.child_path) != (
+            len(self.parent_path) + 1
+        ):
+            raise ValueError(
+                "child snapshot path must be one level below its parent"
+            )
+        if self.child_path[:-1] != self.parent_path:
+            raise ValueError("child snapshot path is outside its parent")
+        if self.child_path[-1][0] not in {"subsection", "item", "paragraph"}:
+            raise ValueError(
+                "child snapshot target must be a subsection/item/paragraph"
+            )
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError(
+                "child snapshot correspondence requires its completeness witness"
+            )
+        if (
+            type(self.parent_witness_rule_id) is not str
+            or not self.parent_witness_rule_id
+        ):
+            raise ValueError(
+                "child snapshot correspondence requires its parent witness rule id"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExactSubsectionPayloadCorrespondence:
     """Finite exact whole-subsection payload correspondence for one member emission.
 
@@ -9571,11 +9609,19 @@ class ExactSubsectionPayloadCorrespondence:
     """
 
     payload_completeness: PayloadCompletenessWitness
+    emitted_witness_rule_id: str | None = None
 
     def __post_init__(self) -> None:
         if type(self.payload_completeness) is not PayloadCompletenessWitness:
             raise TypeError(
                 "exact subsection payload correspondence requires its completeness witness"
+            )
+        if self.emitted_witness_rule_id is not None and (
+            type(self.emitted_witness_rule_id) is not str
+            or not self.emitted_witness_rule_id
+        ):
+            raise ValueError(
+                "exact subsection payload correspondence emitted witness must be non-empty text"
             )
 
 
@@ -9699,6 +9745,7 @@ class CarriedSectionHeadingCorrespondence:
 
 TimelineParentPayloadCorrespondence = (
     ExactSectionPayloadCorrespondence
+    | ExactSectionChildSnapshotCorrespondence
     | ExactSubsectionPayloadCorrespondence
     | ExactFacetPayloadCorrespondence
     | ExactItemParagraphCorrespondence
@@ -9741,6 +9788,9 @@ class TimelineParentMemberEmissionRelation:
     emitted_operation: LegalOperation
     payload_correspondence: TimelineParentPayloadCorrespondence
     storage_root_prefix: TreePath | None = None
+    derivative_child_snapshots: tuple[
+        "TimelineParentDerivativeChildSnapshotEmission", ...
+    ] = ()
 
     def __post_init__(self) -> None:
         if type(self.member) is not TimelineParentAppliedMemberEvidence:
@@ -9760,6 +9810,47 @@ class TimelineParentMemberEmissionRelation:
             raise TypeError("member emission relation requires a closed payload correspondence")
         if self.storage_root_prefix is not None:
             _parent_storage_prefix_shape(self.storage_root_prefix)
+        if type(self.derivative_child_snapshots) is not tuple or any(
+            type(row) is not TimelineParentDerivativeChildSnapshotEmission
+            for row in self.derivative_child_snapshots
+        ):
+            raise TypeError(
+                "member emission derivative child snapshots must be an exact tuple"
+            )
+        if len(
+            {
+                row.correspondence.child_path
+                for row in self.derivative_child_snapshots
+            }
+        ) != len(self.derivative_child_snapshots):
+            raise ValueError(
+                "member emission derivative child snapshots require unique child paths"
+            )
+        if len({id(row.emitted_operation) for row in self.derivative_child_snapshots}) != len(
+            self.derivative_child_snapshots
+        ):
+            raise ValueError(
+                "member emission derivative child snapshots require unique emissions"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentDerivativeChildSnapshotEmission:
+    """One child snapshot derived from a parent whole-section replacement emission."""
+
+    emitted_operation: LegalOperation
+    correspondence: ExactSectionChildSnapshotCorrespondence
+
+    def __post_init__(self) -> None:
+        if type(self.emitted_operation) is not LegalOperation:
+            raise TypeError(
+                "derivative child snapshot requires the exact emitted LegalOperation"
+            )
+        if type(self.correspondence) is not ExactSectionChildSnapshotCorrespondence:
+            raise TypeError(
+                "derivative child snapshot requires its exact correspondence"
+            )
 
 
 @final
@@ -12447,7 +12538,10 @@ def _parent_member_emission_transport_agrees(
 ) -> tuple[bool, str]:
     """Require exact riders except proved payload and observed output labels."""
 
-    if normalized.action is not emitted.action:
+    child_snapshot_transport = (
+        type(correspondence) is ExactSectionChildSnapshotCorrespondence
+    )
+    if normalized.action is not emitted.action and not child_snapshot_transport:
         return False, "emitted action differs from the normalized typed action"
     if normalized.target != emitted.target:
         from lawvm.core.mutation_boundary import tree_path_from_legal_address
@@ -12467,7 +12561,18 @@ def _parent_member_emission_transport_agrees(
             == tree_path_from_legal_address(normalized.target)[:-1]
             + (("paragraph", normalized.target.path[-1][1]),)
         )
-        if not facet_transport and not item_paragraph_transport:
+        child_snapshot_transport = (
+            type(correspondence) is ExactSectionChildSnapshotCorrespondence
+            and correspondence.parent_path
+            == tree_path_from_legal_address(normalized.target)
+            and correspondence.child_path
+            == tree_path_from_legal_address(emitted.target)
+        )
+        if (
+            not facet_transport
+            and not item_paragraph_transport
+            and not child_snapshot_transport
+        ):
             return False, "emitted target differs from the normalized typed target"
     if emitted.sequence != member.apply_sequence:
         return False, "emitted sequence does not equal the actual member sequence"
@@ -12497,15 +12602,34 @@ def _parent_member_emission_transport_agrees(
             is ExactSparseTargetCompleteSubsectionCorrespondence
             and correspondence.emitted_witness_rule_id == emitted.witness_rule_id
         )
+        child_snapshot_witness_transport = (
+            type(correspondence) is ExactSectionChildSnapshotCorrespondence
+            and correspondence.parent_witness_rule_id == normalized.witness_rule_id
+            and emitted.witness_rule_id is None
+        )
+        subsection_witness_transport = (
+            type(correspondence) is ExactSubsectionPayloadCorrespondence
+            and correspondence.emitted_witness_rule_id is not None
+            and correspondence.emitted_witness_rule_id == emitted.witness_rule_id
+        )
         if not (
             facet_witness_transport
             or item_paragraph_witness_transport
             or target_complete_witness_transport
+            or child_snapshot_witness_transport
+            or subsection_witness_transport
         ):
             return False, "operation rider witness_rule_id changed without a proved transport rule"
     if normalized.parse_witness != emitted.parse_witness:
         return False, "operation rider parse_witness changed without a proved transport rule"
-    if normalized.scope_confidence != emitted.scope_confidence:
+    child_snapshot_scope_transport = (
+        type(correspondence) is ExactSectionChildSnapshotCorrespondence
+        and emitted.scope_confidence is None
+    )
+    if (
+        normalized.scope_confidence != emitted.scope_confidence
+        and not child_snapshot_scope_transport
+    ):
         return False, "operation rider scope_confidence changed without a proved transport rule"
     if normalized.move_destination != emitted.move_destination:
         return False, "operation rider move_destination changed without a proved transport rule"
@@ -12513,7 +12637,14 @@ def _parent_member_emission_transport_agrees(
         return False, "operation rider raw_text changed without a proved transport rule"
     if normalized.execution_authorization != emitted.execution_authorization:
         return False, "operation rider execution_authorization changed without a proved transport rule"
-    if normalized.target_version_dependency != emitted.target_version_dependency:
+    child_snapshot_version_transport = (
+        type(correspondence) is ExactSectionChildSnapshotCorrespondence
+        and emitted.target_version_dependency is None
+    )
+    if (
+        normalized.target_version_dependency != emitted.target_version_dependency
+        and not child_snapshot_version_transport
+    ):
         return False, "operation rider target_version_dependency changed without a proved transport rule"
     if normalized.text_split != emitted.text_split:
         return False, "operation rider text_split changed without a proved transport rule"
@@ -12566,6 +12697,71 @@ def _parent_member_emission_completeness_supported(
     )
 
 
+def _parent_member_emission_exact_section_child_snapshot_holds(
+    *,
+    normalized: LegalOperation,
+    emitted: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    correspondence: ExactSectionChildSnapshotCorrespondence,
+) -> tuple[bool, str]:
+    """Prove one derivative child snapshot of a whole-section replacement."""
+
+    from lawvm.core.mutation_boundary import tree_path_from_legal_address
+
+    if not _parent_member_emission_completeness_supported(
+        correspondence.payload_completeness
+    ):
+        return False, "child snapshot lacks the complete parent payload witness"
+    target = member.exact_target_state
+    if target is None or target.after_node is None:
+        return False, "child snapshot lacks the landed parent target"
+    if normalized.action is not StructuralAction.REPLACE:
+        return False, "child snapshot requires a whole-section REPLACE member"
+    if normalized.target.leaf_kind() != "section":
+        return False, "child snapshot requires a whole-section typed target"
+    if tree_path_from_legal_address(normalized.target) != correspondence.parent_path:
+        return False, "child snapshot normalized target is not the declared parent"
+    if tree_path_from_legal_address(emitted.target) != correspondence.child_path:
+        return False, "child snapshot emitted target is not the declared child"
+    if correspondence.parent_witness_rule_id != normalized.witness_rule_id:
+        return False, "child snapshot parent witness differs from the typed operation"
+    if emitted.witness_rule_id is not None:
+        return False, "derivative child snapshot must not carry an independent witness"
+    if emitted.scope_confidence is not None:
+        return False, "derivative child snapshot must not carry an independent scope"
+    if emitted.target_version_dependency is not None:
+        return (
+            False,
+            "derivative child snapshot must not carry an independent target version dependency",
+        )
+    if emitted.snapshot_ownership != normalized.snapshot_ownership:
+        return False, "child snapshot ownership differs from the parent operation"
+    if target.after_node.kind is not IRNodeKind.SECTION:
+        return False, "child snapshot parent landed node is not a section"
+    child_kind, child_label = correspondence.child_path[-1]
+    after_children = tuple(
+        child
+        for child in target.after_node.children
+        if child.kind.value == child_kind
+        and (child.label or "") == child_label
+    )
+    if len(after_children) != 1:
+        return False, "child snapshot does not name one landed child"
+    after_child = after_children[0]
+    if emitted.payload != after_child:
+        return False, "child snapshot emitted payload is not the landed child"
+    # The child row is a projection of the parent's landed subtree, not an
+    # independent mutation. Its INSERT/REPLACE label is snapshot-plane
+    # evidence; the parent member write receipt and occupancy own the actual
+    # net mutation.
+    if emitted.action not in (
+        StructuralAction.INSERT,
+        StructuralAction.REPLACE,
+    ):
+        return False, "child snapshot action is not an INSERT or REPLACE projection"
+    return True, ""
+
+
 def _parent_member_emission_exact_payload_holds(
     *,
     normalized: LegalOperation,
@@ -12601,6 +12797,14 @@ def _parent_member_emission_exact_subsection_payload_holds(
     correspondence: ExactSubsectionPayloadCorrespondence,
 ) -> tuple[bool, str]:
     witness = correspondence.payload_completeness
+    if (
+        correspondence.emitted_witness_rule_id is not None
+        and correspondence.emitted_witness_rule_id != emitted.witness_rule_id
+    ):
+        return (
+            False,
+            "subsection payload correspondence emitted witness differs from the emitted operation",
+        )
     if normalized.action is StructuralAction.INSERT:
         if not (
             witness.kind == "sparse_certified"
@@ -14737,6 +14941,7 @@ def check_timeline_parent_member_emission_relations(
     joined_all_members_by_relation: list[tuple[int, TimelineParentAppliedMemberEvidence]] = []
     joined_all_candidates_by_relation: list[tuple[int, LegalOperation]] = []
     joined_all_finals_by_relation: list[tuple[int, LegalOperation]] = []
+    derivative_emission_ids: set[int] = set()
     for relation_index, relation in projected_relations:
         relation_result = _check_projected_sparse_member_relation(
             relation,
@@ -15009,6 +15214,85 @@ def check_timeline_parent_member_emission_relations(
                 "receipt landed path differs from the exact target path",
             )
             continue
+        for derivative_index, derivative in enumerate(
+            relation.derivative_child_snapshots
+        ):
+            derivative_path = (
+                f"{relation_path}.derivative_child_snapshots[{derivative_index}]"
+            )
+            child_emitted = derivative.emitted_operation
+            process_matches = tuple(
+                operation
+                for operation in execution.emitted_operations
+                if operation is child_emitted
+            )
+            if len(process_matches) != 1:
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{derivative_path}.emitted_operation",
+                    "derivative child snapshot is missing or ambiguous in process emissions",
+                )
+                continue
+            coalescence_matches = tuple(
+                operation
+                for operation in execution.coalescence_input_operations
+                if operation is child_emitted
+            )
+            if len(coalescence_matches) > 1:
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{derivative_path}.emitted_operation",
+                    "derivative child snapshot is ambiguously repeated in coalescence input",
+                )
+                continue
+            if coalescence_matches:
+                joined_all_candidates_by_relation.append(
+                    (relation_index, child_emitted)
+                )
+            if child_emitted is emitted:
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{derivative_path}.emitted_operation",
+                    "derivative child snapshot repeats the parent emission",
+                )
+                continue
+            if id(child_emitted) in derivative_emission_ids:
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{derivative_path}.emitted_operation",
+                    "derivative child snapshot is claimed more than once",
+                )
+                continue
+            derivative_emission_ids.add(id(child_emitted))
+            transport_ok, transport_detail = _parent_member_emission_transport_agrees(
+                normalized=normalized,
+                emitted=child_emitted,
+                member=member,
+                correspondence=derivative.correspondence,
+            )
+            if not transport_ok:
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{derivative_path}.transport",
+                    transport_detail,
+                )
+                continue
+            payload_ok, payload_detail = (
+                _parent_member_emission_exact_section_child_snapshot_holds(
+                    normalized=normalized,
+                    emitted=child_emitted,
+                    member=member,
+                    correspondence=derivative.correspondence,
+                )
+            )
+            if not payload_ok:
+                refuse(
+                    TimelineParentCompositionRefusalCode.PROCESS_JOIN,
+                    f"{derivative_path}.payload_correspondence",
+                    payload_detail,
+                )
+                continue
+            joined_all_finals_by_relation.append((relation_index, child_emitted))
     if relations or projected_relations:
         # Order/multiplicity after occurrence joins: relations must preserve
         # applied-member order and coalescence-input order among joined rows.

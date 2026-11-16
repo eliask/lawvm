@@ -167,7 +167,12 @@ def test_subsection_insert_requires_exact_created_receipt_path() -> None:
     assert any("sole created" in detail for _code, _path, detail in findings)
 
 
-def _replace_execution(*, sparse_reasons=("omission_marked_sparse_payload", "mapped_tail_omission")):
+def _replace_execution(
+    *,
+    sparse_reasons=("omission_marked_sparse_payload", "mapped_tail_omission"),
+    emitted_witness: str = "fi.section_ref",
+    correspondence_witness: str | None = None,
+):
     before_target = _subsection("4", "Vanha momentti")
     after_target = _subsection("4", "Uusi momentti")
     before_tree = _body((_section((before_target,)),))
@@ -195,7 +200,7 @@ def _replace_execution(*, sparse_reasons=("omission_marked_sparse_payload", "map
         payload=after_target,
         source=source,
         snapshot_ownership="complete_subtree",
-        witness_rule_id="fi.section_ref",
+        witness_rule_id=emitted_witness,
     )
     receipt = WriteReceipt(
         op_id="subsection-replace",
@@ -242,7 +247,8 @@ def _replace_execution(*, sparse_reasons=("omission_marked_sparse_payload", "map
                 kind="sparse_certified",
                 reasons=sparse_reasons,
                 tail_policy="preserve_unstated_tail",
-            )
+            ),
+            emitted_witness_rule_id=correspondence_witness,
         ),
         storage_root_prefix=_PREFIX,
     )
@@ -269,4 +275,29 @@ def test_whole_subsection_sparse_replace_requires_mapped_tail_reason() -> None:
     )
     assert any(
         "mapped-tail" in detail for _code, _path, detail in findings
+    )
+
+
+def test_whole_subsection_recovery_witness_transport_is_accepted() -> None:
+    assert (
+        _findings(
+            _replace_execution(
+                emitted_witness="subsection_replace_standalone_tail_append",
+                correspondence_witness="subsection_replace_standalone_tail_append",
+            )
+        )
+        == []
+    )
+
+
+def test_whole_subsection_recovery_witness_transport_requires_declared_witness() -> None:
+    findings = _findings(
+        _replace_execution(
+            emitted_witness="subsection_replace_standalone_tail_append",
+            correspondence_witness="subsection_replace_omission_merge_fallback",
+        )
+    )
+    assert any(
+        "witness_rule_id changed without a proved transport rule" in detail
+        for _code, _path, detail in findings
     )

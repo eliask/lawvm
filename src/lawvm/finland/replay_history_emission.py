@@ -1711,6 +1711,9 @@ _EXACT_LANDING_RECOVERY_RULES = frozenset(
         .value,
     }
 )
+SUPPORTED_SUBSECTION_LANDING_WITNESS_RULE_IDS = frozenset(
+    kind.value for kind in RecoveryKind if kind.value.startswith("subsection_")
+)
 _EXACT_DESCENDANT_RECOVERY_KINDS: frozenset[RecoveryKind] = frozenset(
     {
         RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER,
