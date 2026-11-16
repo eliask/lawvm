@@ -1,0 +1,367 @@
+"""Versioned selected-cut materialization with address-only vacancies.
+
+This module leaves the V1 selected-cut path unchanged. It consumes the same
+checked base, verified history, cut, and snapshot relations, but admits a
+``LocusOutcome.VACANT`` only when the cut's exact repeal version has one
+matching compile-owned ``TimelineAbsenceWriteBinding``.
+
+The positive forest is assembled first, then the vacant base subtrees are
+removed. The result is one ``AddressOccupancyLegalStateValueV1``: an unchanged
+V1 positive value plus explicit vacant addresses. A vacancy is not an
+incarnation or entity closure.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import final
+
+from lawvm.core.address_closed_legal_state import (
+    ATTACHMENTS_COMPARTMENT,
+    BODY_COMPARTMENT,
+    AddressClosedClosureProduced,
+    AddressClosedForestInput,
+    AttachmentCompleteness,
+    TitleNotEstablished,
+    close_address_closed_legal_state,
+)
+from lawvm.core.address_occupancy_legal_state import (
+    AddressOccupancyLegalStateValueV1,
+    AddressVacancyV1,
+    check_address_occupancy_legal_state_value,
+    construct_address_occupancy_legal_state_value,
+)
+from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.selected_legal_state_cut import (
+    CheckedBaseLegalState,
+    LocusOutcome,
+    SelectedLegalStateCut,
+    SelectedLegalStatePrerequisite,
+    SnapshotRelationKind,
+    SnapshotRelationSet,
+    _Subject,
+    _chosen,
+    _exact_source_backed_permanent_repeal,
+    _install,
+    _locus_path,
+    _relate,
+    _select_locus,
+    _subject,
+    selected_legal_state_cut,
+    selected_legal_state_prerequisites,
+    selected_legal_state_request_root,
+)
+from lawvm.core.timeline_results import (
+    TimelineAbsenceWriteBinding,
+    VerifiedTimelineCompilation,
+)
+from lawvm.core.tree_ops import with_children
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class AddressOccupancyMaterializationCompleted:
+    """The V2 outcome that exposes a positive value plus vacancies."""
+
+    cut: SelectedLegalStateCut
+    relations: SnapshotRelationSet
+    value: AddressOccupancyLegalStateValueV1
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class AddressOccupancyMaterializationWithheld:
+    """The cut exists, but no checked occupancy value may be exposed."""
+
+    cut: SelectedLegalStateCut | None
+    reasons: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if not self.reasons:
+            raise ValueError("a withheld occupancy outcome names at least one reason")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class AddressOccupancyMaterializationUnavailable:
+    """A prerequisite is absent before any occupancy value can exist."""
+
+    prerequisites: tuple[SelectedLegalStatePrerequisite, ...]
+    cut: SelectedLegalStateCut | None
+
+    def __post_init__(self) -> None:
+        if not self.prerequisites:
+            raise ValueError("an unavailable occupancy outcome names a prerequisite")
+
+
+AddressOccupancyMaterializationOutcome = (
+    AddressOccupancyMaterializationCompleted
+    | AddressOccupancyMaterializationWithheld
+    | AddressOccupancyMaterializationUnavailable
+)
+
+
+def compute_address_occupancy_legal_state(
+    request: object,
+) -> AddressOccupancyMaterializationOutcome:
+    """Compute the V2 value from one checked base and verified history."""
+    from lawvm.core.selected_legal_state_cut import SelectedLegalStateRequest
+
+    if type(request) is not SelectedLegalStateRequest:
+        raise TypeError(
+            "occupancy materialization requires a SelectedLegalStateRequest"
+        )
+    missing = selected_legal_state_prerequisites(request)
+    base, history = request.base, request.history
+    if (
+        missing
+        or type(base) is not CheckedBaseLegalState
+        or type(history) is not VerifiedTimelineCompilation
+    ):
+        return AddressOccupancyMaterializationUnavailable(
+            prerequisites=missing
+            or (SelectedLegalStatePrerequisite.HISTORY_NOT_COMPILED,),
+            cut=None,
+        )
+    subject = _subject(request, base, history)
+    cut = selected_legal_state_cut(
+        request_root=selected_legal_state_request_root(request),
+        base_value_root=base.value.value_root,
+        loci=tuple(_select_locus(row, request.instant) for row in subject.loci),
+        active_influence_roots=subject.active_influence_roots,
+    )
+    if any(row.outcome is LocusOutcome.UNAVAILABLE for row in cut.loci):
+        return AddressOccupancyMaterializationUnavailable(
+            prerequisites=(SelectedLegalStatePrerequisite.LOCUS_UNAVAILABLE,),
+            cut=cut,
+        )
+    if cut.active_influence_roots or any(
+        row.outcome is LocusOutcome.WITHHELD_AMBIGUOUS for row in cut.loci
+    ):
+        return AddressOccupancyMaterializationWithheld(
+            cut=cut, reasons=("ambiguous_frontier",)
+        )
+    vacancies, reason = _vacancies_for_cut(cut, subject, history)
+    if reason is not None:
+        return AddressOccupancyMaterializationWithheld(
+            cut=cut, reasons=(reason,)
+        )
+    relations = _relate(cut, subject)
+    if any(
+        row.kind is SnapshotRelationKind.CONFLICT_WITHHELD
+        for row in relations.relations
+    ):
+        return AddressOccupancyMaterializationWithheld(
+            cut=cut, reasons=("snapshot_relation_conflict",)
+        )
+    positive = _assemble_positive(base.value, cut, relations, subject, vacancies)
+    if positive is None:
+        return AddressOccupancyMaterializationWithheld(
+            cut=cut, reasons=("positive_forest_not_closed",)
+        )
+    value = construct_address_occupancy_legal_state_value(
+        positive=positive.value,
+        vacant=vacancies,
+    )
+    return AddressOccupancyMaterializationCompleted(
+        cut=cut,
+        relations=relations,
+        value=value,
+    )
+
+
+def check_address_occupancy_legal_state(
+    request: object,
+    outcome: object,
+) -> tuple[str, ...]:
+    """Recompute the cut, vacancy evidence, positive assembly, and V2 root."""
+    from lawvm.core.selected_legal_state_cut import SelectedLegalStateRequest
+
+    if type(request) is not SelectedLegalStateRequest:
+        return ("request",)
+    if type(outcome) is not AddressOccupancyMaterializationCompleted:
+        return ("outcome",)
+    missing = selected_legal_state_prerequisites(request)
+    base, history = request.base, request.history
+    if (
+        missing
+        or type(base) is not CheckedBaseLegalState
+        or type(history) is not VerifiedTimelineCompilation
+    ):
+        return ("prerequisite",)
+    subject = _subject(request, base, history)
+    cut = selected_legal_state_cut(
+        request_root=selected_legal_state_request_root(request),
+        base_value_root=base.value.value_root,
+        loci=tuple(_select_locus(row, request.instant) for row in subject.loci),
+        active_influence_roots=subject.active_influence_roots,
+    )
+    errors: list[str] = []
+    if outcome.cut.cut_root != cut.cut_root:
+        errors.append("cut")
+    relations = _relate(cut, subject)
+    if outcome.relations != relations:
+        errors.append("relations")
+    vacancies, reason = _vacancies_for_cut(cut, subject, history)
+    if reason is not None:
+        errors.append(reason)
+        return tuple(errors)
+    if outcome.value.vacant != vacancies:
+        errors.append("vacant")
+    positive = _assemble_positive(base.value, cut, relations, subject, vacancies)
+    if positive is None:
+        errors.append("positive_forest")
+    elif outcome.value.positive != positive.value:
+        errors.append("positive_value")
+    if check_address_occupancy_legal_state_value(outcome.value):
+        errors.append("value")
+    return tuple(errors)
+
+
+def _vacancies_for_cut(
+    cut: SelectedLegalStateCut,
+    subject: _Subject,
+    history: VerifiedTimelineCompilation,
+) -> tuple[tuple[AddressVacancyV1, ...], str | None]:
+    vacancies: list[AddressVacancyV1] = []
+    for row, source in zip(cut.loci, subject.loci, strict=True):
+        if row.outcome is not LocusOutcome.VACANT:
+            continue
+        if row.state_locus is None:
+            return (), "vacant_locus_has_no_base_state"
+        selected = _chosen(row, source)
+        if not _exact_source_backed_permanent_repeal(
+            selected.version, row.address
+        ):
+            return (), "vacancy_not_exact_permanent_repeal"
+        binding = TimelineAbsenceWriteBinding.from_version(
+            row.address, selected.version
+        )
+        if binding is None:
+            return (), "vacancy_binding_missing"
+        matches = tuple(
+            row
+            for row in history.absence_admission_context.write_bindings
+            if row == binding
+        )
+        if not matches:
+            return (), "vacancy_binding_missing"
+        if len(matches) != 1:
+            return (), "vacancy_binding_not_unique"
+        vacancy = AddressVacancyV1.from_permanent_repeal_version(
+            address=row.address,
+            version=selected.version,
+        )
+        if vacancy.binding != matches[0]:
+            return (), "vacancy_binding_mismatch"
+        vacancies.append(vacancy)
+    return tuple(sorted(vacancies, key=_vacancy_sort_key)), None
+
+
+def _vacancy_sort_key(vacancy: AddressVacancyV1) -> bytes:
+    from lawvm.substrate.canonical_json import canonical_json_bytes
+    from lawvm.core.promotion_chain_carriers.execution_subject import (
+        closed_address_projection,
+    )
+
+    return canonical_json_bytes(closed_address_projection(vacancy.address))
+
+
+def _assemble_positive(
+    base,
+    cut: SelectedLegalStateCut,
+    relations: SnapshotRelationSet,
+    subject: _Subject,
+    vacancies: tuple[AddressVacancyV1, ...],
+) -> AddressClosedClosureProduced | None:
+    content = {
+        row.state_locus: _chosen(row, source).version.content
+        for row, source in zip(cut.loci, subject.loci, strict=True)
+        if row.outcome is LocusOutcome.SELECTED_VERSION
+        and row.state_locus is not None
+    }
+    body = base.body
+    attachments = list(base.attachments)
+    for locus in _assembled_snapshot_loci(relations):
+        snapshot = content[locus]
+        if snapshot is None:
+            return None
+        place = _locus_path(locus)
+        if place.compartment == BODY_COMPARTMENT:
+            body = _install(body, place.path, snapshot)
+        elif place.compartment == ATTACHMENTS_COMPARTMENT:
+            attachments[place.root_index] = _install(
+                attachments[place.root_index], place.path, snapshot
+            )
+        else:
+            return None
+    state_locus = {
+        _address_key(row.address): row.state_locus
+        for row in cut.loci
+        if row.outcome is LocusOutcome.VACANT and row.state_locus is not None
+    }
+    body_removals: list[tuple[int, ...]] = []
+    attachment_removals: list[tuple[int, ...]] = []
+    for vacancy in vacancies:
+        locus = state_locus.get(_address_key(vacancy.address))
+        if locus is None:
+            return None
+        place = _locus_path(locus)
+        if place.compartment == BODY_COMPARTMENT:
+            body_removals.append(place.path)
+        elif place.compartment == ATTACHMENTS_COMPARTMENT:
+            attachment_removals.append((place.root_index, *place.path))
+        else:
+            return None
+    for path in sorted(body_removals, reverse=True):
+        body = _remove(body, path)
+    for path in sorted(attachment_removals, reverse=True):
+        root_index, *tail = path
+        attachments[root_index] = _remove(attachments[root_index], tuple(tail))
+    outcome = close_address_closed_legal_state(
+        AddressClosedForestInput(
+            work_reference=base.state.work_reference,
+            expression_reference=base.state.expression_reference,
+            scope=base.scope,
+            title=(
+                base.title
+                if base.title is not None
+                else TitleNotEstablished(reason="body fragment")
+            ),
+            body=body,
+            attachments=tuple(attachments),
+            attachment_completeness=AttachmentCompleteness.COMPLETE,
+            documentary=(),
+        )
+    )
+    return outcome if type(outcome) is AddressClosedClosureProduced else None
+
+
+def _assembled_snapshot_loci(relations: SnapshotRelationSet) -> tuple[str, ...]:
+    masked = {row.descendant_locus for row in relations.relations}
+    return tuple(
+        locus for locus in relations.selected_loci if locus not in masked
+    )
+
+
+def _remove(root: IRNode, path: tuple[int, ...]) -> IRNode:
+    if not path:
+        raise ValueError("cannot remove the forest root")
+    children = list(root.children)
+    index = path[0]
+    if index >= len(children):
+        raise ValueError("vacancy path is outside the positive forest")
+    if len(path) == 1:
+        del children[index]
+    else:
+        children[index] = _remove(children[index], path[1:])
+    return with_children(root, children)
+
+
+def _address_key(address: LegalAddress) -> bytes:
+    from lawvm.core.promotion_chain_carriers.execution_subject import (
+        closed_address_projection,
+    )
+    from lawvm.substrate.canonical_json import canonical_json_bytes
+
+    return canonical_json_bytes(closed_address_projection(address))

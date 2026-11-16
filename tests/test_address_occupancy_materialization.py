@@ -1,0 +1,230 @@
+"""Selected-cut V2 occupancy assembly over a controlled verified history."""
+
+from dataclasses import replace
+from typing import Any
+
+import pytest
+
+import lawvm.core.address_occupancy_materialization as occupancy
+import lawvm.core.selected_legal_state_cut as owner
+from lawvm.core.address_occupancy_materialization import (
+    AddressOccupancyMaterializationCompleted,
+    AddressOccupancyMaterializationWithheld,
+    check_address_occupancy_legal_state,
+    compute_address_occupancy_legal_state,
+)
+from lawvm.core.address_occupancy_legal_state import (
+    construct_address_occupancy_legal_state_value,
+)
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+    ProvisionVersion,
+    ProvisionWriteOrigin,
+)
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.timeline_occurrence import TimelineProducedVersionOutputRole as Role
+from lawvm.core.timeline_results import (
+    TimelineAbsenceAdmissionContext,
+    TimelineAbsenceWriteBinding,
+)
+from tests.test_selected_legal_state_cut import _capture, _request
+
+
+def test_exact_repeal_becomes_a_checked_address_vacancy() -> None:
+    captured = _capture("single")
+    address = LegalAddress(path=(("section", "1"),))
+    source = OperationSource(
+        statute_id="2099/17",
+        title="Synthetic repeal",
+        raw_text="kumautetaan 1 §",
+    )
+    operation = LegalOperation(
+        op_id="op-repeal",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=address,
+        source=source,
+    )
+    context = captured.compiled.absence_admission_context
+    origin = ProvisionWriteOrigin._from_compilation(
+        operation,
+        address,
+        compile_context_root=context.compile_context_root,
+        accepted_operation_root=context.accepted_operation_root,
+    )
+    version = ProvisionVersion(
+        effective="2100-01-01",
+        content=None,
+        source=source,
+        operation_sequence=1,
+        replay_origin=origin,
+    )
+    binding = TimelineAbsenceWriteBinding.from_version(address, version)
+    assert binding is not None
+    history = replace(
+        captured.compiled,
+        absence_admission_context=TimelineAbsenceAdmissionContext._from_compile(
+            input_account=context.input_account,
+            operations=context.operations,
+            compile_context_root=context.compile_context_root,
+            accepted_operation_root=context.accepted_operation_root,
+            write_bindings=(binding,),
+        ),
+    )
+    row = owner._SubjectLocus(
+        work_id=captured.base.statute_id,
+        address=address,
+        state_locus="body:0",
+        crosswalk_reasons=(),
+        base_node=IRNode(kind=IRNodeKind.SECTION, label="1"),
+        base_title=None,
+        candidates=(
+            owner._SubjectCandidate(
+                output_occurrence_id="sha256:base",
+                role=Role.BASE_STRUCTURAL_SEED,
+                enriched=False,
+                version=ProvisionVersion(
+                    effective="0000-00-00",
+                    content=IRNode(kind=IRNodeKind.SECTION, label="1"),
+                ),
+            ),
+            owner._SubjectCandidate(
+                output_occurrence_id="sha256:repeal",
+                role=Role.OPERATION_PRIMARY,
+                enriched=False,
+                version=version,
+            ),
+        ),
+    )
+    subject = owner._Subject(loci=(row,), active_influence_roots=())
+    request = replace(
+        _request(captured, "2100-01-01"),
+        history=history,
+    )
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
+        monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
+        outcome = compute_address_occupancy_legal_state(request)
+        assert type(outcome) is AddressOccupancyMaterializationCompleted
+        assert outcome.value.vacant[0].address == address
+        assert check_address_occupancy_legal_state(request, outcome) == ()
+        # The V1 path remains withheld; this is a versioned successor only.
+        assert type(owner.compute_selected_legal_state(request)) is owner.MaterializationWithheld
+
+
+def _sealed_repeal() -> tuple[
+    Any,
+    owner._Subject,
+    ProvisionVersion,
+    TimelineAbsenceWriteBinding,
+]:
+    captured = _capture("single")
+    address = LegalAddress(path=(("section", "1"),))
+    source = OperationSource(
+        statute_id="2099/17",
+        title="Synthetic repeal",
+        raw_text="kumotaan 1 §",
+    )
+    operation = LegalOperation(
+        op_id="op-repeal",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=address,
+        source=source,
+    )
+    context = captured.compiled.absence_admission_context
+    origin = ProvisionWriteOrigin._from_compilation(
+        operation,
+        address,
+        compile_context_root=context.compile_context_root,
+        accepted_operation_root=context.accepted_operation_root,
+    )
+    version = ProvisionVersion(
+        effective="2100-01-01",
+        content=None,
+        source=source,
+        operation_sequence=1,
+        replay_origin=origin,
+    )
+    binding = TimelineAbsenceWriteBinding.from_version(address, version)
+    assert binding is not None
+    row = owner._SubjectLocus(
+        work_id=captured.base.statute_id,
+        address=address,
+        state_locus="body:0",
+        crosswalk_reasons=(),
+        base_node=IRNode(kind=IRNodeKind.SECTION, label="1"),
+        base_title=None,
+        candidates=(
+            owner._SubjectCandidate(
+                output_occurrence_id="sha256:base",
+                role=Role.BASE_STRUCTURAL_SEED,
+                enriched=False,
+                version=ProvisionVersion(
+                    effective="0000-00-00",
+                    content=IRNode(kind=IRNodeKind.SECTION, label="1"),
+                ),
+            ),
+            owner._SubjectCandidate(
+                output_occurrence_id="sha256:repeal",
+                role=Role.OPERATION_PRIMARY,
+                enriched=False,
+                version=version,
+            ),
+        ),
+    )
+    return captured, owner._Subject(loci=(row,), active_influence_roots=()), version, binding
+
+
+def test_missing_history_binding_withholds() -> None:
+    captured, subject, _version, _binding = _sealed_repeal()
+    context = captured.compiled.absence_admission_context
+    history = replace(
+        captured.compiled,
+        absence_admission_context=TimelineAbsenceAdmissionContext._from_compile(
+            input_account=context.input_account,
+            operations=context.operations,
+            compile_context_root=context.compile_context_root,
+            accepted_operation_root=context.accepted_operation_root,
+            write_bindings=(),
+        ),
+    )
+    request = replace(_request(captured, "2100-01-01"), history=history)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
+        monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
+        outcome = compute_address_occupancy_legal_state(request)
+        assert type(outcome) is AddressOccupancyMaterializationWithheld
+        assert outcome.reasons == ("vacancy_binding_missing",)
+
+
+def test_checker_rejects_a_forged_empty_vacancy_population() -> None:
+    captured, subject, _version, binding = _sealed_repeal()
+    context = captured.compiled.absence_admission_context
+    history = replace(
+        captured.compiled,
+        absence_admission_context=TimelineAbsenceAdmissionContext._from_compile(
+            input_account=context.input_account,
+            operations=context.operations,
+            compile_context_root=context.compile_context_root,
+            accepted_operation_root=context.accepted_operation_root,
+            write_bindings=(binding,),
+        ),
+    )
+    request = replace(_request(captured, "2100-01-01"), history=history)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
+        monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
+        outcome = compute_address_occupancy_legal_state(request)
+        assert type(outcome) is AddressOccupancyMaterializationCompleted
+        forged = replace(
+            outcome,
+            value=construct_address_occupancy_legal_state_value(
+                positive=outcome.value.positive,
+                vacant=(),
+            ),
+        )
+        assert "vacant" in check_address_occupancy_legal_state(request, forged)
