@@ -6742,6 +6742,29 @@ def _collect_op_write_receipt(
             for path in observed_paths
         )
     )
+    audit_strip_root_prefix: tuple[tuple[str, str], ...] = ()
+    if (
+        exact_target_path is not None
+        and len(exact_target_path) >= 1
+        and receipt.action == "repeal"
+        and receipt.consumed_paths == (exact_target_path,)
+        and _resolve_canonical_ir_path(new_state.ir, exact_target_path) is None
+    ):
+        # A true legal-PIT child removal changes the parent's child sequence.
+        # The audit builder maps that host observation back to the consumed
+        # child under its named rule.
+        storage_target = _qualify_canonical_receipt_storage_path(
+            prev_state.ir,
+            exact_target_path,
+        )
+        if (
+            storage_target is not None
+            and storage_target[-len(exact_target_path) :] == exact_target_path
+        ):
+            audit_strip_root_prefix = storage_target[: -len(exact_target_path)]
+            audit_observed_paths = None
+        else:
+            audit_observed_paths = (exact_target_path[:-1],)
     final_pre_hashes = {
         receipt_address_string(path): structural_subtree_hash(
             _resolve_canonical_ir_path(prev_state.ir, path)
@@ -6775,6 +6798,7 @@ def _collect_op_write_receipt(
         new_state.ir,
         receipt,
         observed_paths=audit_observed_paths,
+        strip_root_prefix=audit_strip_root_prefix,
     )
     sinks.write_receipts_out.append(receipt)
     sinks.write_audits_out.append(audit)

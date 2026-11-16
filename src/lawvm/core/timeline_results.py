@@ -75,6 +75,7 @@ from lawvm.core.provenance import (
     SourceAnchor,
 )
 from lawvm.core.observed_write_audit import (
+    CONSUMED_CHILD_PARENT_HOST_RULE_ID,
     ObservedCompleteSectionReplaceAuditRefinement,
     ObservedWriteAudit,
     build_observed_write_audit,
@@ -9689,6 +9690,28 @@ class ExactItemParagraphCorrespondence:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ExactItemParagraphRemovalCorrespondence:
+    """Finite item-targeted REPEAL landing a true legal-PIT paragraph removal."""
+
+    payload_completeness: PayloadCompletenessWitness
+    emitted_witness_rule_id: str
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError(
+                "exact item/paragraph removal requires its completeness witness"
+            )
+        if (
+            type(self.emitted_witness_rule_id) is not str
+            or not self.emitted_witness_rule_id
+        ):
+            raise ValueError(
+                "exact item/paragraph removal requires its emitted witness rule id"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExactSectionRepealCorrespondence:
     """Finite whole-section payloadless REPEAL landing one tombstone."""
 
@@ -9698,6 +9721,20 @@ class ExactSectionRepealCorrespondence:
         if type(self.payload_completeness) is not PayloadCompletenessWitness:
             raise TypeError(
                 "exact section repeal correspondence requires its completeness witness"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ExactSectionRemovalCorrespondence:
+    """Finite whole-section payloadless REPEAL landing a true legal-PIT removal."""
+
+    payload_completeness: PayloadCompletenessWitness
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError(
+                "exact section removal correspondence requires its completeness witness"
             )
 
 
@@ -9749,7 +9786,9 @@ TimelineParentPayloadCorrespondence = (
     | ExactSubsectionPayloadCorrespondence
     | ExactFacetPayloadCorrespondence
     | ExactItemParagraphCorrespondence
+    | ExactItemParagraphRemovalCorrespondence
     | ExactSectionRepealCorrespondence
+    | ExactSectionRemovalCorrespondence
     | ExactSparseTargetCompleteSubsectionCorrespondence
     | CarriedSectionHeadingCorrespondence
     | UnassignedSparseSiblingPreserveCorrespondence
@@ -9802,7 +9841,9 @@ class TimelineParentMemberEmissionRelation:
             ExactSubsectionPayloadCorrespondence,
             ExactFacetPayloadCorrespondence,
             ExactItemParagraphCorrespondence,
+            ExactItemParagraphRemovalCorrespondence,
             ExactSectionRepealCorrespondence,
+            ExactSectionRemovalCorrespondence,
             ExactSparseTargetCompleteSubsectionCorrespondence,
             CarriedSectionHeadingCorrespondence,
             UnassignedSparseSiblingPreserveCorrespondence,
@@ -12554,7 +12595,13 @@ def _parent_member_emission_transport_agrees(
             + ((str(normalized.target.special), ""),)
         )
         item_paragraph_transport = (
-            type(correspondence) is ExactItemParagraphCorrespondence
+            isinstance(
+                correspondence,
+                (
+                    ExactItemParagraphCorrespondence,
+                    ExactItemParagraphRemovalCorrespondence,
+                ),
+            )
             and normalized.target.leaf_kind() == "item"
             and emitted.target.leaf_kind() == "paragraph"
             and tree_path_from_legal_address(emitted.target)
@@ -12594,7 +12641,13 @@ def _parent_member_emission_transport_agrees(
             and correspondence.emitted_witness_rule_id == emitted.witness_rule_id
         )
         item_paragraph_witness_transport = (
-            type(correspondence) is ExactItemParagraphCorrespondence
+            isinstance(
+                correspondence,
+                (
+                    ExactItemParagraphCorrespondence,
+                    ExactItemParagraphRemovalCorrespondence,
+                ),
+            )
             and correspondence.emitted_witness_rule_id == emitted.witness_rule_id
         )
         target_complete_witness_transport = (
@@ -12988,6 +13041,132 @@ def _parent_member_emission_exact_item_paragraph_payload_holds(
             return False, "item/paragraph REPEAL must not carry an emitted payload"
         if after_node == before_node:
             return False, "item/paragraph REPEAL requires a landed tombstone change"
+    return True, ""
+
+
+def _parent_member_emission_exact_item_paragraph_removal_holds(
+    *,
+    normalized: LegalOperation,
+    emitted: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    correspondence: ExactItemParagraphRemovalCorrespondence,
+) -> tuple[bool, str]:
+    """Prove one legal-PIT item REPEAL removed its landed paragraph host."""
+
+    witness = correspondence.payload_completeness
+    if not (
+        (
+            witness.kind == "sparse_certified"
+            and witness.tail_policy == "preserve_unstated_tail"
+            and "mapped_tail_omission" in witness.reasons
+        )
+        or (
+            witness.kind == "complete"
+            and witness.tail_policy == "replace_if_target_scope_requires"
+            and "payloadless_repeal_group" in witness.reasons
+        )
+    ):
+        return (
+            False,
+            "item/paragraph removal requires the mapped-tail sparse or "
+            "complete payloadless repeal witness",
+        )
+    if (
+        normalized.action is not StructuralAction.REPEAL
+        or emitted.action is not StructuralAction.REPEAL
+        or normalized.action is not emitted.action
+    ):
+        return False, "item/paragraph removal requires matching REPEAL actions"
+    if normalized.payload is not None or emitted.payload is not None:
+        return False, "item/paragraph removal must not carry a payload"
+    from lawvm.core.mutation_boundary import tree_path_from_legal_address
+
+    normalized_path = tree_path_from_legal_address(normalized.target)
+    emitted_path = tree_path_from_legal_address(emitted.target)
+    if (
+        len(normalized_path) < 2
+        or normalized_path[-1][0] != "item"
+        or len(emitted_path) != len(normalized_path)
+        or emitted_path[:-1] != normalized_path[:-1]
+        or emitted_path[-1] != ("paragraph", normalized_path[-1][1])
+    ):
+        return False, "item/paragraph removal requires the same host and label"
+    target_state = member.exact_target_state
+    if (
+        target_state is None
+        or target_state.path != emitted_path
+        or target_state.before_node is None
+        or target_state.after_node is not None
+    ):
+        return False, "item/paragraph removal requires before-present and after-absent"
+    return True, ""
+
+
+def _parent_member_emission_exact_item_paragraph_removal_occupancy_hold(
+    *,
+    normalized: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    storage_root_prefix: TreePath | None,
+) -> tuple[bool, str]:
+    """Prove one item/paragraph removal changed only the exact paragraph host."""
+
+    from lawvm.core.mutation_boundary import tree_path_from_legal_address
+
+    if member.full_tree_before is None or member.full_tree_after is None:
+        return False, "item/paragraph removal requires complete before/after trees"
+    if storage_root_prefix is None:
+        return False, "item/paragraph removal lacks a proved storage root prefix"
+    prefix_ok, prefix_detail = _parent_member_emission_storage_prefix_proves(
+        normalized=normalized,
+        member=member,
+        storage_root_prefix=storage_root_prefix,
+    )
+    if not prefix_ok:
+        return False, prefix_detail
+    normalized_path = tree_path_from_legal_address(normalized.target)
+    if len(normalized_path) < 2 or normalized_path[-1][0] != "item":
+        return False, "item/paragraph removal requires an item target"
+    paragraph_path = normalized_path[:-1] + (("paragraph", normalized_path[-1][1]),)
+    target_state = member.exact_target_state
+    if (
+        target_state is None
+        or target_state.path != paragraph_path
+        or target_state.before_node is None
+        or target_state.after_node is not None
+    ):
+        return False, "item/paragraph removal requires the exact paragraph path state"
+    receipt = member.write_receipt
+    if (
+        receipt is None
+        or receipt.action != "repeal"
+        or receipt.bound_target_path != paragraph_path
+        or receipt.landed_primary_path != paragraph_path
+        or tuple(receipt.consumed_paths) != (paragraph_path,)
+        or receipt.created_paths
+        or receipt.replaced_paths
+        or receipt.removed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+    ):
+        return (
+            False,
+            "item/paragraph removal requires a paragraph-bound receipt that "
+            "consumes exactly the paragraph path",
+        )
+    before_tree = member.full_tree_before.to_ir_node()
+    after_tree = member.full_tree_after.to_ir_node()
+    storage_target = storage_root_prefix + paragraph_path
+    from lawvm.core.tree_ops import remove_at
+
+    try:
+        expected_after = remove_at(before_tree, storage_target)
+    except (KeyError, ValueError):
+        return False, "item/paragraph removal target route is missing or ambiguous"
+    if expected_after != after_tree:
+        return False, "item/paragraph removal changed paths outside the target removal"
+    if member.migration_events:
+        return False, "member emission profile admits no migration events"
     return True, ""
 
 
@@ -13790,6 +13969,113 @@ def _parent_member_emission_exact_section_repeal_occupancy_and_complement_hold(
     return True, ""
 
 
+def _parent_member_emission_exact_section_removal_holds(
+    *,
+    normalized: LegalOperation,
+    emitted: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    correspondence: ExactSectionRemovalCorrespondence,
+) -> tuple[bool, str]:
+    """Prove one legal-PIT whole-section payloadless REPEAL true removal."""
+
+    witness = correspondence.payload_completeness
+    if not (
+        witness.kind == "complete"
+        and witness.tail_policy == "replace_if_target_scope_requires"
+        and "payloadless_repeal_group" in witness.reasons
+    ):
+        return False, "section removal requires the payloadless repeal witness"
+    if (
+        normalized.action is not StructuralAction.REPEAL
+        or emitted.action is not StructuralAction.REPEAL
+        or normalized.action is not emitted.action
+    ):
+        return False, "section removal requires matching REPEAL actions"
+    if normalized.target != emitted.target or normalized.target.leaf_kind() != "section":
+        return False, "section removal requires the same whole-section target"
+    if normalized.payload is not None or emitted.payload is not None:
+        return False, "section removal must not carry a payload"
+    from lawvm.core.mutation_boundary import tree_path_from_legal_address
+
+    target_path = tree_path_from_legal_address(normalized.target)
+    target_state = member.exact_target_state
+    if (
+        target_state is None
+        or target_state.path != target_path
+        or target_state.before_node is None
+        or target_state.after_node is not None
+    ):
+        return False, "section removal requires before-present and after-absent"
+    return True, ""
+
+
+def _parent_member_emission_exact_section_removal_occupancy_hold(
+    *,
+    normalized: LegalOperation,
+    member: TimelineParentAppliedMemberEvidence,
+    storage_root_prefix: TreePath | None,
+) -> tuple[bool, str]:
+    """Prove one whole-section removal changed only the exact host child sequence."""
+
+    from lawvm.core.mutation_boundary import tree_path_from_legal_address
+
+    if member.full_tree_before is None or member.full_tree_after is None:
+        return False, "section removal requires complete before/after trees"
+    if storage_root_prefix is None:
+        return False, "section removal lacks a proved storage root prefix"
+    prefix_ok, prefix_detail = _parent_member_emission_storage_prefix_proves(
+        normalized=normalized,
+        member=member,
+        storage_root_prefix=storage_root_prefix,
+    )
+    if not prefix_ok:
+        return False, prefix_detail
+    target_path = tree_path_from_legal_address(normalized.target)
+    target_state = member.exact_target_state
+    if (
+        target_state is None
+        or target_state.path != target_path
+        or target_state.before_node is None
+        or target_state.after_node is not None
+    ):
+        return False, "section removal requires the exact target path state"
+    receipt = member.write_receipt
+    if (
+        receipt is None
+        or receipt.action != "repeal"
+        or receipt.bound_target_path != target_path
+        or receipt.landed_primary_path != target_path
+        or tuple(receipt.consumed_paths) != (target_path,)
+        or receipt.created_paths
+        or receipt.replaced_paths
+        or receipt.removed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+    ):
+        return (
+            False,
+            "section removal requires a target-bound receipt that consumes "
+            "exactly the target path",
+        )
+    before_tree = member.full_tree_before.to_ir_node()
+    after_tree = member.full_tree_after.to_ir_node()
+    storage_target = storage_root_prefix + target_path
+    from lawvm.core.tree_ops import remove_at
+
+    try:
+        expected_after = remove_at(before_tree, storage_target)
+    except (KeyError, ValueError):
+        return False, "section removal target route is missing or ambiguous"
+    if expected_after != after_tree:
+        return False, "section removal changed paths outside the target removal"
+    if member.migration_events:
+        return False, "member emission profile admits no migration events"
+    if member.boundary_disposition != "clear" or member.out_of_scope_paths:
+        return False, "member emission profile requires a clear mutation boundary"
+    return True, ""
+
+
 def _parent_member_emission_exact_sparse_target_complete_payload_holds(
     *,
     normalized: LegalOperation,
@@ -14232,6 +14518,27 @@ def _parent_member_emission_storage_prefix_proves(
         storage_root_prefix=storage_root_prefix,
         canonical_path=typed_path,
     )
+    true_removal = (
+        normalized.action is StructuralAction.REPEAL
+        and target_state.before_node is not None
+        and target_state.after_node is None
+    )
+    if true_removal:
+        if before_node is None:
+            return False, (
+                "supplied storage prefix has a missing, ambiguous, aliased, or "
+                "non-literal normalized route at a full snapshot before the write"
+            )
+        if after_node is not None:
+            return False, (
+                "true removal requires the storage target absent after the write"
+            )
+        if before_node != target_state.before_node:
+            return False, (
+                "proved storage before endpoint differs from the retained "
+                "exact target value"
+            )
+        return True, ""
     if after_node is None:
         return False, (
             "supplied storage prefix has a missing, ambiguous, aliased, or "
@@ -15074,6 +15381,15 @@ def check_timeline_parent_member_emission_relations(
                 correspondence=correspondence,
                 storage_root_prefix=relation.storage_root_prefix,
             )
+        elif type(correspondence) is ExactItemParagraphRemovalCorrespondence:
+            ok, detail = (
+                _parent_member_emission_exact_item_paragraph_removal_holds(
+                    normalized=normalized,
+                    emitted=emitted,
+                    member=member,
+                    correspondence=correspondence,
+                )
+            )
         elif type(correspondence) is ExactSectionRepealCorrespondence:
             ok, detail = _parent_member_emission_exact_section_repeal_payload_holds(
                 normalized=normalized,
@@ -15081,6 +15397,13 @@ def check_timeline_parent_member_emission_relations(
                 member=member,
                 correspondence=correspondence,
                 storage_root_prefix=relation.storage_root_prefix,
+            )
+        elif type(correspondence) is ExactSectionRemovalCorrespondence:
+            ok, detail = _parent_member_emission_exact_section_removal_holds(
+                normalized=normalized,
+                emitted=emitted,
+                member=member,
+                correspondence=correspondence,
             )
         elif type(correspondence) is ExactSparseTargetCompleteSubsectionCorrespondence:
             ok, detail = (
@@ -15142,6 +15465,14 @@ def check_timeline_parent_member_emission_relations(
                     correspondence=correspondence,
                 )
             )
+        elif type(correspondence) is ExactItemParagraphRemovalCorrespondence:
+            occupancy_ok, occupancy_detail = (
+                _parent_member_emission_exact_item_paragraph_removal_occupancy_hold(
+                    normalized=normalized,
+                    member=member,
+                    storage_root_prefix=relation.storage_root_prefix,
+                )
+            )
         elif type(correspondence) is ExactSectionRepealCorrespondence:
             occupancy_ok, occupancy_detail = (
                 _parent_member_emission_exact_section_repeal_occupancy_and_complement_hold(
@@ -15149,6 +15480,14 @@ def check_timeline_parent_member_emission_relations(
                     member=member,
                     storage_root_prefix=relation.storage_root_prefix,
                     correspondence=correspondence,
+                )
+            )
+        elif type(correspondence) is ExactSectionRemovalCorrespondence:
+            occupancy_ok, occupancy_detail = (
+                _parent_member_emission_exact_section_removal_occupancy_hold(
+                    normalized=normalized,
+                    member=member,
+                    storage_root_prefix=relation.storage_root_prefix,
                 )
             )
         elif type(correspondence) is ExactSparseTargetCompleteSubsectionCorrespondence:
@@ -16099,11 +16438,26 @@ def check_timeline_parent_composition_receiving(
                             if relation.member is member
                         )
                         item_relation = False
+                        item_removal_relation = False
+                        section_removal_relation = False
                         if len(relation_matches) == 1:
                             (relation,) = relation_matches
                             item_relation = (
                                 type(relation.payload_correspondence)
                                 is ExactItemParagraphCorrespondence
+                            )
+                            item_removal_relation = (
+                                type(relation.payload_correspondence)
+                                is ExactItemParagraphRemovalCorrespondence
+                            )
+                            section_removal_relation = (
+                                type(relation.payload_correspondence)
+                                is ExactSectionRemovalCorrespondence
+                            )
+                            item_relation = (
+                                item_relation
+                                or item_removal_relation
+                                or section_removal_relation
                             )
                             proposed_prefix = relation.storage_root_prefix
                             storage_proved, _storage_detail = (
@@ -16122,6 +16476,8 @@ def check_timeline_parent_composition_receiving(
                                 # The facet relation independently resolved this
                                 # prefix in both full trees; reuse it for the
                                 # member-local receipt/audit consistency checks.
+                                # Removal relations must prove their frame
+                                # through their own removal-aware check.
                                 member_storage_prefix = proposed_prefix
                         if (
                             member.write_receipt is None
@@ -16181,13 +16537,18 @@ def check_timeline_parent_composition_receiving(
                                     else:
                                         boundary_report = storage_report
                                 else:
-                                    canonical_prefixes = (
-                                        (target_path,)
-                                        if item_relation
-                                        else operation_storage_boundary_prefixes(
-                                            normalized
+                                    if section_removal_relation:
+                                        canonical_prefixes = ((),)
+                                    elif item_removal_relation:
+                                        canonical_prefixes = (target_path[:-1],)
+                                    elif item_relation:
+                                        canonical_prefixes = (target_path,)
+                                    else:
+                                        canonical_prefixes = (
+                                            operation_storage_boundary_prefixes(
+                                                normalized
+                                            )
                                         )
-                                    )
                                     if (
                                         normalized.action
                                         is StructuralAction.REPLACE
@@ -16198,9 +16559,13 @@ def check_timeline_parent_composition_receiving(
                                             f"{member_path}.actual_write_boundary.canonical_scope",
                                             "whole-section REPLACE does not declare exactly its canonical target boundary",
                                         )
-                                    storage_prefixes = tuple(
-                                        member_storage_prefix + prefix
-                                        for prefix in canonical_prefixes
+                                    storage_prefixes = (
+                                        ((),)
+                                        if section_removal_relation
+                                        else tuple(
+                                            member_storage_prefix + prefix
+                                            for prefix in canonical_prefixes
+                                        )
                                     )
                                     boundary_report = build_mutation_boundary_report(
                                         before_tree,
@@ -16280,8 +16645,20 @@ def check_timeline_parent_composition_receiving(
                                         f"{member_path}.complete_section_replace_audit_refinement",
                                         refinement_detail,
                                     )
+                            audit_receipt_relation_holds = (
+                                audit.audit_status == "clean"
+                                or (
+                                    (
+                                        item_removal_relation
+                                        or section_removal_relation
+                                    )
+                                    and audit.audit_status == "qualified"
+                                    and set(audit.matched_rule_ids)
+                                    == {CONSUMED_CHILD_PARENT_HOST_RULE_ID}
+                                )
+                            )
                             if (
-                                audit.audit_status != "clean"
+                                not audit_receipt_relation_holds
                                 or audit.receipt_declared_paths
                                 != receipt.declared_footprint
                                 or audit.undeclared_paths

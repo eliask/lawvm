@@ -142,3 +142,127 @@ def test_section_repeal_relation_is_accepted() -> None:
 def test_section_repeal_requires_the_target_tombstone_receipt() -> None:
     findings = _findings(_execution(placeholder=False))
     assert any("tombstone" in detail for _code, _path, detail in findings)
+
+
+def _two_frame_tree(*, remove_second: bool) -> IRNode:
+    first = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        label="a",
+        children=(
+            IRNode(kind=IRNodeKind.SECTION, label="5", text="first frame"),
+        ),
+    )
+    second = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        label="b",
+        children=() if remove_second else (
+            IRNode(kind=IRNodeKind.SECTION, label="5", text="second frame"),
+        ),
+    )
+    return IRNode(kind=IRNodeKind.BODY, children=(first, second))
+
+
+def test_section_removal_occupancy_binds_the_exact_storage_frame() -> None:
+    target = (("section", "5"),)
+    before_tree = _two_frame_tree(remove_second=False)
+    after_tree = _two_frame_tree(remove_second=True)
+    second_frame_target = before_tree.children[1].children[0]
+    state = core.TimelineParentAppliedPathState(
+        path=target,
+        before_node=second_frame_target,
+        after_node=None,
+    )
+    source = OperationSource(
+        statute_id="1992/1015",
+        effective="1992-01-01",
+        raw_text="kumotaan 5 §",
+    )
+    normalized = LegalOperation(
+        op_id="section-removal",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=target),
+        payload=None,
+        source=source,
+        witness_rule_id="fi.timeline.exact_section_repeal.v1",
+    )
+    receipt = WriteReceipt(
+        op_id="section-removal",
+        helper="fi.apply.resolved_op_write",
+        action="repeal",
+        bound_target_path=target,
+        landed_primary_path=target,
+        consumed_paths=(target,),
+    )
+    audit = build_observed_write_audit(
+        before_tree,
+        after_tree,
+        receipt,
+        strip_root_prefix=(("hcontainer", "b"),),
+    )
+    member = core.TimelineParentAppliedMemberEvidence(
+        source_operation=normalized,
+        normalized_operation=normalized,
+        disposition="APPLIED",
+        write_receipt=receipt,
+        write_audit=audit,
+        boundary_disposition="clear",
+        boundary_diagnostic_code="",
+        out_of_scope_paths=(),
+        path_states=(state,),
+        exact_target_state=state,
+        migration_events=(),
+        apply_sequence=0,
+        process_before_revision=0,
+        process_after_revision=1,
+        full_tree_before=ImmutableIRStateSnapshot(exclusively_owned_root=before_tree),
+        full_tree_after=ImmutableIRStateSnapshot(exclusively_owned_root=after_tree),
+    )
+
+    ok, detail = core._parent_member_emission_exact_section_removal_occupancy_hold(
+        normalized=normalized,
+        member=member,
+        storage_root_prefix=(("hcontainer", "b"),),
+    )
+    assert ok, detail
+
+    wrong_frame_ok, wrong_frame_detail = (
+        core._parent_member_emission_exact_section_removal_occupancy_hold(
+            normalized=normalized,
+            member=member,
+            storage_root_prefix=(("hcontainer", "a"),),
+        )
+    )
+    assert not wrong_frame_ok
+    assert wrong_frame_detail
+
+
+def test_removal_projections_do_not_require_an_emitted_witness_rule_id() -> None:
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.replay_history_emission import (
+        FiItemParagraphRemovalProjection,
+        FiSectionRemovalProjection,
+    )
+
+    witness = PayloadCompletenessWitness(
+        kind="complete",
+        reasons=("payloadless_repeal_group",),
+        tail_policy="replace_if_target_scope_requires",
+    )
+    section = IRNode(kind=IRNodeKind.SECTION, label="5", text="removed")
+    paragraph = IRNode(kind=IRNodeKind.PARAGRAPH, label="4", text="removed")
+
+    assert FiSectionRemovalProjection(
+        payload_completeness=witness,
+        target_path=(("section", "5"),),
+        before_target=section,
+    ).before_target is section
+    assert FiItemParagraphRemovalProjection(
+        payload_completeness=witness,
+        target_path=(
+            ("section", "6"),
+            ("subsection", "2"),
+            ("paragraph", "4"),
+        ),
+        before_target=paragraph,
+    ).before_target is paragraph

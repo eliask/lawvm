@@ -23,7 +23,10 @@ from lawvm.core.ir import (
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.occupancy import OccupancyClass
-from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.observed_write_audit import (
+    CONSUMED_CHILD_PARENT_HOST_RULE_ID,
+    ObservedWriteAudit,
+)
 from lawvm.core.mutation_boundary import (
     diff_ir_paths_identity_pruned,
     paths_related,
@@ -151,6 +154,46 @@ class FiLandedMemberPayloadProjection:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FiItemParagraphRemovalProjection:
+    """Legal-PIT true removal of one item/paragraph host."""
+
+    payload_completeness: PayloadCompletenessWitness
+    target_path: tuple[tuple[str, str], ...]
+    before_target: IRNode
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError("item/paragraph removal witness must be exact")
+        if type(self.target_path) is not tuple or not self.target_path:
+            raise TypeError("item/paragraph removal path must be a non-empty tuple")
+        if self.target_path[-1][0] != "paragraph":
+            raise ValueError("item/paragraph removal path must land on a paragraph")
+        if type(self.before_target) is not IRNode:
+            raise TypeError("item/paragraph removal requires the before target")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FiSectionRemovalProjection:
+    """Legal-PIT true removal of one whole section."""
+
+    payload_completeness: PayloadCompletenessWitness
+    target_path: tuple[tuple[str, str], ...]
+    before_target: IRNode
+
+    def __post_init__(self) -> None:
+        if type(self.payload_completeness) is not PayloadCompletenessWitness:
+            raise TypeError("section removal witness must be exact")
+        if type(self.target_path) is not tuple or not self.target_path:
+            raise TypeError("section removal path must be a non-empty tuple")
+        if self.target_path[-1][0] != "section":
+            raise ValueError("section removal path must land on a section")
+        if type(self.before_target) is not IRNode:
+            raise TypeError("section removal requires the before target")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FiCarriedHeadingProjection:
     """Typed inputs and carried heading checked for a complete section replace."""
 
@@ -236,6 +279,8 @@ class FiAppliedMemberEmissionCapture:
     emitted_operation: _LegalOperation
     projection: (
         FiLandedMemberPayloadProjection
+        | FiItemParagraphRemovalProjection
+        | FiSectionRemovalProjection
         | FiCarriedHeadingProjection
         | FiUnassignedSparsePreserveProjection
     )
@@ -254,15 +299,24 @@ class FiAppliedMemberEmissionCapture:
             raise TypeError("emission capture requires exact LegalOperation values")
         if type(self.projection) not in (
             FiLandedMemberPayloadProjection,
+            FiItemParagraphRemovalProjection,
+            FiSectionRemovalProjection,
             FiCarriedHeadingProjection,
             FiUnassignedSparsePreserveProjection,
         ):
             raise TypeError("emission capture requires a supported projection witness")
-        if (
-            self.emitted_operation.action is not StructuralAction.REPEAL
-            and self.emitted_operation.payload != self.projection.after_target
-        ):
-            raise ValueError("captured row payload must equal its retained after target")
+        if self.emitted_operation.action is not StructuralAction.REPEAL:
+            if isinstance(
+                self.projection,
+                (FiItemParagraphRemovalProjection, FiSectionRemovalProjection),
+            ):
+                raise TypeError(
+                    "removal projection requires a REPEAL emission"
+                )
+            if self.emitted_operation.payload != self.projection.after_target:
+                raise ValueError(
+                    "captured row payload must equal its retained after target"
+                )
         if self.emitted_operation.target.path != self.projection.target_path:
             raise ValueError("captured row target must equal its retained target path")
 
@@ -331,10 +385,20 @@ def _member_emission_capture(
         and evidence.rop.resolved_action_type in {"REPLACE", "REPEAL"}
     )
     repeal_item_ok = item_paragraph_ok and evidence.rop.resolved_action_type == "REPEAL"
+    item_paragraph_removal_ok = (
+        repeal_item_ok
+        and path_state.before_node is not None
+        and path_state.after_node is None
+    )
     section_repeal_ok = (
         leaf_kind == "section"
         and type(intent) is Repeal
         and evidence.rop.resolved_action_type == "REPEAL"
+    )
+    section_removal_ok = (
+        section_repeal_ok
+        and path_state.before_node is not None
+        and path_state.after_node is None
     )
     repeal_landed_ok = repeal_item_ok or section_repeal_ok
     whole_unit_ok = (
@@ -353,7 +417,10 @@ def _member_emission_capture(
         or type(normalized_operation) is not _LegalOperation
         or type(payload_completeness) is not PayloadCompletenessWitness
         or path_state.path != target_path
-        or path_state.after_node is None
+        or (
+            path_state.after_node is None
+            and not (item_paragraph_removal_ok or section_removal_ok)
+        )
         or (
             emitted_operation.payload != path_state.after_node
             and not repeal_landed_ok
@@ -373,6 +440,8 @@ def _member_emission_capture(
     elif carried_heading_projection is not None:
         projection: (
             FiLandedMemberPayloadProjection
+            | FiItemParagraphRemovalProjection
+            | FiSectionRemovalProjection
             | FiCarriedHeadingProjection
             | FiUnassignedSparsePreserveProjection
         ) = carried_heading_projection
@@ -380,7 +449,10 @@ def _member_emission_capture(
         before_tree = evidence.full_tree_before
         after_tree = evidence.full_tree_after
         action = evidence.rop.resolved_action_type
-        if not repeal_landed_ok and (
+        if item_paragraph_removal_ok or section_removal_ok:
+            if canonical_payload is not None or path_state.after_node is not None:
+                return None
+        elif not repeal_landed_ok and (
             canonical_payload is None
             or canonical_payload != path_state.after_node
         ):
@@ -393,17 +465,41 @@ def _member_emission_capture(
                 after_tree,
                 target_path=target_path,
                 action=action,
-                repeal_placeholder_landed=repeal_landed_ok,
+                repeal_placeholder_landed=(
+                    repeal_landed_ok
+                    and not (item_paragraph_removal_ok or section_removal_ok)
+                ),
             )
         ):
             return None
-        projection = FiLandedMemberPayloadProjection(
-            payload_completeness=payload_completeness,
-            canonical_payload=path_state.after_node,
-            target_path=target_path,
-            before_target=path_state.before_node,
-            after_target=path_state.after_node,
-        )
+        if item_paragraph_removal_ok or section_removal_ok:
+            before_target = path_state.before_node
+            if before_target is None:
+                return None
+            projection = (
+                FiItemParagraphRemovalProjection(
+                    payload_completeness=payload_completeness,
+                    target_path=target_path,
+                    before_target=before_target,
+                )
+                if item_paragraph_removal_ok
+                else FiSectionRemovalProjection(
+                    payload_completeness=payload_completeness,
+                    target_path=target_path,
+                    before_target=before_target,
+                )
+            )
+        else:
+            after_target = path_state.after_node
+            if after_target is None:
+                return None
+            projection = FiLandedMemberPayloadProjection(
+                payload_completeness=payload_completeness,
+                canonical_payload=after_target,
+                target_path=target_path,
+                before_target=path_state.before_node,
+                after_target=after_target,
+            )
 
     return FiAppliedMemberEmissionCapture(
         applied_member=evidence,
@@ -9690,6 +9786,60 @@ def _mixed_scope_idempotent_child_projection(
     )
 
 
+def _exact_true_removal_audit_authorizes(
+    *,
+    resolved_action_type: str,
+    target: LegalAddress | None,
+    receipt: WriteReceipt,
+    audit: ObservedWriteAudit,
+    target_state: AppliedPathState | None,
+    target_path: tuple[tuple[str, str], ...],
+) -> bool:
+    """Authorize the parent-host audit mapping only for exact true removals.
+
+    The passive audit observes the changed parent host; its named rule maps
+    that observation back to the consumed child.  The exporter may consume
+    that qualified audit only when the receipt, the retained target state and
+    the canonical target all describe the same payloadless whole-target
+    removal.  A subsection or tombstone-consuming repeal never qualifies.
+    """
+
+    if resolved_action_type != "REPEAL" or target is None or not target_path:
+        return False
+    if target.special is not None:
+        return False
+    leaf_kind = target_path[-1][0]
+    if leaf_kind == "section":
+        pass
+    elif leaf_kind == "paragraph" and target.leaf_kind() == "item":
+        pass
+    else:
+        return False
+    if (
+        receipt.action != "repeal"
+        or receipt.bound_target_path != target_path
+        or receipt.consumed_paths != (target_path,)
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+        or receipt.created_paths
+        or receipt.replaced_paths
+        or receipt.removed_paths
+        or receipt.renumbered_paths
+    ):
+        return False
+    if (
+        target_state is None
+        or target_state.path != target_path
+        or target_state.before_node is None
+        or target_state.after_node is not None
+    ):
+        return False
+    return (
+        audit.audit_status == "qualified"
+        and audit.matched_rule_ids == (CONSUMED_CHILD_PARENT_HOST_RULE_ID,)
+    )
+
+
 def emit_landed_exact_timeline_ops(
     group_rops: list[ResolvedOp],
     apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
@@ -10299,6 +10449,19 @@ def emit_landed_exact_timeline_ops(
             )
             continue
         target_path = receipt.bound_target_path or resolved_path
+        # A legal-PIT true removal deletes the exact target, so the passive
+        # audit observes the parent's child-sequence change.  The core builder
+        # maps that single observation back to the consumed child under its
+        # named rule; this lane may consume the qualified audit only for that
+        # exact payloadless whole-target repeal shape.
+        true_removal_audit_ok = _exact_true_removal_audit_authorizes(
+            resolved_action_type=rop.resolved_action_type,
+            target=rop.op.lo.target if rop.op.lo is not None else None,
+            receipt=receipt,
+            audit=audit,
+            target_state=_exact_target_state(evidence, target_path),
+            target_path=target_path,
+        )
         vts_item_subsection_rebound = (
             receipt.fallback_rule_ids
             == (FI_VTS_CROSS_STATUTE_TARGET_RESOLUTION_RULE_ID,)
@@ -10334,6 +10497,16 @@ def emit_landed_exact_timeline_ops(
             )
             or vts_item_subsection_rebound
             else frozenset()
+        )
+        authorized_audit_rule_ids = (
+            frozenset(
+                (
+                    *authorized_exact_rule_ids,
+                    CONSUMED_CHILD_PARENT_HOST_RULE_ID,
+                )
+            )
+            if true_removal_audit_ok
+            else authorized_exact_rule_ids
         )
         exact_target_contained_landing = (
             receipt.divergence_kind is DivergenceKind.PREFIX_OF_LANDED
@@ -10399,7 +10572,7 @@ def emit_landed_exact_timeline_ops(
             audit_reason = _landed_audit_account_failure_reason(
                 receipt,
                 audit,
-                authorized_rule_ids=authorized_exact_rule_ids,
+                authorized_rule_ids=authorized_audit_rule_ids,
             )
             if audit_reason is not None:
                 reason = f"landed_exact_{audit_reason}"
@@ -10443,14 +10616,21 @@ def emit_landed_exact_timeline_ops(
             or evidence.path_states[0].path != target_path
         ) and not exact_target_contained_landing:
             reason = "landed_exact_path_state_account_incomplete"
-        elif reason is None and audit.audit_status != "clean":
+        elif (
+            reason is None
+            and audit.audit_status != "clean"
+            and not true_removal_audit_ok
+        ):
             reason = "landed_exact_audit_not_clean"
         elif reason is None and (
             audit.receipt_declared_paths != receipt.declared_footprint
             or audit.observed_changed_paths != receipt.declared_footprint
             or audit.undeclared_paths
             or audit.unobserved_declared_paths
-            or audit.matched_rule_ids
+            or (
+                audit.matched_rule_ids
+                and not true_removal_audit_ok
+            )
         ):
             reason = "landed_exact_audit_account_mismatch"
         elif (
@@ -10976,15 +11156,17 @@ def _exact_export_evidence_failure_reason(
     )
     if state_hash_reason is not None:
         return f"exact_{state_hash_reason}"
+    authorized_audit_rule_ids = frozenset(
+        (*receipt.recovery_rule_ids, *receipt.migration_rule_ids)
+    )
+    if audit.matched_rule_ids == (CONSUMED_CHILD_PARENT_HOST_RULE_ID,):
+        authorized_audit_rule_ids = frozenset(
+            (*authorized_audit_rule_ids, CONSUMED_CHILD_PARENT_HOST_RULE_ID)
+        )
     audit_reason = _landed_audit_account_failure_reason(
         receipt,
         audit,
-        authorized_rule_ids=frozenset(
-            (
-                *receipt.recovery_rule_ids,
-                *receipt.migration_rule_ids,
-            )
-        ),
+        authorized_rule_ids=authorized_audit_rule_ids,
     )
     if audit_reason is not None:
         return f"exact_{audit_reason}"
@@ -11203,6 +11385,8 @@ def _exact_export_evidence_failure_reason(
         not recovery_rules
         and audit.audit_status == "qualified"
         and set(audit.matched_rule_ids) != set(receipt.migration_rule_ids)
+        and set(audit.matched_rule_ids)
+        != {CONSUMED_CHILD_PARENT_HOST_RULE_ID}
     ):
         return "exact_landed_write_audit_rule_mismatch"
     return None

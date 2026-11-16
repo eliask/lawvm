@@ -122,7 +122,9 @@ from lawvm.core.timeline_results import (
     ExactSubsectionPayloadCorrespondence,
     ExactFacetPayloadCorrespondence,
     ExactItemParagraphCorrespondence,
+    ExactItemParagraphRemovalCorrespondence,
     ExactSectionRepealCorrespondence,
+    ExactSectionRemovalCorrespondence,
     ExactSparseTargetCompleteSubsectionCorrespondence,
     CarriedSectionHeadingCorrespondence,
     UnassignedSparseSiblingPreserveCorrespondence,
@@ -5641,7 +5643,9 @@ def _finland_parent_member_emission_correspondence_from_capture(
     | ExactSubsectionPayloadCorrespondence
     | ExactFacetPayloadCorrespondence
     | ExactItemParagraphCorrespondence
+    | ExactItemParagraphRemovalCorrespondence
     | ExactSectionRepealCorrespondence
+    | ExactSectionRemovalCorrespondence
     | ExactSparseTargetCompleteSubsectionCorrespondence
     | CarriedSectionHeadingCorrespondence
     | UnassignedSparseSiblingPreserveCorrespondence
@@ -5651,6 +5655,8 @@ def _finland_parent_member_emission_correspondence_from_capture(
     from lawvm.finland.replay_history_emission import (
         FiAppliedMemberEmissionCapture,
         FiCarriedHeadingProjection,
+        FiItemParagraphRemovalProjection,
+        FiSectionRemovalProjection,
         FiLandedMemberPayloadProjection,
         FiUnassignedSparsePreserveProjection,
     )
@@ -5675,6 +5681,24 @@ def _finland_parent_member_emission_correspondence_from_capture(
             payload_completeness=projection.payload_completeness,
             leftover_tokens=tuple(row.slot_token for row in projection.rows),
             rows=projection.rows,
+        )
+    if type(projection) is FiItemParagraphRemovalProjection:
+        from lawvm.finland.replay_history_emission import (
+            EXACT_ITEM_NODE_PROJECTION_RULE_ID,
+        )
+
+        if (
+            capture.emitted_operation.witness_rule_id
+            != EXACT_ITEM_NODE_PROJECTION_RULE_ID
+        ):
+            return None
+        return ExactItemParagraphRemovalCorrespondence(
+            payload_completeness=projection.payload_completeness,
+            emitted_witness_rule_id=EXACT_ITEM_NODE_PROJECTION_RULE_ID,
+        )
+    if type(projection) is FiSectionRemovalProjection:
+        return ExactSectionRemovalCorrespondence(
+            payload_completeness=projection.payload_completeness,
         )
     if type(projection) is FiLandedMemberPayloadProjection:
         leaf = projection.target_path[-1][0] if projection.target_path else None
@@ -5887,6 +5911,8 @@ def _finland_parent_storage_root_prefix_from_original_capture(
     from lawvm.finland.replay_history_emission import (
         FiAppliedMemberEmissionCapture,
         FiCarriedHeadingProjection,
+        FiItemParagraphRemovalProjection,
+        FiSectionRemovalProjection,
         FiLandedMemberPayloadProjection,
         FiUnassignedSparsePreserveProjection,
     )
@@ -5896,12 +5922,24 @@ def _finland_parent_storage_root_prefix_from_original_capture(
     member = capture.applied_member
     operation = capture.normalized_operation
     projection = capture.projection
+    projection_after_target = (
+        projection.after_target
+        if type(projection) is not FiItemParagraphRemovalProjection
+        and type(projection) is not FiSectionRemovalProjection
+        else None
+    )
     if type(projection) not in (
         FiLandedMemberPayloadProjection,
+        FiItemParagraphRemovalProjection,
+        FiSectionRemovalProjection,
         FiCarriedHeadingProjection,
         FiUnassignedSparsePreserveProjection,
     ):
         return None
+    removal = type(projection) in (
+        FiItemParagraphRemovalProjection,
+        FiSectionRemovalProjection,
+    )
     leaf_kind = operation.target.leaf_kind()
     intro_facet = operation.target.special is FacetKind.INTRO
     item_paragraph = leaf_kind == "item"
@@ -5944,29 +5982,39 @@ def _finland_parent_storage_root_prefix_from_original_capture(
     exact_target = member.exact_target_state
     if not canonical_path or projection.target_path != canonical_path:
         return None
-    if intro_facet:
+    if removal:
+        if (
+            not (item_paragraph or leaf_kind == "section")
+            or operation.action is not StructuralAction.REPEAL
+            or exact_target.before_node is not projection.before_target
+            or exact_target.after_node is not None
+        ):
+            return None
+    elif intro_facet:
         if (
             len(canonical_path) < 2
             or exact_target.path != canonical_path[:-1]
             or projection.before_target is None
-            or projection.after_target is None
+            or projection_after_target is None
         ):
             return None
     elif exact_target.path != canonical_path:
         return None
-    if intro_facet:
+    if removal:
+        pass
+    elif intro_facet:
         pass
     elif operation.action is StructuralAction.INSERT:
         if (
             projection.before_target is not None
-            or projection.after_target is None
+            or projection_after_target is None
             or exact_target.before_node is not None
             or exact_target.after_node is None
         ):
             return None
     elif (
         exact_target.before_node is not projection.before_target
-        or exact_target.after_node is not projection.after_target
+        or exact_target.after_node is not projection_after_target
         or exact_target.before_node is None
         or exact_target.after_node is None
     ):
@@ -5979,7 +6027,16 @@ def _finland_parent_storage_root_prefix_from_original_capture(
         member.full_tree_after,
         canonical_path,
     )
-    if operation.action is StructuralAction.INSERT:
+    if removal:
+        if before_storage_path is None or after_storage_path is not None:
+            return None
+        if (
+            len(before_storage_path) < len(canonical_path)
+            or before_storage_path[-len(canonical_path) :] != canonical_path
+        ):
+            return None
+        storage_root_prefix = before_storage_path[: -len(canonical_path)]
+    elif operation.action is StructuralAction.INSERT:
         if (
             before_storage_path is not None
             or after_storage_path is None
@@ -5998,10 +6055,26 @@ def _finland_parent_storage_root_prefix_from_original_capture(
         ):
             return None
         storage_root_prefix = before_storage_path[: -len(canonical_path)]
+    expected_storage_path = (
+        before_storage_path if removal else after_storage_path
+    )
     if (
         not _finland_parent_storage_prefix_is_supported(storage_root_prefix)
-        or storage_root_prefix + canonical_path != after_storage_path
+        or storage_root_prefix + canonical_path != expected_storage_path
     ):
+        return None
+    if removal:
+        if before_storage_path is None:
+            return None
+        before_node = _finland_parent_unique_literal_storage_route_node(
+            member.full_tree_before,
+            before_storage_path,
+            storage_root_prefix=storage_root_prefix,
+        )
+        if before_node is None or before_node is not projection.before_target:
+            return None
+        return storage_root_prefix
+    if after_storage_path is None:
         return None
     after_node = _finland_parent_unique_literal_storage_route_node(
         member.full_tree_after,
@@ -6020,7 +6093,7 @@ def _finland_parent_storage_root_prefix_from_original_capture(
         )
         if (
             before_node is None
-            or after_node != projection.after_target
+            or after_node != projection_after_target
             or before_node != projection.before_target
         ):
             return None
@@ -6954,6 +7027,10 @@ def _finland_parent_original_capture_storage_route(
     from lawvm.finland._receipt_path_norm import (
         _qualify_canonical_receipt_storage_path,
     )
+    from lawvm.finland.replay_history_emission import (
+        FiItemParagraphRemovalProjection,
+        FiSectionRemovalProjection,
+    )
 
     if type(captured_member) is not AppliedGroupMemberEvidence:
         raise TypeError("original capture route requires exact applied-member evidence")
@@ -6982,7 +7059,14 @@ def _finland_parent_original_capture_storage_route(
             ("paragraph", canonical_path[-1][1]),
         )
     is_facet = capture.normalized_operation.target.special is FacetKind.INTRO
-    if is_facet:
+    removal = type(capture.projection) in (
+        FiItemParagraphRemovalProjection,
+        FiSectionRemovalProjection,
+    )
+    if removal:
+        expected_before = capture.projection.before_target
+        expected_after = None
+    elif is_facet:
         from lawvm.finland.replay_history_emission import (
             FiLandedMemberPayloadProjection,
         )
@@ -7007,7 +7091,25 @@ def _finland_parent_original_capture_storage_route(
         canonical_path,
     )
     is_insert = capture.normalized_operation.action is StructuralAction.INSERT
-    if is_insert:
+    if removal:
+        if (
+            capture.normalized_operation.action is not StructuralAction.REPEAL
+            or not canonical_path
+            or exact_target.path != canonical_path
+            or exact_target.before_node is not expected_before
+            or exact_target.after_node is not None
+            or before_storage_path is None
+            or after_storage_path is not None
+            or len(before_storage_path) < len(canonical_path)
+            or before_storage_path[-len(canonical_path) :] != canonical_path
+        ):
+            return (
+                None,
+                route_code,
+                "REPEAL removal capture must be uniquely routed only before the write",
+            )
+        storage_root_prefix = before_storage_path[: -len(canonical_path)]
+    elif is_insert:
         if (
             not canonical_path
             or exact_target.path != canonical_path
@@ -7045,6 +7147,37 @@ def _finland_parent_original_capture_storage_route(
             None,
             route_code,
             "original capture storage frame is not direct or one unlabeled body wrapper",
+        )
+    if removal:
+        if before_storage_path is None:
+            return (
+                None,
+                route_code,
+                "REPEAL removal capture has no routed target before the write",
+            )
+        before_storage_node = _finland_parent_unique_literal_storage_route_node(
+            captured_member.full_tree_before,
+            before_storage_path,
+            storage_root_prefix=storage_root_prefix,
+        )
+        if before_storage_node is None:
+            return (
+                None,
+                route_code,
+                "original storage route has a duplicate normalized edge or nonliteral path step before the write",
+            )
+        if before_storage_node is not expected_before:
+            return (
+                None,
+                endpoint_code,
+                "qualified original route endpoints are not the retained exact target references",
+            )
+        return storage_root_prefix, None, None
+    if after_storage_path is None:
+        return (
+            None,
+            route_code,
+            "non-INSERT capture has no routed target after the write",
         )
     after_storage_node = _finland_parent_unique_literal_storage_route_node(
         captured_member.full_tree_after,
@@ -7106,11 +7239,45 @@ def _finland_neutral_capture_correspondence_mismatch(
     from lawvm.core.semantic_types import FacetKind
     from lawvm.finland.replay_history_emission import (
         FiCarriedHeadingProjection,
+        FiItemParagraphRemovalProjection,
+        FiSectionRemovalProjection,
         FiLandedMemberPayloadProjection,
         FiUnassignedSparsePreserveProjection,
     )
 
     projection = capture.projection
+    if type(projection) is FiItemParagraphRemovalProjection:
+        if type(correspondence) is not ExactItemParagraphRemovalCorrespondence:
+            return (
+                "",
+                "proposed correspondence variant does not match the original capture projection",
+            )
+        if correspondence.payload_completeness is not projection.payload_completeness:
+            return (
+                ".payload_completeness",
+                "proposed correspondence did not retain the original completeness witness reference",
+            )
+        if (
+            correspondence.emitted_witness_rule_id
+            != capture.emitted_operation.witness_rule_id
+        ):
+            return (
+                ".emitted_witness",
+                "proposed item/paragraph removal correspondence does not name the original emitted witness rule",
+            )
+        return None
+    if type(projection) is FiSectionRemovalProjection:
+        if type(correspondence) is not ExactSectionRemovalCorrespondence:
+            return (
+                "",
+                "proposed correspondence variant does not match the original capture projection",
+            )
+        if correspondence.payload_completeness is not projection.payload_completeness:
+            return (
+                ".payload_completeness",
+                "proposed correspondence did not retain the original completeness witness reference",
+            )
+        return None
     if type(projection) is FiLandedMemberPayloadProjection:
         leaf = projection.target_path[-1][0] if projection.target_path else None
         if leaf == FacetKind.INTRO.value:
@@ -7265,6 +7432,8 @@ def check_finland_parent_neutral_original_copy(
     from lawvm.finland.replay_history_emission import (
         FiAppliedMemberEmissionCapture,
         FiCarriedHeadingProjection,
+        FiItemParagraphRemovalProjection,
+        FiSectionRemovalProjection,
         FiLandedMemberPayloadProjection,
         FiUnassignedSparsePreserveProjection,
     )
@@ -8559,6 +8728,8 @@ def check_finland_parent_neutral_original_copy(
                     )
                 if type(capture.projection) not in (
                     FiLandedMemberPayloadProjection,
+                    FiItemParagraphRemovalProjection,
+                    FiSectionRemovalProjection,
                     FiCarriedHeadingProjection,
                     FiUnassignedSparsePreserveProjection,
                 ):

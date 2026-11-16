@@ -1,7 +1,7 @@
 import datetime as dt
 from dataclasses import dataclass, replace as dc_replace
 from types import SimpleNamespace
-from typing import cast
+from typing import Literal, cast
 
 import pytest
 
@@ -14211,3 +14211,139 @@ def test_sparse_alakohta_parent_rejects_unclaimed_sibling_delta() -> None:
     )
     assert projections == ()
     assert reason == "exact_sparse_parent_recovery_source_child_missing"
+
+
+def test_true_removal_audit_authorization_is_exact_profile_only() -> None:
+    from lawvm.core.ir import IRNode, LegalAddress
+    from lawvm.core.observed_write_audit import (
+        CONSUMED_CHILD_PARENT_HOST_RULE_ID,
+        ObservedWriteAudit,
+    )
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.write_receipt import WriteReceipt
+    from lawvm.finland.apply_loop_state import AppliedPathState
+    from lawvm.finland.replay_history_emission import (
+        _exact_true_removal_audit_authorizes,
+    )
+
+    section_path = (("section", "5"),)
+    paragraph_path = (
+        ("section", "6"),
+        ("subsection", "2"),
+        ("paragraph", "4"),
+    )
+    removed = IRNode(kind=IRNodeKind.SECTION, label="5", text="removed")
+
+    def audit(
+        *,
+        status: Literal["clean", "qualified", "violation"] = "qualified",
+        rules: tuple[str, ...] = (CONSUMED_CHILD_PARENT_HOST_RULE_ID,),
+        observed_paths: tuple[tuple[tuple[str, str], ...], ...] = (
+            section_path,
+        ),
+    ) -> ObservedWriteAudit:
+        return ObservedWriteAudit(
+            op_id="op",
+            observed_changed_paths=observed_paths,
+            receipt_declared_paths=observed_paths,
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status=status,
+            matched_rule_ids=rules if status == "qualified" else (),
+        )
+
+    def receipt(
+        *,
+        bound_target_path: tuple[tuple[str, str], ...] = section_path,
+        landed_primary_path: tuple[tuple[str, str], ...] = section_path,
+        consumed_paths: tuple[tuple[tuple[str, str], ...], ...] = (
+            section_path,
+        ),
+        placeholder_created_paths: tuple[tuple[tuple[str, str], ...], ...] = (),
+        placeholder_consumed_paths: tuple[tuple[tuple[str, str], ...], ...] = (),
+    ) -> WriteReceipt:
+        return WriteReceipt(
+            op_id="op",
+            helper="test",
+            action="repeal",
+            bound_target_path=bound_target_path,
+            landed_primary_path=landed_primary_path,
+            consumed_paths=consumed_paths,
+            placeholder_created_paths=placeholder_created_paths,
+            placeholder_consumed_paths=placeholder_consumed_paths,
+        )
+
+    def state(
+        path,
+        *,
+        before=removed,
+        after=None,
+    ) -> AppliedPathState:
+        return AppliedPathState(path=path, before_node=before, after_node=after)
+
+    assert _exact_true_removal_audit_authorizes(
+        resolved_action_type="REPEAL",
+        target=LegalAddress(path=section_path),
+        receipt=receipt(),
+        audit=audit(),
+        target_state=state(section_path),
+        target_path=section_path,
+    )
+    assert _exact_true_removal_audit_authorizes(
+        resolved_action_type="REPEAL",
+        target=LegalAddress(path=(("section", "6"), ("subsection", "2"), ("item", "4"))),
+        receipt=receipt(
+            bound_target_path=paragraph_path,
+            landed_primary_path=paragraph_path,
+            consumed_paths=(paragraph_path,),
+        ),
+        audit=audit(observed_paths=(paragraph_path,)),
+        target_state=state(paragraph_path),
+        target_path=paragraph_path,
+    )
+
+    subsection_path = (("section", "5"), ("subsection", "1"))
+    assert not _exact_true_removal_audit_authorizes(
+        resolved_action_type="REPEAL",
+        target=LegalAddress(path=subsection_path),
+        receipt=receipt(
+            bound_target_path=subsection_path,
+            landed_primary_path=subsection_path,
+            consumed_paths=(subsection_path,),
+        ),
+        audit=audit(),
+        target_state=state(subsection_path),
+        target_path=subsection_path,
+    )
+    assert not _exact_true_removal_audit_authorizes(
+        resolved_action_type="REPEAL",
+        target=LegalAddress(path=section_path),
+        receipt=receipt(placeholder_consumed_paths=(section_path,)),
+        audit=audit(),
+        target_state=state(section_path),
+        target_path=section_path,
+    )
+    assert not _exact_true_removal_audit_authorizes(
+        resolved_action_type="REPEAL",
+        target=LegalAddress(path=section_path),
+        receipt=receipt(placeholder_created_paths=(section_path,)),
+        audit=audit(),
+        target_state=state(section_path),
+        target_path=section_path,
+    )
+    assert not _exact_true_removal_audit_authorizes(
+        resolved_action_type="REPEAL",
+        target=LegalAddress(path=section_path),
+        receipt=receipt(),
+        audit=audit(),
+        target_state=state(section_path, after=removed),
+        target_path=section_path,
+    )
+    assert not _exact_true_removal_audit_authorizes(
+        resolved_action_type="REPEAL",
+        target=LegalAddress(path=section_path),
+        receipt=receipt(),
+        audit=audit(status="clean"),
+        target_state=state(section_path),
+        target_path=section_path,
+    )

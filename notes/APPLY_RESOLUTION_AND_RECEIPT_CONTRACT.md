@@ -317,6 +317,22 @@ declared-but-unobserved writes, observed-outside-receipt writes, an actual
 Finland container-insert receipt, and a section relabel audit emitted through
 `apply_op`, plus a production-path missing-receipt rollback fire drill.
 
+Named audit allowance for legal-PIT true removal:
+`observed_write_audit.consumed_child_parent_host.v1`. A permanent
+payloadless whole-target REPEAL deletes the child, so the identity-pruned
+diff names the changed parent host (and, for one optional wrapper, its
+storage spelling) rather than the consumed child. The audit may map those
+host observations to the receipt's single consumed child only when the
+parent metadata is unchanged, exactly one child is removed at the exact
+position, the resulting children equal the after host, and
+`remove_at(before, storage_child_path) == after` proves the full tree.
+`qualified` is admitted only for that named rule and only by consumers that
+also carry the matching exact removal correspondence; the core
+`ExactSectionRemovalCorrespondence` / `ExactItemParagraphRemovalCorrespondence`
+checks bind the receipt, target state, storage frame and payloadless
+endpoints independently. A tombstone-landed repeal, a subsection/subitem
+removal, or any receipt with another effect does not qualify.
+
 ## 6. Occupancy transition contract
 
 Occupancy ENFORCEMENT waits for receipts (a gate that fires on declared

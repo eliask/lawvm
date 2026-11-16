@@ -583,3 +583,151 @@ def test_complete_section_replace_audit_refinement_is_keyword_only() -> None:
             canonicalized_observed_paths=canonicalized_paths,
             refinement_selected_paths=selected_paths,
         )
+
+
+def _repeal_receipt(child_path) -> WriteReceipt:
+    return WriteReceipt(
+        op_id="repeal_child",
+        helper="test",
+        action="repeal",
+        bound_target_path=child_path,
+        landed_primary_path=child_path,
+        consumed_paths=(child_path,),
+    )
+
+
+def _ambiguous_root(*sections: IRNode, second: IRNode | None = None) -> IRNode:
+    return _body(
+        IRNode(kind=IRNodeKind.HCONTAINER, children=sections),
+        IRNode(kind=IRNodeKind.HCONTAINER, children=() if second is None else (second,)),
+    )
+
+
+def test_observed_write_audit_maps_ambiguous_root_removal_to_consumed_child() -> None:
+    from lawvm.core.observed_write_audit import (
+        CONSUMED_CHILD_PARENT_HOST_RULE_ID,
+    )
+
+    child = (("section", "2"),)
+    before = _ambiguous_root(_section("1", "one"), _section("2", "two"))
+    after = _ambiguous_root(_section("1", "one"))
+
+    audit = build_observed_write_audit(
+        before,
+        after,
+        _repeal_receipt(child),
+        strip_root_prefix=(("hcontainer", ""),),
+    )
+
+    assert audit.audit_status == "qualified"
+    assert audit.observed_changed_paths == (child,)
+    assert audit.receipt_declared_paths == (child,)
+    assert audit.undeclared_paths == ()
+    assert audit.unobserved_declared_paths == ()
+    assert audit.matched_rule_ids == (CONSUMED_CHILD_PARENT_HOST_RULE_ID,)
+
+
+def test_observed_write_audit_maps_single_wrapper_removal_to_consumed_child() -> None:
+    from lawvm.core.observed_write_audit import (
+        CONSUMED_CHILD_PARENT_HOST_RULE_ID,
+    )
+
+    child = (("section", "2"),)
+    before = _wrapped(_section("1", "one"), _section("2", "two"))
+    after = _wrapped(_section("1", "one"))
+
+    audit = build_observed_write_audit(
+        before,
+        after,
+        _repeal_receipt(child),
+        strip_root_prefix=(("hcontainer", ""),),
+    )
+
+    assert audit.audit_status == "qualified"
+    assert audit.observed_changed_paths == (child,)
+    assert audit.undeclared_paths == ()
+    assert audit.unobserved_declared_paths == ()
+    assert audit.matched_rule_ids == (CONSUMED_CHILD_PARENT_HOST_RULE_ID,)
+
+
+def test_observed_write_audit_single_wrapper_removal_rejects_sibling_change() -> None:
+    child = (("section", "2"),)
+    before = _wrapped(_section("1", "one"), _section("2", "two"))
+    after = _wrapped(_section("1", "changed"))
+
+    audit = build_observed_write_audit(
+        before,
+        after,
+        _repeal_receipt(child),
+        strip_root_prefix=(("hcontainer", ""),),
+    )
+
+    assert audit.audit_status == "violation"
+    assert not audit.matched_rule_ids
+
+
+def test_observed_write_audit_root_removal_rule_rejects_extra_child_change() -> None:
+    child = (("section", "2"),)
+    before = _ambiguous_root(_section("1", "one"), _section("2", "two"))
+    after = _ambiguous_root(_section("1", "changed"))
+
+    audit = build_observed_write_audit(
+        before,
+        after,
+        _repeal_receipt(child),
+        strip_root_prefix=(("hcontainer", ""),),
+    )
+
+    assert audit.audit_status == "violation"
+    assert not audit.matched_rule_ids
+
+
+def test_observed_write_audit_root_removal_rule_rejects_changed_host_metadata() -> None:
+    child = (("section", "2"),)
+    before = _body(
+        IRNode(
+            kind=IRNodeKind.HCONTAINER,
+            attrs={},
+            children=(_section("1", "one"), _section("2", "two")),
+        ),
+    )
+    after = _body(
+        IRNode(
+            kind=IRNodeKind.HCONTAINER,
+            attrs={"changed": "1"},
+            children=(_section("1", "one"),),
+        ),
+    )
+
+    audit = build_observed_write_audit(
+        before,
+        after,
+        _repeal_receipt(child),
+        strip_root_prefix=(("hcontainer", ""),),
+    )
+
+    assert audit.audit_status == "violation"
+    assert not audit.matched_rule_ids
+
+
+def test_observed_write_audit_root_removal_rule_rejects_other_compartment_change() -> None:
+    child = (("section", "2"),)
+    before = _ambiguous_root(
+        _section("1", "one"),
+        _section("2", "two"),
+        second=_section("3", "three"),
+    )
+    after = _ambiguous_root(
+        _section("1", "one"),
+        second=_section("3", "changed"),
+    )
+
+    audit = build_observed_write_audit(
+        before,
+        after,
+        _repeal_receipt(child),
+        strip_root_prefix=(("hcontainer", ""),),
+    )
+
+    assert audit.audit_status == "violation"
+    assert not audit.matched_rule_ids

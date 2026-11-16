@@ -19,6 +19,9 @@ ObservedWriteAuditStatus = Literal["clean", "qualified", "violation"]
 COMPLETE_SECTION_REPLACE_AUDIT_REFINEMENT_PROFILE = (
     "observed_write_audit.complete_section_replace_raw_to_target.v1"
 )
+CONSUMED_CHILD_PARENT_HOST_RULE_ID = (
+    "observed_write_audit.consumed_child_parent_host.v1"
+)
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ObservedWriteAudit:
@@ -184,6 +187,26 @@ def build_observed_write_audit(
         *projected_paths,
         *unprojectable_paths,
     )
+    (
+        observed,
+        matched_rule_ids,
+        rule_consumed_observations,
+    ) = _consumed_child_parent_host_observation(
+        before,
+        after,
+        receipt,
+        observed,
+        strip_root_prefix=strip_root_prefix,
+    )
+    # A named rule that reinterprets one observed host as its consumed child
+    # also explains that observation when the projection could not place it.
+    # The rule has already proved the exact parent/child shape, so the alias
+    # ambiguity that made the raw coordinate unprojectable is resolved.
+    if rule_consumed_observations:
+        consumed_members = set(rule_consumed_observations)
+        unprojectable_paths = tuple(
+            path for path in unprojectable_paths if path not in consumed_members
+        )
     declared = receipt.declared_footprint
     declared_members = set(dedupe_tree_paths(declared))
     observed_members = set(dedupe_tree_paths(observed))
@@ -204,7 +227,9 @@ def build_observed_write_audit(
     )
     # A named rule id does not qualify a proper prefix. Exact path equality is
     # clean; every other footprint is a violation with the extra paths named.
-    if exact_clean:
+    if exact_clean and matched_rule_ids:
+        audit_status: ObservedWriteAuditStatus = "qualified"
+    elif exact_clean:
         audit_status: ObservedWriteAuditStatus = "clean"
         matched_rule_ids: tuple[str, ...] = ()
     else:
@@ -218,6 +243,93 @@ def build_observed_write_audit(
         unobserved_declared_paths=unobserved_declared,
         audit_status=audit_status,
         matched_rule_ids=matched_rule_ids,
+    )
+
+
+def _consumed_child_parent_host_observation(
+    before: IRNode | IRStatute,
+    after: IRNode | IRStatute,
+    receipt: WriteReceipt,
+    observed: TreePaths,
+    *,
+    strip_root_prefix: TreePath,
+) -> tuple[TreePaths, tuple[str, ...], TreePaths]:
+    """Map one consumed child observed at its changed parent host.
+
+    A legal-PIT removal deletes the child node, so the identity-pruned diff
+    names the parent whose child sequence changed. The receipt names the
+    consumed child. This rule is admitted only when the parent metadata is
+    unchanged, exactly one child is removed, and the receipt declares exactly
+    that child path.
+    """
+
+    if type(before) is not IRNode or type(after) is not IRNode:
+        return observed, (), ()
+    if receipt.action != "repeal" or len(receipt.consumed_paths) != 1:
+        return observed, (), ()
+    child_path = receipt.consumed_paths[0]
+    if not child_path:
+        return observed, (), ()
+    host_path = child_path[:-1]
+    observed_paths = dedupe_tree_paths(observed)
+    host_observations = {host_path}
+    if strip_root_prefix:
+        # A single wrapper produces the canonical host and its storage
+        # spelling together: the raw diff names the wrapper while the
+        # projection cannot drop the optional root coordinate unambiguously.
+        host_observations.add(strip_root_prefix + host_path)
+    if not observed_paths or not set(observed_paths) <= host_observations:
+        return observed, (), ()
+    if set(dedupe_tree_paths(receipt.declared_footprint)) != {child_path}:
+        return observed, (), ()
+    from lawvm.core import tree_ops
+
+    storage_host_path = strip_root_prefix + host_path
+    storage_child_path = strip_root_prefix + child_path
+    before_host = tree_ops.resolve(before, storage_host_path)
+    after_host = tree_ops.resolve(after, storage_host_path)
+    before_child = tree_ops.resolve(before, storage_child_path)
+    after_child = tree_ops.resolve(after, storage_child_path)
+    if (
+        before_host is None
+        or after_host is None
+        or before_child is None
+        or after_child is not None
+        or before_host.kind is not after_host.kind
+        or before_host.label != after_host.label
+        or before_host.text != after_host.text
+        or before_host.attrs != after_host.attrs
+    ):
+        return observed, (), ()
+    child_key = child_path[-1]
+    before_indices = tuple(
+        index
+        for index, child in enumerate(before_host.children)
+        if (child.kind.value, child.label or "") == child_key
+    )
+    if len(before_indices) != 1:
+        return observed, (), ()
+    (child_index,) = before_indices
+    expected_after_children = tuple(
+        child
+        for index, child in enumerate(before_host.children)
+        if index != child_index
+    )
+    if expected_after_children != after_host.children:
+        return observed, (), ()
+    # The host-level child comparison cannot distinguish duplicate wrapper
+    # coordinates.  Prove the consumed child removal reproduces the complete
+    # after state, so no sibling compartment carries an undeclared change.
+    expected_after = tree_ops.remove_at(before, storage_child_path)
+    if expected_after != after:
+        return observed, (), ()
+    consumed_observations = tuple(
+        path for path in observed_paths if path in host_observations
+    )
+    return (
+        (child_path,),
+        (CONSUMED_CHILD_PARENT_HOST_RULE_ID,),
+        consumed_observations,
     )
 
 
