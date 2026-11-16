@@ -15443,11 +15443,11 @@ def check_timeline_parent_composition_receiving(
             "source_slots",
             "the retained composition relation requires at least one source slot",
         )
-    if population.selection_residuals:
+    if any(row.blocking for row in population.selection_residuals):
         refuse(
             TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
             "selection_residuals",
-            "the selected parent population retains unresolved source-selection residuals",
+            "the selected parent population retains blocking source-selection residuals",
         )
     if (
         receiving_input.pre_process_state.to_ir_node()

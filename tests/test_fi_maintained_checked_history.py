@@ -1608,8 +1608,8 @@ def test_fi_parent_zero_wave_composition_activates_v11_retained_influence(
     assert type(verification) is TimelineOutputVerificationAgreement
 
 
-def test_2021_613_zero_wave_population_clears_cardinality_and_stops_at_selection_residuals() -> None:
-    """The plural v14 population is built before the independent selection gate."""
+def test_2021_613_nonblocking_selection_residual_reaches_member_emission_gate() -> None:
+    """A non-blocking selection residual is retained, not treated as blocking."""
 
     if not _farchive_available():
         pytest.skip(
@@ -1622,7 +1622,10 @@ def test_2021_613_zero_wave_population_clears_cardinality_and_stops_at_selection
             request=ReplayXmlRequest(parent_id="2021/613", quiet=True)
         )
     disagreement = exc.value.evidence.disagreement
-    assert disagreement.path == "selection_residuals"
+    assert disagreement.path == (
+        "source_terminals[0].execution_evidence."
+        "unresolved_member_emission_population"
+    )
 
 
 def test_ordinary_influence_only_retains_attempted_process_custody_or_refuses(

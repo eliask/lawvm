@@ -1956,7 +1956,10 @@ def parent_candidate_outside_ordinary_composition_eligible(
     )
     if all_outside and positive_retained_accounts < 2:
         return False
-    if expected_population.selection_residuals:
+    if any(
+        residual.blocking
+        for residual in expected_population.selection_residuals
+    ):
         return False
     if type(expected_population) is not FinlandParentSourcePopulation:
         raise TypeError("Outside-ordinary eligibility requires the exact frozen population")
@@ -2134,12 +2137,15 @@ def check_finland_parent_outside_ordinary_composition_receiving(
     ) is not TimelineParentCompilerInputRelation:
         raise TypeError("Outside-ordinary receiver requires exact prepared-input proposal")
     findings: list[FinlandParentReceivingFinding] = []
-    if expected_population.selection_residuals:
+    if any(
+        residual.blocking
+        for residual in expected_population.selection_residuals
+    ):
         _append_parent_receiving_finding(
             findings,
             FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED,
             "source_slots.selection_residuals",
-            "Outside-ordinary arm refuses parent populations with unresolved source-selection residuals",
+            "Outside-ordinary arm refuses parent populations with blocking source-selection residuals",
         )
     if not parent_candidate_outside_ordinary_composition_eligible(
         expected_population=expected_population,
