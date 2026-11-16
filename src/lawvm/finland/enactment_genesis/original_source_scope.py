@@ -814,6 +814,28 @@ def _source_scope_from_original(
         for row in composition.whole_work_original.sections
         if row.section_occurrence_id in assignments
     }
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
+    )
+
+    if (
+        account is not None
+        and account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE
+        and account.rich_source_scope_root
+    ):
+        from lawvm.finland.enactment_genesis.rich_inline_source_scope import (
+            produce_rich_inline_source_scope_evidence,
+            rich_inline_section_roots,
+        )
+
+        rich = produce_rich_inline_source_scope_evidence(
+            original, composition.observation_genesis
+        )
+        if rich.evidence_root == account.rich_source_scope_root:
+            for key, section_root in rich_inline_section_roots(rich).items():
+                if key not in legal_sections:
+                    legal_sections[key] = section_root
     def append_units(
         *,
         locator: str | None,

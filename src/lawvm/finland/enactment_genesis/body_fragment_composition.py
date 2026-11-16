@@ -601,6 +601,7 @@ class FinlandBaseBodyFragmentComputation:
         """The current source owner, shared with cut-4 and citation."""
         from lawvm.finland.enactment_genesis.fragment_programme_claims import (
             FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
             FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
             FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
         )
@@ -610,6 +611,7 @@ class FinlandBaseBodyFragmentComputation:
             and self.fpcp.profile_id
             in (
                 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+                FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
                 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
                 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
             )
@@ -2833,7 +2835,15 @@ def _plain_section_source_scope(request, genesis, cut2, cut3):
     )
 
 
-def _plain_section_claim_profile(expected_profile: str, cut2, cut3, *, nested: bool) -> str:
+def _plain_section_claim_profile(
+    expected_profile: str,
+    cut2,
+    cut3,
+    *,
+    nested: bool,
+    genesis,
+    allow_rich_successor: bool,
+) -> str:
     """Use the source-scope profile when cut2 and cut3 produced plain sections.
 
     Source5 stays on its own selector. This does not send another statute
@@ -2841,16 +2851,28 @@ def _plain_section_claim_profile(expected_profile: str, cut2, cut3, *, nested: b
     """
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
     )
 
     if (
-        not nested
+        allow_rich_successor
+        and not nested
         and expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
         and cut2.outcome is FragmentElaborationOutcome.PRODUCED
         and cut3.outcome is ContributionConstructionOutcome.PRODUCED
         and tuple(cut2.account.assignments)
     ):
+        from lawvm.finland.enactment_genesis.rich_inline_source_scope import (
+            produce_rich_inline_source_scope_evidence,
+        )
+
+        if allow_rich_successor and produce_rich_inline_source_scope_evidence(
+            genesis.request, genesis
+        ).bindings:
+            return (
+                FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE
+            )
         return FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
     return expected_profile
 
@@ -2864,12 +2886,19 @@ def _expected_programme_profile(
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
     )
 
     if checked_account_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY:
         return FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+    if checked_account_profile_id in (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
+    ):
+        return checked_account_profile_id
     if checked_account_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4 and not nested:
         return FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
     if checked_account_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
@@ -2973,11 +3002,15 @@ def _receive_exact_claim_account(
             )
         else:
             from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+                FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
                 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
             )
 
             source_scope = None
-            if expected_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE:
+            if expected_profile_id in (
+                FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+                FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
+            ):
                 # A public checker must not reseal cut 3. The caller passes the
                 # already-computed subject it is checking.
                 if cut3 is None:
@@ -3999,6 +4032,7 @@ def _compute_finland_body_fragment_composition(
         genesis = observation_genesis
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
@@ -4030,11 +4064,19 @@ def _compute_finland_body_fragment_composition(
     cut2 = _seal_cut2(request, genesis, original_inputs=original_inputs)
     cut3 = _seal_cut3(request, genesis, cut2, original_inputs=original_inputs)
     expected_profile = _plain_section_claim_profile(
-        expected_profile, cut2, cut3, nested=nested,
+        expected_profile,
+        cut2,
+        cut3,
+        nested=nested,
+        genesis=genesis,
+        allow_rich_successor=checked_account_profile_id is None,
     )
     unavailable = None
     plain_source_scope = None
-    if expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE:
+    if expected_profile in (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
+    ):
         plain_source_scope = _plain_section_source_scope(request, genesis, cut2, cut3)
     if expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST:
         cut4 = _seal_cut4_from_account(request, genesis, cut2, cut3, ready_account=None)
@@ -4217,9 +4259,9 @@ def _compute_finland_body_fragment_composition(
         fpcp=fpcp,
         whole_work_original=whole_work_original,
     )
-    checked_programme_profile = modern or (
-        expected_profile
-        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
+    checked_programme_profile = modern or expected_profile in (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
     )
     if (
         checked_programme_profile
@@ -4442,6 +4484,7 @@ def _check_finland_body_fragment_composition(
     violations: list[FragmentCompositionCheckViolation] = []
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
@@ -4451,12 +4494,14 @@ def _check_finland_body_fragment_composition(
         computation.cut2,
         computation.cut3,
         nested=reentered,
+        genesis=computation.observation_genesis,
+        allow_rich_successor=checked_account_profile_id is None,
     )
     body9 = expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
     modern = expected_profile in (FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5)
-    plain_scope_profile = (
-        expected_profile
-        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
+    plain_scope_profile = expected_profile in (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
     )
     composition_profile = FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1 if body9 else FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1
     pairing = (

@@ -150,6 +150,7 @@ def _reseal_account_dispositions(
         outcome=account.outcome,
         span_disposition_records=account.span_disposition_records,
         span_supersession=account.span_supersession,
+        rich_source_scope_root=account.rich_source_scope_root,
     )
     return replace(
         account,

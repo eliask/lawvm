@@ -153,6 +153,9 @@ FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION = (
 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE = (
     "fi_fragment_programme_claim_population_v1/plain_section_source_scope_v1"
 )
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE = (
+    "fi_fragment_programme_claim_population_v1/plain_section_rich_source_scope_v1"
+)
 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE = (
     "fi_fragment_programme_claim_population_v1/span_table_evidence_v1"
 )
@@ -906,6 +909,7 @@ class FragmentProgrammeClaimAccount:
     span_supersession: SpanSupersessionRecord | None = None
     table_extensions: tuple["GridEvidenceExtensionV1", ...] = ()
     payment_list_extensions: tuple["ListEvidenceExtensionV1", ...] = ()
+    rich_source_scope_root: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1185,6 +1189,7 @@ def fragment_programme_claim_account_root_for(
     table_extensions: tuple["GridEvidenceExtensionV1", ...] = (),
     payment_list_extensions: tuple["ListEvidenceExtensionV1", ...] = (),
     heading_construction_rows: tuple[DispositionHashRow, ...] = (),
+    rich_source_scope_root: str | None = None,
 ) -> str:
     _list_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE
     _table_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE
@@ -1334,6 +1339,14 @@ def fragment_programme_claim_account_root_for(
             payload["source_construction_root"] = _source_construction_evidence_root(heading_construction_rows)
             return leaf_hash("fi.fpcp.account.source_construction.v2", payload)
         return leaf_hash("fi.fpcp.account.table_list_evidence.v1", payload)
+    if (
+        profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE
+    ):
+        if not rich_source_scope_root:
+            raise ValueError("fpcp_rich_source_scope_missing")
+        payload["rich_source_scope_root"] = rich_source_scope_root
+        return leaf_hash("fi.fpcp.account.plain_section_rich_source_scope.v1", payload)
     return leaf_hash("fi.fpcp.account", payload)
 
 
@@ -4240,6 +4253,7 @@ def produce_fragment_programme_claims(
         dispositions.extend(rows)
         residuals.extend(named)
 
+    rich_source_scope_root: str | None = None
     if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES:
         dispositions = _apply_f9_premises(
             request,
@@ -4326,6 +4340,50 @@ def produce_fragment_programme_claims(
         active_profile = (
             FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
         )
+    elif (
+        profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE
+    ):
+        if source_scope is None:
+            raise ValueError(
+                "plain-section rich source-scope FPCP requires its qualified source scope"
+            )
+        from lawvm.finland.enactment_genesis.rich_inline_source_scope import (
+            apply_rich_inline_source_scope_overlay,
+            produce_rich_inline_source_scope_evidence,
+        )
+
+        dispositions = _apply_f9_then_j2_profile_conjunction(
+            request,
+            atoms,
+            dispositions,
+            tuple(occurrences),
+        )
+        dispositions = _apply_plain_section_source_scope_overlay(
+            request,
+            atoms,
+            dispositions,
+            source_scope,
+        )
+        rich_evidence = produce_rich_inline_source_scope_evidence(
+            request, genesis
+        )
+        dispositions = apply_rich_inline_source_scope_overlay(
+            request,
+            atoms,
+            dispositions,
+            rich_evidence,
+        )
+        dispositions = _apply_commencement_grouping_lemma(
+            request,
+            atoms,
+            dispositions,
+            tuple(occurrences),
+        )
+        rich_source_scope_root = rich_evidence.evidence_root
+        active_profile = (
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE
+        )
     else:
         active_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
 
@@ -4341,6 +4399,7 @@ def produce_fragment_programme_claims(
         residuals=residuals,
         span_records=span_records,
         span_supersession=span_supersession,
+        rich_source_scope_root=rich_source_scope_root,
     )
 
 
@@ -4385,6 +4444,7 @@ def _assemble_fpcp_account(
     payment_list_extensions: tuple["ListEvidenceExtensionV1", ...] = (),
     heading_construction_rows: tuple[DispositionHashRow, ...] = (),
     member_assignments: "tuple[FragmentCandidateAssignmentRow, ...] | None" = None,
+    rich_source_scope_root: str | None = None,
 ) -> FragmentProgrammeClaimAccount:
     """Shared canonical rollup; supplies no table meaning or relation decision."""
     # Supersede only the checked atom/relation occurrence, before family-id
@@ -4588,6 +4648,7 @@ def _assemble_fpcp_account(
         table_extensions=table_extensions,
         payment_list_extensions=payment_list_extensions,
         heading_construction_rows=heading_construction_rows,
+        rich_source_scope_root=rich_source_scope_root,
     )
     return FragmentProgrammeClaimAccount(
         profile_id=active_profile,
@@ -4612,6 +4673,7 @@ def _assemble_fpcp_account(
         span_supersession=span_supersession,
         table_extensions=table_extensions,
         payment_list_extensions=payment_list_extensions,
+        rich_source_scope_root=rich_source_scope_root,
     )
 
 
@@ -4772,6 +4834,7 @@ def check_fragment_programme_claims(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
     ):
         violations.append(FpcpCheckViolation.PROFILE_MISMATCH)
 
@@ -4885,9 +4948,9 @@ def check_fragment_programme_claims(
             violations.append(FpcpCheckViolation.ATOM_TOTALITY)
         if account.span_supersession != span_overlay.supersession:
             violations.append(FpcpCheckViolation.ATOM_TOTALITY)
-    elif (
-        account.profile_id
-        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
+    elif account.profile_id in (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
     ):
         if source_scope is None:
             violations.append(FpcpCheckViolation.PROFILE_MISMATCH)
@@ -4904,6 +4967,26 @@ def check_fragment_programme_claims(
                 baseline_rows,
                 source_scope,
             )
+            if (
+                account.profile_id
+                == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE
+            ):
+                from lawvm.finland.enactment_genesis.rich_inline_source_scope import (
+                    apply_rich_inline_source_scope_overlay,
+                    produce_rich_inline_source_scope_evidence,
+                )
+
+                rich_evidence = produce_rich_inline_source_scope_evidence(
+                    request, genesis
+                )
+                if account.rich_source_scope_root != rich_evidence.evidence_root:
+                    violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+                baseline_rows = apply_rich_inline_source_scope_overlay(
+                    request,
+                    expected_atoms,
+                    baseline_rows,
+                    rich_evidence,
+                )
             baseline_rows = _apply_commencement_grouping_lemma(
                 request,
                 expected_atoms,
@@ -4919,9 +5002,9 @@ def check_fragment_programme_claims(
     conjunction_profile = account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION
     successor_profile = account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
     span_profile = account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION
-    plain_scope_profile = (
-        account.profile_id
-        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE
+    plain_scope_profile = account.profile_id in (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
     )
     for row in account.atom_dispositions:
         expected_row = expected_dispositions.get((row.atom_id, row.relation_id))
@@ -5248,6 +5331,7 @@ def check_fragment_programme_claims(
         outcome=account.outcome,
         span_disposition_records=account.span_disposition_records,
         span_supersession=account.span_supersession,
+        rich_source_scope_root=account.rich_source_scope_root,
     )
     if account.account_root != expected_account_root:
         violations.append(FpcpCheckViolation.ACCOUNT_ROOT)
@@ -5500,6 +5584,7 @@ def _recomputed_account_root(account: FragmentProgrammeClaimAccount) -> str:
         table_extensions=account.table_extensions,
         payment_list_extensions=account.payment_list_extensions,
         heading_construction_rows=_heading_construction_projection(account.atom_dispositions),
+        rich_source_scope_root=account.rich_source_scope_root,
     )
 
 
@@ -5671,12 +5756,14 @@ def compute_fragment_programme_claims(
                 span_supersession=account.span_supersession,
                 table_extensions=account.table_extensions,
                 payment_list_extensions=account.payment_list_extensions,
+                rich_source_scope_root=account.rich_source_scope_root,
             ),
             outcome=outcome,
             span_disposition_records=account.span_disposition_records,
             span_supersession=account.span_supersession,
             table_extensions=account.table_extensions,
             payment_list_extensions=account.payment_list_extensions,
+            rich_source_scope_root=account.rich_source_scope_root,
         )
     elif violations and outcome is FragmentProgrammeClaimOutcome.WITHHELD:
         # Keep inspectable WITHHOLD account; surface violations on computation.

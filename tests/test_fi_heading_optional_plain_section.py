@@ -14,6 +14,7 @@ from lawvm.finland.enactment_genesis.compute import (
     compute_finland_enactment_genesis,
 )
 from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE,
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
     FPCP_IRREL_CONCLUSIONS_FRAME_V1,
     FPCP_IRREL_DOCUMENT_IDENTITY_V1,
@@ -26,9 +27,14 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     TEMPORAL_APPLICABILITY_POPULATION,
     AtomDispositionKind,
     FragmentProgrammeClaimOutcome,
+    FpcpCheckViolation,
     TemporalExpressionKind,
+    check_fragment_programme_claims,
     _source_bytes_from_request,
     reconstruct_coverage_atoms,
+)
+from lawvm.finland.enactment_genesis.rich_inline_source_scope import (
+    produce_rich_inline_source_scope_evidence,
 )
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
     FragmentCompositionOutcome,
@@ -66,6 +72,7 @@ from lawvm.finland.source_model import content_digest_witness
 from lawvm.finland.transparent_store import TransparentCorpusStore
 from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
     WholeWorkOriginalConsumptionStatus,
+    WholeWorkOriginalWithholdReason,
 )
 
 
@@ -786,4 +793,98 @@ def test_2022_1169_plain_scope_applies_fixed_date_commencement_grouping_lemma() 
         and row.irrelevance_rule_id
         == FPCP_IRREL_GROUPING_ADMITTED_FIXED_DATE_COMMENCEMENT_V1
         for row in composition.fpcp.account.atom_dispositions
+    )
+
+
+def test_2022_1169_rich_inline_scope_consumes_only_cue_free_atoms() -> None:
+    request = _request("2022/1169", FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1)
+    composition = body.compute_finland_body_fragment_composition(request)
+    assert composition.fpcp is not None
+    account = composition.fpcp.account
+    assert (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_RICH_SOURCE_SCOPE
+    )
+    assert account.rich_source_scope_root
+
+    evidence = produce_rich_inline_source_scope_evidence(
+        request, composition.observation_genesis
+    )
+    assert len(evidence.bindings) == 10
+    assert {row.section_eid for row in evidence.bindings} == {
+        "sec_1",
+        "sec_2",
+        "sec_4",
+    }
+    plain_eids = {
+        row.source_section_eid
+        for row in composition.observation_genesis.elaboration.account.plain_section_content.contributions
+    }
+    assert "sec_1" not in plain_eids
+    assert {"sec_2", "sec_4"} <= plain_eids
+
+    grouping_residuals = [
+        row
+        for row in account.atom_dispositions
+        if row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+        and row.disposition.name.startswith("RESIDUAL")
+    ]
+    assert len(grouping_residuals) == 1
+    residual = grouping_residuals[0]
+    assert residual.residual_id == "fpcp_cue_directed_dependency_edellyttaen_v1"
+    atom = next(
+        row for row in account.coverage_atoms if row.atom_id == residual.atom_id
+    )
+    assert atom.section_eid == "sec_6"
+
+    from dataclasses import replace
+
+    source_scope = body._plain_section_source_scope(
+        request,
+        composition.observation_genesis,
+        composition.cut2,
+        composition.cut3,
+    )
+    forged = replace(
+        account,
+        rich_source_scope_root="sha256:" + "0" * 64,
+    )
+    violations = check_fragment_programme_claims(
+        request,
+        composition.observation_genesis,
+        forged,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+        source_scope=source_scope,
+    )
+    assert FpcpCheckViolation.ATOM_TOTALITY in violations
+
+
+def test_2022_1169_rich_handoff_reaches_checked_origin_consumer() -> None:
+    store = get_corpus_store(readonly=True)
+    assert type(store) is TransparentCorpusStore
+    try:
+        capture = store.capture_original_source_population("2022/1169")
+    finally:
+        store.close()
+    request = _request("2022/1169", FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1)
+    composition = body.compute_finland_body_fragment_composition(request)
+    scope_request = OriginalSourceScopeRequest(
+        original=request,
+        capture=capture,
+        claimed_product=(
+            SourceRegimeProductKind.FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED
+        ),
+    )
+    source_scope = _source_scope_from_original(scope_request, composition)
+    assert source_scope.blockers == ()
+    result = consume_full_scope_whole_work_original(
+        scope_request,
+        composition,
+        source_scope,
+    )
+    assert result.consumption_status is WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert (
+        result.withhold_reason
+        is WholeWorkOriginalWithholdReason.CHECKED_ORIGIN_UNQUALIFIED
     )
