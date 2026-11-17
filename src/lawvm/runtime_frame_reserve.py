@@ -41,8 +41,6 @@ object is about ``RESERVED_STACK_BYTES`` large. It happens at most once per
 reserved call and is released with the traceback.
 """
 
-from __future__ import annotations
-
 import types
 from collections.abc import Callable
 

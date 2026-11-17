@@ -113,6 +113,9 @@ _SHARED_SEMANTIC_MODULES = frozenset(
     }
 )
 
+# Console-script wrappers that only place a frame and call the real CLI.
+_TOOLING_ENTRY_MODULES = frozenset({"lawvm.runtime_frame_reserve"})
+
 _HARD_ZERO_RESIDUAL_KINDS = frozenset(
     {
         "unknown_profile",
@@ -208,6 +211,8 @@ def assign_primary_profile(
 
     if top == "tools" or module == "lawvm.tools":
         return "tooling", "package.tools"
+    if module in _TOOLING_ENTRY_MODULES:
+        return "tooling", "entry_wrapper"
     if leaf == "cli" and top in _SEMANTIC_OWNER_TOP_LEVEL:
         return "tooling", "frontend_cli_adapter"
     if top == "core" or module == "lawvm.core":

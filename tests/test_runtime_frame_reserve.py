@@ -5,8 +5,6 @@ runs under the reservation (``tests/conftest.py``), so it cannot host the
 unreserved control.
 """
 
-from __future__ import annotations
-
 import subprocess
 import sys
 
