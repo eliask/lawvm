@@ -2858,6 +2858,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_checked_history_later_consumers.py",
         "test_timeline_input_occurrence_ref.py",
         "test_timeline_frozen_output_product.py",
+        "test_timeline_frozen_output_section_species.py",
+        "test_timeline_finish_work_counts.py",
         # Indexed ownership is not reclassified, and anchors do not invent children.
         "test_timeline_ownership_collision.py",
         "test_timeline_exact_anchor.py",
