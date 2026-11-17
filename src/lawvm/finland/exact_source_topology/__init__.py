@@ -14,8 +14,10 @@ from lawvm.finland.exact_source_topology.account import (
     SourceTopologyOutcome,
 )
 from lawvm.finland.exact_source_topology.check import (
+    ExactSourceTopologyCheckResult,
     ExactSourceTopologyCheckViolation,
     check_finland_exact_source_topology,
+    exact_source_topology_check_violations_for,
 )
 from lawvm.finland.exact_source_topology.compute import (
     compute_finland_exact_source_topology,
@@ -44,6 +46,7 @@ from lawvm.finland.exact_source_topology.syntax import (
 )
 
 __all__ = (
+    "ExactSourceTopologyCheckResult",
     "ExactSourceTopologyCheckViolation",
     "FI_EXACT_SOURCE_SYNTAX_FREEZE_ORIGINAL_ENACTMENT_V0",
     "FI_EXACT_SOURCE_TOPOLOGY_ORIGINAL_ENACTMENT_AKN_V0",
@@ -66,6 +69,7 @@ __all__ = (
     "admit_finland_frozen_source_syntax",
     "check_finland_exact_source_topology",
     "compute_finland_exact_source_topology",
+    "exact_source_topology_check_violations_for",
     "make_exact_source_topology_request",
     "make_owned_byte_row",
 )

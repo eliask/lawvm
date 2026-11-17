@@ -881,7 +881,7 @@ def test_foreign_premise_topology_rejected_despite_copied_bss_roots() -> None:
     )
     foreign_comp = compute_finland_exact_source_topology(spliced)
     # Topology-local checker accepts its own fixed premise.
-    assert check_finland_exact_source_topology(spliced, foreign_comp) == ()
+    assert check_finland_exact_source_topology(spliced, foreign_comp).violations == ()
     assert spliced.selected_uses != home_bss.request.selected_uses
 
     draft = compute_finland_enactment_genesis(
@@ -1178,7 +1178,7 @@ def test_topology_computation_root_mismatch_preserved_in_consumer_evidence() -> 
     )
     upstream = check_finland_exact_source_topology(
         bad_topology.request, bad_topology
-    )
+    ).violations
     assert ExactSourceTopologyCheckViolation.COMPUTATION_ROOT_MISMATCH in upstream
     hostile = make_enactment_genesis_request(
         tip_pin=request.tip_pin,
@@ -1206,7 +1206,7 @@ def test_topology_account_root_mismatch_preserved_in_consumer_evidence() -> None
     )
     upstream = check_finland_exact_source_topology(
         bad_topology.request, bad_topology
-    )
+    ).violations
     assert ExactSourceTopologyCheckViolation.ACCOUNT_ROOT_MISMATCH in upstream
     hostile = make_enactment_genesis_request(
         tip_pin=request.tip_pin,
@@ -1237,7 +1237,7 @@ def test_heterogeneous_request_root_mismatch_owners_both_survive() -> None:
     )
     upstream = check_finland_exact_source_topology(
         bad_topology.request, bad_topology
-    )
+    ).violations
     assert any(
         v is ExactSourceTopologyCheckViolation.REQUEST_ROOT_MISMATCH
         for v in upstream
@@ -3247,7 +3247,7 @@ def test_transport_attempt_reorder_preserves_observation_root() -> None:
             owned_bytes_by_revision={"rev:a": payload, "rev:b": payload},
         )
     )
-    assert check_finland_exact_source_topology(topo.request, topo) == ()
+    assert check_finland_exact_source_topology(topo.request, topo).violations == ()
     assert len(topo.account.attempts) >= 2
     permuted_attempts = topo.account.attempts[::-1]
     assert tuple(a.revision_id for a in permuted_attempts) != tuple(
@@ -3281,7 +3281,7 @@ def test_transport_attempt_reorder_preserves_observation_root() -> None:
             topology_root=topology_root,
         ),
     )
-    assert check_finland_exact_source_topology(revtopo.request, revtopo) == ()
+    assert check_finland_exact_source_topology(revtopo.request, revtopo).violations == ()
     facets = []
     for source in (topo, revtopo):
         req = make_enactment_genesis_request(

@@ -9,6 +9,7 @@ Region classification is derived here from declarative profile constants only;
 it is not shared as an executable dispatch with the producer.
 """
 
+from dataclasses import InitVar, dataclass, field
 from enum import StrEnum
 
 from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
@@ -91,6 +92,67 @@ class ExactSourceTopologyCheckViolation(StrEnum):
     INVENTED_ATTEMPT_ON_EMPTY_SELECTION = "invented_attempt_on_empty_selection"
     ACCOUNT_FLAG_MISMATCH = "account_flag_mismatch"
     REFUSAL_POPULATION_PRESENT = "refusal_population_present"
+
+
+_EXACT_SOURCE_TOPOLOGY_CHECK_SEAL = object()
+
+
+@dataclass(frozen=True, slots=True)
+class ExactSourceTopologyCheckResult:
+    """Independent topology-check violations bound to one checked subject.
+
+    Minted only by ``check_finland_exact_source_topology``. A later step of the
+    same computation may consume it through
+    ``exact_source_topology_check_violations_for``, which refuses a result
+    checked over any other computation object. Non-granting evidence; an empty
+    ``violations`` tuple is not a permit.
+    """
+
+    request: FinlandExactSourceTopologyRequest = field(compare=False, repr=False)
+    computation: FinlandExactSourceTopologyComputation = field(
+        compare=False, repr=False
+    )
+    request_root: str
+    computation_root: str
+    topology_root: str | None
+    violations: tuple[ExactSourceTopologyCheckViolation, ...]
+    _seal: InitVar[object]
+
+    def __post_init__(self, _seal: object) -> None:
+        if _seal is not _EXACT_SOURCE_TOPOLOGY_CHECK_SEAL:
+            raise TypeError(
+                "ExactSourceTopologyCheckResult is minted only by "
+                "check_finland_exact_source_topology"
+            )
+
+    def __bool__(self) -> bool:
+        raise TypeError(
+            "ExactSourceTopologyCheckResult has no truth value; read .violations"
+        )
+
+
+def exact_source_topology_check_violations_for(
+    result: ExactSourceTopologyCheckResult,
+    computation: FinlandExactSourceTopologyComputation,
+) -> tuple[ExactSourceTopologyCheckViolation, ...]:
+    """Return ``result.violations`` only when it checked exactly ``computation``.
+
+    The result must be the checker-minted carrier for this computation object
+    against its own embedded request, with the roots it held when checked.
+    Anything else raises: a step never consumes a check of another subject.
+    """
+    if (
+        type(result) is not ExactSourceTopologyCheckResult
+        or result.computation is not computation
+        or result.request is not computation.request
+        or result.request_root != computation.request.request_root
+        or result.computation_root != computation.computation_root
+        or result.topology_root != computation.topology_root
+    ):
+        raise ValueError(
+            "exact source-topology check result is not bound to this computation"
+        )
+    return result.violations
 
 
 def _checker_carrier_region_kind(
@@ -793,7 +855,7 @@ def _verify_selected_use_correspondence(
 def check_finland_exact_source_topology(
     request: FinlandExactSourceTopologyRequest,
     computation: FinlandExactSourceTopologyComputation,
-) -> tuple[ExactSourceTopologyCheckViolation, ...]:
+) -> ExactSourceTopologyCheckResult:
     """Return independent violations for ``computation`` against ``request``."""
     violations: list[ExactSourceTopologyCheckViolation] = []
     account = computation.account
@@ -1048,4 +1110,12 @@ def check_finland_exact_source_topology(
     if computation.computation_root != expected_computation_root:
         violations.append(ExactSourceTopologyCheckViolation.COMPUTATION_ROOT_MISMATCH)
 
-    return tuple(dict.fromkeys(violations))
+    return ExactSourceTopologyCheckResult(
+        request=request,
+        computation=computation,
+        request_root=request.request_root,
+        computation_root=computation.computation_root,
+        topology_root=computation.topology_root,
+        violations=tuple(dict.fromkeys(violations)),
+        _seal=_EXACT_SOURCE_TOPOLOGY_CHECK_SEAL,
+    )

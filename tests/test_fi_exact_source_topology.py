@@ -108,7 +108,7 @@ def test_ordinary_akn_act_produces_closed_topology() -> None:
     assert computation.outcome is SourceTopologyOutcome.PRODUCED
     assert computation.topology_root is not None
     assert computation.account.in_population_count >= 2  # body + section
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
 
 
 def test_innermost_carrier_attachments_override_body() -> None:
@@ -129,7 +129,7 @@ def test_innermost_carrier_attachments_override_body() -> None:
     )
     assert section.region is SourceRegionKind.ATTACHMENTS
     assert section.channel is SourcePopulationChannel.IN_POPULATION
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
 
 
 def test_dual_body_both_retained_with_markers() -> None:
@@ -152,7 +152,7 @@ def test_dual_body_both_retained_with_markers() -> None:
     markers = {body.carrier_marker for body in bodies}
     assert SourceCarrierMarker.PRIMARY_BODY in markers
     assert SourceCarrierMarker.NESTED_OR_REPEATED_BODY in markers
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
 
 
 def test_doctype_withheld_via_parser_docinfo() -> None:
@@ -165,7 +165,7 @@ def test_doctype_withheld_via_parser_docinfo() -> None:
     assert all(
         attempt.occurrences == () for attempt in computation.account.attempts
     )
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
 
 
 def test_cdata_doctype_lookalike_does_not_refuse() -> None:
@@ -179,7 +179,7 @@ def test_cdata_doctype_lookalike_does_not_refuse() -> None:
     assert admission.kind is FrozenSyntaxAdmissionKind.ADMITTED
     request, computation = _bss_and_topology(payload, work_id="lab/cdata")
     assert computation.outcome is SourceTopologyOutcome.PRODUCED
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
 
 
 def test_malformed_xml_withheld_not_unavailable() -> None:
@@ -188,7 +188,7 @@ def test_malformed_xml_withheld_not_unavailable() -> None:
     assert admission.kind is FrozenSyntaxAdmissionKind.WITHHELD_MALFORMED
     request, computation = _bss_and_topology(payload, work_id="lab/malformed")
     assert computation.outcome is SourceTopologyOutcome.WITHHELD
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
 
 
 def test_empty_selection_unavailable_zero_attempts() -> None:
@@ -208,7 +208,7 @@ def test_empty_selection_unavailable_zero_attempts() -> None:
     assert computation.outcome is SourceTopologyOutcome.UNAVAILABLE
     assert computation.account.attempts == ()
     assert computation.account.empty_selection is True
-    assert check_finland_exact_source_topology(topology_request, computation) == ()
+    assert check_finland_exact_source_topology(topology_request, computation).violations == ()
 
 
 def test_digest_mismatch_contradicted() -> None:
@@ -254,7 +254,7 @@ def test_digest_mismatch_contradicted() -> None:
     )
     computation = compute_finland_exact_source_topology(request)
     assert computation.outcome is SourceTopologyOutcome.CONTRADICTED
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
 
 
 def test_checker_rejects_subset_account() -> None:
@@ -262,7 +262,7 @@ def test_checker_rejects_subset_account() -> None:
         '<section eId="s1"/><section eId="s2"/>'
     )
     request, honest = _bss_and_topology(payload)
-    assert check_finland_exact_source_topology(request, honest) == ()
+    assert check_finland_exact_source_topology(request, honest).violations == ()
     attempt = honest.account.attempts[0]
     # Drop one in-population occurrence and reseal roots (hostile subset).
     kept = tuple(attempt.occurrences[:-1])
@@ -334,7 +334,7 @@ def test_checker_rejects_subset_account() -> None:
             topology_root=None,
         ),
     )
-    violations = check_finland_exact_source_topology(request, hostile)
+    violations = check_finland_exact_source_topology(request, hostile).violations
     assert ExactSourceTopologyCheckViolation.POPULATION_SUBSET in violations
 
 
@@ -460,7 +460,7 @@ def test_aggregate_priority_contradicted_over_withheld() -> None:
     )
     computation = compute_finland_exact_source_topology(request)
     assert computation.outcome is SourceTopologyOutcome.CONTRADICTED
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
 
 
 def _reseal_attempt(attempt):
@@ -625,7 +625,7 @@ def test_missing_selected_revision_one_unavailable_attempt_no_surrogate() -> Non
     hostile = _reseal_computation(
         computation, (present,), outcome=SourceTopologyOutcome.PRODUCED
     )
-    violations = check_finland_exact_source_topology(request, hostile)
+    violations = check_finland_exact_source_topology(request, hostile).violations
     assert violations
     assert ExactSourceTopologyCheckViolation.ATTEMPT_SET_MISMATCH in violations or (
         ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT in violations
@@ -664,7 +664,7 @@ def test_owned_row_revision_splice_rejected_while_bss_roots_kept() -> None:
     computation = compute_finland_exact_source_topology(spliced_request)
     # Selected revision lacks matching owned bytes → Unavailable, not Produced.
     assert computation.outcome is not SourceTopologyOutcome.PRODUCED
-    violations = check_finland_exact_source_topology(spliced_request, computation)
+    violations = check_finland_exact_source_topology(spliced_request, computation).violations
     assert ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE in violations
 
 
@@ -674,7 +674,7 @@ def test_checker_rejects_promoted_unsupported_envelope_and_doctored_refusal() ->
 
     bad_request, bad = _bss_and_topology(b"<akomaNtoso><act/><doc/></akomaNtoso>")
     assert bad.outcome is SourceTopologyOutcome.WITHHELD
-    assert check_finland_exact_source_topology(bad_request, bad) == ()
+    assert check_finland_exact_source_topology(bad_request, bad).violations == ()
     promoted = _reseal_computation(
         bad,
         (
@@ -686,7 +686,7 @@ def test_checker_rejects_promoted_unsupported_envelope_and_doctored_refusal() ->
         ),
         outcome=SourceTopologyOutcome.PRODUCED,
     )
-    violations = check_finland_exact_source_topology(bad_request, promoted)
+    violations = check_finland_exact_source_topology(bad_request, promoted).violations
     assert violations
     assert ExactSourceTopologyCheckViolation.ATTEMPT_SHAPE_MISMATCH in violations or (
         ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT in violations
@@ -706,7 +706,7 @@ def test_checker_rejects_promoted_unsupported_envelope_and_doctored_refusal() ->
             ),
         ),
     )
-    assert check_finland_exact_source_topology(request, doctored)
+    assert check_finland_exact_source_topology(request, doctored).violations
 
     from lawvm.finland.exact_source_topology.account import (
         attempt_root_for,
@@ -758,7 +758,7 @@ def test_checker_rejects_promoted_unsupported_envelope_and_doctored_refusal() ->
     )
     assert (
         ExactSourceTopologyCheckViolation.ATTEMPT_SHAPE_MISMATCH
-        in check_finland_exact_source_topology(request, no_pop)
+        in check_finland_exact_source_topology(request, no_pop).violations
     )
 
     duplicate = _reseal_computation(
@@ -766,7 +766,7 @@ def test_checker_rejects_promoted_unsupported_envelope_and_doctored_refusal() ->
     )
     assert (
         ExactSourceTopologyCheckViolation.DUPLICATE_ATTEMPT_REVISION
-        in check_finland_exact_source_topology(request, duplicate)
+        in check_finland_exact_source_topology(request, duplicate).violations
     )
 
     doctype_request, doctype = _bss_and_topology(b"<!DOCTYPE act><act><body/></act>")
@@ -782,7 +782,7 @@ def test_checker_rejects_promoted_unsupported_envelope_and_doctored_refusal() ->
             ),
         ),
     )
-    assert check_finland_exact_source_topology(doctype_request, invented)
+    assert check_finland_exact_source_topology(doctype_request, invented).violations
 
 
 def test_document_level_comments_and_pis_retained_out_of_population() -> None:
@@ -826,7 +826,7 @@ def test_document_level_comments_and_pis_retained_out_of_population() -> None:
         row.channel is SourcePopulationChannel.OUT_OF_POPULATION for row in peripheral
     )
     assert computation.outcome is SourceTopologyOutcome.PRODUCED
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
 
 
 def test_duplicate_source_identifier_withheld_with_conflict_residual() -> None:
@@ -839,14 +839,14 @@ def test_duplicate_source_identifier_withheld_with_conflict_residual() -> None:
     assert "source_identifier_conflict" in attempt.residual_codes
     assert computation.outcome is SourceTopologyOutcome.WITHHELD
     assert computation.topology_root is None
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
 
     # Distinct-id control remains Produced.
     ok_request, ok = _bss_and_topology(
         b'<act><body><section eId="a"/><section eId="b"/></body></act>'
     )
     assert ok.outcome is SourceTopologyOutcome.PRODUCED
-    assert check_finland_exact_source_topology(ok_request, ok) == ()
+    assert check_finland_exact_source_topology(ok_request, ok).violations == ()
 
     # Deleting conflict evidence / promoting terminal is rejected.
     from lawvm.finland.exact_source_topology.account import SourceAttemptDisposition
@@ -862,7 +862,7 @@ def test_duplicate_source_identifier_withheld_with_conflict_residual() -> None:
         ),
         outcome=SourceTopologyOutcome.PRODUCED,
     )
-    assert check_finland_exact_source_topology(request, promoted)
+    assert check_finland_exact_source_topology(request, promoted).violations
 
 
 def test_producer_and_checker_do_not_share_region_dispatch() -> None:
@@ -879,7 +879,7 @@ def test_producer_and_checker_do_not_share_region_dispatch() -> None:
     request, honest = _bss_and_topology(
         b"<act><body/><attachments><section/></attachments></act>"
     )
-    assert check_finland_exact_source_topology(request, honest) == ()
+    assert check_finland_exact_source_topology(request, honest).violations == ()
     section = next(
         row
         for row in honest.account.attempts[0].occurrences
@@ -894,7 +894,7 @@ def test_producer_and_checker_do_not_share_region_dispatch() -> None:
         checker._checker_carrier_region_kind.__code__ = (
             _poison_carriers_to_body.__code__
         )
-        violations = check_finland_exact_source_topology(request, honest)
+        violations = check_finland_exact_source_topology(request, honest).violations
         assert ExactSourceTopologyCheckViolation.REGION_MISMATCH in violations or (
             ExactSourceTopologyCheckViolation.OCCURRENCE_MISMATCH in violations
         )
@@ -918,13 +918,13 @@ def test_parser_capacity_refusal_is_unavailable_not_malformed() -> None:
         a.disposition is SourceAttemptDisposition.UNAVAILABLE
         for a in computation.account.attempts
     )
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
     # Ordinary malformed remains Withheld.
     malformed_request, malformed = _bss_and_topology(
         b"<act><body>", work_id="lab/malformed2"
     )
     assert malformed.outcome is SourceTopologyOutcome.WITHHELD
-    assert check_finland_exact_source_topology(malformed_request, malformed) == ()
+    assert check_finland_exact_source_topology(malformed_request, malformed).violations == ()
     # Tag-name mismatch whose diagnostic embeds XML_PARSE_HUGE must not be
     # treated as a capacity refusal.
     spoof_request, spoof = _bss_and_topology(
@@ -935,7 +935,7 @@ def test_parser_capacity_refusal_is_unavailable_not_malformed() -> None:
     )
     assert spoof_admission.kind is FrozenSyntaxAdmissionKind.WITHHELD_MALFORMED
     assert spoof.outcome is SourceTopologyOutcome.WITHHELD
-    assert check_finland_exact_source_topology(spoof_request, spoof) == ()
+    assert check_finland_exact_source_topology(spoof_request, spoof).violations == ()
 
 
 def test_syntax_root_memory_error_during_freeze_is_unavailable() -> None:
@@ -962,7 +962,7 @@ def test_syntax_root_memory_error_during_freeze_is_unavailable() -> None:
             a.disposition is SourceAttemptDisposition.UNAVAILABLE
             for a in computation.account.attempts
         )
-        assert check_finland_exact_source_topology(request, computation) == ()
+        assert check_finland_exact_source_topology(request, computation).violations == ()
     finally:
         vars(freezer)["syntax_root_for"] = saved
 
@@ -1018,7 +1018,7 @@ def test_coordinated_selected_use_record_and_byte_splice_rejected() -> None:
         for use in coordinated.selected_uses
     )
     computation = compute_finland_exact_source_topology(coordinated)
-    violations = check_finland_exact_source_topology(coordinated, computation)
+    violations = check_finland_exact_source_topology(coordinated, computation).violations
     assert ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE in violations
 
 
@@ -1075,7 +1075,7 @@ def test_checker_selected_revision_denominator_independent_of_producer() -> None
         "selected-present",
         "selected-missing",
     )
-    assert check_finland_exact_source_topology(request, honest) == ()
+    assert check_finland_exact_source_topology(request, honest).violations == ()
 
     assert (
         request_module.selected_revisions_from_uses
@@ -1098,7 +1098,7 @@ def test_checker_selected_revision_denominator_independent_of_producer() -> None
         assert tuple(a.revision_id for a in poisoned.account.attempts) == (
             "selected-present",
         )
-        violations = check_finland_exact_source_topology(request, poisoned)
+        violations = check_finland_exact_source_topology(request, poisoned).violations
         assert ExactSourceTopologyCheckViolation.ATTEMPT_SET_MISMATCH in violations or (
             ExactSourceTopologyCheckViolation.OUTCOME_INCONSISTENT in violations
         )
@@ -1106,7 +1106,7 @@ def test_checker_selected_revision_denominator_independent_of_producer() -> None
         shared.__code__ = old_code
 
     # Restored enumerator still refuses the poisoned candidate.
-    restored = check_finland_exact_source_topology(request, poisoned)
+    restored = check_finland_exact_source_topology(request, poisoned).violations
     assert restored
     assert all(
         a.disposition is SourceAttemptDisposition.UNAVAILABLE
@@ -1127,7 +1127,7 @@ def test_nonproduced_bss_gap_flag_erasure_rejected() -> None:
     assert request.bss_outcome is not BaseSourceSetOutcome.PRODUCED
     assert request.bss_source_set_root is None
     assert honest.outcome is SourceTopologyOutcome.WITHHELD
-    assert check_finland_exact_source_topology(request, honest) == ()
+    assert check_finland_exact_source_topology(request, honest).violations == ()
 
     changed = replace(request, inherited_bss_gap=False)
     changed = replace(
@@ -1144,7 +1144,7 @@ def test_nonproduced_bss_gap_flag_erasure_rejected() -> None:
     assert changed.bss_account_root == request.bss_account_root
     assert changed.bss_claim_root == request.bss_claim_root
     candidate = compute_finland_exact_source_topology(changed)
-    violations = check_finland_exact_source_topology(changed, candidate)
+    violations = check_finland_exact_source_topology(changed, candidate).violations
     assert candidate.outcome is not SourceTopologyOutcome.PRODUCED
     assert violations
     assert (
@@ -1157,7 +1157,7 @@ def test_nonproduced_bss_gap_flag_erasure_rejected() -> None:
 def test_embedded_request_content_splice_rejected() -> None:
     """Embedded request must match the fixed request, including own root integrity."""
     request, honest = _bss_and_topology(b"<act><body/></act>")
-    assert check_finland_exact_source_topology(request, honest) == ()
+    assert check_finland_exact_source_topology(request, honest).violations == ()
     from lawvm.finland.exact_source_topology.request import (
         exact_source_topology_request_root,
     )
@@ -1181,5 +1181,5 @@ def test_embedded_request_content_splice_rejected() -> None:
         != request.request_root
     )
     hostile = replace(honest, request=spliced_embedded)
-    violations = check_finland_exact_source_topology(request, hostile)
+    violations = check_finland_exact_source_topology(request, hostile).violations
     assert ExactSourceTopologyCheckViolation.REQUEST_CONTENT_MISMATCH in violations

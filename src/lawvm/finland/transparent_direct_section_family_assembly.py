@@ -65,7 +65,6 @@ from lawvm.finland.enactment_genesis import (
     InterpretationResidualScopeKind,
     InterpretationResidualWitnessRow,
     check_finland_body_fragment_composition,
-    check_finland_enactment_genesis,
     compute_finland_body_fragment_composition,
     compute_finland_enactment_genesis,
     make_enactment_genesis_request,
@@ -77,6 +76,9 @@ from lawvm.finland.exact_source_topology import (
     check_finland_exact_source_topology,
     compute_finland_exact_source_topology,
     make_exact_source_topology_request,
+)
+from lawvm.finland.enactment_genesis.check import (
+    _check_enactment_genesis_given_topology_check,
 )
 from lawvm.finland.exact_source_topology.account import FinlandExactSourceTopologyComputation
 from lawvm.finland.exact_source_topology.population import AKN_NS
@@ -91,9 +93,11 @@ from lawvm.finland.scoped_source_legal_topology import (
     ScopedSourceLegalDispositionKind,
     ScopedSourceLegalTopologyCheckViolation,
     ScopedSourceToLegalOutcome,
-    check_finland_scoped_source_legal_topology,
     compute_finland_scoped_source_legal_topology,
     make_scoped_source_legal_topology_request,
+)
+from lawvm.finland.scoped_source_legal_topology.check import (
+    _check_scoped_source_legal_topology_given_topology_check,
 )
 from lawvm.finland.scoped_source_legal_topology.profile import (
     PROVISIONS_WRAPPER_LOCAL_NAME,
@@ -581,9 +585,10 @@ def evaluate_transparent_direct_section_family_assembly(
             owned_bytes_by_revision={binding.revision_id: owned_bytes},
         )
     )
-    topology_violations = check_finland_exact_source_topology(
-        topology.request, topology
-    )
+    # One topology check for this immutable ``topology``; the scoped and
+    # genesis steps below consume it bound to the same object.
+    topology_check = check_finland_exact_source_topology(topology.request, topology)
+    topology_violations = topology_check.violations
     if topology.outcome is not SourceTopologyOutcome.PRODUCED or topology_violations:
         # B-N3: do not invent a scoped §2.2 account when §2.1 is not produced.
         return _protective_unavailable(
@@ -610,8 +615,8 @@ def evaluate_transparent_direct_section_family_assembly(
         profile_id=FI_SCOPED_SOURCE_LEGAL_TOPOLOGY_TRANSPARENT_DIRECT_SECTION_V0,
     )
     scoped_topology = compute_finland_scoped_source_legal_topology(scoped_request)
-    scoped_check = check_finland_scoped_source_legal_topology(
-        scoped_request, scoped_topology
+    scoped_check = _check_scoped_source_legal_topology_given_topology_check(
+        scoped_request, scoped_topology, topology_check
     )
     scoped_violations = scoped_check.violations
     scoped_check_root = scoped_check.check_root
@@ -625,7 +630,9 @@ def evaluate_transparent_direct_section_family_assembly(
         exact_source_topology=topology,
     )
     genesis = compute_finland_enactment_genesis(genesis_request)
-    genesis_violations = check_finland_enactment_genesis(genesis_request, genesis)
+    genesis_violations = _check_enactment_genesis_given_topology_check(
+        genesis_request, genesis, topology_check
+    )
     facet = genesis.elaboration.account.interpretation_observation
     residual_ids = tuple(
         sorted({str(row.residual_rule_id) for row in facet.residual_witnesses})

@@ -2695,7 +2695,7 @@ def _source_revision_binding(
         return None
     if (
         request.bound_topology_root != request.exact_source_topology.topology_root
-        or check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology)
+        or check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology).violations
     ):
         return None
     return binding
@@ -7023,7 +7023,7 @@ def _grid_dependencies(
             fresh.syntax is None
             or len(bindings) != 1
             or bindings[0].syntax != fresh.syntax
-            or check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology)
+            or check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology).violations
             or request.bound_topology_root != request.exact_source_topology.topology_root
         ):
             return _GridDependenciesV1(raw, None, (GridDiagnosticV1.SOURCE_BINDING_MISMATCH,))
@@ -8278,7 +8278,7 @@ def table_evidence_crosswalk(
     raw = byte_rows[0].owned_bytes if source_bytes is None else source_bytes
     _grid_require(raw == byte_rows[0].owned_bytes)
     _grid_require(
-        not check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology)
+        not check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology).violations
     )
     _grid_require(request.bound_topology_root == request.exact_source_topology.topology_root)
     j4 = _completeness_account_for_span_inputs(raw)
@@ -13614,7 +13614,7 @@ def combined_table_list_evidence_crosswalk(
     raw = byte_rows[0].owned_bytes if source_bytes is None else source_bytes
     _grid_require(raw == byte_rows[0].owned_bytes)
     _grid_require(
-        not check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology)
+        not check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology).violations
     )
     _grid_require(request.bound_topology_root == request.exact_source_topology.topology_root)
     j4 = _completeness_account_for_span_inputs(raw)
@@ -13865,7 +13865,7 @@ def payment_list_evidence_crosswalk(
     raw = byte_rows[0].owned_bytes if source_bytes is None else source_bytes
     _grid_require(raw == byte_rows[0].owned_bytes)
     _grid_require(
-        not check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology)
+        not check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology).violations
     )
     _grid_require(request.bound_topology_root == request.exact_source_topology.topology_root)
     j4 = _completeness_account_for_span_inputs(raw)

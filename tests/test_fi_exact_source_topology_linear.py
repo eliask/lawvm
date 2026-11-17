@@ -130,7 +130,7 @@ def test_many_carrier_regions_are_innermost_and_checked() -> None:
     payload = _many_carrier_payload()
     request, computation = _bss_and_topology(payload)
     assert computation.outcome is SourceTopologyOutcome.PRODUCED
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
     (attempt,) = computation.account.attempts
     _assert_region_expectations(attempt.occurrences)
 

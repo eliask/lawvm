@@ -14,7 +14,9 @@ from lawvm.finland.exact_source_topology.account import (
     SourceTopologyOutcome,
 )
 from lawvm.finland.exact_source_topology.check import (
+    ExactSourceTopologyCheckResult,
     check_finland_exact_source_topology,
+    exact_source_topology_check_violations_for,
 )
 from lawvm.finland.exact_source_topology.population import (
     FinlandSourceStructuralOccurrence,
@@ -665,7 +667,31 @@ def check_finland_scoped_source_legal_topology(
     request: FinlandScopedSourceLegalTopologyRequest,
     computation: FinlandScopedSourceToLegalTopologyComputation,
 ) -> FinlandScopedSourceLegalTopologyCheckResult:
-    """Return independent check result for ``computation`` against ``request``."""
+    """Return independent check result for ``computation`` against ``request``.
+
+    Recomputes the embedded §2.1 topology check; a caller never supplies it.
+    """
+    topology = request.exact_source_topology
+    return _check_scoped_source_legal_topology_given_topology_check(
+        request,
+        computation,
+        check_finland_exact_source_topology(topology.request, topology),
+    )
+
+
+def _check_scoped_source_legal_topology_given_topology_check(
+    request: FinlandScopedSourceLegalTopologyRequest,
+    computation: FinlandScopedSourceToLegalTopologyComputation,
+    topology_check_result: ExactSourceTopologyCheckResult,
+) -> FinlandScopedSourceLegalTopologyCheckResult:
+    """Scoped check consuming the topology check of this same computation.
+
+    ``topology_check_result`` must have checked exactly
+    ``request.exact_source_topology``; any other result raises.
+    """
+    topology_check = exact_source_topology_check_violations_for(
+        topology_check_result, request.exact_source_topology
+    )
     violations: list[ScopedSourceLegalTopologyCheckViolation] = []
     account = computation.account
     embedded = computation.request
@@ -715,7 +741,6 @@ def check_finland_scoped_source_legal_topology(
         violations.append(
             ScopedSourceLegalTopologyCheckViolation.TOPOLOGY_CONTENT_MISMATCH
         )
-    topology_check = check_finland_exact_source_topology(topology_request, topology)
     if topology_check:
         violations.append(
             ScopedSourceLegalTopologyCheckViolation.TOPOLOGY_CONTENT_MISMATCH

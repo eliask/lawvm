@@ -1073,7 +1073,7 @@ def compute_original_enactment_source_completeness(
         owned_bytes_by_revision={ORIGINAL_ENACTMENT_REVISION_ID: read.owned_bytes},
     )
     topology = compute_finland_exact_source_topology(topology_request)
-    topology_violations = check_finland_exact_source_topology(topology_request, topology)
+    topology_violations = check_finland_exact_source_topology(topology_request, topology).violations
     if topology_violations or topology.outcome is not SourceTopologyOutcome.PRODUCED:
         account = _seal(
             requirement_set_root=requirement_set.requirement_set_root,

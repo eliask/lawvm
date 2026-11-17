@@ -73,8 +73,10 @@ from lawvm.finland.enactment_genesis.request import (
     revision_syntax_binding_root_for,
 )
 from lawvm.finland.exact_source_topology.check import (
+    ExactSourceTopologyCheckResult,
     ExactSourceTopologyCheckViolation,
     check_finland_exact_source_topology,
+    exact_source_topology_check_violations_for,
 )
 from lawvm.finland.exact_source_topology.population import (
     FinlandSourceStructuralOccurrence,
@@ -167,18 +169,43 @@ def _dedupe_check_findings(
     return tuple(deduped.values())
 
 
+def _recompute_topology_check(
+    request: FinlandEnactmentGenesisRequest,
+) -> ExactSourceTopologyCheckResult:
+    topology = request.exact_source_topology
+    return check_finland_exact_source_topology(topology.request, topology)
+
+
 def check_finland_base_elaboration(
     request: FinlandEnactmentGenesisRequest,
     computation: FinlandBaseElaborationComputation,
 ) -> tuple[EnactmentGenesisCheckFinding, ...]:
-    """Return independent violations for elaboration against ``request``."""
+    """Return independent violations for elaboration against ``request``.
+
+    Recomputes the embedded topology check; a caller never supplies it.
+    """
+    return _check_base_elaboration_given_topology_check(
+        request, computation, _recompute_topology_check(request)
+    )
+
+
+def _check_base_elaboration_given_topology_check(
+    request: FinlandEnactmentGenesisRequest,
+    computation: FinlandBaseElaborationComputation,
+    topology_check_result: ExactSourceTopologyCheckResult,
+) -> tuple[EnactmentGenesisCheckFinding, ...]:
+    """Elaboration check consuming the topology check of this same computation.
+
+    ``topology_check_result`` must have checked exactly
+    ``request.exact_source_topology``; any other result raises.
+    """
     violations: list[EnactmentGenesisCheckFinding] = []
     account = computation.account
     bss = request.base_source_set
 
     violations.extend(_check_request_binding(request, computation.request))
     violations.extend(_check_topology_bss_content_correspondence(request))
-    violations.extend(_check_topology_independent(request))
+    violations.extend(_check_topology_independent(request, topology_check_result))
     violations.extend(_check_syntax_bindings(request))
     violations.extend(
         _check_structural_terminal_ledger(
@@ -427,10 +454,30 @@ def check_finland_enactment_genesis(
     request: FinlandEnactmentGenesisRequest,
     computation: FinlandEnactmentGenesisComputation,
 ) -> tuple[EnactmentGenesisCheckFinding, ...]:
-    """Return independent violations for genesis programme against ``request``."""
+    """Return independent violations for genesis programme against ``request``.
+
+    Recomputes the embedded topology check; a caller never supplies it.
+    """
+    return _check_enactment_genesis_given_topology_check(
+        request, computation, _recompute_topology_check(request)
+    )
+
+
+def _check_enactment_genesis_given_topology_check(
+    request: FinlandEnactmentGenesisRequest,
+    computation: FinlandEnactmentGenesisComputation,
+    topology_check_result: ExactSourceTopologyCheckResult,
+) -> tuple[EnactmentGenesisCheckFinding, ...]:
+    """Genesis check consuming the topology check of this same computation.
+
+    ``topology_check_result`` must have checked exactly
+    ``request.exact_source_topology``; any other result raises.
+    """
     violations: list[EnactmentGenesisCheckFinding] = []
     violations.extend(
-        check_finland_base_elaboration(request, computation.elaboration)
+        _check_base_elaboration_given_topology_check(
+            request, computation.elaboration, topology_check_result
+        )
     )
     account = computation.account
     bss = request.base_source_set
@@ -887,6 +934,7 @@ def _check_topology_bss_content_correspondence(
 
 def _check_topology_independent(
     request: FinlandEnactmentGenesisRequest,
+    topology_check_result: ExactSourceTopologyCheckResult,
 ) -> list[EnactmentGenesisCheckFinding]:
     """Compose the independent source-topology checker; preserve violations.
 
@@ -894,9 +942,8 @@ def _check_topology_independent(
     consumer evidence. A generic ``TOPOLOGY_CHECK_VIOLATION`` summary may
     accompany it but must not replace it.
     """
-    topology_violations = check_finland_exact_source_topology(
-        request.exact_source_topology.request,
-        request.exact_source_topology,
+    topology_violations = exact_source_topology_check_violations_for(
+        topology_check_result, request.exact_source_topology
     )
     if not topology_violations:
         return []

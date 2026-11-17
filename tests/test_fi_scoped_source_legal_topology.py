@@ -122,7 +122,7 @@ def _bss_topology_and_scoped(
         owned_bytes_by_revision={revision_id: payload},
     )
     topology = compute_finland_exact_source_topology(topology_request)
-    assert check_finland_exact_source_topology(topology_request, topology) == ()
+    assert check_finland_exact_source_topology(topology_request, topology).violations == ()
     scoped_request = make_scoped_source_legal_topology_request(
         tip_pin=_TIP,
         exact_source_topology=topology,

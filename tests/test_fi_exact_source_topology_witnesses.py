@@ -108,7 +108,7 @@ def test_2023_127_exact_source_topology_produces_without_origin_mint() -> None:
         for attempt in computation.account.attempts
         for row in attempt.occurrences
     )
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
 
 
 def test_2024_716_replicates_produced_topology_shape() -> None:
@@ -132,7 +132,7 @@ def test_2024_716_replicates_produced_topology_shape() -> None:
     assert right.account.attempt_count == left.account.attempt_count
     assert right.account.in_population_count > 3
     assert right.computation_root != left.computation_root
-    assert check_finland_exact_source_topology(right_request, right) == ()
+    assert check_finland_exact_source_topology(right_request, right).violations == ()
 
 
 def test_1990_1295_withholds_with_retained_structure_no_1997_29() -> None:
@@ -158,7 +158,7 @@ def test_1990_1295_withholds_with_retained_structure_no_1997_29() -> None:
     assert any(
         attempt.syntax_root is not None for attempt in computation.account.attempts
     )
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
 
     # No 1997/29 retrojection into original structural members.
     later_digest = bss.request.later_amendment_digests[0]
@@ -241,7 +241,7 @@ def test_hostile_missing_revision_denominator_and_shared_dispatch_independence()
     )
     computation = compute_finland_exact_source_topology(request)
     assert computation.outcome is SourceTopologyOutcome.PRODUCED
-    assert check_finland_exact_source_topology(request, computation) == ()
+    assert check_finland_exact_source_topology(request, computation).violations == ()
 
     # Capacity vs malformed classification stays distinct on the freezer.
     deep = b"<act><body>" + b"<x>" * 300 + b"</x>" * 300 + b"</body></act>"
@@ -270,7 +270,7 @@ def test_hostile_missing_revision_denominator_and_shared_dispatch_independence()
         checker._checker_carrier_region_kind.__code__ = (
             _poison_body_to_attachments.__code__
         )
-        violations = check_finland_exact_source_topology(request, computation)
+        violations = check_finland_exact_source_topology(request, computation).violations
         assert violations
         assert (
             ExactSourceTopologyCheckViolation.REGION_MISMATCH in violations
