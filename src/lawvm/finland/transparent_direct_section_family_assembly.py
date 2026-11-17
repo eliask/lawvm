@@ -38,7 +38,10 @@ from lawvm.core.selected_legal_state_cut import (
     check_selected_legal_state,
     selected_legal_state_premise_prerequisites,
 )
-from lawvm.core.timeline_results import VerifiedTimelineCompilation
+from lawvm.core.timeline_results import (
+    VerifiedParentReceivingSubject,
+    VerifiedTimelineCompilation,
+)
 from lawvm.finland.base_source_set import (
     BaseSourceRole,
     FinlandBaseSourceReadBinding,
@@ -1050,6 +1053,7 @@ def evaluate_transparent_family_selected_state(
     *,
     history: VerifiedTimelineCompilation,
     instant: str,
+    receiving_subject: VerifiedParentReceivingSubject | None = None,
 ) -> TransparentFamilyAssemblyEvaluation:
     """Run the selected-cut owner after private history compilation.
 
@@ -1063,6 +1067,10 @@ def evaluate_transparent_family_selected_state(
     if type(history) is not VerifiedTimelineCompilation:
         raise TypeError(
             "selected-state evaluation requires verified timeline compilation"
+        )
+    if receiving_subject is not None and type(receiving_subject) is not VerifiedParentReceivingSubject:
+        raise TypeError(
+            "selected-state evaluation requires exact parent receiving custody"
         )
     if not protected_family_may_compile_private_history(evaluation):
         return evaluation
@@ -1079,6 +1087,7 @@ def evaluate_transparent_family_selected_state(
         scope=LegalStateScope.FULL_WORK,
         base=base,
         history=history,
+        receiving_subject=receiving_subject,
     )
     from lawvm.core.address_occupancy_materialization import (
         AddressOccupancyMaterializationCompleted,

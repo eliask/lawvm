@@ -42,6 +42,28 @@ from lawvm.core.timeline_results import (
 from tests.test_selected_legal_state_cut import _asserted, _capture, _fragment, _request
 
 
+def _request_with_controlled_history(
+    captured: Any,
+    history: Any,
+    instant: str,
+    *,
+    base: Any | None = None,
+) -> Any:
+    """Rebind the internal test subject after an explicit history mutation."""
+    request = _request(captured, instant, base=base)
+    receiving_subject = request.receiving_subject
+    assert receiving_subject is not None
+    return replace(
+        request,
+        history=history,
+        receiving_subject=replace(
+            receiving_subject,
+            compiled=history,
+            serving_timelines=history.timelines,
+        ),
+    )
+
+
 def test_checker_rebases_surviving_siblings_without_using_selection_or_assembly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -73,7 +95,9 @@ def test_checker_rebases_surviving_siblings_without_using_selection_or_assembly(
         write_bindings=(first_binding, third_binding),
     ))
     subject = owner._Subject(loci=(*first.loci, *third.loci), active_influence_roots=())
-    request = replace(_request(captured, "2100-01-01", base=_asserted(closed.value)), history=history)
+    request = _request_with_controlled_history(
+        captured, history, "2100-01-01", base=_asserted(closed.value)
+    )
     monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
     outcome = compute_address_occupancy_legal_state(request)
     assert type(outcome) is AddressOccupancyMaterializationCompleted
@@ -159,10 +183,7 @@ def test_exact_repeal_becomes_a_checked_address_vacancy() -> None:
         ),
     )
     subject = owner._Subject(loci=(row,), active_influence_roots=())
-    request = replace(
-        _request(captured, "2100-01-01"),
-        history=history,
-    )
+    request = _request_with_controlled_history(captured, history, "2100-01-01")
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
         monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
@@ -369,7 +390,7 @@ def test_vacancy_under_selected_snapshot_withholds() -> None:
         loci=(parent_row, *child_subject.loci),
         active_influence_roots=(),
     )
-    request = replace(_request(captured, "2100-01-01"), history=history)
+    request = _request_with_controlled_history(captured, history, "2100-01-01")
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
         monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
@@ -434,7 +455,7 @@ def test_selected_descendant_under_vacancy_withholds_and_checker_refuses() -> No
         loci=(*parent_subject.loci, child_row),
         active_influence_roots=(),
     )
-    request = replace(_request(captured, "2100-01-01"), history=history)
+    request = _request_with_controlled_history(captured, history, "2100-01-01")
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
         monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
@@ -498,7 +519,7 @@ def test_nested_vacancies_withhold_before_assembly() -> None:
         loci=(parent_row, child_row),
         active_influence_roots=(),
     )
-    request = replace(_request(captured, "2100-01-01"), history=history)
+    request = _request_with_controlled_history(captured, history, "2100-01-01")
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
         monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
@@ -523,7 +544,7 @@ def test_title_vacancy_withholds_outside_supported_forest() -> None:
             write_bindings=(binding,),
         ),
     )
-    request = replace(_request(captured, "2100-01-01"), history=history)
+    request = _request_with_controlled_history(captured, history, "2100-01-01")
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
         monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
@@ -545,7 +566,7 @@ def test_missing_history_binding_withholds() -> None:
             write_bindings=(),
         ),
     )
-    request = replace(_request(captured, "2100-01-01"), history=history)
+    request = _request_with_controlled_history(captured, history, "2100-01-01")
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
         monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
@@ -567,7 +588,7 @@ def test_checker_rejects_a_forged_empty_vacancy_population() -> None:
             write_bindings=(binding,),
         ),
     )
-    request = replace(_request(captured, "2100-01-01"), history=history)
+    request = _request_with_controlled_history(captured, history, "2100-01-01")
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
         monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)

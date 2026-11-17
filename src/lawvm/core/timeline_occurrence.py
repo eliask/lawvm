@@ -14224,6 +14224,16 @@ def check_original_append_only_timeline_prestates(
         content_hash=irnode_content_hash(title_node),
     )
     reconstructed = {address: [version] for address, version in base_versions.items()}
+    # A checked parent may carry a non-executable contribution wave before
+    # this ordinary append-only operation population.  Its output rows are
+    # not executable operations, so the original prefix checker must seed
+    # them by their typed version facts rather than classify them as an
+    # unexpected append-only output.  The enclosing receiving owner performs
+    # the independent contribution-origin/composition check; this local
+    # relation only accounts for their effect on ordinary operation prestates.
+    contribution_rows_by_address: dict[
+        LegalAddress, list[tuple[str, int, ProvisionVersion]]
+    ] = {}
     shared_histories: dict[LegalAddress, ProvisionTimeline] = {}
     primary = {}
     base_rows = {}
@@ -14237,8 +14247,28 @@ def check_original_append_only_timeline_prestates(
             if coordinate in primary:
                 errors.append("own_primary_multiplicity")
             primary[coordinate] = row
+        elif (
+            type(row.producer) is CommittedContributionVersionProducer
+            and row.output_role is TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
+        ):
+            contribution_rows_by_address.setdefault(row.address, []).append(
+                (row.initial_version.effective, row.population_coordinate, row.initial_version)
+            )
         else:
             errors.append("unexpected_append_only_output")
+    for rows in contribution_rows_by_address.values():
+        rows.sort(key=lambda item: (item[0], item[1]))
+    contribution_cursor = {address: 0 for address in contribution_rows_by_address}
+
+    def admit_contributions_through(effective: str) -> None:
+        """Seed checked non-executable rows whose source date has arrived."""
+
+        for address, rows in contribution_rows_by_address.items():
+            cursor = contribution_cursor[address]
+            while cursor < len(rows) and rows[cursor][0] <= effective:
+                reconstructed.setdefault(address, []).append(rows[cursor][2])
+                cursor += 1
+            contribution_cursor[address] = cursor
     for address, row in base_rows.items():
         if address not in base_versions or type(row.producer) is not BaseVersionProducer:
             continue
@@ -14277,20 +14307,36 @@ def check_original_append_only_timeline_prestates(
             continue
         outcome = outcomes[coordinate]
         operation = operations[coordinate]
+        admit_contributions_through(event_by_key[operation_keys[coordinate]][1].effective)
         address = operation.target
         before = reconstructed.get(address)
         observed = outcome.prestate
         if before is None:
             if observed is not None:
                 errors.append("immediate_prestate")
-        elif type(observed) is not TimelinePrestatePrefix:
-            errors.append("immediate_prestate")
-        else:
+        elif type(observed) is TimelinePrestatePrefix:
             if observed.address != address or observed.version_count != len(before):
                 errors.append("immediate_prestate")
             previous_history = shared_histories.setdefault(address, observed.history)
             if previous_history is not observed.history:
                 errors.append("immediate_prestate_history")
+        elif type(observed) is ProvisionTimeline:
+            # The executor may return the exact full prestate timeline rather
+            # than the prefix wrapper.  It is equivalent only when its
+            # address and every version are the independently reconstructed
+            # prefix; accepting the shape alone would admit a future/foreign
+            # history.
+            if (
+                observed.address != address
+                or len(observed.versions) != len(before)
+                or any(
+                    not same_version(left, right)
+                    for left, right in zip(observed.versions, before, strict=True)
+                )
+            ):
+                errors.append("immediate_prestate")
+        else:
+            errors.append("immediate_prestate")
         binding = outcome.named_binding
         if (
             binding is None
@@ -14352,6 +14398,12 @@ def check_original_append_only_timeline_prestates(
         ):
             errors.append("original_primary_temporal")
         reconstructed.setdefault(address, []).append(row.initial_version)
+    for address, rows in contribution_rows_by_address.items():
+        cursor = contribution_cursor[address]
+        while cursor < len(rows):
+            reconstructed.setdefault(address, []).append(rows[cursor][2])
+            cursor += 1
+        contribution_cursor[address] = cursor
     for address, shared in shared_histories.items():
         # A shared history is recorded only for an address with a
         # reconstructed prefix; an unreconstructed address cannot match it.

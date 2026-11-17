@@ -608,6 +608,11 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 evaluation,
                 history=private_history[0],
                 instant=horizon.materialize_as_of,
+                receiving_subject=(
+                    private_products.verified_parent_receiving_subject
+                    if private_products is not None
+                    else None
+                ),
             )
         if (
             private_products is not None
@@ -618,7 +623,6 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             )
         ):
             served = evaluation.selected_legal_state_outcome
-            history = private_history[0]
             if len(private_parent_check_results) == 1:
                 request.signals.parent_receiving_check_result = (
                     private_parent_check_results[0]
@@ -646,7 +650,15 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             if request.build_full_products:
                 from lawvm.finland.replay_products import MaterializationSpec
 
-                served_timelines = dict(history.timelines)
+                receiving_subject = private_products.verified_parent_receiving_subject
+                if receiving_subject is None:
+                    raise RuntimeError(
+                        "selected-state full products lost verified parent receiving custody"
+                    )
+                # Keep the public/API timeline projection on the same
+                # immutable receiving snapshot used by PIT and selection;
+                # never reread the mutable compiler map at this consumer.
+                served_timelines = dict(receiving_subject.serving_timelines)
                 if served_spec is None:
                     served_spec = MaterializationSpec(
                         as_of=horizon.materialize_as_of,
@@ -666,7 +678,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 materialized_timeline_population=(
                     selected_legal_state_timeline_population_projection(
                         work_id=request.parent_id,
-                        timelines=history.timelines,
+                        timelines=served_timelines or {},
                         as_of=horizon.materialize_as_of,
                     )
                 ),

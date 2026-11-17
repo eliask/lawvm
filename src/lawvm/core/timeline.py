@@ -240,6 +240,7 @@ from lawvm.core.timeline_results import (
     TimelineInfluenceQuery,
     TimelineInfluenceQueryType,
     TimelineRequiredEffectInfluenceAccount,
+    VerifiedParentReceivingSubject,
     classify_timeline_required_effect_influence_account,
     absence_write_bindings_from_timelines,
     materialization_result_to_stage_account,
@@ -6529,6 +6530,12 @@ def materialize_verified_parent_pit_ex(
     metadata_disagreements = _check_original_timeline_final_metadata(compiled, original, placements=placements)
     if metadata_disagreements:
         refuse("selection.original_metadata", ", ".join(metadata_disagreements))
+    receiving_subject = VerifiedParentReceivingSubject(
+        compiled=compiled,
+        original=original,
+        base=base,
+        serving_timelines=compiled.timelines,
+    )
     from lawvm.core.timeline_selection import (
         TimelineRawQueryRejection, _propose_timeline_raw_query, _check_timeline_raw_query,
     )
@@ -6546,8 +6553,8 @@ def materialize_verified_parent_pit_ex(
         original_candidate_count=sum(len(row.candidates) for row in population.loci),
         disagreements=disagreements,
     ) if disagreements else proposed)
-    return _materialize_pit_ex_captured(
-        dict(compiled.timelines),
+    materialized = _materialize_pit_ex_captured(
+        dict(receiving_subject.serving_timelines),
         as_of,
         base=base,
         territory=territory,
@@ -6563,6 +6570,7 @@ def materialize_verified_parent_pit_ex(
         required_effect_influence_account=compiled.required_effect_influence_account,
         _raw_query_observation=evidence,
     )
+    return dc_replace(materialized, receiving_subject=receiving_subject)
 
 
 @final

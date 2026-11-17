@@ -3102,6 +3102,13 @@ class MaterializationResult:
     # Internal §13 raw-query observation. Explicit historical/public account
     # projections omit it; it does not qualify the compatibility statute.
     raw_query_observation: TimelineRawQueryObservation | TimelineRawQueryRejection | None = None
+    # Internal receiving custody for the modern parent route.  This is not a
+    # wire/account field and carries no authority; it is the one checked
+    # full-base plus immutable serving-map subject that selected-state
+    # consumers must reuse instead of rebuilding from a body-only value.
+    receiving_subject: "VerifiedParentReceivingSubject | None" = field(
+        default=None, compare=False, repr=False
+    )
     account: MaterializationAccount = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -3109,6 +3116,10 @@ class MaterializationResult:
             TimelineRawQueryObservation, TimelineRawQueryRejection,
         }:
             raise TypeError("materialization raw query evidence must be an exact observation or rejection")
+        if self.receiving_subject is not None and type(self.receiving_subject) is not VerifiedParentReceivingSubject:
+            raise TypeError(
+                "materialization receiving custody must be an exact verified parent subject"
+            )
         if self.materialization_status not in _MATERIALIZATION_STATUSES:
             raise ValueError("MaterializationResult.materialization_status is not supported")
         if not isinstance(self.statute, IRStatute):
@@ -6086,6 +6097,89 @@ class VerifiedTimelineCompilation:
                 or parent.output_composition.output_binding is not binding
             ):
                 raise ValueError("verified parent compilation changed its actual original/finish binding")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class VerifiedParentReceivingSubject:
+    """One checked parent receiving attempt and its serving-map snapshot.
+
+    This is an internal hand-off carrier, not a permit, account, or wire
+    schema.  The existing verified compilation remains the owner of the
+    history/product checks; this carrier only keeps the exact full base and a
+    single immutable map snapshot that downstream selected-state consumers
+    must reuse.
+    """
+
+    compiled: VerifiedTimelineCompilation
+    original: "TimelineParentCompositionReceivingInput"
+    base: IRStatute
+    serving_timelines: Mapping[LegalAddress, ProvisionTimeline]
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.compiled) is not VerifiedTimelineCompilation:
+            raise TypeError("parent receiving subject requires its exact verified compilation")
+        if type(self.original) is not TimelineParentCompositionReceivingInput:
+            raise TypeError("parent receiving subject requires the exact original custody")
+        if type(self.base) is not IRStatute:
+            raise TypeError("parent receiving subject requires the exact full IRStatute")
+        parent = self.compiled.parent_output_binding
+        if parent is None or parent.parent_agreement.parent_receiving_input is not self.original:
+            raise ValueError("parent receiving subject changed its original receiving invocation")
+        prepared = self.original.prepared_input_relation
+        if prepared is None:
+            raise ValueError("parent receiving subject requires prepared input custody")
+        if prepared.base_state.to_ir_node() != self.base.body:
+            raise ValueError("parent receiving subject full base differs from prepared body custody")
+        if self.compiled.input_account.base_statute_id != self.base.statute_id:
+            raise ValueError("parent receiving subject full base names a different work")
+        if type(self.serving_timelines) not in (dict, MappingProxyType):
+            raise TypeError("parent receiving subject requires the actual serving map")
+        snapshot = MappingProxyType(dict(self.serving_timelines))
+        if len(snapshot) != len(self.compiled.timelines) or any(
+            address not in self.compiled.timelines
+            or snapshot[address] is not timeline
+            for address, timeline in self.compiled.timelines.items()
+        ):
+            raise ValueError("parent receiving subject serving map differs from verified finish")
+        if any(
+            type(address) is not LegalAddress or type(timeline) is not ProvisionTimeline
+            for address, timeline in snapshot.items()
+        ):
+            raise TypeError("parent receiving subject serving map has an invalid row")
+        object.__setattr__(self, "serving_timelines", snapshot)
+
+    def matches_history(self, history: VerifiedTimelineCompilation) -> bool:
+        """Return whether ``history`` is the same checked finish attempt."""
+
+        if type(history) is not VerifiedTimelineCompilation:
+            return False
+        parent = history.parent_output_binding
+        if (
+            parent is None
+            or parent is not self.compiled.parent_output_binding
+            or history.finish_bundle is not self.compiled.finish_bundle
+            or history.output_verification is not self.compiled.output_verification
+            or history.history_binding is not self.compiled.history_binding
+            or history.execution_account is not self.compiled.execution_account
+            or history.required_effect_influence_account
+            is not self.compiled.required_effect_influence_account
+            or history.history_input is not self.compiled.history_input
+            or history.absence_admission_context
+            is not self.compiled.absence_admission_context
+            or history.timeline_plan is not self.compiled.timeline_plan
+            or history.issues is not self.compiled.issues
+        ):
+            return False
+        # Do not reread the caller-backed map after this receiving attempt.
+        # The immutable snapshot above is the selected/PIT serving subject;
+        # an in-place mutation of the original map must not change that value.
+        return True
 
 
 @final

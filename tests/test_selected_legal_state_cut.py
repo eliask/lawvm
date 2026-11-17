@@ -59,7 +59,9 @@ from lawvm.core.selected_legal_state_cut import (
     compute_selected_legal_state,
 )
 from lawvm.core.timeline_results import (
+    TimelineIssue,
     TimelineRequiredEffectInfluence,
+    VerifiedParentReceivingSubject,
     VerifiedTimelineCompilation,
 )
 from tests.test_verified_checked_parent_timeline_compilation import _run
@@ -72,12 +74,18 @@ class _Subject:
     compiled: VerifiedTimelineCompilation
     base: IRStatute
     served_body: IRNode
+    receiving_subject: VerifiedParentReceivingSubject | None
 
 
 def _capture(control: Literal["single", "dependent"]) -> _Subject:
     with pytest.MonkeyPatch.context() as monkeypatch:
         run = _run(monkeypatch, control=control)
-    return _Subject(run.compiled, run.query.base, run.materialization.statute.body)
+    return _Subject(
+        run.compiled,
+        run.query.base,
+        run.materialization.statute.body,
+        run.materialization.receiving_subject,
+    )
 
 
 @pytest.fixture(scope="module")
@@ -127,7 +135,12 @@ def _request(
     if base is None:
         base = _asserted(_fragment(subject.base))
     return SelectedLegalStateRequest(
-        work_id=subject.base.statute_id, instant=instant, scope=scope, base=base, history=subject.compiled
+        work_id=subject.base.statute_id,
+        instant=instant,
+        scope=scope,
+        base=base,
+        history=subject.compiled,
+        receiving_subject=subject.receiving_subject,
     )
 
 
@@ -174,6 +187,36 @@ def test_controlled_history_assembles_one_fragment_value_that_the_checker_accept
         assert value.body.children[position] is single.base.body.children[position]
     # Comparison evidence only: the incumbent served body has the same tree.
     assert value.body == single.served_body
+
+
+def test_modern_parent_rejects_replaced_issue_population(single: _Subject) -> None:
+    replaced_history = replace(
+        single.compiled,
+        issues=(TimelineIssue(kind="temporal_event_not_matched", message="forged issue"),),
+    )
+    request = replace(
+        _request(single, "2100-01-01"),
+        history=replaced_history,
+    )
+    assert owner.selected_legal_state_prerequisites(request) == (
+        SelectedLegalStatePrerequisite.BLOCKING_TIMELINE_ISSUES,
+        SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,
+    )
+    outcome = compute_selected_legal_state(request)
+    assert type(outcome) is MaterializationUnavailable
+
+
+def test_modern_parent_uses_owned_snapshot_after_map_mutation(single: _Subject) -> None:
+    request = _request(single, "2100-01-01")
+    bundle = single.compiled.finish_bundle
+    original_timelines = bundle.timelines
+    object.__setattr__(bundle, "timelines", {})
+    try:
+        outcome = compute_selected_legal_state(request)
+    finally:
+        object.__setattr__(bundle, "timelines", original_timelines)
+    assert type(outcome) is MaterializationCompleted
+    assert outcome.value.body == single.served_body
 
 
 def test_zero_output_query_is_completed_and_equals_the_base(single: _Subject) -> None:
@@ -889,6 +932,7 @@ def _adjudicated_cut_context(
         scope=LegalStateScope.BODY_FRAGMENT,
         base=_asserted(_fragment(base)),
         history=compiled,
+        receiving_subject=run.replay_result.products.verified_parent_receiving_subject,
     )
     influences = compiled.required_effect_influence_account.influences
     assert all(type(influence) is TimelineRequiredEffectInfluence for influence in influences)

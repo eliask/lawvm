@@ -86,6 +86,7 @@ from lawvm.core.timeline_results import (
     TimelineInfluenceActivation,
     TimelineInfluenceQuery,
     TimelineInfluenceQueryType,
+    VerifiedParentReceivingSubject,
     VerifiedTimelineCompilation,
     classify_timeline_required_effect_influence,
 )
@@ -136,6 +137,8 @@ class SelectedLegalStatePrerequisite(StrEnum):
     WORK_MISMATCH = "work_mismatch"
     MIGRATION_FAMILY = "migration_family"
     BLOCKING_TIMELINE_ISSUES = "blocking_timeline_issues"
+    RECEIVING_SUBJECT_UNAVAILABLE = "verified_parent_receiving_subject_unavailable"
+    RECEIVING_SUBJECT_MISMATCH = "verified_parent_receiving_subject_mismatch"
     LOCUS_UNAVAILABLE = "locus_unavailable"
     ASSEMBLED_VALUE_NOT_CLOSED = "assembled_value_not_closed"
 
@@ -190,6 +193,9 @@ class SelectedLegalStateRequest:
     scope: LegalStateScope
     base: CheckedBaseLegalState | BaseOriginUnavailable
     history: VerifiedTimelineCompilation | HistoryNotCompiled
+    # Internal receiving custody for a modern parent history.  It is evidence
+    # only; the checked compilation remains the semantic owner.
+    receiving_subject: VerifiedParentReceivingSubject | None = None
 
     def __post_init__(self) -> None:
         _require_text(self.work_id, "work_id")
@@ -205,6 +211,10 @@ class SelectedLegalStateRequest:
             raise TypeError("base must be CheckedBaseLegalState or BaseOriginUnavailable")
         if type(self.history) is not VerifiedTimelineCompilation and type(self.history) is not HistoryNotCompiled:
             raise TypeError("history must be VerifiedTimelineCompilation or HistoryNotCompiled")
+        if self.receiving_subject is not None and type(self.receiving_subject) is not VerifiedParentReceivingSubject:
+            raise TypeError(
+                "receiving_subject must be an exact VerifiedParentReceivingSubject or None"
+            )
 
 
 @final
@@ -495,9 +505,47 @@ def selected_legal_state_prerequisites(
 
     if type(request) is not SelectedLegalStateRequest:
         raise TypeError("prerequisites require a SelectedLegalStateRequest")
-    return selected_legal_state_premise_prerequisites(
+    missing = list(selected_legal_state_premise_prerequisites(
         work_id=request.work_id, scope=request.scope, base=request.base, history=request.history
-    )
+    ))
+    if type(request.history) is VerifiedTimelineCompilation and request.history.parent_output_binding is not None:
+        receiving_missing = _verified_parent_receiving_subject_prerequisites(request)
+        missing.extend(receiving_missing)
+    return tuple(missing)
+
+
+def _verified_parent_receiving_subject_prerequisites(
+    request: SelectedLegalStateRequest,
+) -> tuple[SelectedLegalStatePrerequisite, ...]:
+    """Check the internal receiving subject before a parent value is served."""
+
+    history = request.history
+    if type(history) is not VerifiedTimelineCompilation:
+        return ()
+    subject = request.receiving_subject
+    if subject is None:
+        return (SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_UNAVAILABLE,)
+    if not subject.matches_history(history):
+        return (SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,)
+    if subject.base.statute_id != request.work_id:
+        return (SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,)
+    base = request.base
+    if type(base) is not CheckedBaseLegalState:
+        return ()
+    if base.value.scope is LegalStateScope.FULL_WORK:
+        # The receiving subject retains the original full ``IRStatute`` for
+        # custody.  ``base.value`` is its checked, normalized legal-state
+        # view, whose body can deliberately omit documentary hcontainers.
+        # The checked-base owner already binds that normalized value to this
+        # exact raw replay base; comparing raw and normalized bodies here
+        # would reject a valid parent for representation reasons.
+        if base.value.title is None:
+            return (SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,)
+        if subject.base.title and subject.base.title != base.value.title.text:
+            return (SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,)
+        if subject.base.supplements and subject.base.supplements != base.value.attachments:
+            return (SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,)
+    return ()
 
 
 def selected_legal_state_premise_prerequisites(
@@ -526,7 +574,11 @@ def selected_legal_state_premise_prerequisites(
     elif type(history) is VerifiedTimelineCompilation:
         # Recompute the carrier's own joins at this receiving boundary.
         VerifiedTimelineCompilation.__post_init__(history)
-        history.finish_bundle.require_frozen_consistency()
+        if history.parent_output_binding is None:
+            history.finish_bundle.require_frozen_consistency()
+        # A verified parent has already admitted and snapshotted its serving
+        # map.  Rechecking the caller-backed map here would make selection
+        # depend on a post-admission mutation instead of that subject.
         if (
             history.input_account.base_statute_id != work_id
             and SelectedLegalStatePrerequisite.WORK_MISMATCH not in missing
@@ -639,7 +691,32 @@ def _subject(
     loci_by_node: dict[int, list[str]] = {}
     for locus_id, node in index.node_by_locus.items():
         loci_by_node.setdefault(id(node), []).append(locus_id)
-    view = IRStatute(statute_id=value.state.work_reference, title="", body=value.body, supplements=value.attachments)
+    receiving_subject = request.receiving_subject
+    if history.parent_output_binding is not None:
+        if (
+            type(receiving_subject) is not VerifiedParentReceivingSubject
+            or not receiving_subject.matches_history(history)
+        ):
+            raise ValueError("selected-state subject lost the verified parent serving snapshot")
+        # Use the checked value's normalized representation for the address
+        # crosswalk.  The raw full statute is retained in the receiving
+        # subject for custody and identity, but its documentary wrapper nodes
+        # are not the nodes indexed by the checked value.
+        view = IRStatute(
+            statute_id=value.state.work_reference,
+            title=value.title.text if value.title is not None else "",
+            body=value.body,
+            supplements=value.attachments,
+        )
+        serving_timelines = receiving_subject.serving_timelines
+    else:
+        view = IRStatute(
+            statute_id=value.state.work_reference,
+            title="",
+            body=value.body,
+            supplements=value.attachments,
+        )
+        serving_timelines = history.timelines
     crosswalk: dict[LegalAddress, list[str]] = {}
     for address, node in _iter_timeline_base_seed_nodes(view):
         address_loci = crosswalk.setdefault(address, [])
@@ -649,7 +726,7 @@ def _subject(
             address_loci.extend(loci_by_node[id(node)])
     rows: list[_SubjectLocus] = []
     for address, timeline in sorted(
-        history.timelines.items(), key=lambda item: canonical_json_bytes(_closed_address_projection_value(item[0]))
+        serving_timelines.items(), key=lambda item: canonical_json_bytes(_closed_address_projection_value(item[0]))
     ):
         address_key = canonical_json_bytes(_closed_address_projection_value(address))
         candidates = tuple(
