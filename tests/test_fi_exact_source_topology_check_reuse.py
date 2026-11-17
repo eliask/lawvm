@@ -8,6 +8,8 @@ accept it only when it checked exactly that object. The public checkers and
 receivers take no result and recompute for any caller.
 """
 
+import copy
+import pickle
 import sys
 from collections import Counter
 from collections.abc import Callable
@@ -201,6 +203,116 @@ def test_result_is_minted_only_by_the_checker_and_has_no_truth_value() -> None:
     # A result is not a cached boolean.
     with pytest.raises(TypeError, match="no truth value"):
         bool(result)
+
+
+@pytest.fixture(params=("topology", "genesis"))
+def checked_result(
+    request: pytest.FixtureRequest,
+) -> ExactSourceTopologyCheckResult | EnactmentGenesisCheckResult:
+    topology, _scoped_request, _scoped, genesis_request, genesis = _subject(_act(1, 2))
+    topology_result = check_finland_exact_source_topology(topology.request, topology)
+    if request.param == "topology":
+        return topology_result
+    return _check_enactment_genesis_given_topology_check(
+        genesis_request, genesis, topology_result
+    )
+
+
+@pytest.mark.parametrize("cloning", (copy.copy, copy.deepcopy), ids=("copy", "deepcopy"))
+def test_check_result_refuses_copy(
+    checked_result: ExactSourceTopologyCheckResult | EnactmentGenesisCheckResult,
+    cloning: Callable,
+) -> None:
+    with pytest.raises(TypeError, match=f"{type(checked_result).__name__}.*recompute the checker"):
+        cloning(checked_result)
+
+
+def test_check_result_refuses_deepcopy_with_its_subjects(
+    checked_result: ExactSourceTopologyCheckResult | EnactmentGenesisCheckResult,
+) -> None:
+    # Visit the subjects first so deepcopy has already memoized their clones.
+    graph = (checked_result.request, checked_result.computation, checked_result)
+    with pytest.raises(TypeError, match=f"{type(checked_result).__name__}.*recompute the checker"):
+        copy.deepcopy(graph)
+
+
+@pytest.mark.parametrize("protocol", range(pickle.HIGHEST_PROTOCOL + 1))
+def test_check_result_refuses_pickle_with_or_without_its_subjects(
+    checked_result: ExactSourceTopologyCheckResult | EnactmentGenesisCheckResult,
+    protocol: int,
+) -> None:
+    for value in (
+        checked_result,
+        (checked_result.request, checked_result.computation, checked_result),
+    ):
+        with pytest.raises(TypeError, match=f"{type(checked_result).__name__}.*recompute the checker"):
+            pickle.dumps(value, protocol=protocol)
+
+
+def test_check_result_refuses_direct_reduction(
+    checked_result: ExactSourceTopologyCheckResult | EnactmentGenesisCheckResult,
+) -> None:
+    with pytest.raises(TypeError, match=f"{type(checked_result).__name__}.*recompute the checker"):
+        checked_result.__reduce__()
+    for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
+        with pytest.raises(TypeError, match=f"{type(checked_result).__name__}.*recompute the checker"):
+            checked_result.__reduce_ex__(protocol)
+
+
+@pytest.mark.parametrize("carrier", ("topology", "genesis"))
+@pytest.mark.parametrize("cloning", ("deepcopy", "pickle"))
+def test_copied_checks_cannot_reach_consumers(
+    monkeypatch: pytest.MonkeyPatch, carrier: str, cloning: str,
+) -> None:
+    """CR-1: the reviewer's copied 2023/127 graph stops before consumption."""
+    bss, topology = _topology(
+        _corpus_bytes("2023/127"), work_id="2023/127", revision_id="rev:copy-custody-probe"
+    )
+    genesis_request = make_enactment_genesis_request(
+        tip_pin=_TIP, base_source_set=bss, exact_source_topology=topology
+    )
+    genesis = compute_finland_enactment_genesis(genesis_request)
+    topology_result = check_finland_exact_source_topology(topology.request, topology)
+    genesis_result = _check_enactment_genesis_given_topology_check(
+        genesis_request, genesis, topology_result
+    )
+    assert topology_result.violations == genesis_result.violations == ()
+
+    # Honest objects still reach the private production consumers.
+    scoped_request = make_scoped_source_legal_topology_request(
+        tip_pin=_TIP, exact_source_topology=topology
+    )
+    scoped = compute_finland_scoped_source_legal_topology(scoped_request)
+    assert _check_scoped_source_legal_topology_given_topology_check(
+        scoped_request, scoped, topology_result
+    ).violations == ()
+    original = _consume_whole_work_original_given_genesis_check(genesis, genesis_result)
+    assert original.consumption_status == "consumed"
+    assert original == consume_whole_work_original(genesis)
+
+    result = topology_result if carrier == "topology" else genesis_result
+    topology_counts = _count_topology_checks(monkeypatch)
+    genesis_counts = _count_genesis_checks(monkeypatch)
+    reached_step = False
+    with pytest.raises(TypeError, match=f"{type(result).__name__}.*recompute the checker"):
+        cloned = (
+            copy.deepcopy(result)
+            if cloning == "deepcopy"
+            else pickle.loads(pickle.dumps(result))
+        )
+        reached_step = True
+        if carrier == "topology":
+            cloned_request = make_scoped_source_legal_topology_request(
+                tip_pin=_TIP, exact_source_topology=cloned.computation
+            )
+            cloned_scoped = compute_finland_scoped_source_legal_topology(cloned_request)
+            _check_scoped_source_legal_topology_given_topology_check(
+                cloned_request, cloned_scoped, cloned
+            )
+        else:
+            _consume_whole_work_original_given_genesis_check(cloned.computation, cloned)
+    assert reached_step is False
+    assert topology_counts["topology_check"] == genesis_counts["genesis_check"] == 0
 
 
 def test_each_step_refuses_a_result_that_checked_another_subject() -> None:

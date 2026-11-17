@@ -15,6 +15,7 @@ replay, timeline, PIT, or oracle.
 from collections import Counter
 from dataclasses import InitVar, dataclass, field
 from enum import StrEnum
+from typing import Never
 
 from lawvm.finland.base_source_set.account import (
     BaseSourceSetFrontierTerminal,
@@ -181,6 +182,9 @@ class EnactmentGenesisCheckResult:
     computation may consume it through ``enactment_genesis_check_violations_for``,
     which refuses a result checked over any other request or computation
     object. Non-granting evidence; an empty ``violations`` tuple is not a permit.
+
+    This evidence belongs to the exact objects checked in this process;
+    copying or serialization requires recomputing the checker instead.
     """
 
     request: FinlandEnactmentGenesisRequest = field(compare=False, repr=False)
@@ -200,6 +204,21 @@ class EnactmentGenesisCheckResult:
         raise TypeError(
             "EnactmentGenesisCheckResult has no truth value; read .violations"
         )
+
+    def __copy__(self) -> Never:
+        raise TypeError(
+            "EnactmentGenesisCheckResult cannot be copied or serialized; "
+            "recompute the checker"
+        )
+
+    def __deepcopy__(self, memo: dict[int, object]) -> Never:
+        self.__copy__()
+
+    def __reduce__(self) -> Never:
+        self.__copy__()
+
+    def __reduce_ex__(self, protocol: int) -> Never:
+        self.__copy__()
 
 
 def enactment_genesis_check_violations_for(

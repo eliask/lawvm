@@ -11,6 +11,7 @@ it is not shared as an executable dispatch with the producer.
 
 from dataclasses import InitVar, dataclass, field
 from enum import StrEnum
+from typing import Never
 
 from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
 from lawvm.finland.base_source_set.request import (
@@ -106,6 +107,9 @@ class ExactSourceTopologyCheckResult:
     ``exact_source_topology_check_violations_for``, which refuses a result
     checked over any other computation object. Non-granting evidence; an empty
     ``violations`` tuple is not a permit.
+
+    This evidence belongs to the exact objects checked in this process;
+    copying or serialization requires recomputing the checker instead.
     """
 
     request: FinlandExactSourceTopologyRequest = field(compare=False, repr=False)
@@ -129,6 +133,21 @@ class ExactSourceTopologyCheckResult:
         raise TypeError(
             "ExactSourceTopologyCheckResult has no truth value; read .violations"
         )
+
+    def __copy__(self) -> Never:
+        raise TypeError(
+            "ExactSourceTopologyCheckResult cannot be copied or serialized; "
+            "recompute the checker"
+        )
+
+    def __deepcopy__(self, memo: dict[int, object]) -> Never:
+        self.__copy__()
+
+    def __reduce__(self) -> Never:
+        self.__copy__()
+
+    def __reduce_ex__(self, protocol: int) -> Never:
+        self.__copy__()
 
 
 def exact_source_topology_check_violations_for(
