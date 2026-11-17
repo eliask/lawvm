@@ -15,7 +15,7 @@ from lawvm.finland._compile import (
 )
 from lawvm.finland import oracle_classify_impl
 from lawvm.finland.oracle_classify_result import ClassifyResult
-from lawvm.finland.replay_products import FiSourceCompilationProduct
+from lawvm.finland.replay_products import FiSourceCompilationProduct, ReplayProducts
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.ops import FailedOp
@@ -26,6 +26,9 @@ from lawvm.finland.strict_profile import (
 from lawvm.finland.statute import (
     FiReplayRunAccount,
     FiReplayRunSubject,
+    ReplayResult,
+    ReplayState,
+    StatuteContext,
     build_fi_replay_run_account,
 )
 from lawvm.substrate.roots import leaf_hash
@@ -33,6 +36,21 @@ from lawvm.tools import diff as diff_tool
 from lawvm.tools import explain as explain_tool
 from lawvm.tools import seeded_fault_study
 from lawvm.tools import evidence as evidence_tool
+
+
+def _empty_replay(run_account: FiReplayRunAccount | None = None) -> ReplayResult:
+    body = IRNode(kind=IRNodeKind.BODY)
+    return ReplayResult(
+        ctx=StatuteContext(
+            id="2023/127", title="Test", base_ir=body, base_xml_bytes=b"<body/>",
+        ),
+        products=ReplayProducts(
+            replay_fold_state=ReplayState(ir=body),
+            materialized_state=ReplayState(ir=body),
+            timelines=None,
+        ),
+        run_account=run_account,
+    )
 
 
 def _strict_run_account(
@@ -51,10 +69,7 @@ def _strict_run_account(
         ),
         source_read_results=(),
         source_compilation=FiSourceCompilationProduct.empty(),
-        products=SimpleNamespace(
-            materialized_timeline_population=None,
-            materialization_stage=None,
-        ),
+        products=_empty_replay().products,
         findings=(),
         strict_profile=strict_profile,
     )
@@ -179,7 +194,7 @@ def test_strict_facade_receiver_rejects_unprofiled_supplied_replay() -> None:
     ) as caught:
         compile_fi_facade_from_replay(
             parent_id="2023/127",
-            replay_result=SimpleNamespace(run_account=None),
+            replay_result=_empty_replay(),
             replay_mode="legal_pit",
             compile_mode="strict",
             strict_profile=default_finland_strict_profile(),
@@ -205,7 +220,7 @@ def test_strict_facade_receiver_rejects_mismatched_supplied_replay() -> None:
     ) as caught:
         compile_fi_facade_from_replay(
             parent_id="2023/127",
-            replay_result=SimpleNamespace(run_account=run_account),
+            replay_result=_empty_replay(run_account),
             replay_mode="legal_pit",
             compile_mode="strict",
             strict_profile=default_finland_strict_profile(),
@@ -237,7 +252,7 @@ def test_strict_facade_receiver_rejects_unbound_temporal_request(
     ) as caught:
         compile_fi_facade_from_replay(
             parent_id="2023/127",
-            replay_result=SimpleNamespace(run_account=run_account),
+            replay_result=_empty_replay(run_account),
             replay_mode="legal_pit",
             compile_mode="strict",
             strict_profile=default_finland_strict_profile(),
@@ -382,6 +397,7 @@ def test_diff_facade_consumer_matches_replay_profile_mode(
     )
 
     request = captured["request"]
+    assert isinstance(request, ReplayXmlRequest)
     assert request.strict_profile is strict_profile
     assert request.strict_johto_temporal is expected_temporal
     assert captured["compile_mode"] == expected_compile_mode
@@ -435,6 +451,7 @@ def test_explain_facade_consumer_marks_unprofiled_replay_as_quirks(
     )
 
     request = captured["request"]
+    assert isinstance(request, ReplayXmlRequest)
     assert request.strict_profile is None
     assert request.strict_johto_temporal is False
     assert captured["compile_mode"] == "quirks"

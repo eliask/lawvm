@@ -36,7 +36,7 @@ from lawvm.core.ir import (
     TextSelector,
     StructuralAction,
 )
-from lawvm.core.stage_result import StageResult
+from lawvm.core.stage_result import CoverageCertificate, StageResult
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.phase_result import Finding
 from lawvm.core.temporal import (
@@ -1118,7 +1118,8 @@ def _replay_result_stub(
                     statute_id=ctx.id,
                     title=ctx.title,
                     body=body,
-                )
+                ),
+                coverage=CoverageCertificate(unit="materialization", total=1, owned=1),
             )
             if validated_timeline_products
             else None
@@ -1136,10 +1137,7 @@ def _replay_result_stub(
         ),
         source_read_results=(),
         source_compilation=source_compilation,
-        products=SimpleNamespace(
-            materialized_timeline_population=None,
-            materialization_stage=None,
-        ),
+        products=products,
         findings=findings,
         strict_profile=default_finland_strict_profile(),
     )

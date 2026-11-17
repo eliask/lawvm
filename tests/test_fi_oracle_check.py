@@ -62,9 +62,10 @@ from lawvm.finland.oracle_classify_impl import (
     main,
 )
 from lawvm.tools.section_keys import extract_oracle_sections
-from lawvm.finland.replay_products import FiSourceCompilationProduct, fi_label_norm
+from lawvm.finland.replay_products import FiSourceCompilationProduct, ReplayProducts, fi_label_norm
 from lawvm.finland.statute import (
     FiReplayRunSubject,
+    ReplayState,
     build_fi_replay_run_account,
 )
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
@@ -1771,7 +1772,10 @@ def test_classify_statute_does_not_promote_cutoff_when_influence_degrades(
     assert influence is not None and influence.influence_count > 0
 
     def _master(*, account):
-        products = SimpleNamespace(
+        products = ReplayProducts(
+            replay_fold_state=ReplayState(ir=body_base),
+            materialized_state=ReplayState(ir=body_current),
+            timelines=compiled.timelines,
             migration_events=(),
             absence_admission_context=compiled.absence_admission_context,
             required_effect_influence_account=account,
