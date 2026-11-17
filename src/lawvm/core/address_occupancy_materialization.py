@@ -11,7 +11,6 @@ V1 positive value plus explicit vacant addresses. A vacancy is not an
 incarnation or entity closure.
 """
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import final
 
@@ -31,7 +30,7 @@ from lawvm.core.address_occupancy_legal_state import (
     check_address_occupancy_legal_state_value,
     construct_address_occupancy_legal_state_value,
 )
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionVersion
+from lawvm.core.ir import IRNode, LegalAddress, ProvisionVersion
 from lawvm.core.selected_legal_state_cut import (
     CheckedBaseLegalState,
     LocusOutcome,
@@ -55,7 +54,6 @@ from lawvm.core.selected_legal_state_cut import (
     _select_locus,
     _subject,
     _selected_legal_state_prerequisites_bound,
-    admit_verified_parent_receiving_request,
     assembled_snapshot_loci,
     selected_legal_state_cut,
     selected_legal_state_prerequisites,
@@ -63,7 +61,6 @@ from lawvm.core.selected_legal_state_cut import (
 )
 from lawvm.core.timeline_results import (
     TimelineAbsenceWriteBinding,
-    TimelineParentCompositionReceivingInput,
     VerifiedTimelineCompilation,
 )
 from lawvm.core.tree_ops import with_children
@@ -192,9 +189,9 @@ def compute_address_occupancy_legal_state(
 ) -> AddressOccupancyMaterializationOutcome:
     """Compute occupancy only from a non-parent or already non-serving request.
 
-    A caller-held parent receiving subject is not an admission. The actual
-    parent route uses ``compute_address_occupancy_legal_state_at_receiving_boundary``
-    with the retained original and full base.
+    A caller-held parent receiving subject is not an admission.  The frontend
+    assembly owns the base-origin and timeline admission, then invokes the
+    private same-attempt occupancy computation.
     """
 
     if type(request) is not SelectedLegalStateRequest:
@@ -210,29 +207,6 @@ def compute_address_occupancy_legal_state(
             cut=None,
         )
     return _compute_address_occupancy_legal_state_admitted(request)
-
-
-def compute_address_occupancy_legal_state_at_receiving_boundary(
-    request: SelectedLegalStateRequest,
-    *,
-    receiving_original: TimelineParentCompositionReceivingInput,
-    receiving_base: IRStatute,
-    label_norm: Callable[[str], str] | None = None,
-) -> AddressOccupancyMaterializationOutcome:
-    """Admit one parent attempt, then compute occupancy from its snapshot."""
-
-    admitted = admit_verified_parent_receiving_request(
-        request,
-        receiving_original=receiving_original,
-        receiving_base=receiving_base,
-        label_norm=label_norm,
-    )
-    if admitted is None:
-        return AddressOccupancyMaterializationUnavailable(
-            prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
-            cut=None,
-        )
-    return _compute_address_occupancy_legal_state_admitted(admitted)
 
 
 def _check_address_occupancy_legal_state_admitted(
@@ -334,31 +308,6 @@ def check_address_occupancy_legal_state(
             return ("prerequisite",)
         return ()
     return _check_address_occupancy_legal_state_admitted(request, outcome)
-
-
-def check_address_occupancy_legal_state_at_receiving_boundary(
-    request: SelectedLegalStateRequest,
-    outcome: AddressOccupancyMaterializationOutcome,
-    *,
-    receiving_original: TimelineParentCompositionReceivingInput,
-    receiving_base: IRStatute,
-    label_norm: Callable[[str], str] | None = None,
-) -> tuple[str, ...]:
-    """Admit one parent attempt, then check occupancy from that snapshot."""
-
-    admitted = admit_verified_parent_receiving_request(
-        request,
-        receiving_original=receiving_original,
-        receiving_base=receiving_base,
-        label_norm=label_norm,
-    )
-    if admitted is None:
-        expected = AddressOccupancyMaterializationUnavailable(
-            prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
-            cut=None,
-        )
-        return () if outcome == expected else ("prerequisite",)
-    return _check_address_occupancy_legal_state_admitted(admitted, outcome)
 
 
 def _checked_relations(

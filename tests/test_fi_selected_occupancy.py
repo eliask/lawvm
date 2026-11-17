@@ -92,7 +92,7 @@ def test_real_replay_cli_serves_vacancy_without_v1_producer(
     from lawvm.tools import cli
 
     reason_codes: list[str] = []
-    evaluate = assembly.evaluate_transparent_family_selected_state
+    evaluate = assembly._evaluate_transparent_family_selected_state_admitted
 
     def capture_evaluation(*args, **kwargs):
         result = evaluate(*args, **kwargs)
@@ -105,7 +105,7 @@ def test_real_replay_cli_serves_vacancy_without_v1_producer(
         pytest.fail("the FI occupancy route called the retired V1 producer")
 
     monkeypatch.setattr(old, "compute_selected_legal_state", retired)
-    monkeypatch.setattr(assembly, "evaluate_transparent_family_selected_state", capture_evaluation)
+    monkeypatch.setattr(assembly, "_evaluate_transparent_family_selected_state_admitted", capture_evaluation)
     monkeypatch.setattr(sys, "argv", [
         "lawvm", "replay", "2016/607", "--as-of", "2021-01-01", "--json",
     ])

@@ -342,32 +342,83 @@ def test_public_selected_state_does_not_re_admit_mutated_original(single: _Subje
         object.__setattr__(prepared, "base_date", original_date)
 
 
-def test_receiving_boundary_rejects_foreign_original_base(single: _Subject) -> None:
+def test_public_parent_rejects_substituted_subject_instance(single: _Subject) -> None:
     subject = single.receiving_subject
     assert subject is not None
-    foreign = IRStatute(
-        statute_id=single.base.statute_id,
-        title=single.base.title + " (forged)",
-        body=single.base.body,
-        supplements=single.base.supplements,
-        metadata=single.base.metadata,
+    substituted = VerifiedParentReceivingSubject(
+        compiled=subject.compiled,
+        original=subject.original,
+        base=subject.base,
+        serving_timelines=subject.serving_timelines,
     )
-    original = subject.original
-    original_base = original.base
-    object.__setattr__(original, "base", foreign)
-    try:
-        request = _request(single, "2100-01-01")
-        outcome = owner.compute_selected_legal_state_at_receiving_boundary(
-            request,
-            receiving_original=original,
-            receiving_base=foreign,
-        )
-        assert outcome == MaterializationUnavailable(
-            prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
-            cut=None,
-        )
-    finally:
-        object.__setattr__(original, "base", original_base)
+    assert substituted is not subject
+    request = replace(
+        _request(single, "2100-01-01"),
+        receiving_subject=substituted,
+    )
+    outcome = _public_compute_selected_legal_state(request)
+    assert outcome == MaterializationUnavailable(
+        prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
+        cut=None,
+    )
+
+
+def test_public_parent_rejects_forged_checked_base_value_and_root(single: _Subject) -> None:
+    subject = single.receiving_subject
+    assert subject is not None
+    honest = _request(single, "2100-01-01")
+    checked_base = honest.base
+    assert type(checked_base) is CheckedBaseLegalState
+    from copy import copy
+
+    from lawvm.core.address_closed_legal_state import (
+        _value_root,
+        address_closed_legal_value_root,
+    )
+
+    forged_state = copy(checked_base.value.state)
+    forged_expression = forged_state.expression_reference + "-FORGED"
+    object.__setattr__(forged_state, "expression_reference", forged_expression)
+    object.__setattr__(
+        forged_state,
+        "value_root",
+        _value_root(
+            forged_state.work_reference,
+            forged_expression,
+            forged_state.compartments,
+            forged_state.loci,
+        ),
+    )
+    forged_value = copy(checked_base.value)
+    object.__setattr__(forged_value, "state", forged_state)
+    object.__setattr__(
+        forged_value,
+        "value_root",
+        address_closed_legal_value_root(
+            scope=forged_value.scope,
+            work_reference=forged_state.work_reference,
+            expression_reference=forged_expression,
+            loci=forged_state.loci,
+        ),
+    )
+    forged_base = copy(checked_base)
+    object.__setattr__(forged_base, "value", forged_value)
+    request = replace(honest, base=forged_base)
+    outcome = _public_compute_selected_legal_state(request)
+    assert outcome == MaterializationUnavailable(
+        prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
+        cut=None,
+    )
+    from lawvm.core.address_occupancy_materialization import (
+        AddressOccupancyMaterializationUnavailable,
+        compute_address_occupancy_legal_state,
+    )
+
+    occupancy = compute_address_occupancy_legal_state(request)
+    assert occupancy == AddressOccupancyMaterializationUnavailable(
+        prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
+        cut=None,
+    )
 
 
 def test_modern_parent_uses_owned_snapshot_after_map_mutation(single: _Subject) -> None:

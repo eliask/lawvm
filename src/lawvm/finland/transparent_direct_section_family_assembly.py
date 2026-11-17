@@ -36,12 +36,12 @@ from lawvm.core.selected_legal_state_cut import (
     SelectedLegalStatePrerequisite,
     SelectedLegalStateRequest,
     _check_selected_legal_state_admitted,
-    admit_verified_parent_receiving_request,
     check_selected_legal_state,
     selected_legal_state_premise_prerequisites,
 )
 from lawvm.core.timeline_results import (
     TimelineParentCompositionReceivingInput,
+    VerifiedParentReceivingSubject,
     VerifiedTimelineCompilation,
 )
 from lawvm.finland.base_source_set import (
@@ -1059,10 +1059,61 @@ def evaluate_transparent_family_selected_state(
     receiving_base: IRStatute | None = None,
     label_norm: Callable[[str], str] | None = None,
 ) -> TransparentFamilyAssemblyEvaluation:
-    """Run the selected-cut owner after private history compilation.
+    """Keep the public family entry non-authorizing for parent receiving.
 
-    This check is private evidence. It does not change assembly admission and
-    does not authorize publication, serving or predecessor deletion.
+    A public caller can supply the raw receiving operands but cannot supply
+    the complete FI checked-base owner population.  Parent serving therefore
+    stays withheld here.  The production assembly calls the private helper
+    below only after the FI owner and the one timeline owner have produced
+    their exact results in the same computation.
+    """
+    if type(evaluation) is not TransparentFamilyAssemblyEvaluation:
+        raise TypeError(
+            "selected-state evaluation requires its typed assembly evaluation"
+        )
+    if type(history) is not VerifiedTimelineCompilation:
+        raise TypeError(
+            "selected-state evaluation requires verified timeline compilation"
+        )
+    if not protected_family_may_compile_private_history(evaluation):
+        return evaluation
+    if (
+        evaluation.composition_check_violations
+        or evaluation.cut2_outcome is not FragmentElaborationOutcome.PRODUCED
+        or type(evaluation.checked_base_premise) is not CheckedBaseLegalState
+        or not evaluation.checked_commencement
+    ):
+        return evaluation
+    if history.parent_output_binding is not None:
+        return evaluation
+    return _evaluate_transparent_family_selected_state_admitted(
+        evaluation,
+        history=history,
+        instant=instant,
+        receiving_input=receiving_input,
+        receiving_base=receiving_base,
+        receiving_subject=None,
+        label_norm=label_norm,
+    )
+
+
+def _evaluate_transparent_family_selected_state_admitted(
+    evaluation: TransparentFamilyAssemblyEvaluation,
+    *,
+    history: VerifiedTimelineCompilation,
+    instant: str,
+    receiving_input: TimelineParentCompositionReceivingInput | None = None,
+    receiving_base: IRStatute | None = None,
+    receiving_subject: VerifiedParentReceivingSubject | None,
+    label_norm: Callable[[str], str] | None = None,
+) -> TransparentFamilyAssemblyEvaluation:
+    """Run selected/occupancy from one locally owner-produced parent subject.
+
+    This is an internal same-attempt computation.  It does not change
+    assembly admission and does not authorize publication, serving or
+    predecessor deletion.  Parent consumers must receive the exact subject
+    created by the reduced product build; no public caller-held subject is
+    accepted here.
     """
     if type(evaluation) is not TransparentFamilyAssemblyEvaluation:
         raise TypeError(
@@ -1080,6 +1131,10 @@ def evaluate_transparent_family_selected_state(
         raise TypeError(
             "selected-state evaluation requires the exact full parent base"
         )
+    if receiving_subject is not None and type(receiving_subject) is not VerifiedParentReceivingSubject:
+        raise TypeError(
+            "selected-state evaluation requires the exact verified parent subject"
+        )
     if (receiving_input is None) != (receiving_base is None):
         raise ValueError(
             "selected-state evaluation requires the receiving input and full base together"
@@ -1093,12 +1148,33 @@ def evaluate_transparent_family_selected_state(
         or evaluation.cut2_outcome is not FragmentElaborationOutcome.PRODUCED
     ):
         return evaluation
+    parent_receiving = history.parent_output_binding is not None
+    if parent_receiving:
+        if receiving_input is None or receiving_base is None or receiving_subject is None:
+            return evaluation
+        if (
+            receiving_subject.compiled is not history
+            or receiving_subject.original is not receiving_input
+            or receiving_subject.base is not receiving_base
+        ):
+            return evaluation
+        from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+            CheckedFinlandBaseOrigin,
+        )
+
+        if (
+            type(evaluation.checked_origin) is not CheckedFinlandBaseOrigin
+            or base.origin_root != evaluation.checked_origin.origin_root
+            or base is not evaluation.checked_base_premise
+        ):
+            return evaluation
     request = SelectedLegalStateRequest(
         work_id=evaluation.binding.work_id,
         instant=instant,
         scope=LegalStateScope.FULL_WORK,
         base=base,
         history=history,
+        receiving_subject=receiving_subject if parent_receiving else None,
     )
     if label_norm is None:
         from lawvm.finland.helpers import fi_label_norm
@@ -1113,29 +1189,10 @@ def evaluate_transparent_family_selected_state(
         compute_address_occupancy_legal_state,
     )
 
-    parent_receiving = history.parent_output_binding is not None
-    admitted_request = request
     if not parent_receiving:
         occupancy_outcome = compute_address_occupancy_legal_state(request)
-    elif receiving_input is None or receiving_base is None:
-        occupancy_outcome = compute_address_occupancy_legal_state(request)
     else:
-        admitted_request = admit_verified_parent_receiving_request(
-            request,
-            receiving_original=receiving_input,
-            receiving_base=receiving_base,
-            label_norm=label_norm,
-        )
-        if admitted_request is None:
-            occupancy_outcome = AddressOccupancyMaterializationUnavailable(
-                prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
-                cut=None,
-            )
-        else:
-            request = admitted_request
-            occupancy_outcome = _compute_address_occupancy_legal_state_admitted(
-                admitted_request
-            )
+        occupancy_outcome = _compute_address_occupancy_legal_state_admitted(request)
     if type(occupancy_outcome) is AddressOccupancyMaterializationCompleted:
         if parent_receiving and (receiving_input is None or receiving_base is None):
             raise RuntimeError(

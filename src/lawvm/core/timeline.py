@@ -6878,8 +6878,9 @@ def materialize_verified_parent_pit_ex(
         ),
         required_effect_influence_account=compiled.required_effect_influence_account,
         _raw_query_observation=evidence,
+        _receiving_subject=receiving_subject,
     )
-    return dc_replace(materialized, receiving_subject=receiving_subject)
+    return materialized
 
 
 @final
@@ -8311,6 +8312,7 @@ def _materialize_pit_ex_captured(
     version_deltas: tuple[TimelineVersionDelta, ...] | None = None,
     *,
     _raw_query_observation: TimelineRawQueryObservation | TimelineRawQueryRejection | None = None,
+    _receiving_subject: VerifiedParentReceivingSubject | None = None,
     _iter_seed_nodes: Callable[
         [IRStatute], tuple[tuple[LegalAddress, IRNode], ...]
     ] = _iter_timeline_base_seed_nodes,
@@ -9383,6 +9385,7 @@ def _materialize_pit_ex_captured(
         materialization_status=materialization_status,
         statute=statute,
         raw_query_observation=_raw_query_observation,
+        receiving_subject=_receiving_subject,
         required_dimensions=tuple(sorted(degraded_dimensions)),
         ambiguous_addresses=tuple(sorted(ambiguous_addresses, key=legal_address_sort_key)),
         issues=tuple(issues),

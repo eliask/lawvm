@@ -49,6 +49,8 @@ from lawvm.finland.statute import (
 from lawvm.finland.transparent_direct_section_family_assembly import (
     TransparentFamilyAdmissionDisposition,
     TransparentDirectSectionFamilyAssemblyRefusal,
+    TransparentFamilyAssemblyEvaluation,
+    _evaluate_transparent_family_selected_state_admitted,
     evaluate_transparent_direct_section_family_assembly,
     evaluate_transparent_family_selected_state,
     protected_family_may_compile_private_history,
@@ -497,12 +499,13 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
     assert protected_family_may_compile_private_history(evaluation) is True
     receiving_subject = result.products.verified_parent_receiving_subject
     assert receiving_subject is not None
-    checked = evaluate_transparent_family_selected_state(
+    checked = _evaluate_transparent_family_selected_state_admitted(
         evaluation,
         history=history,
         instant="2100-01-01",
         receiving_input=receiving_subject.original,
         receiving_base=receiving_subject.base,
+        receiving_subject=receiving_subject,
     )
     assert checked.selected_legal_state_present is True
     assert type(checked.selected_legal_state_outcome) is MaterializationCompleted
@@ -585,12 +588,13 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
         "_compute_address_occupancy_legal_state_admitted",
         lambda _request: forged_occupancy,
     )
-    divergent = evaluate_transparent_family_selected_state(
+    divergent = _evaluate_transparent_family_selected_state_admitted(
         evaluation,
         history=history,
         instant="2100-01-01",
         receiving_input=receiving_subject.original,
         receiving_base=receiving_subject.base,
+        receiving_subject=receiving_subject,
     )
     assert (
         "positive_value"
@@ -635,12 +639,13 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
     )
 
     # F4: the prior residual suffix survives the unavailable arm too.
-    unavailable = evaluate_transparent_family_selected_state(
+    unavailable = _evaluate_transparent_family_selected_state_admitted(
         evaluation,
         history=history,
         instant="2023-01-30",
         receiving_input=receiving_subject.original,
         receiving_base=receiving_subject.base,
+        receiving_subject=receiving_subject,
     )
     assert unavailable.selected_legal_state_present is False
     assert unavailable.reason_code.startswith(
@@ -735,6 +740,214 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
         )
     assert "selected_legal_state_cut_unavailable:locus_unavailable" in (
         pre.value.evaluation.reason_code
+    )
+
+
+@pytest.mark.parametrize("build_full_products", (False, True))
+def test_parent_receiving_subject_is_one_attempt_for_all_consumers(
+    monkeypatch: pytest.MonkeyPatch,
+    build_full_products: bool,
+) -> None:
+    from lawvm.finland import replay_product_assembly as assembly
+
+    original = assembly._evaluate_transparent_family_selected_state_admitted
+    captured: list[tuple[object, object]] = []
+
+    def capture(*args: Any, **kwargs: Any) -> TransparentFamilyAssemblyEvaluation:
+        result = original(*args, **kwargs)
+        subject = kwargs["receiving_subject"]
+        request = result.selected_legal_state_request
+        assert request is not None
+        captured.append((subject, request.receiving_subject))
+        return result
+
+    monkeypatch.setattr(
+        assembly,
+        "_evaluate_transparent_family_selected_state_admitted",
+        capture,
+    )
+    result = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        as_of="2100-01-01",
+        quiet=True,
+        build_full_products=build_full_products,
+        strict_profile=default_finland_strict_profile(),
+    )
+    assert len(captured) == 1
+    supplied, selected = captured[0]
+    assert supplied is selected
+    assert result.products.verified_parent_receiving_subject is supplied
+
+
+@pytest.mark.parametrize("build_full_products", (False, True))
+def test_official_parent_receiving_subject_is_one_owner_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+    build_full_products: bool,
+) -> None:
+    """Official reduced products reuse the verified private parent once."""
+    from lawvm.core import timeline
+    from lawvm.finland import replay_product_assembly as assembly
+
+    original_materialize = timeline.materialize_verified_parent_pit_ex
+    materialize_calls: list[tuple[object, object]] = []
+
+    def capture_materialize(*args: Any, **kwargs: Any) -> Any:
+        materialize_calls.append((args[0], args[1]))
+        return original_materialize(*args, **kwargs)
+
+    monkeypatch.setattr(
+        timeline,
+        "materialize_verified_parent_pit_ex",
+        capture_materialize,
+    )
+    original_evaluate = assembly._evaluate_transparent_family_selected_state_admitted
+    captured: list[tuple[object, object]] = []
+
+    def capture_evaluation(*args: Any, **kwargs: Any) -> TransparentFamilyAssemblyEvaluation:
+        result = original_evaluate(*args, **kwargs)
+        request = result.selected_legal_state_request
+        assert request is not None
+        captured.append((kwargs["receiving_subject"], request.receiving_subject))
+        return result
+
+    monkeypatch.setattr(
+        assembly,
+        "_evaluate_transparent_family_selected_state_admitted",
+        capture_evaluation,
+    )
+    result = replay_xml_for_test(
+        "2024/482",
+        mode="official_consolidation",
+        as_of="2026-06-01",
+        quiet=True,
+        build_full_products=build_full_products,
+        strict_profile=default_finland_strict_profile(),
+    )
+    assert len(materialize_calls) == 1
+    assert len(captured) == 1
+    supplied, selected = captured[0]
+    assert supplied is selected
+    assert result.products.verified_parent_receiving_subject is supplied
+    assert result.products.selected_legal_state_occupancy is not None
+    assert result.products.materialized_timeline_population is not None
+
+
+def test_real_fi_public_parent_rejects_forged_base_and_subject(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real FI-owned checked base cannot be served through public Core."""
+
+    from copy import copy
+
+    from lawvm.core.address_closed_legal_state import (
+        _value_root,
+        address_closed_legal_value_root,
+    )
+    from lawvm.core.address_occupancy_materialization import (
+        AddressOccupancyMaterializationUnavailable,
+        compute_address_occupancy_legal_state,
+    )
+    from lawvm.core.selected_legal_state_cut import (
+        CheckedBaseLegalState,
+        MaterializationUnavailable,
+        SelectedLegalStatePrerequisite,
+        SelectedLegalStateRequest,
+        compute_selected_legal_state,
+    )
+    from lawvm.core.timeline_results import VerifiedParentReceivingSubject
+
+    result = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        as_of="2100-01-01",
+        quiet=True,
+        build_full_products=False,
+        strict_profile=default_finland_strict_profile(),
+    )
+    subject = result.products.verified_parent_receiving_subject
+    assert subject is not None
+    history = subject.compiled
+    corpus = get_corpus()
+    owned = corpus.read_source("2023/127")
+    assert owned is not None
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127",
+        owned_bytes=owned,
+        replay_base=subject.base,
+        source_capture=_capture_original(corpus, "2023/127"),
+        genesis_branch_id="actual",
+    )
+    checked = evaluation.checked_base_premise
+    assert type(checked) is CheckedBaseLegalState
+    request = SelectedLegalStateRequest(
+        work_id="2023/127",
+        instant="2100-01-01",
+        scope=LegalStateScope.FULL_WORK,
+        base=checked,
+        history=history,
+        receiving_subject=subject,
+    )
+    expected = (SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,)
+    honest = compute_selected_legal_state(request)
+    assert honest == MaterializationUnavailable(prerequisites=expected, cut=None)
+    honest_occupancy = compute_address_occupancy_legal_state(request)
+    assert honest_occupancy == AddressOccupancyMaterializationUnavailable(
+        prerequisites=expected, cut=None
+    )
+
+    forged_state = copy(checked.value.state)
+    forged_expression = forged_state.expression_reference + "-FORGED"
+    object.__setattr__(forged_state, "expression_reference", forged_expression)
+    object.__setattr__(
+        forged_state,
+        "value_root",
+        _value_root(
+            forged_state.work_reference,
+            forged_expression,
+            forged_state.compartments,
+            forged_state.loci,
+        ),
+    )
+    forged_value = copy(checked.value)
+    object.__setattr__(forged_value, "state", forged_state)
+    object.__setattr__(
+        forged_value,
+        "value_root",
+        address_closed_legal_value_root(
+            scope=forged_value.scope,
+            work_reference=forged_state.work_reference,
+            expression_reference=forged_expression,
+            loci=forged_state.loci,
+        ),
+    )
+    forged_base = copy(checked)
+    object.__setattr__(forged_base, "value", forged_value)
+    forged_request = replace(request, base=forged_base)
+    assert compute_selected_legal_state(forged_request) == MaterializationUnavailable(
+        prerequisites=expected, cut=None
+    )
+    assert compute_address_occupancy_legal_state(forged_request) == (
+        AddressOccupancyMaterializationUnavailable(prerequisites=expected, cut=None)
+    )
+
+    substituted = VerifiedParentReceivingSubject(
+        compiled=subject.compiled,
+        original=subject.original,
+        base=subject.base,
+        serving_timelines=subject.serving_timelines,
+    )
+    assert substituted is not subject
+    substituted_request = replace(request, receiving_subject=substituted)
+    assert compute_selected_legal_state(substituted_request) == MaterializationUnavailable(
+        prerequisites=expected, cut=None
+    )
+    monkeypatch.setattr(
+        "lawvm.core.address_occupancy_materialization._subject",
+        lambda *_args: pytest.fail("public occupancy admitted a substituted subject"),
+    )
+    assert compute_address_occupancy_legal_state(substituted_request) == (
+        AddressOccupancyMaterializationUnavailable(prerequisites=expected, cut=None)
     )
 
 

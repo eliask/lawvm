@@ -10,8 +10,6 @@ import lawvm.core.selected_legal_state_cut as owner
 from lawvm.core.address_occupancy_materialization import (
     AddressOccupancyMaterializationCompleted,
     AddressOccupancyMaterializationWithheld,
-    check_address_occupancy_legal_state,
-    compute_address_occupancy_legal_state,
 )
 from lawvm.core.address_occupancy_legal_state import (
     construct_address_occupancy_legal_state_value,
@@ -40,6 +38,29 @@ from lawvm.core.timeline_results import (
     TimelineAbsenceWriteBinding,
 )
 from tests.test_selected_legal_state_cut import _asserted, _capture, _fragment, _request
+
+
+def _compute_admitted(
+    request: owner.SelectedLegalStateRequest,
+) -> occupancy.AddressOccupancyMaterializationOutcome:
+    """Exercise the private same-attempt occupancy owner for core fixtures.
+
+    These controlled histories carry a test-asserted imported base, not the
+    Finnish checked-origin operands.  Public parent admission must therefore
+    remain withheld; this suite exercises the occupancy relation after its
+    exact captured subject has already been admitted by the fixture owner.
+    """
+
+    return occupancy._compute_address_occupancy_legal_state_admitted(request)
+
+
+def _check_admitted(
+    request: owner.SelectedLegalStateRequest,
+    outcome: occupancy.AddressOccupancyMaterializationOutcome,
+) -> tuple[str, ...]:
+    """Check the same admitted occupancy attempt without public re-admission."""
+
+    return occupancy._check_address_occupancy_legal_state_admitted(request, outcome)
 
 
 def _request_with_controlled_history(
@@ -99,7 +120,7 @@ def test_checker_rebases_surviving_siblings_without_using_selection_or_assembly(
         captured, history, "2100-01-01", base=_asserted(closed.value)
     )
     monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
-    outcome = compute_address_occupancy_legal_state(request)
+    outcome = _compute_admitted(request)
     assert type(outcome) is AddressOccupancyMaterializationCompleted
     assert tuple(node.label for node in outcome.value.positive.body.children) == ("2", "4")
 
@@ -109,11 +130,11 @@ def test_checker_rebases_surviving_siblings_without_using_selection_or_assembly(
     monkeypatch.setattr(occupancy, "_select_locus", forbidden)
     monkeypatch.setattr(occupancy, "_relate", forbidden)
     monkeypatch.setattr(occupancy, "_assemble_positive", forbidden)
-    assert check_address_occupancy_legal_state(request, outcome) == ()
+    assert _check_admitted(request, outcome) == ()
     forged_cut = replace(outcome.cut)
     object.__setattr__(forged_cut, "loci", ())
     forged = replace(outcome, cut=forged_cut)
-    assert "cut" in check_address_occupancy_legal_state(request, forged)
+    assert "cut" in _check_admitted(request, forged)
 
 
 def test_exact_repeal_becomes_a_checked_address_vacancy() -> None:
@@ -187,18 +208,23 @@ def test_exact_repeal_becomes_a_checked_address_vacancy() -> None:
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
         monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
-        outcome = compute_address_occupancy_legal_state(request)
+        outcome = _compute_admitted(request)
         assert type(outcome) is AddressOccupancyMaterializationCompleted
         assert outcome.value.vacant[0].address == address
-        assert check_address_occupancy_legal_state(request, outcome) == ()
+        assert _check_admitted(request, outcome) == ()
         for field in ("cut", "relations", "value"):
             malformed = replace(outcome)
             object.__setattr__(malformed, field, None)
-            assert check_address_occupancy_legal_state(request, malformed) == (
+            assert _check_admitted(request, malformed) == (
                 "outcome_shape",
             )
-        # The V1 path remains withheld; this is a versioned successor only.
-        assert type(owner.compute_selected_legal_state(request)) is owner.MaterializationWithheld
+        # The public V1 parent path remains unavailable; this is a versioned
+        # successor exercised only after the exact synthetic admission above.
+        legacy = owner.compute_selected_legal_state(request)
+        assert type(legacy) is owner.MaterializationUnavailable
+        assert legacy.prerequisites == (
+            owner.SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,
+        )
 
 
 def _sealed_repeal(
@@ -394,7 +420,7 @@ def test_vacancy_under_selected_snapshot_withholds() -> None:
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
         monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
-        outcome = compute_address_occupancy_legal_state(request)
+        outcome = _compute_admitted(request)
         assert type(outcome) is AddressOccupancyMaterializationWithheld
         assert outcome.reasons == ("vacancy_under_selected_snapshot",)
 
@@ -459,7 +485,7 @@ def test_selected_descendant_under_vacancy_withholds_and_checker_refuses() -> No
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
         monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
-        outcome = compute_address_occupancy_legal_state(request)
+        outcome = _compute_admitted(request)
         assert type(outcome) is AddressOccupancyMaterializationWithheld
         assert outcome.reasons == ("selected_descendant_under_vacancy",)
 
@@ -479,7 +505,7 @@ def test_selected_descendant_under_vacancy_withholds_and_checker_refuses() -> No
                 vacant=(),
             ),
         )
-        assert check_address_occupancy_legal_state(request, candidate) == (
+        assert _check_admitted(request, candidate) == (
             "selected_descendant_under_vacancy",
         )
 
@@ -523,7 +549,7 @@ def test_nested_vacancies_withhold_before_assembly() -> None:
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
         monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
-        outcome = compute_address_occupancy_legal_state(request)
+        outcome = _compute_admitted(request)
         assert type(outcome) is AddressOccupancyMaterializationWithheld
         assert outcome.reasons == ("nested_vacancy",)
 
@@ -548,7 +574,7 @@ def test_title_vacancy_withholds_outside_supported_forest() -> None:
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
         monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
-        outcome = compute_address_occupancy_legal_state(request)
+        outcome = _compute_admitted(request)
         assert type(outcome) is AddressOccupancyMaterializationWithheld
         assert outcome.reasons == ("vacant_locus_outside_supported_forest",)
 
@@ -570,7 +596,7 @@ def test_missing_history_binding_withholds() -> None:
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
         monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
-        outcome = compute_address_occupancy_legal_state(request)
+        outcome = _compute_admitted(request)
         assert type(outcome) is AddressOccupancyMaterializationWithheld
         assert outcome.reasons == ("vacancy_binding_missing",)
 
@@ -592,7 +618,7 @@ def test_checker_rejects_a_forged_empty_vacancy_population() -> None:
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
         monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
-        outcome = compute_address_occupancy_legal_state(request)
+        outcome = _compute_admitted(request)
         assert type(outcome) is AddressOccupancyMaterializationCompleted
         forged = replace(
             outcome,
@@ -601,4 +627,4 @@ def test_checker_rejects_a_forged_empty_vacancy_population() -> None:
                 vacant=(),
             ),
         )
-        assert "vacant" in check_address_occupancy_legal_state(request, forged)
+        assert "vacant" in _check_admitted(request, forged)

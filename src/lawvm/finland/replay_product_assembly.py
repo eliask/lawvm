@@ -84,8 +84,8 @@ from lawvm.finland.replay_products import (
 )
 from lawvm.finland.transparent_direct_section_family_assembly import (
     TransparentFamilyAssemblyBinding,
+    _evaluate_transparent_family_selected_state_admitted,
     evaluate_transparent_direct_section_family_assembly,
-    evaluate_transparent_family_selected_state,
     protected_family_may_compile_private_history,
     refuse_protected_transparent_family_assembly,
 )
@@ -627,16 +627,56 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                         private_products,
                         genesis_base_seed_projection_receipt=receipt,
                     )
-            evaluation = evaluate_transparent_family_selected_state(
+            receiving_input = (
+                private_parent_receiving_inputs[0]
+                if len(private_parent_receiving_inputs) == 1
+                else None
+            )
+            receiving_subject = (
+                private_products.verified_parent_receiving_subject
+                if private_products is not None
+                else None
+            )
+            if (
+                receiving_subject is None
+                and len(private_history) == 1
+                and len(private_parent_receiving_inputs) == 1
+            ):
+                # Official-consolidation reduced products retain the verified
+                # history in the private sink but intentionally do not build
+                # the PIT product.  Complete that same owner attempt here so
+                # every downstream consumer receives one subject; this is not
+                # a second public re-admission route.
+                from lawvm.core.timeline import materialize_verified_parent_pit_ex
+
+                reduced_materialization = materialize_verified_parent_pit_ex(
+                    private_history[0],
+                    private_parent_receiving_inputs[0],
+                    horizon.materialize_as_of,
+                    base=base_ir,
+                    label_norm=fi_label_norm,
+                    expires_as_of=horizon.expires_as_of,
+                )
+                receiving_subject = reduced_materialization.receiving_subject
+                if receiving_subject is None:
+                    raise RuntimeError(
+                        "verified parent materialization lost its receiving subject"
+                    )
+                if private_products is None:
+                    raise RuntimeError(
+                        "verified parent materialization lost its reduced products"
+                    )
+                private_products = replace(
+                    private_products,
+                    verified_parent_receiving_subject=receiving_subject,
+                )
+            evaluation = _evaluate_transparent_family_selected_state_admitted(
                 evaluation,
                 history=private_history[0],
                 instant=horizon.materialize_as_of,
-                receiving_input=(
-                    private_parent_receiving_inputs[0]
-                    if len(private_parent_receiving_inputs) == 1
-                    else None
-                ),
-                receiving_base=base_ir if len(private_parent_receiving_inputs) == 1 else None,
+                receiving_input=receiving_input,
+                receiving_base=base_ir if receiving_input is not None else None,
+                receiving_subject=receiving_subject,
                 label_norm=fi_label_norm,
             )
         if (

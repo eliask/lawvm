@@ -37,8 +37,8 @@ checked-origin adapter
 ``fi.frontend.checked_base_legal_state_origin``.
 """
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import final
 
@@ -86,7 +86,6 @@ from lawvm.core.timeline_results import (
     TimelineInfluenceActivation,
     TimelineInfluenceQuery,
     TimelineInfluenceQueryType,
-    TimelineParentCompositionReceivingInput,
     VerifiedParentReceivingSubject,
     VerifiedTimelineCompilation,
     classify_timeline_required_effect_influence,
@@ -509,10 +508,9 @@ def compute_selected_legal_state(
     """Select one value from premises already admitted by this owner.
 
     A parent receiving subject carried in a public request is evidence only.
-    It is not an admission of the original/base relation: callers must use
-    ``compute_selected_legal_state_at_receiving_boundary`` with the exact
-    retained original and full base so the existing timeline owner runs at
-    this promotion boundary.
+    It is not an admission of the original/base relation.  The frontend
+    assembly owns that admission and invokes the private same-attempt
+    computation after the checked base and timeline owners have run.
     """
 
     if type(request) is not SelectedLegalStateRequest:
@@ -531,95 +529,14 @@ def compute_selected_legal_state(
     )
 
 
-def admit_verified_parent_receiving_request(
-    request: SelectedLegalStateRequest,
-    *,
-    receiving_original: TimelineParentCompositionReceivingInput,
-    receiving_base: IRStatute,
-    label_norm: Callable[[str], str] | None = None,
-) -> SelectedLegalStateRequest | None:
-    """Re-run the existing parent owner and bind its result locally.
-
-    ``VerifiedParentReceivingSubject`` is an internal result, not a portable
-    permit.  This boundary therefore requires the exact retained original and
-    full ``IRStatute`` from the caller that owns the receiving attempt, then
-    invokes the complete existing owner before selection or occupancy reads
-    the subject.  A request that carries only a public subject is never
-    upgraded by this helper.
-    """
-
-    if type(request) is not SelectedLegalStateRequest:
-        raise TypeError("parent receiving admission requires a selected-state request")
-    if type(receiving_original) is not TimelineParentCompositionReceivingInput:
-        raise TypeError("parent receiving admission requires the exact original input")
-    if type(receiving_base) is not IRStatute:
-        raise TypeError("parent receiving admission requires the exact full base")
-    history = request.history
-    if type(history) is not VerifiedTimelineCompilation:
-        return request
-    if history.parent_output_binding is None:
-        return request
-    from lawvm.core.timeline import (
-        VerifiedTimelineCompilationRefusal,
-        materialize_verified_parent_pit_ex,
-    )
-
-    try:
-        materialization = materialize_verified_parent_pit_ex(
-            history,
-            receiving_original,
-            request.instant,
-            base=receiving_base,
-            label_norm=label_norm,
-        )
-    except VerifiedTimelineCompilationRefusal:
-        return None
-    subject = materialization.receiving_subject
-    if (
-        type(subject) is not VerifiedParentReceivingSubject
-        or not subject.matches_history(history)
-    ):
-        return None
-    return replace(request, receiving_subject=subject)
-
-
-def compute_selected_legal_state_at_receiving_boundary(
-    request: SelectedLegalStateRequest,
-    *,
-    receiving_original: TimelineParentCompositionReceivingInput,
-    receiving_base: IRStatute,
-    label_norm: Callable[[str], str] | None = None,
-    influence_adjudications: tuple[
-        RequiredEffectInfluenceAdjudication, ...
-    ] = (),
-) -> SelectedLegalStateOutcome:
-    """Run selection only after the existing parent owner admits this attempt."""
-
-    admitted = admit_verified_parent_receiving_request(
-        request,
-        receiving_original=receiving_original,
-        receiving_base=receiving_base,
-        label_norm=label_norm,
-    )
-    if admitted is None:
-        return MaterializationUnavailable(
-            prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
-            cut=None,
-        )
-    return _compute_selected_legal_state_admitted(
-        admitted,
-        influence_adjudications=influence_adjudications,
-    )
-
-
 def selected_legal_state_prerequisites(
     request: SelectedLegalStateRequest,
 ) -> tuple[SelectedLegalStatePrerequisite, ...]:
     """Return prerequisites for a public request without admitting a carrier.
 
     A parent request's ``receiving_subject`` is deliberately not sufficient:
-    the exact original and full base are supplied only to the receiving
-    boundary helper, which re-runs the existing owner.
+    the frontend admission owns the exact original, full base, and checked
+    origin before it calls the private computation.
     """
 
     if type(request) is not SelectedLegalStateRequest:
@@ -1501,7 +1418,7 @@ def check_selected_legal_state(
         RequiredEffectInfluenceAdjudication, ...
     ] = (),
 ) -> tuple[str, ...]:
-    """Check a non-parent request; parent carriers need the boundary helper."""
+    """Check a non-parent request; parent carriers remain unavailable publicly."""
 
     if type(request) is not SelectedLegalStateRequest:
         raise TypeError("check requires a SelectedLegalStateRequest")
@@ -1519,38 +1436,6 @@ def check_selected_legal_state(
         return ()
     return _check_selected_legal_state_admitted(
         request,
-        outcome,
-        influence_adjudications=influence_adjudications,
-    )
-
-
-def check_selected_legal_state_at_receiving_boundary(
-    request: SelectedLegalStateRequest,
-    outcome: SelectedLegalStateOutcome,
-    *,
-    receiving_original: TimelineParentCompositionReceivingInput,
-    receiving_base: IRStatute,
-    label_norm: Callable[[str], str] | None = None,
-    influence_adjudications: tuple[
-        RequiredEffectInfluenceAdjudication, ...
-    ] = (),
-) -> tuple[str, ...]:
-    """Independently admit the parent attempt, then check this exact result."""
-
-    admitted = admit_verified_parent_receiving_request(
-        request,
-        receiving_original=receiving_original,
-        receiving_base=receiving_base,
-        label_norm=label_norm,
-    )
-    if admitted is None:
-        expected = MaterializationUnavailable(
-            prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
-            cut=None,
-        )
-        return () if outcome == expected else ("prerequisites",)
-    return _check_selected_legal_state_admitted(
-        admitted,
         outcome,
         influence_adjudications=influence_adjudications,
     )

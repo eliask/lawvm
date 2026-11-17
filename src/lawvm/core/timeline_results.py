@@ -3106,7 +3106,7 @@ class MaterializationResult:
     # wire/account field and carries no authority; it is the one checked
     # full-base plus immutable serving-map subject that selected-state
     # consumers must reuse instead of rebuilding from a body-only value.
-    receiving_subject: "VerifiedParentReceivingSubject | None" = field(
+    receiving_subject: "VerifiedParentReceivingSubject | None" = field(  # pep649-forward-ref: class is defined later in this module
         default=None, compare=False, repr=False
     )
     account: MaterializationAccount = field(init=False, repr=False)
@@ -6112,7 +6112,7 @@ class VerifiedParentReceivingSubject:
     """
 
     compiled: VerifiedTimelineCompilation
-    original: "TimelineParentCompositionReceivingInput"
+    original: "TimelineParentCompositionReceivingInput"  # pep649-forward-ref: class is defined later in this module
     base: IRStatute
     serving_timelines: Mapping[LegalAddress, ProvisionTimeline]
 

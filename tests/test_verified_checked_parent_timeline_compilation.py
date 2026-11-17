@@ -70,7 +70,8 @@ class _Run:
 def _run(monkeypatch: pytest.MonkeyPatch,
          change: Callable[[VerifiedTimelineCompilation], VerifiedTimelineCompilation] | None = None,
          *, control: Literal["single", "dependent", "benign", "zero", "mixed_insert"] = "single",
-         permit_source_setup: bool = True) -> _Run:
+         permit_source_setup: bool = True,
+         strip_materialization_issues: bool = False) -> _Run:
     archive_path = Path(__file__).resolve().parents[1] / "data" / "finlex.farchive"
     if not archive_path.exists():
         pytest.skip("archived base data/finlex.farchive missing")
@@ -117,6 +118,8 @@ def _run(monkeypatch: pytest.MonkeyPatch,
         result = receive(candidate, original, instant, base=base, territory=territory,
             query_type=query_type, label_norm=label_norm, expires_as_of=expires_as_of,
             presentation_context_root=presentation_context_root)
+        if strip_materialization_issues:
+            object.__setattr__(result, "issues", ())
         captures.append((candidate, original, query, result))
         return result
 
@@ -318,10 +321,27 @@ def test_required_parent_construction_does_not_bypass_protected_source_assembly(
         _run(monkeypatch, permit_source_setup=False)
 
 
-def test_mixed_source_member_emission_refusal_is_preserved_without_prestates_promotion(monkeypatch):
-    with pytest.raises(timeline.TimelineCheckedHistoryCompositionRefusal,
-        match="unresolved_member_emission_population:member-emission population remains unqualified"):
-        _run(monkeypatch, control="mixed_insert")
+def test_mixed_source_member_emission_stays_raw_only_and_withholds_selected_state(monkeypatch):
+    run = _run(monkeypatch, control="mixed_insert")
+    observation = run.result.products.materialized_timeline_population
+    assert type(observation) is TimelineRawQueryObservation
+    assert observation.authorizes_mutation is False
+    assert observation.qualifies_legal_state is False
+    assert run.result.products.selected_legal_state is None
+    assert run.result.products.selected_legal_state_occupancy is None
+
+
+def test_mixed_source_issue_stripping_does_not_promote_raw_observation(monkeypatch):
+    run = _run(
+        monkeypatch,
+        control="mixed_insert",
+        strip_materialization_issues=True,
+    )
+    observation = run.result.products.materialized_timeline_population
+    assert type(observation) is TimelineRawQueryObservation
+    assert observation.qualifies_legal_state is False
+    assert run.result.products.selected_legal_state is None
+    assert run.result.products.selected_legal_state_occupancy is None
 
 
 @pytest.mark.parametrize("attack", ["duplicate_wave", "foreign_work", "wrong_expectation"])
