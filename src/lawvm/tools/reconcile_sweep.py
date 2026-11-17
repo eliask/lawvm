@@ -26,16 +26,19 @@ Outputs (committed under reports/):
                                  error rows), ranked
   reconcile_sweep_<label>.md   — short ranked summary + worst-N statutes
 """
-import contextlib
 import csv
 import datetime
 import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from lawvm.tools.reconcile import reconcile_provision
+from lawvm.provision_state import (
+    ProvisionStateRuntime,
+    compile_provision_state_runtime,
+)
 
 # ---------------------------------------------------------------------------
 # Per-statute result
@@ -167,14 +170,9 @@ def reconcile_statute(
 ) -> StatuteSweepResult:
     """Reconcile every (section) address of one statute at ``as_of``.
 
-    Performance: the underlying ``reconcile_provision`` re-replays the whole
-    statute for EACH section (via resolve_provision_state -> replay_xml). For a
-    540-amendment statute that is ~11s/section. We therefore wrap the
-    provision-state seam's ``replay_xml`` with a per-statute memo for the
-    duration of this statute's section loop, so sections 2..N reuse the first
-    section's replay instead of re-replaying. The memo is keyed on the
-    no-out-param call shape resolve_provision_state uses, which is safe to
-    cache; it is cleared per statute to bound memory.
+    Compile one read-only provision-state runtime for the selected roster, then
+    resolve every selector against that runtime. The legal-PIT roster replay
+    remains a separate input to the reconciliation.
     """
     from lawvm.tools.reconcile import _calendar_as_of
 
@@ -210,9 +208,51 @@ def reconcile_statute(
     if max_sections is not None:
         addrs = addrs[:max_sections]
 
-    with _memoized_provision_replay():
-        _reconcile_sections(res, statute_id, addrs, as_of, query_type)
+    if not addrs:
+        return res
+
+    try:
+        runtime = compile_provision_state_runtime(
+            statute_id=statute_id,
+            status_stream=sys.stderr,
+        )
+    except Exception as exc:
+        for addr_str in addrs:
+            _record_section_failure(res, statute_id, addr_str, exc)
+        return res
+
+    _reconcile_sections(res, statute_id, addrs, as_of, query_type, runtime)
     return res
+
+
+def _record_section_failure(
+    res: StatuteSweepResult,
+    statute_id: str,
+    addr_str: str,
+    exc: Exception,
+) -> None:
+    """Record one bounded section failure without dropping the roster row."""
+
+    res.sections_checked += 1
+    failure = ReconcileSweepFailure(
+        statute_id=statute_id,
+        stage="reconcile_section",
+        detail=f"{type(exc).__name__}: {exc}",
+        locator=addr_str,
+        rule_id="lawvm_reconcile_sweep_section_failed",
+    )
+    res.failures.append(failure)
+    res.diverging.append(
+        {
+            "statute_id": statute_id,
+            "locator": addr_str,
+            "verdict": "ERROR",
+            "divergence_class": "data_defect",
+            "agree_ratio": 0.0,
+            "detail": failure.detail,
+            "failure": failure.to_dict(),
+        }
+    )
 
 
 def _reconcile_sections(
@@ -221,6 +261,7 @@ def _reconcile_sections(
     addrs: list[str],
     as_of: str,
     query_type: str,
+    runtime: ProvisionStateRuntime,
 ) -> None:
     for addr_str in addrs:
         try:
@@ -230,28 +271,10 @@ def _reconcile_sections(
                 as_of=as_of,
                 query_type=query_type,
                 jurisdiction="fi",
+                runtime=runtime,
             )
         except Exception as exc:
-            res.sections_checked += 1
-            failure = ReconcileSweepFailure(
-                statute_id=statute_id,
-                stage="reconcile_section",
-                detail=f"{type(exc).__name__}: {exc}",
-                locator=addr_str,
-                rule_id="lawvm_reconcile_sweep_section_failed",
-            )
-            res.failures.append(failure)
-            res.diverging.append(
-                {
-                    "statute_id": statute_id,
-                    "locator": addr_str,
-                    "verdict": "ERROR",
-                    "divergence_class": "data_defect",
-                    "agree_ratio": 0.0,
-                    "detail": failure.detail,
-                    "failure": failure.to_dict(),
-                }
-            )
+            _record_section_failure(res, statute_id, addr_str, exc)
             continue
         res.sections_checked += 1
         if rr.verdict != "AGREE":
@@ -265,56 +288,6 @@ def _reconcile_sections(
                     "detail": "",
                 }
             )
-
-
-# ---------------------------------------------------------------------------
-# Per-statute replay memoization
-# ---------------------------------------------------------------------------
-
-
-@contextlib.contextmanager
-def _memoized_provision_replay():
-    """Memoize the provision-state seam's replay_xml for one statute's loop.
-
-    The cache is local to this context and discarded on exit to bound memory.
-    Only calls with no sinks are cached; evidence-collecting calls fall through
-    to the real function.
-    """
-    from lawvm.finland import replay_entrypoint
-
-    real = replay_entrypoint.replay_xml
-    mutable_entrypoint = cast(Any, replay_entrypoint)
-    cache: dict[tuple[object, ...], object] = {}
-
-    def _wrapped(*, request, sinks=None):
-        cacheable = (
-            sinks is None
-            and request.strict_profile is None
-            and request.corpus is None
-            and request.checkpoint_callback is None
-            and request.oracle_selector is None
-        )
-        if cacheable:
-            key = (
-                request.parent_id,
-                request.mode,
-                request.stop_before,
-                request.quiet,
-                request.build_full_products,
-                request.as_of,
-                request.strict_johto_temporal,
-            )
-            if key not in cache:
-                cache[key] = real(request=request)
-            return cache[key]
-        return real(request=request, sinks=sinks)
-
-    mutable_entrypoint.replay_xml = _wrapped
-    try:
-        yield
-    finally:
-        mutable_entrypoint.replay_xml = real
-        cache.clear()
 
 
 # ---------------------------------------------------------------------------
