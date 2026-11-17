@@ -596,3 +596,35 @@ def test_row_drafts_are_immutable_and_shared_into_finish() -> None:
     assert seen == [draft] and seen[0] is draft
     (row,) = bundle.produced_version_population.rows
     assert row.row_root == draft.row_root
+
+
+def test_finish_totality_charges_each_stored_row_root_to_its_own_producer() -> None:
+    """A join charged with another producer's stored row root is refused."""
+
+    first = _operation(1)
+    second = _operation(2)
+    workspace = _workspace(first, second)
+    _land(workspace, first, address=_address(1), version=_version("one"))
+    _land(workspace, second, address=_address(2), version=_version("two"))
+    state = workspace._state
+    first_draft, second_draft = state.row_drafts
+    index = state.join_index_by_producer_root[first.producer_root]
+    join = state.production_joins[index]
+    state.production_joins[index] = replace(
+        join,
+        produced_row_identities=(first_draft.row_identity,),
+        produced_row_roots=(second_draft.row_root,),
+        join_root=_production_join_root(
+            producer_root=first.producer_root,
+            input_occurrence_root=join.input_occurrence_root,
+            terminal_receipt_root=join.terminal_receipt_root,
+            produced_row_identities=(first_draft.row_identity,),
+            produced_row_roots=(second_draft.row_root,),
+            enrichment_join_roots=(),
+        ),
+    )
+    with pytest.raises(
+        ValueError,
+        match="production join output account does not match workspace rows",
+    ):
+        workspace.finish()

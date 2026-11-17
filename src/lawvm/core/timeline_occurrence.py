@@ -10296,12 +10296,15 @@ def _require_workspace_production_join_totality(
         ],
         str,
     ] = _production_join_terminal_root_from_producer,
-    _row_root: Callable[..., str] = _compute_row_root,
     _same_output_key: Callable[
         [OutputKey, OutputKey], bool
     ] = _same_output_key_identity,
 ) -> None:
-    """Require exact final accounting for every declared writable producer."""
+    """Require exact final accounting for every declared writable producer.
+
+    Each draft's row root was derived once from its immutable fields; the
+    finished row carrier recomputes it independently.
+    """
 
     if type(declared_population) is not TimelineDeclaredProducerPopulation:
         raise TypeError("declared producer population must be exact")
@@ -10391,6 +10394,7 @@ def _require_workspace_production_join_totality(
             raise ValueError(
                 "workspace row does not match its exact active map occurrence"
             )
+    drafts_by_producer_root: dict[str, list[_TimelineProducedRowDraft]] = {}
     for draft in row_drafts:
         producer_root = draft.producer.producer_root
         if (
@@ -10400,16 +10404,21 @@ def _require_workspace_production_join_totality(
             raise ValueError(
                 "workspace row producer is outside the declared population"
             )
+        drafts_by_producer_root.setdefault(producer_root, []).append(draft)
 
     enrichment_roots = tuple(
         enrichment.enrichment_join_root for enrichment in enrichment_joins
     )
     if len(enrichment_roots) != len(set(enrichment_roots)):
         raise ValueError("workspace enrichment joins must be unique")
+    enrichment_roots_by_event_root: dict[str, list[str]] = {}
     for enrichment in enrichment_joins:
         if type(enrichment) is not TimelineVersionEnrichmentJoin:
             raise TypeError("workspace enrichment joins must be exact")
         event_root = enrichment.temporal_event_producer_root
+        enrichment_roots_by_event_root.setdefault(event_root, []).append(
+            enrichment.enrichment_join_root
+        )
         creator_root = enrichment.creator_producer_root
         if (
             event_root not in declared_by_root
@@ -10444,29 +10453,11 @@ def _require_workspace_production_join_totality(
             raise ValueError(
                 "production join predecessor roots do not match its producer"
             )
-        producer_drafts = tuple(
-            draft
-            for draft in row_drafts
-            if draft.producer.producer_root == producer_root
-        )
         produced_pairs = tuple(
             sorted(
                 (
-                    (
-                        draft.row_identity,
-                        _row_root(
-                            row_identity=draft.row_identity,
-                            output_key=draft.output_key,
-                            producer=draft.producer,
-                            output_role=draft.output_role,
-                            output_subject=draft.output_subject,
-                            address=draft.address,
-                            initial_version=draft.initial_version,
-                            final_version=draft.final_version,
-                            enrichment_chain_root=draft.enrichment_chain_root,
-                        ),
-                    )
-                    for draft in producer_drafts
+                    (draft.row_identity, draft.row_root)
+                    for draft in drafts_by_producer_root.get(producer_root, ())
                 ),
                 key=lambda pair: pair[0],
             )
@@ -10482,11 +10473,7 @@ def _require_workspace_production_join_totality(
                 "production join output account does not match workspace rows"
             )
         producer_enrichment_roots = tuple(
-            sorted(
-                enrichment.enrichment_join_root
-                for enrichment in enrichment_joins
-                if enrichment.temporal_event_producer_root == producer_root
-            )
+            sorted(enrichment_roots_by_event_root.get(producer_root, ()))
         )
         if (
             join.enrichment_join_roots != producer_enrichment_roots
@@ -13196,7 +13183,6 @@ class TimelineMapWorkspace:
         _validate_timeline_map: Callable[
             [Mapping[LegalAddress, ProvisionTimeline]], None
         ] = _require_timeline_map_key_address_join,
-        _row_root: Callable[..., str] = _compute_row_root,
         _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
         _reconcile: Callable[..., tuple[TimelineVersionReconciliationReceipt, ...]] = (
             _build_reconciliation_receipts
@@ -13246,23 +13232,9 @@ class TimelineMapWorkspace:
             join_index_by_producer_root=(
                 totality_state.join_index_by_producer_root
             ),
-            _row_root=_row_root,
         )
         canonical_drafts = tuple(
-            sorted(
-                candidate.row_drafts,
-                key=lambda draft: _row_root(
-                    row_identity=draft.row_identity,
-                    output_key=draft.output_key,
-                    producer=draft.producer,
-                    output_role=draft.output_role,
-                    output_subject=draft.output_subject,
-                    address=draft.address,
-                    initial_version=draft.initial_version,
-                    final_version=draft.final_version,
-                    enrichment_chain_root=draft.enrichment_chain_root,
-                ),
-            )
+            sorted(candidate.row_drafts, key=lambda draft: draft.row_root)
         )
         rows: list[TimelineProducedVersionRow] = []
         for coordinate, draft in enumerate(canonical_drafts):
@@ -13275,17 +13247,7 @@ class TimelineMapWorkspace:
                 initial_version=draft.initial_version,
                 final_version=draft.final_version,
                 row_identity=draft.row_identity,
-                row_root=_row_root(
-                    row_identity=draft.row_identity,
-                    output_key=draft.output_key,
-                    producer=draft.producer,
-                    output_role=draft.output_role,
-                    output_subject=draft.output_subject,
-                    address=draft.address,
-                    initial_version=draft.initial_version,
-                    final_version=draft.final_version,
-                    enrichment_chain_root=draft.enrichment_chain_root,
-                ),
+                row_root=draft.row_root,
                 population_coordinate=coordinate,
                 enrichment_chain_root=draft.enrichment_chain_root,
             )
