@@ -6134,10 +6134,23 @@ class VerifiedParentReceivingSubject:
         prepared = self.original.prepared_input_relation
         if prepared is None:
             raise ValueError("parent receiving subject requires prepared input custody")
+        if self.original.base is not self.base:
+            raise ValueError("parent receiving subject changed its full base custody")
         if prepared.base_state.to_ir_node() != self.base.body:
             raise ValueError("parent receiving subject full base differs from prepared body custody")
         if self.compiled.input_account.base_statute_id != self.base.statute_id:
             raise ValueError("parent receiving subject full base names a different work")
+        # A caller can retain the exact ``VerifiedTimelineCompilation`` object
+        # and mutate the mutable mapping inside its finish bundle before
+        # constructing another subject.  The compiler's dataclass constructor
+        # is not re-entered by that in-place mutation, so binding the supplied
+        # map to ``compiled.timelines`` alone would admit a stale/replaced
+        # serving value.  Re-run the existing finish owner checks at this
+        # receiving boundary before taking the one snapshot.  This is the
+        # product/population relation, not a new trust marker or authority
+        # carrier.
+        self.compiled.finish_bundle.require_frozen_consistency()
+        self.compiled.finish_bundle.require_frozen_population_consistency()
         if type(self.serving_timelines) not in (dict, MappingProxyType):
             raise TypeError("parent receiving subject requires the actual serving map")
         snapshot = MappingProxyType(dict(self.serving_timelines))
@@ -11136,6 +11149,7 @@ class TimelineParentCompositionReceivingInput:
     """Core-neutral originals for same-invocation parent receiving."""
 
     expected_population: TimelineParentCompositionSourcePopulation
+    base: IRStatute
     source_terminals: tuple[TimelineParentCompositionProcessTerminal, ...]
     pre_process_state: ImmutableIRStateSnapshot
     pre_process_revision: int
@@ -11150,6 +11164,8 @@ class TimelineParentCompositionReceivingInput:
     def __post_init__(self) -> None:
         if type(self.expected_population) is not TimelineParentCompositionSourcePopulation:
             raise TypeError("parent receiving input requires the separate source population")
+        if type(self.base) is not IRStatute:
+            raise TypeError("parent receiving input requires the exact full base")
         if type(self.source_terminals) is not tuple or not all(
             is_timeline_parent_process_terminal(terminal)
             for terminal in self.source_terminals
@@ -16116,6 +16132,12 @@ def check_timeline_parent_composition_receiving(
             )
         )
 
+    if receiving_input.base is not actual_base:
+        refuse(
+            TimelineParentCompositionRefusalCode.COMPILER_BASE,
+            "receiving_input.base",
+            "retained full base is not the exact base owned by this compiler invocation",
+        )
     population = receiving_input.expected_population
     slots = population.source_slots
     terminals = receiving_input.source_terminals

@@ -12,7 +12,7 @@ from dataclasses import replace
 
 from typing import Any, cast
 
-from lawvm.core.ir import LegalOperation
+from lawvm.core.ir import IRStatute, LegalOperation
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
 from lawvm.core.replay_contracts import ReplayCheckpoint
 from lawvm.core.tree_ops import check_invariants as _check_tree_invariants
@@ -433,6 +433,11 @@ def replay_xml(
         # boundary. Every semantic/evidence consumer after that waist uses its
         # canonical engine identity, never the caller's surface alias.
         parent_id = plan.parent_id
+        parent_base = IRStatute(
+            statute_id=parent_id,
+            title=plan.ctx.title,
+            body=plan.ctx.base_ir,
+        )
         transition_provider = replay_call.fi_transition_account_root_provider
         transition_residuals_out = transition_artifact_residuals_out
         transition_outputs_requested = (
@@ -613,6 +618,7 @@ def replay_xml(
             )
             signals.parent_receiving_candidate = (
                 FinlandParentCompositionReceivingCandidate(
+                    base=parent_base,
                     source_terminals=tuple(signals.parent_source_terminals),
                     pre_process_state=signals.parent_pre_process_state,
                     pre_process_revision=signals.parent_pre_process_revision,
@@ -659,6 +665,7 @@ def replay_xml(
                     checked_transition_history_input=(
                         replay_call.checked_transition_history_input
                     ),
+                    base=parent_base,
                     parent_composition_receiving_input=(
                         signals.parent_receiving_input
                     ),

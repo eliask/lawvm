@@ -199,11 +199,75 @@ def test_modern_parent_rejects_replaced_issue_population(single: _Subject) -> No
         history=replaced_history,
     )
     assert owner.selected_legal_state_prerequisites(request) == (
-        SelectedLegalStatePrerequisite.BLOCKING_TIMELINE_ISSUES,
         SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,
     )
     outcome = compute_selected_legal_state(request)
     assert type(outcome) is MaterializationUnavailable
+
+
+def test_modern_parent_does_not_use_run_local_diagnostics_as_eligibility(single: _Subject) -> None:
+    original_issues = single.compiled.issues
+    object.__setattr__(
+        single.compiled,
+        "issues",
+        (TimelineIssue(kind="temporal_event_not_matched", message="forged blocking diagnostic"),),
+    )
+    try:
+        request = _request(single, "2100-01-01")
+        assert owner.selected_legal_state_prerequisites(request) == ()
+        outcome = compute_selected_legal_state(request)
+        assert type(outcome) is MaterializationCompleted
+        assert check_selected_legal_state(request, outcome) == ()
+    finally:
+        object.__setattr__(single.compiled, "issues", original_issues)
+
+
+def test_public_receiving_subject_rejects_mutated_finish_map(single: _Subject) -> None:
+    bundle = single.compiled.finish_bundle
+    original_timelines = bundle.timelines
+    object.__setattr__(bundle, "timelines", {})
+    try:
+        with pytest.raises(ValueError, match="frozen|serving map|product"):
+            VerifiedParentReceivingSubject(
+                compiled=single.compiled,
+                original=single.receiving_subject.original
+                if single.receiving_subject is not None
+                else pytest.fail("real parent did not retain receiving custody"),
+                base=single.base,
+                serving_timelines=single.compiled.timelines,
+            )
+    finally:
+        object.__setattr__(bundle, "timelines", original_timelines)
+
+
+def test_public_receiving_subject_rejects_foreign_full_base(single: _Subject) -> None:
+    subject = single.receiving_subject
+    assert subject is not None
+    foreign_bases = (
+        IRStatute(
+            statute_id=single.base.statute_id,
+            title=single.base.title + " (forged)",
+            body=single.base.body,
+            supplements=single.base.supplements,
+            metadata=single.base.metadata,
+        ),
+        IRStatute(
+            statute_id=single.base.statute_id,
+            title=single.base.title,
+            body=single.base.body,
+            supplements=single.base.supplements
+            + (IRNode(kind=IRNodeKind.CONTENT, text="forged supplement"),),
+            metadata=single.base.metadata,
+        ),
+    )
+    for foreign in foreign_bases:
+        with pytest.raises(ValueError, match="full base custody"):
+            VerifiedParentReceivingSubject(
+                compiled=single.compiled,
+                original=subject.original,
+                base=foreign,
+                serving_timelines=subject.serving_timelines,
+            )
 
 
 def test_modern_parent_uses_owned_snapshot_after_map_mutation(single: _Subject) -> None:

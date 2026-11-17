@@ -4983,6 +4983,7 @@ def build_replay_products(
     *,
     ctx: "StatuteContext",
     statute_id: str,
+    base: IRStatute | None = None,
     replay_fold_state: "ReplayState",
     lo_ops_out: list[LegalOperation] | None,
     source_adjudication: SourceAdjudication | None = None,
@@ -5098,11 +5099,37 @@ def build_replay_products(
         migration_events
     )
 
-    base_ir = IRStatute(
+    constructed_base = IRStatute(
         statute_id=statute_id,
         title=ctx.title,
         body=ctx.base_ir,
     )
+    retained_bases = tuple(
+        value
+        for value in (
+            base,
+            parent_composition_receiving_input.base
+            if parent_composition_receiving_input is not None
+            else None,
+            finland_parent_candidate.base if finland_parent_candidate is not None else None,
+        )
+        if value is not None
+    )
+    for retained_base in retained_bases:
+        if type(retained_base) is not IRStatute:
+            raise TypeError("replay products base custody requires the exact IRStatute")
+        if retained_base != constructed_base:
+            raise ValueError(
+                "replay products base custody differs from the prepared plan base"
+            )
+    if retained_bases:
+        base_ir = retained_bases[0]
+        if any(retained_base is not base_ir for retained_base in retained_bases[1:]):
+            raise ValueError(
+                "replay products lost the exact full base custody across its inputs"
+            )
+    else:
+        base_ir = constructed_base
     original_lo_ops = lo_ops_out or []
     static_prepared: tuple[
         tuple[LegalOperation, ...],

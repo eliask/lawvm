@@ -6886,6 +6886,7 @@ def adapt_finland_parent_receiving_to_core_input(
         raise ValueError("parent candidate lost its actual pre-loop body or revision")
     receiving_input = TimelineParentCompositionReceivingInput(
         expected_population=neutral_population,
+        base=candidate.base,
         source_terminals=tuple(neutral_terminals),
         pre_process_state=candidate.pre_process_state,
         pre_process_revision=candidate.pre_process_revision,

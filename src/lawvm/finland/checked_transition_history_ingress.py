@@ -41,7 +41,7 @@ from enum import Enum
 import hashlib
 from typing import TYPE_CHECKING, ClassVar, final
 
-from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.core.ir import IRNode, IRStatute, LegalOperation
 from lawvm.finland.source_revision_physical_occurrence import (
     FinlandSourceFormulaOccurrenceAccount,
 )
@@ -2092,6 +2092,7 @@ class FinlandParentFinalizationObservation:
 class FinlandParentCompositionReceivingCandidate:
     """Candidate built only from frozen plan and actual parent returns."""
 
+    base: IRStatute
     source_terminals: tuple[FinlandParentSourceProcessTerminal, ...]
     pre_process_state: ImmutableIRStateSnapshot
     pre_process_revision: int
@@ -2103,6 +2104,8 @@ class FinlandParentCompositionReceivingCandidate:
     executes_operations: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        if type(self.base) is not IRStatute:
+            raise TypeError("parent receiving candidate requires the full actual base")
         if type(self.source_terminals) is not tuple or not all(
             type(terminal) is FinlandParentSourceProcessTerminal
             for terminal in self.source_terminals

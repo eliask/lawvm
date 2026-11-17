@@ -225,6 +225,9 @@ class ReplayProductAssemblyRequest:
     # Absence means compare against the declared binding from owned bytes only.
     # Mismatch refuses protectively; it never becomes outside-family.
     transparent_family_expected_binding: TransparentFamilyAssemblyBinding | None = None
+    # One process-owned full base object is forwarded through the parent
+    # receiving cut.  It is not a wire/root field or a serving permit.
+    base: IRStatute | None = None
 
 
 def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayProducts:
@@ -243,6 +246,32 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
     if type(request.profile) is not ReplayProfile:
         raise TypeError("parent population requires the exact maintained ReplayProfile")
     plan = request.plan
+    constructed_base = IRStatute(
+        statute_id=plan.parent_id,
+        title=plan.ctx.title,
+        body=plan.ctx.base_ir,
+    )
+    retained_candidate = request.signals.parent_receiving_candidate
+    if request.base is not None:
+        if type(request.base) is not IRStatute:
+            raise TypeError("replay assembly base custody requires the exact IRStatute")
+        if request.base != constructed_base:
+            raise ValueError(
+                "replay assembly base custody differs from the prepared plan base"
+            )
+        base_ir = request.base
+    elif retained_candidate is not None:
+        if retained_candidate.base != constructed_base:
+            raise ValueError(
+                "parent receiving candidate base differs from the prepared plan base"
+            )
+        base_ir = retained_candidate.base
+    else:
+        base_ir = constructed_base
+    if retained_candidate is not None and retained_candidate.base is not base_ir:
+        raise ValueError(
+            "parent receiving candidate lost the exact replay base custody"
+        )
     expression_language = (
         plan.expression_lane.payload_language.value
         if plan.expression_lane is not None
@@ -379,11 +408,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         require_profiles=expected_binding,
         # The base ``build_replay_products`` compiles history against.
         # Not a second parse: ``plan.ctx.base_ir`` is already that base.
-        replay_base=IRStatute(
-            statute_id=plan.parent_id,
-            title=plan.ctx.title,
-            body=plan.ctx.base_ir,
-        ),
+        replay_base=base_ir,
         source_capture=_farchive_original_source_capture(
             corpus=request.corpus,
             work_id=plan.parent_id,
@@ -466,6 +491,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         return build_replay_products(
             ctx=plan.ctx,
             statute_id=request.parent_id,
+            base=base_ir,
             replay_fold_state=request.replay_fold_state,
             lo_ops_out=request.capture_sinks.legal_operations,
             source_adjudication=source_adjudication,
@@ -584,11 +610,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                         "planned genesis origin has no base-seed crosswalk"
                     )
                 receipt = _planned_genesis_base_seed_projection_receipt(
-                    base=IRStatute(
-                        statute_id=plan.parent_id,
-                        title=plan.ctx.title,
-                        body=plan.ctx.base_ir,
-                    ),
+                    base=base_ir,
                     ctx=plan.ctx,
                     statute_id=plan.parent_id,
                     base_date=base_date,

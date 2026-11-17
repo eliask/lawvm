@@ -586,8 +586,6 @@ def selected_legal_state_premise_prerequisites(
             missing.append(SelectedLegalStatePrerequisite.WORK_MISMATCH)
         if history.input_account.migration_event_count:
             missing.append(SelectedLegalStatePrerequisite.MIGRATION_FAMILY)
-        if any(issue.blocking for issue in history.issues):
-            missing.append(SelectedLegalStatePrerequisite.BLOCKING_TIMELINE_ISSUES)
         if type(history.history_input) is GenesisInitialHistory:
             if type(base) is CheckedBaseLegalState and (
                 base.origin_mode is not BaseOriginMode.ENACTMENT_GENESIS
