@@ -125,19 +125,19 @@ class RequiredEffectInfluenceDischarge:
     discharge_root: str = field(init=False)
 
     def __post_init__(self) -> None:
-        for name in (
-            "influence_root",
-            "influence_account_root",
-            "history_input_root",
-            "claim_id",
-            "claim_kind",
-            "frontier_ref",
-            "gate_id",
-            "authorization_evidence_hash",
-            "source_subject_root",
-            "resolution",
+        for name, value in (
+            ("influence_root", self.influence_root),
+            ("influence_account_root", self.influence_account_root),
+            ("history_input_root", self.history_input_root),
+            ("claim_id", self.claim_id),
+            ("claim_kind", self.claim_kind),
+            ("frontier_ref", self.frontier_ref),
+            ("gate_id", self.gate_id),
+            ("authorization_evidence_hash", self.authorization_evidence_hash),
+            ("source_subject_root", self.source_subject_root),
+            ("resolution", self.resolution),
         ):
-            _require_text(getattr(self, name), name)
+            _require_text(value, name)
         if self.resolution not in _DISCHARGING_RESOLUTIONS:
             raise ValueError("discharge resolution is outside the closed set")
         object.__setattr__(
