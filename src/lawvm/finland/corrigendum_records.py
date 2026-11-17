@@ -1,7 +1,7 @@
 import json
 import os
 import stat
-from collections.abc import Callable, Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -122,10 +122,8 @@ def _read_required_input(path: Path, *, effect: str) -> str:
         ) from exc
 
 
-def _load_required_jsonl_records(
-    path: Path, *, effect: str, validate: Callable[[JsonRow, Path, str], None],
-) -> list[JsonRow]:
-    records: list[JsonRow] = []
+def read_correction_jsonl(path: Path, *, effect: str) -> Iterator[tuple[str, object]]:
+    """Decode raw rows with their source positions, before consumer-specific rules."""
     for line_no, line in enumerate(_read_required_input(path, effect=effect).splitlines(), 1):
         if not line.strip():
             continue
@@ -135,67 +133,18 @@ def _load_required_jsonl_records(
             raise FiRequiredDataInputUnusable(
                 path=path, reason=f"line {line_no}: {type(exc).__name__}: {exc}"
             ) from exc
-        if not isinstance(row, dict):
-            raise FiRequiredDataInputUnusable(
-                path=path, reason=f"line {line_no}: expected a JSON object"
-            )
-        validate(row, path, f"line {line_no}")
-        records.append(row)
-    return records
+        yield f"line {line_no}", row
 
 
-def _load_required_yaml_records(
-    path: Path, *, effect: str, validate: Callable[[JsonRow, Path, str], None],
-) -> list[JsonRow]:
-    """Decode required YAML once; an empty document explicitly has no rows."""
+def read_correction_yaml(path: Path, *, effect: str) -> object:
+    """Decode one raw document; each consumer owns its record admission rules."""
     text = _read_required_input(path, effect=effect)
     try:
-        raw = yaml.safe_load(text)
+        return yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise FiRequiredDataInputUnusable(
             path=path, reason=f"{type(exc).__name__}: {exc}"
         ) from exc
-    if raw is None:
-        return []
-    if not isinstance(raw, list):
-        raise FiRequiredDataInputUnusable(path=path, reason="expected a YAML list of mappings")
-    for index, row in enumerate(raw, 1):
-        if not isinstance(row, dict):
-            raise FiRequiredDataInputUnusable(
-                path=path, reason=f"record {index}: expected a YAML mapping"
-            )
-        validate(row, path, f"record {index}")
-    return raw
-
-
-def _field_error(path: Path, position: str, field: str, reason: str) -> FiRequiredDataInputUnusable:
-    return FiRequiredDataInputUnusable(path=path, reason=f"{position}: {field}: {reason}")
-
-
-def _text_field(
-    row: JsonRow, field: str, path: Path, position: str, *,
-    optional: bool = False, nullable: bool = False, nonempty: bool = False,
-) -> None:
-    if optional and field not in row:
-        return
-    value = row.get(field)
-    if nullable and value is None:
-        return
-    if type(value) is not str or (nonempty and not value.strip()):
-        rule = "expected nonempty text" if nonempty else "expected text"
-        raise _field_error(path, position, field, rule)
-
-
-def _integer_field(
-    row: JsonRow, field: str, path: Path, position: str, *, minimum: int,
-) -> None:
-    if field in row and (type(row[field]) is not int or row[field] < minimum):
-        raise _field_error(path, position, field, f"expected an integer >= {minimum} (not bool)")
-
-
-def _boolean_field(row: JsonRow, field: str, path: Path, position: str) -> None:
-    if field in row and type(row[field]) is not bool:
-        raise _field_error(path, position, field, "expected a boolean")
 
 
 def correction_amendment_id(value: str) -> str:
@@ -222,81 +171,6 @@ def correction_amendment_id(value: str) -> str:
     if not 1900 <= int(year) <= 2050:
         raise StatuteIdError("cannot bind correction amendment outside the supported 1900..2050 year range")
     return engine_id
-
-
-def _amendment_field(
-    row: JsonRow, path: Path, position: str, *, optional: bool = False,
-) -> None:
-    _text_field(row, "amendment_id", path, position, optional=optional, nonempty=True)
-    if optional and "amendment_id" not in row:
-        return
-    try:
-        correction_amendment_id(row["amendment_id"])
-    except ValueError as exc:
-        raise _field_error(path, position, "amendment_id", f"cannot bind statute ID: {exc}") from exc
-
-
-def _validate_official_record(
-    row: JsonRow, path: Path, position: str, *, require_extraction: bool,
-) -> None:
-    # Validate all replay/matching/ordering fields before deriving stable_id.
-    # Empty extracted text and parse_error are extraction residuals, not bad
-    # record shapes. Audit extraction payloads remain evidence, not patches.
-    _amendment_field(row, path, position)
-    for field in ("correction_type", "wrong_text", "correct_text"):
-        _text_field(row, field, path, position, optional=not require_extraction)
-    for field in ("stable_id", "source_pdf", "statute_id", "location_desc", "extraction_source", "lang"):
-        _text_field(row, field, path, position, optional=True)
-    for field in ("parse_error", "date_published"):
-        _text_field(row, field, path, position, optional=True, nullable=True)
-    _integer_field(row, "correction_index", path, position, minimum=0)
-    if not row.get("stable_id", "").strip() and not row.get("source_pdf", "").strip():
-        raise _field_error(path, position, "source_pdf", "expected nonempty text to derive missing stable_id")
-
-
-def _validate_retry_overlay_record(row: JsonRow, path: Path, position: str) -> None:
-    _amendment_field(row, path, position)
-    _text_field(row, "stable_id", path, position, nonempty=True)
-    for field in ("rule_id", "family", "source_pdf_witness", "correction_type", "verified_at"):
-        _text_field(row, field, path, position, optional=True)
-    _boolean_field(row, "span_verified", path, position)
-    patches = row.get("patches")
-    if type(patches) is not list or not patches:
-        raise _field_error(path, position, "patches", "expected a nonempty list of mappings")
-    for index, patch in enumerate(patches, 1):
-        patch_position = f"{position}, patches[{index}]"
-        if type(patch) is not dict:
-            raise _field_error(path, position, f"patches[{index}]", "expected a mapping")
-        for field in ("wrong_text", "correct_text"):
-            _text_field(patch, field, path, patch_position)
-        # Check even a text-shaped non-executable patch's other fields before
-        # the runtime classifies it as an extraction residual.
-        _integer_field(patch, "expected_apply_count", path, patch_position, minimum=1)
-
-
-def _validate_unresolvable_record(row: JsonRow, path: Path, position: str) -> None:
-    _text_field(row, "stable_id", path, position, nonempty=True)
-    _amendment_field(row, path, position, optional=True)
-    for field in ("rule_id", "source_pdf_witness", "correction_type", "verified_at"):
-        _text_field(row, field, path, position, optional=True)
-    evidence = row.get("evidence")
-    if type(evidence) is not dict:
-        raise _field_error(path, position, "evidence", "expected a mapping")
-    _text_field(evidence, "kind", path, f"{position}: evidence", nonempty=True)
-    _text_field(evidence, "detail", path, f"{position}: evidence", optional=True)
-    _boolean_field(evidence, "alternative_pit_filter", path, f"{position}: evidence")
-    _boolean_field(row, "manual_review_required", path, position)
-
-
-def _validate_source_defect_record(row: JsonRow, path: Path, position: str) -> None:
-    _amendment_field(row, path, position)
-    for field in ("wrong_text", "correct_text"):
-        _text_field(row, field, path, position, nonempty=True)
-    if row["wrong_text"].strip() == row["correct_text"].strip():
-        raise _field_error(path, position, "correct_text", "must differ from wrong_text")
-    for field in ("correction_type", "notes"):
-        _text_field(row, field, path, position, optional=True)
-    _integer_field(row, "expected_apply_count", path, position, minimum=1)
 
 
 _OFFICIAL_FIELDS = [
@@ -504,16 +378,8 @@ def default_misapplied_records_path() -> Path:
 
 
 def _load_jsonl_records(path: Path) -> list[JsonRow]:
-    records: list[JsonRow] = []
-    with path.open(encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            item = json.loads(line)
-            if isinstance(item, dict):
-                records.append(item)
-    return records
+    return [row for _position, row in read_correction_jsonl(path, effect=OFFICIAL_ABSENT_EFFECT)
+            if isinstance(row, dict)]
 
 
 def _stable_id(record: JsonRow) -> str:
@@ -602,25 +468,16 @@ def _merge_official_and_adjudications(
     return combined
 
 
-def load_official_records(
-    path: Path | None = None, *, require_extraction: bool = False,
-) -> list[JsonRow]:
-    """Read checked official records, including unextracted tool-side evidence.
+def load_official_records(path: Path | None = None) -> list[JsonRow]:
+    """Read maintenance records, including incomplete extraction and metadata.
 
-    Replay requires the three extraction fields. Tooling can also read records
-    awaiting extraction; every present field has the same raw validation.
+    Replay validates raw records separately, before stable-ID derivation.
+    An absent required input still refuses by name.
     """
     target = Path(path) if path is not None else default_official_records_path()
-
-    def validate(row: JsonRow, source: Path, position: str) -> None:
-        _validate_official_record(row, source, position, require_extraction=require_extraction)
-
-    records = _load_required_jsonl_records(
-        target, effect=OFFICIAL_ABSENT_EFFECT, validate=validate,
-    )
+    records = _load_jsonl_records(target)
     for row in records:
-        if not row.get("stable_id", "").strip():
-            row["stable_id"] = f"{row['source_pdf'].strip()}#{row.get('correction_index', 0)}"
+        row["stable_id"] = str(row.get("stable_id") or _stable_id(row))
     return records
 
 
@@ -645,7 +502,7 @@ def load_patch_records(path: Path | None = None) -> list[JsonRow]:
     """Official rows merged with their ``verified_in_source`` adjudications.
 
     ``path`` names the official file (or, for tools, the adjudication file
-    beside it).  Replay reads :func:`load_official_records` directly: the
+    beside it).  Replay reads and validates raw records separately: the
     adjudication flags do not change any patch.
     """
     target = Path(path) if path is not None else default_official_records_path()
@@ -689,24 +546,9 @@ def write_adjudication_records(records: list[JsonRow], path: Path | None = None)
 
 
 def load_retry_overlay_records(path: Path | None = None) -> list[JsonRow]:
-    """Read raw retry-overlay dicts from the retry-overlay records file.
-
-    The runtime loader ``lawvm.finland.corrigendum._load_retry_overlays``
-    returns wrapped frozen dataclasses; this reader returns the raw dicts
-    so tools that aggregate or rewrite the overlay file (e.g. ``reextract
-    --update`` merging new candidates) operate on the canonical schema.
-    """
+    """Read maintenance overlays without imposing replay admission rules."""
     target = Path(path) if path is not None else default_retry_overlays_path()
-    records = _load_required_jsonl_records(
-        target, effect=RETRY_OVERLAYS_ABSENT_EFFECT, validate=_validate_retry_overlay_record,
-    )
-    seen: set[str] = set()
-    for index, row in enumerate(records, 1):
-        stable_id = row["stable_id"].strip()
-        if stable_id in seen:
-            raise _field_error(target, f"record {index}", "stable_id", f"duplicate overlay target {stable_id!r}")
-        seen.add(stable_id)
-    return records
+    return [row for _position, row in read_correction_jsonl(target, effect=RETRY_OVERLAYS_ABSENT_EFFECT)]
 
 
 def write_retry_overlay_records(records: list[JsonRow], path: Path | None = None) -> Path:
@@ -891,30 +733,47 @@ def write_oracle_override_records(records: list[JsonRow], path: Path | None = No
 def load_unresolvable_overrides(path: Path | None = None) -> list[JsonRow]:
     """Read unresolvable-corrigendum overlay records.
 
-    REQUIRED: absence, read/parse failures and invalid record shapes refuse.
-    An empty document has no records.
+    An absent required input refuses; an empty document has no records.
+    Records without a stable_id or evidence.kind are dropped (the loader is
+    in the records module and stays lenient; the count is preserved through
+    the loop).
     """
     target = Path(path) if path is not None else default_unresolvable_overrides_path()
-    return _load_required_yaml_records(
-        target, effect=UNRESOLVABLE_ABSENT_EFFECT, validate=_validate_unresolvable_record,
-    )
+    raw = read_correction_yaml(target, effect=UNRESOLVABLE_ABSENT_EFFECT)
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError(
+            f"corrigendum_unresolvable_fi.yaml expected a YAML list, got {type(raw)!r}"
+        )
+    records: list[JsonRow] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        stable_id = str(entry.get("stable_id") or "").strip()
+        evidence = entry.get("evidence") or {}
+        if not stable_id or not isinstance(evidence, dict) or not str(
+            evidence.get("kind") or ""
+        ).strip():
+            continue
+        records.append(entry)
+    return records
 
 
 def load_source_defect_records(path: Path | None = None) -> list[JsonRow]:
-    """Read fully checked source-defect fixes before amendment matching."""
+    """Read source-defect maintenance records without replay admission rules."""
     target = Path(path) if path is not None else default_source_defect_fixes_path()
-    return _load_required_yaml_records(
-        target, effect=SOURCE_DEFECT_ABSENT_EFFECT, validate=_validate_source_defect_record,
-    )
+    raw = read_correction_yaml(target, effect=SOURCE_DEFECT_ABSENT_EFFECT)
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("source_defect_fixes_fi.yaml expected a YAML list")
+    return [row for row in raw if isinstance(row, dict)]
 
 
 def load_unresolvable_overlay_stable_ids(path: Path | None = None) -> set[str]:
-    """Read stable IDs for unresolvable-corrigendum skip overlays.
-
-    Use the same checked YAML records as tooling; a line scanner cannot
-    establish that the required YAML input is usable.
-    """
-    return {record["stable_id"].strip() for record in load_unresolvable_overrides(path)}
+    """Project stable IDs from the tolerant maintenance records."""
+    return {str(record["stable_id"]).strip() for record in load_unresolvable_overrides(path)}
 
 
 def write_unresolvable_overrides(records: list[JsonRow], path: Path | None = None) -> Path:

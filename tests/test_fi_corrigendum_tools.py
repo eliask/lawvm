@@ -1,6 +1,7 @@
 from argparse import Namespace
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 from typing import cast
 
@@ -1253,3 +1254,35 @@ def test_status_corpus_reports_counts_and_loud_diagnostics(capsys, monkeypatch) 
     # offending locator embedded, not be silently skipped.
     assert "DIAGNOSTIC corrigendum-locator-unparsed: 1 locator(s)" in out
     assert "finlex://bogus/media/corrigenda/sk20210001_1.pdf" in out
+
+
+@pytest.mark.parametrize("missing_id", (False, True))
+def test_backfill_meta_update_can_read_its_output_and_repair_missing_id(
+    tmp_path: Path, missing_id: bool,
+) -> None:
+    from lawvm.finland import corrigendum_records
+
+    path = tmp_path / "backfill.jsonl"
+    row = {
+        "stable_id": "sk20220661_1.pdf#0",
+        "amendment_id": None if missing_id else "661/2022",
+        "correction_type": "johtolause", "wrong_text": "old", "correct_text": "new",
+    }
+    if missing_id:
+        row["source_pdf"] = "sk20220661_1.pdf"
+    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    assert corrigendum_records.load_official_records(path) == [row]
+    bundle = corr_tools.build_official_metadata_backfill(records_path=path)
+    assert bundle["changed_count"] == int(missing_id)
+    assert bundle["records"][0]["amendment_id"] == "661/2022"
+    for expected_changed in (int(missing_id), 0):
+        result = subprocess.run(
+            ["uv", "run", "--no-sync", "lawvm", "corrigendum", "backfill-meta",
+             "--db", str(path), "--update"],
+            capture_output=True, text=True, check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "Items        : 1" in result.stdout
+        assert f"Changed      : {expected_changed}" in result.stdout
+        assert "Updated path : " in result.stdout
+        assert corrigendum_records.load_official_records(path)[0]["amendment_id"] == "661/2022"

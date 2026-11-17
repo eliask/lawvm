@@ -420,7 +420,7 @@ def _write_correction_record(finland: Path, kind: str, row: dict) -> Path:
 def _raw_record_cases():
     # This inventory is independent of the validators. Each consumed field
     # gets hostile decoded types; missing required values and value constraints
-    # are separate cases. JSON/YAML null is supported only where listed below.
+    # are separate cases. Optional JSON/YAML null fields mean absent.
     text_fields = {
         "official": ("amendment_id", "stable_id", "source_pdf", "statute_id", "correction_type",
                      "location_desc", "wrong_text", "correct_text", "extraction_source", "lang"),
@@ -432,23 +432,30 @@ def _raw_record_cases():
     }
     for kind, fields in text_fields.items():
         for field in fields:
-            for bad in (None, False, 7, [], {}):
+            required = {
+                "official": {"amendment_id", "correction_type", "wrong_text", "correct_text"},
+                "overlay": {"amendment_id", "stable_id", "patches.0.wrong_text", "patches.0.correct_text"},
+                "unresolvable": {"stable_id", "evidence.kind"},
+                "source_defect": {"amendment_id", "wrong_text", "correct_text"},
+            }[kind]
+            for bad in ((None,) if field in required else ()) + (False, 7, [], {}):
                 yield pytest.param(kind, field, bad, id=f"{kind}-{field}-{type(bad).__name__}")
     for field in ("parse_error", "date_published"):
         for bad in (False, 7, [], {}):
             yield pytest.param("official", field, bad, id=f"official-{field}-{type(bad).__name__}")
     for kind in _RECORD_NAMES:
         for bad in ("", " ", "not-an-id", "123/2020x", "1776/1995x", "2020/123x", "2020/-1",
-                    "123/2020/7", "123/1800", "123 /2020", "2020/ 123", "123/20²0", "20²0/123"):
+                    "123/2020/7", "123/1800", "123 /2020", "2020/ 123", "123/20²0", "20²0/123", "¹²³/2020", "2020/¹²³",
+                    "١٢٣/2020", "2020/١٢٣", "１２３/2020", "2020/１２３"):
             yield pytest.param(kind, "amendment_id", bad, id=f"{kind}-amendment_id-{bad!r}")
     for kind, field, minimum in (("official", "correction_index", 0),
                                   ("overlay", "patches.0.expected_apply_count", 1),
                                   ("source_defect", "expected_apply_count", 1)):
-        for bad in (None, True, False, [], {}, "1", 1.0, float("inf"), -float("inf"), float("nan"), minimum - 1):
+        for bad in (True, False, [], {}, "1", 1.0, float("inf"), -float("inf"), float("nan"), minimum - 1):
             yield pytest.param(kind, field, bad, id=f"{kind}-{field}-{bad!r}")
     for kind, field in (("overlay", "span_verified"), ("unresolvable", "manual_review_required"),
                         ("unresolvable", "evidence.alternative_pit_filter")):
-        for bad in (None, 0, 1, "false", [], {}):
+        for bad in (0, 1, "false", [], {}):
             yield pytest.param(kind, field, bad, id=f"{kind}-{field}-{bad!r}")
     for kind, field, values in (
         ("overlay", "patches", (None, {}, "patch", [], [None], [[]])),
@@ -626,10 +633,12 @@ def test_unextracted_tool_evidence_does_not_become_a_replay_record(
     assert corrigendum_records.load_official_records(path) == [row]
     with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable, match="wrong_text"):
         _correct_synthetic_source()
+    row["wrong_text"] = "old text"
     row["stable_id"] = 7
     _write_correction_record(finland, "official", row)
+    assert corrigendum_records.load_official_records(path)[0]["stable_id"] == "7"
     with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable, match="stable_id"):
-        corrigendum_records.load_official_records(path)
+        _correct_synthetic_source()
 
 
 @pytest.mark.parametrize("source_pdf", (None, "", " "))
@@ -677,7 +686,7 @@ def test_missing_official_id_derives_only_from_checked_fields(
     monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
     row = _correction_record("official")
     if stable_id is None:
-        del row["stable_id"]  # a missing field; explicit null is an invalid raw type
+        del row["stable_id"]  # omission and optional null both permit checked derivation
     else:
         row["stable_id"] = stable_id
     if index is not None:
@@ -687,7 +696,6 @@ def test_missing_official_id_derives_only_from_checked_fields(
     overlay["stable_id"] = f"target#{index if index is not None else 0}"
     _write_correction_record(finland, "overlay", overlay)
     assert b"overlaid text" in _correct_synthetic_source()
-    assert corrigendum_records.load_official_records()[0]["stable_id"] == overlay["stable_id"]
     row["source_pdf"] = ""
     _write_correction_record(finland, "official", row)
     with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable, match="source_pdf"):
@@ -842,3 +850,71 @@ def test_absent_attachment_ir_store_is_a_named_replay_observation(
     assert finding.source_statute == "2019/1497"
     assert finding.detail["store_path"] == str(finland.resolve() / "attachment_ir")
     assert finding.detail["attachment_pdfs"]
+
+
+@pytest.mark.parametrize("kind", _RECORD_NAMES)
+def test_optional_null_fields_mean_absent_at_replay_admission(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    (finland / _RECORD_NAMES["source_defect"]).write_text("", encoding="utf-8")
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    if kind in ("overlay", "unresolvable"):
+        _write_correction_record(finland, "official", _correction_record("official"))
+    row = _correction_record(kind)
+    if kind == "source_defect":
+        del row["correction_type"]
+    _write_correction_record(finland, kind, row)
+    xml = (b'<act><preamble><block name="substitutions">old text</block></preamble><body/></act>'
+           if kind == "source_defect" else b'<body><p>old text</p></body>')
+    before = corrigendum.apply_amendment_source_corrections(xml, "2020/123")
+    assert bool(before.correction_op_ids) is (kind != "unresolvable")
+    fields = {
+        "official": ("stable_id", "statute_id", "location_desc", "extraction_source", "lang",
+                     "parse_error", "date_published", "correction_index"),
+        "overlay": ("rule_id", "family", "source_pdf_witness", "verified_at", "span_verified"),
+        "unresolvable": ("amendment_id", "rule_id", "source_pdf_witness", "correction_type",
+                         "verified_at", "manual_review_required"),
+        "source_defect": ("correction_type", "notes", "expected_apply_count"),
+    }[kind]
+    row.update(dict.fromkeys(fields))
+    if kind == "overlay":
+        row["patches"][0]["expected_apply_count"] = None
+    if kind == "unresolvable":
+        row["evidence"].update(detail=None, alternative_pit_filter=None)
+    _write_correction_record(finland, kind, row)
+    assert corrigendum.apply_amendment_source_corrections(xml, "2020/123") == before
+
+
+@pytest.mark.parametrize("kind", ("official", "overlay", "unresolvable"))
+def test_maintenance_writer_roundtrip_remains_eligible_for_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    (finland / _RECORD_NAMES["source_defect"]).write_text("", encoding="utf-8")
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    if kind in ("overlay", "unresolvable"):
+        _write_correction_record(finland, "official", _correction_record("official"))
+    row = _correction_record(kind)
+    if kind == "overlay":
+        del row["correction_type"]  # writer emits null; replay defaults to johtolause
+    if kind == "official":
+        del row["source_pdf"]  # stable_id supplies the identity
+    path = _write_correction_record(finland, kind, row)
+    load, write = {
+        "official": (corrigendum_records.load_official_records, corrigendum_records.write_official_records),
+        "overlay": (corrigendum_records.load_retry_overlay_records, corrigendum_records.write_retry_overlay_records),
+        "unresolvable": (corrigendum_records.load_unresolvable_overrides, corrigendum_records.write_unresolvable_overrides),
+    }[kind]
+    xml = (b'<act><preamble><block name="substitutions">old text</block></preamble><body/></act>'
+           if kind == "overlay" else b'<body><p>old text</p></body>')
+    before = corrigendum.apply_amendment_source_corrections(xml, "2020/123")
+    loaded = load(path)
+    assert loaded == [row]
+    write(loaded, path)
+    reloaded = load(path)
+    assert len(reloaded) == 1
+    assert all(reloaded[0][field] == value for field, value in row.items())
+    after = corrigendum.apply_amendment_source_corrections(xml, "2020/123")
+    assert after == before
+    assert bool(after.correction_op_ids) is (kind != "unresolvable")

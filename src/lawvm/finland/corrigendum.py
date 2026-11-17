@@ -74,7 +74,7 @@ sk* = Finnish (relevant to LawVM), fs* = Swedish (skipped).
 import difflib
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, TypedDict, cast
@@ -100,16 +100,16 @@ from lawvm.finland.corrigendum_records import (
     RETRY_OVERLAYS_ABSENT_EFFECT,
     SOURCE_DEFECT_ABSENT_EFFECT,
     UNRESOLVABLE_ABSENT_EFFECT,
+    FiRequiredDataInputUnusable,
+    JsonRow,
     correction_amendment_id,
     default_misapplied_records_path,
     default_official_records_path,
     default_retry_overlays_path,
     default_source_defect_fixes_path,
     default_unresolvable_overrides_path,
-    load_official_records,
-    load_retry_overlay_records,
-    load_source_defect_records,
-    load_unresolvable_overlay_stable_ids,
+    read_correction_jsonl,
+    read_correction_yaml,
     stat_fi_data_input,
 )
 from lawvm.finland.metadata import _normalize_fi_parse_text as _normalize_ws_base
@@ -258,6 +258,142 @@ class _RetryOverlay:
     patches: tuple[_RetryOverlayPatch, ...]
 
 
+def _field_error(path: Path, position: str, field: str, reason: str) -> FiRequiredDataInputUnusable:
+    return FiRequiredDataInputUnusable(path=path, reason=f"{position}: {field}: {reason}")
+
+
+def _text_field(
+    row: JsonRow, field: str, path: Path, position: str, *,
+    optional: bool = False, nonempty: bool = False,
+) -> None:
+    value = row.get(field)
+    if optional and value is None:
+        row.pop(field, None)
+        return
+    if type(value) is not str or (nonempty and not value.strip()):
+        rule = "expected nonempty text" if nonempty else "expected text"
+        raise _field_error(path, position, field, rule)
+
+
+def _integer_field(
+    row: JsonRow, field: str, path: Path, position: str, *, minimum: int,
+) -> None:
+    if row.get(field) is None:
+        row.pop(field, None)
+        return
+    if type(row[field]) is not int or row[field] < minimum:
+        raise _field_error(path, position, field, f"expected an integer >= {minimum} (not bool)")
+
+
+def _boolean_field(row: JsonRow, field: str, path: Path, position: str) -> None:
+    if row.get(field) is None:
+        row.pop(field, None)
+        return
+    if type(row[field]) is not bool:
+        raise _field_error(path, position, field, "expected a boolean")
+
+
+def _amendment_field(
+    row: JsonRow, path: Path, position: str, *, optional: bool = False,
+) -> None:
+    _text_field(row, "amendment_id", path, position, optional=optional, nonempty=True)
+    if optional and "amendment_id" not in row:
+        return
+    try:
+        correction_amendment_id(row["amendment_id"])
+    except ValueError as exc:
+        raise _field_error(path, position, "amendment_id", f"cannot bind statute ID: {exc}") from exc
+
+
+def _validate_official_record(
+    row: JsonRow, path: Path, position: str,
+) -> None:
+    # Validate all replay/matching/ordering fields before deriving stable_id.
+    # Empty extracted text and parse_error are extraction residuals, not bad
+    # record shapes. Audit extraction payloads remain evidence, not patches.
+    _amendment_field(row, path, position)
+    for field in ("correction_type", "wrong_text", "correct_text"):
+        _text_field(row, field, path, position)
+    for field in ("stable_id", "source_pdf", "statute_id", "location_desc", "extraction_source", "lang"):
+        _text_field(row, field, path, position, optional=True)
+    for field in ("parse_error", "date_published"):
+        _text_field(row, field, path, position, optional=True)
+    _integer_field(row, "correction_index", path, position, minimum=0)
+    if not row.get("stable_id", "").strip() and not row.get("source_pdf", "").strip():
+        raise _field_error(path, position, "source_pdf", "expected nonempty text to derive missing stable_id")
+
+
+def _validate_retry_overlay_record(row: JsonRow, path: Path, position: str) -> None:
+    _amendment_field(row, path, position)
+    _text_field(row, "stable_id", path, position, nonempty=True)
+    for field in ("rule_id", "family", "source_pdf_witness", "correction_type", "verified_at"):
+        _text_field(row, field, path, position, optional=True)
+    _boolean_field(row, "span_verified", path, position)
+    patches = row.get("patches")
+    if type(patches) is not list or not patches:
+        raise _field_error(path, position, "patches", "expected a nonempty list of mappings")
+    for index, patch in enumerate(patches, 1):
+        patch_position = f"{position}, patches[{index}]"
+        if type(patch) is not dict:
+            raise _field_error(path, position, f"patches[{index}]", "expected a mapping")
+        for field in ("wrong_text", "correct_text"):
+            _text_field(patch, field, path, patch_position)
+        # Check even a text-shaped non-executable patch's other fields before
+        # the runtime classifies it as an extraction residual.
+        _integer_field(patch, "expected_apply_count", path, patch_position, minimum=1)
+
+
+def _validate_unresolvable_record(row: JsonRow, path: Path, position: str) -> None:
+    _text_field(row, "stable_id", path, position, nonempty=True)
+    _amendment_field(row, path, position, optional=True)
+    for field in ("rule_id", "source_pdf_witness", "correction_type", "verified_at"):
+        _text_field(row, field, path, position, optional=True)
+    evidence = row.get("evidence")
+    if type(evidence) is not dict:
+        raise _field_error(path, position, "evidence", "expected a mapping")
+    _text_field(evidence, "kind", path, f"{position}: evidence", nonempty=True)
+    _text_field(evidence, "detail", path, f"{position}: evidence", optional=True)
+    _boolean_field(evidence, "alternative_pit_filter", path, f"{position}: evidence")
+    _boolean_field(row, "manual_review_required", path, position)
+
+
+def _validate_source_defect_record(row: JsonRow, path: Path, position: str) -> None:
+    _amendment_field(row, path, position)
+    for field in ("wrong_text", "correct_text"):
+        _text_field(row, field, path, position, nonempty=True)
+    if row["wrong_text"].strip() == row["correct_text"].strip():
+        raise _field_error(path, position, "correct_text", "must differ from wrong_text")
+    for field in ("correction_type", "notes"):
+        _text_field(row, field, path, position, optional=True)
+    _integer_field(row, "expected_apply_count", path, position, minimum=1)
+
+
+def _load_replay_records(
+    path: Path, *, effect: str, validate: Callable[[JsonRow, Path, str], None],
+) -> list[JsonRow]:
+    """Validate every raw row before matching, suppression or patch admission.
+
+    Optional null fields mean absent, as emitted by the maintenance writers.
+    The shared decoders retain raw shapes; maintenance consumers stay tolerant.
+    """
+    if path.suffix == ".jsonl":
+        positioned = read_correction_jsonl(path, effect=effect)
+    else:
+        raw = read_correction_yaml(path, effect=effect)
+        if raw is None:
+            return []
+        if not isinstance(raw, list):
+            raise FiRequiredDataInputUnusable(path=path, reason="expected a YAML list of mappings")
+        positioned = ((f"record {index}", row) for index, row in enumerate(raw, 1))
+    records: list[JsonRow] = []
+    for position, row in positioned:
+        if not isinstance(row, dict):
+            raise FiRequiredDataInputUnusable(path=path, reason=f"{position}: expected a mapping")
+        validate(row, path, position)
+        records.append(row)
+    return records
+
+
 def _load_retry_overlays(path: Path | None = None) -> "dict[str, _RetryOverlay]":
     """Load retry-overlay records (default: the canonical data root).
 
@@ -266,8 +402,14 @@ def _load_retry_overlays(path: Path | None = None) -> "dict[str, _RetryOverlay]"
     """
     target_path = path or default_retry_overlays_path()
     overlays: dict[str, _RetryOverlay] = {}
-    for record in load_retry_overlay_records(target_path):
+    seen: set[str] = set()
+    for index, record in enumerate(_load_replay_records(
+        target_path, effect=RETRY_OVERLAYS_ABSENT_EFFECT, validate=_validate_retry_overlay_record,
+    ), 1):
         stable_id = record["stable_id"].strip()
+        if stable_id in seen:
+            raise _field_error(target_path, f"record {index}", "stable_id", f"duplicate overlay target {stable_id!r}")
+        seen.add(stable_id)
         patches_list: list[_RetryOverlayPatch] = []
         for patch in record["patches"]:
             wrong = patch["wrong_text"].strip()
@@ -2383,8 +2525,17 @@ class CorrigendumPatchTable:
         inputs they exercise.
         """
         table = cls()
-        rows = load_official_records(require_extraction=True)
-        entries = load_source_defect_records()
+        rows = _load_replay_records(
+            default_official_records_path(), effect=OFFICIAL_ABSENT_EFFECT,
+            validate=_validate_official_record,
+        )
+        for row in rows:
+            if not row.get("stable_id", "").strip():
+                row["stable_id"] = f"{row['source_pdf'].strip()}#{row.get('correction_index', 0)}"
+        entries = _load_replay_records(
+            default_source_defect_fixes_path(), effect=SOURCE_DEFECT_ABSENT_EFFECT,
+            validate=_validate_source_defect_record,
+        )
 
         # Deduplicate: ellipsis style variants (… vs ...) from different extractors
         # that agree on (amendment_id, corr_type, wrong_norm, correct_norm) are the
@@ -2514,7 +2665,10 @@ class CorrigendumPatchTable:
         # typed finding is recorded per the schema at
         # ``corrigendum_unresolvable_fi.yaml``.
         overlay_targeted_stable_ids.update(
-            load_unresolvable_overlay_stable_ids()
+            row["stable_id"].strip() for row in _load_replay_records(
+                default_unresolvable_overrides_path(), effect=UNRESOLVABLE_ABSENT_EFFECT,
+                validate=_validate_unresolvable_record,
+            )
         )
         # Unique op_id counter per amendment within the retry-overlay loop. Each
         # overlay's local ``patch_idx`` starts at 0, so emitting
