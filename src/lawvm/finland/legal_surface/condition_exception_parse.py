@@ -162,12 +162,24 @@ def _build_cue_re() -> re.Pattern[str]:
     """Compile a longest-first, word-bounded alternation over the closed cues.
 
     Inter-word whitespace inside a multi-word cue matches ``\\s+`` (mirrors the
-    production ``_build_re``), so ``poiketen   siitä mitä`` still matches.
+    production ``_build_re``), so ``poiketen   siitä mitä`` still matches.  The
+    Finnish ``edellyttäen, että`` spelling is the same cue construction as
+    ``edellyttäen että``; its comma is admitted into the cue span so total
+    ownership retains the source punctuation instead of leaving it as an
+    accidental gap.
     """
-    alternation = "|".join(
-        r"\s+".join(re.escape(word) for word in cue.split(" "))
-        for cue in _CUE_TOKENS_LONGEST_FIRST
-    )
+    cue_patterns: list[str] = []
+    for cue in _CUE_TOKENS_LONGEST_FIRST:
+        if cue == "edellyttäen että":
+            # Keep the comma and the following whitespace inside the matched
+            # source span.  The bounded whitespace prevents this punctuation
+            # variant from becoming an open-ended recognizer.
+            cue_patterns.append(r"edellyttäen(?:,\s{0,32}|\s{1,32})että")
+        else:
+            cue_patterns.append(
+                r"\s+".join(re.escape(word) for word in cue.split(" "))
+            )
+    alternation = "|".join(cue_patterns)
     return re.compile(
         r"(?<!" + _WC + r")(?:" + alternation + r")(?!" + _WC + r")",
         re.IGNORECASE,
@@ -175,6 +187,15 @@ def _build_cue_re() -> re.Pattern[str]:
 
 
 _CUE_RE = _build_cue_re()
+
+
+def _normalise_cue_surface(surface: str) -> str:
+    """Map punctuation/whitespace variants to one closed-list cue identity."""
+
+    # ``cue_start:cue_end`` continues to retain the exact matched surface;
+    # only the closed-list lookup uses the punctuation-neutral identity.
+    without_comma = re.sub(r"\s*,\s*", " ", surface)
+    return re.sub(r"\s+", " ", without_comma).casefold()
 
 
 @dataclass(frozen=True)
@@ -347,7 +368,7 @@ def parse_condition_exception_sentence(text: str) -> ConditionExceptionParse:
     qualifiers: list[Qualifier] = []
     owned: list[tuple[int, int]] = []
     for m in _CUE_RE.finditer(text):
-        norm = re.sub(r"\s+", " ", m.group(0)).casefold()
+        norm = _normalise_cue_surface(m.group(0))
         kind = _CUE_KIND.get(norm)
         if kind is None:
             continue

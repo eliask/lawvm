@@ -10,6 +10,8 @@ contract (closed cue list mirrored from the production H6 lens, kind
 classification, attachment status, no silent drop, oracle-comparable projection
 key), NOT any production behaviour change.
 """
+import pytest
+
 from lawvm.finland.legal_surface.condition_exception_census import (
     _condexc_oracle_keys_for_span,
     _condexc_segment_selector,
@@ -28,6 +30,33 @@ from lawvm.finland.legal_surface.condition_exception_parse import (
     projection_condexc_keys,
 )
 from lawvm.finland.legal_surface.family_census import classify
+
+
+def test_archived_power_prerequisite_keeps_surface_attachment() -> None:
+    from lawvm.corpus_store import resolve_farchive_path
+    from lawvm.core.xml_parse import parse_corpus_xml
+    from lawvm.finland.corpus import get_corpus
+
+    if not resolve_farchive_path("finlex.farchive")[0].exists():
+        pytest.skip("finlex.farchive is unavailable")
+    raw = get_corpus().read_source("2021/393")
+    assert raw is not None
+    root = parse_corpus_xml(raw)
+    paragraphs = (
+        " ".join("".join(str(part) for part in element.itertext()).split())
+        for element in root.iter()
+        if str(element.tag).rsplit("}", 1)[-1] == "p"
+    )
+    text = next(p for p in paragraphs if p.startswith("päättää asukashallinnon päätettäväksi"))
+    result = parse_condition_exception_sentence(text)
+    assert len(result.cores) == 1 and result.cores[0].kind == "power"
+    (qualifier,) = result.qualifiers
+    assert qualifier.attachment_status == ATTACH_RESOLVED
+    assert qualifier.clause_start is not None and qualifier.clause_end is not None
+    assert text[qualifier.clause_start:qualifier.clause_end] == (
+        "asukashallinto on valmis ottamaan tehtävän vastaan"
+    )
+    assert_total_ownership(result)
 
 # ---------------------------------------------------------------------------
 # IR + total token ownership
@@ -103,6 +132,16 @@ def test_condition_mikali_and_edellyttaen() -> None:
     )
     cues2 = {q.cue: q.kind for q in cp2.qualifiers}
     assert cues2.get("mikäli") == KIND_CONDITION
+
+
+def test_edellyttaen_comma_variant_retains_punctuation_and_totality() -> None:
+    text = "Etuus myönnetään, edellyttäen, että hakija täyttää asetetut ehdot."
+    cp = parse_condition_exception_sentence(text)
+    assert_total_ownership(cp)
+    q = next(q for q in cp.qualifiers if q.cue == "edellyttäen että")
+    assert text[q.cue_start : q.cue_end] == "edellyttäen, että"
+    assert q.clause_start is not None and q.clause_end is not None
+    assert text[q.clause_start : q.clause_end] == "hakija täyttää asetetut ehdot"
 
 
 def test_jos_midclause_declines_precision_over_recall() -> None:
