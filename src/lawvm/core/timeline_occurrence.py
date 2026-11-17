@@ -6661,7 +6661,8 @@ def _require_timeline_frozen_output_product(
         )
     if address_keys != sorted(address_keys):
         raise ValueError("serving timelines must use canonical address order")
-    if value_timelines != expected_value_timelines:
+    # Canonical bytes keep scalar species that Python ``!=`` merges (True == 1).
+    if _canonical_bytes(value_timelines) != _canonical_bytes(expected_value_timelines):
         raise ValueError(
             "serving values do not join the value-map commitment preimage"
         )
@@ -6699,7 +6700,9 @@ def _require_timeline_frozen_output_product(
                 ],
             }
         )
-    if observed_placement_join != expected_placement_join:
+    if _canonical_bytes(observed_placement_join) != _canonical_bytes(
+        expected_placement_join
+    ):
         raise ValueError(
             "serving values do not join the occurrence-mapping address/coordinate preimage"
         )
@@ -6778,7 +6781,9 @@ def _require_timeline_frozen_output_product(
             raise ValueError(
                 "output account preimage is missing a frozen account section"
             )
-        if section_bytes != _canonical_bytes(account_preimage[section_name]):
+        if type(section_bytes) is not bytes or section_bytes != _canonical_bytes(
+            account_preimage[section_name]
+        ):
             raise ValueError(
                 "frozen account section does not match its root preimage"
             )

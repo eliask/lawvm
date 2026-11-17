@@ -19,7 +19,7 @@ import datetime as _checker_datetime
 from enum import StrEnum
 from hashlib import sha256 as _checker_sha256
 import json as _checker_json
-from typing import TYPE_CHECKING, Mapping, Never, Protocol, Sequence, TypeIs, final
+from typing import TYPE_CHECKING, Mapping, Never, Protocol, Sequence, TypeIs, cast, final
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -1285,8 +1285,43 @@ def _snapshot_root_from_detached(value: Primitive, *, path: str) -> str:
     return "sha256:" + digest.hexdigest()
 
 
+def _same_primitive(observed: Primitive, expected: Primitive) -> bool:
+    """Compare two decoded primitives by exact species at every node.
+
+    Python ``==`` merges scalar species (``True == 1``, ``False == 0``), also
+    inside lists and mappings, so it can accept a committed value of the wrong
+    species.  Every checker comparison whose operands may carry an unvalidated
+    integer or boolean leaf goes through this compare.  Comparisons left on
+    ``==`` have an exact-species validator on both operands, or exact strings
+    or ``None`` at every leaf of one operand, which no other species equals.
+    """
+
+    pending: list[tuple[Primitive, Primitive]] = [(observed, expected)]
+    while pending:
+        left, right = pending.pop()
+        if type(left) is not type(right):
+            return False
+        if _is_exact_list(left):
+            right_list = cast(list[Primitive], right)
+            if len(left) != len(right_list):
+                return False
+            pending.extend(zip(left, right_list, strict=True))
+        elif _is_exact_mapping(left):
+            right_mapping = cast(dict[str, Primitive], right)
+            if (
+                any(type(key) is not str for key in left)
+                or any(type(key) is not str for key in right_mapping)
+                or left.keys() != right_mapping.keys()
+            ):
+                return False
+            pending.extend((left[key], right_mapping[key]) for key in left)
+        elif left != right:
+            return False
+    return True
+
+
 def _require_sorted(rows: list[Primitive], *, path: str) -> None:
-    if rows != sorted(rows, key=_canonical_bytes):
+    if not _same_primitive(rows, sorted(rows, key=_canonical_bytes)):
         _fail(
             TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
             path,
@@ -3712,6 +3747,7 @@ def _validate_writer_coordinate_receipts(
             or coordinate.output_occurrence_id != transformation.successor_output_occurrence_id
             or coordinate.version_commitment != transformation.successor_version_commitment
             or coordinate.before_coordinate is not None
+            # Exact species: both operands are _integer-validated or checker-computed ints.
             or coordinate.after_coordinate != len(transformation.additional_outputs)
         ):
             _fail(
@@ -3757,6 +3793,7 @@ def _validate_writer_coordinate_receipts(
             or successor.version_commitment != transformation.successor_version_commitment
             or successor.before_coordinate is not None
             or successor.after_coordinate is None
+            # Exact species: both operands are _integer-validated or checker-computed ints.
             or predecessor.before_coordinate != successor.after_coordinate
         ):
             _fail(
@@ -3942,7 +3979,7 @@ def _transformations_and_receipts(
                 coordinate_receipts=coordinate_tuple,
             )
         )
-    if sorted(receipt_transformations, key=_canonical_bytes) != rows:
+    if not _same_primitive(sorted(receipt_transformations, key=_canonical_bytes), rows):
         _fail(
             TimelineOutputVerificationDisagreementCode.TRANSFORMATION,
             "account.writer_coordinate_receipts.receipts",
@@ -3992,6 +4029,7 @@ def _transformations_and_receipts(
             placement = placement_by_id[coordinate.output_occurrence_id]
             if (
                 coordinate.address_preimage != placement.address_preimage
+                # Exact species: both operands are _integer-validated or checker-computed ints.
                 or coordinate.after_coordinate != placement.coordinate
                 or coordinate.version_commitment != placement.final_version_commitment
             ):
@@ -4104,7 +4142,7 @@ def _serving_and_placements(
             "serving_value_map_projection.timelines",
             "serving timelines must use canonical address order",
         )
-    if value_rows != expected_values:
+    if not _same_primitive(value_rows, expected_values):
         _fail(
             TimelineOutputVerificationDisagreementCode.PLACEMENT,
             "root_inventory.value_map.canonical_preimage.timelines",
@@ -4166,7 +4204,7 @@ def _serving_and_placements(
                 final_version_commitment=commitment,
             )
         )
-    if observed_join != expected_placement_join:
+    if not _same_primitive(observed_join, expected_placement_join):
         _fail(
             TimelineOutputVerificationDisagreementCode.PLACEMENT,
             "root_inventory.occurrence_mapping.canonical_preimage.placements",
@@ -4264,7 +4302,7 @@ def _terminal_dispositions(
                 "terminal_disposition": disposition,
             }
         )
-    if terminal_values != expected:
+    if not _same_primitive(terminal_values, expected):
         _fail(
             TimelineOutputVerificationDisagreementCode.TERMINAL_DISPOSITION,
             "account.produced_outputs.output_occurrence_terminals",
@@ -5364,6 +5402,7 @@ def _validate_standalone_planning_inputs(
             expected_kind="temporal_event",
             code=code,
         )
+        # Exact species: both operands are _integer-validated or checker-computed ints.
         if observed_coordinate != coordinate:
             _fail(code, f"{event_path}.input_occurrence", "ordered event occurrence coordinate is not exact")
         if event_input_root is None:
@@ -5390,6 +5429,7 @@ def _validate_standalone_planning_inputs(
         if (
             producer.variant != "temporal_event"
             or producer.input_occurrence_root != input_root
+            # Exact species: both operands are _integer-validated or checker-computed ints.
             or producer.occurrence_coordinate != coordinate
             or producer.primary_fact_root != event_occurrence_root
         ):
@@ -5608,6 +5648,7 @@ def _validate_standalone_planning_inputs(
             if (
                 operation_producer.variant != "operation"
                 or operation_producer.input_occurrence_root != operation_input_root
+                # Exact species: both operands are _integer-validated or checker-computed ints.
                 or operation_producer.occurrence_coordinate != operation_coordinate
                 or operation_producer.primary_fact_root != operation_occurrence_root
             ):
@@ -5666,7 +5707,7 @@ def _validate_standalone_planning_inputs(
                     "branch_id",
                     "scenario_id",
                 ):
-                    if decoded_effect_body[source_name] != source_projection[source_name]:
+                    if not _same_primitive(decoded_effect_body[source_name], source_projection[source_name]):
                         _fail(
                             code,
                             (f"{selected_path}.operation_identity.occurrence_preimage.effect_body.{source_name}"),
@@ -5697,7 +5738,7 @@ def _validate_standalone_planning_inputs(
                 "branch_id": source_fact.branch_id,
                 "scenario_id": source_fact.scenario_id,
             }
-            if branch != expected_branch:
+            if not _same_primitive(branch, expected_branch):
                 _fail(code, f"{selected_path}.branch_context", "branch context is not exactly source-derived")
             correspondence = _mapping(
                 selected["selector_or_group"],
@@ -5713,7 +5754,7 @@ def _validate_standalone_planning_inputs(
                     "supersedes_group_id": selector.supersedes_group_id,
                 }
                 if (
-                    correspondence != expected_correspondence
+                    not _same_primitive(correspondence, expected_correspondence)
                     or operation_id != selector.operation_id
                     or source_fact.statute_id != selector.source_statute
                 ):
@@ -5729,7 +5770,7 @@ def _validate_standalone_planning_inputs(
                 }
                 if (
                     not event_fact.group_id
-                    or correspondence != expected_correspondence
+                    or not _same_primitive(correspondence, expected_correspondence)
                     or operation_group_id != event_fact.group_id
                 ):
                     _fail(
@@ -6070,6 +6111,7 @@ def _validate_standalone_writes(
             writes_by_address[outcome.address_preimage] if outcome.address_preimage in writes_by_address else 0
         )
         expected_count = outcome.write_count or 0
+        # Exact species: both operands are _integer-validated or checker-computed ints.
         if observed_count != expected_count:
             _fail(
                 code,
@@ -6242,6 +6284,7 @@ def _validate_semantic_detail(
         _integer(item, path=f"{path}.operation_sequences[{index}]", code=code)
         for index, item in enumerate(sequence_values)
     )
+    # Exact species: both operands are _integer-validated or checker-computed ints.
     if sequences != tuple(sorted(set(sequences))):
         _fail(code, f"{path}.operation_sequences", "candidate sequences are not canonical")
     effective = _text(detail["effective"], path=f"{path}.effective", code=code)
@@ -6266,6 +6309,7 @@ def _validate_semantic_detail(
         or len(state_roots) != len(set(state_roots))
         or state_roots != tuple(sorted(state_roots))
         or sources != tuple(sorted({state.source_statute for state in states}))
+        # Exact species: both operands are _integer-validated or checker-computed ints.
         or sequences != tuple(sorted({state.operation_sequence for state in states}))
         or any(
             state.effective != effective or state.enacted != enacted or state.variant_kind != variant_kind
@@ -6692,7 +6736,7 @@ def _standalone_and_residuals(
     )
     _require_sorted(findings, path="account.residual_commitments.findings")
     expected_findings = sorted(diagnostics, key=_canonical_bytes)
-    if findings != expected_findings:
+    if not _same_primitive(findings, expected_findings):
         _fail(
             TimelineOutputVerificationDisagreementCode.RESIDUAL_ACCOUNTING,
             "account.residual_commitments.findings",
@@ -6770,7 +6814,7 @@ def _coverage(
         "migration": migration_partition_count,
         "committed_contribution": committed_contribution_partition_count,
     }
-    if partition_row != expected_partition:
+    if not _same_primitive(partition_row, expected_partition):
         _fail(
             TimelineOutputVerificationDisagreementCode.COVERAGE,
             "account.coverage.declared_partition_counts",
@@ -9828,6 +9872,7 @@ def _reconstruct_ordinary_history_original_custody(
         if (
             reconstructed_carriers.history_input_account_root != account_root
             or reconstructed_carriers.influence_account_root != influence_root
+            # Exact species: both operands are _integer-validated or checker-computed ints.
             or reconstructed_carriers.influence_count != influence_count
         ):
             _fail(
@@ -10011,6 +10056,7 @@ def _join_ordinary_candidate_to_original_custody(
         if (
             before_state != state_chain[index]
             or after_state != state_chain[index + 1]
+            # Exact species: both operands are _integer-validated or checker-computed ints.
             or before_revision != revision_chain[index]
             or after_revision != revision_chain[index + 1]
         ):
@@ -10036,10 +10082,11 @@ def _join_ordinary_candidate_to_original_custody(
         if (
             row.history_input_account_root != original.history_input_account_root
             or row.influence_account_root != original.influence_account_root
+            # Exact species: both operands are _integer-validated or checker-computed ints.
             or row.influence_count != original.influence_count
         ):
             _fail(code, row_path, "retained account roots differ from frozen original custody")
-        if row.history_input != original.history_input:
+        if not _same_primitive(row.history_input, original.history_input):
             _fail(
                 code,
                 f"{row_path}.history_input",
@@ -10109,7 +10156,7 @@ def _ordinary_history_composition_relations(
     )
     if expected["schema"] != "timeline.ordinary_history_composition_output.v1":
         _fail(code, f"{path}.schema", "ordinary composition output schema is unsupported")
-    if account.get("ordinary_history_composition") != expected:
+    if not _same_primitive(account.get("ordinary_history_composition"), expected):
         _fail(
             code,
             path,
@@ -10354,6 +10401,7 @@ def _ordinary_history_composition_relations(
         influence_count = _integer(
             row["influence_count"], path=f"{row_path}.influence_count", code=code
         )
+        # Exact species: both operands are _integer-validated or checker-computed ints.
         if influence_count != reconstructed_carriers.influence_count:
             _fail(
                 code,
@@ -10489,6 +10537,7 @@ def _ordinary_history_composition_relations(
             not occurrence_sets["operation_occurrence_roots"]
             and not occurrence_sets["temporal_event_occurrence_roots"]
             and not occurrence_sets["migration_event_occurrence_roots"]
+            # Exact species: both operands are _integer-validated or checker-computed ints.
             and (before_state != after_state or before_revision != after_revision)
         ):
             _fail(code, interval_path, "ordinary state change lacks an input occurrence")
@@ -10537,6 +10586,7 @@ def _ordinary_history_composition_relations(
                 before_source != previous_source
                 or after_source != reconstructed_subject_roots[interval_index]
                 or before_state != previous_state
+                # Exact species: both operands are _integer-validated or checker-computed ints.
                 or before_revision != previous_revision
             ):
                 _fail(
@@ -10551,6 +10601,7 @@ def _ordinary_history_composition_relations(
                 or after_source is not None
                 or before_state != previous_state
                 or after_state != final_snapshot_root
+                # Exact species: both operands are _integer-validated or checker-computed ints.
                 or before_revision != previous_revision
                 or after_revision != final_revision
             ):
@@ -10959,7 +11010,7 @@ def _composition_history_relations(
     )
     if expected["schema"] != expected_output_schema:
         _fail(code, f"{path}.schema", "composition output schema is unsupported")
-    if account.get("checked_transition_history_composition") != expected:
+    if not _same_primitive(account.get("checked_transition_history_composition"), expected):
         _fail(
             code,
             path,
@@ -11384,7 +11435,9 @@ def _composition_history_relations(
         applied_before = 0
         for seq_index, member in sequence_rows:
             member_path = f"{wave_path}.members.sequence[{seq_index}]"
-            if member["private_before_state_root"] != private_before or member["private_pre_attempt_revision"] != pre_revision + applied_before:
+            if member["private_before_state_root"] != private_before or not _same_primitive(
+                member["private_pre_attempt_revision"], pre_revision + applied_before
+            ):
                 _fail(code, member_path, "private row does not join the preceding process/sequence checkpoint")
             if member["disposition"] == "applied":
                 if member["private_before_state_root"] == member["private_after_state_root"]:
@@ -11571,20 +11624,17 @@ def _composition_history_relations(
             if committed is not None:
                 terminal_path = f"{wave_path}.history_input.committed_terminals"
                 if (
-                    member["source_terminal_kind"]
-                    != committed["source_terminal_kind"]
-                    or member["input_unit_ref"] != committed["input_unit_ref"]
-                    or member["input_owner_ref"] != committed["input_owner_ref"]
-                    or member["source_member_order"]
-                    != committed["source_member_order"]
-                    or member["plan_member_ref"] != committed["plan_member_ref"]
-                    or member["checked_transition_outcome_root"]
-                    != committed["checked_transition_outcome_root"]
+                    not _same_primitive(member["source_terminal_kind"], committed["source_terminal_kind"])
+                    or not _same_primitive(member["input_unit_ref"], committed["input_unit_ref"])
+                    or not _same_primitive(member["input_owner_ref"], committed["input_owner_ref"])
+                    or not _same_primitive(member["source_member_order"], committed["source_member_order"])
+                    or not _same_primitive(member["plan_member_ref"], committed["plan_member_ref"])
+                    or not _same_primitive(
+                        member["checked_transition_outcome_root"], committed["checked_transition_outcome_root"]
+                    )
                     or member["disposition"] != "applied"
-                    or member["private_pre_attempt_revision"]
-                    != committed["state_revision"]
-                    or member["private_after_state_root"]
-                    != committed["returned_afterstate_root"]
+                    or not _same_primitive(member["private_pre_attempt_revision"], committed["state_revision"])
+                    or not _same_primitive(member["private_after_state_root"], committed["returned_afterstate_root"])
                 ):
                     _fail(
                         TimelineOutputVerificationDisagreementCode.PRODUCTION_JOIN,
@@ -11603,20 +11653,17 @@ def _composition_history_relations(
             elif benign is not None:
                 terminal_path = f"{wave_path}.history_input.benign_terminals"
                 if (
-                    member["source_terminal_kind"]
-                    != benign["source_terminal_kind"]
-                    or member["input_unit_ref"] != benign["input_unit_ref"]
-                    or member["input_owner_ref"] != benign["input_owner_ref"]
-                    or member["source_member_order"]
-                    != benign["source_member_order"]
-                    or member["plan_member_ref"] != benign["plan_member_ref"]
-                    or member["checked_transition_outcome_root"]
-                    != benign["checked_transition_outcome_root"]
+                    not _same_primitive(member["source_terminal_kind"], benign["source_terminal_kind"])
+                    or not _same_primitive(member["input_unit_ref"], benign["input_unit_ref"])
+                    or not _same_primitive(member["input_owner_ref"], benign["input_owner_ref"])
+                    or not _same_primitive(member["source_member_order"], benign["source_member_order"])
+                    or not _same_primitive(member["plan_member_ref"], benign["plan_member_ref"])
+                    or not _same_primitive(
+                        member["checked_transition_outcome_root"], benign["checked_transition_outcome_root"]
+                    )
                     or member["disposition"] != "benign"
-                    or member["private_pre_attempt_revision"]
-                    != benign["state_revision"]
-                    or member["private_before_state_root"]
-                    != member["private_after_state_root"]
+                    or not _same_primitive(member["private_pre_attempt_revision"], benign["state_revision"])
+                    or not _same_primitive(member["private_before_state_root"], member["private_after_state_root"])
                 ):
                     _fail(
                         TimelineOutputVerificationDisagreementCode.PRODUCTION_JOIN,
@@ -11630,8 +11677,7 @@ def _composition_history_relations(
                     code=code,
                 )
                 if (
-                    member["source_terminal_kind"]
-                    != zero_output["source_terminal_kind"]
+                    not _same_primitive(member["source_terminal_kind"], zero_output["source_terminal_kind"])
                     or member["disposition"]
                     not in ({"negative", "not_attempted"} if species == "unresolved" else {"not_attempted"})
                 ):
@@ -11699,6 +11745,7 @@ def _composition_history_relations(
             not occurrence_sets["operation_occurrence_roots"]
             and not occurrence_sets["temporal_event_occurrence_roots"]
             and not occurrence_sets["migration_event_occurrence_roots"]
+            # Exact species: both operands are _integer-validated or checker-computed ints.
             and (before_state != after_state or before_revision != after_revision)
         ):
             _fail(code, interval_path, "ordinary state change lacks an input occurrence")
@@ -11727,6 +11774,7 @@ def _composition_history_relations(
                 or after_source != subject
                 or before_state != previous_state
                 or after_state != wave_pre
+                # Exact species: both operands are _integer-validated or checker-computed ints.
                 or before_revision != previous_revision
                 or after_revision != wave_pre_revision
             ):
@@ -11740,6 +11788,7 @@ def _composition_history_relations(
                 or after_source is not None
                 or before_state != previous_state
                 or after_state != final_snapshot_root
+                # Exact species: both operands are _integer-validated or checker-computed ints.
                 or before_revision != previous_revision
                 or after_revision != final_revision
             ):
@@ -13341,7 +13390,7 @@ def bind_checked_history_input_to_frozen_output(
                 "output_account.checked_history_composition_expectation",
                 "finished product does not retain the exact prewrite composition bytes",
             )
-        if account.get("checked_transition_history_composition") != expected_projection:
+        if not _same_primitive(account.get("checked_transition_history_composition"), expected_projection):
             return disagree(
                 "output_account.checked_transition_history_composition",
                 "finished composition differs from the independently retained prewrite input",
@@ -13462,7 +13511,7 @@ def bind_checked_history_input_to_frozen_output(
         ),
     }
     for field_name, expected_value in expected_fields.items():
-        if field_name not in history or history[field_name] != expected_value:
+        if field_name not in history or not _same_primitive(history[field_name], expected_value):
             return disagree(
                 f"output_account.checked_transition_history_input.{field_name}",
                 "finished history projection differs from the CORE-1 checked input",
@@ -13526,7 +13575,7 @@ def bind_checked_history_input_to_frozen_output(
             "finished checked-history zero-output relation must be an exact object",
         )
     relation = relation_value
-    if "influence_count" not in relation or relation["influence_count"] != expectation.influence_count:
+    if "influence_count" not in relation or not _same_primitive(relation["influence_count"], expectation.influence_count):
         return disagree(
             f"output_account.{receipt_key}.influence_count",
             "finished influence count differs from CORE-1 input",
