@@ -119,7 +119,8 @@ def _tail(value: str) -> str:
     # Failure receipts are persisted as tracked evidence. Keep their useful
     # relative source location while preventing developer paths and
     # process-specific Python/pytest diagnostics from leaking into reports.
-    sanitized = _DEVELOPER_REPO_PATH_RE.sub("<repo>/", value)
+    sanitized = value.replace(f"{REPO_ROOT}/", "<repo>/")
+    sanitized = _DEVELOPER_REPO_PATH_RE.sub("<repo>/", sanitized)
     sanitized = _MUTATION_COPY_PATH_RE.sub("<mutation-copy>/src/", sanitized)
     sanitized = sanitized.replace(_HOME_MARKER, "<developer-home>/")
     sanitized = sanitized.replace(_USERS_MARKER, "<developer-home>/")
