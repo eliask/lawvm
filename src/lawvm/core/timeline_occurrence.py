@@ -9873,19 +9873,40 @@ class TimelineMapWorkspaceFinishBundle:
             )
 
 
+@final
+@dataclass(
+    frozen=True,
+    slots=True,
+    kw_only=True,
+    match_args=False,
+    init=False,
+    eq=False,
+)
 class _TimelineProducedRowDraft:
-    __slots__ = (
-        "producer",
-        "output_role",
-        "output_subject",
-        "output_key",
-        "address",
-        "initial_version",
-        "final_version",
-        "enrichment_chain_root",
-        "row_identity",
-        "occurrence_handle",
+    """Immutable construction-local row facts with their derived roots.
+
+    A draft is shared, never copied: an enrichment publishes a successor draft,
+    and finish detaches only the containers that hold drafts. The stored key,
+    identity and row root are derived once here from the same fields; the
+    finished row carrier recomputes all three independently.
+    """
+
+    producer: (
+        BaseVersionProducer
+        | OperationVersionProducer
+        | TemporalEventVersionProducer
+        | CommittedContributionVersionProducer
     )
+    output_role: TimelineProducedVersionOutputRole
+    output_subject: TimelineProducedVersionOutputSubject
+    output_key: OutputKey
+    address: LegalAddress
+    initial_version: ProvisionVersion
+    final_version: ProvisionVersion
+    enrichment_chain_root: str | None
+    row_identity: str
+    row_root: str
+    occurrence_handle: int
 
     def __init__(
         self,
@@ -9909,18 +9930,11 @@ class _TimelineProducedRowDraft:
             _validate_final_version_carrier
         ),
         _compute_identity: Callable[..., str] = _compute_row_identity,
+        _row_root: Callable[..., str] = _compute_row_root,
     ) -> None:
         _validate_version(initial_version)
         _validate_version(final_version)
-        self.producer = producer
-        self.output_role = output_role
-        self.output_subject = output_subject
-        self.address = address
-        self.initial_version = initial_version
-        self.final_version = final_version
-        self.enrichment_chain_root = enrichment_chain_root
-        self.occurrence_handle = occurrence_handle
-        self.output_key = _compute_key(
+        output_key = _compute_key(
             producer=producer,
             output_role=output_role,
             output_subject=output_subject,
@@ -9928,28 +9942,36 @@ class _TimelineProducedRowDraft:
             final_version=final_version,
         )
         _cross_check_key(
-            output_key=self.output_key,
+            output_key=output_key,
             producer=producer,
             output_role=output_role,
             output_subject=output_subject,
             address=address,
             final_version=final_version,
         )
-        self.row_identity = _compute_identity(output_key=self.output_key)
-
-    def detached(self) -> _TimelineProducedRowDraft:
-        """Return an independently writable draft with the same row facts."""
-
-        return _TimelineProducedRowDraft(
-            producer=self.producer,
-            output_role=self.output_role,
-            output_subject=self.output_subject,
-            address=self.address,
-            initial_version=self.initial_version,
-            final_version=self.final_version,
-            occurrence_handle=self.occurrence_handle,
-            enrichment_chain_root=self.enrichment_chain_root,
+        row_identity = _compute_identity(output_key=output_key)
+        row_root = _row_root(
+            row_identity=row_identity,
+            output_key=output_key,
+            producer=producer,
+            output_role=output_role,
+            output_subject=output_subject,
+            address=address,
+            initial_version=initial_version,
+            final_version=final_version,
+            enrichment_chain_root=enrichment_chain_root,
         )
+        object.__setattr__(self, "producer", producer)
+        object.__setattr__(self, "output_role", output_role)
+        object.__setattr__(self, "output_subject", output_subject)
+        object.__setattr__(self, "output_key", output_key)
+        object.__setattr__(self, "address", address)
+        object.__setattr__(self, "initial_version", initial_version)
+        object.__setattr__(self, "final_version", final_version)
+        object.__setattr__(self, "enrichment_chain_root", enrichment_chain_root)
+        object.__setattr__(self, "row_identity", row_identity)
+        object.__setattr__(self, "row_root", row_root)
+        object.__setattr__(self, "occurrence_handle", occurrence_handle)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -10920,18 +10942,9 @@ class _TimelineMapWorkspaceState:
         candidate = self.detached()
         for address, address_slots in self.slots.items():
             candidate.slots[address] = list(address_slots)
-        detached_drafts = [draft.detached() for draft in self.row_drafts]
-        detached_draft_index = {draft.output_key.key_root: draft for draft in detached_drafts}
-        if len(detached_draft_index) != len(detached_drafts):
-            raise ValueError("finish detachment requires unique intrinsic output keys")
-        for key_root, indexed_draft in self.draft_by_output_key_root.items():
-            if indexed_draft.output_key.key_root != key_root or key_root not in detached_draft_index:
-                raise ValueError("finish detachment requires every draft index entry to join its intrinsic output key")
-        candidate.row_drafts = detached_drafts
-        candidate.row_draft_index_by_identity = {
-            id(draft): index for index, draft in enumerate(detached_drafts)
-        }
-        candidate.draft_by_output_key_root = detached_draft_index
+        # Drafts are immutable and shared; their list and indexes are copied
+        # by ``detached``. Finish totality checks the copied indexes against
+        # the exact shared drafts.
         return candidate
 
 
@@ -11844,22 +11857,13 @@ class TimelineMapWorkspace:
                     initial_version=write.successor_version,
                     final_version=write.successor_version,
                     occurrence_handle=candidate.next_handle,
+                    _row_root=_row_root,
                 )
                 if draft.output_key.key_root in candidate.draft_by_output_key_root:
                     raise TimelineOutputKeyCollisionError(
                         output_key_root=draft.output_key.key_root
                     )
-                row_root = _row_root(
-                    row_identity=draft.row_identity,
-                    output_key=draft.output_key,
-                    producer=draft.producer,
-                    output_role=draft.output_role,
-                    output_subject=draft.output_subject,
-                    address=draft.address,
-                    initial_version=draft.initial_version,
-                    final_version=draft.final_version,
-                    enrichment_chain_root=None,
-                )
+                row_root = draft.row_root
                 if write.address in candidate.slots:
                     prior_slots = tuple(candidate.slots[write.address])
                 else:
@@ -11996,6 +12000,7 @@ class TimelineMapWorkspace:
                 final_version=write.successor_version,
                 occurrence_handle=predecessor_slot.handle,
                 enrichment_chain_root=enrichment.enrichment_join_root,
+                _row_root=_row_root,
             )
             existing_collision = candidate.draft_by_output_key_root.get(
                 updated_draft.output_key.key_root
@@ -12007,28 +12012,8 @@ class TimelineMapWorkspace:
                 raise TimelineOutputKeyCollisionError(
                     output_key_root=updated_draft.output_key.key_root
                 )
-            old_row_root = _row_root(
-                row_identity=predecessor_draft.row_identity,
-                output_key=predecessor_draft.output_key,
-                producer=predecessor_draft.producer,
-                output_role=predecessor_draft.output_role,
-                output_subject=predecessor_draft.output_subject,
-                address=predecessor_draft.address,
-                initial_version=predecessor_draft.initial_version,
-                final_version=predecessor_draft.final_version,
-                enrichment_chain_root=predecessor_draft.enrichment_chain_root,
-            )
-            new_row_root = _row_root(
-                row_identity=updated_draft.row_identity,
-                output_key=updated_draft.output_key,
-                producer=updated_draft.producer,
-                output_role=updated_draft.output_role,
-                output_subject=updated_draft.output_subject,
-                address=updated_draft.address,
-                initial_version=updated_draft.initial_version,
-                final_version=updated_draft.final_version,
-                enrichment_chain_root=updated_draft.enrichment_chain_root,
-            )
+            old_row_root = predecessor_draft.row_root
+            new_row_root = updated_draft.row_root
             creator_join_index = state.join_index_by_producer_root[
                 predecessor_draft.producer.producer_root
             ]
@@ -12266,23 +12251,14 @@ class TimelineMapWorkspace:
             initial_version=version,
             final_version=version,
             occurrence_handle=occurrence_handle,
+            _row_root=_row_root,
         )
         output_key_root = draft.output_key.key_root
         if output_key_root in state.draft_by_output_key_root:
             raise TimelineOutputKeyCollisionError(
                 output_key_root=output_key_root
             )
-        row_root = _row_root(
-            row_identity=draft.row_identity,
-            output_key=draft.output_key,
-            producer=producer,
-            output_role=draft.output_role,
-            output_subject=subject,
-            address=address,
-            initial_version=draft.initial_version,
-            final_version=version,
-            enrichment_chain_root=None,
-        )
+        row_root = draft.row_root
         prepared = _prepare_landing(
             address=address,
             version=version,
@@ -12422,23 +12398,14 @@ class TimelineMapWorkspace:
             initial_version=version,
             final_version=version,
             occurrence_handle=occurrence_handle,
+            _row_root=_row_root,
         )
         output_key_root = draft.output_key.key_root
         if output_key_root in state.draft_by_output_key_root:
             raise TimelineOutputKeyCollisionError(
                 output_key_root=output_key_root
             )
-        row_root = _row_root(
-            row_identity=draft.row_identity,
-            output_key=draft.output_key,
-            producer=producer,
-            output_role=draft.output_role,
-            output_subject=subject,
-            address=address,
-            initial_version=draft.initial_version,
-            final_version=version,
-            enrichment_chain_root=None,
-        )
+        row_root = draft.row_root
         prepared = _prepare_landing(
             address=address,
             version=version,
@@ -12715,6 +12682,7 @@ class TimelineMapWorkspace:
             initial_version=version,
             final_version=version,
             occurrence_handle=occurrence_handle,
+            _row_root=_row_root,
         )
         if not _same_subject(draft.output_subject, subject):
             raise ValueError(
@@ -12733,17 +12701,7 @@ class TimelineMapWorkspace:
             raise ValueError(
                 "a declared contribution producer lands exactly one primary output"
             )
-        row_root = _row_root(
-            row_identity=draft.row_identity,
-            output_key=draft.output_key,
-            producer=producer,
-            output_role=draft.output_role,
-            output_subject=subject,
-            address=address,
-            initial_version=draft.initial_version,
-            final_version=version,
-            enrichment_chain_root=None,
-        )
+        row_root = draft.row_root
         prepared = _prepare_landing(
             address=address,
             version=version,
@@ -12821,23 +12779,14 @@ class TimelineMapWorkspace:
             initial_version=version,
             final_version=version,
             occurrence_handle=occurrence_handle,
+            _row_root=_row_root,
         )
         output_key_root = draft.output_key.key_root
         if output_key_root in state.draft_by_output_key_root:
             raise TimelineOutputKeyCollisionError(
                 output_key_root=output_key_root
             )
-        row_root = _row_root(
-            row_identity=draft.row_identity,
-            output_key=draft.output_key,
-            producer=producer,
-            output_role=draft.output_role,
-            output_subject=subject,
-            address=address,
-            initial_version=draft.initial_version,
-            final_version=version,
-            enrichment_chain_root=None,
-        )
+        row_root = draft.row_root
         prepared = _prepare_landing(
             address=address,
             version=version,
@@ -13009,6 +12958,7 @@ class TimelineMapWorkspace:
             final_version=after_version,
             occurrence_handle=occurrence_handle,
             enrichment_chain_root=enrichment.enrichment_join_root,
+            _row_root=_row_root,
         )
         updated_key_root = updated.output_key.key_root
         if updated_key_root in state.draft_by_output_key_root:
@@ -13017,28 +12967,8 @@ class TimelineMapWorkspace:
                 raise TimelineOutputKeyCollisionError(
                     output_key_root=updated_key_root
                 )
-        old_row_root = _row_root(
-            row_identity=draft.row_identity,
-            output_key=draft.output_key,
-            producer=draft.producer,
-            output_role=draft.output_role,
-            output_subject=draft.output_subject,
-            address=draft.address,
-            initial_version=draft.initial_version,
-            final_version=draft.final_version,
-            enrichment_chain_root=draft.enrichment_chain_root,
-        )
-        new_row_root = _row_root(
-            row_identity=updated.row_identity,
-            output_key=updated.output_key,
-            producer=updated.producer,
-            output_role=updated.output_role,
-            output_subject=updated.output_subject,
-            address=updated.address,
-            initial_version=updated.initial_version,
-            final_version=updated.final_version,
-            enrichment_chain_root=updated.enrichment_chain_root,
-        )
+        old_row_root = draft.row_root
+        new_row_root = updated.row_root
         creator_join_index = self._declared_join_index_for_producer(
             draft.producer,
             state=state,

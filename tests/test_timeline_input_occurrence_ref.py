@@ -5,7 +5,7 @@ import json
 import os
 import pickle
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 from typing import Literal, Any, Never, cast
 
 import pytest
@@ -5073,14 +5073,17 @@ class TestDeclaredProducerPopulation:
         def mutate_totality_then_raise(**values: object) -> Never:
             row_drafts = cast(list[object], values["row_drafts"])
             assert row_drafts is not active_state.row_drafts
+            # Immutable drafts are shared; only their container is detached.
             assert all(
-                detached is not active
+                detached is active
                 for detached, active in zip(
                     row_drafts,
                     active_state.row_drafts,
                     strict=True,
                 )
             )
+            with pytest.raises(FrozenInstanceError):
+                cast(Any, row_drafts[0]).final_version = self._version()
             row_drafts.clear()
             raise RuntimeError("detached totality failure")
 

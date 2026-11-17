@@ -5,8 +5,8 @@ slot list and its map leaf, a finish callback can clear only its own map,
 and a missed draft identity index is refused before publication.
 """
 
-from dataclasses import replace
-from typing import Protocol, runtime_checkable
+from dataclasses import FrozenInstanceError, replace
+from typing import Any, Protocol, cast, runtime_checkable
 from unittest.mock import patch
 
 import pytest
@@ -576,3 +576,23 @@ def test_stale_next_handle_is_refused_by_finish_totality() -> None:
     _land(workspace, second, address=_address(2), version=_version("two"))
     with pytest.raises(ValueError, match="occurrence handles must be unique"):
         workspace.finish()
+
+
+def test_row_drafts_are_immutable_and_shared_into_finish() -> None:
+    """Finish consumes the exact landed draft and its stored row root."""
+
+    producer = _operation(1)
+    workspace = _workspace(producer)
+    _land(workspace, producer, address=_address(1), version=_version("one"))
+    (draft,) = workspace._state.row_drafts
+    with pytest.raises(FrozenInstanceError):
+        cast(Any, draft).row_root = _account_root(9)
+    seen: list[object] = []
+
+    def record_totality(**values: object) -> None:
+        seen.extend(cast(list[object], values["row_drafts"]))
+
+    bundle = workspace.finish(_require_totality=record_totality)
+    assert seen == [draft] and seen[0] is draft
+    (row,) = bundle.produced_version_population.rows
+    assert row.row_root == draft.row_root
