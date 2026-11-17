@@ -14,7 +14,7 @@ transition-account builder.
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import ClassVar, NamedTuple
+from typing import ClassVar
 
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.ir import IRNode
@@ -336,12 +336,6 @@ def _snapshot_root(encoded_tree: bytes) -> str:
     return "sha256:" + digest.hexdigest()
 
 
-class _CaptureStablePassResult(NamedTuple):
-    budget: _CaptureBudget
-    projection: dict[str, JsonValue]
-    encoded: bytes
-
-
 @dataclass(frozen=True, slots=True, kw_only=True, init=False, match_args=False)
 class ImmutableIRStateSnapshot:
     """Deep, portable capture of one exact replay ``IRNode`` state.
@@ -371,27 +365,26 @@ class ImmutableIRStateSnapshot:
 
         The caller MUST exclude ``object.__setattr__``/base-dict bypass mutation
         for this constructor's duration, normally with the replay state's own
-        lock or version boundary. Two-pass equality is a defensive stability
-        check, not atomicity against a caller violating that synchronization.
+        lock or version boundary. Capture is one pass: ``_capture_node`` reads
+        each caller-owned field once into locals and admits only exact library
+        types, so no caller-supplied code runs during capture and a repeated
+        pass over the same owned tree reads the same values. From then on the
+        stored canonical text, not the caller's tree, is the state.
         """
 
         root = exclusively_owned_root
         if type(root) is not IRNode:
             raise TypeError("exclusively_owned_root must be exactly IRNode")
-        first_budget, first_projection, first_encoded = self._capture_stable_pass(root)
-        first_fingerprint = hashlib.sha256(first_encoded).digest()
-        first_encoded_length = len(first_encoded)
-        del first_projection
-        del first_encoded
-        # A second complete capture detects ordinary instability within the
-        # explicitly synchronized ownership boundary.
-        budget, projection, encoded = self._capture_stable_pass(root)
-        if (
-            len(encoded) != first_encoded_length
-            or hashlib.sha256(encoded).digest() != first_fingerprint
-            or budget.node_count != first_budget.node_count
-        ):
-            raise IRStateSnapshotError("IR state changed during snapshot capture")
+        budget = _CaptureBudget()
+        projection = _capture_node(
+            root,
+            path="root",
+            depth=0,
+            active_ids=set(),
+            seen_ids=set(),
+            budget=budget,
+        )
+        encoded = canonical_json_bytes(projection)
         if len(encoded) > _MAX_CANONICAL_BYTES:
             raise IRStateSnapshotError(
                 f"canonical IR state exceeds {_MAX_CANONICAL_BYTES} bytes"
@@ -409,22 +402,6 @@ class ImmutableIRStateSnapshot:
             "_validated_snapshot_root",
             self.snapshot_root,
         )
-
-    @staticmethod
-    def _capture_stable_pass(
-        root: IRNode,
-    ) -> _CaptureStablePassResult:
-        budget = _CaptureBudget()
-        projection = _capture_node(
-            root,
-            path="root",
-            depth=0,
-            active_ids=set(),
-            seen_ids=set(),
-            budget=budget,
-        )
-        encoded = canonical_json_bytes(projection)
-        return _CaptureStablePassResult(budget, projection, encoded)
 
     def _validated_owned_state(self) -> tuple[IRNode, "ImmutableIRStateSnapshot"]:
         canonical_text = self._canonical_json

@@ -47,7 +47,7 @@ def test_snapshot_root_does_not_reencode_the_owned_tree(monkeypatch) -> None:
     snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=_node())
     assert snapshot.recompute_root() == snapshot.snapshot_root
     assert snapshot.same_canonical_tree(peer)
-    assert calls == {"canonical": 2, "dumps": 2}
+    assert calls == {"canonical": 1, "dumps": 1}
     monkeypatch.undo()
 
     body = {
