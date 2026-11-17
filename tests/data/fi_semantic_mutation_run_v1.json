@@ -18,7 +18,7 @@
     "survived": 0
   },
   "kernel": "src/lawvm/finland/he_independent_lowering.py",
-  "kernel_source_sha256": "a2615495d1b41c8749ed1daac8d59fce1ec509508d41ec1fb2191bcfa3884500",
+  "kernel_source_sha256": "733d2e0577d2cee9c5ac2c61c2f1c7a9103f5e7a1661c0cd564a500a0d0cc7cf",
   "manual_frontier_rows": [
     "fi_he_sibling_drop",
     "fi_he_precedence_reversal",
@@ -35,7 +35,7 @@
       "matrix_row_id": "fi_he_action_family_conversion",
       "meaning": "convert a mixed-action wrapper section to REPLACE",
       "mutant_id": "fi_he_action_family_conversion",
-      "source_sha256": "24a50b1801780f22b29a8392f1bbcef123501c1b73676db07880dd7ceed2e9f3",
+      "source_sha256": "b90839d6f9e6af737a6fdde62dc08dce5b410ff8360f8218480fc4fef067e2cf",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -43,7 +43,7 @@
           "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes",
           "status": "killed",
           "stderr_tail": "",
-          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: assert False\n     +  where False = isinstance(ReferenceExact(reference_id='123/2020/6', equivalence_id='independent_operation_equality:171db9a1c75ed658+prose_inert:e3b0c44298fc1c14'), Unresolved)\n<repo>/tests/test_fi_he_independent_lowering.py:1143: AssertionError: assert False\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes - AssertionError: assert False\n1 failed in <duration>s\n"
+          "stdout_tail": "F                                                                                                                                                                                     [100%]\n========================================================================================= FAILURES ==========================================================================================\nE   AssertionError: assert False\n     +  where False = isinstance(ReferenceExact(reference_id='123/2020/6', equivalence_id='independent_operation_equality:171db9a1c75ed658+prose_inert:e3b0c44298fc1c14'), Unresolved)\n<repo>/tests/test_fi_he_independent_lowering.py:1144: AssertionError: assert False\n================================================================================== short test summary info ==================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes - AssertionError: assert False\n1 failed in <duration>s\n"
         },
         {
           "exit_code": 0,
@@ -98,7 +98,7 @@
       "matrix_row_id": "fi_he_scope_widening",
       "meaning": "treat an unclaimed chapter descendant as action-owned",
       "mutant_id": "fi_he_scope_widening",
-      "source_sha256": "79790e0da757ec3367c2f66beef6f007fded021895964a688842e89bcc7b7863",
+      "source_sha256": "575c91c500d01a92641d33a4db00266d94dd5980ac4c4e0e4e6d28c6dcc7707b",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -113,7 +113,7 @@
           "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants",
           "status": "killed",
           "stderr_tail": "",
-          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   assert False\n     +  where False = any(<generator object TestBoundedTargetListGrammar.test_chapter_title_does_not_claim_descendants.<locals>.<genexpr> at <memory-address>>)\n<repo>/tests/test_fi_he_independent_lowering.py:970: assert False\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants - assert False\n1 failed in <duration>s\n"
+          "stdout_tail": "F                                                                                                                                                                                     [100%]\n========================================================================================= FAILURES ==========================================================================================\nE   assert False\n     +  where False = any(<generator object TestBoundedTargetListGrammar.test_chapter_title_does_not_claim_descendants.<locals>.<genexpr> at <memory-address>>)\n<repo>/tests/test_fi_he_independent_lowering.py:971: assert False\n================================================================================== short test summary info ==================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants - assert False\n1 failed in <duration>s\n"
         },
         {
           "exit_code": 0,
@@ -161,7 +161,7 @@
       "matrix_row_id": "fi_he_ambiguity_acceptance",
       "meaning": "accept a section claimed by incompatible action spans",
       "mutant_id": "fi_he_ambiguity_acceptance",
-      "source_sha256": "17af27c68052abafa1510216dada4ff110c518233faebee928903adacc79ca8d",
+      "source_sha256": "18129fa9710b31eaa60723ae4244d0c2350eaee47f5f3ea583f690317a8bbb1a",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -183,7 +183,7 @@
           "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted",
           "status": "killed",
           "stderr_tail": "",
-          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: assert False\n     +  where False = isinstance(ReferenceExact(reference_id='123/2020/5', equivalence_id='independent_operation_equality:171db9a1c75ed658+prose_inert:e3b0c44298fc1c14'), Unresolved)\n<repo>/tests/test_fi_he_independent_lowering.py:1165: AssertionError: assert False\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted - AssertionError: assert False\n1 failed in <duration>s\n"
+          "stdout_tail": "F                                                                                                                                                                                     [100%]\n========================================================================================= FAILURES ==========================================================================================\nE   AssertionError: assert False\n     +  where False = isinstance(ReferenceExact(reference_id='123/2020/5', equivalence_id='independent_operation_equality:171db9a1c75ed658+prose_inert:e3b0c44298fc1c14'), Unresolved)\n<repo>/tests/test_fi_he_independent_lowering.py:1166: AssertionError: assert False\n================================================================================== short test summary info ==================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted - AssertionError: assert False\n1 failed in <duration>s\n"
         },
         {
           "exit_code": 0,
@@ -224,7 +224,7 @@
       "matrix_row_id": "fi_he_residual_discard",
       "meaning": "discard the appendix structural-target residual",
       "mutant_id": "fi_he_residual_discard",
-      "source_sha256": "fed3782c72bc7a0c1e65d77de413151909da0309ec6f25ef4a751c8d227f4492",
+      "source_sha256": "d28f727671bcda55898b63d63d16cd0229ce905b4a9cd34a06fc2a05fd485f14",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -253,7 +253,7 @@
           "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness",
           "status": "killed",
           "stderr_tail": "",
-          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   assert False\n     +  where False = any(<generator object TestBoundedTargetListGrammar.test_appendix_target_residual_has_named_witness.<locals>.<genexpr> at <memory-address>>)\n<repo>/tests/test_fi_he_independent_lowering.py:690: assert False\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness - assert False\n1 failed in <duration>s\n"
+          "stdout_tail": "F                                                                                                                                                                                     [100%]\n========================================================================================= FAILURES ==========================================================================================\nE   assert False\n     +  where False = any(<generator object TestBoundedTargetListGrammar.test_appendix_target_residual_has_named_witness.<locals>.<genexpr> at <memory-address>>)\n<repo>/tests/test_fi_he_independent_lowering.py:691: assert False\n================================================================================== short test summary info ==================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness - assert False\n1 failed in <duration>s\n"
         },
         {
           "exit_code": 0,
@@ -287,7 +287,7 @@
       "matrix_row_id": "fi_he_unwitnessed_recovery_authorization",
       "meaning": "allow a candidate lowering result into proof promotion",
       "mutant_id": "fi_he_unwitnessed_recovery_authorization",
-      "source_sha256": "a0c1c8e9ca88be8bf485462cce67aa58f4696b22fa16fe2b5020ec5926e60d4a",
+      "source_sha256": "e15011bbb38dcf72178503658e367cd1d320d4ce7283fd6eb899fd2e937480ec",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -323,7 +323,7 @@
           "selector": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion",
           "status": "killed",
           "stderr_tail": "",
-          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: assert False\n     +  where False = isinstance(ReferenceExact(reference_id='123/2020/5', equivalence_id='independent_operation_equality:2f6ad1c69c81c550+prose_inert:e3b0c44298fc1c14'), Unresolved)\n<repo>/tests/test_fi_he_independent_lowering.py:1227: AssertionError: assert False\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion - AssertionError: assert False\n1 failed in <duration>s\n"
+          "stdout_tail": "F                                                                                                                                                                                     [100%]\n========================================================================================= FAILURES ==========================================================================================\nE   AssertionError: assert False\n     +  where False = isinstance(ReferenceExact(reference_id='123/2020/5', equivalence_id='independent_operation_equality:2f6ad1c69c81c550+prose_inert:e3b0c44298fc1c14'), Unresolved)\n<repo>/tests/test_fi_he_independent_lowering.py:1228: AssertionError: assert False\n================================================================================== short test summary info ==================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion - AssertionError: assert False\n1 failed in <duration>s\n"
         },
         {
           "exit_code": 0,
@@ -350,7 +350,7 @@
       "matrix_row_id": "fi_he_temporal_shift",
       "meaning": "treat an unresolved commencement placeholder as a body",
       "mutant_id": "fi_he_temporal_shift",
-      "source_sha256": "a1c100f84859a4cf61aa8075264c7e7fc3f16aaf5693e3b4475500cc3a924f00",
+      "source_sha256": "a7e823575f436325e445c83b1230d8dc7d540ac13112c035c3e09bebcb15a326",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -393,7 +393,7 @@
           "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary",
           "status": "killed",
           "stderr_tail": "",
-          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: assert (ExecutableHE...uctural@b5'),) == ()\n      \n      Left contains one more item: ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('section', '8')), special=None, ordin...päivänä kuuta 20.', source_span='bill_1__sec_8', lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5')\n      Use -v to get more diff\n<repo>/tests/test_fi_he_independent_lowering.py:713: AssertionError: assert (ExecutableHE...uctural@b5'),) == ()\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary - AssertionError: assert (ExecutableHE....\n1 failed in <duration>s\n"
+          "stdout_tail": "F                                                                                                                                                                                     [100%]\n========================================================================================= FAILURES ==========================================================================================\nE   AssertionError: assert (ExecutableHE...uctural@b5'),) == ()\n      \n      Left contains one more item: ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('section', '8')), special=None, ordin...päivänä kuuta 20.', source_span='bill_1__sec_8', lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5')\n      Use -v to get more diff\n<repo>/tests/test_fi_he_independent_lowering.py:714: AssertionError: assert (ExecutableHE...uctural@b5'),) == ()\n================================================================================== short test summary info ==================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary - AssertionError: assert (ExecutableHE......\n1 failed in <duration>s\n"
         },
         {
           "exit_code": 0,
@@ -413,7 +413,7 @@
       "matrix_row_id": "fi_he_fallback_target_selection",
       "meaning": "ignore an explicit chapter mismatch and use the live row",
       "mutant_id": "fi_he_fallback_target_selection",
-      "source_sha256": "6a7a578a4ce775fbfc8de31d411ed631ec0f86fde63af2c812e5e2e9c539e26c",
+      "source_sha256": "1984effaf0c679a6e9b670222a2989316b328f4c3ffa27c83598cfacffd5cbe6",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -463,7 +463,7 @@
           "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label",
           "status": "killed",
           "stderr_tail": "",
-          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: assert ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), s...väärä luku', source_span='bill_1__chp_2__sec_5', lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5') is None\n     +  where ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), s...väärä luku', source_span='bill_1__chp_2__sec_5', lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5') = op_for(LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), special=None, ordinals=(), root=None))\n     +    where op_for = LoweringResult(ops=(ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ...span='bill_1', detail='replace 1/5: no body'),), lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5').op_for\n     +    and   LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), special=None, ordinals=(), root=None) = legal_address_for('123/2020', '5', chapter_label='2')\n<repo>/tests/test_fi_he_independent_lowering.py:941: AssertionError: assert ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), s...väärä luku', source_span='bill_1__chp_2__sec_5', lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5') is None\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label - AssertionError: assert ExecutableHEOp(a...\n1 failed in <duration>s\n"
+          "stdout_tail": "F                                                                                                                                                                                     [100%]\n========================================================================================= FAILURES ==========================================================================================\nE   AssertionError: assert ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), s...väärä luku', source_span='bill_1__chp_2__sec_5', lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5') is None\n     +  where ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), s...väärä luku', source_span='bill_1__chp_2__sec_5', lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5') = op_for(LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), special=None, ordinals=(), root=None))\n     +    where op_for = LoweringResult(ops=(ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ...span='bill_1', detail='replace 1/5: no body'),), lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5').op_for\n     +    and   LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), special=None, ordinals=(), root=None) = legal_address_for('123/2020', '5', chapter_label='2')\n<repo>/tests/test_fi_he_independent_lowering.py:942: AssertionError: assert ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), s...väärä luku', source_span='bill_1__chp_2__sec_5', lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5') is None\n================================================================================== short test summary info ==================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label - AssertionError: assert ExecutableHEOp(act...\n1 failed in <duration>s\n"
         }
       ]
     }
