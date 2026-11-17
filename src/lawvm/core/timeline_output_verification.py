@@ -784,77 +784,200 @@ def _pairs_to_mapping(
 
 
 def _require_scalar_string(value: str, *, path: str) -> None:
-    for index, character in enumerate(value):
-        code_point = ord(character)
-        if 0xD800 <= code_point <= 0xDFFF:
-            _fail(
-                TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
-                f"{path}[{index}]",
-                f"Unicode surrogate code point U+{code_point:04X} is forbidden",
-            )
+    if value.isascii():
+        return
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        # Only surrogate code points are unencodable; ``start`` is the first.
+        code_point = ord(value[exc.start])
+        _fail(
+            TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
+            f"{path}[{exc.start}]",
+            f"Unicode surrogate code point U+{code_point:04X} is forbidden",
+        )
+
+
+class _BmpEscapeTable(dict[int, str]):
+    """Lazy ``str.translate`` table: U+0080-U+FFFF become ``\\uXXXX``.
+
+    ASCII and astral code points map to themselves. Entries are filled on
+    first use so the table costs memory only for characters actually seen.
+    """
+
+    def __init__(self) -> None:
+        super().__init__((code_point, chr(code_point)) for code_point in range(0x80))
+
+    def __missing__(self, code_point: int) -> str:
+        replacement = f"\\u{code_point:04x}" if code_point <= 0xFFFF else chr(code_point)
+        self[code_point] = replacement
+        return replacement
+
+
+_BMP_ESCAPE_TABLE = _BmpEscapeTable()
 
 
 def _escape_non_ascii_bmp(value: str) -> str:
-    return "".join(f"\\u{ord(character):04x}" if 0x80 <= ord(character) <= 0xFFFF else character for character in value)
+    if value.isascii():
+        return value
+    return value.translate(_BMP_ESCAPE_TABLE)
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator
+
+
+def _primitive_path(base: str, segments: Sequence[int | str | None], segment: int | str | None) -> str:
+    """Render a lazily tracked primitive path: ``[i]`` for lists, ``.key`` for mappings."""
+
+    parts = [base]
+    for part in (*segments, segment):
+        if part is None:
+            continue
+        parts.append(f"[{part}]" if type(part) is int else f".{part}")
+    return "".join(parts)
+
+
+_PRIMITIVE_LEAF_KINDS = frozenset({str, int, bool, type(None)})
+_PRIMITIVE_KINDS = _PRIMITIVE_LEAF_KINDS | {list, dict}
+
+
+def _scalar_strings_accepted(strings: Iterable[Primitive]) -> bool:
+    """True when no member holds a surrogate (one C-speed pass).
+
+    Callers pass only exact ``str`` members, checked by type beforehand.
+    """
+
+    joined = "".join(strings)  # ty: ignore[no-matching-overload]
+    if joined.isascii():
+        return True
+    try:
+        joined.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _clean_container_children(
+    container: list[Primitive] | dict[str, Primitive],
+) -> list[tuple[int | str, Primitive]] | None:
+    """Return a clean container's list/dict children in traversal order.
+
+    "Clean" means every key and scalar member is an accepted exact primitive,
+    so nothing at this level can fail.  ``None`` sends the container to the
+    ordered member-by-member walk, which reports the first failure.
+    """
+
+    if isinstance(container, dict):
+        if not set(map(type, container)) <= {str} or not _scalar_strings_accepted(container):
+            return None
+        members: Iterable[Primitive] = container.values()
+    else:
+        members = container
+    kinds = set(map(type, members))
+    if not kinds <= _PRIMITIVE_KINDS:
+        return None
+    if str in kinds and not _scalar_strings_accepted(
+        members if len(kinds) == 1 else (member for member in members if type(member) is str)
+    ):
+        return None
+    if list not in kinds and dict not in kinds:
+        return []
+    if isinstance(container, dict):
+        return [(key, member) for key, member in reversed(container.items()) if type(member) is list or type(member) is dict]
+    return [(index, member) for index, member in enumerate(container) if type(member) is list or type(member) is dict]
 
 
 def _require_exact_primitive(value: Primitive, *, path: str) -> None:
-    pending: list[tuple[Primitive, str]] = [(value, path)]
-    while pending:
-        candidate, candidate_path = pending.pop()
-        candidate_type = type(candidate)
-        if isinstance(candidate, str):
-            if candidate_type is not str:
-                _fail(
-                    TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
-                    candidate_path,
-                    "string primitives must use the exact builtin species",
-                )
-            _require_scalar_string(candidate, path=candidate_path)
-            continue
-        if candidate is None or candidate_type in {int, bool}:
-            continue
-        if _is_exact_list(candidate):
-            candidate_list = candidate
-            pending.extend(
-                (nested, f"{candidate_path}[{index}]") for index, nested in reversed(tuple(enumerate(candidate_list)))
-            )
-            continue
-        if _is_exact_mapping(candidate):
-            candidate_mapping = candidate
-            for key, nested in candidate_mapping.items():
-                if type(key) is not str:
+    # Depth-first, lists in order and mappings in reverse insertion order, so
+    # the first failure reported is the same one a stack of (value, path) pairs
+    # would report. Paths are rendered only when a failure is raised.  Clean
+    # containers are accepted by C-speed passes and only their list/dict
+    # children are walked.
+    segments: list[int | str | None] = []
+    stack: list[Iterator[tuple[int | str | None, Primitive]]] = [iter(((None, value),))]
+    while stack:
+        for segment, candidate in stack[-1]:
+            candidate_type = type(candidate)
+            if isinstance(candidate, str):
+                if candidate_type is not str:
                     _fail(
                         TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
-                        f"{candidate_path}.<key>",
-                        "mapping keys must be exact strings",
+                        _primitive_path(path, segments, segment),
+                        "string primitives must use the exact builtin species",
                     )
-                _require_scalar_string(key, path=f"{candidate_path}.<key>")
-                pending.append((nested, f"{candidate_path}.{key}"))
-            continue
-        _fail(
-            TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
-            candidate_path,
-            "value is not an exact immutable JSON primitive species",
-        )
+                if not candidate.isascii():
+                    _require_scalar_string(candidate, path=_primitive_path(path, segments, segment))
+                continue
+            if candidate is None or candidate_type is int or candidate_type is bool:
+                continue
+            if _is_exact_list(candidate):
+                children = _clean_container_children(candidate)
+                segments.append(segment)
+                stack.append(iter(children) if children is not None else enumerate(candidate))
+                break
+            if _is_exact_mapping(candidate):
+                children = _clean_container_children(candidate)
+                if children is None:
+                    for key in candidate:
+                        if type(key) is not str:
+                            _fail(
+                                TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+                                f"{_primitive_path(path, segments, segment)}.<key>",
+                                "mapping keys must be exact strings",
+                            )
+                        if not key.isascii():
+                            _require_scalar_string(key, path=f"{_primitive_path(path, segments, segment)}.<key>")
+                segments.append(segment)
+                stack.append(iter(children) if children is not None else reversed(candidate.items()))
+                break
+            _fail(
+                TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+                _primitive_path(path, segments, segment),
+                "value is not an exact immutable JSON primitive species",
+            )
+        else:
+            stack.pop()
+            if segments:
+                segments.pop()
 
 
-def _canonical_bytes(value: Primitive) -> bytes:
-    _require_exact_primitive(value, path="canonical_json")
+def _encode_checked_primitive(value: Primitive) -> bytes:
+    """Canonical bytes of a value already accepted by ``_require_exact_primitive``."""
+
     try:
+        # The C encoder's ASCII mode writes every BMP code point U+0080-U+FFFF as
+        # lowercase ``\uXXXX``, the canonical form.  It differs from canonical
+        # bytes only for DEL (U+007F, escaped here, literal canonically) and for
+        # astral code points (surrogate-pair escapes here, literal canonically);
+        # any output that might contain either takes the literal route below.
         encoded = _checker_json.dumps(
             value,
-            ensure_ascii=False,
+            ensure_ascii=True,
             sort_keys=True,
             separators=(",", ":"),
         )
+        if "\\ud" in encoded or "\\u007f" in encoded:
+            encoded = _escape_non_ascii_bmp(
+                _checker_json.dumps(
+                    value,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                )
+            )
     except (RecursionError, ValueError) as exc:
         _fail(
             TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
             "canonical_json",
             f"canonical encoding failed: {type(exc).__name__}",
         )
-    return _escape_non_ascii_bmp(encoded).encode("utf-8")
+    return encoded.encode("utf-8")
+
+
+def _canonical_bytes(value: Primitive) -> bytes:
+    _require_exact_primitive(value, path="canonical_json")
+    return _encode_checked_primitive(value)
 
 
 def _identity_hash(value: Primitive) -> str:
@@ -912,7 +1035,7 @@ def _decode(preimage: bytes, *, path: str) -> Primitive:
             f"JSON primitive decoding failed: {type(exc).__name__}",
         )
     _require_exact_primitive(decoded, path=path)
-    if _canonical_bytes(decoded) != preimage:
+    if _encode_checked_primitive(decoded) != preimage:
         _fail(
             TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
             path,
