@@ -445,27 +445,11 @@ class ReplayState:
         repr=False,
     )
 
-    def with_ir(
-        self,
-        new_ir: IRNode,
-        *,
-        preserve_provision_index: bool = False,
-    ) -> "ReplayState":
-        """Return a new ReplayState with updated IR.
-
-        `preserve_provision_index=True` is only safe when the update cannot
-        change section/chapter/part labels or their paths.
-        """
+    def with_ir(self, new_ir: IRNode) -> "ReplayState":
+        """Return a new revision with provision lookups rebuilt from its IR."""
         return ReplayState(
             ir=new_ir,
             revision=self.revision + 1,
-            _provision_index=self._provision_index if preserve_provision_index else None,
-            _duplicate_section_labels=(
-                self._duplicate_section_labels if preserve_provision_index else None
-            ),
-            _section_path_cache=(
-                self._section_path_cache if preserve_provision_index else None
-            ),
             # A no-op transition may hand the exact immutable root through.
             # Keep its derived snapshot in that case; a new root still
             # invalidates it and remains lazy as before.

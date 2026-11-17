@@ -50,7 +50,6 @@ It is distinguished from the two look-alikes the brief calls out:
     drop; an Optional-returning handler signals non-applicability with ``None``,
     never by returning ``state``. We do not treat ``return None`` as a decline.
   - a real IR change ``return state.with_ir(...)`` /
-    ``return _with_preserved_provision_index(state, ...)`` /
     ``return ReplayState(...)`` — the op WAS applied; the returned value is not
     the bare ``state`` name, so it is not a decline.
 

@@ -58,7 +58,6 @@ from lawvm.finland.apply_runtime_support import (
     _is_exact_post_repeal_item_shift_authority,
     _legacy_target_section_for_scope,
     _legacy_target_special_for_scope,
-    _with_preserved_provision_index,
 )
 from lawvm.finland.apply_subsection_ops import _resolve_item_subsection_index
 from lawvm.finland.merge import (
@@ -990,10 +989,7 @@ def _apply_dotted_subparagraph_repeal(
     next_subsection = _tops.replace_nth(subsection, "paragraph", parent_index, next_parent)
     next_section = _tops.replace_nth(sec, "subsection", subsection_index, next_subsection)
     logger.debug("  %s → dotted subparagraph repeal", ctx_label)
-    return _with_preserved_provision_index(
-        state,
-        _tops.replace_at(state.ir, _tops._as_path(sec_path), next_section),
-    )
+    return state.with_ir(_tops.replace_at(state.ir, _tops._as_path(sec_path), next_section))
 
 
 def _apply_item_repeal(
@@ -1171,10 +1167,7 @@ def _apply_item_repeal(
                     )
             new_sec = _tops.replace_nth(sec, "subsection", n, new_sub)
             logger.debug("  %s → kohta repeal", ctx_label)
-            result = _with_preserved_provision_index(
-                state,
-                _tops.replace_at(state.ir, sec_path, new_sec),
-            )
+            result = state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
             if explicit_post_repeal_shift and migration_ledger is not None:
                 shift_effect = view.post_repeal_item_shift_effect
                 if shift_effect is None:
@@ -1314,7 +1307,7 @@ def _apply_item_replace(
                     parent_item_norm,
                     subitem_norm,
                 )
-                return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
     if _is_item_johd and 0 <= n < len(subsecs):
         sub = subsecs[n]
         paras = [c for c in sub.children if c.kind == IRNodeKind.PARAGRAPH]
@@ -1399,7 +1392,7 @@ def _apply_item_replace(
                 new_sub = _tops.replace_nth(sub, "paragraph", para_idx, new_para)
                 new_sec = _tops.replace_nth(sec, "subsection", n, new_sub)
                 logger.debug("  %s → kohta johd replace (intro-only, preserving subitems)", ctx_label)
-                return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
             item_johd_absent_attempted = True
     if 0 <= n < len(subsecs):
         if view.target_paragraph == 1 and _has_intro_list_moment_shape_ir(subsecs):
@@ -1440,7 +1433,7 @@ def _apply_item_replace(
                     return None
                 new_sec = _tops.replace_nth(sec, "subsection", n, merged_content_sub)
                 logger.debug("  %s → kohta replace (content-only row merge)", ctx_label)
-                return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
         para_idx = next((i for i, p in enumerate(paras) if p.label and normalized_label_key(p.label) == item_norm), None)
         # When the amendment body contains multiple explicitly-labeled subsections,
         # use target_paragraph to select the correct one.  Without this, the slot
@@ -1531,7 +1524,7 @@ def _apply_item_replace(
                         source_pathologies_out=source_pathologies_out,
                     )
                     logger.debug("  %s → sparse alakohta replace", ctx_label)
-                    return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                    return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
                 sanitized_para = _sanitize_shared_tail_item_replace_paragraph_ir(
                     sub, paras[para_idx], amend_para, para_idx=para_idx
                 )
@@ -1562,7 +1555,7 @@ def _apply_item_replace(
                     new_sub = _tops.replace_nth(sub, "paragraph", para_idx, sanitized_para)
                     new_sec = _tops.replace_nth(sec, "subsection", n, new_sub)
                     logger.debug("  %s → kohta replace (shared-tail sanitize)", ctx_label)
-                    return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                    return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
             # Provenance: 2006/603 section:2 — amendment 2014/1186 REPLACE(4)+INSERT(4a) duplication
             # Strip compound-label subparagraphs (digit+letter, e.g. "4a") from the
             # replacement payload. The Finlex AKN body XML nests <subparagraph num="4 a)">
@@ -1709,7 +1702,7 @@ def _apply_item_replace(
             ):
                 return None
             logger.debug("  %s → kohta replace", ctx_label)
-            return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+            return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
         if para_idx is None and amend_para is not None and not paras and amend_sub is not None:
             merged_text_sub = _merge_letter_item_into_content_only_subsection_ir(sub, amend_para, item_norm)
             if merged_text_sub is not None:
@@ -1728,7 +1721,7 @@ def _apply_item_replace(
                     return None
                 new_sec = _tops.replace_nth(sec, "subsection", n, merged_text_sub)
                 logger.debug("  %s → kohta replace (content-only letter-row merge)", ctx_label)
-                return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
             if source_pathologies_out is not None:
                 source_pathologies_out.append(
                     build_item_target_structure_absent_pathology(
@@ -1791,7 +1784,7 @@ def _apply_item_replace(
                 if strict_profile is not None:
                     return None
                 logger.debug("  %s → kohta replace-as-insert (%s recovery)", ctx_label, recovery_kind)
-                return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
         if para_idx is not None and amend_para is None and amend_sub is not None:
             unlabelled_relabel_attempted = True
             amend_unlabelled_paras = [c for c in amend_sub.children if c.kind == IRNodeKind.PARAGRAPH and not c.label]
@@ -1802,7 +1795,7 @@ def _apply_item_replace(
                 new_sub = _tops.replace_nth(sub, "paragraph", para_idx, relabelled)
                 new_sec = _tops.replace_nth(sec, "subsection", n, new_sub)
                 logger.debug("  %s → kohta replace (unlabelled amend para)", ctx_label)
-                return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
     item_norm_cmpd = re.sub(r"[)\s.]", "", view.target_item).strip().lower()
     # lawvm-regex: owning_parser static shape split of an already-normalized label token (item_norm_cmpd), not source text
     m_cmpd = _COMPOUND_LABEL_SPLIT_RE.match(item_norm_cmpd)
@@ -1834,7 +1827,7 @@ def _apply_item_replace(
                 new_sub = _tops.replace_nth(sub, "paragraph", master_para_idx, replacement)
                 new_sec = _tops.replace_nth(sec, "subsection", n, new_sub)
                 logger.debug("  %s → compound kohta replace (%s→subpara)", ctx_label, para_digit)
-                return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
 
     if amend_sub is not None:
         n = view.target_paragraph - 1
@@ -1956,7 +1949,7 @@ def _apply_item_insert(
                 new_sub = _tops.replace_nth(sub, "paragraph", existing_idx, relabelled)
                 new_sec = _tops.replace_nth(sec, "subsection", sub_i, new_sub)
                 logger.debug("  %s → kohta insert-over-repeal-placeholder (sub %s)", ctx_label, sub_i + 1)
-                return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
             if (
                 sub_i == n
                 and existing_idx is not None
@@ -2040,7 +2033,7 @@ def _apply_item_insert(
                         source_pathologies_out=source_pathologies_out,
                     )
                     logger.debug("  %s → sparse alakohta insert (sub %s)", ctx_label, sub_i + 1)
-                    return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                    return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
             if existing_idx is not None and re.fullmatch(r"\d+[a-z]", item_norm):
                 compound_slot_collision_label = paras[existing_idx].label or item_norm
                 if source_pathologies_out is not None and not compound_slot_collision_reported:
@@ -2122,9 +2115,7 @@ def _apply_item_insert(
                 logger.debug("  %s → kohta insert (sub %s)", ctx_label, sub_i + 1)
                 final_sec = collapsed_sec if collapsed_sec is not None else new_sec
                 new_ir = _tops.replace_at(state.ir, sec_path, final_sec)
-                if collapsed_sec is not None:
-                    return state.with_ir(new_ir)
-                return _with_preserved_provision_index(state, new_ir)
+                return state.with_ir(new_ir)
             if prev_tok is not None and anchor_idx is None and item_norm != "1":
                 numeric_anchor_missing = True
 
@@ -2225,7 +2216,7 @@ def _apply_item_insert(
                     new_sub = _tops.replace_nth(sub, "paragraph", master_para_idx_ci, merged_para_ci)
                     new_sec = _tops.replace_nth(sec, "subsection", n, new_sub)
                     logger.debug("  %s → compound kohta insert (%s→%s)", ctx_label, para_digit_ci, sub_letter_ci)
-                    return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                    return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
     if compound_recovery_attempted and source_pathologies_out is not None and compound_slot_collision_label is None:
         source_pathologies_out.append(
             build_item_target_structure_absent_pathology(
@@ -2312,16 +2303,12 @@ def _apply_special_targets(
                 if not heading_placed:
                     new_children.insert(0, amend_heading)
             logger.debug("  %s → otsikko %s", ctx_label, view.op_type.lower())
-            return _with_preserved_provision_index(
-                state, _tops.replace_at(state.ir, sec_path, _tops._with_children(sec, new_children))
-            )
+            return state.with_ir(_tops.replace_at(state.ir, sec_path, _tops._with_children(sec, new_children)))
     if view.op_type == "REPEAL" and view.target_special == "otsikko":
         if any(c.kind == IRNodeKind.HEADING for c in sec.children):
             new_children = [c for c in sec.children if c.kind != IRNodeKind.HEADING]
             logger.debug("  %s → otsikko repeal", ctx_label)
-            return _with_preserved_provision_index(
-                state, _tops.replace_at(state.ir, sec_path, _tops._with_children(sec, new_children))
-            )
+            return state.with_ir(_tops.replace_at(state.ir, sec_path, _tops._with_children(sec, new_children)))
         # The heading-repeal target is structurally absent (no live HEADING child).
         # The repeal is a satisfied-intent no-op, but it must not vanish from the
         # legal-state account: witness the absent target as a typed source
@@ -2351,9 +2338,7 @@ def _apply_special_targets(
             new_children = [c for c in sec.children if c.kind not in intro_kinds]
             if len(new_children) != len(sec.children):
                 logger.debug("  %s → section johd repeal", ctx_label)
-                return _with_preserved_provision_index(
-                    state, _tops.replace_at(state.ir, sec_path, _tops._with_children(sec, new_children))
-                )
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, _tops._with_children(sec, new_children)))
             # The section-level intro (johd) repeal target is structurally absent
             # (no live INTRO/CONTENT child). Satisfied-intent no-op, but witness it
             # on the source-pathology ledger rather than returning state silently.
@@ -2394,7 +2379,7 @@ def _apply_special_targets(
                 new_sub = _tops._with_children(sub, new_sub_children)
                 new_sec = _tops.replace_nth(sec, "subsection", n, new_sub)
                 logger.debug("  %s → subsection johd repeal", ctx_label)
-                return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
             # The resolved subsection has no live INTRO/CONTENT child, so the
             # subsection-level intro (johd) repeal is a satisfied-intent no-op.
             # Witness the absent target on the source-pathology ledger rather than
@@ -2474,7 +2459,7 @@ def _apply_special_targets(
                         new_sub = _tops._with_children(sub, (amend_intro, *sub.children))
                         new_sec = _tops.replace_nth(sec, "subsection", n, new_sub)
                         logger.debug("  %s → johd prepend (letter-list moment)", ctx_label)
-                        return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                        return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
                     if source_pathologies_out is not None:
                         source_pathologies_out.append(
                             build_item_target_structure_absent_pathology(
@@ -2515,7 +2500,7 @@ def _apply_special_targets(
                 new_sub = _tops._with_children(sub, new_children)
                 new_sec = _tops.replace_nth(sec, "subsection", n, new_sub)
                 logger.debug("  %s → johd replace", ctx_label)
-                return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
             if source_pathologies_out is not None:
                 source_pathologies_out.append(
                     build_item_target_structure_absent_pathology(

@@ -24,7 +24,7 @@ def test_snapshot_replay_lookups_uses_replay_revision() -> None:
     assert lookups.snapshot_rev == 1
 
 
-def test_snapshot_replay_lookups_reuses_provision_facts_with_current_revision() -> None:
+def test_snapshot_replay_lookups_recomputes_provision_facts_for_current_revision() -> None:
     section = IRNode(kind=IRNodeKind.SECTION, label="1", text="old")
     state = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=(section,)))
     first = snapshot_replay_lookups(cast(Any, state))
@@ -32,15 +32,13 @@ def test_snapshot_replay_lookups_reuses_provision_facts_with_current_revision() 
     changed_section = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
     next_state = state.with_ir(
         IRNode(kind=IRNodeKind.BODY, children=(changed_section,)),
-        preserve_provision_index=True,
     )
 
     second = snapshot_replay_lookups(cast(Any, next_state))
 
     assert second.snapshot_rev == 1
-    # Empty path/member maps may be freshly wrapped mappingproxies; reuse is
-    # load-bearing for the populated label set and for equal empty contents.
+    assert first.snapshot_rev == 0
     assert second.unique_section_paths == first.unique_section_paths
     assert second.chapter_members == first.chapter_members
     assert second.part_members == first.part_members
-    assert second.all_section_labels is first.all_section_labels
+    assert second.all_section_labels == first.all_section_labels

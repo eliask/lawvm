@@ -12438,14 +12438,8 @@ def test_replay_xml_2023_127_ordinary_finalizer_preserves_input_identity_and_con
     def observing_with_ir(
         self: ReplayState,
         new_ir: IRNode,
-        *,
-        preserve_provision_index: bool = False,
     ) -> ReplayState:
-        installed = original_with_ir(
-            self,
-            new_ir,
-            preserve_provision_index=preserve_provision_index,
-        )
+        installed = original_with_ir(self, new_ir)
         if (
             observations.get("returned") is new_ir
             and "installed_state" not in observations

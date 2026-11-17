@@ -169,7 +169,6 @@ from lawvm.finland.apply_ir_ops import (
 from lawvm.finland.apply_payload_ops import _find_amend_paragraph
 from lawvm.finland.apply_runtime_support import (
     _find_insert_parent_path,
-    _with_preserved_provision_index,
     exact_expired_subsection_proof_matches_live_destination,
 )
 from lawvm.finland.migration_ledger import MigrationLedger, migration_lower_bound_for_op
@@ -2896,7 +2895,7 @@ def apply_authorized_atomic_subsection_terminal_relabel(
             source_statute=rop.resolved_source_statute,
             witness=recovery_kind,
         )
-    return _with_preserved_provision_index(state, new_ir)
+    return state.with_ir(new_ir)
 
 
 def _relabel_section_candidates(
@@ -3442,7 +3441,7 @@ def _apply_intent_relabel(
                             FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID
                         ),
                     )
-                return _with_preserved_provision_index(state, new_ir)
+                return state.with_ir(new_ir)
             _emit_relabel_skip(
                 reason_tag="source_subsection_missing",
                 failure_reason=f"source subsection {source_subsection} not found",
@@ -3502,7 +3501,7 @@ def _apply_intent_relabel(
                 effective=effective,
                 source_statute=rop.resolved_source_statute,
             )
-        return _with_preserved_provision_index(state, new_ir)
+        return state.with_ir(new_ir)
 
     if dest_label and source_unit_kind == "item":
         source_path = intent.source.address.path
@@ -3662,7 +3661,7 @@ def _apply_intent_relabel(
                 effective=effective,
                 source_statute=rop.resolved_source_statute,
             )
-        return _with_preserved_provision_index(state, new_ir)
+        return state.with_ir(new_ir)
 
     logger.warning(
         "RELABEL_UNHANDLED: %s %s — Relabel target kind %r not yet implemented",

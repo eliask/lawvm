@@ -492,7 +492,6 @@ def _apply_uncovered_kumotaan_typed(
             placeholder = _build_repeal_placeholder_ir(sec_node, label, amendment_id, issue, title)
             state = state.with_ir(
                 _tops.replace_at(state.ir, sec_path, placeholder),
-                preserve_provision_index=True,
             )
             repealed.append(label)
             op_payload = placeholder

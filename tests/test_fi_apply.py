@@ -6895,7 +6895,6 @@ def test_emit_section_snapshot_prefers_unique_substantive_section_over_repeal_pl
 
     replaced_state = state.with_ir(
         _tops.replace_at(state.ir, (("chapter", "2a"), ("section", "8")), payload),
-        preserve_provision_index=False,
     )
 
     _emit_section_snapshot(
@@ -18870,7 +18869,7 @@ def test_valid_target_path_hint_prefers_rop_scope_over_legacy_op_scope() -> None
     )
 
 
-def test_replay_state_can_preserve_provision_index_across_section_internal_change() -> None:
+def test_replay_state_rebuilds_provision_index_after_section_internal_change() -> None:
     state = _make_state(
         _body(
             IRNode(
@@ -18893,16 +18892,17 @@ def test_replay_state_can_preserve_provision_index_across_section_internal_chang
                 children=(_sec("3", _sub("1", _content("new"))),),
             )
         ),
-        preserve_provision_index=True,
     )
 
     assert first_path == (("chapter", "2"), ("section", "3"))
-    assert new_state._provision_index is cached_index
-    assert new_state._section_path_cache is cached_section_paths
+    assert new_state._provision_index is None
+    assert new_state._section_path_cache is None
     assert new_state.find_section_path("3", "2") == first_path
+    assert new_state._provision_index == cached_index
+    assert state._section_path_cache is cached_section_paths
 
 
-def test_replay_state_can_preserve_duplicate_section_labels_cache() -> None:
+def test_replay_state_rebuilds_duplicate_section_labels_cache() -> None:
     state = _make_state(
         _body(
             IRNode(
@@ -18933,12 +18933,12 @@ def test_replay_state_can_preserve_duplicate_section_labels_cache() -> None:
                 children=(_sec("3", _sub("1", _content("new right"))),),
             ),
         ),
-        preserve_provision_index=True,
     )
 
     assert duplicate_labels == {"3"}
-    assert new_state._duplicate_section_labels is duplicate_labels
+    assert new_state._duplicate_section_labels is None
     assert new_state.duplicate_section_labels == {"3"}
+    assert state._duplicate_section_labels is duplicate_labels
 
 
 # ---------------------------------------------------------------------------
