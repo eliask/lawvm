@@ -6,6 +6,7 @@ import json
 from typing import Any, TypedDict
 from collections.abc import Mapping
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.frontier_work_item import FrontierWorkItem, frontier_work_item_with_claim_template
@@ -98,7 +99,8 @@ def pathology_work_item_id(row: Mapping[str, Any], *, statute_id: str = "") -> s
         "target_label": str(row.get("target_label") or ""),
         "detail": dict(row.get("detail") or {}),
     }
-    digest = hashlib.sha256(json.dumps(payload, ensure_ascii=True, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    wire = to_wire_jsonable(payload, path="fi.source_pathology.work_item")
+    digest = hashlib.sha256(json.dumps(wire, ensure_ascii=True, sort_keys=True).encode("utf-8")).hexdigest()[:16]
     code = str(row.get("code") or "unknown").lower()
     source = str(row.get("source_statute") or statute_id or "unknown").replace("/", "_")
     return f"fi-source-pathology:{source}:{code}:{digest}"

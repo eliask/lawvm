@@ -1043,7 +1043,7 @@ def _compile_one(args: tuple[int, str]) -> dict[str, Any]:
                     if isinstance(p, dict) and str(p.get("code") or "")
                 }
             ),
-            "source_pathology_rows": source_pathologies,
+            "source_pathology_rows": proof_payload["source_pathologies"],
             "source_pathology_diagnostic_reasons": source_pathology_diagnostic_reasons,
             "source_completeness_issue_kinds": source_completeness_issue_kinds,
             "source_completeness_issue_families": source_completeness_issue_families,

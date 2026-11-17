@@ -3,11 +3,13 @@ from argparse import Namespace
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from lawvm.core.regex_recognition_coverage import (
     REGEX_RECOGNITION_UNCLASSIFIED_GAP,
     RegexRecognitionCoverage,
 )
-from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
+from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
 from lawvm.finland.ops import FailedOp
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 from lawvm.tools import strict_report
@@ -798,6 +800,83 @@ def test_to_json_encodes_nested_frozen_finding_and_proof_evidence() -> None:
     payload["projection_rows"][0]["detail"]["witness"]["inputs"].append("extra")
     assert finding.detail["witness"] is original_witness
     assert len(original_witness["inputs"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("kind", "role"),
+    [
+        ("APPLY.SOURCE_PATHOLOGY_DETECTED", OBLIGATION_ROLE),
+        ("ELAB.SOURCE_PATHOLOGY", OBSERVATION_ROLE),
+    ],
+)
+def test_nested_pathology_evidence_reaches_report_and_corpus_consumers(
+    kind, role, monkeypatch, capsys, tmp_path,
+) -> None:
+    finding = Finding(
+        kind=kind,
+        role=role,
+        blocking=role == OBLIGATION_ROLE,
+        stage="elaborate",
+        source_statute="2022/1050",
+        detail={
+            "code": "DESTRUCTIVE_SHAPE_LOSS_RISK",
+            "target_unit_kind": "section",
+            "target_label": "1 §",
+            "detail": {
+                "diagnostic_reason": "partial_body_only",
+                "witness": {"path": ["body", {"node": "section"}]},
+            },
+        },
+    )
+    facade = SimpleNamespace(
+        finding_ledger=(finding,),
+        verdict=None,
+        bundle=SimpleNamespace(structural_ops=(), temporal_events=()),
+        source_pathology_rows=lambda: (),
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.replay_entrypoint.replay_xml",
+        lambda _statute_id, **_kwargs: SimpleNamespace(source_adjudication=None),
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.compile.compile_fi_facade_from_replay",
+        lambda **_kwargs: facade,
+    )
+    args = Namespace(
+        statute_id="2022/368", mode="legal_pit", facade=True, json_output=True,
+    )
+
+    strict_report.main(args)
+    report = json.loads(capsys.readouterr().out)
+    assert report["source_pathologies"][0]["detail"]["witness"] == {
+        "path": ["body", {"node": "section"}],
+    }
+    (item,) = report["source_pathology_frontier_work_items"]
+    # The pre-existing plain-JSON preimage retains exactly the same ID.
+    assert item["work_item_id"] == (
+        "fi-source-pathology:2022_1050:destructive_shape_loss_risk:afe04ed40f21a3e4"
+    )
+    assert item["executable"] is False
+    assert item["effect_execution_authorization"] is False
+
+    args.json_output = False
+    strict_report.main(args)
+    text = capsys.readouterr().out
+    assert "Source pathologies" in text
+    assert "CompileDossier" in text
+
+    row = strict_report._compile_one((1, "2022/368"))
+    assert row["error"] == ""
+    assert row["n_source_pathologies"] == 1
+    monkeypatch.setattr(strict_report, "_strict_runs_dir", lambda: tmp_path)
+    saved = strict_report._save_strict_run([row], "nested", "2026-11-17T00:00")
+    assert saved.exists()
+    loaded_rows = strict_report._load_strict_run("nested")
+    assert loaded_rows is not None
+    (loaded,) = loaded_rows
+    assert loaded["source_pathology_rows"][0]["detail"]["witness"] == {
+        "path": ["body", {"node": "section"}],
+    }
 
 
 def test_format_report_surfaces_source_completeness_issue_reason() -> None:
