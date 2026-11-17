@@ -419,16 +419,6 @@ def _skip_text_reference(data: bytes, index: int) -> int | None:
     return semicolon + 1
 
 
-def _next_markup(data: bytes, index: int) -> int:
-    tag = data.find(b"<", index)
-    reference = data.find(b"&", index)
-    if tag < 0:
-        return reference if reference >= 0 else len(data)
-    if reference < 0 or tag < reference:
-        return tag
-    return reference
-
-
 def _declaration_encoding_unproved(body: bytes) -> bool:
     parsed = _read_start_tag(b"<x" + body[3:] + b">", 0)
     if parsed is None:
@@ -505,10 +495,19 @@ def _scan_consolidated_markup(xml_bytes: bytes) -> _ScannedConsolidatedMetadata 
     date_consolidated: dt.date | None = None
     seen_consolidated_date = False
     root_done = False
+    next_tag = -1
 
     while index < limit:
         if data[index] not in (ord("<"), ord("&")):
-            markup = _next_markup(data, index)
+            # Retain the next tag across text references, and search for a
+            # reference only before that tag. Neither search revisits a suffix
+            # after each intervening tag or entity.
+            if next_tag < index:
+                next_tag = data.find(b"<", index)
+                if next_tag < 0:
+                    next_tag = limit
+            reference = data.find(b"&", index, next_tag)
+            markup = reference if reference >= 0 else next_tag
             segment = data[index:markup]
             if stack:
                 if b"]]>" in segment:

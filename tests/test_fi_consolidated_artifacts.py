@@ -339,6 +339,38 @@ def test_extract_consolidated_xml_identity_prefers_frbrthis_version() -> None:
     assert str(identity.date_consolidated) == "2024-12-19"
 
 
+def test_identity_reader_bounds_markup_search_work_by_input_size(monkeypatch) -> None:
+    class SearchCountBytes(bytes):
+        markup_search_bytes = 0
+
+        def find(self, sub, start=0, end=None):
+            limit = len(self) if end is None else end
+            result = super().find(sub, start, limit)
+            if sub in (b"&", b"<"):
+                self.markup_search_bytes += (result + 1 if result >= 0 else limit) - start
+            return result
+
+    def forbid_parse(*_args, **_kwargs):
+        raise AssertionError("a supported XML document must use the scanner")
+
+    monkeypatch.setattr(consolidated_artifacts, "parse_corpus_xml", forbid_parse)
+    for body in (
+        b"<p>Ordinary text.</p>\n" * 2_000,
+        b"<p>" + b"Ordinary &amp; text " * 2_000 + b"</p>",
+    ):
+        payload = SearchCountBytes(
+            _xml(
+                frbrthis_version="20190112",
+                frbrversion_number="20241219",
+                date_consolidated="2024-12-19",
+            ).replace(b"  </act>", b"<body>" + body + b"</body>  </act>")
+        )
+        identity = extract_consolidated_xml_identity(payload)
+        assert identity.embedded_version_tag == "20190112"
+        assert identity.date_consolidated == dt.date(2024, 12, 19)
+        assert 0 < payload.markup_search_bytes <= 2 * len(payload)
+
+
 def test_extract_consolidated_xml_identity_supports_preferred_swe_language() -> None:
     identity = extract_consolidated_xml_identity(
         _xml_lang(
