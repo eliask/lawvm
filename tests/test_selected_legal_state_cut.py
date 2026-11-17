@@ -53,14 +53,20 @@ from lawvm.core.selected_legal_state_cut import (
     MaterializationCompleted,
     MaterializationUnavailable,
     MaterializationWithheld,
+    SelectedLegalStateOutcome,
     SelectedLegalStatePrerequisite,
     SelectedLegalStateRequest,
     SnapshotRelationKind,
-    check_selected_legal_state,
-    compute_selected_legal_state,
+    check_selected_legal_state as _public_check_selected_legal_state,
+    compute_selected_legal_state as _public_compute_selected_legal_state,
+)
+from lawvm.core.required_effect_influence_adjudication import (
+    RequiredEffectInfluenceAdjudication,
 )
 from lawvm.core.timeline_results import (
+    TimelineIssue,
     TimelineRequiredEffectInfluence,
+    VerifiedParentReceivingSubject,
     VerifiedTimelineCompilation,
 )
 from tests.test_verified_checked_parent_timeline_compilation import _run
@@ -68,17 +74,72 @@ from tests.test_verified_checked_parent_timeline_compilation import _run
 _ASSERTED_ORIGIN = "test-asserted-base-origin:archived-2023-127-body"
 
 
+def _receiving_args(request: SelectedLegalStateRequest) -> dict[str, object]:
+    subject = request.receiving_subject
+    if (
+        subject is not None
+        and type(request.history) is VerifiedTimelineCompilation
+        and request.history.parent_output_binding is not None
+    ):
+        return {"receiving_original": subject.original, "receiving_base": subject.base}
+    return {}
+
+
+def _compute_selected_legal_state(
+    request: SelectedLegalStateRequest,
+    *,
+    influence_adjudications: tuple[RequiredEffectInfluenceAdjudication, ...] = (),
+) -> SelectedLegalStateOutcome:
+    if _receiving_args(request):
+        return owner._compute_selected_legal_state_admitted(
+            request, influence_adjudications=influence_adjudications
+        )
+    return _public_compute_selected_legal_state(
+        request, influence_adjudications=influence_adjudications
+    )
+
+
+def _check_selected_legal_state(
+    request: SelectedLegalStateRequest,
+    outcome: SelectedLegalStateOutcome,
+    *,
+    influence_adjudications: tuple[RequiredEffectInfluenceAdjudication, ...] = (),
+) -> tuple[str, ...]:
+    if _receiving_args(request):
+        return owner._check_selected_legal_state_admitted(
+            request, outcome, influence_adjudications=influence_adjudications
+        )
+    return _public_check_selected_legal_state(
+        request,
+        outcome,
+        influence_adjudications=influence_adjudications,
+    )
+
+
+# Existing test bodies exercise the owning path through these boundary-aware
+# wrappers; direct public requests remain negative coverage in the production
+# implementation.
+compute_selected_legal_state = _compute_selected_legal_state
+check_selected_legal_state = _check_selected_legal_state
+
+
 @dataclass(frozen=True)
 class _Subject:
     compiled: VerifiedTimelineCompilation
     base: IRStatute
     served_body: IRNode
+    receiving_subject: VerifiedParentReceivingSubject | None
 
 
 def _capture(control: Literal["single", "dependent"]) -> _Subject:
     with pytest.MonkeyPatch.context() as monkeypatch:
         run = _run(monkeypatch, control=control)
-    return _Subject(run.compiled, run.query.base, run.materialization.statute.body)
+    return _Subject(
+        run.compiled,
+        run.query.base,
+        run.materialization.statute.body,
+        run.materialization.receiving_subject,
+    )
 
 
 @pytest.fixture(scope="module")
@@ -128,7 +189,12 @@ def _request(
     if base is None:
         base = _asserted(_fragment(subject.base))
     return SelectedLegalStateRequest(
-        work_id=subject.base.statute_id, instant=instant, scope=scope, base=base, history=subject.compiled
+        work_id=subject.base.statute_id,
+        instant=instant,
+        scope=scope,
+        base=base,
+        history=subject.compiled,
+        receiving_subject=subject.receiving_subject,
     )
 
 
@@ -175,6 +241,198 @@ def test_controlled_history_assembles_one_fragment_value_that_the_checker_accept
         assert value.body.children[position] is single.base.body.children[position]
     # Comparison evidence only: the incumbent served body has the same tree.
     assert value.body == single.served_body
+
+
+def test_modern_parent_rejects_replaced_issue_population(single: _Subject) -> None:
+    replaced_history = replace(
+        single.compiled,
+        issues=(TimelineIssue(kind="temporal_event_not_matched", message="forged issue"),),
+    )
+    request = replace(
+        _request(single, "2100-01-01"),
+        history=replaced_history,
+    )
+    assert owner.selected_legal_state_prerequisites(request) == (
+        SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,
+    )
+    outcome = compute_selected_legal_state(request)
+    assert type(outcome) is MaterializationUnavailable
+
+
+def test_modern_parent_does_not_use_run_local_diagnostics_as_eligibility(single: _Subject) -> None:
+    original_issues = single.compiled.issues
+    object.__setattr__(
+        single.compiled,
+        "issues",
+        (TimelineIssue(kind="temporal_event_not_matched", message="forged blocking diagnostic"),),
+    )
+    try:
+        request = _request(single, "2100-01-01")
+        assert owner._selected_legal_state_prerequisites_bound(request) == ()
+        outcome = compute_selected_legal_state(request)
+        assert type(outcome) is MaterializationCompleted
+        assert check_selected_legal_state(request, outcome) == ()
+    finally:
+        object.__setattr__(single.compiled, "issues", original_issues)
+
+
+def test_public_receiving_subject_rejects_mutated_finish_map(single: _Subject) -> None:
+    bundle = single.compiled.finish_bundle
+    original_timelines = bundle.timelines
+    object.__setattr__(bundle, "timelines", {})
+    try:
+        with pytest.raises(ValueError, match="frozen|serving map|product"):
+            VerifiedParentReceivingSubject(
+                compiled=single.compiled,
+                original=single.receiving_subject.original
+                if single.receiving_subject is not None
+                else pytest.fail("real parent did not retain receiving custody"),
+                base=single.base,
+                serving_timelines=single.compiled.timelines,
+            )
+    finally:
+        object.__setattr__(bundle, "timelines", original_timelines)
+
+
+def test_public_receiving_subject_rejects_foreign_full_base(single: _Subject) -> None:
+    subject = single.receiving_subject
+    assert subject is not None
+    foreign_bases = (
+        IRStatute(
+            statute_id=single.base.statute_id,
+            title=single.base.title + " (forged)",
+            body=single.base.body,
+            supplements=single.base.supplements,
+            metadata=single.base.metadata,
+        ),
+        IRStatute(
+            statute_id=single.base.statute_id,
+            title=single.base.title,
+            body=single.base.body,
+            supplements=single.base.supplements
+            + (IRNode(kind=IRNodeKind.CONTENT, text="forged supplement"),),
+            metadata=single.base.metadata,
+        ),
+    )
+    for foreign in foreign_bases:
+        with pytest.raises(ValueError, match="full base custody"):
+            VerifiedParentReceivingSubject(
+                compiled=single.compiled,
+                original=subject.original,
+                base=foreign,
+                serving_timelines=subject.serving_timelines,
+            )
+
+
+def test_public_selected_state_does_not_re_admit_mutated_original(single: _Subject) -> None:
+    subject = single.receiving_subject
+    assert subject is not None
+    prepared = subject.original.prepared_input_relation
+    assert prepared is not None
+    original_date = prepared.base_date
+    object.__setattr__(prepared, "base_date", "2099-01-01")
+    try:
+        request = _request(single, "2100-01-01")
+        outcome = _public_compute_selected_legal_state(request)
+        assert outcome == MaterializationUnavailable(
+            prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
+            cut=None,
+        )
+        assert _public_check_selected_legal_state(request, outcome) == ()
+    finally:
+        object.__setattr__(prepared, "base_date", original_date)
+
+
+def test_public_parent_rejects_substituted_subject_instance(single: _Subject) -> None:
+    subject = single.receiving_subject
+    assert subject is not None
+    substituted = VerifiedParentReceivingSubject(
+        compiled=subject.compiled,
+        original=subject.original,
+        base=subject.base,
+        serving_timelines=subject.serving_timelines,
+    )
+    assert substituted is not subject
+    request = replace(
+        _request(single, "2100-01-01"),
+        receiving_subject=substituted,
+    )
+    outcome = _public_compute_selected_legal_state(request)
+    assert outcome == MaterializationUnavailable(
+        prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
+        cut=None,
+    )
+
+
+def test_public_parent_rejects_forged_checked_base_value_and_root(single: _Subject) -> None:
+    subject = single.receiving_subject
+    assert subject is not None
+    honest = _request(single, "2100-01-01")
+    checked_base = honest.base
+    assert type(checked_base) is CheckedBaseLegalState
+    from copy import copy
+
+    from lawvm.core.address_closed_legal_state import (
+        _value_root,
+        address_closed_legal_value_root,
+    )
+
+    forged_state = copy(checked_base.value.state)
+    forged_expression = forged_state.expression_reference + "-FORGED"
+    object.__setattr__(forged_state, "expression_reference", forged_expression)
+    object.__setattr__(
+        forged_state,
+        "value_root",
+        _value_root(
+            forged_state.work_reference,
+            forged_expression,
+            forged_state.compartments,
+            forged_state.loci,
+        ),
+    )
+    forged_value = copy(checked_base.value)
+    object.__setattr__(forged_value, "state", forged_state)
+    object.__setattr__(
+        forged_value,
+        "value_root",
+        address_closed_legal_value_root(
+            scope=forged_value.scope,
+            work_reference=forged_state.work_reference,
+            expression_reference=forged_expression,
+            loci=forged_state.loci,
+        ),
+    )
+    forged_base = copy(checked_base)
+    object.__setattr__(forged_base, "value", forged_value)
+    request = replace(honest, base=forged_base)
+    outcome = _public_compute_selected_legal_state(request)
+    assert outcome == MaterializationUnavailable(
+        prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
+        cut=None,
+    )
+    from lawvm.core.address_occupancy_materialization import (
+        AddressOccupancyMaterializationUnavailable,
+        compute_address_occupancy_legal_state,
+    )
+
+    occupancy = compute_address_occupancy_legal_state(request)
+    assert occupancy == AddressOccupancyMaterializationUnavailable(
+        prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
+        cut=None,
+    )
+
+
+def test_modern_parent_uses_owned_snapshot_after_map_mutation(single: _Subject) -> None:
+    request = _request(single, "2100-01-01")
+    bundle = single.compiled.finish_bundle
+    original_timelines = bundle.timelines
+    object.__setattr__(bundle, "timelines", {})
+    try:
+        outcome = compute_selected_legal_state(request)
+    finally:
+        object.__setattr__(bundle, "timelines", original_timelines)
+    assert type(outcome) is MaterializationCompleted
+    assert outcome.value.body == single.served_body
 
 
 def test_zero_output_query_is_completed_and_equals_the_base(single: _Subject) -> None:
@@ -890,6 +1148,7 @@ def _adjudicated_cut_context(
         scope=LegalStateScope.BODY_FRAGMENT,
         base=_asserted(_fragment(base)),
         history=compiled,
+        receiving_subject=run.replay_result.products.verified_parent_receiving_subject,
     )
     influences = compiled.required_effect_influence_account.influences
     assert all(type(influence) is TimelineRequiredEffectInfluence for influence in influences)

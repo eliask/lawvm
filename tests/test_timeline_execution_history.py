@@ -263,7 +263,7 @@ def test_actual_fi_query_rejects_substituted_prestate_or_consumed_plan(
         if attack == "coherent_order"
         else "event_original"
         if attack == "coherent_event_context"
-        else "original_plan_event_witness"
+        else "original_plan_event_witness|event_application"
         if attack == "coherent_event_flag"
         else "original_plan_operation_witness"
         if attack == "plan_effective"
@@ -740,7 +740,15 @@ def test_shared_prefix_retention_and_receiver_visits_grow_linearly(monkeypatch: 
     assert visits <= 5 * size + 10
 
 
-@pytest.mark.parametrize("attack", ("selected_event_excluded", "foreign_standalone_application", "coherent_exclusion"))
+@pytest.mark.parametrize(
+    "attack",
+    (
+        "selected_event_excluded",
+        "foreign_standalone_application",
+        "missing_standalone_application",
+        "coherent_exclusion",
+    ),
+)
 def test_actual_fi_receiver_rejects_contradictory_event_outcome_on_nonqualified_trace(
     monkeypatch: pytest.MonkeyPatch, attack: str
 ) -> None:
@@ -765,12 +773,24 @@ def test_actual_fi_receiver_rejects_contradictory_event_outcome_on_nonqualified_
     def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
         reached.append(True)
         history = compiled.execution_account
-        row = copy.copy(history.event_executions[0])
+        event_index = 0
+        row = copy.copy(history.event_executions[event_index])
         if attack in {"selected_event_excluded", "coherent_exclusion"}:
             object.__setattr__(row, "disposition", TimelineVersionExecutionDisposition.SKIPPED_EXCLUDED)
-        else:
+        elif attack == "foreign_standalone_application":
             object.__setattr__(row, "event_application", foreign)
+        else:
+            object.__setattr__(row, "event_application", None)
         forged = copy.copy(history)
+        if attack == "missing_standalone_application":
+            assert row.plan_occurrence is not None
+            changed_event = replace(row.plan_occurrence, standalone=True)
+            object.__setattr__(row, "plan_occurrence", changed_event)
+            object.__setattr__(
+                forged,
+                "prewrite_plan",
+                replace(history.prewrite_plan, events=(changed_event, *history.prewrite_plan.events[1:])),
+            )
         if attack == "coherent_exclusion":
             assert row.plan_occurrence is not None
             changed_event = replace(row.plan_occurrence, excluded_authority_context=True)
@@ -780,13 +800,17 @@ def test_actual_fi_receiver_rejects_contradictory_event_outcome_on_nonqualified_
                 "prewrite_plan",
                 replace(history.prewrite_plan, events=(changed_event, *history.prewrite_plan.events[1:])),
             )
-        object.__setattr__(forged, "event_executions", (row, *history.event_executions[1:]))
+        event_executions = tuple(
+            row if index == event_index else candidate
+            for index, candidate in enumerate(history.event_executions)
+        )
+        object.__setattr__(forged, "event_executions", event_executions)
         candidate = copy.copy(compiled)
         object.__setattr__(candidate, "execution_account", forged)
         return real_query(candidate, *args, **kwargs)
 
     monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
-    with pytest.raises(ValueError, match="event .*contradicts|event_original"):
+    with pytest.raises(ValueError, match="event .*contradicts|event_original|event_application"):
         _honest_ordinary_run(monkeypatch, mode="legal_pit")
     assert reached == [True]
 

@@ -110,14 +110,19 @@ from lawvm.core.timeline_occurrence import (
     BaseVersionProducer,
     OperationVersionProducer,
     StandaloneEventOperationlessWriterSubject,
+    StandaloneEventContradicted,
     StandaloneEventPlanApplicationContradicted,
     StandaloneEventPlanApplied,
     StandaloneEventAuthoritySelection,
+    StandaloneEventNoWrite,
     StandaloneEventAuthoritySelectionPopulation,
     StandaloneEventPlanningInputPopulation,
     StandaloneEventPlanningOutcome,
     StandaloneEventPlanningRequest,
     StandaloneEventSelectedOperationWriterSubject,
+    StandaloneEventUnavailable,
+    StandaloneEventWithheld,
+    StandaloneEventWriteBatch,
     TemporalEventVersionProducer,
     TimelineHistoryEventOccurrencePopulation,
     TimelineInputOccurrenceRef,
@@ -136,6 +141,7 @@ from lawvm.core.timeline_occurrence import (
     CommittedContributionVersionProducer,
     TimelineProducedVersionOutputRole,
     TimelineProducedVersionRow,
+    TimelineVersionProductionJoin,
     TimelineMapWorkspace,
     _iter_timeline_base_seed_nodes,
     _provision_version_root,
@@ -240,6 +246,7 @@ from lawvm.core.timeline_results import (
     TimelineInfluenceQuery,
     TimelineInfluenceQueryType,
     TimelineRequiredEffectInfluenceAccount,
+    VerifiedParentReceivingSubject,
     classify_timeline_required_effect_influence_account,
     absence_write_bindings_from_timelines,
     materialization_result_to_stage_account,
@@ -6150,6 +6157,304 @@ def _require_original_timeline_execution(
             refuse("execution.event_application", "event outcome changed the actual finish-owned application")
     if event_applications:
         refuse("execution.event_application", "execution history omitted a returned event application")
+    # A raw issue tuple is a diagnostic population, not the modern serving
+    # predicate.  The receiver therefore joins every event to its exact
+    # original occurrence, consumed plan, returned application, and typed
+    # output producer before a selected consumer can use the finished map.
+    # Missing application or output joins remain a receiving refusal; an empty
+    # diagnostic tuple is never treated as a proof of completeness.
+    event_rows_by_coordinate: dict[int, list[TimelineProducedVersionRow]] = {}
+    event_joins_by_coordinate: dict[int, TimelineVersionProductionJoin] = {}
+    for join in compiled.finish_bundle.join_populations.production_joins:
+        producer = join.producer
+        if type(producer) is not TemporalEventVersionProducer:
+            continue
+        coordinate = producer.event_occurrence_ref.occurrence_coordinate
+        if coordinate in event_joins_by_coordinate:
+            refuse(
+                "finish.event_producers",
+                "one temporal-event occurrence has multiple finished producer joins",
+            )
+        if not 0 <= coordinate < len(prepared.prepared_temporal_events):
+            refuse(
+                "finish.event_producers",
+                "finished temporal-event producer is outside the original population",
+            )
+        expected_ref = TimelineInputOccurrenceRef(
+            input_account_root=compiled.input_account.account_root,
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            occurrence_coordinate=coordinate,
+        )
+        event = prepared.prepared_temporal_events[coordinate]
+        if (
+            producer.event_occurrence_ref != expected_ref
+            or producer.event_occurrence_root
+            != timeline_temporal_event_occurrence_root(event)
+            or join.input_occurrence_root != producer.event_occurrence_root
+            or join.terminal_receipt_root != producer.event_occurrence_root
+        ):
+            refuse(
+                "finish.event_producers",
+                "finished temporal-event producer does not bind its original occurrence",
+            )
+        event_joins_by_coordinate[coordinate] = join
+    if set(event_joins_by_coordinate) != set(range(len(prepared.prepared_temporal_events))):
+        refuse(
+            "finish.event_producers",
+            "finished temporal-event producer population does not conserve every original event",
+        )
+    for row in compiled.finish_bundle.produced_version_population.rows:
+        producer = row.producer
+        if type(producer) is not TemporalEventVersionProducer:
+            continue
+        coordinate = producer.event_occurrence_ref.occurrence_coordinate
+        if not 0 <= coordinate < len(prepared.prepared_temporal_events):
+            refuse(
+                "finish.event_outputs",
+                "temporal-event output is outside the original population",
+            )
+        if (
+            type(row.output_role) is not TimelineProducedVersionOutputRole
+            or row.output_role is not TimelineProducedVersionOutputRole.TEMPORAL_EVENT_OUTPUT
+        ):
+            refuse(
+                "finish.event_outputs",
+                "temporal-event producer emitted a non-temporal output role",
+            )
+        event_rows_by_coordinate.setdefault(coordinate, []).append(row)
+    for coordinate, rows in event_rows_by_coordinate.items():
+        join = event_joins_by_coordinate.get(coordinate)
+        if join is None:
+            refuse(
+                "finish.event_outputs",
+                "temporal-event output has no finished producer join",
+            )
+        if join.output_count != len(rows) or any(
+            row.producer != join.producer for row in rows
+        ):
+            refuse(
+                "finish.event_outputs",
+                "temporal-event output rows do not join their producer",
+            )
+        observed_rows = tuple(
+            sorted((row.row_identity, row.row_root) for row in rows)
+        )
+        joined_rows = tuple(
+            sorted(zip(join.produced_row_identities, join.produced_row_roots, strict=True))
+        )
+        if observed_rows != joined_rows:
+            refuse(
+                "finish.event_outputs",
+                "temporal-event producer join lost its exact output rows",
+            )
+
+    population: StandaloneEventPlanningInputPopulation | None = None
+    event_population: TimelineHistoryEventOccurrencePopulation | None = None
+    authority_population: StandaloneEventAuthoritySelectionPopulation | None = None
+    expected_authority_selections: tuple[StandaloneEventAuthoritySelection, ...] | None = None
+    if compiled.finish_bundle.standalone_event_applications:
+        first_application = compiled.finish_bundle.standalone_event_applications[0]
+        population = first_application.planning_outcome.request.input_population
+        event_population = population.temporal_event_population
+        authority_population = population.authority_selection_population
+        expected_authority_selections = tuple(
+            _temporal_event_authority_binding(
+                event,
+                prepared.prepared_operations,
+                event_occurrence_coordinate=coordinate,
+            )
+            for coordinate, event in enumerate(prepared.prepared_temporal_events)
+        )
+        if (
+            population.base_statute_id != base.statute_id
+            or len(population.operations) != len(prepared.prepared_operations)
+            or any(
+                actual is not expected
+                for actual, expected in zip(
+                    population.operations,
+                    prepared.prepared_operations,
+                    strict=True,
+                )
+            )
+            or event_population.input_account_root != compiled.input_account.account_root
+            or event_population.complete_history_input_root
+            != compiled.complete_history_input_account.account_root
+            or authority_population.complete_history_input_account
+            is not compiled.complete_history_input_account
+            or len(event_population.events) != len(prepared.prepared_temporal_events)
+            or any(
+                actual is not expected
+                for actual, expected in zip(
+                    event_population.events,
+                    prepared.prepared_temporal_events,
+                    strict=True,
+                )
+            )
+            or authority_population.selections != expected_authority_selections
+        ):
+            refuse(
+                "execution.event_application_input",
+                "standalone-event application changed its exact original input population",
+            )
+
+    for outcome in history.event_executions:
+        coordinate = outcome.occurrence_ref.occurrence_coordinate
+        event = prepared.prepared_temporal_events[coordinate]
+        plan = outcome.plan_occurrence
+        if type(plan) is not TimelinePlanEvent:
+            refuse(
+                "execution.event_plan",
+                "event outcome has no exact consumed event plan",
+            )
+        standalone = plan.standalone and not plan.excluded_authority_context
+        application = outcome.event_application
+        rows = tuple(event_rows_by_coordinate.get(coordinate, ()))
+        join = event_joins_by_coordinate.get(coordinate)
+        if not standalone:
+            if application is not None or rows or (join is not None and join.output_count):
+                refuse(
+                    "execution.event_application",
+                    "non-standalone or excluded event carries a serving application/output",
+                )
+            continue
+        if application is None or type(application) is not StandaloneEventPlanApplied:
+            refuse(
+                "execution.event_application",
+                "standalone event lacks its exact returned application",
+            )
+        if (
+            population is None
+            or event_population is None
+            or authority_population is None
+            or expected_authority_selections is None
+        ):
+            refuse(
+                "execution.event_application_input",
+                "standalone event application population is unavailable",
+            )
+        request = application.planning_outcome.request
+        expected_ref = TimelineInputOccurrenceRef(
+            input_account_root=compiled.input_account.account_root,
+            population_kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+            occurrence_coordinate=coordinate,
+        )
+        subject = request.subject
+        authority = expected_authority_selections[coordinate]
+        if (
+            request.input_population is not population
+            or subject.event is not event
+            or subject.event_producer.event_occurrence_ref != expected_ref
+            or subject.event_producer.event_occurrence_root
+            != timeline_temporal_event_occurrence_root(event)
+            or subject.target_statute != base.statute_id
+            or subject.authority_source != authority.authority_source
+            or subject.branch_context != branch_context_from_source(authority.authority_source)
+            or subject.planning_policy_id != STANDALONE_EVENT_PLANNING_POLICY_ID
+        ):
+            refuse(
+                "execution.event_application_subject",
+                "standalone application subject changed its original event or authority binding",
+            )
+        selected_coordinate = authority.selected_operation_occurrence_coordinate
+        if selected_coordinate is None:
+            if type(subject) is not StandaloneEventOperationlessWriterSubject:
+                refuse(
+                    "execution.event_application_subject",
+                    "operationless event application changed its writer subject variant",
+                )
+        else:
+            if type(subject) is not StandaloneEventSelectedOperationWriterSubject:
+                refuse(
+                    "execution.event_application_subject",
+                    "selected-operation event application changed its writer subject variant",
+                )
+            if selected_coordinate >= len(prepared.prepared_operations):
+                refuse(
+                    "execution.event_application_subject",
+                    "selected event operation is outside the original operation population",
+                )
+            selected_operation = prepared.prepared_operations[selected_coordinate]
+            identity_row = population.operation_identity_population.row_at(selected_coordinate)
+            operation_ref = TimelineInputOccurrenceRef(
+                input_account_root=compiled.input_account.account_root,
+                population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                occurrence_coordinate=selected_coordinate,
+            )
+            operation_occurrence_root = identity_row.producer_identity.producer_occurrence_root
+            if (
+                subject.selected_operation is not selected_operation
+                or subject.selected_operation_producer.input_occurrence_ref != operation_ref
+                or subject.selected_operation_producer.operation_occurrence_root
+                != operation_occurrence_root
+                or subject.selected_operation_producer.candidate_occurrence_root
+                != timeline_identity_hash(
+                    {
+                        "schema": "timeline.operation_candidate_occurrence.internal.v2",
+                        "operation_occurrence_root": operation_occurrence_root,
+                    }
+                )
+                or subject.selected_operation_producer.execution_terminal_receipt_root
+                != timeline_identity_hash(
+                    {
+                        "schema": "timeline.operation_terminal.internal.v2",
+                        "operation_occurrence_root": operation_occurrence_root,
+                    }
+                )
+            ):
+                refuse(
+                    "execution.event_application_subject",
+                    "selected event operation changed its exact producer binding",
+                )
+        outcome_value = application.planning_outcome
+        if type(outcome_value) is StandaloneEventWriteBatch:
+            if join is None or len(rows) != len(outcome_value.writes):
+                refuse(
+                    "execution.event_application_output",
+                    "standalone write batch lacks one joined output row per write",
+                )
+            expected_rows = tuple(
+                sorted(
+                    (
+                        canonical_json_bytes(_timeline_input_address_projection(write.address)),
+                        _provision_version_root(write.successor_version),
+                    )
+                    for write in outcome_value.writes
+                )
+            )
+            actual_rows = tuple(
+                sorted(
+                    (
+                        canonical_json_bytes(_timeline_input_address_projection(row.address)),
+                        _provision_version_root(row.initial_version),
+                    )
+                    for row in rows
+                )
+            )
+            if join.output_count != len(outcome_value.writes) or actual_rows != expected_rows:
+                refuse(
+                    "execution.event_application_output",
+                    "standalone write batch differs from its finished temporal-event rows",
+                )
+        elif type(outcome_value) in {
+            StandaloneEventNoWrite,
+            StandaloneEventWithheld,
+            StandaloneEventUnavailable,
+        }:
+            if rows or (join is not None and join.output_count):
+                refuse(
+                    "execution.event_application_output",
+                    "typed no-write event outcome has finished output rows",
+                )
+        elif type(outcome_value) is StandaloneEventContradicted:
+            refuse(
+                "execution.event_application_output",
+                "contradicted event application cannot qualify a serving history",
+            )
+        else:
+            refuse(
+                "execution.event_application_output",
+                "event application has an unsupported typed outcome",
+            )
     operation_outputs = {
         join.producer.input_occurrence_ref.occurrence_coordinate: join
         for join in compiled.finish_bundle.join_populations.production_joins
@@ -6400,6 +6705,11 @@ def materialize_verified_parent_pit_ex(
     prepared = original.prepared_input_relation
     if prepared is None:
         refuse("original.prepared_input_relation", "original compiler population is unavailable")
+    if original.base is not base:
+        refuse(
+            "original.base",
+            "the receiving input names a different full IRStatute than the actual receiving call",
+        )
     if prepared.prepared_migrations:
         refuse("original.prepared_migrations", "migration placement is outside this raw parent query profile")
     parent = compiled.parent_output_binding
@@ -6529,6 +6839,12 @@ def materialize_verified_parent_pit_ex(
     metadata_disagreements = _check_original_timeline_final_metadata(compiled, original, placements=placements)
     if metadata_disagreements:
         refuse("selection.original_metadata", ", ".join(metadata_disagreements))
+    receiving_subject = VerifiedParentReceivingSubject(
+        compiled=compiled,
+        original=original,
+        base=base,
+        serving_timelines=compiled.timelines,
+    )
     from lawvm.core.timeline_selection import (
         TimelineRawQueryRejection, _propose_timeline_raw_query, _check_timeline_raw_query,
     )
@@ -6546,8 +6862,8 @@ def materialize_verified_parent_pit_ex(
         original_candidate_count=sum(len(row.candidates) for row in population.loci),
         disagreements=disagreements,
     ) if disagreements else proposed)
-    return _materialize_pit_ex_captured(
-        dict(compiled.timelines),
+    materialized = _materialize_pit_ex_captured(
+        dict(receiving_subject.serving_timelines),
         as_of,
         base=base,
         territory=territory,
@@ -6562,7 +6878,9 @@ def materialize_verified_parent_pit_ex(
         ),
         required_effect_influence_account=compiled.required_effect_influence_account,
         _raw_query_observation=evidence,
+        _receiving_subject=receiving_subject,
     )
+    return materialized
 
 
 @final
@@ -7994,6 +8312,7 @@ def _materialize_pit_ex_captured(
     version_deltas: tuple[TimelineVersionDelta, ...] | None = None,
     *,
     _raw_query_observation: TimelineRawQueryObservation | TimelineRawQueryRejection | None = None,
+    _receiving_subject: VerifiedParentReceivingSubject | None = None,
     _iter_seed_nodes: Callable[
         [IRStatute], tuple[tuple[LegalAddress, IRNode], ...]
     ] = _iter_timeline_base_seed_nodes,
@@ -9066,6 +9385,7 @@ def _materialize_pit_ex_captured(
         materialization_status=materialization_status,
         statute=statute,
         raw_query_observation=_raw_query_observation,
+        receiving_subject=_receiving_subject,
         required_dimensions=tuple(sorted(degraded_dimensions)),
         ambiguous_addresses=tuple(sorted(ambiguous_addresses, key=legal_address_sort_key)),
         issues=tuple(issues),
