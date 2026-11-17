@@ -25,7 +25,11 @@ from lawvm.core.timeline_identity import (
 )
 from lawvm.runtime_frame_reserve import run_with_reserved_frame_stack
 from lawvm.substrate import roots
-from lawvm.substrate.canonical_json import CanonicalJsonError, canonical_json_bytes
+from lawvm.substrate.canonical_json import (
+    CanonicalJsonError,
+    canonical_json_bytes,
+    is_exact_json_tree,
+)
 
 _FIXTURES = Path(__file__).with_name("fixtures") / "canonical_json_predecessor"
 # sha256 of `git show ea679c14d:<path>` stdout, checked against the raw fixtures.
@@ -606,6 +610,62 @@ def test_shared_exact_containers_retain_supported_bytes() -> None:
     value = [child, child]
     for production, oracle in _CONSUMERS:
         _assert_same(value, production, oracle)
+
+
+def test_default_timeline_identity_admits_one_exact_tree_scan() -> None:
+    value = {"a": [1, {"b": "x"}], "c": True}
+    calls = 0
+    exact_tree_code = is_exact_json_tree.__code__
+    previous = sys.getprofile()
+
+    def profile(frame: Any, event: str, _arg: Any) -> None:
+        nonlocal calls
+        if event == "call" and frame.f_code is exact_tree_code:
+            calls += 1
+
+    sys.setprofile(profile)
+    try:
+        actual = timeline_identity_hash(value)
+    finally:
+        sys.setprofile(previous)
+
+    assert actual == _oracle_timeline_hash(value)
+    assert calls == 1
+
+
+def test_custom_identity_callables_remain_the_live_boundary() -> None:
+    value = {"a": [1]}
+    calls: list[str] = []
+
+    def validate(body: Any, *, path: str) -> Any:
+        calls.append(f"validate:{path}")
+        body["a"].clear()
+        return body
+
+    def encode(body: Any) -> bytes:
+        calls.append(f"encode:{body!r}")
+        return b"custom"
+
+    class Digest:
+        def hexdigest(self) -> str:
+            calls.append("hex")
+            return "ab" * 32
+
+    def digest(payload: bytes) -> Digest:
+        assert payload == b"custom"
+        calls.append("digest")
+        return Digest()
+
+    assert (
+        timeline_identity_hash(
+            value,
+            _validate_projection=validate,
+            _canonical_json_bytes=encode,
+            _sha256=digest,
+        )
+        == "sha256:" + ("ab" * 32)
+    )
+    assert calls == ["validate:timeline.identity", "encode:{'a': []}", "digest", "hex"]
 
 
 def _at_ambient_depth(fn: Any, value: Any, depth: int) -> Any:

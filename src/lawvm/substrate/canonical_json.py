@@ -240,6 +240,38 @@ def is_exact_json_tree(obj: object) -> bool:
     return True
 
 
+def _canonical_json_bytes_after_exact_tree(obj: JsonValue) -> bytes:
+    """Encode one tree immediately after exact-tree admission.
+
+    This private continuation has no reusable validation status: callers must
+    perform the exact-tree admission in the same computation.  It keeps the
+    encoder, surrogate check, and typed encoder-failure path owned by this
+    module while avoiding a second shape scan at the qualified identity
+    boundary.
+    """
+    try:
+        encoded = json.dumps(
+            obj,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    except (ValueError, RecursionError) as exc:
+        # An exact tree can still contain an oversized integer or exceed the
+        # encoder's recursion budget.  Preserve the public diagnostic path.
+        _reject_non_canonical(obj)
+        if isinstance(exc, RecursionError):
+            raise
+        raise CanonicalJsonError(
+            f"value is not canonical-JSON (encoder rejected it): {exc}"
+        ) from exc
+    if not encoded.isascii() and _SURROGATE_CODE_POINT.search(encoded) is not None:
+        # Exact-tree admission checks species, not scalar contents.  Keep the
+        # canonical path and code-point diagnostic for surrogate strings.
+        _reject_non_canonical(obj)
+    return _escape_non_ascii_bmp(encoded).encode("utf-8")
+
+
 def canonical_json_bytes(obj: JsonValue) -> bytes:
     """UTF-8 bytes of the ``lawvm.canonical_json.v1`` encoding (§1.1).
 
