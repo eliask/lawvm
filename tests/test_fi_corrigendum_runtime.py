@@ -1804,7 +1804,7 @@ def test_load_from_source_skips_near_duplicate_body_patch_variant_for_same_locat
     ]
 
 
-def test_load_from_source_records_manual_yaml_failure(tmp_path: Path, monkeypatch) -> None:
+def test_load_from_source_refuses_manual_yaml_failure(tmp_path: Path, monkeypatch) -> None:
     records_path = _corrigendum_data_dir(tmp_path, monkeypatch) / "corrigendum_official_fi.jsonl"
     source_defect_path = records_path.with_name("source_defect_fixes_fi.yaml")
     records_path.write_text(
@@ -1833,15 +1833,15 @@ def test_load_from_source_records_manual_yaml_failure(tmp_path: Path, monkeypatc
     source_defect_path.write_text(":\n", encoding="utf-8")
     corr.clear_misapplied_records()
 
-    table = corr.CorrigendumPatchTable.load_from_source()
-    records = corr.get_misapplied_records()
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
+        corr.CorrigendumPatchTable.load_from_source()
 
-    assert table._loaded is True
-    assert records[-1]["reason"] == "FINLAND.CORRIGENDUM_SOURCE_DEFECT_YAML_LOAD_FAILED"
-    assert records[-1]["fallback"] == "db_only"
+    assert refused.value.path == source_defect_path
+    assert "ParserError" in str(refused.value)
+    assert corr.get_misapplied_records() == []
 
 
-def test_unresolvable_overlay_stable_id_fast_reader_matches_full_loader(tmp_path: Path) -> None:
+def test_unresolvable_overlay_stable_ids_use_checked_yaml_records(tmp_path: Path) -> None:
     overlay_path = tmp_path / "corrigendum_unresolvable_fi.yaml"
     overlay_path.write_text(
         """
@@ -1850,10 +1850,6 @@ def test_unresolvable_overlay_stable_id_fast_reader_matches_full_loader(tmp_path
           evidence:
             kind: already_applied_in_source
             detail: already applied
-        - stable_id: akn/fi/act/statute-consolidated/1994/1472/media/corrigenda/sk19951342_1.pdf#0
-          rule_id: FINLAND.CORR.UNRESOLVABLE.SOURCE_MISSING_BASE_TEXT
-          evidence:
-            detail: invalid because evidence.kind is absent
         - stable_id: 'akn/fi/act/statute-consolidated/1956/347/media/corrigenda/sk19960979_1.pdf#0'
           rule_id: FINLAND.CORR.UNRESOLVABLE.BYTE_ANCHOR_ABSENT
           evidence:
@@ -1867,9 +1863,9 @@ def test_unresolvable_overlay_stable_id_fast_reader_matches_full_loader(tmp_path
         str(record["stable_id"])
         for record in corrigendum_records.load_unresolvable_overrides(overlay_path)
     }
-    fast_loader_ids = corrigendum_records.load_unresolvable_overlay_stable_ids(overlay_path)
+    replay_ids = corrigendum_records.load_unresolvable_overlay_stable_ids(overlay_path)
 
-    assert fast_loader_ids == full_loader_ids == {
+    assert replay_ids == full_loader_ids == {
         "akn/fi/act/statute-consolidated/1991/1512/media/corrigenda/sk19911512_1.pdf#4",
         "akn/fi/act/statute-consolidated/1956/347/media/corrigenda/sk19960979_1.pdf#0",
     }

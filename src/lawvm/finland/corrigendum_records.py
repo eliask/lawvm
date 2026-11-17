@@ -1,5 +1,6 @@
 import json
 import os
+import stat
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,8 +37,10 @@ _SOURCE_DEFECT_NAME = "source_defect_fixes_fi.yaml"
 _MISAPPLIED_NAME = "corrigendum_misapplied_fi.jsonl"
 
 FI_DATA_INPUT_MISSING_RULE_ID = "FI.DATA_INPUT_MISSING"
+FI_DATA_INPUT_UNUSABLE_RULE_ID = "FI.DATA_INPUT_UNUSABLE"
 
 # What replay would silently serve without each REQUIRED input.
+OFFICIAL_ABSENT_EFFECT = "official Finlex corrigenda are not applied to amendment sources"
 RETRY_OVERLAYS_ABSENT_EFFECT = (
     "verified retry-overlay patches are replaced by the raw extracted corrigendum rows"
 )
@@ -75,14 +78,89 @@ class FiRequiredDataInputMissing(Exception):
         )
 
 
-def require_fi_data_input(path: Path, *, effect: str) -> Path:
-    """Return ``path`` if it is a file; refuse with the typed error otherwise.
+class FiRequiredDataInputUnusable(Exception):
+    """A required correction input cannot be read or decoded as its record shape."""
 
-    An empty file is present: it declares that the input has no records.
-    """
-    if not path.is_file():
-        raise FiRequiredDataInputMissing(path=path, effect=effect)
-    return path
+    rule_id = FI_DATA_INPUT_UNUSABLE_RULE_ID
+
+    def __init__(self, *, path: Path, reason: str) -> None:
+        self.path = path
+        self.reason = reason
+        super().__init__(f"{self.rule_id}: required FI replay data input is unusable.\n"
+                         f"  path    : {path}\n  failure : {reason}")
+
+
+def stat_fi_data_input(path: Path, *, effect: str) -> os.stat_result:
+    """Check presence and file state without opening or parsing the input."""
+    try:
+        state = path.stat()
+    except FileNotFoundError as exc:
+        raise FiRequiredDataInputMissing(path=path, effect=effect) from exc
+    except OSError as exc:
+        raise FiRequiredDataInputUnusable(
+            path=path, reason=f"{type(exc).__name__}: {exc}"
+        ) from exc
+    if not stat.S_ISREG(state.st_mode):
+        raise FiRequiredDataInputUnusable(path=path, reason="expected a regular file")
+    return state
+
+
+def _read_required_input(path: Path, *, effect: str) -> str:
+    stat_fi_data_input(path, effect=effect)
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise FiRequiredDataInputMissing(path=path, effect=effect) from exc
+    except (OSError, UnicodeError) as exc:
+        raise FiRequiredDataInputUnusable(
+            path=path, reason=f"{type(exc).__name__}: {exc}"
+        ) from exc
+
+
+def _load_required_jsonl_records(path: Path, *, effect: str) -> list[JsonRow]:
+    records: list[JsonRow] = []
+    for line_no, line in enumerate(_read_required_input(path, effect=effect).splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise FiRequiredDataInputUnusable(
+                path=path, reason=f"line {line_no}: {type(exc).__name__}: {exc}"
+            ) from exc
+        if not isinstance(row, dict):
+            raise FiRequiredDataInputUnusable(
+                path=path, reason=f"line {line_no}: expected a JSON object"
+            )
+        records.append(row)
+    return records
+
+
+def load_required_yaml_records(path: Path, *, effect: str) -> list[JsonRow]:
+    """Decode required YAML once; an empty document explicitly has no rows."""
+    text = _read_required_input(path, effect=effect)
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise FiRequiredDataInputUnusable(
+            path=path, reason=f"{type(exc).__name__}: {exc}"
+        ) from exc
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or any(not isinstance(row, dict) for row in raw):
+        raise FiRequiredDataInputUnusable(path=path, reason="expected a YAML list of mappings")
+    return raw
+
+
+def require_record_text_fields(
+    row: JsonRow, *, fields: tuple[str, ...], path: Path, record: int,
+    optional_fields: tuple[str, ...] = (),
+) -> None:
+    for field in (*fields, *(name for name in optional_fields if name in row)):
+        if not isinstance(row.get(field), str):
+            raise FiRequiredDataInputUnusable(
+                path=path, reason=f"record {record}: expected text field {field!r}"
+            )
 
 
 _OFFICIAL_FIELDS = [
@@ -391,13 +469,15 @@ def _merge_official_and_adjudications(
 def load_official_records(path: Path | None = None) -> list[JsonRow]:
     """Load official corrigendum rows; REQUIRED -- absent refuses by name."""
     target = Path(path) if path is not None else default_official_records_path()
-    require_fi_data_input(
-        target,
-        effect="official Finlex corrigenda are not applied to amendment sources",
-    )
-    records = _load_jsonl_records(target)
-    for row in records:
-        row["stable_id"] = str(row.get("stable_id") or _stable_id(row))
+    records = _load_required_jsonl_records(target, effect=OFFICIAL_ABSENT_EFFECT)
+    for index, row in enumerate(records, 1):
+        try:
+            int(row.get("correction_index") or 0)
+            row["stable_id"] = str(row.get("stable_id") or _stable_id(row))
+        except (TypeError, ValueError) as exc:
+            raise FiRequiredDataInputUnusable(
+                path=target, reason=f"record {index}: invalid correction_index: {exc}"
+            ) from exc
     return records
 
 
@@ -474,15 +554,7 @@ def load_retry_overlay_records(path: Path | None = None) -> list[JsonRow]:
     --update`` merging new candidates) operate on the canonical schema.
     """
     target = Path(path) if path is not None else default_retry_overlays_path()
-    require_fi_data_input(target, effect=RETRY_OVERLAYS_ABSENT_EFFECT)
-    records: list[JsonRow] = []
-    with target.open(encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            records.append(json.loads(line))
-    return records
+    return _load_required_jsonl_records(target, effect=RETRY_OVERLAYS_ABSENT_EFFECT)
 
 
 def write_retry_overlay_records(records: list[JsonRow], path: Path | None = None) -> Path:
@@ -667,87 +739,32 @@ def write_oracle_override_records(records: list[JsonRow], path: Path | None = No
 def load_unresolvable_overrides(path: Path | None = None) -> list[JsonRow]:
     """Read unresolvable-corrigendum overlay records.
 
-    REQUIRED: an absent file refuses by name; an empty file has no records.
-    Records without a stable_id or evidence.kind are dropped (the loader is
-    in the records module and stays lenient; the count is preserved through
-    the loop).
+    REQUIRED: absence, read/parse failures and invalid record shapes refuse.
+    An empty document has no records.
     """
     target = Path(path) if path is not None else default_unresolvable_overrides_path()
-    require_fi_data_input(target, effect=UNRESOLVABLE_ABSENT_EFFECT)
-    raw = yaml.safe_load(target.read_text(encoding="utf-8"))
-    if raw is None:
-        return []
-    if not isinstance(raw, list):
-        raise ValueError(
-            f"corrigendum_unresolvable_fi.yaml expected a YAML list, got {type(raw)!r}"
-        )
-    records: list[JsonRow] = []
-    for entry in raw:
-        if not isinstance(entry, dict):
-            continue
-        stable_id = str(entry.get("stable_id") or "").strip()
-        evidence = entry.get("evidence") or {}
-        if not stable_id or not isinstance(evidence, dict) or not str(
-            evidence.get("kind") or ""
-        ).strip():
-            continue
-        records.append(entry)
+    records = load_required_yaml_records(target, effect=UNRESOLVABLE_ABSENT_EFFECT)
+    for index, entry in enumerate(records, 1):
+        stable_id = entry.get("stable_id")
+        evidence = entry.get("evidence")
+        if (
+            not isinstance(stable_id, str) or not stable_id.strip()
+            or not isinstance(evidence, dict)
+            or not isinstance(evidence.get("kind"), str) or not evidence["kind"].strip()
+        ):
+            raise FiRequiredDataInputUnusable(
+                path=target, reason=f"record {index}: expected stable_id and evidence.kind text"
+            )
     return records
-
-
-def _strip_simple_yaml_scalar(value: str) -> str:
-    """Return a scalar from the project's simple records YAML shape.
-
-    This is intentionally not a YAML parser. Runtime replay only needs
-    top-level ``stable_id`` values from records that also carry an
-    ``evidence.kind`` value; the full ``load_unresolvable_overrides`` loader
-    remains the owner for tools that need complete YAML records.
-    """
-    stripped = value.strip()
-    if len(stripped) >= 2 and stripped[0] == stripped[-1] == "'":
-        return stripped[1:-1].replace("''", "'")
-    if len(stripped) >= 2 and stripped[0] == stripped[-1] == '"':
-        return stripped[1:-1]
-    return stripped
 
 
 def load_unresolvable_overlay_stable_ids(path: Path | None = None) -> set[str]:
     """Read stable IDs for unresolvable-corrigendum skip overlays.
 
-    ``CorrigendumPatchTable`` only needs the set of official ``stable_id`` rows
-    that are owned by an unresolvable overlay, so parsing the whole YAML file
-    on every cold replay is unnecessary.  Keep the same minimal validity rule
-    as ``load_unresolvable_overrides``: a row is load-bearing only when it has a
-    non-empty ``stable_id`` and a non-empty ``evidence.kind``.
+    Use the same checked YAML records as tooling; a line scanner cannot
+    establish that the required YAML input is usable.
     """
-    target = Path(path) if path is not None else default_unresolvable_overrides_path()
-    require_fi_data_input(target, effect=UNRESOLVABLE_ABSENT_EFFECT)
-
-    stable_ids: set[str] = set()
-    current_stable_id = ""
-    current_has_evidence_kind = False
-
-    def flush_current() -> None:
-        nonlocal current_stable_id, current_has_evidence_kind
-        if current_stable_id and current_has_evidence_kind:
-            stable_ids.add(current_stable_id)
-        current_stable_id = ""
-        current_has_evidence_kind = False
-
-    with target.open(encoding="utf-8") as handle:
-        for raw_line in handle:
-            line = raw_line.strip()
-            if not line or line.startswith("#"):
-                continue
-            if line.startswith("- "):
-                flush_current()
-                line = line[2:].strip()
-            if line.startswith("stable_id:"):
-                current_stable_id = _strip_simple_yaml_scalar(line.split(":", 1)[1])
-            elif line.startswith("kind:") and _strip_simple_yaml_scalar(line.split(":", 1)[1]):
-                current_has_evidence_kind = True
-    flush_current()
-    return stable_ids
+    return {record["stable_id"].strip() for record in load_unresolvable_overrides(path)}
 
 
 def write_unresolvable_overrides(records: list[JsonRow], path: Path | None = None) -> Path:

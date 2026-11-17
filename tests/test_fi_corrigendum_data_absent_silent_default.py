@@ -34,14 +34,6 @@ _2022_661_UNCORRECTED = "17 §:ään uusi 3, 5 ja 6 momentti"
 _2022_661_CORRECTED = "17 §:ään uusi 2, 3, 5 ja 6 momentti"
 
 
-@pytest.fixture(autouse=True)
-def _fresh_patch_table():
-    # The patch table is a process singleton; each test resolves its own root.
-    corrigendum.reset_patch_table()
-    yield
-    corrigendum.reset_patch_table()
-
-
 def _canonical_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, missing: str = "") -> Path:
     """A canonical data root linking the real FI corrigendum inputs, minus ``missing``.
 
@@ -73,6 +65,116 @@ def _read_2022_661() -> bytes:
     if xml is None:
         pytest.skip("2022/661 amendment source absent from the finlex farchive")
     return xml
+
+
+def _synthetic_correction_root(root: Path) -> Path:
+    finland = root / "data" / "finland"
+    finland.mkdir(parents=True)
+    for name in _REQUIRED_CORRIGENDUM_INPUTS:
+        (finland / name).write_text("", encoding="utf-8")
+    (finland / "source_defect_fixes_fi.yaml").write_text(
+        "- amendment_id: 123/2020\n  correction_type: body_text\n"
+        "  wrong_text: old text\n  correct_text: first text\n", encoding="utf-8"
+    )
+    return finland
+
+
+def _correct_synthetic_source() -> bytes:
+    return corrigendum.apply_amendment_source_corrections(
+        b"<body><p>old text</p></body>", "2020/123"
+    ).source_bytes
+
+
+def test_warm_table_follows_root_replacement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    _synthetic_correction_root(first)
+    second_fi = _synthetic_correction_root(second)
+    source = second_fi / "source_defect_fixes_fi.yaml"
+    source.write_text(source.read_text(encoding="utf-8").replace("first text", "other text"), encoding="utf-8")
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(first))
+    assert b"first text" in _correct_synthetic_source()
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(second))
+    assert b"other text" in _correct_synthetic_source()
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path / "missing"))
+    with pytest.raises(corrigendum_records.FiRequiredDataInputMissing):
+        _correct_synthetic_source()
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(first))
+    assert b"first text" in _correct_synthetic_source()
+
+
+@pytest.mark.parametrize("name", _REQUIRED_CORRIGENDUM_INPUTS)
+def test_warm_table_refuses_removal_and_reloads_restoration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    assert b"first text" in _correct_synthetic_source()
+    first_table = corrigendum.get_patch_table()
+    path = finland / name
+    saved = path.read_bytes()
+    path.unlink()
+    with pytest.raises(corrigendum_records.FiRequiredDataInputMissing) as refused:
+        _correct_synthetic_source()
+    assert refused.value.path == path
+    path.write_bytes(saved)
+    assert b"first text" in _correct_synthetic_source()
+    assert corrigendum.get_patch_table() is not first_table
+
+
+@pytest.mark.parametrize("name", _REQUIRED_CORRIGENDUM_INPUTS)
+def test_warm_table_reloads_replaced_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    import os
+
+    finland = _synthetic_correction_root(tmp_path)
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    first_table = corrigendum.get_patch_table()
+    path = finland / name
+    state = path.stat()
+    replacement = finland / "replacement"
+    replacement.write_bytes(path.read_bytes())
+    os.utime(replacement, ns=(state.st_atime_ns, state.st_mtime_ns))
+    replacement.replace(path)  # same size/mtime, different inode
+    assert b"first text" in _correct_synthetic_source()
+    assert corrigendum.get_patch_table() is not first_table
+
+
+def test_warm_table_checks_files_without_reparsing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    table = corrigendum.get_patch_table()
+    calls = []
+    original_stat = Path.stat
+
+    def counting_stat(path, *args, **kwargs):
+        if path.parent == finland:
+            calls.append(path.name)
+        return original_stat(path, *args, **kwargs)
+
+    def forbidden_reload(cls):
+        pytest.fail("unchanged inputs must reuse the parsed table")
+
+    monkeypatch.setattr(Path, "stat", counting_stat)
+    monkeypatch.setattr(corrigendum.CorrigendumPatchTable, "load_from_source", classmethod(forbidden_reload))
+    assert corrigendum.get_patch_table() is table
+    assert sorted(calls) == sorted(_REQUIRED_CORRIGENDUM_INPUTS)
+
+
+def test_warm_table_reloads_same_size_in_place_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    finland = _synthetic_correction_root(tmp_path)
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    assert b"first text" in _correct_synthetic_source()
+    path = finland / "source_defect_fixes_fi.yaml"
+    state = path.stat()
+    path.write_text(path.read_text(encoding="utf-8").replace("first text", "other text"), encoding="utf-8")
+    os.utime(path, ns=(state.st_atime_ns, state.st_mtime_ns))
+    assert b"other text" in _correct_synthetic_source()
 
 
 def test_absent_corrigendum_data_is_refused_not_an_empty_patch_table(
@@ -175,6 +277,110 @@ def test_missing_required_input_refuses_replay_in_every_profile(
         _replay_2019_1497_base(strict=strict)
 
     assert refused.value.path == finland.resolve() / "corrigendum_official_fi.jsonl"
+
+
+def _damage_input(path: Path, fault: str, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Change only the selected file; never write through corpus symlinks."""
+    if fault == "unreadable":
+        read_text = Path.read_text
+
+        def refused_read(candidate, *args, **kwargs):
+            if candidate == path:
+                raise PermissionError("correction input read denied")
+            return read_text(candidate, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", refused_read)
+        return "PermissionError"
+    if path.is_symlink():
+        path.unlink()
+    jsonl = path.suffix == ".jsonl"
+    damaged, expected = {
+        "parse": ("{\n" if jsonl else ":\n", "JSONDecodeError" if jsonl else "ParserError"),
+        "shape": ("[]\n" if jsonl else "{}\n", "expected"),
+        "row": ("{}\n" if jsonl else "- {}\n", "expected"),
+        "encoding": (b"\xff", "UnicodeDecodeError"),
+    }[fault]
+    path.write_bytes(damaged.encode() if isinstance(damaged, str) else damaged)
+    return expected
+
+
+@pytest.mark.parametrize("name", _REQUIRED_CORRIGENDUM_INPUTS)
+@pytest.mark.parametrize("fault", ["parse", "shape", "row", "encoding", "unreadable"])
+def test_unusable_required_input_refuses_source_correction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, fault: str
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    assert b"first text" in _correct_synthetic_source()  # warm process, supported control
+    expected = _damage_input(finland / name, fault, monkeypatch)
+    # Read failures can occur without a stat change: exercise a cold read in
+    # that case. The cache's contract is the declared filesystem identity.
+    if fault == "unreadable":
+        (finland / name).touch()
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
+        _correct_synthetic_source()
+    error = refused.value
+    assert error.rule_id == "FI.DATA_INPUT_UNUSABLE"
+    assert error.path == finland / name
+    assert str(error.path) in str(error) and expected in str(error)
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize("name", _REQUIRED_CORRIGENDUM_INPUTS)
+@pytest.mark.parametrize("fault", ["parse", "shape", "unreadable"])
+def test_unusable_required_input_refuses_replay_in_every_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, fault: str, strict: bool
+) -> None:
+    _read_2022_661()
+    finland = _canonical_root_for_replay(tmp_path, monkeypatch)
+    expected = _damage_input(finland / name, fault, monkeypatch)
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
+        _replay_2019_1497_base(strict=strict)
+    assert refused.value.path == finland / name
+    assert expected in str(refused.value)
+
+
+def test_source_defect_corpus_patch_is_required_after_warm_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from lawvm.corpus_store import get_corpus_store
+
+    _read_2022_661()
+    xml = get_corpus_store(readonly=True).read_source("1995/1776")
+    assert xml is not None
+    finland = _canonical_root(tmp_path, monkeypatch)
+    wrong = b"ei saada sen vakuutema olevasta pantista"
+    correct = b"ei saada sen vakuutena olevasta pantista"
+    assert wrong in xml
+    good = corrigendum.apply_amendment_source_corrections(xml, "1995/1776")
+    assert wrong not in good.source_bytes and correct in good.source_bytes
+    assert "body_patch/1995/1776/0" in good.body_patch_op_ids
+    _damage_input(finland / "source_defect_fixes_fi.yaml", "parse", monkeypatch)
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable):
+        corrigendum.apply_amendment_source_corrections(xml, "1995/1776")
+
+
+@pytest.mark.parametrize(("name", "malformed"), [
+    ("corrigendum_official_fi.jsonl", '{"amendment_id":"123/2020","correction_type":"body_text","wrong_text":"old text","correct_text":"other text","location_desc":[]}\n'),
+    ("corrigendum_retry_overlays_fi.jsonl", '{"stable_id":"x#0","amendment_id":"123/2020","patches":[[]]}\n'),
+    ("corrigendum_retry_overlays_fi.jsonl", '{"stable_id":"x#0","amendment_id":"123/2020","span_verified":"false","patches":[{"wrong_text":"old text","correct_text":"other text"}]}\n'),
+    ("corrigendum_retry_overlays_fi.jsonl", '{"stable_id":"x#0","amendment_id":"123/2020","patches":[{"wrong_text":"old text","correct_text":"other text","expected_apply_count":"many"}]}\n'),
+    ("corrigendum_retry_overlays_fi.jsonl", '{"stable_id":"x#0","amendment_id":"123/2020","patches":[{"wrong_text":"old text","correct_text":"other text"}]}\n' * 2),
+    ("corrigendum_unresolvable_fi.yaml", '- stable_id: x#0\n  evidence: {kind: []}\n'),
+    ("source_defect_fixes_fi.yaml", '- amendment_id: 123/2020\n  wrong_text: old text\n  correct_text: other text\n  correction_type: []\n'),
+    ("source_defect_fixes_fi.yaml", '- amendment_id: 123/2020\n  wrong_text: old text\n  correct_text: other text\n  expected_apply_count: many\n'),
+])
+def test_required_record_fields_cannot_coerce_wrong_shapes_to_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, malformed: str
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    assert b"first text" in _correct_synthetic_source()
+    (finland / name).write_text(malformed, encoding="utf-8")
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
+        _correct_synthetic_source()
+    assert refused.value.path == finland / name
+    assert refused.value.reason
 
 
 def _plan_2019_1497(*, strict: bool):

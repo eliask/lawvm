@@ -73,7 +73,6 @@ sk* = Finnish (relevant to LawVM), fs* = Swedish (skipped).
 """
 import difflib
 import hashlib
-import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -83,7 +82,6 @@ from collections.abc import Iterable, Iterator
 
 import Levenshtein
 from lxml import etree
-import yaml
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.ir import (
@@ -98,14 +96,22 @@ from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.core.source_witness import DigestWitness
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.corrigendum_records import (
+    OFFICIAL_ABSENT_EFFECT,
     RETRY_OVERLAYS_ABSENT_EFFECT,
     SOURCE_DEFECT_ABSENT_EFFECT,
+    UNRESOLVABLE_ABSENT_EFFECT,
+    FiRequiredDataInputUnusable,
     default_misapplied_records_path,
+    default_official_records_path,
     default_retry_overlays_path,
     default_source_defect_fixes_path,
+    default_unresolvable_overrides_path,
     load_official_records,
+    load_required_yaml_records,
+    load_retry_overlay_records,
     load_unresolvable_overlay_stable_ids,
-    require_fi_data_input,
+    require_record_text_fields,
+    stat_fi_data_input,
 )
 from lawvm.finland.metadata import _normalize_fi_parse_text as _normalize_ws_base
 
@@ -256,110 +262,76 @@ class _RetryOverlay:
 def _load_retry_overlays(path: Path | None = None) -> "dict[str, _RetryOverlay]":
     """Load retry-overlay records (default: the canonical data root).
 
-    Returns a dict keyed by overlay-targeted ``stable_id``. REQUIRED: an
-    absent file refuses with ``FiRequiredDataInputMissing`` (without the
-    overlays the raw extracted rows they replace would be applied); an
-    empty file has no overlays. Each record is validated: overlays without
-    a stable_id or with an empty patches list are dropped, and failing
-    individual records emit a typed ``_record_misapplied`` diagnostic rather
-    than aborting the whole load.
+    Required records must decode completely; unusable overlays refuse instead
+    of restoring the raw official row they were meant to replace.
     """
     target_path = path or default_retry_overlays_path()
-    require_fi_data_input(target_path, effect=RETRY_OVERLAYS_ABSENT_EFFECT)
-    overlays: "dict[str, _RetryOverlay]" = {}
-    with target_path.open(encoding="utf-8") as f:
-        for line_no, line in enumerate(f, start=1):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError as exc:
-                _record_misapplied(
-                    op_id=f"corr/retry_overlay/parse/{line_no}",
-                    amendment_id="retry_overlay_jsonl",
-                    statute_id=str(target_path.name),
-                    reason="FINLAND.CORRIGENDUM_RETRY_OVERLAY_PARSE_FAILED",
-                    surface="retry_overlay",
-                    wrong_text=line[:300],
-                    correct_text="",
-                    path=str(target_path),
-                    line_no=line_no,
-                    exc_type=type(exc).__name__,
-                    exc_msg=str(exc),
-                )
-                continue
-            stable_id = str(record.get("stable_id") or "").strip()
-            if not stable_id:
-                _record_misapplied(
-                    op_id=f"corr/retry_overlay/{line_no}/missing_stable_id",
-                    amendment_id="retry_overlay_jsonl",
-                    statute_id=str(target_path.name),
-                    reason="FINLAND.CORRIGENDUM_RETRY_OVERLAY_MISSING_STABLE_ID",
-                    surface="retry_overlay",
-                    wrong_text=str(record)[:300],
-                    correct_text="",
-                    line_no=line_no,
-                )
-                continue
-            patches_raw = record.get("patches") or []
-            patches_list: list[_RetryOverlayPatch] = []
-            for p in patches_raw:
-                w = str(p.get("wrong_text") or "").strip()
-                c = str(p.get("correct_text") or "").strip()
-                if w and c and w != c:
-                    try:
-                        eac = int(p.get("expected_apply_count") or 1)
-                    except (TypeError, ValueError):
-                        eac = 1
-                    if eac < 1:
-                        eac = 1
-                    patches_list.append(
-                        _RetryOverlayPatch(
-                            wrong_text=w, correct_text=c, expected_apply_count=eac
-                        )
-                    )
-            if not patches_list:
-                _record_misapplied(
-                    op_id=f"corr/retry_overlay/{stable_id}/empty_patches",
-                    amendment_id="retry_overlay_jsonl",
-                    statute_id=str(target_path.name),
-                    reason="FINLAND.CORRIGENDUM_RETRY_OVERLAY_EMPTY_PATCHES",
-                    surface="retry_overlay",
-                    wrong_text=stable_id,
-                    correct_text="",
-                )
-                continue
-            # Duplicate-overlay-target diagnostic: two overlays cannot target
-            # the same stable_id (the second would silently drop the first).
-            if stable_id in overlays:
-                _record_misapplied(
-                    op_id=f"corr/retry_overlay/{stable_id}/duplicate_target",
-                    amendment_id="retry_overlay_jsonl",
-                    statute_id=str(target_path.name),
-                    reason="FINLAND.CORRIGENDUM_RETRY_OVERLAY_DUPLICATE_TARGET",
-                    surface="retry_overlay",
-                    wrong_text=stable_id,
-                    correct_text="",
-                )
-                continue  # keep the first overlay
-            overlays[stable_id] = _RetryOverlay(
-                stable_id=stable_id,
-                rule_id=str(
-                    record.get("rule_id") or "FINLAND.CORR.EXTRACTION_RETRY"
-                ),
-                family=str(record.get("family") or ""),
-                amendment_id_numyr=str(record.get("amendment_id") or "").strip(),
-                source_pdf_witness=str(record.get("source_pdf_witness") or "").strip(),
-                correction_type=str(
-                    record.get("correction_type") or "johtolause"
-                ).strip()
-                or "johtolause",
-                span_verified=bool(record.get("span_verified", False)),
-                verified_at=str(record.get("verified_at") or "").strip(),
-                patches=tuple(patches_list),
+    overlays: dict[str, _RetryOverlay] = {}
+    for record_no, record in enumerate(load_retry_overlay_records(target_path), 1):
+        require_record_text_fields(
+            record, fields=("stable_id", "amendment_id"), path=target_path, record=record_no,
+            optional_fields=("rule_id", "family", "source_pdf_witness", "correction_type", "verified_at"),
+        )
+        if "span_verified" in record and type(record["span_verified"]) is not bool:
+            raise FiRequiredDataInputUnusable(
+                path=target_path, reason=f"record {record_no}: expected boolean span_verified"
             )
+        stable_id = record["stable_id"].strip()
+        patches_raw = record.get("patches")
+        if not stable_id or not isinstance(patches_raw, list) or not patches_raw:
+            raise FiRequiredDataInputUnusable(
+                path=target_path, reason=f"record {record_no}: expected stable_id and nonempty patches list"
+            )
+        patches_list: list[_RetryOverlayPatch] = []
+        for patch_no, patch in enumerate(patches_raw, 1):
+            if not isinstance(patch, dict):
+                raise FiRequiredDataInputUnusable(
+                    path=target_path, reason=f"record {record_no}, patch {patch_no}: expected a mapping"
+                )
+            require_record_text_fields(
+                patch, fields=("wrong_text", "correct_text"), path=target_path, record=record_no
+            )
+            wrong = patch["wrong_text"].strip()
+            correct = patch["correct_text"].strip()
+            # Text-shaped but non-executable rows remain tool-side residuals,
+            # as do unsupported official corrigenda; this is not a decode failure.
+            if not wrong or not correct or wrong == correct:
+                continue
+            eac = _required_apply_count(patch, path=target_path, record=record_no)
+            patches_list.append(_RetryOverlayPatch(wrong, correct, eac))
+        if not patches_list:
+            _record_misapplied(
+                op_id=f"corr/retry_overlay/{stable_id}/empty_patches",
+                amendment_id="retry_overlay_jsonl", statute_id=target_path.name,
+                reason="FINLAND.CORRIGENDUM_RETRY_OVERLAY_EMPTY_PATCHES",
+                surface="retry_overlay", wrong_text=stable_id, correct_text="",
+            )
+            continue
+        if stable_id in overlays:
+            raise FiRequiredDataInputUnusable(
+                path=target_path, reason=f"record {record_no}: duplicate overlay target {stable_id!r}"
+            )
+        overlays[stable_id] = _RetryOverlay(
+            stable_id=stable_id,
+            rule_id=str(record.get("rule_id") or "FINLAND.CORR.EXTRACTION_RETRY"),
+            family=str(record.get("family") or ""),
+            amendment_id_numyr=record["amendment_id"].strip(),
+            source_pdf_witness=str(record.get("source_pdf_witness") or "").strip(),
+            correction_type=str(record.get("correction_type") or "johtolause").strip() or "johtolause",
+            span_verified=bool(record.get("span_verified", False)),
+            verified_at=str(record.get("verified_at") or "").strip(),
+            patches=tuple(patches_list),
+        )
     return overlays
+
+
+def _required_apply_count(row: Mapping[str, JsonValue], *, path: Path, record: int) -> int:
+    count = row.get("expected_apply_count", 1)
+    if type(count) is not int or count < 1:
+        raise FiRequiredDataInputUnusable(
+            path=path, reason=f"record {record}: expected a positive integer expected_apply_count"
+        )
+    return count
 
 
 def _corrigendum_text_replace_op(
@@ -2464,10 +2436,17 @@ class CorrigendumPatchTable:
         inputs they exercise.
         """
         table = cls()
-        rows = load_official_records()
-        source_defect_path = require_fi_data_input(
-            default_source_defect_fixes_path(), effect=SOURCE_DEFECT_ABSENT_EFFECT
-        )
+        official_path = default_official_records_path()
+        rows = load_official_records(official_path)
+        # Tooling also reads unextracted official evidence rows. A replay
+        # table requires patch-shaped records at this receiving boundary.
+        for record_no, row in enumerate(rows, 1):
+            require_record_text_fields(
+                row, fields=("amendment_id", "correction_type", "wrong_text", "correct_text"),
+                path=official_path, record=record_no,
+                optional_fields=("stable_id", "source_pdf", "statute_id", "location_desc"),
+            )
+        source_defect_path = default_source_defect_fixes_path()
 
         # Deduplicate: ellipsis style variants (… vs ...) from different extractors
         # that agree on (amendment_id, corr_type, wrong_norm, correct_norm) are the
@@ -2843,86 +2822,66 @@ class CorrigendumPatchTable:
         # rows here ONLY apply to amendments that have no upstream Finlex
         # corrigendum; the file has been curated to exclude upstream
         # retries (which moved to ``corrigendum_retry_overlays_fi.jsonl``).
-        try:
-            entries = yaml.safe_load(source_defect_path.read_text(encoding="utf-8")) or []
-            manual_seen: set[str] = set()
-            for i, entry in enumerate(entries):
-                amendment_id_numyr = str(entry.get("amendment_id", "")).strip()
-                wrong = str(entry.get("wrong_text", "")).strip()
-                correct = str(entry.get("correct_text", "")).strip()
-                corr_type = str(entry.get("correction_type", "johtolause")).strip()
-                if not (amendment_id_numyr and wrong and correct and wrong != correct):
-                    continue
-                amendment_id = _to_grafter_mid(amendment_id_numyr)
-                if amendment_id is None:
-                    continue
-                # Apply-cardinality invariant: patches that target exactly
-                # one byte span leave this at the default 1; table-row or
-                # repeat-pattern fixes opt in to N>1 explicitly. Loader-
-                # tolerant — missing field default 1 preserves all current
-                # patch behaviour.
-                try:
-                    eac = int(entry.get("expected_apply_count") or 1)
-                except (TypeError, ValueError):
-                    eac = 1
-                if eac < 1:
-                    eac = 1
-                wrong_norm = _WHITESPACE_RE.sub(" ", _normalize_ws(_ell_re.sub("…", wrong))).strip()
-                correct_norm = _WHITESPACE_RE.sub(" ", _normalize_ws(_ell_re.sub("…", correct))).strip()
-                # body_text corrections go to a separate dict — not johtolause
-                if corr_type == "body_text":
-                    if _contains_same_text_family(
-                        amendment_id,
-                        corr_type,
-                        wrong_norm,
-                        correct_norm,
-                    ):
-                        continue
-                    if amendment_id not in table._body_patches:
-                        table._body_patches[amendment_id] = []
-                    table._body_patches[amendment_id].append((wrong, correct, ""))
-                    _kept_text_pairs.setdefault(amendment_id, []).append(
-                        (corr_type, wrong_norm, correct_norm)
-                    )
-                    continue
-                # First manual entry for this amendment clears DB-loaded ops.
-                # Safe because amendments in this file have no upstream
-                # corrigendum (no DB ops to wipe) — the pop is a no-op.
-                if amendment_id not in manual_seen:
-                    manual_seen.add(amendment_id)
-                    table._patches.pop(amendment_id, None)
-                op = _corrigendum_text_replace_op(
-                    op_id=f"manual/{amendment_id_numyr}/{i}",
-                    sequence=i,
-                    target=_location_to_address("johtolause", corr_type),
-                    wrong_text=wrong,
-                    correct_text=correct,
-                    source=OperationSource(
-                        statute_id=f"corr/{amendment_id_numyr}",
-                        raw_text=entry.get("notes", ""),
-                        corrected_by=amendment_id_numyr,
-                        expected_apply_count=eac,
-                    ),
-                )
-                if amendment_id not in table._patches:
-                    table._patches[amendment_id] = []
-                table._patches[amendment_id].append(op)
-        except (OSError, yaml.YAMLError) as exc:
-            # Unreadable or malformed source-defect file — DB patches still
-            # apply, but the failure must remain visible.
-            _record_misapplied(
-                op_id="corr/source_defect_yaml/load",
-                amendment_id="source_defect_yaml",
-                statute_id="source_defect_fixes_fi.yaml",
-                reason="FINLAND.CORRIGENDUM_SOURCE_DEFECT_YAML_LOAD_FAILED",
-                surface="source_defect",
-                wrong_text="",
-                correct_text="",
-                path=str(source_defect_path),
-                exc_type=type(exc).__name__,
-                exc_msg=str(exc),
-                fallback="db_only",
+        entries = load_required_yaml_records(source_defect_path, effect=SOURCE_DEFECT_ABSENT_EFFECT)
+        manual_seen: set[str] = set()
+        for i, entry in enumerate(entries):
+            require_record_text_fields(
+                entry, fields=("amendment_id", "wrong_text", "correct_text"),
+                path=source_defect_path, record=i + 1,
+                optional_fields=("correction_type", "notes"),
             )
+            amendment_id_numyr = str(entry.get("amendment_id", "")).strip()
+            wrong = str(entry.get("wrong_text", "")).strip()
+            correct = str(entry.get("correct_text", "")).strip()
+            corr_type = str(entry.get("correction_type", "johtolause")).strip()
+            if not (amendment_id_numyr and wrong and correct and wrong != correct):
+                raise FiRequiredDataInputUnusable(
+                    path=source_defect_path, reason=f"record {i + 1}: expected amendment_id and distinct nonempty text"
+                )
+            amendment_id = _to_grafter_mid(amendment_id_numyr)
+            if amendment_id is None:
+                continue
+            eac = _required_apply_count(entry, path=source_defect_path, record=i + 1)
+            wrong_norm = _WHITESPACE_RE.sub(" ", _normalize_ws(_ell_re.sub("…", wrong))).strip()
+            correct_norm = _WHITESPACE_RE.sub(" ", _normalize_ws(_ell_re.sub("…", correct))).strip()
+            # body_text corrections go to a separate dict — not johtolause
+            if corr_type == "body_text":
+                if _contains_same_text_family(
+                    amendment_id,
+                    corr_type,
+                    wrong_norm,
+                    correct_norm,
+                ):
+                    continue
+                if amendment_id not in table._body_patches:
+                    table._body_patches[amendment_id] = []
+                table._body_patches[amendment_id].append((wrong, correct, ""))
+                _kept_text_pairs.setdefault(amendment_id, []).append(
+                    (corr_type, wrong_norm, correct_norm)
+                )
+                continue
+            # First manual entry for this amendment clears DB-loaded ops.
+            # Safe because amendments in this file have no upstream
+            # corrigendum (no DB ops to wipe) — the pop is a no-op.
+            if amendment_id not in manual_seen:
+                manual_seen.add(amendment_id)
+                table._patches.pop(amendment_id, None)
+            op = _corrigendum_text_replace_op(
+                op_id=f"manual/{amendment_id_numyr}/{i}",
+                sequence=i,
+                target=_location_to_address("johtolause", corr_type),
+                wrong_text=wrong,
+                correct_text=correct,
+                source=OperationSource(
+                    statute_id=f"corr/{amendment_id_numyr}",
+                    raw_text=entry.get("notes", ""),
+                    corrected_by=amendment_id_numyr,
+                    expected_apply_count=eac,
+                ),
+            )
+            if amendment_id not in table._patches:
+                table._patches[amendment_id] = []
+            table._patches[amendment_id].append(op)
 
         table._loaded = True
         return table
@@ -3225,7 +3184,23 @@ class CorrigendumPatchTable:
 # Module-level singleton (lazy, safe for asyncio single-threaded use)
 # ---------------------------------------------------------------------------
 
-_PATCH_TABLE: CorrigendumPatchTable | None = None
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _CorrectionInputState:
+    path: Path
+    device: int
+    inode: int
+    size: int
+    modified_ns: int
+    changed_ns: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _PatchTableCache:
+    inputs: tuple[_CorrectionInputState, ...]
+    table: CorrigendumPatchTable
+
+
+_PATCH_TABLE: _PatchTableCache | None = None
 
 # Module-level accumulator for misapplied/ambiguous corrigendum ops.
 # Populated by patch_source_xml / patch_source_body_xml during replay.
@@ -3262,12 +3237,7 @@ MISAPPLY_REASONS: frozenset[str] = frozenset(
         "FINLAND.INLINE_CORRIGENDUM_MISSING_WRONG_TEXT",
         "FINLAND.CORRIGENDUM_ADD_EMPTY_BODY",
         "FINLAND.CORRIGENDUM_ADD_UNSUPPORTED",
-        # Carrier-load failures (YAML / overlay JSONL).
-        "FINLAND.CORRIGENDUM_SOURCE_DEFECT_YAML_LOAD_FAILED",
-        "FINLAND.CORRIGENDUM_RETRY_OVERLAY_PARSE_FAILED",
-        "FINLAND.CORRIGENDUM_RETRY_OVERLAY_MISSING_STABLE_ID",
         "FINLAND.CORRIGENDUM_RETRY_OVERLAY_EMPTY_PATCHES",
-        "FINLAND.CORRIGENDUM_RETRY_OVERLAY_DUPLICATE_TARGET",
         "FINLAND.CORRIGENDUM_EFFECTIVE_DATE_NOT_YET_REACHED",
         # Closed-set self-enforcement: emitting these means a caller
         # passed an unrecognised reason/surface; the record still lands.
@@ -3376,11 +3346,30 @@ def _record_misapplied(
 
 
 def get_patch_table() -> CorrigendumPatchTable:
-    """Return the module-level CorrigendumPatchTable, loading on first call."""
+    """Reuse only the table derived from the current required input files.
+
+    One stat per input on a warm call; changed paths or file state reload,
+    and missing/unusable inputs refuse even after a successful prior load.
+    """
     global _PATCH_TABLE
-    if _PATCH_TABLE is None:
-        _PATCH_TABLE = CorrigendumPatchTable.load_from_source()
-    return _PATCH_TABLE
+    inputs: list[_CorrectionInputState] = []
+    for path, effect in (
+        (default_official_records_path(), OFFICIAL_ABSENT_EFFECT),
+        (default_retry_overlays_path(), RETRY_OVERLAYS_ABSENT_EFFECT),
+        (default_unresolvable_overrides_path(), UNRESOLVABLE_ABSENT_EFFECT),
+        (default_source_defect_fixes_path(), SOURCE_DEFECT_ABSENT_EFFECT),
+    ):
+        state = stat_fi_data_input(path, effect=effect)
+        inputs.append(_CorrectionInputState(
+            path=path, device=state.st_dev, inode=state.st_ino, size=state.st_size,
+            modified_ns=state.st_mtime_ns, changed_ns=state.st_ctime_ns,
+        ))
+    current_inputs = tuple(inputs)
+    if _PATCH_TABLE is None or _PATCH_TABLE.inputs != current_inputs:
+        _PATCH_TABLE = _PatchTableCache(
+            inputs=current_inputs, table=CorrigendumPatchTable.load_from_source()
+        )
+    return _PATCH_TABLE.table
 
 
 def reset_patch_table() -> None:
