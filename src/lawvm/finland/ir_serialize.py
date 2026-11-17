@@ -27,7 +27,7 @@ Versioning: the ``ir_format_version`` field on the wrapper metadata
 (not inside individual nodes) tracks schema evolution. Current v1.
 
 Used by:
-  - ``data/finland/attachment_ir/`` — git-tracked canonical IR for
+  - ``data/finland/attachment_ir/`` — checked canonical IR for
     Finlex attachment PDFs, keyed by (statute_id, pdf_name).
   - Future: OCR'd statutes, scanned-source frontends.
 """
@@ -40,6 +40,7 @@ from typing import Any
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.corpus_store import resolve_data_path
 
 IR_FORMAT_VERSION = 1
 
@@ -97,18 +98,27 @@ def ir_from_json_str(s: str) -> IRNode:
 
 
 # ---------------------------------------------------------------------------
-# Canonical file store (git-tracked)
+# Canonical file store (under the canonical data root; not git-tracked)
 # ---------------------------------------------------------------------------
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
-_ATTACHMENT_IR_DIR = _REPO_ROOT / "data" / "finland" / "attachment_ir"
+
+def attachment_ir_store_dir() -> Path:
+    """Checked attachment IR store under the canonical data root.
+
+    OPTIONAL replay input: the replay fold does not consume attachment
+    supplements.  When the store is absent, supplements are parsed live from
+    the selected PDF bytes and the replay records the observation
+    ``FI.ATTACHMENT_IR_STORE_ABSENT``; a stored IR can differ from a live
+    parse, so the absence must stay visible.
+    """
+    return resolve_data_path("finland", "attachment_ir")
 
 
 def attachment_ir_path(statute_id: str, pdf_name: str) -> Path:
-    """Canonical path for a git-tracked attachment IR file."""
+    """Canonical path for one stored attachment IR file."""
     safe_sid = statute_id.replace("/", "_")
     safe_pdf = pdf_name.replace("/", "_").replace(".pdf", ".json")
-    return _ATTACHMENT_IR_DIR / safe_sid / safe_pdf
+    return attachment_ir_store_dir() / safe_sid / safe_pdf
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -255,18 +265,22 @@ def store_attachment_ir(
 
 def list_stored_attachment_irs() -> list[Path]:
     """List all canonical attachment IR files in the store."""
-    if not _ATTACHMENT_IR_DIR.exists():
+    store = attachment_ir_store_dir()
+    if not store.exists():
         return []
-    return sorted(_ATTACHMENT_IR_DIR.rglob("*.json"))
+    return sorted(store.rglob("*.json"))
 
 
 # ---------------------------------------------------------------------------
 # Content-addressed runtime cache (non-git; speed only)
 # ---------------------------------------------------------------------------
 
-_CACHE_DIR = (
-    _REPO_ROOT / "data" / "finland" / ".attachment_ir_cache"
-)
+def attachment_ir_cache_dir() -> Path:
+    """Content-addressed memo of live attachment parses, keyed by PDF sha256.
+
+    Not a replay input: a miss re-runs the same live parse.
+    """
+    return resolve_data_path("finland", ".attachment_ir_cache")
 
 
 def load_cached_ir(pdf_bytes: bytes) -> tuple[IRNode, dict[str, Any]] | None:
@@ -279,7 +293,7 @@ def load_cached_ir(pdf_bytes: bytes) -> tuple[IRNode, dict[str, Any]] | None:
     import hashlib
 
     key = hashlib.sha256(pdf_bytes).hexdigest()
-    path = _CACHE_DIR / f"{key}.json"
+    path = attachment_ir_cache_dir() / f"{key}.json"
     if not path.exists():
         return None
     try:
@@ -303,8 +317,9 @@ def store_cached_ir(
     from datetime import date
 
     key = hashlib.sha256(pdf_bytes).hexdigest()
-    _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    path = _CACHE_DIR / f"{key}.json"
+    cache_dir = attachment_ir_cache_dir()
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    path = cache_dir / f"{key}.json"
     meta: dict[str, Any] = {
         "pdf_name": pdf_name,
         "source_ref": source_ref,

@@ -189,6 +189,8 @@ class ReplayPlan:
     oracle_suspect: str
     base_source_correction_op_ids: tuple[str, ...] = ()
     amendment_selection_residuals: tuple[AmendmentSourcePathology, ...] = ()
+    # Observations about OPTIONAL data inputs the plan was built without.
+    data_input_findings: tuple[Finding, ...] = ()
     expression_lane: FinlandExpressionLane | None = None
     base_expression_source_pair: FinlandExpressionSourcePair | None = None
     # Evidence-only raw payload IR captured before FI structure is projected
@@ -1154,6 +1156,7 @@ def prepare_replay_plan(
     # traces through master.ctx as part of the standard replay plan —
     # existing tests that build StatuteContext indirectly continue to
     # receive an empty tuple.
+    data_input_findings: list[Finding] = []
     if include_attachment_supplements:
         from lawvm.finland.attachment_ir import (
             build_attachment_ir_supplements,
@@ -1162,6 +1165,12 @@ def prepare_replay_plan(
 
         att_links = extract_attachment_pdf_links(orig_bytes)
         if att_links:
+            attachment_store_finding = build_attachment_ir_store_absent_finding(
+                parent_id=parent_id,
+                pdf_names=tuple(link.pdf_name for link in att_links),
+            )
+            if attachment_store_finding is not None:
+                data_input_findings.append(attachment_store_finding)
             att_supplements = build_attachment_ir_supplements(
                 cs=corpus,
                 sid=parent_id,
@@ -1240,6 +1249,7 @@ def prepare_replay_plan(
         oracle_suspect=oracle_suspect or "",
         base_source_correction_op_ids=tuple(base_source_correction_op_ids),
         amendment_selection_residuals=tuple(amendment_selection_residuals),
+        data_input_findings=tuple(data_input_findings),
         expression_lane=expression_lane,
         base_expression_source_pair=base_expression_source_pair,
         base_expression_payload_source_ir=base_expression_payload_source_ir,
@@ -1262,6 +1272,38 @@ def populate_replay_meta(
             "lineage": plan.amendment_records,
             "oracle_suspect": plan.oracle_suspect or "",
         }
+    )
+
+
+def build_attachment_ir_store_absent_finding(
+    *,
+    parent_id: str,
+    pdf_names: tuple[str, ...],
+) -> Finding | None:
+    """Observe a statute whose attachment supplements cannot use the IR store.
+
+    The store is an OPTIONAL input: the fold does not consume supplements, so
+    replay stays lenient (strict too), but a stored IR can differ from a live
+    parse of the same PDF, so the reader is told the projection was parsed live.
+    """
+    from lawvm.corpus_store import resolve_data_path
+    from lawvm.finland.ir_serialize import attachment_ir_store_dir
+
+    store = attachment_ir_store_dir()
+    if store.is_dir():
+        return None
+    return Finding(
+        kind="FI.ATTACHMENT_IR_STORE_ABSENT",
+        role=OBSERVATION_ROLE,
+        stage="prepare_replay_plan",
+        blocking=False,
+        source_statute=parent_id,
+        detail={
+            "store_path": str(store),
+            "resolution_root": str(resolve_data_path()),
+            "attachment_pdfs": list(pdf_names),
+            "disposition": "parsed_live_from_selected_pdf_bytes",
+        },
     )
 
 

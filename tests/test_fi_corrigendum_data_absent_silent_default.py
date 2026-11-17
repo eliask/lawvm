@@ -10,7 +10,8 @@ corrigendum for amendment 2022/661 (johtolause "17 §:ään uusi 3, 5 ja 6
 momentti" -> "uusi 2, 3, 5 ja 6 momentti"), so section 17 lost its second
 subsection with no error and no finding.
 
-Each REQUIRED input is now refused by name when absent.
+Each REQUIRED input is now refused by name when absent; the OPTIONAL attachment
+IR store records a named finding on the replay result.
 """
 
 from pathlib import Path
@@ -174,3 +175,75 @@ def test_missing_required_input_refuses_replay_in_every_profile(
         _replay_2019_1497_base(strict=strict)
 
     assert refused.value.path == finland.resolve() / "corrigendum_official_fi.jsonl"
+
+
+def _plan_2019_1497(*, strict: bool):
+    """The production replay planner with the collaborators ``replay_xml`` passes it.
+
+    A full ``replay_xml`` of 2019/1497 currently ends in the inherited
+    transparent-family assembly refusal, so the plan (which ``replay_xml``
+    forwards into its findings) is the observed product here.
+    """
+    from lawvm.corpus_store import get_corpus_store
+    from lawvm.finland.amendment_selection import resolve_applicable_amendment_records
+    from lawvm.finland.corpus import get_consolidated_oracle_suspect
+    from lawvm.finland.helpers import _fi_label_postprocessor
+    from lawvm.finland.ops import get_replay_profile
+    from lawvm.finland.replay_pipeline import prepare_replay_plan
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
+    return prepare_replay_plan(
+        "2019/1497",
+        mode="legal_pit",
+        strict_profile=default_finland_strict_profile() if strict else None,
+        corpus=get_corpus_store(readonly=True),
+        stop_before="2020/758",
+        label_postprocessor=_fi_label_postprocessor,
+        get_replay_profile=get_replay_profile,
+        resolve_applicable_amendment_records=resolve_applicable_amendment_records,
+        get_consolidated_oracle_suspect=get_consolidated_oracle_suspect,
+        extract_inline_corrections=corrigendum.extract_inline_corrections,
+    )
+
+
+@pytest.fixture(scope="module")
+def shared_attachment_parse_cache(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return tmp_path_factory.mktemp("attachment_ir_cache")
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize("store_present", [False, True])
+def test_absent_attachment_ir_store_is_a_named_replay_observation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    shared_attachment_parse_cache: Path,
+    store_present: bool,
+    strict: bool,
+) -> None:
+    """OPTIONAL input: the plan stays lenient (strict too) and names the absent store.
+
+    The replay fold does not consume attachment supplements, so legal state is
+    unchanged; the observation tells the reader the supplements were parsed
+    live instead of read from the store.
+    """
+    _read_2022_661()  # skip cleanly when the farchive is absent
+    finland = _canonical_root_for_replay(tmp_path, monkeypatch)
+    # Share one content-addressed parse memo across the parameters: it only
+    # saves re-parsing the same PDF bytes live.
+    (finland / ".attachment_ir_cache").symlink_to(shared_attachment_parse_cache)
+    if store_present:
+        (finland / "attachment_ir").mkdir()
+
+    plan = _plan_2019_1497(strict=strict)
+
+    assert plan.ctx.attachment_supplements  # supplements were still built
+    observed = [f for f in plan.data_input_findings if f.kind == "FI.ATTACHMENT_IR_STORE_ABSENT"]
+    if store_present:
+        assert observed == []
+        return
+    assert len(observed) == 1
+    finding = observed[0]
+    assert finding.role == "observation" and finding.blocking is False
+    assert finding.source_statute == "2019/1497"
+    assert finding.detail["store_path"] == str(finland.resolve() / "attachment_ir")
+    assert finding.detail["attachment_pdfs"]

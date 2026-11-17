@@ -521,6 +521,7 @@ def replay_xml(
                 parent_id=parent_id,
             )
         )
+        signals.findings.extend(plan.data_input_findings)
         _replay_print(f"Master {parent_id} rehydrated. Title: {plan.ctx.title}")
         stop_before_notice = build_stop_before_replay_notice(stop_before, plan.amendment_records)
         if stop_before_notice is not None:

@@ -3,7 +3,7 @@
 //   uv run python scripts/generate_viewer_finding_catalog.py
 // or the matching registry ratchet test.
 window.LAWVM_FINDING_CATALOG = {
-  "count": 435,
+  "count": 436,
   "findings": {
     "APPLY.ATOMIC_SUBSECTION_RELABEL_EXPIRED_TERMINAL_CONSUMED": {
       "description": "an atomic subsection relabel consumed one occupied terminal slot whose exact typed replay-history owner had expired",
@@ -2116,6 +2116,14 @@ window.LAWVM_FINDING_CATALOG = {
       "owner": "apply_op_closure_sweeps",
       "phase": "apply",
       "role": "violation"
+    },
+    "FI.ATTACHMENT_IR_STORE_ABSENT": {
+      "description": "the checked attachment IR store was absent under the data root; attachment supplements were parsed live from the PDF bytes",
+      "enforcement": "warn",
+      "family": "projection_drift",
+      "owner": "attachment_ir",
+      "phase": "prepare_replay_plan",
+      "role": "observation"
     },
     "FI.COMMENCEMENT_PROVISION_OPERATIVE_CLAUSE_UNACCOUNTED": {
       "description": "a governed voimaantulosäännös repeal clause produced no lowerable target and was not dropped silently",
