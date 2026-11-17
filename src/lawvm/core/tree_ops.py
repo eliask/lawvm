@@ -513,107 +513,63 @@ class MissingPathError(KeyError):
     pass
 
 
-def label_index_key(node: IRNode) -> PathStep:
-    """The one label-index keying rule: ``(kind, normalized label)``.
-
-    An unlabeled node is keyed under the empty normalized label -- the label
-    its path step carries, which the traversal and ``resolve`` match.  Every
-    index builder and every incremental index splice keys nodes through this.
-    """
-    return (_kind_str(node.kind), _norm(node.label or ""))
-
-
 def build_label_index(
     tree: IRNode,
     indexed_kinds: frozenset[str] | None = None,
 ) -> LabelIndex:
     """Build label→paths index from a tree via single O(N) DFS.
 
-    Returns dict mapping :func:`label_index_key` to list of paths in DFS
-    order.  Use with find(..., label_index=idx) for O(1) lookups.  The full
-    index (``indexed_kinds=None``) answers exactly what the traversal does; a
-    restricted index answers only queries whose kind and scope kind it indexes.
+    Returns dict mapping (kind, norm_label) to list of paths in DFS order.
+    An unlabeled node is keyed under the empty normalized label, as the
+    traversal matches it.  Use with find(..., label_index=idx) for O(1)
+    lookups. A restricted index answers only when the target kind and optional
+    scope kind are both indexed.
     """
     index: LabelIndex = {}
 
     def _walk(node: IRNode, prefix: Path) -> None:
         for child in node.children:
             child_kind = _kind_str(child.kind)
-            path = prefix + ((child_kind, child.label or ""),)
+            step = (child_kind, child.label or "")
+            path = prefix + (step,)
             if indexed_kinds is None or child_kind in indexed_kinds:
-                index.setdefault(label_index_key(child), []).append(path)
+                key = (child_kind, _norm(child.label or ""))
+                index.setdefault(key, []).append(path)
             _walk(child, path)
 
     _walk(tree, ())
     return index
 
 
-_DEFAULT_PROVISION_INDEXED_KINDS: frozenset[str] = frozenset({"part", "chapter", "section"})
-_DEFAULT_PROVISION_TERMINAL_KINDS: frozenset[str] = frozenset({"section"})
-
-
-def _collect_provision_entries(
-    node: IRNode,
-    path: Path,
-    index: LabelIndex,
-    indexed_kinds: frozenset[str],
-    terminal_kinds: frozenset[str],
-) -> None:
-    kind = _kind_str(node.kind)
-    if kind in indexed_kinds:
-        index.setdefault(label_index_key(node), []).append(path)
-    if kind in terminal_kinds:
-        return
-    for child in node.children:
-        _collect_provision_entries(
-            child,
-            path + ((_kind_str(child.kind), child.label or ""),),
-            index,
-            indexed_kinds,
-            terminal_kinds,
-        )
-
-
-def collect_provision_label_index_entries(
-    node: IRNode,
-    path: Path,
-    *,
-    indexed_kinds: frozenset[str] = _DEFAULT_PROVISION_INDEXED_KINDS,
-    terminal_kinds: frozenset[str] = _DEFAULT_PROVISION_TERMINAL_KINDS,
-) -> LabelIndex:
-    """Provision-index entries of ``node`` (at ``path``) and its descendants.
-
-    The same walk and keying as :func:`build_provision_label_index`, rooted
-    at one subtree, so an incremental splice equals a rebuild.
-    """
-    index: LabelIndex = {}
-    _collect_provision_entries(node, path, index, indexed_kinds, terminal_kinds)
-    return index
-
-
 def build_provision_label_index(
     tree: IRNode,
     *,
-    indexed_kinds: frozenset[str] = _DEFAULT_PROVISION_INDEXED_KINDS,
-    terminal_kinds: frozenset[str] = _DEFAULT_PROVISION_TERMINAL_KINDS,
+    indexed_kinds: frozenset[str] = frozenset({"part", "chapter", "section"}),
+    terminal_kinds: frozenset[str] = frozenset({"section"}),
 ) -> LabelIndex:
     """Build a sparse provision-container label index.
 
     This is for hot paths that only resolve provision containers.  Sections are
     terminal for this index, so subsection/paragraph/item descendants are not
-    walked merely to discover that their kinds are not indexed.  It answers
-    what the traversal does only for queries over the indexed kinds outside
-    terminal subtrees (a section nested in a section is not indexed).
+    walked merely to discover that their kinds are not indexed. This index
+    answers queries over its indexed kinds outside terminal subtrees; a
+    section nested in another section is outside that population.
     """
     index: LabelIndex = {}
-    for child in tree.children:
-        _collect_provision_entries(
-            child,
-            ((_kind_str(child.kind), child.label or ""),),
-            index,
-            indexed_kinds,
-            terminal_kinds,
-        )
+
+    def _walk(node: IRNode, prefix: Path) -> None:
+        for child in node.children:
+            child_kind = _kind_str(child.kind)
+            step = (child_kind, child.label or "")
+            path = prefix + (step,)
+            if child_kind in indexed_kinds:
+                key = (child_kind, _norm(child.label or ""))
+                index.setdefault(key, []).append(path)
+            if child_kind in terminal_kinds:
+                continue
+            _walk(child, path)
+
+    _walk(tree, ())
     return index
 
 

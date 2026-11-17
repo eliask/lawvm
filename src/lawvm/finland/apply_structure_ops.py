@@ -87,7 +87,6 @@ from lawvm.finland.apply_runtime_support import (
     _same_norm_label,
     _snapshot_section_los_for_identity,
     _with_preserved_provision_index,
-    _with_replaced_provision_subtree_index,
 )
 from lawvm.finland.migration_ledger import migration_lower_bound_for_op
 
@@ -3652,7 +3651,6 @@ def _apply_whole_section_op(
                         )
                 absorbed_ir = state.ir
                 merged_for_replace = merged
-                absorbed_paths: tuple[tuple[tuple[str, str], ...], ...] = ()
                 if not any(child.kind is IRNodeKind.SECTION for child in ch_node.children):
                     absorption = _absorb_trailing_wrapper_sections_into_letter_suffix_chapter(
                         state,
@@ -3677,14 +3675,6 @@ def _apply_whole_section_op(
                         )
                 logger.debug("  %s → section insert via chapter merge (%s luku)", ctx_label, _target_chapter)
                 new_ir = _tops.replace_at(absorbed_ir, ch_path, merged_for_replace)
-                if not absorbed_paths:
-                    return _with_replaced_provision_subtree_index(
-                        state,
-                        new_ir,
-                        path=_tops._as_path(ch_path),
-                        old_subtree=ch_node,
-                        new_subtree=merged_for_replace,
-                    )
                 return state.with_ir(new_ir)
 
         if not profile.replace_same_numbered_section_insert:

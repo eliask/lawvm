@@ -26,8 +26,6 @@ from lawvm.core.tree_ops import (
     LabelIndex,
     Path,
     build_label_index,
-    collect_provision_label_index_entries,
-    label_index_key,
 )
 from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot, SnapshotEntry, SnapshotLookup
 from lawvm.core.semantic_types import IRNodeKind
@@ -418,123 +416,7 @@ class StatuteContext:
 # ---------------------------------------------------------------------------
 
 _PROVISION_INDEXED_KINDS: frozenset[str] = frozenset({"section", "chapter", "part"})
-_PROVISION_TERMINAL_KINDS: frozenset[str] = frozenset({"section"})
 
-
-def _subtree_insertion_positions_by_key(
-    tree: IRNode,
-    subtree_path: Path,
-    wanted_keys: frozenset[tuple[str, str]],
-) -> tuple[dict[tuple[str, str], int], bool]:
-    """Count index entries of ``wanted_keys`` that precede ``subtree_path``.
-
-    Walks and keys exactly as the provision index does (shared keying rule,
-    sections terminal), so the counts are positions in that index.
-    """
-    counts = {key: 0 for key in wanted_keys}
-    insertion_positions: dict[tuple[str, str], int] = {}
-    found_subtree = False
-
-    def _walk(current: IRNode, current_path: Path) -> None:
-        nonlocal found_subtree
-        if current_path == subtree_path:
-            found_subtree = True
-            for key, count in counts.items():
-                insertion_positions.setdefault(key, count)
-            return
-        kind = current.kind.value
-        if current_path and kind in _PROVISION_INDEXED_KINDS:
-            key = label_index_key(current)
-            if key in counts:
-                counts[key] += 1
-        if current_path and kind in _PROVISION_TERMINAL_KINDS:
-            return
-        for child in current.children:
-            child_path = current_path + ((child.kind.value, child.label or ""),)
-            _walk(child, child_path)
-
-    _walk(tree, ())
-    return insertion_positions, found_subtree
-
-
-def _replace_provision_index_subtree(
-    *,
-    tree: IRNode,
-    new_tree: IRNode,
-    provision_index: LabelIndex,
-    subtree_path: Path,
-    old_subtree: IRNode,
-    new_subtree: IRNode,
-) -> LabelIndex | None:
-    new_subtree_path = subtree_path[:-1] + ((new_subtree.kind.value, new_subtree.label or ""),)
-    # A path-only splice cannot identify which duplicate raw occurrence the
-    # writer changed. Rebuild the canonical cache in that case. This qualifies
-    # the cache update only; the tree writer already owns the mutation binding.
-    try:
-        if _tops.resolve_unique_raw_occurrence(tree, subtree_path) is not old_subtree:
-            return None
-        if _tops.resolve_unique_raw_occurrence(new_tree, new_subtree_path) is not new_subtree:
-            return None
-    except (_tops.AmbiguousLookupError, _tops.MissingPathError):
-        return None
-    old_entries = collect_provision_label_index_entries(
-        old_subtree, subtree_path,
-        indexed_kinds=_PROVISION_INDEXED_KINDS,
-        terminal_kinds=_PROVISION_TERMINAL_KINDS,
-    )
-    new_entries = collect_provision_label_index_entries(
-        new_subtree, new_subtree_path,
-        indexed_kinds=_PROVISION_INDEXED_KINDS,
-        terminal_kinds=_PROVISION_TERMINAL_KINDS,
-    )
-    changed_keys = frozenset(old_entries.keys() | new_entries.keys())
-    if not changed_keys:
-        return provision_index
-
-    next_index: LabelIndex = {}
-    first_removed_index: dict[tuple[str, str], int] = {}
-    for key, paths in provision_index.items():
-        if key not in changed_keys:
-            next_index[key] = paths
-            continue
-        old_path_set = set(old_entries[key] if key in old_entries else ())
-        if not old_path_set:
-            next_index[key] = list(paths)
-            continue
-        kept: list[Path] = []
-        for path in paths:
-            if path in old_path_set:
-                first_removed_index.setdefault(key, len(kept))
-            else:
-                kept.append(path)
-        if kept:
-            next_index[key] = kept
-        elif key in new_entries:
-            next_index[key] = []
-
-    new_only_keys = frozenset(
-        key
-        for key in new_entries
-        if key not in first_removed_index and key in provision_index
-    )
-    insertion_positions: dict[tuple[str, str], int] = {}
-    if new_only_keys:
-        insertion_positions, found_subtree = _subtree_insertion_positions_by_key(
-            tree,
-            subtree_path,
-            new_only_keys,
-        )
-        if not found_subtree:
-            return None
-
-    for key, new_paths in new_entries.items():
-        existing = list(next_index[key] if key in next_index else ())
-        insert_at = first_removed_index.get(key)
-        if insert_at is None:
-            insert_at = insertion_positions.get(key, len(existing))
-        next_index[key] = existing[:insert_at] + list(new_paths) + existing[insert_at:]
-
-    return {key: paths for key, paths in next_index.items() if paths}
 
 @dataclass
 class ReplayState:
@@ -590,41 +472,6 @@ class ReplayState:
             _indexed_snapshot=(self._indexed_snapshot if new_ir is self.ir else None),
         )
 
-    def with_replaced_provision_subtree_index(
-        self,
-        new_ir: IRNode,
-        *,
-        path: Path,
-        old_subtree: IRNode,
-        new_subtree: IRNode,
-    ) -> "ReplayState":
-        """Return a new state with a provision index updated for one subtree replacement.
-
-        This is only for exact same-path subtree replacement. Section-path and
-        duplicate-label caches are invalidated because the replacement can add,
-        remove, or relabel indexed provisions under that path.
-        """
-        if self._provision_index is None or not path:
-            return self.with_ir(new_ir)
-        next_index = _replace_provision_index_subtree(
-            tree=self.ir,
-            new_tree=new_ir,
-            provision_index=self._provision_index,
-            subtree_path=path,
-            old_subtree=old_subtree,
-            new_subtree=new_subtree,
-        )
-        if next_index is None:
-            return self.with_ir(new_ir)
-        return ReplayState(
-            ir=new_ir,
-            revision=self.revision + 1,
-            _provision_index=next_index,
-            _duplicate_section_labels=None,
-            _section_path_cache=None,
-            _indexed_snapshot=(self._indexed_snapshot if new_ir is self.ir else None),
-        )
-
     @property
     def snapshot_rev(self) -> int:
         """Compatibility alias for elaboration snapshot freshness."""
@@ -644,7 +491,6 @@ class ReplayState:
             self._provision_index = _tops.build_provision_label_index(
                 self.ir,
                 indexed_kinds=_PROVISION_INDEXED_KINDS,
-                terminal_kinds=_PROVISION_TERMINAL_KINDS,
             )
         return self._provision_index
 

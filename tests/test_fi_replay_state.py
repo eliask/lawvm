@@ -27,7 +27,7 @@ def _body(*children: IRNode) -> IRNode:
     return IRNode(kind=IRNodeKind.BODY, children=children)
 
 
-def test_replaced_provision_subtree_index_matches_full_rebuild_with_duplicate_labels() -> None:
+def test_structural_replacement_preserves_duplicate_label_preorder() -> None:
     body = _body(
         _chap("1", _sec("2")),
         _chap("2", _sec("1")),
@@ -37,16 +37,10 @@ def test_replaced_provision_subtree_index_matches_full_rebuild_with_duplicate_la
     assert state.provision_index
 
     chapter_path = (("chapter", "2"),)
-    old_chapter = _tops.resolve_required(body, chapter_path)
     new_chapter = _chap("2", _sec("1"), _sec("2"))
     new_ir = _tops.replace_at(body, chapter_path, new_chapter)
 
-    updated = state.with_replaced_provision_subtree_index(
-        new_ir,
-        path=chapter_path,
-        old_subtree=old_chapter,
-        new_subtree=new_chapter,
-    )
+    updated = state.with_ir(new_ir)
 
     assert updated.provision_index == ReplayState(ir=new_ir).provision_index
     assert updated.provision_index[("section", "2")] == [
@@ -56,53 +50,40 @@ def test_replaced_provision_subtree_index_matches_full_rebuild_with_duplicate_la
     ]
 
 
-def test_replaced_provision_subtree_index_falls_back_when_index_is_not_primed() -> None:
+def test_structural_replacement_builds_canonical_index_when_unprimed() -> None:
     body = _body(_chap("1", _sec("1")))
     state = ReplayState(ir=body)
     chapter_path = (("chapter", "1"),)
-    old_chapter = _tops.resolve_required(body, chapter_path)
     new_chapter = _chap("1", _sec("1"), _sec("2"))
     new_ir = _tops.replace_at(body, chapter_path, new_chapter)
 
-    updated = state.with_replaced_provision_subtree_index(
-        new_ir,
-        path=chapter_path,
-        old_subtree=old_chapter,
-        new_subtree=new_chapter,
-    )
+    updated = state.with_ir(new_ir)
 
     assert updated.provision_index == ReplayState(ir=new_ir).provision_index
 
 
-def test_replaced_provision_subtree_index_uses_replacement_root_label() -> None:
+def test_structural_replacement_uses_replacement_root_label() -> None:
     body = _body(_chap("1", _sec("1")))
     state = ReplayState(ir=body)
     assert state.provision_index
 
     old_path = (("chapter", "1"),)
-    old_chapter = _tops.resolve_required(body, old_path)
     new_chapter = _chap("2", _sec("1"))
     new_ir = _tops.replace_at(body, old_path, new_chapter)
 
-    updated = state.with_replaced_provision_subtree_index(
-        new_ir,
-        path=old_path,
-        old_subtree=old_chapter,
-        new_subtree=new_chapter,
-    )
+    updated = state.with_ir(new_ir)
 
     assert updated.provision_index == ReplayState(ir=new_ir).provision_index
     assert updated.resolve((("chapter", "1"), ("section", "1"))) is None
     assert updated.resolve((("chapter", "2"), ("section", "1"))) is not None
 
 
-def test_replaced_provision_subtree_index_treats_sections_as_terminal() -> None:
+def test_structural_replacement_treats_sections_as_terminal() -> None:
     body = _body(_chap("1", _sec("1")))
     state = ReplayState(ir=body)
     assert state.provision_index
 
     section_path = (("chapter", "1"), ("section", "1"))
-    old_section = _tops.resolve_required(body, section_path)
     nested_section = IRNode(kind=IRNodeKind.SECTION, label="99")
     new_section = IRNode(
         kind=IRNodeKind.SECTION,
@@ -111,34 +92,24 @@ def test_replaced_provision_subtree_index_treats_sections_as_terminal() -> None:
     )
     new_ir = _tops.replace_at(body, section_path, new_section)
 
-    updated = state.with_replaced_provision_subtree_index(
-        new_ir,
-        path=section_path,
-        old_subtree=old_section,
-        new_subtree=new_section,
-    )
+    updated = state.with_ir(new_ir)
 
     assert updated.provision_index == ReplayState(ir=new_ir).provision_index
     assert ("section", "99") not in updated.provision_index
 
 
-def test_replaced_provision_subtree_index_falls_back_when_changed_path_is_not_live() -> None:
+def test_tree_replacement_clears_removed_provision_paths() -> None:
     body = _body(_chap("1", _sec("1")))
     state = ReplayState(ir=body)
     assert state.provision_index
 
-    old_path = (("chapter", "1"),)
-    old_chapter = _tops.resolve_required(body, old_path)
     new_ir = _body()
 
-    updated = state.with_replaced_provision_subtree_index(
-        new_ir,
-        path=old_path,
-        old_subtree=old_chapter,
-        new_subtree=old_chapter,
-    )
+    updated = state.with_ir(new_ir)
 
     assert updated.provision_index == ReplayState(ir=new_ir).provision_index
+    assert updated.find_section_path("1", "1") is None
+    assert state.find_section_path("1", "1") == (("chapter", "1"), ("section", "1"))
 
 
 def test_preserved_provision_index_dead_section_path_rebuilds_on_lookup() -> None:
@@ -183,22 +154,16 @@ def _unlabeled(kind: IRNodeKind, *children: IRNode) -> IRNode:
     return IRNode(kind=kind, label=None, children=children)
 
 
-def _splice(body: IRNode, path: tuple[tuple[str, str], ...], new_subtree: IRNode) -> tuple[ReplayState, IRNode]:
+def _replace_subtree(body: IRNode, path: tuple[tuple[str, str], ...], new_subtree: IRNode) -> tuple[ReplayState, IRNode]:
     state = ReplayState(ir=body)
     assert state.provision_index is not None
-    old_subtree = _tops.resolve_required(body, path)
     new_ir = _tops.replace_at(body, path, new_subtree)
-    updated = state.with_replaced_provision_subtree_index(
-        new_ir,
-        path=path,
-        old_subtree=old_subtree,
-        new_subtree=new_subtree,
-    )
+    updated = state.with_ir(new_ir)
     return updated, new_ir
 
 
-def test_spliced_provision_index_keys_unlabeled_nodes_as_the_rebuild_does() -> None:
-    """The splice and rebuild share one keying rule for unlabeled nodes."""
+def test_structural_replacement_provision_index_keys_unlabeled_nodes_as_the_rebuild_does() -> None:
+    """Structural updates retain the canonical unlabeled-node population."""
     chapter_path = (("chapter", "2"),)
     cases = [
         # adds an unlabeled section
@@ -213,20 +178,20 @@ def test_spliced_provision_index_keys_unlabeled_nodes_as_the_rebuild_does() -> N
         ),
     ]
     for body, new_chapter in cases:
-        updated, new_ir = _splice(body, chapter_path, new_chapter)
+        updated, new_ir = _replace_subtree(body, chapter_path, new_chapter)
         rebuilt = ReplayState(ir=new_ir)
         assert updated.provision_index == rebuilt.provision_index
         assert updated.find("section", ".") == rebuilt.find("section", ".") == _tops.find(new_ir, "section", ".")
 
 
-def test_spliced_provision_index_keeps_a_section_nested_in_a_section_out_of_position_counts() -> None:
-    """Insertion positions count the index's own entries: sections are terminal."""
+def test_structural_replacement_excludes_section_descendants_from_sparse_queries() -> None:
+    """Nested sections stay outside the sparse provision population."""
     body = _body(
         IRNode(kind=IRNodeKind.SECTION, label="1", children=(_sub("1", _sec("5")),)),
         _chap("2", _sec("1")),
         _chap("3", _sec("5")),
     )
-    updated, new_ir = _splice(body, (("chapter", "2"),), _chap("2", _sec("1"), _sec("5")))
+    updated, new_ir = _replace_subtree(body, (("chapter", "2"),), _chap("2", _sec("1"), _sec("5")))
     assert updated.provision_index == ReplayState(ir=new_ir).provision_index
     assert updated.provision_index[("section", "5")] == [
         (("chapter", "2"), ("section", "5")),
@@ -235,13 +200,13 @@ def test_spliced_provision_index_keeps_a_section_nested_in_a_section_out_of_posi
 
 
 @pytest.mark.parametrize("other_label", ["2", "2."], ids=["raw_duplicate", "normalized_collision"])
-def test_spliced_index_preserves_duplicate_paths_and_scoped_preorder(other_label: str) -> None:
+def test_structural_replacement_index_preserves_duplicate_paths_and_scoped_preorder(other_label: str) -> None:
     body = _body(
         _chap("2", _unlabeled(IRNodeKind.SECTION), _sec("1")),
         _chap(other_label, _unlabeled(IRNodeKind.SECTION), _sec("2")),
     )
     replacement = _chap("2", _unlabeled(IRNodeKind.SECTION), _sec("3"))
-    updated, new_ir = _splice(body, (("chapter", "2"),), replacement)
+    updated, new_ir = _replace_subtree(body, (("chapter", "2"),), replacement)
     cold = ReplayState(ir=new_ir)
     assert updated.provision_index == cold.provision_index
     expected = [
@@ -253,31 +218,70 @@ def test_spliced_index_preserves_duplicate_paths_and_scoped_preorder(other_label
     assert updated.find("section", "2", "chapter", "2") == (("chapter", other_label), ("section", "2"))
 
 
-def test_spliced_index_preserves_unlabeled_duplicate_multiplicity_within_subtree() -> None:
+def test_structural_replacement_index_preserves_unlabeled_duplicate_multiplicity_within_subtree() -> None:
     body = _body(_chap("2", _unlabeled(IRNodeKind.SECTION), _unlabeled(IRNodeKind.SECTION)))
     replacement = _chap("2", *(_unlabeled(IRNodeKind.SECTION) for _ in range(3)))
-    updated, new_ir = _splice(body, (("chapter", "2"),), replacement)
+    updated, new_ir = _replace_subtree(body, (("chapter", "2"),), replacement)
     assert updated.provision_index == ReplayState(ir=new_ir).provision_index
     assert updated.provision_index[("section", "")] == [(("chapter", "2"), ("section", ""))] * 3
     with pytest.raises(_tops.AmbiguousLookupError):
         _tops.find_unique(new_ir, "section", ".", label_index=updated.provision_index)
 
 
-def test_spliced_index_rebuilds_when_relabeling_creates_a_duplicate_container() -> None:
+def test_structural_replacement_preserves_relabelled_duplicate_containers() -> None:
     body = _body(_chap("1", _sec("1")), _chap("2", _sec("2")))
-    updated, new_ir = _splice(body, (("chapter", "1"),), _chap("2", _sec("3")))
+    updated, new_ir = _replace_subtree(body, (("chapter", "1"),), _chap("2", _sec("3")))
     assert updated.provision_index == ReplayState(ir=new_ir).provision_index
     assert updated.provision_index[("chapter", "2")] == [(("chapter", "2"),)] * 2
     assert updated.find("section", "2", "chapter", "2") == (("chapter", "2"), ("section", "2"))
 
 
-def test_spliced_index_does_not_publish_descendants_of_an_unlabeled_section() -> None:
+def test_structural_replacement_index_does_not_publish_descendants_of_an_unlabeled_section() -> None:
     body = _body(_chap("2", _sec("1")))
     replacement = _chap("2", _unlabeled(IRNodeKind.SECTION, _sec("99")))
-    updated, new_ir = _splice(body, (("chapter", "2"),), replacement)
+    updated, new_ir = _replace_subtree(body, (("chapter", "2"),), replacement)
     assert updated.provision_index == ReplayState(ir=new_ir).provision_index
     assert updated.find("section", ".") == (("chapter", "2"), ("section", ""))
     assert updated.find("section", "99") is None
+
+
+@pytest.mark.parametrize(
+    "host_kind,host_label",
+    [(IRNodeKind.CHAPTER, "2"), (IRNodeKind.SECTION, "2"), (IRNodeKind.SECTION, None)],
+    ids=["nonterminal", "terminal", "unlabeled_terminal"],
+)
+@pytest.mark.parametrize(
+    "replacement_kind", [IRNodeKind.SUBSECTION, IRNodeKind.CHAPTER],
+    ids=["same_kind", "changed_kind"],
+)
+def test_structural_replacement_respects_enclosing_terminal_population(
+    host_kind: IRNodeKind, host_label: str | None, replacement_kind: IRNodeKind,
+) -> None:
+    body = _body(IRNode(
+        kind=host_kind, label=host_label, children=(_sub("1", _sec("99")),),
+    ))
+    state = ReplayState(ir=body)
+    assert state.provision_index
+    host_path = ((host_kind.value, host_label or ""),)
+    expected_old = host_path + (("subsection", "1"), ("section", "99"))
+    assert state.find("section", "99") == (
+        expected_old if host_kind is IRNodeKind.CHAPTER else None
+    )
+    replacement = IRNode(kind=replacement_kind, label="1", children=(_sec("100"),))
+    new_ir = _tops.replace_at(body, host_path + (("subsection", "1"),), replacement)
+
+    updated = state.with_ir(new_ir)
+
+    expected_new = host_path + ((replacement_kind.value, "1"), ("section", "100"))
+    assert updated.find("section", "100") == (
+        expected_new if host_kind is IRNodeKind.CHAPTER else None
+    )
+    assert updated.find("section", "99") is None
+    assert updated.provision_index == ReplayState(ir=new_ir).provision_index
+    assert updated.revision == state.revision + 1
+    assert state.find("section", "99") == (
+        expected_old if host_kind is IRNodeKind.CHAPTER else None
+    )
 
 
 @pytest.mark.parametrize("strict", [False, True], ids=["compatibility", "strict"])
