@@ -543,10 +543,20 @@ def verify_required_effect_influence_discharges(
                 ),
                 [],
             ).append(offer)
+        ordered_offers = sorted(
+            offers,
+            key=lambda offer: (
+                offer.influence_root,
+                offer.resolution,
+                offer.claim_id,
+                offer.authorization_evidence_hash,
+                offer.discharge_root,
+            ),
+        )
         if len(propositions) == 1:
-            discharges.extend(sorted(offers, key=_discharge_sort_key))
+            discharges.extend(ordered_offers)
             continue
-        for offer in sorted(offers, key=_discharge_sort_key):
+        for offer in ordered_offers:
             refusals.append(
                 RequiredEffectInfluenceDischargeRefusal(
                     influence_root=offer.influence_root,
@@ -560,32 +570,14 @@ def verify_required_effect_influence_discharges(
         tuple(
             sorted(
                 refusals,
-                key=_refusal_sort_key,
+                key=lambda refusal: (
+                    refusal.influence_root or "",
+                    refusal.claim_id,
+                    refusal.code.value,
+                    refusal.detail,
+                ),
             )
         ),
-    )
-
-
-def _discharge_sort_key(
-    discharge: RequiredEffectInfluenceDischarge,
-) -> tuple[str, str, str, str, str]:
-    return (
-        discharge.influence_root,
-        discharge.resolution,
-        discharge.claim_id,
-        discharge.authorization_evidence_hash,
-        discharge.discharge_root,
-    )
-
-
-def _refusal_sort_key(
-    refusal: RequiredEffectInfluenceDischargeRefusal,
-) -> tuple[str, str, str, str]:
-    return (
-        refusal.influence_root or "",
-        refusal.claim_id,
-        refusal.code.value,
-        refusal.detail,
     )
 
 
