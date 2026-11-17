@@ -78,22 +78,16 @@ class XMLStatute:
         scope_kind: str | None = None,
         scope_label: str | None = None,
     ) -> tuple[tuple[str, str], ...] | None:
-        path = _tops.find(
-            self._ir,
-            kind,
-            label,
-            scope_kind=scope_kind,
-            scope_label=scope_label,
-            label_index=self._get_label_index(),
-        )
-        if path is not None:
-            return path
+        # The full label index is rebuilt whenever ``ir`` is replaced, and the
+        # indexed and traversal answers are one relation, so an index miss is
+        # final: there is no second, broader lookup.
         return _tops.find(
             self._ir,
             kind,
             label,
             scope_kind=scope_kind,
             scope_label=scope_label,
+            label_index=self._get_label_index(),
         )
 
     def _find_node(
