@@ -16,7 +16,11 @@ from lawvm.core.evidence_kernel import AuthorizationResult
 from lawvm.core.frontier_work_item import FrontierWorkItem
 from lawvm.core.manual_claims.native import manual_claim_lifecycle_status
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
-from lawvm.core.provenance_graph import ProvenanceAssertion, ProvenanceAttestation
+from lawvm.core.provenance_graph import (
+    ArtifactRef,
+    ProvenanceAssertion,
+    ProvenanceAttestation,
+)
 from lawvm.core.timeline_results import (
     ExactInfluenceScope,
     TimelineRequiredEffectInfluence,
@@ -190,20 +194,34 @@ def verify_required_effect_influence_discharge(
     *,
     influence: TimelineRequiredEffectInfluence,
     adjudication: RequiredEffectInfluenceAdjudication,
+    expected_influence_account_root: str,
+    expected_history_input_root: str,
 ) -> (
     RequiredEffectInfluenceDischarge
     | RequiredEffectInfluenceDischargeRefusal
 ):
-    """Check one adjudication against one exact influence."""
+    """Check one offer against one influence and the actual request roots.
+
+    The expected roots are supplied by the selected-state owner, not read
+    back from the offered adjudication.  This keeps a coherent foreign
+    account/history context from becoming its own authority.
+    """
 
     if type(influence) is not TimelineRequiredEffectInfluence:
         raise TypeError("discharge requires an exact influence")
     if type(adjudication) is not RequiredEffectInfluenceAdjudication:
         raise TypeError("discharge requires an exact adjudication")
+    _require_text(
+        expected_influence_account_root,
+        "expected_influence_account_root",
+    )
+    _require_text(expected_history_input_root, "expected_history_input_root")
     try:
         return _verify_required_effect_influence_discharge(
             influence=influence,
             adjudication=adjudication,
+            expected_influence_account_root=expected_influence_account_root,
+            expected_history_input_root=expected_history_input_root,
         )
     except _ClaimFieldError as exc:
         return RequiredEffectInfluenceDischargeRefusal(
@@ -217,6 +235,8 @@ def _verify_required_effect_influence_discharge(
     *,
     influence: TimelineRequiredEffectInfluence,
     adjudication: RequiredEffectInfluenceAdjudication,
+    expected_influence_account_root: str,
+    expected_history_input_root: str,
 ) -> (
     RequiredEffectInfluenceDischarge
     | RequiredEffectInfluenceDischargeRefusal
@@ -256,17 +276,30 @@ def _verify_required_effect_influence_discharge(
             "claim does not name the exact influence root",
         )
     if (
-        _text(assertion.target, "influence_account_root")
-        != adjudication.influence_account_root
+        adjudication.influence_account_root
+        != expected_influence_account_root
     ):
         return refuse(
             InfluenceDischargeRefusalCode.ACCOUNT,
-            "claim does not name the exact influence account",
+            "offered adjudication names a different influence account",
         )
-    if _text(assertion.target, "history_input_root") != adjudication.history_input_root:
+    if (
+        _text(assertion.target, "influence_account_root")
+        != expected_influence_account_root
+    ):
+        return refuse(
+            InfluenceDischargeRefusalCode.ACCOUNT,
+            "claim does not name the requested influence account",
+        )
+    if adjudication.history_input_root != expected_history_input_root:
         return refuse(
             InfluenceDischargeRefusalCode.HISTORY,
-            "claim does not name the exact history input",
+            "offered adjudication names a different history input",
+        )
+    if _text(assertion.target, "history_input_root") != expected_history_input_root:
+        return refuse(
+            InfluenceDischargeRefusalCode.HISTORY,
+            "claim does not name the requested history input",
         )
     dependency_refs = {
         (ref.artifact_type, ref.artifact_id)
@@ -279,7 +312,7 @@ def _verify_required_effect_influence_discharge(
         )
     if (
         "history_input",
-        adjudication.history_input_root,
+        expected_history_input_root,
     ) not in dependency_refs:
         return refuse(
             InfluenceDischargeRefusalCode.HISTORY,
@@ -301,6 +334,19 @@ def _verify_required_effect_influence_discharge(
             InfluenceDischargeRefusalCode.RESOLUTION,
             f"resolution {resolution!r} does not discharge the influence",
         )
+    expected_subject = ArtifactRef(
+        artifact_type="assertion",
+        artifact_id=assertion.assertion_id,
+        content_hash=assertion.assertion_id,
+    )
+    if any(
+        attestation.subject != expected_subject
+        for attestation in adjudication.attestations
+    ):
+        return refuse(
+            InfluenceDischargeRefusalCode.LIFECYCLE,
+            "claim lifecycle attestation does not bind the offered assertion",
+        )
     if manual_claim_lifecycle_status(adjudication.attestations) != "accepted":
         return refuse(
             InfluenceDischargeRefusalCode.LIFECYCLE,
@@ -310,8 +356,7 @@ def _verify_required_effect_influence_discharge(
     authorization = adjudication.authorization_result
     if (
         authorization.authorized is not True
-        or authorization.subject.artifact_id != assertion.assertion_id
-        or authorization.subject.content_hash != assertion.assertion_id
+        or authorization.subject != expected_subject
         or authorization.policy_id
         != f"{REQUIRED_EFFECT_INFLUENCE_DISCHARGE_CLAIM_KIND}.strict"
     ):
@@ -368,13 +413,13 @@ def _verify_required_effect_influence_discharge(
         _text(frontier.source_witness, "influence_root")
         != influence.influence_root
         or _text(frontier.source_witness, "history_input_root")
-        != adjudication.history_input_root
+        != expected_history_input_root
         or _text(frontier.target_witness, "influence_root")
         != influence.influence_root
         or _text(frontier.target_witness, "affected_target")
         != _text(assertion.target, "affected_target")
         or _text(frontier.compare_witness, "history_input_root")
-        != adjudication.history_input_root
+        != expected_history_input_root
     ):
         return refuse(
             InfluenceDischargeRefusalCode.FRONTIER,
@@ -393,8 +438,8 @@ def _verify_required_effect_influence_discharge(
 
     return RequiredEffectInfluenceDischarge(
         influence_root=influence.influence_root,
-        influence_account_root=adjudication.influence_account_root,
-        history_input_root=adjudication.history_input_root,
+        influence_account_root=expected_influence_account_root,
+        history_input_root=expected_history_input_root,
         claim_id=assertion.assertion_id,
         claim_kind=assertion.kind,
         frontier_ref=frontier_ref,
@@ -409,16 +454,29 @@ def verify_required_effect_influence_discharges(
     *,
     influences: tuple[TimelineRequiredEffectInfluence, ...],
     adjudications: tuple[RequiredEffectInfluenceAdjudication, ...],
+    expected_influence_account_root: str,
+    expected_history_input_root: str,
 ) -> tuple[
     tuple[RequiredEffectInfluenceDischarge, ...],
     tuple[RequiredEffectInfluenceDischargeRefusal, ...],
 ]:
-    """Verify a complete offered adjudication population against an account."""
+    """Verify offers against one account and the actual requested history.
+
+    Rejected offers never replace accepted support.  Incompatible accepted
+    propositions withhold that influence; independent support for one exact
+    proposition is retained through a deterministic evidence-root choice.
+    """
 
     by_root = {influence.influence_root: influence for influence in influences}
     if len(by_root) != len(influences):
         raise ValueError("influence population contains duplicate roots")
+    _require_text(
+        expected_influence_account_root,
+        "expected_influence_account_root",
+    )
+    _require_text(expected_history_input_root, "expected_history_input_root")
     discharges: dict[str, RequiredEffectInfluenceDischarge] = {}
+    conflicted_roots: set[str] = set()
     refusals: list[RequiredEffectInfluenceDischargeRefusal] = []
     for adjudication in adjudications:
         named_root = _text(adjudication.assertion.target, "influence_root")
@@ -435,21 +493,38 @@ def verify_required_effect_influence_discharges(
         verified = verify_required_effect_influence_discharge(
             influence=influence,
             adjudication=adjudication,
+            expected_influence_account_root=expected_influence_account_root,
+            expected_history_input_root=expected_history_input_root,
         )
         if isinstance(verified, RequiredEffectInfluenceDischargeRefusal):
             refusals.append(verified)
             continue
         previous = discharges.get(verified.influence_root)
-        if previous is not None and previous.discharge_root != verified.discharge_root:
+        if verified.influence_root in conflicted_roots:
             refusals.append(
                 RequiredEffectInfluenceDischargeRefusal(
                     influence_root=verified.influence_root,
                     code=InfluenceDischargeRefusalCode.CONFLICT,
-                    detail="multiple adjudications discharge the same influence differently",
+                    detail="influence already has incompatible accepted discharges",
                 )
             )
             continue
-        discharges[verified.influence_root] = verified
+        if previous is None:
+            discharges[verified.influence_root] = verified
+            continue
+        if _same_discharge_proposition(previous, verified):
+            if verified.discharge_root < previous.discharge_root:
+                discharges[verified.influence_root] = verified
+            continue
+        discharges.pop(verified.influence_root)
+        conflicted_roots.add(verified.influence_root)
+        refusals.append(
+            RequiredEffectInfluenceDischargeRefusal(
+                influence_root=verified.influence_root,
+                code=InfluenceDischargeRefusalCode.CONFLICT,
+                detail="incompatible accepted discharges cannot be ordered",
+            )
+        )
     return (
         tuple(discharges[root] for root in sorted(discharges)),
         tuple(
@@ -458,6 +533,20 @@ def verify_required_effect_influence_discharges(
                 key=lambda row: (row.influence_root, row.code.value, row.detail),
             )
         ),
+    )
+
+
+def _same_discharge_proposition(
+    left: RequiredEffectInfluenceDischarge,
+    right: RequiredEffectInfluenceDischarge,
+) -> bool:
+    """Treat independent evidence for one semantic resolution as duplicate support."""
+
+    return (
+        left.influence_root == right.influence_root
+        and left.influence_account_root == right.influence_account_root
+        and left.history_input_root == right.history_input_root
+        and left.resolution == right.resolution
     )
 
 

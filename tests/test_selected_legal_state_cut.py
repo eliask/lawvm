@@ -907,6 +907,8 @@ def _influence_adjudication(
     extra_attestations: tuple[Any, ...] = (),
     authorization_authorized: bool = True,
     gate_frontier_ref: str | None = None,
+    influence_account_root: str | None = None,
+    history_input_root: str | None = None,
 ) -> Any:
     from datetime import UTC, date, datetime
 
@@ -932,14 +934,23 @@ def _influence_adjudication(
     )
 
     account = compiled.required_effect_influence_account
-    history_root = compiled.input_account.account_root
+    supplied_account_root = (
+        account.influence_account_root
+        if influence_account_root is None
+        else influence_account_root
+    )
+    history_root = (
+        compiled.input_account.account_root
+        if history_input_root is None
+        else history_input_root
+    )
     frontier_ref = f"influence-frontier-{index}"
     target: dict[str, object] = {
         "source_statute": compiled.input_account.base_statute_id,
         "affected_target": f"work:{influence.affected_work_id}",
         "failure_reason_code": influence.reason_codes[0],
         "influence_root": influence.influence_root,
-        "influence_account_root": account.influence_account_root,
+        "influence_account_root": supplied_account_root,
         "history_input_root": history_root,
         "frontier_ref": frontier_ref,
     }
@@ -1077,7 +1088,7 @@ def _influence_adjudication(
         authorization_result=authorization,
         phase_gate=gate,
         frontier_work_item=frontier_work_item,
-        influence_account_root=account.influence_account_root,
+        influence_account_root=supplied_account_root,
         history_input_root=history_root,
     )
 
@@ -1115,6 +1126,219 @@ def test_required_effect_adjudication_completes_selected_cut(
         )
         == ()
     )
+
+
+@pytest.mark.parametrize(
+    ("foreign_account_root", "foreign_history_root", "expected_code"),
+    (
+        ("sha256:" + "0" * 64, None, "influence_account_mismatch"),
+        (None, "sha256:" + "1" * 64, "history_input_mismatch"),
+        (
+            "sha256:" + "0" * 64,
+            "sha256:" + "1" * 64,
+            "influence_account_mismatch",
+        ),
+    ),
+)
+def test_coherent_foreign_context_cannot_discharge_fixed_request(
+    monkeypatch: pytest.MonkeyPatch,
+    foreign_account_root: str | None,
+    foreign_history_root: str | None,
+    expected_code: str,
+) -> None:
+    """Every offered context identity must join the actual selected request."""
+
+    from lawvm.core.required_effect_influence_adjudication import (
+        InfluenceDischargeRefusalCode,
+    )
+
+    request, compiled, influences = _adjudicated_cut_context(monkeypatch)
+    valid = tuple(
+        _influence_adjudication(influence, compiled, index=index)
+        for index, influence in enumerate(influences)
+    )
+    foreign = _influence_adjudication(
+        influences[0],
+        compiled,
+        index=0,
+        influence_account_root=foreign_account_root,
+        history_input_root=foreign_history_root,
+    )
+
+    outcome = compute_selected_legal_state(
+        request,
+        influence_adjudications=(foreign, valid[1]),
+    )
+    assert type(outcome) is MaterializationWithheld
+    assert outcome.cut is not None
+    assert influences[0].influence_root in outcome.cut.active_influence_roots
+    assert any(
+        refusal.code is InfluenceDischargeRefusalCode(expected_code)
+        for refusal in outcome.influence_discharge_refusals
+    )
+    assert check_selected_legal_state(
+        request,
+        outcome,
+        influence_adjudications=(foreign, valid[1]),
+    ) == ()
+
+
+def test_lifecycle_attestations_must_name_offered_assertion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An accepted lifecycle from another claim cannot authorize this one."""
+
+    from lawvm.core.provenance_graph import ArtifactRef
+    from lawvm.core.required_effect_influence_adjudication import (
+        InfluenceDischargeRefusalCode,
+    )
+
+    request, compiled, influences = _adjudicated_cut_context(monkeypatch)
+    valid = _influence_adjudication(influences[0], compiled, index=0)
+    foreign_subject = ArtifactRef(
+        artifact_type="assertion",
+        artifact_id="foreign-assertion",
+        content_hash="foreign-assertion",
+    )
+    bad = replace(
+        valid,
+        attestations=(
+            valid.attestations[0],
+            replace(valid.attestations[1], subject=foreign_subject),
+        ),
+    )
+    outcome = compute_selected_legal_state(
+        request,
+        influence_adjudications=(bad,),
+    )
+    assert type(outcome) is MaterializationWithheld
+    assert outcome.cut is not None
+    assert influences[0].influence_root in outcome.cut.active_influence_roots
+    assert any(
+        refusal.code is InfluenceDischargeRefusalCode.LIFECYCLE
+        for refusal in outcome.influence_discharge_refusals
+    )
+    assert check_selected_legal_state(
+        request,
+        outcome,
+        influence_adjudications=(bad,),
+    ) == ()
+
+
+def test_conflicting_accepted_discharges_withhold_instead_of_first_match(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Incompatible accepted offers cannot be resolved by offer order."""
+
+    from lawvm.core.required_effect_influence_adjudication import (
+        InfluenceDischargeRefusalCode,
+    )
+
+    request, compiled, influences = _adjudicated_cut_context(monkeypatch)
+    first = _influence_adjudication(influences[0], compiled, index=0)
+    conflicting = _influence_adjudication(
+        influences[0],
+        compiled,
+        index=1,
+        value_overrides={"resolution_kind": "effect_not_required"},
+    )
+    valid_other = _influence_adjudication(influences[1], compiled, index=2)
+    offered = (first, conflicting, valid_other)
+    outcome = compute_selected_legal_state(
+        request,
+        influence_adjudications=offered,
+    )
+    assert type(outcome) is MaterializationWithheld
+    assert outcome.cut is not None
+    assert influences[0].influence_root in outcome.cut.active_influence_roots
+    assert influences[1].influence_root not in outcome.cut.active_influence_roots
+    assert len(outcome.influence_discharges) == 1
+    assert any(
+        refusal.code is InfluenceDischargeRefusalCode.CONFLICT
+        for refusal in outcome.influence_discharge_refusals
+    )
+    assert check_selected_legal_state(
+        request,
+        outcome,
+        influence_adjudications=offered,
+    ) == ()
+    reversed_outcome = compute_selected_legal_state(
+        request,
+        influence_adjudications=(conflicting, first, valid_other),
+    )
+    assert type(reversed_outcome) is MaterializationWithheld
+    assert reversed_outcome.influence_discharges == outcome.influence_discharges
+    assert (
+        reversed_outcome.influence_discharge_refusals
+        == outcome.influence_discharge_refusals
+    )
+
+
+def test_independent_support_for_one_resolution_is_not_a_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Distinct claims for one exact resolution remain usable support."""
+
+    from lawvm.core.required_effect_influence_adjudication import (
+        InfluenceDischargeRefusalCode,
+    )
+
+    request, compiled, influences = _adjudicated_cut_context(monkeypatch)
+    first = _influence_adjudication(influences[0], compiled, index=0)
+    second_support = _influence_adjudication(influences[0], compiled, index=1)
+    valid_other = _influence_adjudication(influences[1], compiled, index=2)
+    offered = (first, second_support, valid_other)
+    outcome = compute_selected_legal_state(
+        request,
+        influence_adjudications=offered,
+    )
+    assert type(outcome) is MaterializationCompleted
+    assert len(outcome.influence_discharges) == 2
+    assert not any(
+        refusal.code is InfluenceDischargeRefusalCode.CONFLICT
+        for refusal in outcome.influence_discharge_refusals
+    )
+    assert check_selected_legal_state(
+        request,
+        outcome,
+        influence_adjudications=offered,
+    ) == ()
+
+
+def test_rejected_offer_does_not_erase_independent_valid_discharge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refused duplicate leaves a valid independent discharge intact."""
+
+    from lawvm.core.required_effect_influence_adjudication import (
+        InfluenceDischargeRefusalCode,
+    )
+
+    request, compiled, influences = _adjudicated_cut_context(monkeypatch)
+    valid = _influence_adjudication(influences[0], compiled, index=0)
+    rejected = _influence_adjudication(
+        influences[0],
+        compiled,
+        index=1,
+        authorization_authorized=False,
+    )
+    valid_other = _influence_adjudication(influences[1], compiled, index=2)
+    offered = (valid, rejected, valid_other)
+    outcome = compute_selected_legal_state(
+        request,
+        influence_adjudications=offered,
+    )
+    assert type(outcome) is MaterializationCompleted
+    assert len(outcome.influence_discharges) == 2
+    assert any(
+        refusal.code is InfluenceDischargeRefusalCode.POLICY
+        for refusal in outcome.influence_discharge_refusals
+    )
+    assert check_selected_legal_state(
+        request,
+        outcome,
+        influence_adjudications=offered,
+    ) == ()
 
 
 @pytest.mark.parametrize(

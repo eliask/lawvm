@@ -420,6 +420,10 @@ def compute_selected_legal_state(
     discharges, refusals = verify_required_effect_influence_discharges(
         influences=history.required_effect_influence_account.influences,
         adjudications=influence_adjudications,
+        expected_influence_account_root=(
+            history.required_effect_influence_account.influence_account_root
+        ),
+        expected_history_input_root=history.input_account.account_root,
     )
     discharged_roots = frozenset(
         discharge.influence_root for discharge in discharges
@@ -1159,6 +1163,10 @@ def check_selected_legal_state(
     discharges, refusals = verify_required_effect_influence_discharges(
         influences=history.required_effect_influence_account.influences,
         adjudications=influence_adjudications,
+        expected_influence_account_root=(
+            history.required_effect_influence_account.influence_account_root
+        ),
+        expected_history_input_root=history.input_account.account_root,
     )
     discharged_roots = frozenset(
         discharge.influence_root for discharge in discharges
