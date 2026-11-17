@@ -11,9 +11,29 @@ from lawvm.core.semantic_types import StructuralAction
 from lawvm.tools.section_keys import extract_ir_sections
 from tests.corpus_pin_helpers import replay_xml_for_test
 
+
+def _corrigendum_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the canonical data root at ``tmp_path`` with every FI corrigendum input present and empty.
+
+    Each test then overwrites the inputs it exercises.  An empty file declares
+    "no records"; an absent file is a refused required input.
+    """
+    finland = tmp_path / "data" / "finland"
+    finland.mkdir(parents=True)
+    for name in (
+        "corrigendum_official_fi.jsonl",
+        "corrigendum_retry_overlays_fi.jsonl",
+        "corrigendum_unresolvable_fi.yaml",
+        "source_defect_fixes_fi.yaml",
+    ):
+        (finland / name).write_text("", encoding="utf-8")
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    return finland
+
+
 def test_patch_table_loads_from_text_corpus(tmp_path: Path, monkeypatch) -> None:
-    records_path = tmp_path / "corrigendum_official_fi.jsonl"
-    source_defect_path = tmp_path / "source_defect_fixes.yaml"
+    records_path = _corrigendum_data_dir(tmp_path, monkeypatch) / "corrigendum_official_fi.jsonl"
+    source_defect_path = records_path.with_name("source_defect_fixes_fi.yaml")
     source_defect_path.write_text("[]\n", encoding="utf-8")
     records_path.write_text(
         json.dumps(
@@ -39,9 +59,8 @@ def test_patch_table_loads_from_text_corpus(tmp_path: Path, monkeypatch) -> None
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(corr, "_SOURCE_DEFECT_YAML", source_defect_path)
 
-    table = corr.CorrigendumPatchTable.load_from_source(records_path)
+    table = corr.CorrigendumPatchTable.load_from_source()
 
     assert table.amendment_count() == 1
     ops = table._patches["2016/442"]
@@ -480,8 +499,8 @@ def test_replay_xml_1992_1578_applies_owned_source_typos() -> None:
 
 
 def test_patch_table_keeps_johtolauseen_jalkeen_in_body_patch_lane(tmp_path: Path, monkeypatch) -> None:
-    records_path = tmp_path / "corrigendum_official_fi.jsonl"
-    source_defect_path = tmp_path / "source_defect_fixes.yaml"
+    records_path = _corrigendum_data_dir(tmp_path, monkeypatch) / "corrigendum_official_fi.jsonl"
+    source_defect_path = records_path.with_name("source_defect_fixes_fi.yaml")
     source_defect_path.write_text("[]\n", encoding="utf-8")
     records_path.write_text(
         json.dumps(
@@ -504,9 +523,8 @@ def test_patch_table_keeps_johtolauseen_jalkeen_in_body_patch_lane(tmp_path: Pat
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(corr, "_SOURCE_DEFECT_YAML", source_defect_path)
 
-    table = corr.CorrigendumPatchTable.load_from_source(records_path)
+    table = corr.CorrigendumPatchTable.load_from_source()
 
     assert "2024/33" not in table._patches
     assert table._body_patches["2024/33"] == [
@@ -522,8 +540,8 @@ def test_patch_table_routes_section_num_before_heading_corrigendum_to_body_patch
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    records_path = tmp_path / "corrigendum_official_fi.jsonl"
-    source_defect_path = tmp_path / "source_defect_fixes.yaml"
+    records_path = _corrigendum_data_dir(tmp_path, monkeypatch) / "corrigendum_official_fi.jsonl"
+    source_defect_path = records_path.with_name("source_defect_fixes_fi.yaml")
     source_defect_path.write_text("[]\n", encoding="utf-8")
     records_path.write_text(
         json.dumps(
@@ -546,9 +564,8 @@ def test_patch_table_routes_section_num_before_heading_corrigendum_to_body_patch
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(corr, "_SOURCE_DEFECT_YAML", source_defect_path)
 
-    table = corr.CorrigendumPatchTable.load_from_source(records_path)
+    table = corr.CorrigendumPatchTable.load_from_source()
 
     assert "2017/377" not in table._patches
     assert table._body_patches["2017/377"] == [
@@ -560,8 +577,8 @@ def test_patch_table_dedupes_whitespace_variant_section_num_corrigenda(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    records_path = tmp_path / "corrigendum_official_fi.jsonl"
-    source_defect_path = tmp_path / "source_defect_fixes.yaml"
+    records_path = _corrigendum_data_dir(tmp_path, monkeypatch) / "corrigendum_official_fi.jsonl"
+    source_defect_path = records_path.with_name("source_defect_fixes_fi.yaml")
     source_defect_path.write_text("[]\n", encoding="utf-8")
     rows = [
         {
@@ -596,9 +613,8 @@ def test_patch_table_dedupes_whitespace_variant_section_num_corrigenda(
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(corr, "_SOURCE_DEFECT_YAML", source_defect_path)
 
-    table = corr.CorrigendumPatchTable.load_from_source(records_path)
+    table = corr.CorrigendumPatchTable.load_from_source()
 
     assert table._body_patches["2003/359"] == [
         ("9§", "59 §", "Sivulla 1792, pykälän numero")
@@ -685,8 +701,8 @@ def test_patch_source_body_xml_rejects_ambiguous_section_num_without_sequence_wi
 
 
 def test_patch_table_preserves_unsupported_table_corrections(tmp_path: Path, monkeypatch) -> None:
-    records_path = tmp_path / "corrigendum_official_fi.jsonl"
-    source_defect_path = tmp_path / "source_defect_fixes.yaml"
+    records_path = _corrigendum_data_dir(tmp_path, monkeypatch) / "corrigendum_official_fi.jsonl"
+    source_defect_path = records_path.with_name("source_defect_fixes_fi.yaml")
     source_defect_path.write_text("[]\n", encoding="utf-8")
     records_path.write_text(
         json.dumps(
@@ -712,8 +728,7 @@ def test_patch_table_preserves_unsupported_table_corrections(tmp_path: Path, mon
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(corr, "_SOURCE_DEFECT_YAML", source_defect_path)
-    table = corr.CorrigendumPatchTable.load_from_source(records_path)
+    table = corr.CorrigendumPatchTable.load_from_source()
 
     assert table._patches == {}
     assert table._body_patches == {}
@@ -738,8 +753,8 @@ def test_load_from_source_routes_prose_johtolause_location_to_johtolause_patch(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    records_path = tmp_path / "corrigendum_official_fi.jsonl"
-    source_defect_path = tmp_path / "source_defect_fixes.yaml"
+    records_path = _corrigendum_data_dir(tmp_path, monkeypatch) / "corrigendum_official_fi.jsonl"
+    source_defect_path = records_path.with_name("source_defect_fixes_fi.yaml")
     source_defect_path.write_text("[]\n", encoding="utf-8")
     records_path.write_text(
         json.dumps(
@@ -762,9 +777,8 @@ def test_load_from_source_routes_prose_johtolause_location_to_johtolause_patch(
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(corr, "_SOURCE_DEFECT_YAML", source_defect_path)
 
-    table = corr.CorrigendumPatchTable.load_from_source(records_path)
+    table = corr.CorrigendumPatchTable.load_from_source()
 
     assert "2022/604" in table._patches
     assert "2022/604" not in table._body_patches
@@ -779,8 +793,8 @@ def test_load_from_source_skips_manual_expanded_duplicate_johtolause_patch(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    records_path = tmp_path / "corrigendum_official_fi.jsonl"
-    source_defect_path = tmp_path / "source_defect_fixes.yaml"
+    records_path = _corrigendum_data_dir(tmp_path, monkeypatch) / "corrigendum_official_fi.jsonl"
+    source_defect_path = records_path.with_name("source_defect_fixes_fi.yaml")
     source_defect_path.write_text("[]\n", encoding="utf-8")
     records = [
         {
@@ -817,9 +831,8 @@ def test_load_from_source_skips_manual_expanded_duplicate_johtolause_patch(
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(corr, "_SOURCE_DEFECT_YAML", source_defect_path)
 
-    table = corr.CorrigendumPatchTable.load_from_source(records_path)
+    table = corr.CorrigendumPatchTable.load_from_source()
 
     assert table.amendment_count() == 1
     ops = table._patches["2017/821"]
@@ -1071,12 +1084,14 @@ def test_load_patch_records_merges_official_and_adjudication_files(tmp_path: Pat
 
 
 def test_load_patch_records_does_not_implicitly_fallback_to_sqlite(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(corrigendum_records, "_OFFICIAL_JSONL", tmp_path / "missing_official.jsonl")
-    monkeypatch.setattr(corrigendum_records, "_ADJUDICATIONS_JSONL", tmp_path / "missing_adjudications.jsonl")
+    # An absent official corpus is refused by name; there is no sqlite fallback
+    # and no silent empty record list.
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
 
-    rows = corrigendum_records.load_patch_records()
+    with pytest.raises(corrigendum_records.FiRequiredDataInputMissing) as refused:
+        corrigendum_records.load_patch_records()
 
-    assert rows == []
+    assert refused.value.path == tmp_path.resolve() / "data" / "finland" / "corrigendum_official_fi.jsonl"
 
 
 # ---------------------------------------------------------------------------
@@ -1172,8 +1187,8 @@ def test_patch_source_body_xml_blocks_location_scoped_retry(tmp_path: Path, monk
   </section>
 </body></act></akomaNtoso>"""
 
-    records_path = tmp_path / "corrigendum_official_fi.jsonl"
-    source_defect_path = tmp_path / "source_defect_fixes.yaml"
+    records_path = _corrigendum_data_dir(tmp_path, monkeypatch) / "corrigendum_official_fi.jsonl"
+    source_defect_path = records_path.with_name("source_defect_fixes_fi.yaml")
     source_defect_path.write_text("[]\n", encoding="utf-8")
     records_path.write_text(
         json.dumps({
@@ -1192,8 +1207,7 @@ def test_patch_source_body_xml_blocks_location_scoped_retry(tmp_path: Path, monk
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(corr, "_SOURCE_DEFECT_YAML", source_defect_path)
-    table = corr.CorrigendumPatchTable.load_from_source(records_path)
+    table = corr.CorrigendumPatchTable.load_from_source()
     corr.clear_misapplied_records()
 
     original_apply = corr._apply_text_replace
@@ -1226,8 +1240,8 @@ def test_patch_source_body_xml_blocks_location_scoped_retry(tmp_path: Path, monk
 
 def test_patch_source_body_xml_full_body_success_still_applies(tmp_path: Path, monkeypatch) -> None:
     xml = b"""<?xml version="1.0" encoding="UTF-8"?><akomaNtoso><act><body><section eId="sec_6"><subsection eId="sec_6__subsec_2"><content><p>old text here</p></content></subsection></section></body></act></akomaNtoso>"""
-    records_path = tmp_path / "corrigendum_official_fi.jsonl"
-    source_defect_path = tmp_path / "source_defect_fixes.yaml"
+    records_path = _corrigendum_data_dir(tmp_path, monkeypatch) / "corrigendum_official_fi.jsonl"
+    source_defect_path = records_path.with_name("source_defect_fixes_fi.yaml")
     source_defect_path.write_text("[]\n", encoding="utf-8")
     records_path.write_text(
         json.dumps({
@@ -1246,8 +1260,7 @@ def test_patch_source_body_xml_full_body_success_still_applies(tmp_path: Path, m
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(corr, "_SOURCE_DEFECT_YAML", source_defect_path)
-    table = corr.CorrigendumPatchTable.load_from_source(records_path)
+    table = corr.CorrigendumPatchTable.load_from_source()
     corr.clear_misapplied_records()
 
     patched, applied = table.patch_source_body_xml(xml, "2000/671")
@@ -1660,8 +1673,8 @@ def test_load_from_source_skips_duplicate_manual_body_patch_family(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    records_path = tmp_path / "corrigendum_official_fi.jsonl"
-    source_defect_path = tmp_path / "source_defect_fixes.yaml"
+    records_path = _corrigendum_data_dir(tmp_path, monkeypatch) / "corrigendum_official_fi.jsonl"
+    source_defect_path = records_path.with_name("source_defect_fixes_fi.yaml")
     source_defect_path.write_text(
         "- amendment_id: 2018/541\n"
         "  correction_type: body_text\n"
@@ -1706,9 +1719,8 @@ def test_load_from_source_skips_duplicate_manual_body_patch_family(
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(corr, "_SOURCE_DEFECT_YAML", source_defect_path)
 
-    table = corr.CorrigendumPatchTable.load_from_source(records_path)
+    table = corr.CorrigendumPatchTable.load_from_source()
 
     assert table._body_patches["2018/541"] == [
         (
@@ -1726,8 +1738,8 @@ def test_load_from_source_skips_near_duplicate_body_patch_variant_for_same_locat
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    records_path = tmp_path / "corrigendum_official_fi.jsonl"
-    source_defect_path = tmp_path / "source_defect_fixes.yaml"
+    records_path = _corrigendum_data_dir(tmp_path, monkeypatch) / "corrigendum_official_fi.jsonl"
+    source_defect_path = records_path.with_name("source_defect_fixes_fi.yaml")
     source_defect_path.write_text("[]\n", encoding="utf-8")
     records = [
         {
@@ -1776,9 +1788,8 @@ def test_load_from_source_skips_near_duplicate_body_patch_variant_for_same_locat
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(corr, "_SOURCE_DEFECT_YAML", source_defect_path)
 
-    table = corr.CorrigendumPatchTable.load_from_source(records_path)
+    table = corr.CorrigendumPatchTable.load_from_source()
 
     assert table._body_patches["2021/616"] == [
         (
@@ -1794,8 +1805,8 @@ def test_load_from_source_skips_near_duplicate_body_patch_variant_for_same_locat
 
 
 def test_load_from_source_records_manual_yaml_failure(tmp_path: Path, monkeypatch) -> None:
-    records_path = tmp_path / "corrigendum_official_fi.jsonl"
-    source_defect_path = tmp_path / "source_defect_fixes.yaml"
+    records_path = _corrigendum_data_dir(tmp_path, monkeypatch) / "corrigendum_official_fi.jsonl"
+    source_defect_path = records_path.with_name("source_defect_fixes_fi.yaml")
     records_path.write_text(
         json.dumps(
             {
@@ -1822,8 +1833,7 @@ def test_load_from_source_records_manual_yaml_failure(tmp_path: Path, monkeypatc
     source_defect_path.write_text(":\n", encoding="utf-8")
     corr.clear_misapplied_records()
 
-    monkeypatch.setattr(corr, "_SOURCE_DEFECT_YAML", source_defect_path)
-    table = corr.CorrigendumPatchTable.load_from_source(records_path)
+    table = corr.CorrigendumPatchTable.load_from_source()
     records = corr.get_misapplied_records()
 
     assert table._loaded is True

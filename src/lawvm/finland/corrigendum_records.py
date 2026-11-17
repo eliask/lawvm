@@ -1,4 +1,5 @@
 import json
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -6,37 +7,83 @@ from typing import Any
 
 import yaml
 
-_HERE = Path(__file__).resolve()
-_LAWVM_DIR = _HERE.parent.parent.parent.parent
-_OFFICIAL_JSONL = _LAWVM_DIR / "data" / "finland" / "corrigendum_official_fi.jsonl"
-_ADJUDICATIONS_JSONL = _LAWVM_DIR / "data" / "finland" / "corrigendum_adjudications_fi.jsonl"
-_SOURCES_JSONL = _LAWVM_DIR / "data" / "finland" / "corrigendum_sources_fi.jsonl"
-# Upstream-corrigenda extraction retries — per-``stable_id`` overlay records
-# targeting rows in ``_OFFICIAL_JSONL``. Kept in ``corrigendum_records`` (the
-# canonical records module) so tools that read OR write overlays share one
-# path constant with the loader in ``corrigendum.py``.
-_RETRY_OVERLAYS_JSONL = (
-    _LAWVM_DIR / "data" / "finland" / "corrigendum_retry_overlays_fi.jsonl"
+from lawvm.corpus_store import resolve_data_path
+
+# FI corrigendum data inputs.  Every default path resolves at call time through
+# ``resolve_data_path`` -- the same canonical ``data/`` root the farchive uses --
+# so a checkout pointed at ``LAWVM_CANONICAL_DATA_ROOT`` never reads half its
+# data from the canonical root and half from the repo checkout.
+#
+# REQUIRED inputs (absent => replay would serve different legal text, so the
+# loader refuses with ``FiRequiredDataInputMissing``):
+#   corrigendum_official_fi.jsonl       official Finlex corrigenda: patch
+#                                       amendment johtolause/body text.
+#   corrigendum_retry_overlays_fi.jsonl byte-exact patches that replace the
+#                                       extracted (wrong, correct) of a row.
+#   corrigendum_unresolvable_fi.yaml    rows that must NOT be applied.
+#   source_defect_fixes_fi.yaml         LawVM-authored source-defect patches.
+# Not read by replay (tool-side records; listed so their paths share the root):
+#   corrigendum_adjudications_fi.jsonl  ``verified_in_source`` audit flags.
+#   corrigendum_sources_fi.jsonl        corrigendum PDF provenance.
+#   oracle_overrides_fi.yaml            comparison-plane adjudications.
+_OFFICIAL_NAME = "corrigendum_official_fi.jsonl"
+_ADJUDICATIONS_NAME = "corrigendum_adjudications_fi.jsonl"
+_SOURCES_NAME = "corrigendum_sources_fi.jsonl"
+_RETRY_OVERLAYS_NAME = "corrigendum_retry_overlays_fi.jsonl"
+_ORACLE_OVERRIDES_NAME = "oracle_overrides_fi.yaml"
+_UNRESOLVABLE_NAME = "corrigendum_unresolvable_fi.yaml"
+_SOURCE_DEFECT_NAME = "source_defect_fixes_fi.yaml"
+_MISAPPLIED_NAME = "corrigendum_misapplied_fi.jsonl"
+
+FI_DATA_INPUT_MISSING_RULE_ID = "FI.DATA_INPUT_MISSING"
+
+# What replay would silently serve without each REQUIRED input.
+RETRY_OVERLAYS_ABSENT_EFFECT = (
+    "verified retry-overlay patches are replaced by the raw extracted corrigendum rows"
 )
-# Oracle overrides — typed manual adjudication of Finlex consolidated text
-# where the oracle (consolidated comparison surface) is wrong in any way:
-# stale editorial, transcription error, wrong section, missing amendment
-# effect, omitted repeal, editorial-convention-vs-legal-truth mismatch, etc.
-# (LawVM-replay-is-right is only one of several possible oracle-wrong shapes.)
-# A distinct plane from upstream-corrigenda retries and source-defect fixes:
-# an override mutates the *comparison surface*, never the source XML
-# (AGENTS.md §2.10 projection plane; §0 promotion boundary). Empty today;
-# populated as oracle disagreements are adjudicated.
-_ORACLE_OVERRIDES_YAML = (
-    _LAWVM_DIR / "data" / "finland" / "oracle_overrides_fi.yaml"
+UNRESOLVABLE_ABSENT_EFFECT = (
+    "corrigendum rows adjudicated as not mechanically applicable are applied"
 )
-# Unresolvable-corrigendum records — per-``stable_id`` overlays declaring an
-# upstream-corrigendum item genuinely cannot be applied mechanically. The
-# official row is SKIPPED at load time (no patch emitted); a typed finding
-# records why. See notes/schema at top of ``corrigendum_unresolvable_fi.yaml``.
-_UNRESOLVABLE_YAML = (
-    _LAWVM_DIR / "data" / "finland" / "corrigendum_unresolvable_fi.yaml"
-)
+SOURCE_DEFECT_ABSENT_EFFECT = "adjudicated source-defect fixes are not applied"
+
+
+class FiRequiredDataInputMissing(Exception):
+    """A REQUIRED FI replay data input is absent at its resolved path.
+
+    Raised at load, before any amendment source is served, because replaying
+    without the input would silently produce different legal text (root
+    AGENTS.md section 1.10).  Names the path tried and the data root it was
+    resolved under.  Not an ``OSError``: a broad ``except OSError`` around a
+    reader must not turn the refusal back into a silent default.
+    """
+
+    rule_id = FI_DATA_INPUT_MISSING_RULE_ID
+
+    def __init__(self, *, path: Path, effect: str) -> None:
+        self.path = path
+        self.resolution_root = resolve_data_path()
+        self.effect = effect
+        canonical = os.environ.get("LAWVM_CANONICAL_DATA_ROOT") or "unset"
+        super().__init__(
+            f"{self.rule_id}: required FI replay data input is absent.\n"
+            f"  path            : {path}\n"
+            f"  resolution root : {self.resolution_root} "
+            f"(LAWVM_CANONICAL_DATA_ROOT={canonical})\n"
+            f"  without it      : {effect}\n"
+            "  remedy          : restore the tracked file, or point "
+            "LAWVM_CANONICAL_DATA_ROOT at a checkout whose data/ has it"
+        )
+
+
+def require_fi_data_input(path: Path, *, effect: str) -> Path:
+    """Return ``path`` if it is a file; refuse with the typed error otherwise.
+
+    An empty file is present: it declares that the input has no records.
+    """
+    if not path.is_file():
+        raise FiRequiredDataInputMissing(path=path, effect=effect)
+    return path
+
 
 _OFFICIAL_FIELDS = [
     "stable_id",
@@ -190,20 +237,20 @@ class OracleOverrideLoadReport:
 
 
 def default_official_records_path() -> Path:
-    return _OFFICIAL_JSONL
+    return resolve_data_path("finland", _OFFICIAL_NAME)
 
 
 def default_adjudication_records_path() -> Path:
-    return _ADJUDICATIONS_JSONL
+    return resolve_data_path("finland", _ADJUDICATIONS_NAME)
 
 
 def default_source_records_path() -> Path:
-    return _SOURCES_JSONL
+    return resolve_data_path("finland", _SOURCES_NAME)
 
 
 def default_retry_overlays_path() -> Path:
     """Canonical upstream-corrigenda retry overlay records path."""
-    return _RETRY_OVERLAYS_JSONL
+    return resolve_data_path("finland", _RETRY_OVERLAYS_NAME)
 
 
 def default_oracle_overrides_path() -> Path:
@@ -217,7 +264,7 @@ def default_oracle_overrides_path() -> Path:
     the source XML — see AGENTS.md §2.10 and the spec at the top of
     ``oracle_overrides_fi.yaml``.
     """
-    return _ORACLE_OVERRIDES_YAML
+    return resolve_data_path("finland", _ORACLE_OVERRIDES_NAME)
 
 
 def default_unresolvable_overrides_path() -> Path:
@@ -229,11 +276,17 @@ def default_unresolvable_overrides_path() -> Path:
     anchor). The official row is skipped at load time; a typed finding
     records why. See ``corrigendum_unresolvable_fi.yaml`` for the schema.
     """
-    return _UNRESOLVABLE_YAML
+    return resolve_data_path("finland", _UNRESOLVABLE_NAME)
 
 
-def default_patch_records_path() -> Path:
-    return _OFFICIAL_JSONL
+def default_source_defect_fixes_path() -> Path:
+    """Canonical LawVM-authored source-defect fix records path."""
+    return resolve_data_path("finland", _SOURCE_DEFECT_NAME)
+
+
+def default_misapplied_records_path() -> Path:
+    """Canonical misapplied-corrigendum diagnostic ledger (a write target)."""
+    return resolve_data_path("finland", _MISAPPLIED_NAME)
 
 
 def _load_jsonl_records(path: Path) -> list[JsonRow]:
@@ -336,17 +389,20 @@ def _merge_official_and_adjudications(
 
 
 def load_official_records(path: Path | None = None) -> list[JsonRow]:
-    target = Path(path) if path is not None else _OFFICIAL_JSONL
-    if target.exists():
-        records = _load_jsonl_records(target)
-        for row in records:
-            row["stable_id"] = str(row.get("stable_id") or _stable_id(row))
-        return records
-    return []
+    """Load official corrigendum rows; REQUIRED -- absent refuses by name."""
+    target = Path(path) if path is not None else default_official_records_path()
+    require_fi_data_input(
+        target,
+        effect="official Finlex corrigenda are not applied to amendment sources",
+    )
+    records = _load_jsonl_records(target)
+    for row in records:
+        row["stable_id"] = str(row.get("stable_id") or _stable_id(row))
+    return records
 
 
 def load_adjudication_records(path: Path | None = None) -> list[JsonRow]:
-    target = Path(path) if path is not None else _ADJUDICATIONS_JSONL
+    target = Path(path) if path is not None else default_adjudication_records_path()
     if target.exists():
         records = _load_jsonl_records(target)
         for row in records:
@@ -356,33 +412,31 @@ def load_adjudication_records(path: Path | None = None) -> list[JsonRow]:
 
 
 def load_source_records(path: Path | None = None) -> list[JsonRow]:
-    target = Path(path) if path is not None else _SOURCES_JSONL
+    target = Path(path) if path is not None else default_source_records_path()
     if target.exists():
         return _load_jsonl_records(target)
     return []
 
 
 def load_patch_records(path: Path | None = None) -> list[JsonRow]:
-    target = Path(path) if path is not None else _OFFICIAL_JSONL
-    if target.exists():
-        if target.name == _ADJUDICATIONS_JSONL.name:
-            official = load_official_records()
-            adjudications = load_adjudication_records(target)
-            return _merge_official_and_adjudications(official, adjudications)
-        adjudications_path = target.with_name(_ADJUDICATIONS_JSONL.name)
+    """Official rows merged with their ``verified_in_source`` adjudications.
+
+    ``path`` names the official file (or, for tools, the adjudication file
+    beside it).  Replay reads :func:`load_official_records` directly: the
+    adjudication flags do not change any patch.
+    """
+    target = Path(path) if path is not None else default_official_records_path()
+    if target.name == _ADJUDICATIONS_NAME:
+        official = load_official_records(target.with_name(_OFFICIAL_NAME))
+        adjudications = load_adjudication_records(target)
+    else:
         official = load_official_records(target)
-        adjudications = load_adjudication_records(adjudications_path)
-        return _merge_official_and_adjudications(official, adjudications)
-    if path is None:
-        official = load_official_records()
-        adjudications = load_adjudication_records()
-        if official:
-            return _merge_official_and_adjudications(official, adjudications)
-    return []
+        adjudications = load_adjudication_records(target.with_name(_ADJUDICATIONS_NAME))
+    return _merge_official_and_adjudications(official, adjudications)
 
 
 def write_official_records(records: list[JsonRow], path: Path | None = None) -> Path:
-    target = Path(path) if path is not None else _OFFICIAL_JSONL
+    target = Path(path) if path is not None else default_official_records_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     normalized = []
     for record in sorted(records, key=_official_sort_key):
@@ -397,7 +451,7 @@ def write_official_records(records: list[JsonRow], path: Path | None = None) -> 
 
 
 def write_adjudication_records(records: list[JsonRow], path: Path | None = None) -> Path:
-    target = Path(path) if path is not None else _ADJUDICATIONS_JSONL
+    target = Path(path) if path is not None else default_adjudication_records_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     normalized = []
     for record in sorted(records, key=lambda r: str(r.get("stable_id") or "")):
@@ -412,16 +466,15 @@ def write_adjudication_records(records: list[JsonRow], path: Path | None = None)
 
 
 def load_retry_overlay_records(path: Path | None = None) -> list[JsonRow]:
-    """Read raw retry-overlay dicts from ``_RETRY_OVERLAYS_JSONL``.
+    """Read raw retry-overlay dicts from the retry-overlay records file.
 
     The runtime loader ``lawvm.finland.corrigendum._load_retry_overlays``
     returns wrapped frozen dataclasses; this reader returns the raw dicts
     so tools that aggregate or rewrite the overlay file (e.g. ``reextract
     --update`` merging new candidates) operate on the canonical schema.
     """
-    target = Path(path) if path is not None else _RETRY_OVERLAYS_JSONL
-    if not target.exists():
-        return []
+    target = Path(path) if path is not None else default_retry_overlays_path()
+    require_fi_data_input(target, effect=RETRY_OVERLAYS_ABSENT_EFFECT)
     records: list[JsonRow] = []
     with target.open(encoding="utf-8") as f:
         for line in f:
@@ -440,7 +493,7 @@ def write_retry_overlay_records(records: list[JsonRow], path: Path | None = None
     load-time validation in ``_load_retry_overlays`` — surfaces a typed
     diagnostic instead of silently dropping on the read side).
     """
-    target = Path(path) if path is not None else _RETRY_OVERLAYS_JSONL
+    target = Path(path) if path is not None else default_retry_overlays_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     normalized = []
     for record in sorted(records, key=lambda r: str(r.get("stable_id") or "")):
@@ -462,7 +515,7 @@ def write_retry_overlay_records(records: list[JsonRow], path: Path | None = None
 
 
 def write_source_records(records: list[JsonRow], path: Path | None = None) -> Path:
-    target = Path(path) if path is not None else _SOURCES_JSONL
+    target = Path(path) if path is not None else default_source_records_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     normalized = []
     for record in sorted(records, key=_source_sort_key):
@@ -482,7 +535,7 @@ def load_oracle_override_report(path: Path | None = None) -> OracleOverrideLoadR
     visible as typed rejections, and duplicate subjects are rejected rather
     than resolved by YAML order.  No record here changes replay state.
     """
-    target = Path(path) if path is not None else _ORACLE_OVERRIDES_YAML
+    target = Path(path) if path is not None else default_oracle_overrides_path()
     if not target.exists():
         return OracleOverrideLoadReport(target, 0, (), ())
     raw = yaml.safe_load(target.read_text(encoding="utf-8"))
@@ -585,7 +638,7 @@ def write_oracle_override_records(records: list[JsonRow], path: Path | None = No
     promoting them to typed enums is a follow-up once a corpus large
     enough to amplify review work has accumulated.
     """
-    target = Path(path) if path is not None else _ORACLE_OVERRIDES_YAML
+    target = Path(path) if path is not None else default_oracle_overrides_path()
     target.parent.mkdir(parents=True, exist_ok=True)
 
     def _sort_key(r: JsonRow) -> tuple[str, str, str]:
@@ -614,14 +667,13 @@ def write_oracle_override_records(records: list[JsonRow], path: Path | None = No
 def load_unresolvable_overrides(path: Path | None = None) -> list[JsonRow]:
     """Read unresolvable-corrigendum overlay records.
 
-    Returns ``[]`` when the file is missing or empty — the layer is optional.
+    REQUIRED: an absent file refuses by name; an empty file has no records.
     Records without a stable_id or evidence.kind are dropped (the loader is
     in the records module and stays lenient; the count is preserved through
     the loop).
     """
-    target = Path(path) if path is not None else _UNRESOLVABLE_YAML
-    if not target.exists():
-        return []
+    target = Path(path) if path is not None else default_unresolvable_overrides_path()
+    require_fi_data_input(target, effect=UNRESOLVABLE_ABSENT_EFFECT)
     raw = yaml.safe_load(target.read_text(encoding="utf-8"))
     if raw is None:
         return []
@@ -668,9 +720,8 @@ def load_unresolvable_overlay_stable_ids(path: Path | None = None) -> set[str]:
     as ``load_unresolvable_overrides``: a row is load-bearing only when it has a
     non-empty ``stable_id`` and a non-empty ``evidence.kind``.
     """
-    target = Path(path) if path is not None else _UNRESOLVABLE_YAML
-    if not target.exists():
-        return set()
+    target = Path(path) if path is not None else default_unresolvable_overrides_path()
+    require_fi_data_input(target, effect=UNRESOLVABLE_ABSENT_EFFECT)
 
     stable_ids: set[str] = set()
     current_stable_id = ""
@@ -705,7 +756,7 @@ def write_unresolvable_overrides(records: list[JsonRow], path: Path | None = Non
     Stable-ordered by ``(amendment_id, stable_id, rule_id)`` for deterministic
     diffs across operator edits.
     """
-    target = Path(path) if path is not None else _UNRESOLVABLE_YAML
+    target = Path(path) if path is not None else default_unresolvable_overrides_path()
     target.parent.mkdir(parents=True, exist_ok=True)
 
     def _sort_key(r: JsonRow) -> tuple[str, str, str]:

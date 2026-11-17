@@ -98,11 +98,14 @@ from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.core.source_witness import DigestWitness
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.corrigendum_records import (
-    _RETRY_OVERLAYS_JSONL,  # noqa: F401 — used by tools.corr_records writers
-    _UNRESOLVABLE_YAML,
-    default_patch_records_path,
-    load_patch_records,
+    RETRY_OVERLAYS_ABSENT_EFFECT,
+    SOURCE_DEFECT_ABSENT_EFFECT,
+    default_misapplied_records_path,
+    default_retry_overlays_path,
+    default_source_defect_fixes_path,
+    load_official_records,
     load_unresolvable_overlay_stable_ids,
+    require_fi_data_input,
 )
 from lawvm.finland.metadata import _normalize_fi_parse_text as _normalize_ws_base
 
@@ -209,7 +212,7 @@ class _NearDuplicatePatchCandidate:
 # from the upstream Finlex corrigendum PDF (sha256'd in
 # ``corrigendum_sources_fi.jsonl``); the byte patches here are the *execution-
 # authorized form* of that corrigendum, not a LawVM-authored repair. That's
-# the distinction from source-defect fixes (``_SOURCE_DEFECT_YAML``), whose
+# the distinction from source-defect fixes (``source_defect_fixes_fi.yaml``), whose
 # authority comes from a typed source witness because no upstream
 # corrigendum exists.
 #
@@ -251,19 +254,18 @@ class _RetryOverlay:
 
 
 def _load_retry_overlays(path: Path | None = None) -> "dict[str, _RetryOverlay]":
-    """Load retry-overlay records from ``_RETRY_OVERLAYS_JSONL``.
+    """Load retry-overlay records (default: the canonical data root).
 
-    Returns a dict keyed by overlay-targeted ``stable_id``. Lenient on a
-    missing file (returns ``{}``) — the overlay layer is optional, and the
-    core loader must produce a coherent patch table with or without it.
-    Each record is validated: overlays without a stable_id or with an
-    empty patches list are dropped, and failing individual records emit a
-    typed ``_record_misapplied`` diagnostic rather than aborting the whole
-    load.
+    Returns a dict keyed by overlay-targeted ``stable_id``. REQUIRED: an
+    absent file refuses with ``FiRequiredDataInputMissing`` (without the
+    overlays the raw extracted rows they replace would be applied); an
+    empty file has no overlays. Each record is validated: overlays without
+    a stable_id or with an empty patches list are dropped, and failing
+    individual records emit a typed ``_record_misapplied`` diagnostic rather
+    than aborting the whole load.
     """
-    target_path = path or _RETRY_OVERLAYS_JSONL
-    if not target_path.exists():
-        return {}
+    target_path = path or default_retry_overlays_path()
+    require_fi_data_input(target_path, effect=RETRY_OVERLAYS_ABSENT_EFFECT)
     overlays: "dict[str, _RetryOverlay]" = {}
     with target_path.open(encoding="utf-8") as f:
         for line_no, line in enumerate(f, start=1):
@@ -761,34 +763,22 @@ def apply_amendment_source_corrections(
 
 
 # ---------------------------------------------------------------------------
-# Paths
+# Data inputs
 # ---------------------------------------------------------------------------
-
-_HERE = Path(__file__).resolve()
-_LAWVM_DIR = _HERE.parent.parent.parent.parent  # src/lawvm/finland/ → LawVM/
-
-# Source-defect fixes (LawVM-authored; no upstream corrigendum). The carrier
-# file separately from upstream-corrigenda retries (see ``_RETRY_OVERLAYS``)
-# because the two are different proof problems: a source-defect patch's
-# authority comes from a typed source witness (typographic impossibility,
-# multi-acquisition corroboration), whereas a retry overlay's authority
-# comes from the upstream Finlex corrigendum PDF. Conflating them in one
-# file produced the "first entry REPLACES all DB-derived patches for
-# amendment_id" semantics that silently wiped legitimate sibling patches
-# when any retry landed (AGENTS.md §0 Mutation Boundary, §1.8 conservation).
-_SOURCE_DEFECT_YAML = _LAWVM_DIR / "data" / "finland" / "source_defect_fixes_fi.yaml"
-
-# Upstream-corrigenda extraction retries — per-``stable_id`` overlay records.
-# Each overlay targets one official-row ``stable_id`` and emits one or more
-# byte-exact ``patches`` (``wrong_text``, ``correct_text``) that, applied
-# together, realise the upstream-corrigendum effect. The overlay REPLACES
-# only the targeted official row's auto-extracted (wrong, correct) candidate
-# — never wiping siblings in the same amendment, unlike the legacy
-# per-amendment REPLACE semantics.
 #
-# The canonical path constant lives in ``corrigendum_records`` so tools that
-# read OR write overlays share one source of truth (the records module owns
-# all ``corrigendum_*_fi.jsonl`` paths).
+# Every corrigendum data path is owned by ``corrigendum_records`` and resolves
+# through the canonical data root at call time.
+#
+# Source-defect fixes (LawVM-authored; no upstream corrigendum) live in a
+# separate file from upstream-corrigenda retries because the two are different
+# proof problems: a source-defect patch's authority comes from a typed source
+# witness (typographic impossibility, multi-acquisition corroboration), whereas
+# a retry overlay's authority comes from the upstream Finlex corrigendum PDF.
+# Conflating them in one file produced the "first entry REPLACES all
+# DB-derived patches for amendment_id" semantics that silently wiped
+# legitimate sibling patches when any retry landed (AGENTS.md §0 Mutation
+# Boundary, §1.8 conservation).
+
 _WHITESPACE_RE = re.compile(r"\s+")
 
 # ---------------------------------------------------------------------------
@@ -2422,7 +2412,8 @@ def _find_element_range(xml_bytes: bytes, sec: str, subsec: str | None) -> tuple
 class CorrigendumPatchTable:
     """Keyed by amendment_id in YEAR/NUM format (matches grafter's amendment_id parameter).
 
-    Build: load_from_source() reads the git-tracked corrigendum text corpus.
+    Build: load_from_source() reads the corrigendum records under the
+    canonical data root.
     Apply: patch_source_xml(xml_bytes, amendment_id) → (patched_bytes, applied_op_ids).
 
     Two patch buckets:
@@ -2433,7 +2424,10 @@ class CorrigendumPatchTable:
       Each entry is (wrong, correct, location_desc) — location_desc is used as a
       fallback scope when the normal full-body replace fails.
 
-    Empty table if the classified text corpus is absent — no error, just no patches.
+    A missing REQUIRED records file refuses the load with
+    ``FiRequiredDataInputMissing`` (rule ``FI.DATA_INPUT_MISSING``) naming the
+    path and data root tried: serving amendment sources without their
+    corrigenda would silently change legal text.  An empty file has no rows.
     """
 
     def __init__(self) -> None:
@@ -2461,41 +2455,19 @@ class CorrigendumPatchTable:
         return tuple(dict(row) for row in self._unsupported_patches)
 
     @classmethod
-    def load_from_source(
-        cls,
-        source_path: Path | None = None,
-        overlays_path: Path | None = None,
-        unresolvable_path: Path | None = None,
-    ) -> "CorrigendumPatchTable":
-        """Load all classified corrections from the repo text corpus.
+    def load_from_source(cls) -> "CorrigendumPatchTable":
+        """Load all classified corrections from the canonical data root.
 
-        Overlay path resolution precedence:
-          1. explicit ``overlays_path`` argument (tests pinning the overlay
-             layer in isolation should pass this directly),
-          2. ``<source_path>.parent / corrigendum_retry_overlays_fi.jsonl``
-             when a ``source_path`` is provided (so tests that point the
-             official-records path at a tmp dir automatically get an
-             empty overlay — they don't pick up the real repo file), and
-          3. the module-level ``_RETRY_OVERLAYS_JSONL`` constant when
-             ``source_path`` is None (production: real repo file).
-        ``unresolvable_path`` follows the same precedence for the skip-only
-        unresolvable overlay ledger.
+        Reads the official rows, retry overlays, unresolvable overlays and
+        source-defect fixes; each is REQUIRED (see ``corrigendum_records``).
+        Tests point ``LAWVM_CANONICAL_DATA_ROOT`` at a directory holding the
+        inputs they exercise.
         """
         table = cls()
-        path = source_path or default_patch_records_path()
-        rows = load_patch_records(path)
-        if overlays_path is None:
-            if source_path is not None:
-                overlays_path = source_path.parent / _RETRY_OVERLAYS_JSONL.name
-            else:
-                overlays_path = _RETRY_OVERLAYS_JSONL
-        if unresolvable_path is None:
-            if source_path is not None:
-                unresolvable_path = source_path.parent / _UNRESOLVABLE_YAML.name
-            else:
-                unresolvable_path = _UNRESOLVABLE_YAML
-        if not rows:
-            return table
+        rows = load_official_records()
+        source_defect_path = require_fi_data_input(
+            default_source_defect_fixes_path(), effect=SOURCE_DEFECT_ABSENT_EFFECT
+        )
 
         # Deduplicate: ellipsis style variants (… vs ...) from different extractors
         # that agree on (amendment_id, corr_type, wrong_norm, correct_norm) are the
@@ -2616,7 +2588,7 @@ class CorrigendumPatchTable:
         # patches" semantics that silently destroyed legitimate corrigendum
         # content in the same amendment when any retry landed).
         # -----------------------------------------------------------------
-        overlays = _load_retry_overlays(overlays_path)
+        overlays = _load_retry_overlays()
         overlay_targeted_stable_ids: set[str] = set(overlays.keys())
         # Unresolvable-corrigendum overlays: per-``stable_id`` SKIP-only
         # records declaring no mechanical apply is possible (source missing,
@@ -2625,7 +2597,7 @@ class CorrigendumPatchTable:
         # typed finding is recorded per the schema at
         # ``corrigendum_unresolvable_fi.yaml``.
         overlay_targeted_stable_ids.update(
-            load_unresolvable_overlay_stable_ids(unresolvable_path)
+            load_unresolvable_overlay_stable_ids()
         )
         # Unique op_id counter per amendment within the retry-overlay loop. Each
         # overlay's local ``patch_idx`` starts at 0, so emitting
@@ -2865,106 +2837,95 @@ class CorrigendumPatchTable:
                     }
                 )
 
-        # Merge LawVM-authored source-defect patches — the carrier is now
-        # ``_SOURCE_DEFECT_YAML`` (separate from upstream-corrigenda retries,
+        # Merge LawVM-authored source-defect patches — the carrier is
+        # ``source_defect_fixes_fi.yaml`` (separate from upstream-corrigenda retries,
         # which arrive as per-``stable_id`` overlays on official rows). The
         # rows here ONLY apply to amendments that have no upstream Finlex
         # corrigendum; the file has been curated to exclude upstream
         # retries (which moved to ``corrigendum_retry_overlays_fi.jsonl``).
-        manual_path = _SOURCE_DEFECT_YAML
-        if manual_path.exists():
-            try:
-                entries = yaml.safe_load(manual_path.read_text(encoding="utf-8")) or []
-                manual_seen: set[str] = set()
-                for i, entry in enumerate(entries):
-                    amendment_id_numyr = str(entry.get("amendment_id", "")).strip()
-                    wrong = str(entry.get("wrong_text", "")).strip()
-                    correct = str(entry.get("correct_text", "")).strip()
-                    corr_type = str(entry.get("correction_type", "johtolause")).strip()
-                    if not (amendment_id_numyr and wrong and correct and wrong != correct):
+        try:
+            entries = yaml.safe_load(source_defect_path.read_text(encoding="utf-8")) or []
+            manual_seen: set[str] = set()
+            for i, entry in enumerate(entries):
+                amendment_id_numyr = str(entry.get("amendment_id", "")).strip()
+                wrong = str(entry.get("wrong_text", "")).strip()
+                correct = str(entry.get("correct_text", "")).strip()
+                corr_type = str(entry.get("correction_type", "johtolause")).strip()
+                if not (amendment_id_numyr and wrong and correct and wrong != correct):
+                    continue
+                amendment_id = _to_grafter_mid(amendment_id_numyr)
+                if amendment_id is None:
+                    continue
+                # Apply-cardinality invariant: patches that target exactly
+                # one byte span leave this at the default 1; table-row or
+                # repeat-pattern fixes opt in to N>1 explicitly. Loader-
+                # tolerant — missing field default 1 preserves all current
+                # patch behaviour.
+                try:
+                    eac = int(entry.get("expected_apply_count") or 1)
+                except (TypeError, ValueError):
+                    eac = 1
+                if eac < 1:
+                    eac = 1
+                wrong_norm = _WHITESPACE_RE.sub(" ", _normalize_ws(_ell_re.sub("…", wrong))).strip()
+                correct_norm = _WHITESPACE_RE.sub(" ", _normalize_ws(_ell_re.sub("…", correct))).strip()
+                # body_text corrections go to a separate dict — not johtolause
+                if corr_type == "body_text":
+                    if _contains_same_text_family(
+                        amendment_id,
+                        corr_type,
+                        wrong_norm,
+                        correct_norm,
+                    ):
                         continue
-                    amendment_id = _to_grafter_mid(amendment_id_numyr)
-                    if amendment_id is None:
-                        continue
-                    # Apply-cardinality invariant: patches that target exactly
-                    # one byte span leave this at the default 1; table-row or
-                    # repeat-pattern fixes opt in to N>1 explicitly. Loader-
-                    # tolerant — missing field default 1 preserves all current
-                    # patch behaviour.
-                    try:
-                        eac = int(entry.get("expected_apply_count") or 1)
-                    except (TypeError, ValueError):
-                        eac = 1
-                    if eac < 1:
-                        eac = 1
-                    wrong_norm = _WHITESPACE_RE.sub(" ", _normalize_ws(_ell_re.sub("…", wrong))).strip()
-                    correct_norm = _WHITESPACE_RE.sub(" ", _normalize_ws(_ell_re.sub("…", correct))).strip()
-                    # body_text corrections go to a separate dict — not johtolause
-                    if corr_type == "body_text":
-                        if _contains_same_text_family(
-                            amendment_id,
-                            corr_type,
-                            wrong_norm,
-                            correct_norm,
-                        ):
-                            continue
-                        if amendment_id not in table._body_patches:
-                            table._body_patches[amendment_id] = []
-                        table._body_patches[amendment_id].append((wrong, correct, ""))
-                        _kept_text_pairs.setdefault(amendment_id, []).append(
-                            (corr_type, wrong_norm, correct_norm)
-                        )
-                        continue
-                    # First manual entry for this amendment clears DB-loaded ops.
-                    # Safe because amendments in this file have no upstream
-                    # corrigendum (no DB ops to wipe) — the pop is a no-op.
-                    if amendment_id not in manual_seen:
-                        manual_seen.add(amendment_id)
-                        table._patches.pop(amendment_id, None)
-                    op = _corrigendum_text_replace_op(
-                        op_id=f"manual/{amendment_id_numyr}/{i}",
-                        sequence=i,
-                        target=_location_to_address("johtolause", corr_type),
-                        wrong_text=wrong,
-                        correct_text=correct,
-                        source=OperationSource(
-                            statute_id=f"corr/{amendment_id_numyr}",
-                            raw_text=entry.get("notes", ""),
-                            corrected_by=amendment_id_numyr,
-                            expected_apply_count=eac,
-                        ),
+                    if amendment_id not in table._body_patches:
+                        table._body_patches[amendment_id] = []
+                    table._body_patches[amendment_id].append((wrong, correct, ""))
+                    _kept_text_pairs.setdefault(amendment_id, []).append(
+                        (corr_type, wrong_norm, correct_norm)
                     )
-                    if amendment_id not in table._patches:
-                        table._patches[amendment_id] = []
-                    table._patches[amendment_id].append(op)
-            except (OSError, yaml.YAMLError) as exc:
-                # Unreadable or malformed source-defect file — DB patches still
-                # apply, but the failure must remain visible.
-                _record_misapplied(
-                    op_id="corr/source_defect_yaml/load",
-                    amendment_id="source_defect_yaml",
-                    statute_id="source_defect_fixes_fi.yaml",
-                    reason="FINLAND.CORRIGENDUM_SOURCE_DEFECT_YAML_LOAD_FAILED",
-                    surface="source_defect",
-                    wrong_text="",
-                    correct_text="",
-                    path=str(manual_path),
-                    exc_type=type(exc).__name__,
-                    exc_msg=str(exc),
-                    fallback="db_only",
+                    continue
+                # First manual entry for this amendment clears DB-loaded ops.
+                # Safe because amendments in this file have no upstream
+                # corrigendum (no DB ops to wipe) — the pop is a no-op.
+                if amendment_id not in manual_seen:
+                    manual_seen.add(amendment_id)
+                    table._patches.pop(amendment_id, None)
+                op = _corrigendum_text_replace_op(
+                    op_id=f"manual/{amendment_id_numyr}/{i}",
+                    sequence=i,
+                    target=_location_to_address("johtolause", corr_type),
+                    wrong_text=wrong,
+                    correct_text=correct,
+                    source=OperationSource(
+                        statute_id=f"corr/{amendment_id_numyr}",
+                        raw_text=entry.get("notes", ""),
+                        corrected_by=amendment_id_numyr,
+                        expected_apply_count=eac,
+                    ),
                 )
+                if amendment_id not in table._patches:
+                    table._patches[amendment_id] = []
+                table._patches[amendment_id].append(op)
+        except (OSError, yaml.YAMLError) as exc:
+            # Unreadable or malformed source-defect file — DB patches still
+            # apply, but the failure must remain visible.
+            _record_misapplied(
+                op_id="corr/source_defect_yaml/load",
+                amendment_id="source_defect_yaml",
+                statute_id="source_defect_fixes_fi.yaml",
+                reason="FINLAND.CORRIGENDUM_SOURCE_DEFECT_YAML_LOAD_FAILED",
+                surface="source_defect",
+                wrong_text="",
+                correct_text="",
+                path=str(source_defect_path),
+                exc_type=type(exc).__name__,
+                exc_msg=str(exc),
+                fallback="db_only",
+            )
 
         table._loaded = True
         return table
-
-    @classmethod
-    def load_from_db(cls, db_path: Path | None = None) -> "CorrigendumPatchTable":
-        """Legacy compatibility wrapper.
-
-        The authoritative source is now the repo text corpus. If callers pass a
-        sqlite path explicitly, the shared loader can still read it.
-        """
-        return cls.load_from_source(db_path)
 
     def patch_source_xml(
         self, xml_bytes: bytes, amendment_mid: str
@@ -3414,11 +3375,11 @@ def _record_misapplied(
     )
 
 
-def get_patch_table(db_path: Path | None = None) -> CorrigendumPatchTable:
+def get_patch_table() -> CorrigendumPatchTable:
     """Return the module-level CorrigendumPatchTable, loading on first call."""
     global _PATCH_TABLE
     if _PATCH_TABLE is None:
-        _PATCH_TABLE = CorrigendumPatchTable.load_from_source(db_path)
+        _PATCH_TABLE = CorrigendumPatchTable.load_from_source()
     return _PATCH_TABLE
 
 
@@ -3446,10 +3407,7 @@ def flush_misapplied_records(path: Path | None = None) -> Path | None:
     if not _MISAPPLIED:
         return None
     import json as _json
-    target = Path(path) if path is not None else (
-        Path(__file__).resolve().parent.parent.parent.parent
-        / "data" / "finland" / "corrigendum_misapplied_fi.jsonl"
-    )
+    target = Path(path) if path is not None else default_misapplied_records_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("w", encoding="utf-8") as f:
         for rec in _MISAPPLIED:

@@ -1,71 +1,176 @@
-"""Evidence: FI corrigendum data silently vanishes when ``data/`` is absent.
+"""FI replay data inputs resolve through the canonical data root and fail loud.
 
-The FI amendment-source correction waist (``corrigendum.get_patch_table`` ->
-``CorrigendumPatchTable.load_from_source``) reads ``data/finland/*`` through
-repo-relative module constants.  It honours neither
-``LAWVM_CANONICAL_DATA_ROOT`` (which the farchive resolver and
-``corpus_store.resolve_data_path`` do honour) nor any fail-closed check: a
-missing ``corrigendum_official_fi.jsonl`` yields an empty patch table.
+Defect (fixed here): the FI amendment-source correction waist
+(``corrigendum.get_patch_table`` -> ``CorrigendumPatchTable.load_from_source``)
+read ``data/finland/*`` through repo-relative module constants that ignored
+``LAWVM_CANONICAL_DATA_ROOT`` and returned an empty patch table when a file was
+absent.  Replaying 2009/1599 from a checkout without ``data/`` then found the
+farchive through the canonical root but silently dropped the official Finlex
+corrigendum for amendment 2022/661 (johtolause "17 §:ään uusi 3, 5 ja 6
+momentti" -> "uusi 2, 3, 5 ja 6 momentti"), so section 17 lost its second
+subsection with no error and no finding.
 
-Witness: replaying 2009/1599 from a checkout without ``data/`` finds the
-farchive via ``LAWVM_CANONICAL_DATA_ROOT`` but silently drops the official
-Finlex corrigendum for amendment 2022/661 (johtolause "17 §:ään uusi 3, 5 ja 6
-momentti" -> "uusi 2, 3, 5 ja 6 momentti"), so the amendment source is 54 bytes
-shorter and section 17 is split differently.  No error, no finding.
-
-Both tests are strict xfails naming the defect; they flip to XPASS (and fail the
-suite) when the reader refuses / records a named diagnostic, or resolves through
-the canonical data root.
+Each REQUIRED input is now refused by name when absent.
 """
 
 from pathlib import Path
 
 import pytest
 
+from lawvm.corpus_store import resolve_data_path
 from lawvm.finland import corrigendum, corrigendum_records
 
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "FI corrigendum loader returns an empty patch table when its data files "
-        "are absent: no refusal, no named diagnostic (root AGENTS.md section 1.10)"
-    ),
+_REQUIRED_CORRIGENDUM_INPUTS = (
+    "corrigendum_official_fi.jsonl",
+    "corrigendum_retry_overlays_fi.jsonl",
+    "corrigendum_unresolvable_fi.yaml",
+    "source_defect_fixes_fi.yaml",
 )
-def test_absent_corrigendum_data_is_not_a_silent_empty_patch_table(
+
+# 2022/661 johtolause before and after the official Finlex corrigendum of
+# 1.9.2022 (stable_id .../2009/1599/media/corrigenda/sk20220661_1.pdf#0).
+_2022_661_UNCORRECTED = "17 §:ään uusi 3, 5 ja 6 momentti"
+_2022_661_CORRECTED = "17 §:ään uusi 2, 3, 5 ja 6 momentti"
+
+
+@pytest.fixture(autouse=True)
+def _fresh_patch_table():
+    # The patch table is a process singleton; each test resolves its own root.
+    corrigendum.reset_patch_table()
+    yield
+    corrigendum.reset_patch_table()
+
+
+def _canonical_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, missing: str = "") -> Path:
+    """A canonical data root linking the real FI corrigendum inputs, minus ``missing``.
+
+    The farchive keeps its real resolved path (``LAWVM_FARCHIVE_DB``) so only
+    the ``data/finland`` inputs move to the canonical root.
+    """
+    from lawvm.core.farchive_paths import resolve_farchive_path
+
+    real_inputs = {name: resolve_data_path("finland", name) for name in _REQUIRED_CORRIGENDUM_INPUTS}
+    farchive, _rule = resolve_farchive_path("finlex.farchive")
+    finland = tmp_path / "canonical" / "data" / "finland"
+    finland.mkdir(parents=True)
+    for name, real in real_inputs.items():
+        if name != missing:
+            (finland / name).symlink_to(real)
+    monkeypatch.setenv("LAWVM_FARCHIVE_DB", str(farchive))
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path / "canonical"))
+    return finland
+
+
+def _read_2022_661() -> bytes:
+    from lawvm.corpus_store import CorpusArchiveMissingError, get_corpus_store
+
+    try:
+        store = get_corpus_store(readonly=True)
+    except CorpusArchiveMissingError as exc:
+        pytest.skip(f"finlex farchive unavailable in this checkout: {exc}")
+    xml = store.read_amendment("2022/661")
+    if xml is None:
+        pytest.skip("2022/661 amendment source absent from the finlex farchive")
+    return xml
+
+
+def test_absent_corrigendum_data_is_refused_not_an_empty_patch_table(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    missing = tmp_path / "no_data" / "finland"
-    monkeypatch.setattr(corrigendum_records, "_OFFICIAL_JSONL", missing / "corrigendum_official_fi.jsonl")
-    monkeypatch.setattr(corrigendum_records, "_ADJUDICATIONS_JSONL", missing / "corrigendum_adjudications_fi.jsonl")
-    monkeypatch.setattr(corrigendum, "_RETRY_OVERLAYS_JSONL", missing / "corrigendum_retry_overlays_fi.jsonl")
-    monkeypatch.setattr(corrigendum, "_UNRESOLVABLE_YAML", missing / "corrigendum_unresolvable_fi.yaml")
-    monkeypatch.setattr(corrigendum, "_SOURCE_DEFECT_YAML", missing / "source_defect_fixes_fi.yaml")
-    try:
-        table = corrigendum.CorrigendumPatchTable.load_from_source()
-    except Exception:
-        return  # refusal is an acceptable fail-closed outcome
-    # A named diagnostic is the other acceptable outcome; an empty table with no
-    # trace of the missing input is the defect.
-    assert table.unsupported_patches(), (
-        "no corrigendum data was found and the loader neither refused nor "
-        "recorded a diagnostic; amendment sources are served uncorrected"
-    )
+    root = tmp_path / "no_data"
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(root))
+
+    with pytest.raises(corrigendum_records.FiRequiredDataInputMissing) as refused:
+        corrigendum.CorrigendumPatchTable.load_from_source()
+
+    error = refused.value
+    assert error.rule_id == "FI.DATA_INPUT_MISSING"
+    assert error.path == root.resolve() / "data" / "finland" / "corrigendum_official_fi.jsonl"
+    assert error.resolution_root == root.resolve() / "data"
+    assert str(error.path) in str(error) and str(error.resolution_root) in str(error)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "FI corrigendum paths are repo-relative and ignore LAWVM_CANONICAL_DATA_ROOT, "
-        "unlike farchive_paths / corpus_store.resolve_data_path"
-    ),
-)
 def test_corrigendum_records_path_honours_canonical_data_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     canonical = tmp_path / "canonical"
-    official = canonical / "data" / "finland" / "corrigendum_official_fi.jsonl"
-    official.parent.mkdir(parents=True)
-    official.write_text("", encoding="utf-8")
     monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(canonical))
-    assert corrigendum_records.default_patch_records_path() == official
+    finland = canonical.resolve() / "data" / "finland"
+
+    assert corrigendum_records.default_official_records_path() == finland / "corrigendum_official_fi.jsonl"
+    assert corrigendum_records.default_retry_overlays_path() == finland / "corrigendum_retry_overlays_fi.jsonl"
+    assert corrigendum_records.default_unresolvable_overrides_path() == finland / "corrigendum_unresolvable_fi.yaml"
+    assert corrigendum_records.default_source_defect_fixes_path() == finland / "source_defect_fixes_fi.yaml"
+
+
+@pytest.mark.parametrize("missing", _REQUIRED_CORRIGENDUM_INPUTS)
+def test_missing_required_input_refuses_amendment_source_correction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    """Adverse: each REQUIRED input, removed alone, refuses the real correction waist.
+
+    The repo-local ``data/finland`` copy of the same file is present, so the
+    refusal also shows the loader no longer reads it behind the canonical root.
+    """
+    xml = _read_2022_661()
+    finland = _canonical_root(tmp_path, monkeypatch, missing=missing)
+    assert (Path(__file__).resolve().parents[1] / "data" / "finland" / missing).exists()
+
+    with pytest.raises(corrigendum_records.FiRequiredDataInputMissing) as refused:
+        corrigendum.apply_amendment_source_corrections(xml, "2022/661")
+
+    assert refused.value.path == finland.resolve() / missing
+
+
+def test_canonical_root_checkout_applies_2022_661_official_corrigendum(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Positive control: inputs found only through the canonical root still correct 2022/661."""
+    xml = _read_2022_661()
+    _canonical_root(tmp_path, monkeypatch)
+    assert _2022_661_UNCORRECTED.encode() in xml
+
+    result = corrigendum.apply_amendment_source_corrections(xml, "2022/661")
+
+    assert _2022_661_CORRECTED.encode() in result.source_bytes
+    assert _2022_661_UNCORRECTED.encode() not in result.source_bytes
+    assert result.johtolause_patch_op_ids
+
+
+def _canonical_root_for_replay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, missing: str = "") -> Path:
+    """``_canonical_root`` plus the already-built amendment index (else replay rebuilds it)."""
+    from lawvm.finland import amendment_index
+
+    index_csv = amendment_index._default_cache_csv().resolve()
+    finland = _canonical_root(tmp_path, monkeypatch, missing=missing)
+    monkeypatch.setenv("LAWVM_FINLAND_AMENDMENT_INDEX_CACHE", str(index_csv))
+    return finland
+
+
+def _replay_2019_1497_base(*, strict: bool):
+    """Replay 2019/1497 (attachment PDF links) up to its only amendment, 2020/758."""
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+    from tests.corpus_pin_helpers import replay_xml_for_test
+
+    return replay_xml_for_test(
+        "2019/1497",
+        mode="legal_pit",
+        stop_before="2020/758",
+        quiet=True,
+        build_full_products=False,
+        strict_profile=default_finland_strict_profile() if strict else None,
+    )
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_missing_required_input_refuses_replay_in_every_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, strict: bool
+) -> None:
+    """Adverse, replay entry: strict and permissive replays both refuse."""
+    _read_2022_661()  # skip cleanly when the farchive is absent
+    finland = _canonical_root_for_replay(tmp_path, monkeypatch, missing="corrigendum_official_fi.jsonl")
+
+    with pytest.raises(corrigendum_records.FiRequiredDataInputMissing) as refused:
+        _replay_2019_1497_base(strict=strict)
+
+    assert refused.value.path == finland.resolve() / "corrigendum_official_fi.jsonl"
