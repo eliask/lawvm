@@ -22,6 +22,7 @@ from lawvm.core.timeline_results import (
     TimelineRequiredEffectInfluence,
     UnknownInfluenceScope,
 )
+from lawvm.substrate.canonical_json import JsonValue
 
 REQUIRED_EFFECT_INFLUENCE_DISCHARGE_CLAIM_KIND = (
     "fi.v1.FAILED_OPERATION_RESOLUTION"
@@ -483,7 +484,7 @@ def _source_subject_root(assertion: ProvenanceAssertion) -> str:
         raise ValueError("adjudication has no source reference")
     if not _text(assertion.value, "source_quote").strip():
         raise ValueError("adjudication has no source quote")
-    rows: list[dict[str, object]] = []
+    rows: list[dict[str, str | list[int]]] = []
     for source_ref in assertion.source_refs:
         if (
             not source_ref.artifact_digest.strip()
@@ -503,7 +504,7 @@ def _source_subject_root(assertion: ProvenanceAssertion) -> str:
     return leaf_hash(_SOURCE_DOMAIN, {"source_refs": rows})
 
 
-def _text(mapping: object, key: str) -> str:
+def _text(mapping: Mapping[str, JsonValue], key: str) -> str:
     if not isinstance(mapping, Mapping):
         raise _ClaimFieldError("claim field container must be a mapping")
     value = mapping.get(key)
@@ -514,6 +515,6 @@ def _text(mapping: object, key: str) -> str:
     return value
 
 
-def _require_text(value: object, name: str) -> None:
+def _require_text(value: str, name: str) -> None:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{name} must be non-empty text")

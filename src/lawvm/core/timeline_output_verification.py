@@ -19,7 +19,7 @@ import datetime as _checker_datetime
 from enum import StrEnum
 from hashlib import sha256 as _checker_sha256
 import json as _checker_json
-from typing import TYPE_CHECKING, Mapping, Never, Protocol, Sequence, TypeIs, cast, final
+from typing import TYPE_CHECKING, Mapping, Never, Protocol, Sequence, TypeIs, final
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import (
@@ -10543,8 +10543,8 @@ def _zero_wave_composition_output_profile(
             "zero-wave composition refuses a sibling source-negative beside empty waves",
         )
     population_value = expected_projection.get("retained_unresolved_influences")
-    if type(population_value) is dict:
-        population = cast(dict[str, Primitive], population_value)
+    if _is_exact_mapping(population_value):
+        population = population_value
         path = "expected.checked_history_composition.retained_unresolved_influences"
         if frozenset(population) != _ZERO_WAVE_RETAINED_INFLUENCE_POPULATION_FIELDS:
             raise _CompositionProjectionDisagreement(
@@ -10566,8 +10566,9 @@ def _zero_wave_composition_output_profile(
                 f"{path}.union_influence_account_root",
                 "zero-wave retained-influence population requires its union root",
             )
-        rows = population.get("rows")
-        if type(rows) is not list or len(rows) < 2:
+        population_view: Mapping[str, Primitive] = population
+        rows = population_view.get("rows")
+        if not _is_exact_list(rows) or len(rows) < 2:
             raise _CompositionProjectionDisagreement(
                 f"{path}.rows",
                 "zero-wave retained-influence population requires at least two rows",
@@ -10576,12 +10577,12 @@ def _zero_wave_composition_output_profile(
         source_works: list[str] = []
         for index, raw_row in enumerate(rows):
             row_path = f"{path}.rows[{index}]"
-            if type(raw_row) is not dict:
+            if not _is_exact_mapping(raw_row):
                 raise _CompositionProjectionDisagreement(
                     row_path,
                     "retained influence row must be an exact object",
                 )
-            row = cast(dict[str, Primitive], raw_row)
+            row = raw_row
             if (
                 frozenset(row)
                 != _ZERO_WAVE_RETAINED_INFLUENCE_ACCOUNT_FIELDS
@@ -10613,12 +10614,12 @@ def _zero_wave_composition_output_profile(
                     "retained influence row requires its account root",
                 )
             nested_value = row.get("retained_unresolved_influence")
-            if type(nested_value) is not dict:
+            if not _is_exact_mapping(nested_value):
                 raise _CompositionProjectionDisagreement(
                     f"{row_path}.retained_unresolved_influence",
                     "retained influence row lacks its closed influence object",
                 )
-            nested = cast(dict[str, Primitive], nested_value)
+            nested = nested_value
             if frozenset(nested) != _ZERO_WAVE_RETAINED_INFLUENCE_FIELDS:
                 raise _CompositionProjectionDisagreement(
                     f"{row_path}.retained_unresolved_influence",

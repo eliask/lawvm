@@ -1,7 +1,5 @@
 """Temporary whole-section REPLACE member emission under a source expiry."""
 
-from __future__ import annotations
-
 import dataclasses
 from typing import Any
 

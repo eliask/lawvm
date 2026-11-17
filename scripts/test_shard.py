@@ -1394,6 +1394,17 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # receiving checker reseal the same real fixtures as the 2C tests.
         "test_fi_checked_transition_history_ingress.py",
         "test_fi_checked_transition_history_ingress_check.py",
+        # Member-emission family checks exercise the same FI ingress and Core
+        # receiving relation with action-specific payload carriers.
+        "test_fi_intro_facet_member_emission.py",
+        "test_fi_item_paragraph_member_emission.py",
+        "test_fi_section_child_snapshot_member_emission.py",
+        "test_fi_section_insert_member_emission.py",
+        "test_fi_section_repeal_member_emission.py",
+        "test_fi_single_section_removal_member_emission.py",
+        "test_fi_sparse_target_complete_member_emission.py",
+        "test_fi_subsection_insert_member_emission.py",
+        "test_fi_temporary_section_replace_member_emission.py",
         # Selected unit partition and actual invocation subject at the same
         # FI receiving owner (real maintained pairs + substitution adversarial).
         "test_fi_selected_unit_partition_receiving.py",
@@ -1753,6 +1764,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_parameter_update_numeric.py",
         "test_fi_replay_all_fail_loud.py",
         "test_fi_replay_cli_selected_legal_state.py",
+        # Real PIT consumer regression for whole-section true removals and
+        # their surviving replacement timeline.
+        "test_fi_true_section_removal_pit.py",
         "test_fi_original_source_attempt.py",
     ),
     "finland_replay_products_support": (
@@ -2466,6 +2480,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_intent_compat.py",
         "test_fi_optype_strenum.py",
         "test_ir_*.py",
+        # Exclusive-copy semantics belong with the Core state snapshot
+        # carriers, alongside the existing IR snapshot contract glob.
+        "test_state_snapshot_exclusive_copy.py",
         # #186 §5.4: optional ordinal disambiguator on LegalAddress path elements
         # (duplicate-label resolution) + resolve_with_ordinals contract.
         "test_legal_address_ordinal.py",
@@ -2498,6 +2515,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_stage_result.py",
         "test_universe_accounting.py",
         "test_fi_scope.py",
+        "test_fi_scope_own_heading_facet_subsumption.py",
         "test_fi_scope_base_identity.py",
         "test_fi_scope_regex_perf.py",
         "test_fi_section_keys.py",
@@ -2761,6 +2779,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_materialization_invariants.py",
         "test_fi_materialization_totality.py",
         "test_crossjur_materialization_universe.py",
+        # Address-only occupancy is the Core materialization invariant for
+        # explicit negative slots and their checked PIT rebasing.
+        "test_address_occupancy_legal_state.py",
+        "test_address_occupancy_materialization.py",
     ),
     "core_replay_timeline": (
         "test_part_snapshot_section_retention.py",

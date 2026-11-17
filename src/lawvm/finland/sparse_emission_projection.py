@@ -222,10 +222,11 @@ def neutral_projection_account(
     for region in account.regions:
         pair_matches = tuple(neutral for original, neutral in zip(account.pairs, pairs, strict=True) if original is region.capture.sanitizer_pair)
         original = region.capture.original_capture
-        if type(original.projection) is not FiUnassignedSparsePreserveProjection:
+        projection = original.projection
+        if type(projection) is not FiUnassignedSparsePreserveProjection:
             raise TypeError("projected capture lost its sparse projection variant")
-        before_node = original.projection.before_target
-        attempted_node = original.projection.after_target
+        before_node = projection.before_target
+        attempted_node = projection.after_target
         returned_node = region.capture.sanitizer_pair.emitted_operation.payload
         # Preserve a foreign or ambiguous pair as a foreign neutral occurrence.
         # The independent copy and process checks own its refusal; projection
@@ -237,7 +238,7 @@ def neutral_projection_account(
         )
         regions.append(TimelineParentProjectedSparseTargetRegion(
             operation_pair=region_pair,
-            storage_path=region.storage_root_prefix + original.projection.target_path,
+            storage_path=region.storage_root_prefix + projection.target_path,
             before_node=before_node,
             attempted_node=attempted_node,
             returned_node=returned_node,
@@ -283,7 +284,11 @@ def check_projection_account_copy(
     for actual_region, proposed_region in zip(original.regions, neutral.target_regions, strict=False):
         capture = actual_region.capture.original_capture
         pair = actual_region.capture.sanitizer_pair
-        if proposed_region.storage_path != actual_region.storage_root_prefix + capture.projection.target_path or proposed_region.before_node is not capture.projection.before_target or proposed_region.attempted_node is not capture.projection.after_target or proposed_region.returned_node is not pair.emitted_operation.payload:
+        projection = capture.projection
+        if type(projection) is not FiUnassignedSparsePreserveProjection:
+            refuse(f"{path}.state_regions", "projection_state_region_mismatch: original region lost its sparse projection variant")
+            continue
+        if proposed_region.storage_path != actual_region.storage_root_prefix + projection.target_path or proposed_region.before_node is not projection.before_target or proposed_region.attempted_node is not projection.after_target or proposed_region.returned_node is not pair.emitted_operation.payload:
             refuse(f"{path}.state_regions", "projection_state_region_mismatch: original region fields changed")
         matches = tuple(proposed for actual, proposed in zip(original.pairs, neutral.pairs, strict=False) if actual is pair)
         if len(matches) != 1 or proposed_region.operation_pair is not matches[0]:
@@ -454,7 +459,8 @@ def check_finland_emission_projection(
             refuse(FiSparseProjectionReason.ENDPOINT_MISMATCH, "pairs.endpoints", "non-identity pair lacks one exact original sparse capture", before)
             continue
         capture = joined[0].original_capture
-        if type(capture.projection) is not FiUnassignedSparsePreserveProjection:
+        projection = capture.projection
+        if type(projection) is not FiUnassignedSparsePreserveProjection:
             refuse(FiSparseProjectionReason.POLICY_UNSUPPORTED, "policy", "projected capture lost its sparse projection", before)
             continue
         member = capture.applied_member
@@ -477,8 +483,8 @@ def check_finland_emission_projection(
             refuse(FiSparseProjectionReason.STATE_REGION_MISMATCH, "state_regions.storage_route", "original capture has no exact storage route", before)
             continue
         proved = _unassigned_sparse_preserve_projection_is_proved(member.rop, member, target_path=exact.path, path_state=exact)
-        rows_ok, rows_detail = _finland_parent_unassigned_sparse_rows_project_carried_slots(capture, capture.projection, storage_root_prefix=prefix)
-        if proved != capture.projection or not rows_ok or capture.source_operation.payload != capture.normalized_operation.payload or before.payload != capture.normalized_operation.payload:
+        rows_ok, rows_detail = _finland_parent_unassigned_sparse_rows_project_carried_slots(capture, projection, storage_root_prefix=prefix)
+        if proved != projection or not rows_ok or capture.source_operation.payload != capture.normalized_operation.payload or before.payload != capture.normalized_operation.payload:
             refuse(FiSparseProjectionReason.POLICY_UNSUPPORTED, "policy.source_proof", rows_detail or "original full-IR sparse proof does not hold on the candidate", before)
         if before.payload is None or after.payload is None:
             refuse(FiSparseProjectionReason.DELTA_MISMATCH, "delta.payload", "projection requires both complete payload operands", before)
@@ -524,7 +530,11 @@ def check_finland_emission_projection(
             continue
         capture = wrapper.original_capture
         pair = wrapper.sanitizer_pair
-        path = region.storage_root_prefix + capture.projection.target_path
+        projection = capture.projection
+        if type(projection) is not FiUnassignedSparsePreserveProjection:
+            refuse(FiSparseProjectionReason.POLICY_UNSUPPORTED, "state_regions.projection", "projected capture lost its sparse projection", pair.candidate_operation)
+            continue
+        path = region.storage_root_prefix + projection.target_path
         if _finland_parent_storage_root_prefix_from_original_capture(capture) != region.storage_root_prefix:
             refuse(FiSparseProjectionReason.STATE_REGION_MISMATCH, "state_regions.storage_route", "region prefix differs from original proved route", pair.candidate_operation)
             continue
@@ -534,7 +544,7 @@ def check_finland_emission_projection(
         paths.append(path)
         landed = _finland_parent_unique_literal_storage_route_node(attempted, path, storage_root_prefix=region.storage_root_prefix)
         final = _finland_parent_unique_literal_storage_route_node(returned, path, storage_root_prefix=region.storage_root_prefix)
-        if landed is None or landed != pair.candidate_operation.payload or landed != capture.projection.after_target or final is None or final != pair.emitted_operation.payload:
+        if landed is None or landed != pair.candidate_operation.payload or landed != projection.after_target or final is None or final != pair.emitted_operation.payload:
             refuse(FiSparseProjectionReason.STATE_REGION_MISMATCH, "state_regions.landed_target", "attempted/final target does not equal its original candidate/successor", pair.candidate_operation)
             continue
         past_member = False
@@ -549,7 +559,7 @@ def check_finland_emission_projection(
                 refuse(FiSparseProjectionReason.STATE_REGION_MISMATCH, "state_regions.intervening_write", "later member lacks its write receipt", pair.candidate_operation)
                 continue
             writes = (*receipt.created_paths, *receipt.replaced_paths, *receipt.removed_paths, *receipt.consumed_paths, *(p for ends in receipt.renumbered_paths for p in ends))
-            canonical = capture.projection.target_path
+            canonical = projection.target_path
             if any(p[:len(canonical)] == canonical or canonical[:len(p)] == p or p[:len(path)] == path or path[:len(p)] == p for p in writes):
                 refuse(FiSparseProjectionReason.STATE_REGION_MISMATCH, "state_regions.intervening_write", "a later write intersects a projected target", pair.candidate_operation)
         if pair.emitted_operation.payload is not None:

@@ -1,7 +1,5 @@
 """Whole-section targets subsume their own heading facet in scope projection."""
 
-from __future__ import annotations
-
 import dataclasses
 
 import pytest

@@ -1,7 +1,5 @@
 """Derivative child-snapshot emissions under a whole-section member relation."""
 
-from __future__ import annotations
-
 import dataclasses
 
 import pytest

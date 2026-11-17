@@ -19636,6 +19636,8 @@ def test_intro_facet_member_emission_profile_accepts_sparse_certified_replace() 
     )
     intro_rop = _build_synthetic_intro_facet_profile_rop()
     assert predicate(intro_rop) is True
+    intro_completeness = intro_rop.payload_completeness
+    assert intro_completeness is not None
 
     intent = intro_rop.intent
     assert type(intent) is Replace
@@ -19674,7 +19676,7 @@ def test_intro_facet_member_emission_profile_accepts_sparse_certified_replace() 
         dataclasses.replace(
             intro_rop,
             payload_completeness=dataclasses.replace(
-                intro_rop.payload_completeness,
+                intro_completeness,
                 kind="complete",
                 tail_policy="replace_if_target_scope_requires",
             ),
@@ -19731,13 +19733,15 @@ def test_subsection_sparse_insert_profile_supported_with_section_witnesses() -> 
     assert type(insert_rop.intent) is Insert
     assert insert_rop.intent.contract.insert_order is InsertOrder.SORTED_FAMILY
     assert predicate(insert_rop) is True
+    insert_completeness = insert_rop.payload_completeness
+    assert insert_completeness is not None
 
     # A complete witness is the REPLACE family, not this sparse INSERT.
     assert predicate(
         dataclasses.replace(
             insert_rop,
             payload_completeness=dataclasses.replace(
-                insert_rop.payload_completeness,
+                insert_completeness,
                 kind="complete",
                 tail_policy="replace_if_target_scope_requires",
             ),
@@ -20438,7 +20442,10 @@ def test_unassigned_sparse_row_partition_rejects_exchanged_binding() -> None:
 
     from lawvm.core.payload_elaboration import PayloadCompletenessWitness
     from lawvm.core.timeline_results import UnassignedSparseCarriedPreserveRow
-    from lawvm.finland.replay_history_emission import FiUnassignedSparsePreserveProjection
+    from lawvm.finland.replay_history_emission import (
+        FiLandedMemberPayloadProjection,
+        FiUnassignedSparsePreserveProjection,
+    )
 
     capture = _synthetic_subsection_member_emission_capture()
     witness = PayloadCompletenessWitness(
@@ -20462,12 +20469,14 @@ def test_unassigned_sparse_row_partition_rejects_exchanged_binding() -> None:
             preparation_revision=1,
         ),
     )
+    original_projection = capture.projection
+    assert type(original_projection) is FiLandedMemberPayloadProjection
     projection = FiUnassignedSparsePreserveProjection(
         payload_completeness=witness,
-        before_target=capture.projection.after_target,
-        after_target=capture.projection.after_target,
-        target_path=capture.projection.target_path,
-        assigned_replacement=capture.projection.after_target,
+        before_target=original_projection.after_target,
+        after_target=original_projection.after_target,
+        target_path=original_projection.target_path,
+        assigned_replacement=original_projection.after_target,
         rows=swapped_rows,
         preparation_revision=1,
         validation_revision=1,

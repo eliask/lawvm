@@ -206,9 +206,9 @@ def test_order_vector_keeps_tuple_payloads_and_shared_growth_snapshots(monkeypat
     promoted = []
     original_init = _PVecLeaf.__init__
 
-    def observe_leaf(self, items):
-        promoted.append(items)
-        original_init(self, items)
+    def observe_leaf(self, values):
+        promoted.append(values)
+        original_init(self, values=values)
 
     monkeypatch.setattr(_PVecLeaf, "__init__", observe_leaf)
     vector: _PVec[tuple[int, str]] = _PVec()

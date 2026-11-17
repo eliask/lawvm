@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace as dc_replace
 from enum import Enum, StrEnum
 import json
 from types import FunctionType, MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, Never, TypeVar, cast, final
+from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, Never, TypeIs, TypeVar, final
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineCompilationInputAccount, TimelineCompleteHistoryInputAccount, TimelineParentCompilerInputRelation
@@ -90,6 +90,11 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_address_projection,
     closed_source_anchor_projection,
 )
+
+
+def _is_exact_json_mapping(value: JsonValue) -> TypeIs[dict[str, JsonValue]]:
+    return type(value) is dict
+
 
 class TimelineInputPopulationKind(StrEnum):
     """Which input-account population an occurrence belongs to."""
@@ -8931,10 +8936,10 @@ def _freeze_timeline_output_product(
                     )
                 for index, raw_row in enumerate(population_rows):
                     row_path = f"retained_unresolved_influences.rows[{index}]"
-                    if type(raw_row) is not dict:
+                    if not _is_exact_json_mapping(raw_row):
                         raise ValueError(f"{row_path} must be an exact object")
-                    row = cast(dict[str, JsonValue], raw_row)
-                    if frozenset(row) != frozenset(
+                    wire_row = raw_row
+                    if frozenset(wire_row) != frozenset(
                         {
                             "schema",
                             "source_work_id",
@@ -8945,24 +8950,24 @@ def _freeze_timeline_output_product(
                     ):
                         raise ValueError(f"{row_path} fields are incomplete")
                     if (
-                        row["schema"]
+                        wire_row["schema"]
                         != _zero_wave_retained_influence_account_schema
                     ):
                         raise ValueError(f"{row_path}.schema is incorrect")
                     if (
-                        type(row["source_work_id"]) is not str
-                        or not row["source_work_id"]
+                        type(wire_row["source_work_id"]) is not str
+                        or not wire_row["source_work_id"]
                     ):
                         raise ValueError(f"{row_path}.source_work_id is incorrect")
                     if (
-                        type(row["source_slot_order"]) is not int
-                        or row["source_slot_order"] < 0
+                        type(wire_row["source_slot_order"]) is not int
+                        or wire_row["source_slot_order"] < 0
                     ):
                         raise ValueError(f"{row_path}.source_slot_order is incorrect")
-                    if type(row["account_row_root"]) is not str:
+                    if type(wire_row["account_row_root"]) is not str:
                         raise ValueError(f"{row_path}.account_row_root is incorrect")
                     _validate_zero_wave_retained_influence_wire(
-                        row["retained_unresolved_influence"],
+                        wire_row["retained_unresolved_influence"],
                         path=f"{row_path}.retained_unresolved_influence",
                         schema=_zero_wave_retained_influence_schema,
                     )

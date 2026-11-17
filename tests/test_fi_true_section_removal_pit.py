@@ -8,8 +8,6 @@ covered separately by `test_fi_single_section_removal_member_emission.py`
 (`2016/607` / `2020/681`).
 """
 
-from __future__ import annotations
-
 import pytest
 
 from lawvm.core import tree_ops

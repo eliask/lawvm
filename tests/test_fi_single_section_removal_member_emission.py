@@ -6,8 +6,6 @@ payloadless-repeal profile gate is false; the removal projection itself
 authorizes the relation, and Core checks the exact correspondence.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 import pytest
