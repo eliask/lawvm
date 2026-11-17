@@ -33,7 +33,7 @@ import hashlib
 import json
 import unicodedata
 from typing import Any, cast
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from lawvm.core.regex_safety import compile_classifier_regex
 
@@ -75,43 +75,22 @@ def _bmp_non_ascii_translation() -> Mapping[int, str | int | None]:
     return table
 
 
-class _Violation(Exception):
-    """Unwinding carrier for one §1.4 violation found by the located walk.
+def _require_scalar_string(value: str, *, path: str) -> None:
+    """Reject Python strings containing a Unicode surrogate code point."""
 
-    The walk builds no path strings while it succeeds. A violation records the
-    message pieces around its path (``head`` + path + ``leaf_suffix`` + ``tail``)
-    and each enclosing container prepends its own label as the exception
-    unwinds, so the formatted path exists only on failure.
-    """
-
-    def __init__(self, head: str, leaf_suffix: str, tail: str) -> None:
-        super().__init__(head)
-        self.head = head
-        self.leaf_suffix = leaf_suffix
-        self.tail = tail
-        self.labels: list[str] = []
-
-    def to_error(self) -> CanonicalJsonError:
-        path = "<root>" + "".join(reversed(self.labels)) + self.leaf_suffix
-        return CanonicalJsonError(f"{self.head}{path}{self.tail}")
-
-
-def _string_violation(value: str, label: str) -> _Violation | None:
-    """Return the surrogate violation of a non-ASCII string, else ``None``.
-
-    ``label`` is the path component of the string itself relative to its
-    container (``.<key>`` for a mapping key, the value's own label otherwise).
-    """
-
+    # ASCII strings cannot contain U+D800..U+DFFF. ``str.isascii`` reads the
+    # compact-string kind and does not walk the characters.
+    if value.isascii():
+        return
     match = _SURROGATE_CODE_POINT.search(value)
     if match is None:
-        return None
+        return
     index = match.start()
     code_point = ord(value[index])
-    return _Violation(
-        f"Unicode surrogate code point U+{code_point:04X} is forbidden at ",
-        f"{label}[{index}]",
-        "; canonical JSON admits Unicode scalar values only",
+    raise CanonicalJsonError(
+        "Unicode surrogate code point "
+        f"U+{code_point:04X} is forbidden at {path}[{index}]; "
+        "canonical JSON admits Unicode scalar values only"
     )
 
 
@@ -133,226 +112,132 @@ def nfc(s: str) -> str:
     return unicodedata.normalize("NFC", s)
 
 
-_FLOAT_TAIL = "; §1.4 — dates are ISO strings, no floats"
-
-
-def _float_violation(value: float) -> _Violation:
-    return _Violation(
-        "float is forbidden in a hashed object at ",
-        "",
-        f" (value {value!r}){_FLOAT_TAIL}",
-    )
-
-
-def _key_violation(key: object) -> _Violation:
-    # Render the key's TYPE, never its value: an untrusted oversized `int` key would
-    # raise a raw `ValueError` from its own `str()`/`repr()` (int-to-decimal limit)
-    # before this typed error could be constructed.
-    return _Violation(
-        "non-string mapping key of type "
-        f"{type(key).__name__} at ",
-        "",
-        "; §1.4 requires string keys",
-    )
-
-
-def _walk_non_canonical(obj: JsonValue) -> bool:
-    """Walk ``obj`` and raise :class:`_Violation` for the first §1.4 violation.
-
-    Returns True when the encoder must receive a copied tree (a read-only
-    ``Mapping`` occurs). Leaves of the common exact builtin shapes are
-    classified inline by their parent's loop, so only containers recurse and no
-    path string is formatted unless a violation unwinds.
-    """
-
-    obj_type = type(obj)
-    if obj_type is dict:
-        needs_copy = False
-        for key, value in obj.items():
-            if type(key) is not str:
-                if not isinstance(key, str):
-                    raise _key_violation(key)
-            if not key.isascii():
-                violation = _string_violation(key, ".<key>")
-                if violation is not None:
-                    raise violation
-            value_type = type(value)
-            if value_type is str:
-                if not value.isascii():
-                    violation = _string_violation(value, f".{key}")
-                    if violation is not None:
-                        raise violation
-            elif value is None or value_type is bool or value_type is int:
-                pass
-            else:
-                try:
-                    needs_copy = _walk_non_canonical(value) or needs_copy
-                except _Violation as violation:
-                    violation.labels.append(f".{key}")
-                    raise
-        return needs_copy
-    if obj_type is list or obj_type is tuple:
-        needs_copy = False
-        for index, value in enumerate(obj):
-            value_type = type(value)
-            if value_type is str:
-                if not value.isascii():
-                    violation = _string_violation(value, f"[{index}]")
-                    if violation is not None:
-                        raise violation
-            elif value is None or value_type is bool or value_type is int:
-                pass
-            else:
-                try:
-                    needs_copy = _walk_non_canonical(value) or needs_copy
-                except _Violation as violation:
-                    violation.labels.append(f"[{index}]")
-                    raise
-        return needs_copy
-    if obj is None or obj_type is bool or obj_type is int:
-        return False
-    # Preserve the original broad acceptance surface for subclasses and
-    # Mapping implementations.  These branches are cold on canonical IR
-    # projections but remain necessary for the typed substrate contract.
-    if isinstance(obj, str):
-        violation = _string_violation(obj, "") if not obj.isascii() else None
-        if violation is not None:
-            raise violation
-        return False
-    if isinstance(obj, bool):
-        return False
-    if isinstance(obj, float):
-        raise _float_violation(obj)
-    if isinstance(obj, Mapping):
-        for key, value in obj.items():
-            if not isinstance(key, str):
-                raise _key_violation(key)
-            if not key.isascii():
-                violation = _string_violation(key, ".<key>")
-                if violation is not None:
-                    raise violation
-            try:
-                _walk_non_canonical(value)
-            except _Violation as violation:
-                violation.labels.append(f".{key}")
-                raise
-        return True
-    if isinstance(obj, (list, tuple)):
-        needs_copy = False
-        for index, value in enumerate(obj):
-            try:
-                needs_copy = _walk_non_canonical(value) or needs_copy
-            except _Violation as violation:
-                violation.labels.append(f"[{index}]")
-                raise
-        return needs_copy
-    # set / frozenset / bytes / datetime / Decimal / arbitrary objects.
-    raise _Violation(
-        f"value of type {type(obj).__name__} is not canonical-JSON at ",
-        "",
-        "; §1.4",
-    )
-
-
-# Type tests below compare ``id(type)`` of the exact builtin types.  Set
-# membership of the type objects themselves would go through the metaclass's
-# ``__hash__``/``__eq__``, which a subclass can make equal to ``str``/``int``.
-_STR_TYPE_IDS = frozenset({id(str)})
-_JSON_SCALAR_TYPE_IDS = frozenset({id(str), id(int), id(bool), id(type(None))})
-_JSON_NODE_TYPE_IDS = _JSON_SCALAR_TYPE_IDS | {id(dict), id(list)}
-
-
-def _is_exact_json_container(node: Any) -> bool:
-    """``node`` is an exact ``dict`` or ``list``; see :func:`is_exact_json_tree`.
-
-    ``Any`` is local to this private predicate: it receives only values whose
-    exact type the caller just tested and never leaves this module.
-    """
-
-    if type(node) is dict:
-        if not set(map(id, map(type, node))) <= _STR_TYPE_IDS:
-            return False
-        children = node.values()
-    else:
-        children = node
-    child_type_ids = set(map(id, map(type, children)))
-    if child_type_ids <= _JSON_SCALAR_TYPE_IDS:
-        return True
-    if not child_type_ids <= _JSON_NODE_TYPE_IDS:
-        return False
-    for child in children:
-        child_type = type(child)
-        if (child_type is dict or child_type is list) and not _is_exact_json_container(child):
-            return False
-    return True
-
-
-def is_exact_json_tree(obj: object) -> bool:
-    """True when ``obj`` is a dict/list tree of exact ``str``/``int``/``bool``/``None``
-    leaves with exact-``str`` dict keys, and nothing else.
-
-    Strings are not inspected: a string may still hold a surrogate code point,
-    which the canonical encoder checks separately. Leaf types are tested in C
-    (``map``/``set``) once per container, so a leaf costs no Python-level
-    visit. This is a closed-shape predicate only; it builds no diagnostic.
-    """
-
-    obj_type = type(obj)
-    return (obj_type is dict or obj_type is list) and _is_exact_json_container(obj)
-
-
-def _reject_non_canonical(obj: JsonValue) -> bool:
+def _reject_non_canonical(obj: object, path: str = "<root>") -> bool:
     """Fail loudly on any value §1.4 forbids in a hashed object.
 
     Return True when the encoder must receive a copied tree. ``json.dumps``
     accepts exact ``dict``, ``list``, and ``tuple`` containers, and it rejects
     read-only mappings such as ``FrozenDict``. The copy is required only when
     such a mapping occurs. Validation still walks the whole value either way.
+
+    ``bool`` is checked before ``int`` because ``isinstance(True, int)`` is
+    True in Python; both are allowed, but the order keeps the float guard
+    (``isinstance`` of ``int`` excludes ``bool`` already) unambiguous.
+    """
+    # Canonical projections overwhelmingly contain exact builtin JSON values.
+    # Dispatch those without invoking ``typing``/ABC ``__instancecheck__``;
+    # the broad isinstance fallbacks below preserve the original contract for
+    # subclasses and third-party mappings.
+    obj_type = type(obj)
+    if obj_type is str:
+        _require_scalar_string(cast(str, obj), path=path)
+        return False
+    if obj is None or obj_type is bool:
+        return False
+    if obj_type is float:
+        raise CanonicalJsonError(
+            f"float is forbidden in a hashed object at {path} "
+            f"(value {obj!r}); §1.4 — dates are ISO strings, no floats"
+        )
+    if obj_type is int:
+        return False
+    if obj_type is dict:
+        needs_copy = False
+        for key, value in cast(dict[object, object], obj).items():
+            if not isinstance(key, str):
+                # Render the key's TYPE, never its value: an untrusted oversized `int` key would
+                # raise a raw `ValueError` from its own `str()`/`repr()` (int-to-decimal limit)
+                # before this typed error could be constructed.
+                raise CanonicalJsonError(
+                    f"non-string mapping key of type {type(key).__name__} at {path}; "
+                    "§1.4 requires string keys"
+                )
+            _require_scalar_string(key, path=f"{path}.<key>")
+            needs_copy = _reject_non_canonical(value, f"{path}.{key}") or needs_copy
+        return needs_copy
+    if obj_type is list or obj_type is tuple:
+        needs_copy = False
+        for index, value in enumerate(cast(Sequence[object], obj)):
+            needs_copy = _reject_non_canonical(value, f"{path}[{index}]") or needs_copy
+        return needs_copy
+    # Preserve the original broad acceptance surface for subclasses and
+    # Mapping implementations.  These branches are cold on canonical IR
+    # projections but remain necessary for the typed substrate contract.
+    if isinstance(obj, str):
+        _require_scalar_string(obj, path=path)
+        return False
+    if isinstance(obj, bool):
+        return False
+    if isinstance(obj, float):
+        raise CanonicalJsonError(
+            f"float is forbidden in a hashed object at {path} "
+            f"(value {obj!r}); §1.4 — dates are ISO strings, no floats"
+        )
+    if type(obj) is int:
+        return False
+    if isinstance(obj, Mapping):
+        for key, value in obj.items():
+            if not isinstance(key, str):
+                # Render the key's TYPE, never its value: an untrusted oversized `int` key would
+                # raise a raw `ValueError` from its own `str()`/`repr()` (int-to-decimal limit)
+                # before this typed error could be constructed.
+                raise CanonicalJsonError(
+                    f"non-string mapping key of type {type(key).__name__} at {path}; "
+                    "§1.4 requires string keys"
+                )
+            _require_scalar_string(key, path=f"{path}.<key>")
+            _reject_non_canonical(value, f"{path}.{key}")
+        return True
+    if isinstance(obj, (list, tuple)):
+        needs_copy = False
+        for index, value in enumerate(obj):
+            needs_copy = _reject_non_canonical(value, f"{path}[{index}]") or needs_copy
+        return needs_copy
+    # set / frozenset / bytes / datetime / Decimal / arbitrary objects.
+    raise CanonicalJsonError(
+        f"value of type {type(obj).__name__} is not canonical-JSON at {path}; §1.4"
+    )
+
+
+# Identity-based type IDs cannot invoke a subclass metaclass's __hash__/__eq__.
+_STR_TYPE_IDS = frozenset({id(str)})
+_JSON_SCALAR_TYPE_IDS = frozenset({id(str), id(int), id(bool), id(type(None))})
+_JSON_NODE_TYPE_IDS = _JSON_SCALAR_TYPE_IDS | {id(dict), id(list)}
+
+
+def is_exact_json_tree(obj: object) -> bool:
+    """Conservatively recognize exact dict/list trees without executing user code.
+
+    Per-container map/set scans classify leaves in C. Strings may contain
+    surrogates; the encoder checks those separately. Repeated containers with
+    container children take the located walk, preserving recursive cycle errors.
     """
 
-    try:
-        return _walk_non_canonical(obj)
-    except _Violation as violation:
-        raise violation.to_error() from None
-
-
-def _json_encoder_value(value: JsonValue) -> JsonValue:
-    """Materialize accepted Mapping carriers for the stdlib encoder.
-
-    ``json.dumps`` knows about concrete ``dict``/``list`` containers but
-    not read-only ``Mapping`` carriers such as core ``FrozenDict``.  The
-    validation walk already owns the recursive grammar; this projection
-    only converts that validated shape to the encoder's concrete JSON
-    containers and does not infer or discard semantic values. Exact
-    ``dict`` and ``list`` values take the type fast path so the common
-    projection does not pay an abstract mapping check.
-    """
-
-    value_type = type(value)
-    if value_type is dict:
-        return {key: _json_encoder_value(inner) for key, inner in value.items()}
-    if value_type is list or value_type is tuple:
-        return [_json_encoder_value(inner) for inner in value]
-    if value_type is str or value is None or value_type is bool or value_type is int:
-        return value
-    if isinstance(value, Mapping):
-        return {key: _json_encoder_value(inner) for key, inner in value.items()}
-    return value
-
-
-def _encoder_rejection(obj: JsonValue, exact: bool, exc: ValueError) -> CanonicalJsonError:
-    """Typed error for a ``json.dumps`` failure after the forbidden-type guard.
-
-    The only remaining encoder failure is an integer whose decimal rendering
-    exceeds ``sys.get_int_max_str_digits()`` — a normally constructible but
-    non-representable value. An exact tree skipped the located walk, so a
-    surrogate violation (which that walk reports first) is looked for before
-    the encoder failure is reported.
-    """
-
-    if exact:
-        _reject_non_canonical(obj)
-    return CanonicalJsonError(f"value is not canonical-JSON (encoder rejected it): {exc}")
+    if type(obj) is not dict and type(obj) is not list:
+        return False
+    pending = [obj]
+    seen: set[int] = set()
+    while pending:
+        node = pending.pop()
+        if type(node) is dict:
+            if not set(map(id, map(type, node))) <= _STR_TYPE_IDS:
+                return False
+            children = node.values()
+        else:
+            children = node
+        child_type_ids = set(map(id, map(type, children)))
+        if child_type_ids <= _JSON_SCALAR_TYPE_IDS:
+            continue
+        if not child_type_ids <= _JSON_NODE_TYPE_IDS:
+            return False
+        node_id = id(node)
+        if node_id in seen:
+            return False
+        seen.add(node_id)
+        for child in children:
+            if type(child) is dict or type(child) is list:
+                pending.append(child)
+    return True
 
 
 def canonical_json_bytes(obj: JsonValue) -> bytes:
@@ -363,13 +248,46 @@ def canonical_json_bytes(obj: JsonValue) -> bytes:
     silently reaches ``json.dumps`` (which would either accept a float or raise
     a generic ``TypeError`` without a substrate-named diagnostic).
 
-    An exact builtin tree is admitted by :func:`is_exact_json_tree` without a
-    Python-level visit per leaf; its only remaining failure is a surrogate code
-    point, found below in the literal encoding and named by the located walk.
-    Every other shape takes the located walk directly.
+    Exact builtin trees skip the located walk; surrogate and encoder failures
+    use that walk for diagnostics. Polymorphic inputs retain eager path
+    formatting because formatting hooks can affect admission and bytes.
     """
-    exact = is_exact_json_tree(obj)
+    try:
+        exact = is_exact_json_tree(obj)
+    except RecursionError:
+        # Preserve the located walk's frame budget at deep ambient call sites.
+        exact = False
     needs_copy = False if exact else _reject_non_canonical(obj)
+
+    def _json_encoder_value(value: JsonValue) -> JsonValue:
+        """Materialize accepted Mapping carriers for the stdlib encoder.
+
+        ``json.dumps`` knows about concrete ``dict``/``list`` containers but
+        not read-only ``Mapping`` carriers such as core ``FrozenDict``.  The
+        validation above already owns the recursive grammar; this projection
+        only converts that validated shape to the encoder's concrete JSON
+        containers and does not infer or discard semantic values. Exact
+        ``dict`` and ``list`` values take the type fast path so the common
+        projection does not pay an abstract mapping check.
+        """
+
+        value_type = type(value)
+        if value_type is dict:
+            return {
+                key: _json_encoder_value(inner)
+                for key, inner in cast(dict[object, object], value).items()
+            }
+        if value_type is list or value_type is tuple:
+            return [_json_encoder_value(inner) for inner in cast(Sequence[object], value)]
+        if value_type is str or value is None or value_type is bool or value_type is int:
+            return value
+        if isinstance(value, Mapping):
+            return {
+                key: _json_encoder_value(inner)
+                for key, inner in value.items()
+            }
+        return value
+
     try:
         encoded = json.dumps(
             _json_encoder_value(obj) if needs_copy else obj,
@@ -377,8 +295,14 @@ def canonical_json_bytes(obj: JsonValue) -> bytes:
             sort_keys=True,
             separators=(",", ":"),
         )
-    except ValueError as exc:
-        raise _encoder_rejection(obj, exact, exc) from exc
+    except (ValueError, RecursionError) as exc:
+        # The located walk must run in this frame: an extra wrapper can turn a
+        # typed diagnostic near the recursion limit into RecursionError.
+        if exact:
+            _reject_non_canonical(obj)
+        if isinstance(exc, RecursionError):
+            raise
+        raise CanonicalJsonError(f"value is not canonical-JSON (encoder rejected it): {exc}") from exc
     if exact and not encoded.isascii() and _SURROGATE_CODE_POINT.search(encoded) is not None:
         _reject_non_canonical(obj)
     return _escape_non_ascii_bmp(encoded).encode("utf-8")

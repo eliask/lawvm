@@ -1,20 +1,16 @@
-"""Byte-and-diagnostic identity of the canonical-JSON / timeline-identity hot path.
+"""Canonical JSON v1 bytes, diagnostics and hashes against a pinned predecessor.
 
-Purpose: the production walkers in ``lawvm.substrate.canonical_json`` and
-``lawvm.core.timeline_identity`` were rewritten so the success path builds no
-diagnostic path strings.  This module carries a **frozen verbatim copy of the
-predecessor implementation** (``_Oracle*`` below) and uses it as a reference
-oracle: for every generated value the production result must equal the
-predecessor result byte-for-byte, and when the predecessor raised, production
-must raise the same exception type with the same message (including the path).
-
-The oracle must not be edited to follow production: it is the pre-change
-behaviour that commitment roots already depend on.
+The fixtures are byte-identical modules from ea679c14d. Exact builtin trees
+may encode when only the predecessor's Python validation walk exhausted its
+stack. All typed failures and polymorphic evaluation retain their behavior.
 """
 
 import hashlib
-import json
-from collections.abc import Mapping, Sequence
+import importlib.util
+import sys
+from functools import partial
+from pathlib import Path
+from types import ModuleType
 from typing import Any, cast
 
 import pytest
@@ -22,175 +18,49 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from lawvm.core.frozen_values import FrozenDict
-from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.timeline_identity import (
-    TimelineIdentityProjectionError,
     require_exact_timeline_identity_projection,
     timeline_identity_hash,
+    timeline_identity_hex_digest,
 )
+from lawvm.runtime_frame_reserve import run_with_reserved_frame_stack
 from lawvm.substrate import roots
 from lawvm.substrate.canonical_json import CanonicalJsonError, canonical_json_bytes
 
-# --------------------------------------------------------------------------
-# Frozen predecessor (reference oracle). Do not modify.
-# --------------------------------------------------------------------------
-
-_ORACLE_SURROGATE = compile_classifier_regex(
-    r"[\uD800-\uDFFF]", classifier_id="canonical_json_hot_path_oracle_surrogate"
-)
-_ORACLE_TABLE = str.maketrans(
-    {code_point: f"\\u{code_point:04x}" for code_point in range(0x80, 0x10000)}
-)
+_FIXTURES = Path(__file__).with_name("fixtures") / "canonical_json_predecessor"
+# sha256 of `git show ea679c14d:<path>` stdout, checked against the raw fixtures.
+_PREDECESSOR_SHA256 = {
+    "canonical_json.py": "815bfa24ceda356f977874319ae888065e3476f11b2b424cd1d6c562899b692e",
+    "timeline_identity.py": "038b9b56b964f12c96de992b60f5f939e8cb57c216ff52ec62a7d8c0c7372051",
+}
 
 
-def _oracle_require_scalar_string(value: str, *, path: str) -> None:
-    if value.isascii():
-        return
-    match = _ORACLE_SURROGATE.search(value)
-    if match is None:
-        return
-    index = match.start()
-    code_point = ord(value[index])
-    raise CanonicalJsonError(
-        "Unicode surrogate code point "
-        f"U+{code_point:04X} is forbidden at {path}[{index}]; "
-        "canonical JSON admits Unicode scalar values only"
-    )
+def _load_predecessor(name: str, filename: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, _FIXTURES / filename)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-def _oracle_reject_non_canonical(obj: object, path: str = "<root>") -> bool:
-    obj_type = type(obj)
-    if obj_type is str:
-        _oracle_require_scalar_string(cast(str, obj), path=path)
-        return False
-    if obj is None or obj_type is bool:
-        return False
-    if obj_type is float:
-        raise CanonicalJsonError(
-            f"float is forbidden in a hashed object at {path} "
-            f"(value {obj!r}); §1.4 — dates are ISO strings, no floats"
-        )
-    if obj_type is int:
-        return False
-    if obj_type is dict:
-        needs_copy = False
-        for key, value in cast(dict[object, object], obj).items():
-            if not isinstance(key, str):
-                raise CanonicalJsonError(
-                    f"non-string mapping key of type {type(key).__name__} at {path}; "
-                    "§1.4 requires string keys"
-                )
-            _oracle_require_scalar_string(key, path=f"{path}.<key>")
-            needs_copy = _oracle_reject_non_canonical(value, f"{path}.{key}") or needs_copy
-        return needs_copy
-    if obj_type is list or obj_type is tuple:
-        needs_copy = False
-        for index, value in enumerate(cast(Sequence[object], obj)):
-            needs_copy = _oracle_reject_non_canonical(value, f"{path}[{index}]") or needs_copy
-        return needs_copy
-    if isinstance(obj, str):
-        _oracle_require_scalar_string(obj, path=path)
-        return False
-    if isinstance(obj, bool):
-        return False
-    if isinstance(obj, float):
-        raise CanonicalJsonError(
-            f"float is forbidden in a hashed object at {path} "
-            f"(value {obj!r}); §1.4 — dates are ISO strings, no floats"
-        )
-    if type(obj) is int:
-        return False
-    if isinstance(obj, Mapping):
-        for key, value in obj.items():
-            if not isinstance(key, str):
-                raise CanonicalJsonError(
-                    f"non-string mapping key of type {type(key).__name__} at {path}; "
-                    "§1.4 requires string keys"
-                )
-            _oracle_require_scalar_string(key, path=f"{path}.<key>")
-            _oracle_reject_non_canonical(value, f"{path}.{key}")
-        return True
-    if isinstance(obj, (list, tuple)):
-        needs_copy = False
-        for index, value in enumerate(obj):
-            needs_copy = _oracle_reject_non_canonical(value, f"{path}[{index}]") or needs_copy
-        return needs_copy
-    raise CanonicalJsonError(
-        f"value of type {type(obj).__name__} is not canonical-JSON at {path}; §1.4"
-    )
+_oracle_json = _load_predecessor("lawvm.substrate.canonical_json", "canonical_json.py")
+# Load timeline defaults against the predecessor encoder, then restore imports.
+_current_json = sys.modules["lawvm.substrate.canonical_json"]
+try:
+    sys.modules["lawvm.substrate.canonical_json"] = _oracle_json
+    _oracle_timeline = _load_predecessor("lawvm.core.timeline_identity", "timeline_identity.py")
+finally:
+    sys.modules["lawvm.substrate.canonical_json"] = _current_json
+_oracle_canonical_json_bytes = _oracle_json.canonical_json_bytes
+_oracle_timeline_projection = _oracle_timeline.require_exact_timeline_identity_projection
+_oracle_timeline_hash = _oracle_timeline.timeline_identity_hash
+_oracle_timeline_hex = _oracle_timeline.timeline_identity_hex_digest
 
 
-def _oracle_canonical_json_bytes(obj: Any) -> bytes:
-    needs_copy = _oracle_reject_non_canonical(obj)
+@pytest.mark.parametrize("filename", _PREDECESSOR_SHA256)
+def test_predecessor_fixture_is_byte_identical(filename: str) -> None:
+    assert hashlib.sha256((_FIXTURES / filename).read_bytes()).hexdigest() == _PREDECESSOR_SHA256[filename]
 
-    def _json_encoder_value(value: Any) -> Any:
-        value_type = type(value)
-        if value_type is dict:
-            return {key: _json_encoder_value(inner) for key, inner in value.items()}
-        if value_type is list or value_type is tuple:
-            return [_json_encoder_value(inner) for inner in value]
-        if value_type is str or value is None or value_type is bool or value_type is int:
-            return value
-        if isinstance(value, Mapping):
-            return {key: _json_encoder_value(inner) for key, inner in value.items()}
-        return value
-
-    try:
-        encoded = json.dumps(
-            _json_encoder_value(obj) if needs_copy else obj,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-    except ValueError as exc:
-        raise CanonicalJsonError(
-            f"value is not canonical-JSON (encoder rejected it): {exc}"
-        ) from exc
-    if not encoded.isascii():
-        encoded = encoded.translate(_ORACLE_TABLE)
-    return encoded.encode("utf-8")
-
-
-def _oracle_timeline_projection(value: Any, *, path: str) -> Any:
-    pending: list[tuple[Any, str, bool]] = [(value, path, False)]
-    while pending:
-        candidate, candidate_path, is_mapping_key = pending.pop()
-        if is_mapping_key:
-            if type(candidate) is not str:
-                raise TimelineIdentityProjectionError(
-                    f"core.timeline.identity_projection_scalar_shape.v1: "
-                    f"{candidate_path} must be an exact str"
-                )
-            continue
-        candidate_type = type(candidate)
-        if candidate is None or candidate_type in {str, int, bool}:
-            continue
-        if candidate_type is list:
-            pending.extend(
-                (nested, f"{candidate_path}[{index}]", False)
-                for index, nested in reversed(tuple(enumerate(candidate)))
-            )
-            continue
-        if candidate_type is dict:
-            for key, nested in reversed(tuple(dict.items(candidate))):
-                pending.append((nested, f"{candidate_path}.{key}", False))
-                pending.append((key, f"{candidate_path}.<key>", True))
-            continue
-        raise TimelineIdentityProjectionError(
-            f"core.timeline.identity_projection_scalar_shape.v1: "
-            f"{candidate_path} must be an exact JSON scalar, list, or mapping"
-        )
-    return value
-
-
-def _oracle_timeline_hash(body: Any, *, path: str = "timeline.identity") -> str:
-    projection = _oracle_timeline_projection(body, path=path)
-    return "sha256:" + hashlib.sha256(_oracle_canonical_json_bytes(projection)).hexdigest()
-
-
-# --------------------------------------------------------------------------
-# Generated corpus
-# --------------------------------------------------------------------------
 
 
 class _StrSub(str):
@@ -353,10 +223,11 @@ _SETTINGS = settings(
 def _outcome(call: Any) -> tuple[str, Any]:
     try:
         return ("ok", call())
-    except RecursionError:
-        return ("recursion", None)
     except Exception as exc:  # noqa: BLE001 - differential test compares every raise
-        return ("raise", (type(exc), str(exc)))
+        # The separately loaded modules have distinct class objects but the same
+        # nominal exception types. Preserve the full type name and message,
+        # including RecursionError; no exception family is normalized away.
+        return ("raise", (type(exc).__module__, type(exc).__qualname__, str(exc)))
 
 
 def _assert_same(value: Any, production: Any, oracle: Any) -> None:
@@ -552,3 +423,216 @@ def test_every_unicode_scalar_encodes_like_predecessor() -> None:
 def test_escape_route_boundaries_match_predecessor(text: str) -> None:
     for shape in ({"k": text}, {text: 1}, [text], text):
         _assert_same(shape, canonical_json_bytes, _oracle_canonical_json_bytes)
+
+
+def _oracle_leaf(value: Any) -> str:
+    # Same caller depth as roots.leaf_hash; the oracle owns only the encoding.
+    h = hashlib.sha256()
+    h.update(b"lawvm:d\x00")
+    h.update(_oracle_canonical_json_bytes(value))
+    return "sha256:" + h.hexdigest()
+
+
+_CONSUMERS = [
+    (canonical_json_bytes, _oracle_canonical_json_bytes),
+    (partial(roots.leaf_hash, "d"), _oracle_leaf),
+    (timeline_identity_hash, _oracle_timeline_hash),
+    (timeline_identity_hex_digest, _oracle_timeline_hex),
+]
+_CONSUMER_IDS = ["encoder", "leaf_hash", "timeline_hash", "timeline_hex"]
+
+
+def _formatting_body(mode: str) -> Any:
+    calls = 0
+
+    class Key(str):
+        def __format__(self, spec: str) -> str:
+            nonlocal calls
+            if mode == "raising":
+                raise RuntimeError("key format called")
+            if mode == "mutating":
+                child.clear()
+                return str(self)
+            calls += 1
+            return f"call{calls}"
+
+    child = [1]
+    if mode == "stateful":
+        return {Key("outer"): {Key("inner"): 1.5}}
+    return {Key("k"): child if mode == "mutating" else 1}
+
+
+@pytest.mark.parametrize(("production", "oracle"), _CONSUMERS, ids=_CONSUMER_IDS)
+@pytest.mark.parametrize("mode", ["raising", "mutating", "stateful"])
+def test_key_formatting_hooks_preserve_bytes_hashes_and_error_order(
+    production: Any, oracle: Any, mode: str,
+) -> None:
+    got = _outcome(lambda: production(_formatting_body(mode)))
+    want = _outcome(lambda: oracle(_formatting_body(mode)))
+    assert got == want
+    if production is canonical_json_bytes:
+        if mode == "mutating":
+            assert got == ("ok", b'{"k":[]}')
+        elif mode == "stateful":
+            assert got[0] == "raise" and "<root>.call1.call2 " in got[1][2]
+        else:
+            assert got == ("raise", ("builtins", "RuntimeError", "key format called"))
+
+
+@pytest.mark.parametrize(
+    ("production", "oracle"),
+    [
+        (require_exact_timeline_identity_projection, _oracle_timeline_projection),
+        (timeline_identity_hash, _oracle_timeline_hash),
+        (timeline_identity_hex_digest, _oracle_timeline_hex),
+    ],
+    ids=["validator", "timeline_hash", "timeline_hex"],
+)
+@pytest.mark.parametrize("mode", ["raising", "mutating", "stateful"])
+def test_path_formatting_hooks_keep_eager_timeline_evaluation(
+    production: Any, oracle: Any, mode: str,
+) -> None:
+    is_validator = production is require_exact_timeline_identity_projection
+
+    def invoke(fn: Any) -> Any:
+        body = {"k": [1]}
+        calls: list[str] = []
+
+        class Path(str):
+            def __format__(self, spec: str) -> str:
+                if mode == "raising":
+                    raise RuntimeError("path format called")
+                calls.append(spec)
+                if mode == "mutating":
+                    body["k"].clear()
+                return f"call{len(calls)}"
+
+        result = fn(body, path=Path("p"))
+        return (result is body if is_validator else result), calls, body
+
+    assert _outcome(lambda: invoke(production)) == _outcome(lambda: invoke(oracle))
+
+
+def test_supplied_timeline_item_reader_keeps_its_effects() -> None:
+    def invoke(fn: Any) -> Any:
+        body = {"k": [1]}
+
+        def items(value: Any) -> Any:
+            body["k"].clear()
+            return dict.items(value)
+
+        return fn(body, path="p", _dict_items=items)
+
+    assert invoke(require_exact_timeline_identity_projection) == invoke(_oracle_timeline_projection) == {"k": []}
+
+
+def _nested(kind: str, leaf: Any, depth: int) -> Any:
+    for _ in range(depth):
+        leaf = [leaf] if kind == "list" else {"k": leaf} if kind == "dict" else (leaf,)
+    return leaf
+
+
+def _nested_bytes(kind: str, leaf: str, depth: int) -> bytes:
+    opening = b'{"k":' if kind == "dict" else b"["
+    closing = b"}" if kind == "dict" else b"]"
+    return opening * depth + (b'"x"' if leaf == "str" else b"0") + closing * depth
+
+
+@pytest.mark.parametrize("reserved", [False, True], ids=["normal", "reserved"])
+@pytest.mark.parametrize("kind", ["list", "dict", "tuple"])
+@pytest.mark.parametrize(("production", "oracle"), _CONSUMERS, ids=_CONSUMER_IDS)
+def test_recursion_boundary_keeps_typed_failures_and_declared_success(
+    production: Any, oracle: Any, kind: str, reserved: bool,
+) -> None:
+    def invoke(fn: Any, value: Any) -> Any:
+        if reserved:
+            return run_with_reserved_frame_stack(fn, value)
+        return fn(value)
+
+    admitted_beyond_walk = 0
+    typed_failures = 0
+    for leaf_name, leaf in [("int", 0), ("str", "x"), ("float", 1.5), ("surrogate", "\ud800")]:
+        for depth in range(sys.getrecursionlimit() - 90, sys.getrecursionlimit() + 8):
+            value = _nested(kind, leaf, depth)
+            got = _outcome(lambda value=value: invoke(production, value))
+            want = _outcome(lambda value=value: invoke(oracle, value))
+            if want[0] == "raise" and want[1][1] == "CanonicalJsonError":
+                typed_failures += 1
+            if got == want:
+                continue
+            # Only exact, valid trees whose predecessor walk exhausted the
+            # Python stack may become successes. Never relax typed refusals.
+            assert kind in {"dict", "list"} and leaf_name in {"int", "str"}
+            assert want == ("raise", ("builtins", "RecursionError", "maximum recursion depth exceeded"))
+            assert got[0] == "ok"
+            encoded = _nested_bytes(kind, leaf_name, depth)
+            if production is canonical_json_bytes:
+                expected: Any = encoded
+            else:
+                prefix = b"lawvm:d\x00" if production is _CONSUMERS[1][0] else b""
+                digest = hashlib.sha256(prefix + encoded).hexdigest()
+                expected = digest if production is timeline_identity_hex_digest else "sha256:" + digest
+            assert got[1] == expected
+            admitted_beyond_walk += 1
+    if kind != "tuple":
+        assert admitted_beyond_walk > 0
+        assert typed_failures > 0
+
+
+@pytest.mark.parametrize("reserved", [False, True], ids=["normal", "reserved"])
+@pytest.mark.parametrize("kind", ["list", "dict"])
+def test_projection_validator_admits_1500_exact_containers(kind: str, reserved: bool) -> None:
+    value = _nested(kind, 0, 1500)
+    for fn in (require_exact_timeline_identity_projection, _oracle_timeline_projection):
+        if reserved:
+            assert run_with_reserved_frame_stack(fn, value, path="p") is value
+        else:
+            assert fn(value, path="p") is value
+
+
+@pytest.mark.parametrize("kind", ["list", "dict"])
+def test_cyclic_encoder_retains_predecessor_exception(kind: str) -> None:
+    value: Any = [] if kind == "list" else {}
+    if kind == "list":
+        value.append(value)
+    else:
+        value["k"] = value
+    _assert_same(value, canonical_json_bytes, _oracle_canonical_json_bytes)
+    _assert_same(value, _CONSUMERS[1][0], _oracle_leaf)
+
+
+def test_shared_exact_containers_retain_supported_bytes() -> None:
+    child = {"k": ["x", 0]}
+    value = [child, child]
+    for production, oracle in _CONSUMERS:
+        _assert_same(value, production, oracle)
+
+
+def _at_ambient_depth(fn: Any, value: Any, depth: int) -> Any:
+    if depth:
+        return _at_ambient_depth(fn, value, depth - 1)
+    return fn(value)
+
+
+@pytest.mark.parametrize("reserved", [False, True], ids=["normal", "reserved"])
+@pytest.mark.parametrize(
+    ("production", "oracle"),
+    _CONSUMERS + [
+        (partial(require_exact_timeline_identity_projection, path="p"),
+         partial(_oracle_timeline_projection, path="p")),
+    ],
+    ids=_CONSUMER_IDS + ["validator"],
+)
+def test_ambient_recursion_keeps_predecessor_results_and_errors(
+    production: Any, oracle: Any, reserved: bool,
+) -> None:
+    def invoke(fn: Any, value: Any, depth: int) -> Any:
+        if reserved:
+            return run_with_reserved_frame_stack(_at_ambient_depth, fn, value, depth)
+        return _at_ambient_depth(fn, value, depth)
+
+    for value in (None, 0, "x", [], {}, 1.5, "\ud800"):
+        for depth in range(sys.getrecursionlimit() - 90, sys.getrecursionlimit() + 2):
+            got = _outcome(lambda value=value, depth=depth: invoke(production, value, depth))
+            want = _outcome(lambda value=value, depth=depth: invoke(oracle, value, depth))
+            assert got == want, (value, depth, got, want)
