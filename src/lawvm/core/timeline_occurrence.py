@@ -5,12 +5,15 @@ Mutation and admission stay at their existing semantic owners.
 """
 
 import bisect
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+import contextvars
+from functools import wraps
 from dataclasses import dataclass, field, replace as dc_replace
 from enum import Enum, StrEnum
 import json
 from types import FunctionType, MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, Never, TypeIs, TypeVar, final
+from typing import TYPE_CHECKING, ClassVar, Concatenate, Literal, NamedTuple, Never, TypeIs, TypeVar, final
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineCompilationInputAccount, TimelineCompleteHistoryInputAccount, TimelineParentCompilerInputRelation
@@ -3624,6 +3627,44 @@ def _recorded_intrinsic_final_version_projection(
     return _project_version(version)
 
 
+@final
+class _TimelineVersionRootScope:
+    """One workspace computation's memo of version roots and carrier checks.
+
+    ``ProvisionVersion`` and everything its intrinsic projection reads are
+    frozen, so a version object's root and its content-hash check are fixed
+    for the object's lifetime. Each entry retains the version, so an ``id``
+    is never reused while its entry lives. Only the default projection, hash
+    and content-hash callables read or write the memo. Workspace writer
+    methods and finish enter it; finish drops it; receiving cuts and the
+    independent verifier run outside it.
+    """
+
+    __slots__ = ("roots", "validated")
+
+    def __init__(self) -> None:
+        self.roots: dict[int, tuple[ProvisionVersion, str]] = {}
+        self.validated: dict[int, ProvisionVersion] = {}
+
+
+_VERSION_ROOT_SCOPE: contextvars.ContextVar[_TimelineVersionRootScope | None] = (
+    contextvars.ContextVar("lawvm_timeline_version_root_scope", default=None)
+)
+
+
+@contextmanager
+def _entered_version_root_scope(
+    scope: _TimelineVersionRootScope | None,
+) -> Generator[None]:
+    """Install ``scope`` for one call; ``None`` runs the call unmemoized."""
+
+    token = _VERSION_ROOT_SCOPE.set(scope)
+    try:
+        yield
+    finally:
+        _VERSION_ROOT_SCOPE.reset(token)
+
+
 def _provision_version_root(
     version: ProvisionVersion,
     _project_version: Callable[[ProvisionVersion], JsonValue] = (
@@ -3631,7 +3672,19 @@ def _provision_version_root(
     ),
     _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
 ) -> str:
-    return _identity_hash(_project_version(version))
+    scope = _VERSION_ROOT_SCOPE.get()
+    if (
+        scope is None
+        or _project_version is not _intrinsic_final_version_projection
+        or _identity_hash is not timeline_identity_hash
+    ):
+        return _identity_hash(_project_version(version))
+    entry = scope.roots.get(id(version))
+    if entry is not None and entry[0] is version:
+        return entry[1]
+    root = _identity_hash(_project_version(version))
+    scope.roots[id(version)] = (version, root)
+    return root
 
 
 def _validate_final_version_carrier(
@@ -3641,11 +3694,18 @@ def _validate_final_version_carrier(
 ) -> None:
     if type(version) is not _version_type:
         raise TypeError("version must be an exact ProvisionVersion")
+    scope = _VERSION_ROOT_SCOPE.get()
+    if _version_type is not ProvisionVersion or _content_hash is not irnode_content_hash:
+        scope = None
+    if scope is not None and scope.validated.get(id(version)) is version:
+        return
     recomputed = _content_hash(version.content)
     if version.content_hash != recomputed:
         raise ValueError(
             "ProvisionVersion.content_hash does not match recomputed content hash"
         )
+    if scope is not None:
+        scope.validated[id(version)] = version
 
 
 @final
@@ -9836,9 +9896,14 @@ class TimelineMapWorkspaceFinishBundle:
             [TimelineMapWorkspaceFinishBundle], None
         ] = _require_timeline_finish_bundle_frozen_consistency,
     ) -> None:
-        """Re-run the serving-map/frozen-product equality on demand."""
+        """Re-run the serving-map/frozen-product equality on demand.
 
-        _require_consistency(self)
+        A receiving cut recomputes every version root and carrier check; it
+        never reads a workspace memo, even when called from a writer.
+        """
+
+        with _entered_version_root_scope(None):
+            _require_consistency(self)
 
     def require_frozen_population_consistency(
         self,
@@ -9848,7 +9913,8 @@ class TimelineMapWorkspaceFinishBundle:
     ) -> None:
         """Join typed producer/output/enrichment populations to frozen sections."""
 
-        _require_consistency(self)
+        with _entered_version_root_scope(None):
+            _require_consistency(self)
 
     def __post_init__(
         self,
@@ -10935,6 +11001,24 @@ class _TimelineMapWorkspaceState:
         return candidate
 
 
+def _within_version_root_scope[**P, R](
+    method: Callable[Concatenate[TimelineMapWorkspace, P], R],
+) -> Callable[Concatenate[TimelineMapWorkspace, P], R]:
+    """Run one workspace writer call inside that workspace's version memo."""
+
+    @wraps(method)
+    def scoped(
+        workspace: TimelineMapWorkspace,
+        /,
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> R:
+        with _entered_version_root_scope(workspace._version_roots):
+            return method(workspace, *args, **kwargs)
+
+    return scoped
+
+
 @final
 class TimelineMapWorkspace:
     """Private one-shot map workspace; freezes once via :meth:`finish`."""
@@ -10945,6 +11029,7 @@ class TimelineMapWorkspace:
         "_base_statute_id",
         "_input_account_root",
         "_finished",
+        "_version_roots",
     )
 
     # Assigning None is the runtime pickling seal; a def would add lifecycle hooks the carrier ratchet forbids.
@@ -10989,6 +11074,9 @@ class TimelineMapWorkspace:
         self._base_statute_id = base_statute_id
         self._input_account_root = input_account_root
         self._finished = False
+        self._version_roots: _TimelineVersionRootScope | None = (
+            _TimelineVersionRootScope()
+        )
 
     def _writable_state(self) -> _TimelineMapWorkspaceState:
         if self._finished:
@@ -11339,6 +11427,7 @@ class TimelineMapWorkspace:
         self._publish_candidate(expected_state=state, candidate=candidate)
 
 
+    @_within_version_root_scope
     def build_standalone_event_planning_request(
         self,
         subject: StandaloneEventWriterSubject,
@@ -11444,6 +11533,7 @@ class TimelineMapWorkspace:
         candidate.transformation_receipts.extend(transformation_receipts)
         self._publish_candidate(expected_state=state, candidate=candidate)
 
+    @_within_version_root_scope
     def apply_standalone_event_plan(
         self,
         outcome: StandaloneEventPlanningOutcome,
@@ -12277,6 +12367,7 @@ class TimelineMapWorkspace:
         candidate.production_joins[join_index] = updated_join
         self._publish_candidate(expected_state=state, candidate=candidate)
 
+    @_within_version_root_scope
     def seed_base_structural_version(
         self,
         *,
@@ -12293,6 +12384,7 @@ class TimelineMapWorkspace:
             output_role=TimelineProducedVersionOutputRole.BASE_STRUCTURAL_SEED,
         )
 
+    @_within_version_root_scope
     def seed_base_title_or_facet_version(
         self,
         *,
@@ -12424,6 +12516,7 @@ class TimelineMapWorkspace:
         candidate.production_joins[join_index] = updated_join
         self._publish_candidate(expected_state=state, candidate=candidate)
 
+    @_within_version_root_scope
     def land_operation_primary(
         self,
         *,
@@ -12445,6 +12538,7 @@ class TimelineMapWorkspace:
             output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
         )
 
+    @_within_version_root_scope
     def land_payload_descendant(
         self,
         *,
@@ -12466,6 +12560,7 @@ class TimelineMapWorkspace:
             output_role=TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT,
         )
 
+    @_within_version_root_scope
     def land_renumber_source(
         self,
         *,
@@ -12487,6 +12582,7 @@ class TimelineMapWorkspace:
             output_role=TimelineProducedVersionOutputRole.RENUMBER_SOURCE,
         )
 
+    @_within_version_root_scope
     def land_renumber_destination(
         self,
         *,
@@ -12508,6 +12604,7 @@ class TimelineMapWorkspace:
             output_role=TimelineProducedVersionOutputRole.RENUMBER_DESTINATION,
         )
 
+    @_within_version_root_scope
     def land_ancestor_derived_descendant(
         self,
         *,
@@ -12529,6 +12626,7 @@ class TimelineMapWorkspace:
             output_role=TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT,
         )
 
+    @_within_version_root_scope
     def land_committed_contribution_primary(
         self,
         *,
@@ -12720,6 +12818,7 @@ class TimelineMapWorkspace:
         candidate.production_joins[join_index] = updated_join
         self._publish_candidate(expected_state=state, candidate=candidate)
 
+    @_within_version_root_scope
     def land_temporal_event_output(
         self,
         *,
@@ -12805,6 +12904,7 @@ class TimelineMapWorkspace:
         candidate.production_joins[join_index] = updated_join
         self._publish_candidate(expected_state=state, candidate=candidate)
 
+    @_within_version_root_scope
     def enrich_landed_version(
         self,
         *,
@@ -13127,6 +13227,7 @@ class TimelineMapWorkspace:
             receipt=receipt,
         )
 
+    @_within_version_root_scope
     def reseal_chronological_order(
         self,
         address: LegalAddress,
@@ -13150,6 +13251,7 @@ class TimelineMapWorkspace:
         candidate.transformation_receipts.append(prepared.receipt)
         self._publish_candidate(expected_state=state, candidate=candidate)
 
+    @_within_version_root_scope
     def reseal_all_chronological_orders(
         self,
         _version_root: Callable[[ProvisionVersion], str] = (
@@ -13178,6 +13280,7 @@ class TimelineMapWorkspace:
             candidate.transformation_receipts.append(prepared.receipt)
         self._publish_candidate(expected_state=state, candidate=candidate)
 
+    @_within_version_root_scope
     def finish(
         self,
         _validate_timeline_map: Callable[
@@ -13493,6 +13596,7 @@ class TimelineMapWorkspace:
         )
         self._publish_candidate(expected_state=state, candidate=candidate)
         self._finished = True
+        self._version_roots = None
         return bundle
 
 
