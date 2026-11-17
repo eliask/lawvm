@@ -34,7 +34,6 @@ from lawvm.finland.apply_payload_ops import (
 from lawvm.finland.apply_runtime_support import (
     _legacy_target_section_for_scope,
     _legacy_target_special_for_scope,
-    _with_preserved_provision_index,
 )
 from lawvm.finland.merge import (
     _merge_subsection_accumulate_inner_omission_ir,
@@ -1327,10 +1326,7 @@ def _apply_subsection_repeal(
             new_sec = _tops.remove_nth(new_sec, "subsection", stale_fragment_idx)
         _report_fragment_rebound()
         logger.debug("  %s → momentti repeal", ctx_label)
-        return _with_preserved_provision_index(
-            state,
-            _tops.replace_at(state.ir, sec_path, new_sec),
-        )
+        return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
     # The momentti index resolved but fell outside the live subsection range: the
     # authored REPEAL applies nothing. Witness the dropped op on the
     # source-pathology ledger before declining rather than vanish as a silent
@@ -1394,10 +1390,7 @@ def _apply_subsection_replace(
             return None
         new_sec = _tops.replace_nth(sec, "subsection", target_idx, amend_sub)
         logger.debug("  %s → lettered momentti replace", ctx_label)
-        return _with_preserved_provision_index(
-            state,
-            _tops.replace_at(state.ir, sec_path, new_sec),
-        )
+        return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
     if not view.target_paragraph:
         return None
     n, stale_fragment_idx, rebound_kind, exact_idx_found = _resolve_subsection_index_with_rebound_kind(
@@ -1571,10 +1564,7 @@ def _apply_subsection_replace(
                 return None
             logger.debug("  %s → momentti replace (predecessor tail extract insert)", ctx_label)
             _report_fragment_rebound()
-            return _with_preserved_provision_index(
-                state,
-                _tops.replace_at(state.ir, sec_path, predecessor_tail_insert),
-            )
+            return state.with_ir(_tops.replace_at(state.ir, sec_path, predecessor_tail_insert))
         sparse_gap_insert = None
         if _has_owned_sparse_gap_replace_witness(
             view,
@@ -1603,10 +1593,7 @@ def _apply_subsection_replace(
                 return None
             logger.debug("  %s → momentti replace (owned sparse gap insert)", ctx_label)
             _report_fragment_rebound()
-            return _with_preserved_provision_index(
-                state,
-                _tops.replace_at(state.ir, sec_path, sparse_gap_insert),
-            )
+            return state.with_ir(_tops.replace_at(state.ir, sec_path, sparse_gap_insert))
         unlabeled_sparse_item_merge = _merge_single_unlabeled_sparse_item_row_into_subsection(
             subsecs[n],
             muutos_ir,
@@ -1636,10 +1623,7 @@ def _apply_subsection_replace(
                 new_sec = _tops.remove_nth(new_sec, "subsection", stale_fragment_idx)
             logger.debug("  %s → momentti replace (unlabeled sparse item merge)", ctx_label)
             _report_fragment_rebound()
-            return _with_preserved_provision_index(
-                state,
-                _tops.replace_at(state.ir, sec_path, new_sec),
-            )
+            return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
         exact_payload_completeness = (
             view.resolved_op.payload_completeness
             if view.resolved_op is not None
@@ -1701,13 +1685,8 @@ def _apply_subsection_replace(
                 "  %s → momentti replace (exact bound target only)",
                 ctx_label,
             )
-            return _with_preserved_provision_index(
-                state,
-                _tops.replace_at(
-                    state.ir,
-                    sec_path,
-                    exact_target_only_replace,
-                ),
+            return state.with_ir(
+                _tops.replace_at(state.ir, sec_path, exact_target_only_replace),
             )
         if _looks_like_standalone_tail_subsection(_replace_sub):
             if n >= len(subsecs):
@@ -1815,10 +1794,7 @@ def _apply_subsection_replace(
                         new_sec = _remove_subsection_and_rebase_following(new_sec, next_idx)
                 logger.debug("  %s → momentti replace (standalone tail)", ctx_label)
                 _report_fragment_rebound()
-                return _with_preserved_provision_index(
-                    state,
-                    _tops.replace_at(state.ir, sec_path, new_sec),
-                )
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
 
         if not exact_idx_found and has_higher_live_numeric_label:
             if source_pathologies_out is not None:
@@ -1864,10 +1840,7 @@ def _apply_subsection_replace(
             new_sec = _tops._with_children(sec, list(sec.children) + [_replace_sub])
             logger.debug("  %s → momentti replace (append)", ctx_label)
             _report_fragment_rebound()
-            return _with_preserved_provision_index(
-                state,
-                _tops.replace_at(state.ir, sec_path, new_sec),
-            )
+            return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
         if 0 <= n < len(subsecs):
             if not exact_idx_found:
                 resolved_label = (subsecs[n].label or "").strip()
@@ -1920,10 +1893,7 @@ def _apply_subsection_replace(
                     new_sec = _tops.remove_nth(new_sec, "subsection", stale_fragment_idx)
                 logger.debug("  %s → momentti replace (sparse omission item merge)", ctx_label)
                 _report_fragment_rebound()
-                return _with_preserved_provision_index(
-                    state,
-                    _tops.replace_at(state.ir, sec_path, new_sec),
-                )
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
             bracketed_rewrite = _rewrite_bracketed_single_subsection_replace_ir(
                 sec,
                 _replace_sub,
@@ -1953,10 +1923,7 @@ def _apply_subsection_replace(
                     )
                 logger.debug("  %s → momentti replace (omission-bracketed rewrite)", ctx_label)
                 _report_fragment_rebound()
-                return _with_preserved_provision_index(
-                    state,
-                    _tops.replace_at(state.ir, sec_path, bracketed_rewrite),
-                )
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, bracketed_rewrite))
             master_label = str(view.target_paragraph) if stale_fragment_idx is not None else subsecs[n].label
             # Whole-subsection replace: strip a trailing-only omission from the
             # amendment payload before passing it to the merge functions.
@@ -2051,10 +2018,7 @@ def _apply_subsection_replace(
                 new_sec = _tops.remove_nth(new_sec, "subsection", stale_fragment_idx)
             logger.debug("  %s → momentti replace", ctx_label)
             _report_fragment_rebound()
-            return _with_preserved_provision_index(
-                state,
-                _tops.replace_at(state.ir, sec_path, new_sec),
-            )
+            return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
         if n > len(subsecs):
             if not exact_idx_found and has_higher_live_numeric_label:
                 if source_pathologies_out is not None:
@@ -2099,10 +2063,7 @@ def _apply_subsection_replace(
             if strict_profile is not None:
                 return None
             logger.debug("  %s → momentti replace (forced append, master had %s subsecs)", ctx_label, len(subsecs))
-            return _with_preserved_provision_index(
-                state,
-                _tops.replace_at(state.ir, sec_path, new_sec),
-            )
+            return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
     return None
 
 
@@ -2153,10 +2114,7 @@ def _apply_subsection_insert(
                 )
             new_sec = _tops.replace_nth(sec, "subsection", existing_idx, replacement)
             logger.debug("  %s → momentti insert-as-replace (in-place merge)", ctx_label)
-            return _with_preserved_provision_index(
-                state,
-                _tops.replace_at(state.ir, sec_path, new_sec),
-            )
+            return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
         if existing_idx is not None and (view.is_temporary or view.has_exact_bound_payload):
             # If the same-labeled subsection already carries the exact payload,
             # the INSERT is a routed duplicate of content that was already
@@ -2179,10 +2137,7 @@ def _apply_subsection_insert(
                     )
                 new_sec = _tops.replace_nth(sec, "subsection", existing_idx, replacement)
                 logger.debug("  %s → momentti insert-as-replace (duplicate payload)", ctx_label)
-                return _with_preserved_provision_index(
-                    state,
-                    _tops.replace_at(state.ir, sec_path, new_sec),
-                )
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
         # Guard: if the target subsection label already resolves to a repeal
         # placeholder, consume that placeholder instead of shifting later live
         # moments upward. This preserves "kumotun N momentin tilalle uusi N
@@ -2216,10 +2171,7 @@ def _apply_subsection_insert(
                 return None
             new_sec = _tops.replace_nth(sec, "subsection", existing_idx, replacement)
             logger.debug("  %s → momentti insert-as-replace (repeal placeholder)", ctx_label)
-            return _with_preserved_provision_index(
-                state,
-                _tops.replace_at(state.ir, sec_path, new_sec),
-            )
+            return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
         if existing_idx is not None and allow_expired_temporary_duplicate_label_replace:
             replacement = amend_sub
             master_label = subsecs[existing_idx].label
@@ -2248,10 +2200,7 @@ def _apply_subsection_insert(
                 return None
             new_sec = _tops.replace_nth(sec, "subsection", existing_idx, replacement)
             logger.debug("  %s → momentti insert-as-replace (expired temporary slot)", ctx_label)
-            return _with_preserved_provision_index(
-                state,
-                _tops.replace_at(state.ir, sec_path, new_sec),
-            )
+            return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
         # Guard: if the target subsection label already exists AND the op is
         # temporary, treat as REPLACE rather than inserting a duplicate.
         # This handles successive temporary amendments (e.g. 2020/708 and
@@ -2294,10 +2243,7 @@ def _apply_subsection_insert(
                 return None
             new_sec = _tops.replace_nth(sec, "subsection", existing_idx, replacement)
             logger.debug("  %s → momentti insert-as-replace (duplicate label, temporary)", ctx_label)
-            return _with_preserved_provision_index(
-                state,
-                _tops.replace_at(state.ir, sec_path, new_sec),
-            )
+            return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
         new_sec = _insert_subsection_with_renumber_ir(
             sec,
             amend_sub,
@@ -2305,8 +2251,5 @@ def _apply_subsection_insert(
             source_pathologies_out=source_pathologies_out,
         )
         logger.debug("  %s → momentti insert", ctx_label)
-        return _with_preserved_provision_index(
-            state,
-            _tops.replace_at(state.ir, sec_path, new_sec),
-        )
+        return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
     return None

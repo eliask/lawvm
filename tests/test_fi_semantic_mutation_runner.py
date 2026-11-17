@@ -64,6 +64,19 @@ def test_tail_normalizes_process_specific_failure_receipts() -> None:
     )
 
 
+def test_tail_normalizes_the_active_checkout_before_its_outer_repository(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    import scripts.fi_semantic_mutation_runner as runner
+
+    checkout = tmp_path / "lawvm" / ".tmp" / "active" / "checkout"
+    monkeypatch.setattr(runner, "REPO_ROOT", checkout)
+
+    assert runner._tail(f"{checkout}/tests/test_example.py:19\n") == (
+        "<repo>/tests/test_example.py:19\n"
+    )
+
+
 def test_declared_mutants_compile_and_have_distinct_witnesses() -> None:
     source = (_ROOT / KERNEL).read_text(encoding="utf-8")
     mutants = semantic_mutants()

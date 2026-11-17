@@ -2603,6 +2603,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_text_amend.py",
         "test_tree_ops_ambiguity.py",
         "test_tree_ops_exact_write_target.py",
+        "test_tree_ops_scoped_label_query.py",
         # W4 topology lab: pure synthetic hostiles (serving NO; observation fixtures).
         "test_w4_topology_lab_pure_hostiles.py",
         # W4D finite-state lab: partition closure hostiles (serving NO; observation fixtures).

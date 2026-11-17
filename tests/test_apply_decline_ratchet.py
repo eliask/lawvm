@@ -19,8 +19,7 @@ Two monotone invariants (both may only TIGHTEN):
 The detector (``scripts/inventory_apply_declines.py``) is AST-based; it
 distinguishes a decline (``return state``) from dispatch-protocol ``return None``
 ("not me, try next handler") and from a real IR change (``return state.with_ir(
-...)`` / ``return _with_preserved_provision_index(...)``), and recognizes the
-typed witness sinks (``source_pathologies_out`` / ``findings_out`` /
+...)``), and recognizes typed witness sinks (``source_pathologies_out`` / ``findings_out`` /
 ``failed_ops_out`` appends and the mutation-event emit helpers). See the script
 docstring for the full scope rationale.
 

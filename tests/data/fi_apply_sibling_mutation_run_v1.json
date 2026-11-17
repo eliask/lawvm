@@ -15,7 +15,7 @@
     "survived": 0
   },
   "kernel": "src/lawvm/finland/apply_structure_ops.py",
-  "kernel_source_sha256": "0e9bdb96cbd204e3ef3398c8ee2ef3981eef5c048693c1f5fab1372c1f7cf25e",
+  "kernel_source_sha256": "b1e22f9cf4e2fea5485a9e1a668047b0e6b93735978a74842a5d633226b46bce",
   "manual_frontier_rows": [
     "fi_apply_precedence_reversal",
     "fi_apply_receipt_or_coverage_omission"
@@ -30,7 +30,7 @@
       ],
       "meaning": "drop an unstated live subsection tail during sparse section replace",
       "mutant_id": "fi_apply_sibling_drop",
-      "source_sha256": "16262a266a131f526f65ac4786e6e18642fd0e7b47a84dc4885073753826c39b",
+      "source_sha256": "00051daf3eb2a7cfeefed2f1efa96d96c03af9610bf3d7c093c33b16b6eeab61",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -38,7 +38,7 @@
           "selector": "tests/test_fi_apply.py::test_apply_whole_section_replace_preserves_unstated_live_subsection_tail",
           "status": "killed",
           "stderr_tail": "",
-          "stdout_tail": "F                                                                                                                                                                                     [100%]\n========================================================================================= FAILURES ==========================================================================================\nE   AssertionError: assert 1 == 3\n     +  where 1 = len([IRNode(kind=<IRNodeKind.SUBSECTION: 'subsection'>, label='', text='', attrs=<lawvm.core.frozen_values.FrozenDict obje...l=None, text='new first moment', attrs=<lawvm.core.frozen_values.FrozenDict object at <memory-address>>, children=()),))])\n<repo>/tests/test_fi_apply.py:11710: AssertionError: assert 1 == 3\n================================================================================== short test summary info ==================================================================================\nFAILED tests/test_fi_apply.py::test_apply_whole_section_replace_preserves_unstated_live_subsection_tail - AssertionError: assert 1 == 3\n1 failed in <duration>s\n"
+          "stdout_tail": "F                                                                                                                                                                                     [100%]\n========================================================================================= FAILURES ==========================================================================================\nE   AssertionError: assert 1 == 3\n     +  where 1 = len([IRNode(kind=<IRNodeKind.SUBSECTION: 'subsection'>, label='', text='', attrs=<lawvm.core.frozen_values.FrozenDict obje...l=None, text='new first moment', attrs=<lawvm.core.frozen_values.FrozenDict object at <memory-address>>, children=()),))])\n<repo>/tests/test_fi_apply.py:11709: AssertionError: assert 1 == 3\n================================================================================== short test summary info ==================================================================================\nFAILED tests/test_fi_apply.py::test_apply_whole_section_replace_preserves_unstated_live_subsection_tail - AssertionError: assert 1 == 3\n1 failed in <duration>s\n"
         },
         {
           "exit_code": 0,

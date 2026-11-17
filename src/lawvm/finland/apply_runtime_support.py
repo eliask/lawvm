@@ -6649,28 +6649,6 @@ def _valid_target_path_hint(
     )
 
 
-def _with_preserved_provision_index(state: "ReplayState", new_ir: IRNode) -> "ReplayState":
-    """Reuse the provision-path index when section/chapter/part paths stay stable."""
-    return state.with_ir(new_ir, preserve_provision_index=True)
-
-
-def _with_replaced_provision_subtree_index(
-    state: "ReplayState",
-    new_ir: IRNode,
-    *,
-    path: Path,
-    old_subtree: IRNode,
-    new_subtree: IRNode,
-) -> "ReplayState":
-    """Reuse the provision-path index after same-path subtree replacement."""
-    return state.with_replaced_provision_subtree_index(
-        new_ir,
-        path=path,
-        old_subtree=old_subtree,
-        new_subtree=new_subtree,
-    )
-
-
 def _same_norm_label(lhs: str | None, rhs: str | None) -> bool:
     return bool(lhs) and bool(rhs) and normalized_label_key(lhs) == normalized_label_key(rhs)
 

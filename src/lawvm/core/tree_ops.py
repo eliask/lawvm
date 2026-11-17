@@ -520,7 +520,10 @@ def build_label_index(
     """Build label→paths index from a tree via single O(N) DFS.
 
     Returns dict mapping (kind, norm_label) to list of paths in DFS order.
-    Use with find(..., label_index=idx) for O(1) lookups.
+    An unlabeled node is keyed under the empty normalized label, as the
+    traversal matches it.  Use with find(..., label_index=idx) for O(1)
+    lookups. A restricted index answers only when the target kind and optional
+    scope kind are both indexed.
     """
     index: LabelIndex = {}
 
@@ -529,8 +532,8 @@ def build_label_index(
             child_kind = _kind_str(child.kind)
             step = (child_kind, child.label or "")
             path = prefix + (step,)
-            if child.label and (indexed_kinds is None or child_kind in indexed_kinds):
-                key = (child_kind, _norm(child.label))
+            if indexed_kinds is None or child_kind in indexed_kinds:
+                key = (child_kind, _norm(child.label or ""))
                 index.setdefault(key, []).append(path)
             _walk(child, path)
 
@@ -548,7 +551,9 @@ def build_provision_label_index(
 
     This is for hot paths that only resolve provision containers.  Sections are
     terminal for this index, so subsection/paragraph/item descendants are not
-    walked merely to discover that their kinds are not indexed.
+    walked merely to discover that their kinds are not indexed. This index
+    answers queries over its indexed kinds outside terminal subtrees; a
+    section nested in another section is outside that population.
     """
     index: LabelIndex = {}
 
@@ -557,8 +562,8 @@ def build_provision_label_index(
             child_kind = _kind_str(child.kind)
             step = (child_kind, child.label or "")
             path = prefix + (step,)
-            if child.label and child_kind in indexed_kinds:
-                key = (child_kind, _norm(child.label))
+            if child_kind in indexed_kinds:
+                key = (child_kind, _norm(child.label or ""))
                 index.setdefault(key, []).append(path)
             if child_kind in terminal_kinds:
                 continue
@@ -566,6 +571,57 @@ def build_provision_label_index(
 
     _walk(tree, ())
     return index
+
+
+def _label_query_matches(
+    tree: IRNode,
+    kind: str,
+    label: str,
+    scope_kind: str | None,
+    scope_label: str | None,
+    *,
+    first_only: bool,
+) -> list[Path]:
+    """Traversal answer of the label-query relation the label index caches.
+
+    A node matches ``(kind, label)`` when its kind key and normalized label
+    key equal the query's.  An unlabeled node's key is ``""`` -- the label its
+    path step carries and ``resolve`` matches -- so an empty-normalized query
+    (``""``, ``"."``) matches it, with and without an index (both index
+    builders include unlabeled nodes in their indexed population). With a
+    scope, a match must also have a strict ancestor that
+    matches ``(scope_kind, scope_label)`` by the same rule.  Paths are the
+    raw-label paths of the visited nodes, in preorder, one entry per matching
+    node: a scope is never re-resolved from its raw path, so duplicate or
+    normalization-colliding scope containers neither drop nor duplicate a
+    match nor emit a path that names a node it was not found in.  Duplicate
+    raw paths in the result are genuine ambiguity, left for ``find_unique``.
+    """
+    kind_key = _kind_str(kind)
+    label_key = _norm(label)
+    scoped = bool(scope_kind and scope_label)
+    scope_kind_key = _kind_str(scope_kind) if scope_kind else ""
+    scope_label_key = _norm(scope_label) if scope_label else ""
+    matches: list[Path] = []
+
+    def _walk(node: IRNode, prefix: Path, in_scope: bool) -> bool:
+        for child in node.children:
+            child_kind = _kind_str(child.kind)
+            child_label = child.label
+            path = prefix + ((child_kind, child_label or ""),)
+            if in_scope and child_kind == kind_key and _norm(child_label or "") == label_key:
+                matches.append(path)
+                if first_only:
+                    return True
+            child_in_scope = in_scope or (
+                child_kind == scope_kind_key and _norm(child_label or "") == scope_label_key
+            )
+            if _walk(child, path, child_in_scope):
+                return True
+        return False
+
+    _walk(tree, (), not scoped)
+    return matches
 
 
 def find_all(
@@ -582,6 +638,12 @@ def find_all(
     require a unique answer should prefer ``find_unique()`` or explicitly
     inspect the returned candidates instead of inheriting DFS/build-order
     fallback by accident.
+
+    With the full :func:`build_label_index` the answer with and without
+    ``label_index`` is one relation (``_label_query_matches``); the index is a
+    cache of it.  A sparse index (``indexed_kinds`` or
+    :func:`build_provision_label_index`) answers it only for the kinds it
+    indexes, outside its terminal subtrees.
     """
     if label_index is not None:
         norm_label = _norm(label)
@@ -607,41 +669,7 @@ def find_all(
             ]
         return target_paths
 
-    matches: list[Path] = []
-
-    def _search(node: IRNode, prefix: Path) -> None:
-        for child in node.children:
-            child_path = prefix + ((_kind_str(child.kind), child.label or ""),)
-            if _kind_matches(child.kind, kind) and _match_label(child.label, label):
-                matches.append(child_path)
-            _search(child, child_path)
-
-    if scope_kind and scope_label:
-        scope_paths = find_all(tree, scope_kind, scope_label, label_index=label_index)
-        for scope_path in scope_paths:
-            scope_node = resolve(tree, scope_path)
-            if scope_node is None:
-                continue
-            scoped_matches: list[Path] = []
-
-            def _search_scoped(
-                node: IRNode,
-                prefix: Path,
-                *,
-                matches_out: list[Path] = scoped_matches,
-            ) -> None:
-                for child in node.children:
-                    child_path = prefix + ((_kind_str(child.kind), child.label or ""),)
-                    if _kind_matches(child.kind, kind) and _match_label(child.label, label):
-                        matches_out.append(child_path)
-                    _search_scoped(child, child_path)
-
-            _search_scoped(scope_node, ())
-            matches.extend(scope_path + inner for inner in scoped_matches)
-        return matches
-
-    _search(tree, ())
-    return matches
+    return _label_query_matches(tree, kind, label, scope_kind, scope_label, first_only=False)
 
 
 def find_unique(
@@ -1017,7 +1045,7 @@ def find(
     (e.g. scope_kind='chapter', scope_label='3' → search within chapter 3).
 
     If label_index is provided (from build_label_index), uses O(1) lookup
-    instead of O(N) DFS.
+    instead of O(N) DFS; both answer ``find_all(...)[0]``.
 
     Ambiguity-preserving callers should prefer ``find_all()`` or
     ``find_unique()``. This function intentionally remains the first-match
@@ -1052,31 +1080,10 @@ def find(
         )
         return paths[0] if paths else None
 
-    # Fallback: O(N) DFS when no index provided
-    def _search(node: IRNode, prefix: Path) -> Path | None:
-        for child in node.children:
-            if _kind_matches(child.kind, kind) and _match_label(child.label, label):
-                return prefix + ((_kind_str(child.kind), child.label or ""),)
-            # Recurse into non-matching containers
-            result = _search(child, prefix + ((_kind_str(child.kind), child.label or ""),))
-            if result is not None:
-                return result
-        return None
-
-    if scope_kind and scope_label:
-        scope_path = find(tree, scope_kind, scope_label)
-        if scope_path is None:
-            return None
-        scope_node = resolve(tree, scope_path)
-        if scope_node is None:
-            return None
-        # Search within scope, prepend scope path
-        inner = _search(scope_node, ())
-        if inner is not None:
-            return scope_path + inner
-        return None
-
-    return _search(tree, ())
+    # No index: the same relation by one O(N) preorder walk, stopping at the
+    # first match.
+    paths = _label_query_matches(tree, kind, label, scope_kind, scope_label, first_only=True)
+    return paths[0] if paths else None
 
 
 # ---------------------------------------------------------------------------

@@ -86,8 +86,6 @@ from lawvm.finland.apply_runtime_support import (
     _parent_direct_child_path_with_same_label,
     _same_norm_label,
     _snapshot_section_los_for_identity,
-    _with_preserved_provision_index,
-    _with_replaced_provision_subtree_index,
 )
 from lawvm.finland.migration_ledger import migration_lower_bound_for_op
 
@@ -1995,10 +1993,7 @@ def _apply_container_op(
             if amend_heading is not None:
                 new_children = _replace_container_heading_children(node, amend_heading)
                 logger.debug("  %s → container otsikko replace", ctx_label)
-                return _with_preserved_provision_index(
-                    state,
-                    _tops.replace_at(state.ir, path, _tops._with_children(node, new_children)),
-                )
+                return state.with_ir(_tops.replace_at(state.ir, path, _tops._with_children(node, new_children)))
             # REPLACE resolved its live target but the payload carries no heading
             # (nor crossHeading) to install — an under-determined/dropped heading
             # edit, NOT a satisfied no-op. Witness it rather than vanish silently.
@@ -2018,10 +2013,7 @@ def _apply_container_op(
         if _op_type == "REPEAL":
             new_children = [c for c in node.children if c.kind is not IRNodeKind.HEADING]
             logger.debug("  %s → container otsikko repeal", ctx_label)
-            return _with_preserved_provision_index(
-                state,
-                _tops.replace_at(state.ir, path, _tops._with_children(node, new_children)),
-            )
+            return state.with_ir(_tops.replace_at(state.ir, path, _tops._with_children(node, new_children)))
         # Unhandled container otsikko op-type (not REPLACE/REPEAL): the authored op
         # resolved a live target but no apply arm executes, so it would silently
         # drop. Witness the fall-through.
@@ -2061,8 +2053,6 @@ def _apply_container_op(
                 new_children[child_idx] = child_ir
                 logger.debug("  %s → container child-section replace", ctx_label)
                 new_ir = _tops.replace_at(state.ir, path, _tops._with_children(node, new_children))
-                if child_ir.kind is IRNodeKind.SECTION and _same_norm_label(child_ir.label, child_label):
-                    return _with_preserved_provision_index(state, new_ir)
                 return state.with_ir(new_ir)
             if _op_type == "INSERT":
                 new_children = list(node.children)
@@ -2148,7 +2138,7 @@ def _apply_container_op(
                         )
                     logger.debug("  %s → container replace-as-merge (fragmentary chapter payload)", ctx_label)
                     new_ir = _tops.replace_at(state.ir, path, merged)
-                    return _with_preserved_provision_index(state, new_ir)
+                    return state.with_ir(new_ir)
                 live_member_labels = {
                     _norm_num_token(child.label)
                     for child in node.children
@@ -2277,8 +2267,6 @@ def _apply_container_op(
                     recovery_rule_ids=("container_insert_non_base_scaffold_consume",),
                     pre_subtrees=((path, node),),
                 )
-                if same_label:
-                    return _with_preserved_provision_index(state, new_ir)
                 return state.with_ir(new_ir)
             merged = _merge_same_numbered_container_insert_ir(
                 node,
@@ -2392,8 +2380,6 @@ def _apply_container_op(
                     recovery_rule_ids=("container_insert_non_base_scaffold_consume",),
                     pre_subtrees=((path, existing_node),),
                 )
-                if same_label:
-                    return _with_preserved_provision_index(state, new_ir)
                 return state.with_ir(new_ir)
             else:
                 # Chapter exists in both live state and base text.  INSERT
@@ -2745,10 +2731,7 @@ def _apply_whole_section_op(
             children=tuple(new_children),
         )
         logger.debug("  %s → section otsikko %s", ctx_label, _op_type)
-        return _with_preserved_provision_index(
-            state,
-            _tops.replace_at(state.ir, sec_path, new_sec),
-        )
+        return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
 
     if _target_special == "otsikko_edella":
         if _op_type == "INSERT" and sec_path is not None and muutos_ir is not None:
@@ -2901,7 +2884,7 @@ def _apply_whole_section_op(
             sparse_merge = _apply_section_tail_policy_marker(sparse_merge, rop=rop, view=view)
             new_ir = _tops.replace_at(state.ir, sec_path, sparse_merge)
             if _same_section_label(sparse_merge):
-                cleaned_ir = _consume_unscoped_root_duplicate_after_scoped_section_replace(
+                new_ir = _consume_unscoped_root_duplicate_after_scoped_section_replace(
                     state,
                     new_ir,
                     scoped_path=sec_path,
@@ -2910,9 +2893,6 @@ def _apply_whole_section_op(
                     replay_history_ops=replay_history_ops,
                     source_pathologies_out=source_pathologies_out,
                 )
-                if cleaned_ir is not new_ir:
-                    return state.with_ir(cleaned_ir)
-                return _with_preserved_provision_index(state, new_ir)
             return state.with_ir(new_ir)
         intro_preserve = (
             None
@@ -2930,7 +2910,7 @@ def _apply_whole_section_op(
             intro_preserve = _apply_section_tail_policy_marker(intro_preserve, rop=rop, view=view)
             new_ir = _tops.replace_at(state.ir, sec_path, intro_preserve)
             if _same_section_label(intro_preserve):
-                cleaned_ir = _consume_unscoped_root_duplicate_after_scoped_section_replace(
+                new_ir = _consume_unscoped_root_duplicate_after_scoped_section_replace(
                     state,
                     new_ir,
                     scoped_path=sec_path,
@@ -2939,9 +2919,6 @@ def _apply_whole_section_op(
                     replay_history_ops=replay_history_ops,
                     source_pathologies_out=source_pathologies_out,
                 )
-                if cleaned_ir is not new_ir:
-                    return state.with_ir(cleaned_ir)
-                return _with_preserved_provision_index(state, new_ir)
             return state.with_ir(new_ir)
         multi_sparse_merge = (
             None
@@ -2963,7 +2940,7 @@ def _apply_whole_section_op(
             multi_sparse_merge = _apply_section_tail_policy_marker(multi_sparse_merge, rop=rop, view=view)
             new_ir = _tops.replace_at(state.ir, sec_path, multi_sparse_merge)
             if _same_section_label(multi_sparse_merge):
-                cleaned_ir = _consume_unscoped_root_duplicate_after_scoped_section_replace(
+                new_ir = _consume_unscoped_root_duplicate_after_scoped_section_replace(
                     state,
                     new_ir,
                     scoped_path=sec_path,
@@ -2972,9 +2949,6 @@ def _apply_whole_section_op(
                     replay_history_ops=replay_history_ops,
                     source_pathologies_out=source_pathologies_out,
                 )
-                if cleaned_ir is not new_ir:
-                    return state.with_ir(cleaned_ir)
-                return _with_preserved_provision_index(state, new_ir)
             return state.with_ir(new_ir)
         mixed_intro_preserve = (
             None
@@ -2996,7 +2970,7 @@ def _apply_whole_section_op(
             mixed_intro_preserve = _apply_section_tail_policy_marker(mixed_intro_preserve, rop=rop, view=view)
             new_ir = _tops.replace_at(state.ir, sec_path, mixed_intro_preserve)
             if _same_section_label(mixed_intro_preserve):
-                cleaned_ir = _consume_unscoped_root_duplicate_after_scoped_section_replace(
+                new_ir = _consume_unscoped_root_duplicate_after_scoped_section_replace(
                     state,
                     new_ir,
                     scoped_path=sec_path,
@@ -3005,9 +2979,6 @@ def _apply_whole_section_op(
                     replay_history_ops=replay_history_ops,
                     source_pathologies_out=source_pathologies_out,
                 )
-                if cleaned_ir is not new_ir:
-                    return state.with_ir(cleaned_ir)
-                return _with_preserved_provision_index(state, new_ir)
             return state.with_ir(new_ir)
         live_subsections = [c for c in live_merge_sec.children if c.kind is IRNodeKind.SUBSECTION]
         amend_subsections = [c for c in muutos_ir.children if c.kind is IRNodeKind.SUBSECTION]
@@ -3030,10 +3001,7 @@ def _apply_whole_section_op(
                 if not heading_replaced:
                     new_children.insert(0, amend_heading)
                 logger.debug("  %s → section heading-only replace (mixed sparse insert)", ctx_label)
-                return _with_preserved_provision_index(
-                    state,
-                    _tops.replace_at(state.ir, sec_path, _tops._with_children(live_merge_sec, new_children)),
-                )
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, _tops._with_children(live_merge_sec, new_children)))
         if (
             not complete_section_replace
             and _is_suspicious_partial_section_replace_ir(
@@ -3075,7 +3043,7 @@ def _apply_whole_section_op(
         )
         new_ir = _tops.replace_at(state.ir, sec_path, muutos_ir)
         if _same_section_label(muutos_ir):
-            cleaned_ir = _consume_unscoped_root_duplicate_after_scoped_section_replace(
+            new_ir = _consume_unscoped_root_duplicate_after_scoped_section_replace(
                 state,
                 new_ir,
                 scoped_path=sec_path,
@@ -3084,9 +3052,6 @@ def _apply_whole_section_op(
                 replay_history_ops=replay_history_ops,
                 source_pathologies_out=source_pathologies_out,
             )
-            if cleaned_ir is not new_ir:
-                return state.with_ir(cleaned_ir)
-            return _with_preserved_provision_index(state, new_ir)
         return state.with_ir(new_ir)
 
     if _op_type == "REPLACE" and sec_path is None and muutos_ir is not None:
@@ -3367,10 +3332,7 @@ def _apply_whole_section_op(
         if profile.synthesize_repeal_placeholders:
             ph = _build_repeal_placeholder_ir(sec_node, _ts, _source_statute or "", _source_issue_date, _source_title)
             logger.debug("  %s → section repeal", ctx_label)
-            return _with_preserved_provision_index(
-                state,
-                _tops.replace_at(state.ir, sec_path, ph),
-            )
+            return state.with_ir(_tops.replace_at(state.ir, sec_path, ph))
         logger.debug("  %s → section repeal", ctx_label)
         return state.with_ir(_tops.remove_at(state.ir, sec_path))
 
@@ -3582,10 +3544,7 @@ def _apply_whole_section_op(
                                     "  %s → section insert consumes expired temporary slot",
                                     ctx_label,
                                 )
-                                return _with_preserved_provision_index(
-                                    state,
-                                    _tops.replace_at(state.ir, existing_sec_path, prepared_muutos_ir),
-                                )
+                                return state.with_ir(_tops.replace_at(state.ir, existing_sec_path, prepared_muutos_ir))
                         prepared_muutos_ir = _prepare_section_root_payload_for_replay(
                             muutos_ir,
                             live_sec=existing_sec,
@@ -3652,7 +3611,6 @@ def _apply_whole_section_op(
                         )
                 absorbed_ir = state.ir
                 merged_for_replace = merged
-                absorbed_paths: tuple[tuple[tuple[str, str], ...], ...] = ()
                 if not any(child.kind is IRNodeKind.SECTION for child in ch_node.children):
                     absorption = _absorb_trailing_wrapper_sections_into_letter_suffix_chapter(
                         state,
@@ -3677,14 +3635,6 @@ def _apply_whole_section_op(
                         )
                 logger.debug("  %s → section insert via chapter merge (%s luku)", ctx_label, _target_chapter)
                 new_ir = _tops.replace_at(absorbed_ir, ch_path, merged_for_replace)
-                if not absorbed_paths:
-                    return _with_replaced_provision_subtree_index(
-                        state,
-                        new_ir,
-                        path=_tops._as_path(ch_path),
-                        old_subtree=ch_node,
-                        new_subtree=merged_for_replace,
-                    )
                 return state.with_ir(new_ir)
 
         if not profile.replace_same_numbered_section_insert:
@@ -3743,8 +3693,6 @@ def _apply_whole_section_op(
                             )
                         )
                     new_ir = _tops.replace_at(state.ir, replace_path, muutos_ir)
-                    if existing_node.label == muutos_ir.label:
-                        return _with_preserved_provision_index(state, new_ir)
                     return state.with_ir(new_ir)
 
         if profile.replace_same_numbered_section_insert:
@@ -3838,8 +3786,6 @@ def _apply_whole_section_op(
                                 )
                             )
                         new_ir = _tops.replace_at(state.ir, replace_path, merged)
-                        if existing_node.label == merged.label:
-                            return _with_preserved_provision_index(state, new_ir)
                         return state.with_ir(new_ir)
                     if source_pathologies_out is not None:
                         source_pathologies_out.append(
@@ -3869,8 +3815,6 @@ def _apply_whole_section_op(
                     view=view,
                 )
                 new_ir = _tops.replace_at(state.ir, replace_path, prepared_muutos_ir)
-                if existing_node.label == muutos_ir.label:
-                    return _with_preserved_provision_index(state, new_ir)
                 return state.with_ir(new_ir)
 
         _idx = state.provision_index
