@@ -563,3 +563,16 @@ def test_standalone_replace_copies_only_the_written_slot_list() -> None:
     assert second_content is not None
     assert second_content.text == "second"
     assert workspace.read_timelines()[first].versions[0].expires == "2000-01-01"
+
+
+def test_stale_next_handle_is_refused_by_finish_totality() -> None:
+    """Landing trusts the allocator; finish refuses a rewound handle."""
+
+    first = _operation(1)
+    second = _operation(2)
+    workspace = _workspace(first, second)
+    _land(workspace, first, address=_address(1), version=_version("one"))
+    workspace._state.next_handle = 0
+    _land(workspace, second, address=_address(2), version=_version("two"))
+    with pytest.raises(ValueError, match="occurrence handles must be unique"):
+        workspace.finish()

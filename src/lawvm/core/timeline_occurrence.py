@@ -12202,16 +12202,13 @@ class TimelineMapWorkspace:
             _validate_final_version_carrier
         ),
     ) -> int:
+        # Only landings advance ``next_handle`` (always past the handle they
+        # allocate), so it is fresh by construction; finish totality rechecks
+        # handle uniqueness and that it exceeds every live slot handle.
         _validate_version(version)
         handle = state.next_handle
         if type(handle) is not int or handle < 0:
             raise ValueError("timeline landing requires a non-negative next handle")
-        if any(
-            slot.handle == handle
-            for address_slots in state.slots.values()
-            for slot in address_slots
-        ) or any(draft.occurrence_handle == handle for draft in state.row_drafts):
-            raise ValueError("timeline landing next handle is stale")
         return handle
 
     def _seed_base_version(
