@@ -798,6 +798,7 @@ def replay_xml(
                     as_of=as_of,
                     stop_before=stop_before,
                     build_full_products=build_full_products,
+                    strict_johto_temporal=strict_johto_temporal,
                 ),
                 source_read_results=source_read_results,
                 source_compilation=source_compilation,

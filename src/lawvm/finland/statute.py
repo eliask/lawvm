@@ -961,6 +961,11 @@ class FiReplayRunSubject:
     as_of: str
     stop_before: str
     build_full_products: bool
+    # ``None`` is retained as an explicit missing-request state.  A strict
+    # receiving consumer must distinguish it from the producer's recorded
+    # ``False`` rather than treating profile identity as a proxy for this
+    # independent temporal request.
+    strict_johto_temporal: bool | None = None
 
     def __post_init__(self) -> None:
         for field_name in ("parent_id", "replay_mode", "as_of", "stop_before"):
@@ -973,6 +978,8 @@ class FiReplayRunSubject:
             raise ValueError("FiReplayRunSubject.replay_mode must be non-empty")
         if type(self.build_full_products) is not bool:
             raise TypeError("FiReplayRunSubject.build_full_products must be bool")
+        if self.strict_johto_temporal is not None and type(self.strict_johto_temporal) is not bool:
+            raise TypeError("FiReplayRunSubject.strict_johto_temporal must be bool or None")
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -982,6 +989,7 @@ class FiReplayRunSubject:
             "as_of": self.as_of,
             "stop_before": self.stop_before,
             "build_full_products": self.build_full_products,
+            "strict_johto_temporal": self.strict_johto_temporal,
         }
 
     @property

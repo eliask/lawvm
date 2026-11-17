@@ -1785,6 +1785,7 @@ def test_classify_statute_does_not_promote_cutoff_when_influence_degrades(
                 as_of="",
                 stop_before="",
                 build_full_products=True,
+                strict_johto_temporal=True,
             ),
             source_read_results=(),
             source_compilation=FiSourceCompilationProduct.empty(),

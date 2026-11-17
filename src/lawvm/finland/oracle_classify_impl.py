@@ -1277,6 +1277,17 @@ def _replay_ingestion_profile_fingerprint(replay_result: Any) -> str | None:
     return account.strict_assessment.profile_fingerprint
 
 
+def _replay_strict_johto_temporal(replay_result: Any) -> bool | None:
+    """Return the producer-owned strict temporal request, if recorded."""
+
+    from lawvm.finland.statute import FiReplayRunAccount
+
+    account = getattr(replay_result, "run_account", None)
+    if type(account) is not FiReplayRunAccount:
+        return None
+    return account.subject.strict_johto_temporal
+
+
 def _classify_statute(
     sid: str,
     mode: Literal["official_consolidation", "legal_pit"],
@@ -1306,6 +1317,16 @@ def _classify_statute(
                         "fi_oracle_check_replay_profile_unbound: supplied replay "
                         f"records profile {supplied_fingerprint!r}, classify declares "
                         f"{CLASSIFY_INGESTION_PROFILE.name}:{declared_fingerprint}"
+                    ),
+                )
+            supplied_temporal = _replay_strict_johto_temporal(replay_result)
+            if supplied_temporal is not True:
+                return ClassifyResult(
+                    sid=sid,
+                    error=(
+                        "fi_oracle_check_replay_temporal_unbound: supplied replay "
+                        f"records strict_johto_temporal={supplied_temporal!r}, "
+                        "classify requires True"
                     ),
                 )
             master = replay_result

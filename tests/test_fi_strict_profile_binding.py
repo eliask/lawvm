@@ -5,25 +5,58 @@ from types import SimpleNamespace
 import pytest
 
 from lawvm.core.compile_result import StrictProfile
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland._compile import (
     FiStrictReplayProfileBindingError,
+    FiStrictReplayTemporalBindingError,
     compile_fi_facade,
     compile_fi_facade_from_replay,
 )
 from lawvm.finland import oracle_classify_impl
 from lawvm.finland.oracle_classify_result import ClassifyResult
 from lawvm.finland.replay_products import FiSourceCompilationProduct
+from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+from lawvm.finland.ops import FailedOp
 from lawvm.finland.strict_profile import (
     FINLAND_INGESTION_V1,
     default_finland_strict_profile,
 )
-from lawvm.finland.statute import FiReplayRunSubject, build_fi_replay_run_account
+from lawvm.finland.statute import (
+    FiReplayRunAccount,
+    FiReplayRunSubject,
+    build_fi_replay_run_account,
+)
 from lawvm.tools import diff as diff_tool
 from lawvm.tools import explain as explain_tool
 from lawvm.tools import seeded_fault_study
 from lawvm.tools import evidence as evidence_tool
+
+
+def _strict_run_account(
+    *,
+    strict_profile: StrictProfile,
+    strict_johto_temporal: bool | None = None,
+) -> FiReplayRunAccount:
+    return build_fi_replay_run_account(
+        subject=FiReplayRunSubject(
+            parent_id="2023/127",
+            replay_mode="legal_pit",
+            as_of="",
+            stop_before="",
+            build_full_products=True,
+            strict_johto_temporal=strict_johto_temporal,
+        ),
+        source_read_results=(),
+        source_compilation=FiSourceCompilationProduct.empty(),
+        products=SimpleNamespace(
+            materialized_timeline_population=None,
+            materialization_stage=None,
+        ),
+        findings=(),
+        strict_profile=strict_profile,
+    )
 
 
 def test_strict_compile_request_carries_the_profile_and_temporal_authority(
@@ -126,22 +159,9 @@ def test_strict_facade_receiver_rejects_unprofiled_supplied_replay() -> None:
 
 def test_strict_facade_receiver_rejects_mismatched_supplied_replay() -> None:
     replay_profile = StrictProfile(name="replay_profile")
-    run_account = build_fi_replay_run_account(
-        subject=FiReplayRunSubject(
-            parent_id="2023/127",
-            replay_mode="legal_pit",
-            as_of="",
-            stop_before="",
-            build_full_products=True,
-        ),
-        source_read_results=(),
-        source_compilation=FiSourceCompilationProduct.empty(),
-        products=SimpleNamespace(
-            materialized_timeline_population=None,
-            materialization_stage=None,
-        ),
-        findings=(),
+    run_account = _strict_run_account(
         strict_profile=replay_profile,
+        strict_johto_temporal=True,
     )
 
     with pytest.raises(
@@ -165,6 +185,35 @@ def test_strict_facade_receiver_rejects_mismatched_supplied_replay() -> None:
         caught.value.supplied_profile_fingerprint
         != caught.value.expected_profile_fingerprint
     )
+
+
+@pytest.mark.parametrize("strict_johto_temporal", [False, None])
+def test_strict_facade_receiver_rejects_unbound_temporal_request(
+    strict_johto_temporal: bool | None,
+) -> None:
+    run_account = _strict_run_account(
+        strict_profile=default_finland_strict_profile(),
+        strict_johto_temporal=strict_johto_temporal,
+    )
+
+    with pytest.raises(
+        FiStrictReplayTemporalBindingError,
+        match="FI_STRICT_REPLAY_TEMPORAL_UNBOUND",
+    ) as caught:
+        compile_fi_facade_from_replay(
+            parent_id="2023/127",
+            replay_result=SimpleNamespace(run_account=run_account),
+            replay_mode="legal_pit",
+            compile_mode="strict",
+            strict_profile=default_finland_strict_profile(),
+            compiled_ops=[],
+            replay_meta={},
+            canonical_ops=[],
+            failed_ops=[],
+        )
+
+    assert caught.value.expected_temporal is True
+    assert caught.value.supplied_temporal is strict_johto_temporal
 
 
 def test_classify_result_serialization_retains_ingestion_profile_fingerprint() -> None:
@@ -368,6 +417,117 @@ def test_classify_rejects_a_supplied_replay_without_the_declared_fingerprint() -
     assert result.error is not None
     assert result.error.startswith("fi_oracle_check_replay_profile_unbound:")
     assert result.section_results == []
+
+
+@pytest.mark.parametrize("strict_johto_temporal", [False, None])
+def test_classify_rejects_a_supplied_replay_without_strict_temporal_request(
+    strict_johto_temporal: bool | None,
+) -> None:
+    run_account = _strict_run_account(
+        strict_profile=FINLAND_INGESTION_V1,
+        strict_johto_temporal=strict_johto_temporal,
+    )
+    result = oracle_classify_impl._classify_statute(
+        "2023/127",
+        "legal_pit",
+        replay_result=SimpleNamespace(run_account=run_account),
+    )
+
+    assert result is not None
+    assert result.error is not None
+    assert result.error.startswith("fi_oracle_check_replay_temporal_unbound:")
+    assert result.section_results == []
+
+
+def test_archive_replay_binds_strict_temporal_request_at_the_receivers() -> None:
+    def replay_with_temporal(strict_johto_temporal: bool):
+        strict_profile = default_finland_strict_profile()
+        compiled_ops: list[dict[str, object]] = []
+        replay_meta: dict[str, object] = {}
+        canonical_ops: list[LegalOperation] = []
+        failed_ops: list[FailedOp] = []
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2022/368",
+                mode="legal_pit",
+                quiet=True,
+                strict_johto_temporal=strict_johto_temporal,
+                strict_profile=strict_profile,
+            ),
+            sinks=ReplayXmlSinks(
+                compiled_ops_out=compiled_ops,
+                replay_meta_out=replay_meta,
+                lo_ops_out=canonical_ops,
+                failed_ops_out=failed_ops,
+            ),
+        )
+        return (
+            strict_profile,
+            replay,
+            compiled_ops,
+            replay_meta,
+            canonical_ops,
+            failed_ops,
+        )
+
+    (
+        strict_profile,
+        strict_replay,
+        strict_compiled_ops,
+        strict_replay_meta,
+        strict_canonical_ops,
+        strict_failed_ops,
+    ) = replay_with_temporal(True)
+    assert strict_replay.run_account is not None
+    assert strict_replay.run_account.subject.strict_johto_temporal is True
+    strict_facade = compile_fi_facade_from_replay(
+        parent_id="2022/368",
+        replay_result=strict_replay,
+        replay_mode="legal_pit",
+        compile_mode="strict",
+        strict_profile=strict_profile,
+        compiled_ops=strict_compiled_ops,
+        replay_meta=strict_replay_meta,
+        canonical_ops=strict_canonical_ops,
+        failed_ops=strict_failed_ops,
+    )
+    assert strict_facade.verdict is not None
+
+    (
+        strict_profile,
+        unbound_replay,
+        unbound_compiled_ops,
+        unbound_replay_meta,
+        unbound_canonical_ops,
+        unbound_failed_ops,
+    ) = replay_with_temporal(False)
+    assert unbound_replay.run_account is not None
+    assert unbound_replay.run_account.subject.strict_johto_temporal is False
+    assert strict_replay.run_account.account_root != unbound_replay.run_account.account_root
+    with pytest.raises(
+        FiStrictReplayTemporalBindingError,
+        match="FI_STRICT_REPLAY_TEMPORAL_UNBOUND",
+    ):
+        compile_fi_facade_from_replay(
+            parent_id="2022/368",
+            replay_result=unbound_replay,
+            replay_mode="legal_pit",
+            compile_mode="strict",
+            strict_profile=strict_profile,
+            compiled_ops=unbound_compiled_ops,
+            replay_meta=unbound_replay_meta,
+            canonical_ops=unbound_canonical_ops,
+            failed_ops=unbound_failed_ops,
+        )
+
+    classified = oracle_classify_impl._classify_statute(
+        "2022/368",
+        "legal_pit",
+        replay_result=unbound_replay,
+    )
+    assert classified is not None
+    assert classified.error is not None
+    assert classified.error.startswith("fi_oracle_check_replay_temporal_unbound:")
 
 
 def test_evidence_bundle_replay_request_matches_its_strict_dossier(

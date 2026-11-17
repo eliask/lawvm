@@ -1132,6 +1132,7 @@ def _replay_result_stub(
             as_of="",
             stop_before="",
             build_full_products=True,
+            strict_johto_temporal=True,
         ),
         source_read_results=(),
         source_compilation=source_compilation,

@@ -81,6 +81,20 @@ class FiStrictReplayProfileBindingError(RuntimeError):
         )
 
 
+class FiStrictReplayTemporalBindingError(RuntimeError):
+    """Reject a strict dossier whose replay omitted the strict temporal request."""
+
+    code = "FI_STRICT_REPLAY_TEMPORAL_UNBOUND"
+
+    def __init__(self, *, supplied_temporal: bool | None) -> None:
+        self.expected_temporal = True
+        self.supplied_temporal = supplied_temporal
+        super().__init__(
+            f"{self.code}: supplied replay records strict_johto_temporal="
+            f"{supplied_temporal!r}, compile requires True"
+        )
+
+
 def _replay_strict_profile_fingerprint(
     replay_result: "ReplayResult",
 ) -> str | None:
@@ -92,6 +106,19 @@ def _replay_strict_profile_fingerprint(
     if type(account) is not FiReplayRunAccount:
         return None
     return account.strict_assessment.profile_fingerprint
+
+
+def _replay_strict_johto_temporal(
+    replay_result: "ReplayResult",
+) -> bool | None:
+    """Read the producer-owned temporal request from the replay subject."""
+
+    from lawvm.finland.statute import FiReplayRunAccount
+
+    account = replay_result.run_account
+    if type(account) is not FiReplayRunAccount:
+        return None
+    return account.subject.strict_johto_temporal
 
 
 def _finding_merge_key(finding: Finding) -> tuple[str, str, str, str, bool, str]:
@@ -935,6 +962,11 @@ def compile_fi_facade_from_replay(
                 expected_profile_name=profile.name,
                 expected_profile_fingerprint=expected_profile_fingerprint,
                 supplied_profile_fingerprint=supplied_profile_fingerprint,
+            )
+        supplied_temporal = _replay_strict_johto_temporal(replay_result)
+        if supplied_temporal is not True:
+            raise FiStrictReplayTemporalBindingError(
+                supplied_temporal=supplied_temporal,
             )
 
     if (
