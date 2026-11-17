@@ -13,6 +13,7 @@ or a protected W2D positive.
 import ast
 from collections.abc import Iterator
 from itertools import permutations
+from types import MappingProxyType
 from typing import Any, Literal
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -359,6 +360,32 @@ def test_public_parent_rejects_substituted_subject_instance(single: _Subject) ->
     )
     outcome = _public_compute_selected_legal_state(request)
     assert outcome == MaterializationUnavailable(
+        prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
+        cut=None,
+    )
+
+
+def test_receiving_subject_replace_rechecks_snapshot_without_public_admission(
+    single: _Subject,
+) -> None:
+    """Mechanical reconstruction reruns custody checks; it is not admission."""
+
+    subject = single.receiving_subject
+    assert subject is not None
+    supplied_map = dict(subject.serving_timelines)
+    reconstructed = replace(subject, serving_timelines=supplied_map)
+    assert reconstructed is not subject
+    assert type(reconstructed.serving_timelines) is MappingProxyType
+    supplied_map.clear()
+    assert dict(reconstructed.serving_timelines) == dict(subject.serving_timelines)
+
+    with pytest.raises(ValueError, match="serving map"):
+        replace(subject, serving_timelines={})
+
+    public_request = replace(
+        _request(single, "2100-01-01"), receiving_subject=reconstructed
+    )
+    assert _public_compute_selected_legal_state(public_request) == MaterializationUnavailable(
         prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
         cut=None,
     )

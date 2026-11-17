@@ -6308,7 +6308,8 @@ def _require_original_timeline_execution(
             )
         standalone = plan.standalone and not plan.excluded_authority_context
         application = outcome.event_application
-        rows = tuple(event_rows_by_coordinate.get(coordinate, ()))
+        event_rows = event_rows_by_coordinate.get(coordinate)
+        rows = () if event_rows is None else tuple(event_rows)
         join = event_joins_by_coordinate.get(coordinate)
         if not standalone:
             if application is not None or rows or (join is not None and join.output_count):
