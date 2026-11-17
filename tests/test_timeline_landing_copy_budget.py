@@ -628,3 +628,37 @@ def test_finish_totality_charges_each_stored_row_root_to_its_own_producer() -> N
         match="production join output account does not match workspace rows",
     ):
         workspace.finish()
+
+
+@pytest.mark.parametrize("corruption", ("equal_field_clone", "deleted_entry"))
+def test_finish_refuses_a_draft_index_that_does_not_hold_the_exact_drafts(
+    corruption: str,
+) -> None:
+    """The key index must hold the exact shared drafts, not equal copies."""
+
+    first = _operation(1)
+    second = _operation(2)
+    workspace = _workspace(first, second)
+    _land(workspace, first, address=_address(1), version=_version("one"))
+    _land(workspace, second, address=_address(2), version=_version("two"))
+    state = workspace._state
+    draft = state.row_drafts[0]
+    key_root = draft.output_key.key_root
+    assert state.draft_by_output_key_root[key_root] is draft
+    if corruption == "equal_field_clone":
+        clone = _TimelineProducedRowDraft(
+            producer=draft.producer,
+            output_role=draft.output_role,
+            output_subject=draft.output_subject,
+            address=draft.address,
+            initial_version=draft.initial_version,
+            final_version=draft.final_version,
+            occurrence_handle=draft.occurrence_handle,
+            enrichment_chain_root=draft.enrichment_chain_root,
+        )
+        assert clone.row_root == draft.row_root and clone is not draft
+        state.draft_by_output_key_root[key_root] = clone
+    else:
+        del state.draft_by_output_key_root[key_root]
+    with pytest.raises(ValueError, match="workspace output-key draft index is stale"):
+        workspace.finish()

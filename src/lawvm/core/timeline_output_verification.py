@@ -12965,14 +12965,11 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
     for name, preimage in section_bytes:
         # The decoded account already holds each section as an exact
         # primitive; equal bytes make the section its canonical encoding.
-        if type(preimage) is not bytes:
-            _fail(
-                TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
-                f"output_account.{name}",
-                "canonical preimage must be exact bytes",
-            )
+        # Only a mismatching section is decoded, so a malformed one keeps its
+        # species or encoding disagreement rather than a section mismatch.
         section = account_mapping[name]
         if preimage != _canonical_bytes(section):
+            _decode(preimage, path=f"output_account.{name}")
             _fail(
                 TimelineOutputVerificationDisagreementCode.FROZEN_SECTION,
                 f"output_account.{name}",

@@ -9907,6 +9907,18 @@ def _freeze_timeline_output_product(
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineMapWorkspaceFinishBundle:
+    """One finished workspace's serving map, accounts and frozen product.
+
+    Only :meth:`TimelineMapWorkspace.finish` constructs a bundle, and the
+    constructor is not a receiving cut. It trusts an exact frozen product to
+    have validated itself when it was built, so a product forged past its own
+    constructor (``object.__new__``, attribute mutation) is not refused here.
+    Receiving cuts call :meth:`require_frozen_consistency`, which recomputes
+    the product, inventory and roots (see
+    ``tests/test_timeline_finish_work_counts.py::
+    test_bundle_receiving_cut_recomputes_a_product_its_constructor_trusted``).
+    """
+
     timelines: Mapping[LegalAddress, ProvisionTimeline]
     produced_version_population: TimelineProducedVersionPopulation
     join_populations: TimelineProducedVersionJoinPopulations

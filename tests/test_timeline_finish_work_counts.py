@@ -264,10 +264,10 @@ def test_version_memo_is_confined_to_the_workspace_computation() -> None:
     bundle.require_frozen_population_consistency()
 
 
-def test_verifier_and_receiving_cuts_run_outside_the_memo(
+def test_production_compile_verifies_outside_the_memo(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The production compile verifies and receives with no memo installed."""
+    """The production compile runs the independent verifier with no memo."""
 
     import lawvm.core.timeline as timeline_module
     from lawvm.core.ir import IRStatute

@@ -1,5 +1,6 @@
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from types import FunctionType
 from typing import Any
@@ -3257,3 +3258,47 @@ def test_raw_compile_refuses_to_serve_a_checker_disagreement(
         compile_timelines_ex(_history_base("27a"), [])
 
     assert exc_info.value.disagreement is disagreement
+
+
+@pytest.mark.parametrize(
+    ("label", "tamper", "expected_code"),
+    (
+        (
+            "invalid_utf8",
+            lambda good: b"\xff" + good,
+            TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
+        ),
+        (
+            "non_canonical_spacing",
+            lambda good: good[:1] + b" " + good[1:],
+            TimelineOutputVerificationDisagreementCode.CANONICAL_ENCODING,
+        ),
+        (
+            "well_formed_but_different",
+            lambda _good: b"[]",
+            TimelineOutputVerificationDisagreementCode.FROZEN_SECTION,
+        ),
+    ),
+)
+def test_mismatching_section_keeps_its_encoding_or_section_disagreement(
+    monkeypatch: pytest.MonkeyPatch,
+    label: str,
+    tamper: Callable[[bytes], bytes],
+    expected_code: TimelineOutputVerificationDisagreementCode,
+) -> None:
+    """Malformed section bytes are an encoding fault; equal-form bytes a mismatch."""
+
+    product = _finish_one()
+    tampered = tamper(product.output_account.coverage)
+    assert tampered != product.output_account.coverage, label
+
+    monkeypatch.setattr(
+        TimelineFrozenOutputAccount,
+        "coverage",
+        property(lambda _account: tampered),
+    )
+    disagreement = _assert_disagreement(
+        verify_timeline_frozen_output(product),
+        expected_code,
+    )
+    assert disagreement.path == "output_account.coverage"
