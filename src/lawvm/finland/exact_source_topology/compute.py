@@ -99,48 +99,6 @@ def _select_document_root(
     return None, tuple(residuals)
 
 
-def _innermost_carrier_region(
-    unit: FinlandFrozenSyntaxUnit,
-    carriers_in_order: tuple[FinlandFrozenSyntaxUnit, ...],
-) -> SourceRegionKind | None:
-    own = _producer_carrier_region_kind(unit.namespace_uri, unit.local_name)
-    if own is not None and unit.kind is FrozenSyntaxUnitKind.ELEMENT:
-        return own
-    for carrier in reversed(carriers_in_order):
-        if carrier.unit_id == unit.unit_id:
-            continue
-        if _is_descendant(unit, carrier):
-            return _producer_carrier_region_kind(
-                carrier.namespace_uri, carrier.local_name
-            )
-    return None
-
-
-def _is_descendant(
-    unit: FinlandFrozenSyntaxUnit, ancestor: FinlandFrozenSyntaxUnit
-) -> bool:
-    for child in ancestor.children:
-        if child.unit_id == unit.unit_id:
-            return True
-        if _is_descendant(unit, child):
-            return True
-    return False
-
-
-def _collect_element_descendants(
-    unit: FinlandFrozenSyntaxUnit,
-) -> tuple[FinlandFrozenSyntaxUnit, ...]:
-    found: list[FinlandFrozenSyntaxUnit] = []
-
-    def walk(node: FinlandFrozenSyntaxUnit) -> None:
-        for child in node.children:
-            found.append(child)
-            walk(child)
-
-    walk(unit)
-    return tuple(found)
-
-
 def _peripheral_occurrence(
     *,
     revision_id: str,
@@ -226,14 +184,6 @@ def _partition_revision(
             partition_complete=False,
         )
 
-    descendants = _collect_element_descendants(document_root)
-    carriers_in_order = tuple(
-        unit
-        for unit in (document_root, *descendants)
-        if unit.kind is FrozenSyntaxUnitKind.ELEMENT
-        and _producer_carrier_region_kind(unit.namespace_uri, unit.local_name)
-        is not None
-    )
     body_seen = 0
     attachments_seen = 0
     rows: list[FinlandSourceStructuralOccurrence] = list(peripheral)
@@ -243,7 +193,10 @@ def _partition_revision(
         *,
         parent_occurrence_id: str | None,
         under_d: bool,
+        enclosing_region: SourceRegionKind | None,
     ) -> str:
+        # ``enclosing_region`` is the region of the innermost strict-ancestor
+        # carrier under the document root, carried down this one walk.
         nonlocal body_seen, attachments_seen
         occurrence_id = f"{revision_id}:{unit.unit_id}"
         if unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
@@ -266,6 +219,7 @@ def _partition_revision(
             )
             return occurrence_id
 
+        child_enclosing_region = enclosing_region
         if not under_d:
             region = SourceRegionKind.OUTSIDE_DOCUMENT_ELEMENT
             channel = SourcePopulationChannel.OUT_OF_POPULATION
@@ -285,6 +239,7 @@ def _partition_revision(
                 region = SourceRegionKind.BODY
                 channel = SourcePopulationChannel.IN_POPULATION
                 wrapper = SourceWrapperKind.REGION_CARRIER
+                child_enclosing_region = SourceRegionKind.BODY
             elif own_region is SourceRegionKind.ATTACHMENTS:
                 attachments_seen += 1
                 marker = (
@@ -295,8 +250,9 @@ def _partition_revision(
                 region = SourceRegionKind.ATTACHMENTS
                 channel = SourcePopulationChannel.IN_POPULATION
                 wrapper = SourceWrapperKind.REGION_CARRIER
+                child_enclosing_region = SourceRegionKind.ATTACHMENTS
             elif own_region is None:
-                inherited = _innermost_carrier_region(unit, carriers_in_order)
+                inherited = enclosing_region
                 marker = SourceCarrierMarker.NONE
                 if inherited is None:
                     region = SourceRegionKind.OUTSIDE_DECLARED_SCOPE
@@ -322,6 +278,7 @@ def _partition_revision(
                     child,
                     parent_occurrence_id=occurrence_id,
                     under_d=child_under_d,
+                    enclosing_region=child_enclosing_region,
                 )
             )
         rows.append(
@@ -344,7 +301,12 @@ def _partition_revision(
         return occurrence_id
 
     start_under_d = document.unit_id == document_root.unit_id
-    walk(document, parent_occurrence_id=None, under_d=start_under_d)
+    walk(
+        document,
+        parent_occurrence_id=None,
+        under_d=start_under_d,
+        enclosing_region=None,
+    )
 
     if body_seen == 0:
         residuals.append("zero_body_carriers")

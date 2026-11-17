@@ -1,0 +1,122 @@
+"""Complexity-class guard: exact source-topology region derivation is linear.
+
+The producer and the independent checker each derive the innermost enclosing
+carrier region for every unit. A per-unit ancestor search over all carriers is
+quadratic in the number of units on documents with many carriers (the original
+enactment of 2009/1599 has ~13.7k units). These tests count child-tuple
+iterations over a synthetic many-carrier tree, so the budget is a visit count,
+not wall-clock time.
+"""
+
+from dataclasses import replace
+
+from lawvm.finland.exact_source_topology import (
+    SourcePopulationChannel,
+    SourceRegionKind,
+    SourceTopologyOutcome,
+    admit_finland_frozen_source_syntax,
+    check_finland_exact_source_topology,
+)
+from lawvm.finland.exact_source_topology.check import _checker_partition
+from lawvm.finland.exact_source_topology.compute import _partition_revision
+from lawvm.finland.exact_source_topology.syntax import (
+    FinlandFrozenSourceSyntax,
+    FinlandFrozenSyntaxUnit,
+)
+from tests.test_fi_exact_source_topology import _AKN, _bss_and_topology
+
+_BODIES = 40
+_SECTIONS_PER_REGION = 40
+
+
+class _CountingChildren(tuple):  # type: ignore[type-arg]
+    """Child tuple that counts every iteration over it, process-wide."""
+
+    iterations = 0
+
+    def __iter__(self):  # type: ignore[no-untyped-def]
+        type(self).iterations += 1
+        return super().__iter__()
+
+
+def _many_carrier_payload() -> bytes:
+    """Sibling bodies, each holding sections plus a nested attachments carrier."""
+    bodies = []
+    for body in range(_BODIES):
+        direct = "".join(
+            f'<section eId="b{body}s{index}"><num/></section>'
+            for index in range(_SECTIONS_PER_REGION)
+        )
+        nested = "".join(
+            f'<section eId="a{body}s{index}"><num/></section>'
+            for index in range(_SECTIONS_PER_REGION)
+        )
+        bodies.append(f"<body>{direct}<attachments>{nested}</attachments></body>")
+    return (
+        f'<akomaNtoso xmlns="{_AKN}"><act>{"".join(bodies)}</act></akomaNtoso>'
+    ).encode()
+
+
+def _counting_copy(unit: FinlandFrozenSyntaxUnit) -> FinlandFrozenSyntaxUnit:
+    return replace(
+        unit,
+        children=_CountingChildren(_counting_copy(child) for child in unit.children),
+    )
+
+
+def _counting_syntax(payload: bytes) -> tuple[FinlandFrozenSourceSyntax, int]:
+    admission = admit_finland_frozen_source_syntax(payload)
+    assert admission.syntax is not None
+    syntax = admission.syntax
+    assert syntax.document_element is not None
+    return (
+        replace(syntax, document_element=_counting_copy(syntax.document_element)),
+        syntax.unit_count,
+    )
+
+
+def _iterations_for(partition_fn) -> tuple[int, object, int]:  # type: ignore[no-untyped-def]
+    syntax, unit_count = _counting_syntax(_many_carrier_payload())
+    _CountingChildren.iterations = 0
+    partition = partition_fn(revision_id="rev:lab", syntax=syntax)
+    return _CountingChildren.iterations, partition, unit_count
+
+
+def test_producer_region_derivation_is_linear_in_units() -> None:
+    iterations, partition, unit_count = _iterations_for(_partition_revision)
+    assert unit_count > 3000
+    # One walk visits each unit's child tuple once; a per-unit ancestor search
+    # over the carriers costs on the order of unit_count * carriers.
+    assert iterations <= 2 * unit_count
+    assert partition.partition_complete
+
+
+def test_checker_region_derivation_is_linear_in_units() -> None:
+    iterations, partition, unit_count = _iterations_for(_checker_partition)
+    assert unit_count > 3000
+    assert iterations <= 2 * unit_count
+    assert partition.partition_complete
+
+
+def test_many_carrier_regions_are_innermost_and_checked() -> None:
+    payload = _many_carrier_payload()
+    request, computation = _bss_and_topology(payload)
+    assert computation.outcome is SourceTopologyOutcome.PRODUCED
+    assert check_finland_exact_source_topology(request, computation) == ()
+    (attempt,) = computation.account.attempts
+    sections = [row for row in attempt.occurrences if row.local_name == "section"]
+    assert len(sections) == _BODIES * 2 * _SECTIONS_PER_REGION
+    for row in sections:
+        assert row.channel is SourcePopulationChannel.IN_POPULATION
+        assert row.source_eid is not None
+        expected = (
+            SourceRegionKind.BODY
+            if row.source_eid.startswith("b")
+            else SourceRegionKind.ATTACHMENTS
+        )
+        assert row.region is expected, row.source_eid
+    by_id = {row.occurrence_id: row for row in attempt.occurrences}
+    for row in attempt.occurrences:
+        if row.local_name == "num":
+            parent = by_id[row.parent_occurrence_id]
+            assert row.region is parent.region

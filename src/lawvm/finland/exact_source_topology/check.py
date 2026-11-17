@@ -146,31 +146,6 @@ def _eid(unit: FinlandFrozenSyntaxUnit) -> str | None:
     return None
 
 
-def _is_descendant(
-    unit: FinlandFrozenSyntaxUnit, ancestor: FinlandFrozenSyntaxUnit
-) -> bool:
-    for child in ancestor.children:
-        if child.unit_id == unit.unit_id:
-            return True
-        if _is_descendant(unit, child):
-            return True
-    return False
-
-
-def _collect_descendants(
-    unit: FinlandFrozenSyntaxUnit,
-) -> tuple[FinlandFrozenSyntaxUnit, ...]:
-    found: list[FinlandFrozenSyntaxUnit] = []
-
-    def walk(node: FinlandFrozenSyntaxUnit) -> None:
-        for child in node.children:
-            found.append(child)
-            walk(child)
-
-    walk(unit)
-    return tuple(found)
-
-
 def _select_d(
     document_element: FinlandFrozenSyntaxUnit,
 ) -> tuple[FinlandFrozenSyntaxUnit | None, tuple[str, ...]]:
@@ -189,23 +164,6 @@ def _select_d(
             return candidates[0], ()
         return None, ("outer_document_root_count_not_one",)
     return None, ("unsupported_envelope",)
-
-
-def _innermost_region(
-    unit: FinlandFrozenSyntaxUnit,
-    carriers_in_order: tuple[FinlandFrozenSyntaxUnit, ...],
-) -> SourceRegionKind | None:
-    own = _checker_carrier_region_kind(unit.namespace_uri, unit.local_name)
-    if own is not None and unit.kind is FrozenSyntaxUnitKind.ELEMENT:
-        return own
-    for carrier in reversed(carriers_in_order):
-        if carrier.unit_id == unit.unit_id:
-            continue
-        if _is_descendant(unit, carrier):
-            return _checker_carrier_region_kind(
-                carrier.namespace_uri, carrier.local_name
-            )
-    return None
 
 
 def _peripheral_occurrence(
@@ -288,13 +246,6 @@ def _checker_partition(
         )
     document_root: FinlandFrozenSyntaxUnit = selected_root
 
-    carriers_in_order = tuple(
-        unit
-        for unit in (document_root, *_collect_descendants(document_root))
-        if unit.kind is FrozenSyntaxUnitKind.ELEMENT
-        and _checker_carrier_region_kind(unit.namespace_uri, unit.local_name)
-        is not None
-    )
     body_seen = 0
     attachments_seen = 0
     rows: list[FinlandSourceStructuralOccurrence] = list(peripheral)
@@ -304,7 +255,10 @@ def _checker_partition(
         *,
         parent_occurrence_id: str | None,
         under_d: bool,
+        enclosing_region: SourceRegionKind | None,
     ) -> str:
+        # ``enclosing_region`` is the region of the nearest strict-ancestor
+        # carrier at or under the selected root, threaded down this one walk.
         nonlocal body_seen, attachments_seen
         occurrence_id = f"{revision_id}:{unit.unit_id}"
         if unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
@@ -327,6 +281,7 @@ def _checker_partition(
             )
             return occurrence_id
 
+        region_for_children = enclosing_region
         if not under_d:
             region = SourceRegionKind.OUTSIDE_DOCUMENT_ELEMENT
             channel = SourcePopulationChannel.OUT_OF_POPULATION
@@ -346,6 +301,7 @@ def _checker_partition(
                 region = SourceRegionKind.BODY
                 channel = SourcePopulationChannel.IN_POPULATION
                 wrapper = SourceWrapperKind.REGION_CARRIER
+                region_for_children = SourceRegionKind.BODY
             elif own_region is SourceRegionKind.ATTACHMENTS:
                 attachments_seen += 1
                 marker = (
@@ -356,8 +312,9 @@ def _checker_partition(
                 region = SourceRegionKind.ATTACHMENTS
                 channel = SourcePopulationChannel.IN_POPULATION
                 wrapper = SourceWrapperKind.REGION_CARRIER
+                region_for_children = SourceRegionKind.ATTACHMENTS
             elif own_region is None:
-                inherited = _innermost_region(unit, carriers_in_order)
+                inherited = enclosing_region
                 marker = SourceCarrierMarker.NONE
                 if inherited is None:
                     region = SourceRegionKind.OUTSIDE_DECLARED_SCOPE
@@ -380,6 +337,7 @@ def _checker_partition(
                 child,
                 parent_occurrence_id=occurrence_id,
                 under_d=under_d or child.unit_id == document_root.unit_id,
+                enclosing_region=region_for_children,
             )
             for child in unit.children
         ]
@@ -406,6 +364,7 @@ def _checker_partition(
         document,
         parent_occurrence_id=None,
         under_d=document.unit_id == document_root.unit_id,
+        enclosing_region=None,
     )
     if body_seen == 0:
         residuals.append("zero_body_carriers")
