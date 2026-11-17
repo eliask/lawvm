@@ -36,6 +36,8 @@ from lawvm.core.timeline_occurrence import (
     TimelineMapWorkspaceFinishBundle,
     _VERSION_ROOT_SCOPE,
     _compute_row_root,
+    _decode_timeline_canonical_preimage,
+    _decoded_timeline_root_preimage,
     _intrinsic_final_version_projection,
     _provision_version_root,
     _validate_final_version_carrier,
@@ -352,3 +354,39 @@ def test_a_lying_content_hash_fails_at_its_first_landing_inside_the_memo() -> No
     assert memo is not None
     assert id(lied) not in memo.validated
     assert not workspace.read_timelines()
+
+
+
+def test_producer_root_from_preimage_bytes_equals_the_identity_hash() -> None:
+    population = _Population()
+    workspace = _build(population)
+    _write(workspace, population)
+    inventory = workspace.finish().frozen_product.root_inventory
+    for entry in (
+        inventory.value_map,
+        inventory.occurrence_mapping,
+        inventory.output_account,
+    ):
+        decoded, root = _decoded_timeline_root_preimage(
+            preimage=entry.canonical_preimage,
+            schema=entry.schema,
+            profile=entry.profile,
+        )
+        assert root == timeline_identity_hash(decoded) == entry.baseline_root
+
+
+def test_bundle_receiving_cut_recomputes_a_product_its_constructor_trusted() -> None:
+    """Construction trusts an exact product; the receiving cut does not."""
+
+    population = _Population()
+    workspace = _build(population)
+    _write(workspace, population)
+    bundle = workspace.finish()
+    entry = bundle.frozen_product.root_inventory.value_map
+    object.__setattr__(entry, "baseline_root", _root(77))
+    rebuilt = replace(bundle)
+    assert rebuilt.frozen_product is bundle.frozen_product
+    with pytest.raises(ValueError, match="baseline does not recompute"):
+        rebuilt.require_frozen_consistency()
+    disagreement = verify_timeline_frozen_output(rebuilt.frozen_product)
+    assert type(disagreement) is not TimelineOutputVerificationAgreement

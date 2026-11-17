@@ -6120,7 +6120,7 @@ def _decode_timeline_canonical_preimage(
     return decoded
 
 
-def _timeline_root_from_canonical_preimage(
+def _decoded_timeline_root_preimage(
     *,
     preimage: bytes,
     schema: str,
@@ -6129,8 +6129,8 @@ def _timeline_root_from_canonical_preimage(
         _decode_timeline_canonical_preimage
     ),
     _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
-) -> str:
-    """Hash one detached root preimage after exact domain validation."""
+) -> tuple[dict[str, JsonValue], str]:
+    """Decode one detached root preimage once and return it with its root."""
 
     if type(schema) is not str or type(profile) is not str:
         raise TypeError("timeline root schema and profile must be exact strings")
@@ -6141,7 +6141,22 @@ def _timeline_root_from_canonical_preimage(
         raise ValueError("timeline root preimage schema does not match its inventory")
     if "profile" not in decoded or decoded["profile"] != profile:
         raise ValueError("timeline root preimage profile does not match its inventory")
-    return _identity_hash(decoded)
+    return decoded, _identity_hash(decoded)
+
+
+def _timeline_root_from_canonical_preimage(
+    *,
+    preimage: bytes,
+    schema: str,
+    profile: str,
+    _decoded_root: Callable[..., tuple[dict[str, JsonValue], str]] = (
+        _decoded_timeline_root_preimage
+    ),
+) -> str:
+    """Hash one detached root preimage after exact domain validation."""
+
+    _decoded, root = _decoded_root(preimage=preimage, schema=schema, profile=profile)
+    return root
 
 
 def _timeline_value_map_root(
@@ -6322,39 +6337,23 @@ class TimelineOutputRootInventoryEntry:
         _require_root(self.baseline_root)
 
 
-def _require_timeline_output_root_inventory(
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _DecodedTimelineOutputRootInventory:
+    """The three root preimages of one checked inventory, each decoded once."""
+
+    value_map: dict[str, JsonValue]
+    occurrence_mapping: dict[str, JsonValue]
+    output_account: dict[str, JsonValue]
+
+
+def _decoded_timeline_output_root_inventory(
     inventory: "TimelineOutputRootInventory",  # pep649-forward-ref: validator precedes carrier
     _entry_type: type[TimelineOutputRootInventoryEntry] = (
         TimelineOutputRootInventoryEntry
     ),
-    _value_root: Callable[[bytes], str] = _timeline_value_map_root,
-    _occurrence_root: Callable[[bytes], str] = (
-        _timeline_occurrence_mapping_root
-    ),
-    _account_root: Callable[[bytes], str] = _timeline_output_account_root,
-    _zero_only_history_account_root: Callable[[bytes], str] = (
-        _timeline_output_account_zero_only_history_root
-    ),
-    _composition_history_account_root: Callable[[bytes], str] = (
-        _timeline_output_account_composition_root
-    ),
-    _single_wave_composition_history_account_root: Callable[[bytes], str] = (
-        _timeline_output_account_single_wave_composition_root
-    ),
-    _zero_wave_influence_composition_history_account_root: Callable[[bytes], str] = (
-        _timeline_output_account_zero_wave_influence_composition_root
-    ),
-    _zero_wave_influence_population_account_root: Callable[[bytes], str] = (
-        _timeline_output_account_zero_wave_influence_population_root
-    ),
-    _ordinary_history_composition_history_account_root: Callable[[bytes], str] = (
-        _timeline_output_account_ordinary_history_composition_root
-    ),
-    _single_wave_sibling_source_negative_account_root: Callable[[bytes], str] = (
-        _timeline_output_account_single_wave_sibling_source_negative_root
-    ),
-    _decode: Callable[[bytes], JsonValue] = (
-        _decode_timeline_canonical_preimage
+    _decoded_root: Callable[..., tuple[dict[str, JsonValue], str]] = (
+        _decoded_timeline_root_preimage
     ),
     _value_domain: TimelineOutputRootDomain = TimelineOutputRootDomain.VALUE_MAP,
     _occurrence_domain: TimelineOutputRootDomain = (
@@ -6411,8 +6410,8 @@ def _require_timeline_output_root_inventory(
     _single_wave_sibling_source_negative_account_profile: str = (
         TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_ROOT_PROFILE
     ),
-) -> None:
-    """Require exact domains and roots for a three-entry internal inventory."""
+) -> _DecodedTimelineOutputRootInventory:
+    """Require exact domains and roots; return each preimage decoded once."""
 
     if type(inventory) is not TimelineOutputRootInventory:
         raise TypeError("root inventory must be TimelineOutputRootInventory")
@@ -6422,17 +6421,16 @@ def _require_timeline_output_root_inventory(
             _value_domain,
             _value_schema,
             _value_profile,
-            _value_root,
         ),
         (
             inventory.occurrence_mapping,
             _occurrence_domain,
             _occurrence_schema,
             _occurrence_profile,
-            _occurrence_root,
         ),
     )
-    for entry, domain, schema, profile, root_resolver in entries:
+    decoded_preimages: list[dict[str, JsonValue]] = []
+    for entry, domain, schema, profile in entries:
         if type(entry) is not _entry_type:
             raise TypeError("root inventory entries must use the exact entry type")
         if (
@@ -6441,8 +6439,15 @@ def _require_timeline_output_root_inventory(
             or entry.profile != profile
         ):
             raise ValueError("root inventory schema/profile identity is incorrect")
-        if root_resolver(entry.canonical_preimage) != entry.baseline_root:
+        decoded, root = _decoded_root(
+            preimage=entry.canonical_preimage,
+            schema=schema,
+            profile=profile,
+        )
+        if root != entry.baseline_root:
             raise ValueError("root inventory baseline does not recompute")
+        decoded_preimages.append(decoded)
+    value_preimage, occurrence_preimage = decoded_preimages
     account_entry = inventory.output_account
     if type(account_entry) is not _entry_type:
         raise TypeError("root inventory entries must use the exact entry type")
@@ -6463,44 +6468,38 @@ def _require_timeline_output_root_inventory(
     if account_entry.schema == _account_schema:
         if account_entry.profile != _account_profile:
             raise ValueError("root inventory schema/profile identity is incorrect")
-        account_root_resolver = _account_root
     elif account_entry.schema == _zero_only_history_account_schema:
         if account_entry.profile != _zero_only_history_account_profile:
             raise ValueError("root inventory schema/profile identity is incorrect")
-        account_root_resolver = _zero_only_history_account_root
     elif account_entry.schema == _composition_history_account_schema:
         if account_entry.profile != _composition_history_account_profile:
             raise ValueError("root inventory schema/profile identity is incorrect")
-        account_root_resolver = _composition_history_account_root
     elif account_entry.schema == _single_wave_composition_history_account_schema:
         if account_entry.profile != _single_wave_composition_history_account_profile:
             raise ValueError("root inventory schema/profile identity is incorrect")
-        account_root_resolver = _single_wave_composition_history_account_root
     elif account_entry.schema == _zero_wave_influence_composition_history_account_schema:
         if account_entry.profile != (
             _zero_wave_influence_composition_history_account_profile
         ):
             raise ValueError("root inventory schema/profile identity is incorrect")
-        account_root_resolver = _zero_wave_influence_composition_history_account_root
     elif account_entry.schema == _zero_wave_influence_population_account_schema:
         if account_entry.profile != _zero_wave_influence_population_account_profile:
             raise ValueError("root inventory schema/profile identity is incorrect")
-        account_root_resolver = _zero_wave_influence_population_account_root
     elif account_entry.schema == _ordinary_history_composition_history_account_schema:
         if account_entry.profile != _ordinary_history_composition_history_account_profile:
             raise ValueError("root inventory schema/profile identity is incorrect")
-        account_root_resolver = _ordinary_history_composition_history_account_root
     elif account_entry.schema == _single_wave_sibling_source_negative_account_schema:
         if account_entry.profile != _single_wave_sibling_source_negative_account_profile:
             raise ValueError("root inventory schema/profile identity is incorrect")
-        account_root_resolver = _single_wave_sibling_source_negative_account_root
     else:
         raise ValueError("root inventory schema/profile identity is incorrect")
-    if account_root_resolver(account_entry.canonical_preimage) != account_entry.baseline_root:
+    account_preimage, account_root = _decoded_root(
+        preimage=account_entry.canonical_preimage,
+        schema=account_entry.schema,
+        profile=account_entry.profile,
+    )
+    if account_root != account_entry.baseline_root:
         raise ValueError("root inventory baseline does not recompute")
-    account_preimage = _decode(account_entry.canonical_preimage)
-    if type(account_preimage) is not dict:
-        raise TypeError("output account preimage must decode to an exact object")
     for name, expected in (
         ("value_map_root", inventory.value_map.baseline_root),
         (
@@ -6510,6 +6509,22 @@ def _require_timeline_output_root_inventory(
     ):
         if name not in account_preimage or account_preimage[name] != expected:
             raise ValueError("output account must commit both preceding roots")
+    return _DecodedTimelineOutputRootInventory(
+        value_map=value_preimage,
+        occurrence_mapping=occurrence_preimage,
+        output_account=account_preimage,
+    )
+
+
+def _require_timeline_output_root_inventory(
+    inventory: "TimelineOutputRootInventory",  # pep649-forward-ref: validator precedes carrier
+    _decoded_inventory: Callable[..., _DecodedTimelineOutputRootInventory] = (
+        _decoded_timeline_output_root_inventory
+    ),
+) -> None:
+    """Require exact domains and roots for a three-entry internal inventory."""
+
+    _decoded_inventory(inventory)
 
 
 @final
@@ -6604,8 +6619,8 @@ class TimelineFrozenOutputAccount:
 
 def _require_timeline_frozen_output_product(
     product: "TimelineFrozenOutputProduct",  # pep649-forward-ref: validator precedes carrier
-    _require_inventory: Callable[[TimelineOutputRootInventory], None] = (
-        _require_timeline_output_root_inventory
+    _decoded_inventory: Callable[..., _DecodedTimelineOutputRootInventory] = (
+        _decoded_timeline_output_root_inventory
     ),
     _decode: Callable[[bytes], JsonValue] = (
         _decode_timeline_canonical_preimage
@@ -6634,15 +6649,11 @@ def _require_timeline_frozen_output_product(
         raise TypeError("output_account must be TimelineFrozenOutputAccount")
     if type(product.root_inventory) is not TimelineOutputRootInventory:
         raise TypeError("root_inventory must be TimelineOutputRootInventory")
-    _require_inventory(product.root_inventory)
+    decoded_inventory = _decoded_inventory(product.root_inventory)
 
     serving_projection = _decode(product.serving_value_map_projection)
-    value_preimage = _decode(
-        product.root_inventory.value_map.canonical_preimage
-    )
-    occurrence_preimage = _decode(
-        product.root_inventory.occurrence_mapping.canonical_preimage
-    )
+    value_preimage = decoded_inventory.value_map
+    occurrence_preimage = decoded_inventory.occurrence_mapping
     if (
         type(serving_projection) is not dict
         or set(serving_projection) != {"schema", "timelines"}
@@ -6779,9 +6790,7 @@ def _require_timeline_frozen_output_product(
         != product.root_inventory.output_account.canonical_preimage
     ):
         raise ValueError("output account must retain its exact root preimage")
-    account_preimage = _decode(product.output_account.canonical_preimage)
-    if type(account_preimage) is not dict:
-        raise TypeError("output account preimage must decode to an exact object")
+    account_preimage = decoded_inventory.output_account
     history_expectation = product.output_account.checked_history_input_expectation
     zero_only_history_profile = (
         product.root_inventory.output_account.schema
@@ -6900,6 +6909,15 @@ def _timeline_serving_value_map_primitive(
             for address in sorted(timelines, key=_address_key)
         ],
     }
+
+
+def _require_constructed_frozen_output_product(
+    product: TimelineFrozenOutputProduct,
+) -> None:
+    """Accept an exact product, which its own constructor fully validated."""
+
+    if type(product) is not TimelineFrozenOutputProduct:
+        raise TypeError("frozen_product must be TimelineFrozenOutputProduct")
 
 
 def _require_timeline_finish_bundle_frozen_consistency(
@@ -9919,10 +9937,16 @@ class TimelineMapWorkspaceFinishBundle:
     def __post_init__(
         self,
         _require_consistency: Callable[
-            [TimelineMapWorkspaceFinishBundle], None
+            ..., None
         ] = _require_timeline_finish_bundle_frozen_consistency,
+        _constructed_product: Callable[[TimelineFrozenOutputProduct], None] = (
+            _require_constructed_frozen_output_product
+        ),
     ) -> None:
-        _require_consistency(self)
+        # The exact frozen product validated itself when it was constructed;
+        # receiving cuts call ``require_frozen_consistency`` for the full
+        # recomputation.
+        _require_consistency(self, _require_product=_constructed_product)
         if type(self.standalone_event_applications) is not tuple or any(
             type(application) is not StandaloneEventPlanApplied
             for application in self.standalone_event_applications
