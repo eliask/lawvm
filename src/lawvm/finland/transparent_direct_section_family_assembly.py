@@ -14,7 +14,7 @@ witnesses only.
 """
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
@@ -35,11 +35,13 @@ from lawvm.core.selected_legal_state_cut import (
     SelectedLegalStateOutcome,
     SelectedLegalStatePrerequisite,
     SelectedLegalStateRequest,
+    _check_selected_legal_state_admitted,
+    admit_verified_parent_receiving_request,
     check_selected_legal_state,
     selected_legal_state_premise_prerequisites,
 )
 from lawvm.core.timeline_results import (
-    VerifiedParentReceivingSubject,
+    TimelineParentCompositionReceivingInput,
     VerifiedTimelineCompilation,
 )
 from lawvm.finland.base_source_set import (
@@ -1053,7 +1055,9 @@ def evaluate_transparent_family_selected_state(
     *,
     history: VerifiedTimelineCompilation,
     instant: str,
-    receiving_subject: VerifiedParentReceivingSubject | None = None,
+    receiving_input: TimelineParentCompositionReceivingInput | None = None,
+    receiving_base: IRStatute | None = None,
+    label_norm: Callable[[str], str] | None = None,
 ) -> TransparentFamilyAssemblyEvaluation:
     """Run the selected-cut owner after private history compilation.
 
@@ -1068,9 +1072,17 @@ def evaluate_transparent_family_selected_state(
         raise TypeError(
             "selected-state evaluation requires verified timeline compilation"
         )
-    if receiving_subject is not None and type(receiving_subject) is not VerifiedParentReceivingSubject:
+    if receiving_input is not None and type(receiving_input) is not TimelineParentCompositionReceivingInput:
         raise TypeError(
-            "selected-state evaluation requires exact parent receiving custody"
+            "selected-state evaluation requires exact parent receiving input"
+        )
+    if receiving_base is not None and type(receiving_base) is not IRStatute:
+        raise TypeError(
+            "selected-state evaluation requires the exact full parent base"
+        )
+    if (receiving_input is None) != (receiving_base is None):
+        raise ValueError(
+            "selected-state evaluation requires the receiving input and full base together"
         )
     if not protected_family_may_compile_private_history(evaluation):
         return evaluation
@@ -1087,20 +1099,56 @@ def evaluate_transparent_family_selected_state(
         scope=LegalStateScope.FULL_WORK,
         base=base,
         history=history,
-        receiving_subject=receiving_subject,
     )
+    if label_norm is None:
+        from lawvm.finland.helpers import fi_label_norm
+
+        label_norm = fi_label_norm
     from lawvm.core.address_occupancy_materialization import (
         AddressOccupancyMaterializationCompleted,
         AddressOccupancyMaterializationUnavailable,
+        _check_address_occupancy_legal_state_admitted,
+        _compute_address_occupancy_legal_state_admitted,
         check_address_occupancy_legal_state,
         compute_address_occupancy_legal_state,
     )
 
-    occupancy_outcome = compute_address_occupancy_legal_state(request)
-    if type(occupancy_outcome) is AddressOccupancyMaterializationCompleted:
-        occupancy_violations = check_address_occupancy_legal_state(
-            request, occupancy_outcome,
+    parent_receiving = history.parent_output_binding is not None
+    admitted_request = request
+    if not parent_receiving:
+        occupancy_outcome = compute_address_occupancy_legal_state(request)
+    elif receiving_input is None or receiving_base is None:
+        occupancy_outcome = compute_address_occupancy_legal_state(request)
+    else:
+        admitted_request = admit_verified_parent_receiving_request(
+            request,
+            receiving_original=receiving_input,
+            receiving_base=receiving_base,
+            label_norm=label_norm,
         )
+        if admitted_request is None:
+            occupancy_outcome = AddressOccupancyMaterializationUnavailable(
+                prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
+                cut=None,
+            )
+        else:
+            request = admitted_request
+            occupancy_outcome = _compute_address_occupancy_legal_state_admitted(
+                admitted_request
+            )
+    if type(occupancy_outcome) is AddressOccupancyMaterializationCompleted:
+        if parent_receiving and (receiving_input is None or receiving_base is None):
+            raise RuntimeError(
+                "selected-state evaluation lost the parent receiving boundary"
+            )
+        if parent_receiving:
+            occupancy_violations = _check_address_occupancy_legal_state_admitted(
+                request, occupancy_outcome
+            )
+        else:
+            occupancy_violations = check_address_occupancy_legal_state(
+                request, occupancy_outcome,
+            )
         # V1 remains the explicit positive-only projection. Selection and
         # assembly are owned by the occupancy computation even on this arm.
         outcome = (
@@ -1112,11 +1160,13 @@ def evaluate_transparent_family_selected_state(
                 value=occupancy_outcome.value.positive,
             )
         )
-        violations = (
-            check_selected_legal_state(request, outcome)
-            if type(outcome) is MaterializationCompleted
-            else ()
-        )
+        if type(outcome) is MaterializationCompleted:
+            if parent_receiving:
+                violations = _check_selected_legal_state_admitted(request, outcome)
+            else:
+                violations = check_selected_legal_state(request, outcome)
+        else:
+            violations = ()
         if occupancy_violations:
             return _with_selected_state(
                 evaluation,

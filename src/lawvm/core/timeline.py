@@ -6705,6 +6705,11 @@ def materialize_verified_parent_pit_ex(
     prepared = original.prepared_input_relation
     if prepared is None:
         refuse("original.prepared_input_relation", "original compiler population is unavailable")
+    if original.base is not base:
+        refuse(
+            "original.base",
+            "the receiving input names a different full IRStatute than the actual receiving call",
+        )
     if prepared.prepared_migrations:
         refuse("original.prepared_migrations", "migration placement is outside this raw parent query profile")
     parent = compiled.parent_output_binding

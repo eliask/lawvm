@@ -495,10 +495,14 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
     assert genesis_receipt.origin_root == crosswalk.origin_root
     assert genesis_receipt.crosswalk_root == crosswalk.crosswalk_root
     assert protected_family_may_compile_private_history(evaluation) is True
+    receiving_subject = result.products.verified_parent_receiving_subject
+    assert receiving_subject is not None
     checked = evaluate_transparent_family_selected_state(
         evaluation,
         history=history,
         instant="2100-01-01",
+        receiving_input=receiving_subject.original,
+        receiving_base=receiving_subject.base,
     )
     assert checked.selected_legal_state_present is True
     assert type(checked.selected_legal_state_outcome) is MaterializationCompleted
@@ -509,12 +513,12 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
     )
     from lawvm.core.address_occupancy_materialization import (
         AddressOccupancyMaterializationCompleted,
-        check_address_occupancy_legal_state,
-        compute_address_occupancy_legal_state,
+        _check_address_occupancy_legal_state_admitted,
+        _compute_address_occupancy_legal_state_admitted,
     )
 
     assert checked.selected_legal_state_request is not None
-    occupancy = compute_address_occupancy_legal_state(
+    occupancy = _compute_address_occupancy_legal_state_admitted(
         checked.selected_legal_state_request
     )
     assert type(occupancy) is AddressOccupancyMaterializationCompleted
@@ -524,7 +528,7 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
     )
     assert occupancy.value.vacant == ()
     assert (
-        check_address_occupancy_legal_state(
+        _check_address_occupancy_legal_state_admitted(
             checked.selected_legal_state_request,
             occupancy,
         )
@@ -548,7 +552,7 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
 
     monkeypatch.setattr(
         occupancy_module,
-        "check_address_occupancy_legal_state",
+        "_check_address_occupancy_legal_state_admitted",
         lambda _request, _outcome: ("forced",),
     )
     with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as forced:
@@ -567,8 +571,8 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
     )
     monkeypatch.setattr(
         occupancy_module,
-        "check_address_occupancy_legal_state",
-        check_address_occupancy_legal_state,
+        "_check_address_occupancy_legal_state_admitted",
+        _check_address_occupancy_legal_state_admitted,
     )
     forged_positive = copy(product_occupancy.value.positive)
     object.__setattr__(forged_positive, "value_root", "sha256:" + "0" * 64)
@@ -578,13 +582,15 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
     object.__setattr__(forged_occupancy, "value", forged_value)
     monkeypatch.setattr(
         occupancy_module,
-        "compute_address_occupancy_legal_state",
+        "_compute_address_occupancy_legal_state_admitted",
         lambda _request: forged_occupancy,
     )
     divergent = evaluate_transparent_family_selected_state(
         evaluation,
         history=history,
         instant="2100-01-01",
+        receiving_input=receiving_subject.original,
+        receiving_base=receiving_subject.base,
     )
     assert (
         "positive_value"
@@ -603,8 +609,8 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
     )
     monkeypatch.setattr(
         occupancy_module,
-        "compute_address_occupancy_legal_state",
-        compute_address_occupancy_legal_state,
+        "_compute_address_occupancy_legal_state_admitted",
+        _compute_address_occupancy_legal_state_admitted,
     )
     forced_violation = replace(
         result.products,
@@ -633,6 +639,8 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
         evaluation,
         history=history,
         instant="2023-01-30",
+        receiving_input=receiving_subject.original,
+        receiving_base=receiving_subject.base,
     )
     assert unavailable.selected_legal_state_present is False
     assert unavailable.reason_code.startswith(
@@ -859,7 +867,7 @@ def test_checker_violation_retains_the_completed_candidate_and_refuses(
 
     monkeypatch.setattr(
         guard,
-        "check_selected_legal_state",
+        "_check_selected_legal_state_admitted",
         lambda _request, _outcome: ("value_root",),
     )
     with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as caught:

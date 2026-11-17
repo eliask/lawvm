@@ -52,11 +52,15 @@ from lawvm.core.selected_legal_state_cut import (
     MaterializationCompleted,
     MaterializationUnavailable,
     MaterializationWithheld,
+    SelectedLegalStateOutcome,
     SelectedLegalStatePrerequisite,
     SelectedLegalStateRequest,
     SnapshotRelationKind,
-    check_selected_legal_state,
-    compute_selected_legal_state,
+    check_selected_legal_state as _public_check_selected_legal_state,
+    compute_selected_legal_state as _public_compute_selected_legal_state,
+)
+from lawvm.core.required_effect_influence_adjudication import (
+    RequiredEffectInfluenceAdjudication,
 )
 from lawvm.core.timeline_results import (
     TimelineIssue,
@@ -67,6 +71,55 @@ from lawvm.core.timeline_results import (
 from tests.test_verified_checked_parent_timeline_compilation import _run
 
 _ASSERTED_ORIGIN = "test-asserted-base-origin:archived-2023-127-body"
+
+
+def _receiving_args(request: SelectedLegalStateRequest) -> dict[str, object]:
+    subject = request.receiving_subject
+    if (
+        subject is not None
+        and type(request.history) is VerifiedTimelineCompilation
+        and request.history.parent_output_binding is not None
+    ):
+        return {"receiving_original": subject.original, "receiving_base": subject.base}
+    return {}
+
+
+def _compute_selected_legal_state(
+    request: SelectedLegalStateRequest,
+    *,
+    influence_adjudications: tuple[RequiredEffectInfluenceAdjudication, ...] = (),
+) -> SelectedLegalStateOutcome:
+    if _receiving_args(request):
+        return owner._compute_selected_legal_state_admitted(
+            request, influence_adjudications=influence_adjudications
+        )
+    return _public_compute_selected_legal_state(
+        request, influence_adjudications=influence_adjudications
+    )
+
+
+def _check_selected_legal_state(
+    request: SelectedLegalStateRequest,
+    outcome: SelectedLegalStateOutcome,
+    *,
+    influence_adjudications: tuple[RequiredEffectInfluenceAdjudication, ...] = (),
+) -> tuple[str, ...]:
+    if _receiving_args(request):
+        return owner._check_selected_legal_state_admitted(
+            request, outcome, influence_adjudications=influence_adjudications
+        )
+    return _public_check_selected_legal_state(
+        request,
+        outcome,
+        influence_adjudications=influence_adjudications,
+    )
+
+
+# Existing test bodies exercise the owning path through these boundary-aware
+# wrappers; direct public requests remain negative coverage in the production
+# implementation.
+compute_selected_legal_state = _compute_selected_legal_state
+check_selected_legal_state = _check_selected_legal_state
 
 
 @dataclass(frozen=True)
@@ -214,7 +267,7 @@ def test_modern_parent_does_not_use_run_local_diagnostics_as_eligibility(single:
     )
     try:
         request = _request(single, "2100-01-01")
-        assert owner.selected_legal_state_prerequisites(request) == ()
+        assert owner._selected_legal_state_prerequisites_bound(request) == ()
         outcome = compute_selected_legal_state(request)
         assert type(outcome) is MaterializationCompleted
         assert check_selected_legal_state(request, outcome) == ()
@@ -268,6 +321,53 @@ def test_public_receiving_subject_rejects_foreign_full_base(single: _Subject) ->
                 base=foreign,
                 serving_timelines=subject.serving_timelines,
             )
+
+
+def test_public_selected_state_does_not_re_admit_mutated_original(single: _Subject) -> None:
+    subject = single.receiving_subject
+    assert subject is not None
+    prepared = subject.original.prepared_input_relation
+    assert prepared is not None
+    original_date = prepared.base_date
+    object.__setattr__(prepared, "base_date", "2099-01-01")
+    try:
+        request = _request(single, "2100-01-01")
+        outcome = _public_compute_selected_legal_state(request)
+        assert outcome == MaterializationUnavailable(
+            prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
+            cut=None,
+        )
+        assert _public_check_selected_legal_state(request, outcome) == ()
+    finally:
+        object.__setattr__(prepared, "base_date", original_date)
+
+
+def test_receiving_boundary_rejects_foreign_original_base(single: _Subject) -> None:
+    subject = single.receiving_subject
+    assert subject is not None
+    foreign = IRStatute(
+        statute_id=single.base.statute_id,
+        title=single.base.title + " (forged)",
+        body=single.base.body,
+        supplements=single.base.supplements,
+        metadata=single.base.metadata,
+    )
+    original = subject.original
+    original_base = original.base
+    object.__setattr__(original, "base", foreign)
+    try:
+        request = _request(single, "2100-01-01")
+        outcome = owner.compute_selected_legal_state_at_receiving_boundary(
+            request,
+            receiving_original=original,
+            receiving_base=foreign,
+        )
+        assert outcome == MaterializationUnavailable(
+            prerequisites=(SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,),
+            cut=None,
+        )
+    finally:
+        object.__setattr__(original, "base", original_base)
 
 
 def test_modern_parent_uses_owned_snapshot_after_map_mutation(single: _Subject) -> None:

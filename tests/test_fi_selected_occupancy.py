@@ -133,7 +133,7 @@ def test_real_replay_cli_refuses_rejected_occupancy_candidate(
     from lawvm.core import address_occupancy_materialization as guard
     from lawvm.tools import cli
 
-    monkeypatch.setattr(guard, "check_address_occupancy_legal_state",
+    monkeypatch.setattr(guard, "_check_address_occupancy_legal_state_admitted",
                         lambda _request, _candidate: ("vacant",))
     monkeypatch.setattr(sys, "argv", [
         "lawvm", "replay", "2016/607", "--as-of", "2021-01-01", "--json",

@@ -24,6 +24,7 @@ from lawvm.core.timeline_results import (
 )
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.metadata import _chapter_expiry_from_base
+from lawvm.finland.helpers import fi_label_norm
 from lawvm.finland.effect_lifecycle_projection import (
     build_finland_effect_lifecycle,
     check_cross_act_commencement_candidate,
@@ -630,11 +631,13 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 evaluation,
                 history=private_history[0],
                 instant=horizon.materialize_as_of,
-                receiving_subject=(
-                    private_products.verified_parent_receiving_subject
-                    if private_products is not None
+                receiving_input=(
+                    private_parent_receiving_inputs[0]
+                    if len(private_parent_receiving_inputs) == 1
                     else None
                 ),
+                receiving_base=base_ir if len(private_parent_receiving_inputs) == 1 else None,
+                label_norm=fi_label_norm,
             )
         if (
             private_products is not None
@@ -668,11 +671,17 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             # materializer. History was compiled once above. A full-products
             # request still keeps that compile's timelines.
             served_timelines = private_products.timelines
+            population_timelines = served_timelines or {}
             served_spec = private_products.materialization_spec
             if request.build_full_products:
                 from lawvm.finland.replay_products import MaterializationSpec
 
-                receiving_subject = private_products.verified_parent_receiving_subject
+                selected_request = evaluation.selected_legal_state_request
+                receiving_subject = (
+                    selected_request.receiving_subject
+                    if selected_request is not None
+                    else None
+                )
                 if receiving_subject is None:
                     raise RuntimeError(
                         "selected-state full products lost verified parent receiving custody"
@@ -681,10 +690,20 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 # immutable receiving snapshot used by PIT and selection;
                 # never reread the mutable compiler map at this consumer.
                 served_timelines = dict(receiving_subject.serving_timelines)
+                population_timelines = served_timelines
                 if served_spec is None:
                     served_spec = MaterializationSpec(
                         as_of=horizon.materialize_as_of,
                     )
+            elif evaluation.selected_legal_state_request is not None:
+                selected_request = evaluation.selected_legal_state_request
+                receiving_subject = selected_request.receiving_subject
+                if receiving_subject is not None:
+                    # The selected-state population is evidence for the
+                    # completed value even when the public full-PIT facade is
+                    # intentionally unbuilt. Keep it on the same owner
+                    # snapshot without exposing those timelines as products.
+                    population_timelines = dict(receiving_subject.serving_timelines)
             occupancy_outcome = (
                 evaluation.selected_legal_state_occupancy_outcome
                 if not evaluation.selected_legal_state_occupancy_check_violations
@@ -700,7 +719,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 materialized_timeline_population=(
                     selected_legal_state_timeline_population_projection(
                         work_id=request.parent_id,
-                        timelines=served_timelines or {},
+                        timelines=population_timelines,
                         as_of=horizon.materialize_as_of,
                     )
                 ),
