@@ -604,6 +604,144 @@ def _transfer_op_ids(ops: tuple["ResolvedOp", ...]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(rop.op_id for rop in ops if rop.op_id))
 
 
+def _preflight_required_transfer_residuals(
+    state: "ReplayState",
+    source_chapters: tuple[SourceChapter, ...],
+    source_pseudo_chapters: tuple[SourcePseudoChapter, ...],
+    resolved: "tuple[ResolvedOp, ...] | list[ResolvedOp]",
+) -> tuple[ChapterMembershipResidual, ...]:
+    """Account every typed transfer before source-population traversal.
+
+    A transfer's required disposition is owned by its typed source and
+    destination bindings, not by whether the source label happens to be live
+    or whether a source XML chapter loop has anything to visit.  This
+    preflight therefore establishes the required residual for an unbound
+    destination, competing source scope, or unavailable source before the
+    chapter-shell and flat-section passes can return early.
+
+    Destination occupancy is intentionally left to the post-precreation
+    migration pass: only that pass has the destination chapter shells in the
+    same state in which it will perform the move.
+    """
+    transfer_ops = _resolved_transfer_ops(resolved)
+    if not transfer_ops:
+        return ()
+    transfer_ops_by_section: dict[str, tuple[ResolvedOp, ...]] = {}
+    for rop in transfer_ops:
+        section_label = _norm_num_token(rop.resolved_target_section_label or "")
+        if not section_label:
+            continue
+        transfer_ops_by_section.setdefault(section_label, ())
+        transfer_ops_by_section[section_label] = (
+            *transfer_ops_by_section[section_label],
+            rop,
+        )
+
+    destination_candidates = _resolved_transfer_destination_candidates(
+        source_chapters, source_pseudo_chapters, resolved
+    )
+    qualified_destinations = _qualified_resolved_move_destinations(
+        source_chapters, source_pseudo_chapters, resolved
+    )
+    residuals: list[ChapterMembershipResidual] = []
+    for section_label in sorted(transfer_ops_by_section, key=_tops.default_label_sort_key):
+        section_ops = transfer_ops_by_section[section_label]
+        candidates = destination_candidates.get(section_label, set())
+        operation_ids = _transfer_op_ids(section_ops)
+        destination = qualified_destinations.get(section_label)
+        if destination is None:
+            reason = (
+                ChapterMembershipSkipReason.AMBIGUOUS_MOVE_DESTINATION
+                if len(candidates) > 1
+                else ChapterMembershipSkipReason.MOVE_DESTINATION_NOT_BOUND
+            )
+            candidate_detail = ",".join(
+                f"{part or '-'}/{chapter}"
+                for part, chapter in sorted(candidates)
+            )
+            residuals.append(
+                ChapterMembershipResidual(
+                    section_label=section_label,
+                    part_label=(next(iter(candidates))[0] if len(candidates) == 1 else ""),
+                    chapter_label=(next(iter(candidates))[1] if len(candidates) == 1 else ""),
+                    reason=reason,
+                    detail=(
+                        (
+                            "competing transfer destinations="
+                            if len(candidates) > 1
+                            else "typed transfer destination has no unique source declaration: "
+                        )
+                        + (candidate_detail or "-")
+                    ),
+                    owning_op_ids=operation_ids,
+                    required_transfer=True,
+                )
+            )
+            continue
+
+        source_scopes = {
+            _resolved_transfer_source_scope(rop)[:3]
+            for rop in section_ops
+            if _resolved_transfer_source_scope(rop)[3]
+        }
+        if len(source_scopes) > 1:
+            residuals.append(
+                ChapterMembershipResidual(
+                    section_label=section_label,
+                    part_label=destination[0],
+                    chapter_label=destination[1],
+                    reason=ChapterMembershipSkipReason.AMBIGUOUS_MOVE_DESTINATION,
+                    detail="competing transfer operations name different source scopes",
+                    owning_op_ids=operation_ids,
+                    required_transfer=True,
+                )
+            )
+            continue
+
+        if source_scopes:
+            source_part_stated, source_part, source_chapter = next(
+                iter(source_scopes)
+            )
+            source_paths = _paths_at_source(
+                state,
+                section_label,
+                source_part=source_part,
+                source_chapter=source_chapter,
+                source_part_stated=source_part_stated,
+            )
+            source_detail = (
+                f"source="
+                f"{source_part + '/' if source_part_stated else ''}"
+                f"{source_chapter}/{section_label}; "
+                f"candidate_paths={','.join(_path_text(path) for path in source_paths) or '-'}"
+            )
+        else:
+            source_paths = _paths_outside_destination(
+                state,
+                section_label,
+                dest_part=destination[0],
+                dest_chapter=destination[1],
+            )
+            source_detail = (
+                "source scope unstated; candidate paths outside destination="
+                + ",".join(_path_text(path) for path in source_paths)
+            )
+        if len(source_paths) == 1:
+            continue
+        residuals.append(
+            ChapterMembershipResidual(
+                section_label=section_label,
+                part_label=destination[0],
+                chapter_label=destination[1],
+                reason=ChapterMembershipSkipReason.MOVE_SOURCE_UNAVAILABLE,
+                detail=source_detail,
+                owning_op_ids=operation_ids,
+                required_transfer=True,
+            )
+        )
+    return tuple(residuals)
+
+
 def _live_section_paths(
     state: "ReplayState",
     section_label: str,
@@ -748,12 +886,19 @@ def precreate_apply_chapters(
     request: PrecreateApplyChaptersRequest,
 ) -> PrecreateApplyChaptersResult:
     """Pre-create real and pseudo chapters needed by section-level apply ops."""
+    transfer_residuals = _preflight_required_transfer_residuals(
+        request.state,
+        request.source_chapters,
+        request.source_pseudo_chapters,
+        request.resolved,
+    )
     if request.vts_ops_enrich_done:
         return PrecreateApplyChaptersResult(
             state=request.state,
             real_chapter_refs=(),
             pseudo_chapter_refs=(),
             membership_migrations=(),
+            membership_residuals=transfer_residuals,
         )
     source_chapters = request.source_chapters
     source_pseudo_chapters = request.source_pseudo_chapters
@@ -763,6 +908,7 @@ def precreate_apply_chapters(
             real_chapter_refs=(),
             pseudo_chapter_refs=(),
             membership_migrations=(),
+            membership_residuals=transfer_residuals,
         )
 
     chapterization_labels = _chapterization_required_labels(
@@ -776,6 +922,17 @@ def precreate_apply_chapters(
         source_pseudo_chapters,
         request.resolved,
     )
+    blocked_transfer_sections = {
+        residual.section_label
+        for residual in transfer_residuals
+        if residual.required_transfer and residual.section_label
+    }
+    blocked_transfer_op_ids = {
+        op_id
+        for residual in transfer_residuals
+        if residual.required_transfer
+        for op_id in residual.owning_op_ids
+    }
     required_real_chapters = {
         (
             _norm_num_token(rop.resolved_target_scope_part_label or "")
@@ -786,6 +943,11 @@ def precreate_apply_chapters(
         for rop in request.resolved
         if rop.target_unit_kind == "section"
         and rop.resolved_target_chapter_label
+        and not (
+            _norm_num_token(rop.resolved_target_section_label or "")
+            in blocked_transfer_sections
+            and (not rop.op_id or rop.op_id in blocked_transfer_op_ids)
+        )
         and not state_has_scoped_chapter(
             request.state,
             (
@@ -798,7 +960,8 @@ def precreate_apply_chapters(
     }
     required_real_chapters.update(
         destination
-        for destination in move_destinations.values()
+        for section_label, destination in move_destinations.items()
+        if section_label not in blocked_transfer_sections
         if not state_has_scoped_chapter(request.state, *destination)
     )
     required_real_chapters.update(chapterization_labels)
@@ -843,6 +1006,7 @@ def precreate_apply_chapters(
         request.johto,
         created_refs=real_chapters.created_refs,
         resolved=request.resolved,
+        preflight_transfer_residuals=transfer_residuals,
     )
     return PrecreateApplyChaptersResult(
         state=migrated_state,
@@ -1166,6 +1330,7 @@ def _migrate_flat_sections_into_source_chapters(
     *,
     created_refs: tuple[ChapterRef, ...],
     resolved: "tuple[ResolvedOp, ...] | list[ResolvedOp]" = (),
+    preflight_transfer_residuals: tuple[ChapterMembershipResidual, ...] = (),
 ) -> "tuple[ReplayState, tuple[ChapterMembershipMigration, ...], tuple[ChapterMembershipResidual, ...]]":
     starts = _chapter_start_labels(
         source_chapters=source_chapters,
@@ -1175,7 +1340,7 @@ def _migrate_flat_sections_into_source_chapters(
         resolved=resolved,
     )
     migrations: list[ChapterMembershipMigration] = []
-    residuals: list[ChapterMembershipResidual] = []
+    residuals: list[ChapterMembershipResidual] = list(preflight_transfer_residuals)
     existing_chapter_starts = _existing_chapter_start_labels(state.ir)
     existing_chapter_start_successors = _existing_chapter_start_successors(state.ir)
     # Section labels repeat across chapters in Finnish statutes (for example
@@ -1241,11 +1406,14 @@ def _migrate_flat_sections_into_source_chapters(
         if len(destinations) != 1
     }
     withheld_transfer_sections: set[str] = set()
-    accounted_candidates = {
-        (residual.section_label, residual.chapter_label) for residual in residuals
+    preflight_transfer_sections = {
+        residual.section_label
+        for residual in preflight_transfer_residuals
+        if residual.required_transfer and residual.section_label
     }
+    withheld_transfer_sections.update(preflight_transfer_sections)
     for section_label, candidate_refs in transfer_destinations_by_section.items():
-        if not _has_live_section(state, section_label):
+        if section_label in preflight_transfer_sections:
             continue
         if section_label in competing_transfer_sections or section_label not in move_destinations:
             competing_labels = candidate_refs
@@ -1282,9 +1450,6 @@ def _migrate_flat_sections_into_source_chapters(
                 )
             )
             withheld_transfer_sections.add(section_label)
-            accounted_candidates.update(
-                (section_label, chapter) for _part, chapter in candidate_refs
-            )
     if not starts:
         return state, (), tuple(residuals)
 

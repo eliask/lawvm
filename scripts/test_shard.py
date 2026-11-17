@@ -2576,6 +2576,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_receipt_prefix_eq.py",
         "test_fi_item_relabel_replay.py",
         "test_fi_chapter_seed.py",
+        "test_fi_chapter_membership_transfer_binding.py",
         "test_fi_constraints.py",
         "test_destructive_repair_ledger.py",
         "test_invariant_detectors.py",

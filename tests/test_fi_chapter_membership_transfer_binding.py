@@ -792,6 +792,109 @@ def test_roman_missing_source_does_not_leak_when_failure_sink_is_omitted() -> No
     assert not [event for event in applied.migration_events if event.kind == "move"]
 
 
+def _transfer_matrix_source_xml(destination_kind: str) -> str:
+    if destination_kind == "missing":
+        return (
+            '<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+            "<chapter><num>8 luku</num><section><num>1 §</num>"
+            "<content><p>OTHER</p></content></section></chapter></body>"
+        )
+    if destination_kind == "ambiguous":
+        return (
+            '<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+            "<part><num>I osa</num><chapter><num>9 luku</num>"
+            "<section><num>16 §</num><content><p>CREATED</p></content>"
+            "</section></chapter></part>"
+            "<part><num>II osa</num><chapter><num>9 luku</num>"
+            "<section><num>16 §</num><content><p>CREATED</p></content>"
+            "</section></chapter></part></body>"
+        )
+    return (
+        '<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        "<chapter><num>9 luku</num><section><num>16 §</num>"
+        "<content><p>CREATED</p></content></section></chapter></body>"
+    )
+
+
+def _transfer_matrix_state(source_kind: str, destination_kind: str) -> ReplayState:
+    if source_kind == "missing":
+        source_nodes = (_chapter("7", _section("1", "UNCHANGED")),)
+    else:
+        source_nodes = (
+            _part(
+                "2",
+                _chapter("7", _section("16", "FIRST")),
+                _chapter("7", _section("16", "SECOND")),
+            ),
+        )
+    if destination_kind == "occupied":
+        source_nodes = (
+            *source_nodes,
+            _part("2", _chapter("9", _section("16", "DESTINATION"))),
+        )
+    return _state(*source_nodes)
+
+
+@pytest.mark.parametrize("source_kind", ["missing", "ambiguous"])
+@pytest.mark.parametrize(
+    "destination_kind",
+    ["missing", "ambiguous", "occupied", "unique"],
+)
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize("with_failure_sink", [False, True], ids=["no_sink", "sink"])
+def test_unavailable_source_never_leaks_across_destination_bindings(
+    source_kind: str,
+    destination_kind: str,
+    strict: bool,
+    with_failure_sink: bool,
+) -> None:
+    state = _transfer_matrix_state(source_kind, destination_kind)
+    failures: list[FailedOp] | None = [] if with_failure_sink else None
+    applied = _apply_roman_transfer(
+        state,
+        strict=strict,
+        failed_ops_out=failures,
+        source_xml_text=_transfer_matrix_source_xml(destination_kind),
+    )
+
+    assert applied.state.ir == state.ir
+    assert not [event for event in applied.migration_events if event.kind == "move"]
+    if with_failure_sink:
+        assert [failure.reason_code for failure in failures or ()] == [
+            "required_chapter_transfer_unresolved"
+        ]
+    else:
+        assert applied.failures == ()
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize("with_failure_sink", [False, True], ids=["no_sink", "sink"])
+def test_no_source_chapter_population_still_withholds_unbound_transfer(
+    strict: bool,
+    with_failure_sink: bool,
+) -> None:
+    state = _transfer_matrix_state("missing", "missing")
+    failures: list[FailedOp] | None = [] if with_failure_sink else None
+    applied = _apply_roman_transfer(
+        state,
+        strict=strict,
+        failed_ops_out=failures,
+        source_xml_text=(
+            '<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+            "</body>"
+        ),
+    )
+
+    assert applied.state.ir == state.ir
+    assert not [event for event in applied.migration_events if event.kind == "move"]
+    if with_failure_sink:
+        assert [failure.reason_code for failure in failures or ()] == [
+            "required_chapter_transfer_unresolved"
+        ]
+    else:
+        assert applied.failures == ()
+
+
 @dataclass(frozen=True, slots=True)
 class _AppliedWave:
     state: ReplayState

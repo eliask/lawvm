@@ -902,6 +902,9 @@ def _apply_ops_to_tree_typed(
             rop.op_id for rop in _withheld_transfers if rop.op_id
         }
         _withheld_transfer_object_ids = {id(rop) for rop in _withheld_transfers}
+        _withheld_transfer_raw_object_ids = {
+            id(rop.op) for rop in _withheld_transfers
+        }
         resolved = [
             rop
             for rop in resolved
@@ -932,6 +935,18 @@ def _apply_ops_to_tree_typed(
                         target_part=rop.resolved_target_part_label,
                     )
                 )
+        # The supplemental recovery lane consumes raw AmendmentOps after the
+        # resolved fold.  Keep the same custody decision across that boundary;
+        # otherwise an operation withheld above could be re-admitted as an
+        # uncovered-body recovery candidate when the failure sink is omitted.
+        ops = [
+            op
+            for op in ops
+            if (
+                op.op_id not in _withheld_transfer_ids
+                and id(op) not in _withheld_transfer_raw_object_ids
+            )
+        ]
 
     _atomic_subsection_wave_plan = _plan_atomic_subsection_relabel_waves(
         resolved,
