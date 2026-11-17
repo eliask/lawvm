@@ -463,6 +463,91 @@ class _FakeProvisionRuntime:
         return self.payloads[provision]
 
 
+@pytest.mark.parametrize("empty_roster", [False, True])
+@pytest.mark.parametrize("json_output", [False, True])
+def test_whole_statute_shares_query_runtime_and_preserves_roster(
+    monkeypatch, capsys, empty_roster, json_output
+):
+    import json
+    from argparse import Namespace
+    from types import SimpleNamespace
+
+    from lawvm.core.ir import LegalAddress
+
+    addresses = (
+        LegalAddress(path=(("chapter", "3"), ("section", "1"))),
+        LegalAddress(path=(("chapter", "3"), ("section", "1"), ("subsection", "1"))),
+        LegalAddress(path=(("chapter", "4"), ("section", "2"))),
+    )
+    roster = {} if empty_roster else dict.fromkeys(addresses)
+    roster_requests = []
+    compiled = []
+    payloads = {
+        "chapter:3/section:1": {
+            "provision_status": "selected",
+            "version": {"effective": "2026-01-01", "content_state": "live"},
+            "text": {"available": True, "rendered": "AGREED BODY"},
+        },
+        "chapter:4/section:2": {
+            "provision_status": "materialization_unverified",
+            "version": None,
+            "text": {"available": False, "rendered": ""},
+        },
+    }
+
+    def fake_roster(replay, *, request):
+        roster_requests.append(request)
+        return SimpleNamespace(timelines=roster)
+
+    def fake_compile(*, statute_id, status_stream):
+        assert statute_id == "2011/805"
+        assert status_stream is not None
+        runtime = _FakeProvisionRuntime(payloads)
+        compiled.append(runtime)
+        return runtime
+
+    def fake_oracle(statute_id, section_filter, as_of, at_amendment=""):
+        assert statute_id == "2011/805"
+        assert as_of == "2026-06-09"
+        assert at_amendment == ""
+        return rec.OracleL1(
+            text="AGREED BODY" if section_filter == "chapter:3/section:1" else "ORACLE ONLY",
+            available=True,
+            basis="structural",
+        )
+
+    monkeypatch.setattr("lawvm.finland.replay_request.call_replay_xml", fake_roster)
+    monkeypatch.setattr("lawvm.provision_state.compile_provision_state_runtime", fake_compile)
+    monkeypatch.setattr(rec, "build_oracle_l1", fake_oracle)
+    rec.main(Namespace(
+        statute_id="2011/805", selector="", as_of="2026-06-09",
+        query_type="in_force", jurisdiction="fi", json=json_output,
+    ))
+
+    assert len(roster_requests) == 1
+    assert roster_requests[0].parent_id == "2011/805"
+    assert roster_requests[0].mode == "legal_pit"
+    assert roster_requests[0].as_of == "2026-06-09"
+    assert len(compiled) == (0 if empty_roster else 1)
+    calls = [call for runtime in compiled for call in runtime.calls]
+    assert [call["provision"] for call in calls] == (
+        [] if empty_roster else ["chapter:3/section:1", "chapter:3/section:1", "chapter:4/section:2"]
+    )
+    output = capsys.readouterr().out
+    if json_output:
+        payload = json.loads(output)
+        assert payload["checked"] == len(roster)
+        assert payload["diverging_count"] == (0 if empty_roster else 1)
+        if not empty_roster:
+            row = payload["diverging"][0]
+            assert row["selector"] == "chapter:4/section:2"
+            assert row["replay"]["replay_status"] == "materialization_unverified"
+            assert row["replay"]["available"] is False
+    else:
+        assert f"checked {len(roster)}, {0 if empty_roster else 1} diverging" in output
+        assert ("chapter:4/section:2" in output) is not empty_roster
+
+
 def test_reconcile_batch_compiles_once_and_matches_standalone(monkeypatch):
     selectors = ("chapter:3/section:1", "chapter:4/section:2")
     payloads = {

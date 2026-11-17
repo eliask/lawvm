@@ -683,18 +683,21 @@ def _run_statute_scope(args: Any, as_of: str, query_type: str) -> None:
         ),
     )
     diverging: list[dict[str, Any]] = []
-    checked = 0
-    for addr in result.timelines:
-        addr_str = str(addr)
-        # Only reconcile section-level addresses (skip deep momentti rows).
-        rr = reconcile_provision(
+    # The PIT roster and provision-state compilation have different mode/time
+    # inputs. Share the query runtime across the unchanged roster, not both replays.
+    selectors = tuple(str(addr) for addr in result.timelines)
+    rows = (
+        reconcile_provisions(
             statute_id=args.statute_id,
-            selector=addr_str,
+            selectors=selectors,
             as_of=as_of,
             query_type=query_type,
             jurisdiction="fi",
         )
-        checked += 1
+        if selectors else ()
+    )
+    checked = len(rows)
+    for rr in rows:
         if rr.verdict != "AGREE":
             diverging.append(_result_to_jsonable(rr))
 
