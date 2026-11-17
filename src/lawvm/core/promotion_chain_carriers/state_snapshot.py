@@ -45,28 +45,6 @@ class IRStateSnapshotError(ValueError):
     """The supplied IR tree cannot be captured by the closed snapshot grammar."""
 
 
-def exclusively_owned_tree_copy(root: IRNode) -> IRNode:
-    """Materialize one tree-shaped copy with unique node identities.
-
-    ``IRNode`` is immutable and CoW operations share unchanged subtrees. A
-    snapshot commits tree state, not object identity, so a caller that holds a
-    shared DAG materializes it here before crossing the exclusive-ownership
-    boundary. Attrs are immutable and may be shared; nodes and child tuples
-    are rebuilt.
-    """
-    if type(root) is not IRNode:
-        raise TypeError("exclusive tree copy requires exactly IRNode")
-    return IRNode(
-        kind=root.kind,
-        label=root.label,
-        text=root.text,
-        attrs=root.attrs,
-        children=tuple(
-            exclusively_owned_tree_copy(child) for child in root.children
-        ),
-    )
-
-
 def _bounded_attr_path(parent: str, key: str) -> str:
     """Build a diagnostic-only path without retaining an unbounded key prefix."""
 
@@ -227,7 +205,6 @@ def _capture_node(
     path: str,
     depth: int,
     active_ids: set[int],
-    seen_ids: set[int],
     budget: _CaptureBudget,
 ) -> dict[str, JsonValue]:
     if type(node) is not IRNode:
@@ -237,19 +214,14 @@ def _capture_node(
     node_id = id(node)
     if node_id in active_ids:
         raise IRStateSnapshotError(f"IR tree contains a cycle at {path}")
-    if node_id in seen_ids:
-        raise IRStateSnapshotError(
-            f"IR tree repeats a node identity at {path}; shared DAG nodes are not tree state"
-        )
-    seen_ids.add(node_id)
     budget.node_count += 1
     if budget.node_count > _MAX_NODE_COUNT:
         raise IRStateSnapshotError(f"IR tree exceeds {_MAX_NODE_COUNT} nodes")
     budget.reserve_encoded_bytes(128, path=path)
     budget.reserve_structural_tokens(16, path=path)
 
-    # Single-capture every caller-controlled field.  Validation and projection
-    # below use only these locals, closing a preflight/projection TOCTOU seam.
+    # Capture every field once per tree occurrence. Shared immutable nodes
+    # remain distinct occurrences; active-path membership alone marks a cycle.
     kind = node.kind
     label_value = node.label
     text_value = node.text
@@ -281,7 +253,6 @@ def _capture_node(
                 path=f"{path}.children[{index}]",
                 depth=depth + 1,
                 active_ids=active_ids,
-                seen_ids=seen_ids,
                 budget=budget,
             )
             for index, child in enumerate(children_value)
@@ -366,9 +337,10 @@ class ImmutableIRStateSnapshot:
         The caller MUST exclude ``object.__setattr__``/base-dict bypass mutation
         for this constructor's duration, normally with the replay state's own
         lock or version boundary. Capture is one pass: ``_capture_node`` reads
-        each caller-owned field once into locals and admits only exact library
-        types, so no caller-supplied code runs during capture and a repeated
-        pass over the same owned tree reads the same values. From then on the
+        each field once per occurrence into locals and admits only exact
+        library types. Shared immutable descendants are captured at every
+        path, with each occurrence charged to the resource bounds. No
+        caller-supplied code runs during capture. From then on the
         stored canonical text, not the caller's tree, is the state.
         """
 
@@ -381,7 +353,6 @@ class ImmutableIRStateSnapshot:
             path="root",
             depth=0,
             active_ids=set(),
-            seen_ids=set(),
             budget=budget,
         )
         encoded = canonical_json_bytes(projection)
@@ -639,9 +610,6 @@ class ImmutableIRStateSnapshot:
 class OwnedStateSnapshots:
     """Capture live copy-on-write tree states, once per root object.
 
-    A live CoW tree may hold repeated node identities, so each capture first
-    materializes one exclusive copy (``exclusively_owned_tree_copy``).
-
     ``IRNode`` is a frozen value with tuple children and frozen attrs, and the
     snapshot constructor already requires its caller to exclude
     ``object.__setattr__`` bypass. The same root object therefore has the same
@@ -656,9 +624,7 @@ class OwnedStateSnapshots:
         last = self._last
         if last is not None and last[0] is root:
             return last[1]
-        snapshot = ImmutableIRStateSnapshot(
-            exclusively_owned_root=exclusively_owned_tree_copy(root)
-        )
+        snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=root)
         self._last = (root, snapshot)
         return snapshot
 

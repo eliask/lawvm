@@ -679,11 +679,6 @@ def test_state_snapshot_rejects_noncanonical_attr_and_tree_shapes() -> None:
     with pytest.raises(IRStateSnapshotError, match="cycle"):
         ImmutableIRStateSnapshot(exclusively_owned_root=cycle)
 
-    shared = IRNode(kind=IRNodeKind.SECTION, label="1")
-    dag = IRNode(kind=IRNodeKind.BODY, children=(shared, shared))
-    with pytest.raises(IRStateSnapshotError, match="shared DAG"):
-        ImmutableIRStateSnapshot(exclusively_owned_root=dag)
-
 
 def test_state_snapshot_rejects_tuple_frozenset_identity_collision() -> None:
     tuple_state = _state(attrs={"values": ("a", "b")})

@@ -38,7 +38,6 @@ def tree_captures(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         path: str,
         depth: int,
         active_ids: set[int],
-        seen_ids: set[int],
         budget: snapshot_mod._CaptureBudget,
     ) -> dict[str, JsonValue]:
         if path == "root":
@@ -48,7 +47,6 @@ def tree_captures(monkeypatch: pytest.MonkeyPatch) -> list[str]:
             path=path,
             depth=depth,
             active_ids=active_ids,
-            seen_ids=seen_ids,
             budget=budget,
         )
 
@@ -111,6 +109,21 @@ def test_owned_snapshots_materialize_a_shared_dag() -> None:
         OwnedStateSnapshots().capture(dag).snapshot_root
         == ImmutableIRStateSnapshot(exclusively_owned_root=tree).snapshot_root
     )
+
+
+def test_owned_capture_does_not_allocate_an_intermediate_ir_tree(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    child = IRNode(kind=IRNodeKind.SECTION, label="1", text="Sama")
+    dag = IRNode(kind=IRNodeKind.BODY, children=(child, child))
+
+    def forbid_ir_construction(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("capture must own bytes without cloning immutable IR")
+
+    monkeypatch.setattr(IRNode, "__init__", forbid_ir_construction)
+    snapshot = OwnedStateSnapshots().capture(dag)
+    assert snapshot.node_count == 3
+    assert snapshot.recompute_root() == snapshot.snapshot_root
 
 
 def _record(statute_id: str) -> dict[str, str]:

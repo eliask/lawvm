@@ -2484,7 +2484,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_ir_*.py",
         # Exclusive-copy semantics belong with the Core state snapshot
         # carriers, alongside the existing IR snapshot contract glob.
-        "test_state_snapshot_exclusive_copy.py",
+        "test_state_snapshot_occurrences.py",
         # #186 §5.4: optional ordinal disambiguator on LegalAddress path elements
         # (duplicate-label resolution) + resolve_with_ordinals contract.
         "test_legal_address_ordinal.py",
