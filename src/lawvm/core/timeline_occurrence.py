@@ -6152,10 +6152,16 @@ def _timeline_root_from_canonical_preimage(
     _decoded_root: Callable[..., tuple[dict[str, JsonValue], str]] = (
         _decoded_timeline_root_preimage
     ),
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
 ) -> str:
     """Hash one detached root preimage after exact domain validation."""
 
-    _decoded, root = _decoded_root(preimage=preimage, schema=schema, profile=profile)
+    _decoded, root = _decoded_root(
+        preimage=preimage,
+        schema=schema,
+        profile=profile,
+        _identity_hash=_identity_hash,
+    )
     return root
 
 
