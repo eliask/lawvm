@@ -1,11 +1,11 @@
 """Checked hash boundary for timeline identity projections.
 
 Every timeline identity root crosses this module after its semantic owner has
-produced a JSON projection.  The boundary refuses scalar subtypes and dynamic
-container shapes before delegating unchanged projections to the captured
-substrate hash implementation.  It therefore validates existing identity
-bytes without introducing a second projection or changing hashes for exact
-inputs.
+produced a JSON projection.  The boundary refuses scalar subtypes, dynamic
+container shapes, and cyclic containers before delegating unchanged
+projections to the captured substrate hash implementation.  It therefore
+validates existing identity bytes without introducing a second projection or
+changing hashes for exact inputs.
 """
 
 from hashlib import sha256 as _substrate_sha256
@@ -21,6 +21,9 @@ from lawvm.substrate.canonical_json import (
 TIMELINE_IDENTITY_PROJECTION_RULE_ID = (
     "core.timeline.identity_projection_scalar_shape.v1"
 )
+TIMELINE_IDENTITY_PROJECTION_CYCLE_RULE_ID = (
+    "core.timeline.identity_projection_cycle.v1"
+)
 
 _DICT_ITEMS = dict.items
 _CAPTURED_SUBSTRATE_CANONICAL_JSON_BYTES = canonical_json_bytes
@@ -33,7 +36,7 @@ class _HexDigest(Protocol):
 
 
 class TimelineIdentityProjectionError(TypeError):
-    """A timeline identity input has projection-incongruent scalar shape."""
+    """A timeline identity input violates the closed projection shape."""
 
 
 def timeline_identity_projection_error(
@@ -50,6 +53,9 @@ def timeline_identity_projection_error(
     raise _error_type(f"{_rule_id}: {path} must be {expected}")
 
 
+_CAPTURED_TIMELINE_IDENTITY_PROJECTION_ERROR = timeline_identity_projection_error
+
+
 def require_exact_timeline_identity_projection(
     value: JsonValue,
     *,
@@ -60,7 +66,7 @@ def require_exact_timeline_identity_projection(
     _projection_error: Callable[..., Never] = timeline_identity_projection_error,
     _is_exact_tree: Callable[[JsonValue], bool] = _CAPTURED_EXACT_JSON_TREE,
 ) -> JsonValue:
-    """Refuse non-exact JSON scalar and container species recursively."""
+    """Refuse non-exact or cyclic JSON scalar and container species."""
 
     # Polymorphic paths and supplied item readers must retain eager evaluation.
     try:
@@ -71,9 +77,26 @@ def require_exact_timeline_identity_projection(
         exact = False
     if exact:
         return value
-    pending: list[tuple[JsonValue, str, bool]] = [(value, path, False)]
+    active: set[int] = set()
+    pending: list[tuple[JsonValue, str, bool, bool]] = [(value, path, False, False)]
+
+    def reject_cycle(cycle_path: str) -> Never:
+        if _projection_error is _CAPTURED_TIMELINE_IDENTITY_PROJECTION_ERROR:
+            _projection_error(
+                path=cycle_path,
+                expected="an acyclic JSON tree",
+                _rule_id=TIMELINE_IDENTITY_PROJECTION_CYCLE_RULE_ID,
+            )
+        _projection_error(
+            path=cycle_path,
+            expected="an acyclic JSON tree",
+        )
+
     while pending:
-        candidate, candidate_path, is_mapping_key = pending.pop()
+        candidate, candidate_path, is_mapping_key, exiting = pending.pop()
+        if exiting:
+            active.remove(id(candidate))
+            continue
         if is_mapping_key:
             if type(candidate) is not str:
                 _projection_error(
@@ -85,16 +108,26 @@ def require_exact_timeline_identity_projection(
         if candidate is None or candidate_type in {str, int, bool}:
             continue
         if candidate_type is list:
+            candidate_id = id(candidate)
+            if candidate_id in active:
+                reject_cycle(candidate_path)
+            active.add(candidate_id)
+            pending.append((candidate, candidate_path, False, True))
             pending.extend(
-                (nested, f"{candidate_path}[{index}]", False)
+                (nested, f"{candidate_path}[{index}]", False, False)
                 for index, nested in reversed(tuple(enumerate(candidate)))
             )
             continue
         if candidate_type is dict:
             candidate_mapping = candidate
+            candidate_id = id(candidate)
+            if candidate_id in active:
+                reject_cycle(candidate_path)
+            active.add(candidate_id)
+            pending.append((candidate, candidate_path, False, True))
             for key, nested in reversed(tuple(_dict_items(candidate_mapping))):
-                pending.append((nested, f"{candidate_path}.{key}", False))
-                pending.append((key, f"{candidate_path}.<key>", True))
+                pending.append((nested, f"{candidate_path}.{key}", False, False))
+                pending.append((key, f"{candidate_path}.<key>", True, False))
             continue
         _projection_error(
             path=candidate_path,
