@@ -1322,6 +1322,7 @@ def _classify_statute(
                     parent_id=sid,
                     mode=mode,
                     quiet=True,
+                    strict_johto_temporal=True,
                     strict_profile=CLASSIFY_INGESTION_PROFILE,
                 ),
                 sinks=ReplayXmlSinks(

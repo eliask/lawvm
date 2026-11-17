@@ -5,12 +5,24 @@ from types import SimpleNamespace
 import pytest
 
 from lawvm.core.compile_result import StrictProfile
-from lawvm.finland._compile import compile_fi_facade
+from lawvm.core.ir import IRNode
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.finland._compile import (
+    FiStrictReplayProfileBindingError,
+    compile_fi_facade,
+    compile_fi_facade_from_replay,
+)
 from lawvm.finland import oracle_classify_impl
+from lawvm.finland.oracle_classify_result import ClassifyResult
+from lawvm.finland.replay_products import FiSourceCompilationProduct
 from lawvm.finland.strict_profile import (
     FINLAND_INGESTION_V1,
     default_finland_strict_profile,
 )
+from lawvm.finland.statute import FiReplayRunSubject, build_fi_replay_run_account
+from lawvm.tools import diff as diff_tool
+from lawvm.tools import explain as explain_tool
+from lawvm.tools import seeded_fault_study
 from lawvm.tools import evidence as evidence_tool
 
 
@@ -89,6 +101,260 @@ def test_classify_request_declares_its_ingestion_profile(monkeypatch: pytest.Mon
     assert result.error is not None and "request captured" in result.error
     (request,) = requests
     assert request.strict_profile is FINLAND_INGESTION_V1
+    assert request.strict_johto_temporal is True
+
+
+def test_strict_facade_receiver_rejects_unprofiled_supplied_replay() -> None:
+    with pytest.raises(
+        FiStrictReplayProfileBindingError,
+        match="FI_STRICT_REPLAY_PROFILE_UNBOUND",
+    ) as caught:
+        compile_fi_facade_from_replay(
+            parent_id="2023/127",
+            replay_result=SimpleNamespace(run_account=None),
+            replay_mode="legal_pit",
+            compile_mode="strict",
+            strict_profile=default_finland_strict_profile(),
+            compiled_ops=[],
+            replay_meta={},
+            canonical_ops=[],
+            failed_ops=[],
+        )
+
+    assert caught.value.supplied_profile_fingerprint is None
+
+
+def test_strict_facade_receiver_rejects_mismatched_supplied_replay() -> None:
+    replay_profile = StrictProfile(name="replay_profile")
+    run_account = build_fi_replay_run_account(
+        subject=FiReplayRunSubject(
+            parent_id="2023/127",
+            replay_mode="legal_pit",
+            as_of="",
+            stop_before="",
+            build_full_products=True,
+        ),
+        source_read_results=(),
+        source_compilation=FiSourceCompilationProduct.empty(),
+        products=SimpleNamespace(
+            materialized_timeline_population=None,
+            materialization_stage=None,
+        ),
+        findings=(),
+        strict_profile=replay_profile,
+    )
+
+    with pytest.raises(
+        FiStrictReplayProfileBindingError,
+        match="FI_STRICT_REPLAY_PROFILE_UNBOUND",
+    ) as caught:
+        compile_fi_facade_from_replay(
+            parent_id="2023/127",
+            replay_result=SimpleNamespace(run_account=run_account),
+            replay_mode="legal_pit",
+            compile_mode="strict",
+            strict_profile=default_finland_strict_profile(),
+            compiled_ops=[],
+            replay_meta={},
+            canonical_ops=[],
+            failed_ops=[],
+        )
+
+    assert caught.value.supplied_profile_fingerprint is not None
+    assert (
+        caught.value.supplied_profile_fingerprint
+        != caught.value.expected_profile_fingerprint
+    )
+
+
+def test_classify_result_serialization_retains_ingestion_profile_fingerprint() -> None:
+    result = ClassifyResult(
+        sid="2023/127",
+        ingestion_profile_fingerprint="profile-fingerprint",
+    )
+
+    assert result.to_dict()["ingestion_profile_fingerprint"] == "profile-fingerprint"
+
+
+def test_seeded_fault_snapshot_surfaces_classifier_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "lawvm.tools.oracle_check._classify_statute",
+        lambda *_args, **_kwargs: ClassifyResult(
+            sid="2023/127",
+            error="fi_oracle_check_replay_profile_unbound: supplied replay records profile None",
+        ),
+    )
+    master = SimpleNamespace(
+        materialized_state=SimpleNamespace(ir=IRNode(kind=IRNodeKind.BODY)),
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="seeded_fault_classification_error: fi_oracle_check_replay_profile_unbound",
+    ):
+        seeded_fault_study._snapshot("2023/127", master)
+
+
+def test_seeded_fault_report_keeps_classifier_error_as_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body = IRNode(kind=IRNodeKind.BODY)
+    master = SimpleNamespace(
+        materialized_state=SimpleNamespace(ir=body),
+        products=SimpleNamespace(timelines=None),
+    )
+    snapshot_calls = 0
+
+    def classify(*_args, replay_result=None, **_kwargs):
+        nonlocal snapshot_calls
+        if replay_result is None:
+            return ClassifyResult(sid="2023/127", replay_result=master)
+        snapshot_calls += 1
+        if snapshot_calls == 1:
+            return ClassifyResult(sid="2023/127", replay_result=master)
+        return ClassifyResult(
+            sid="2023/127",
+            replay_result=master,
+            error="fi_oracle_check_replay_profile_unbound: supplied replay records profile None",
+        )
+
+    monkeypatch.setattr("lawvm.tools.oracle_check._classify_statute", classify)
+    monkeypatch.setattr(seeded_fault_study, "_neutralized_replay", lambda value: value)
+    monkeypatch.setattr(seeded_fault_study, "_perturbed_replay", lambda _master, _body: master)
+    monkeypatch.setitem(
+        seeded_fault_study.FAULT_TAXONOMY,
+        "wrong_section_content",
+        lambda _body, _rng, _clean_keys: seeded_fault_study.FaultOutcome(
+            applied=True,
+            body=body,
+            note="synthetic fault",
+        ),
+    )
+
+    (result,) = seeded_fault_study.run_statute(
+        "2023/127",
+        ("wrong_section_content",),
+    )
+
+    assert result.to_dict()["outcome"] == "ERROR"
+    assert "seeded_fault_classification_error" in result.to_dict()["note"]
+
+
+@pytest.mark.parametrize(
+    ("strict_profile", "expected_compile_mode", "expected_temporal"),
+    [
+        (None, "quirks", False),
+        (StrictProfile(name="diff_strict"), "strict", True),
+    ],
+)
+def test_diff_facade_consumer_matches_replay_profile_mode(
+    monkeypatch: pytest.MonkeyPatch,
+    strict_profile: StrictProfile | None,
+    expected_compile_mode: str,
+    expected_temporal: bool,
+) -> None:
+    body = IRNode(kind=IRNodeKind.BODY)
+    master = SimpleNamespace(
+        title="debug replay",
+        ir=body,
+        materialized_state=SimpleNamespace(ir=body),
+        products=SimpleNamespace(temporal_events=()),
+        source_adjudication=SimpleNamespace(oracle_suspect=""),
+    )
+    captured: dict[str, object] = {}
+
+    def capture_replay(_entry, *, request, sinks):
+        captured["request"] = request
+        return master
+
+    def capture_facade(**kwargs):
+        captured["compile_mode"] = kwargs["compile_mode"]
+        captured["strict_profile"] = kwargs["strict_profile"]
+        return SimpleNamespace()
+
+    monkeypatch.setattr(diff_tool, "call_replay_xml", capture_replay)
+    monkeypatch.setattr(
+        diff_tool,
+        "get_consolidated_oracle_context",
+        lambda *_args, **_kwargs: SimpleNamespace(locator="fake://oracle"),
+    )
+    monkeypatch.setattr(
+        diff_tool,
+        "get_corpus",
+        lambda: SimpleNamespace(read_locator=lambda _locator: b"<act><body/></act>"),
+    )
+    monkeypatch.setattr(diff_tool, "_diff_sections_ir_vs_xml", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(diff_tool, "report_record_from_facade", lambda **_kwargs: {})
+    monkeypatch.setattr("lawvm.finland.compile.compile_fi_facade_from_replay", capture_facade)
+
+    diff_tool._diff_sync(
+        sid="2023/127",
+        address_filter=None,
+        threshold=1.0,
+        show_all=False,
+        mode="legal_pit",
+        show_compile_summary=True,
+        strict_profile=strict_profile,
+    )
+
+    request = captured["request"]
+    assert request.strict_profile is strict_profile
+    assert request.strict_johto_temporal is expected_temporal
+    assert captured["compile_mode"] == expected_compile_mode
+    assert captured["strict_profile"] is strict_profile
+
+
+def test_explain_facade_consumer_marks_unprofiled_replay_as_quirks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body = IRNode(kind=IRNodeKind.BODY)
+    master = SimpleNamespace(
+        title="debug replay",
+        ir=body,
+        materialized_state=SimpleNamespace(ir=body),
+        products=SimpleNamespace(temporal_events=()),
+        source_adjudication=SimpleNamespace(oracle_suspect=""),
+    )
+    captured: dict[str, object] = {}
+
+    def capture_replay(_entry, *, request, sinks):
+        captured["request"] = request
+        return master
+
+    def capture_facade(**kwargs):
+        captured["compile_mode"] = kwargs["compile_mode"]
+        captured["strict_profile"] = kwargs["strict_profile"]
+        return SimpleNamespace()
+
+    monkeypatch.setattr("lawvm.finland.replay_request.call_replay_xml", capture_replay)
+    monkeypatch.setattr(
+        "lawvm.finland.corpus.get_consolidated_oracle_context",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            locator="fake://oracle",
+            cutoff_date=None,
+            oracle_version_amendment_id=None,
+        ),
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.corpus.get_corpus",
+        lambda: SimpleNamespace(read_locator=lambda _locator: b"<act><body/></act>"),
+    )
+    monkeypatch.setattr(explain_tool, "report_record_from_facade", lambda **_kwargs: {})
+    monkeypatch.setattr("lawvm.finland.compile.compile_fi_facade_from_replay", capture_facade)
+
+    explain_tool._explain_sync(
+        sid="2023/127",
+        section_filter=None,
+        threshold=1.0,
+        mode="legal_pit",
+        show_compile_summary=True,
+    )
+
+    request = captured["request"]
+    assert request.strict_profile is None
+    assert request.strict_johto_temporal is False
+    assert captured["compile_mode"] == "quirks"
+    assert captured["strict_profile"] is None
 
 
 def test_classify_rejects_a_supplied_replay_without_the_declared_fingerprint() -> None:

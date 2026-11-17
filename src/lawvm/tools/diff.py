@@ -541,6 +541,7 @@ def _diff_sync(
                 parent_id=sid,
                 mode=mode,
                 quiet=True,
+                strict_johto_temporal=(strict_profile is not None),
                 strict_profile=strict_profile,
             ),
             sinks=ReplayXmlSinks(
@@ -554,6 +555,7 @@ def _diff_sync(
             parent_id=sid,
             replay_result=master,
             replay_mode=mode,
+            compile_mode=("strict" if strict_profile is not None else "quirks"),
             strict_profile=strict_profile,
             compiled_ops=compiled_ops,
             replay_meta=FiReplayCompileMetadata.from_legacy(replay_meta),
@@ -609,6 +611,7 @@ def _diff_sync(
             parent_id=sid,
             mode=mode,
             quiet=True,
+            strict_johto_temporal=(strict_profile is not None),
             strict_profile=strict_profile,
         ),
     )

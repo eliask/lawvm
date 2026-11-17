@@ -810,6 +810,7 @@ def test_full_products_reach_the_compile_facade(
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 
     def compile_once() -> Any:
+        strict_profile = default_finland_strict_profile()
         compiled_ops: list[dict[str, object]] = []
         replay_meta: dict[str, object] = {}
         canonical_ops: list[Any] = []
@@ -820,7 +821,8 @@ def test_full_products_reach_the_compile_facade(
                 mode="legal_pit",
                 as_of="2100-01-01",
                 quiet=True,
-                strict_profile=default_finland_strict_profile(),
+                strict_johto_temporal=True,
+                strict_profile=strict_profile,
                 build_full_products=True,
             ),
             sinks=ReplayXmlSinks(
@@ -835,6 +837,8 @@ def test_full_products_reach_the_compile_facade(
             parent_id="2023/127",
             replay_result=replay,
             replay_mode="legal_pit",
+            compile_mode="strict",
+            strict_profile=strict_profile,
             compiled_ops=compiled_ops,
             replay_meta=replay_meta,
             canonical_ops=canonical_ops,

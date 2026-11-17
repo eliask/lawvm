@@ -46,5 +46,6 @@ class ClassifyResult:
             "source_pathologies": self.source_pathologies,
             "html_topology": self.html_topology,
             "contingent_effective_sources": self.contingent_effective_sources,
+            "ingestion_profile_fingerprint": self.ingestion_profile_fingerprint,
             "error": self.error,
         }

@@ -470,8 +470,6 @@ class RailSnapshot:
 
 def _classify_diag_by_key(result: Any) -> dict[str, str]:
     out: dict[str, str] = {}
-    if result is None or result.has_error:
-        return out
     for s in result.section_results:
         out[str(s["section"])] = str(s["diagnosis"])
     return out
@@ -493,6 +491,15 @@ def _snapshot(statute_id: str, master: Any) -> RailSnapshot:
     result = _classify_statute(
         statute_id, "official_consolidation", replay_result=master
     )
+    if result is None:
+        raise RuntimeError(
+            "seeded_fault_classification_error: classifier returned no result"
+        )
+    if result.has_error:
+        raise RuntimeError(
+            "seeded_fault_classification_error: "
+            f"{result.error or 'classifier returned an error without a message'}"
+        )
     return RailSnapshot(
         diag_by_key=_classify_diag_by_key(result),
         invariant_violations=len(violations),

@@ -70,12 +70,18 @@ from lawvm.finland.op_provenance import (
 )
 from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
 from lawvm.finland.johtolause.api import ClauseParseResult
-from lawvm.finland.replay_products import ReplayProducts
+from lawvm.finland.replay_products import FiSourceCompilationProduct, ReplayProducts
 from lawvm.finland.source_pathology import SourcePathology
 from lawvm.finland.replay_metadata import FiReplayCompileMetadata
 from lawvm.finland.target_selector_facades import fi_chapter_target, fi_section_target
 from lawvm.tools.section_keys import extract_ir_sections
-from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
+from lawvm.finland.statute import (
+    FiReplayRunSubject,
+    ReplayResult,
+    ReplayState,
+    StatuteContext,
+    build_fi_replay_run_account,
+)
 from tests.corpus_pin_helpers import pinned_replay, replay_xml_for_test
 from lawvm.tools.inspect_amendment import build_amendment_bundle
 
@@ -1118,9 +1124,29 @@ def _replay_result_stub(
             else None
         ),
     )
+    source_compilation = FiSourceCompilationProduct.empty()
+    run_account = build_fi_replay_run_account(
+        subject=FiReplayRunSubject(
+            parent_id=ctx.id,
+            replay_mode="legal_pit",
+            as_of="",
+            stop_before="",
+            build_full_products=True,
+        ),
+        source_read_results=(),
+        source_compilation=source_compilation,
+        products=SimpleNamespace(
+            materialized_timeline_population=None,
+            materialization_stage=None,
+        ),
+        findings=findings,
+        strict_profile=default_finland_strict_profile(),
+    )
     return ReplayResult(
         ctx=ctx,
         products=products,
+        source_compilation=source_compilation,
+        run_account=run_account,
         findings=findings,
     )
 
@@ -2028,6 +2054,7 @@ def test_compile_fi_facade_from_replay_matches_compile_contract(monkeypatch) -> 
         parent_id="2009/953",
         replay_result=_replay_result_stub(),
         replay_mode="legal_pit",
+        compile_mode="quirks",
         compiled_ops=[],
         replay_meta={},
         canonical_ops=[],
@@ -2064,6 +2091,7 @@ def test_compile_fi_facade_rejects_unvalidated_light_replay_products() -> None:
                 validated_timeline_products=False,
             ),
             replay_mode="legal_pit",
+            compile_mode="quirks",
             compiled_ops=[],
             replay_meta={},
             canonical_ops=[],
@@ -2107,6 +2135,7 @@ def test_compile_fi_facade_rejects_conflicting_duplicate_effect_ids(monkeypatch)
             parent_id="2009/953",
             replay_result=_replay_result_stub(source_effects=(conflicting_product_effect,)),
             replay_mode="legal_pit",
+            compile_mode="quirks",
             compiled_ops=[],
             replay_meta={},
             canonical_ops=[canonical_op],
@@ -2170,6 +2199,7 @@ def test_compile_fi_facade_rejects_conflicting_duplicate_lifecycle_events(monkey
                 effect_lifecycle_events=(conflicting_lifecycle,),
             ),
             replay_mode="legal_pit",
+            compile_mode="quirks",
             compiled_ops=[],
             replay_meta={},
             canonical_ops=[],
@@ -2246,6 +2276,7 @@ def test_compile_fi_facade_uses_resolved_temporal_lifecycle_over_stale_product_p
             effect_lifecycle_events=stale_lifecycle_events,
         ),
         replay_mode="legal_pit",
+        compile_mode="quirks",
         compiled_ops=[],
         replay_meta={},
         canonical_ops=[],
@@ -2320,6 +2351,7 @@ def test_compile_fi_facade_reuses_product_source_effects_for_temporal_lifecycle(
             effect_lifecycle_events=lifecycle_events,
         ),
         replay_mode="legal_pit",
+        compile_mode="quirks",
         compiled_ops=[],
         replay_meta={},
         canonical_ops=[],
@@ -2349,6 +2381,7 @@ def test_compile_fi_facade_projects_rows_from_stored_findings_only() -> None:
             ),
         ),
         replay_mode="legal_pit",
+        compile_mode="quirks",
         compiled_ops=[],
         replay_meta={"lineage": []},
         canonical_ops=[],
@@ -2617,6 +2650,7 @@ def test_compile_fi_facade_from_replay_projects_rows_from_findings(monkeypatch) 
         parent_id="2009/953",
         replay_result=_replay_result_stub(),
         replay_mode="legal_pit",
+        compile_mode="quirks",
         compiled_ops=[],
         replay_meta={},
         canonical_ops=[],
@@ -2652,6 +2686,7 @@ def test_compile_fi_facade_from_replay_prefers_replay_result_findings() -> None:
             ),
         ),
         replay_mode="legal_pit",
+        compile_mode="quirks",
         compiled_ops=[],
         replay_meta={"lineage": []},
         canonical_ops=[],
@@ -2708,7 +2743,7 @@ def test_compile_fi_facade_returns_native_finland_facade(monkeypatch) -> None:
     ):
         assert parent_id == "2009/953"
         assert mode == "legal_pit"
-        assert strict_profile is None
+        assert strict_profile == default_finland_strict_profile()
         if lo_ops_out is not None:
             lo_ops_out.append(
                 LegalOperation(

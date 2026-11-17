@@ -62,7 +62,12 @@ from lawvm.finland.oracle_classify_impl import (
     main,
 )
 from lawvm.tools.section_keys import extract_oracle_sections
-from lawvm.finland.replay_products import fi_label_norm
+from lawvm.finland.replay_products import FiSourceCompilationProduct, fi_label_norm
+from lawvm.finland.statute import (
+    FiReplayRunSubject,
+    build_fi_replay_run_account,
+)
+from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 from tests.corpus_pin_helpers import pinned_replay
 
 
@@ -1766,15 +1771,33 @@ def test_classify_statute_does_not_promote_cutoff_when_influence_degrades(
     assert influence is not None and influence.influence_count > 0
 
     def _master(*, account):
+        products = SimpleNamespace(
+            migration_events=(),
+            absence_admission_context=compiled.absence_admission_context,
+            required_effect_influence_account=account,
+            materialized_timeline_population=None,
+            materialization_stage=None,
+        )
+        run_account = build_fi_replay_run_account(
+            subject=FiReplayRunSubject(
+                parent_id=_AFFECTED,
+                replay_mode="official_consolidation",
+                as_of="",
+                stop_before="",
+                build_full_products=True,
+            ),
+            source_read_results=(),
+            source_compilation=FiSourceCompilationProduct.empty(),
+            products=products,
+            findings=(),
+            strict_profile=FINLAND_INGESTION_V1,
+        )
         return SimpleNamespace(
             title=base.title,
             timelines=compiled.timelines,
             replay_fold_state=SimpleNamespace(ir=body_base),
-            products=SimpleNamespace(
-                migration_events=(),
-                absence_admission_context=compiled.absence_admission_context,
-                required_effect_influence_account=account,
-            ),
+            products=products,
+            run_account=run_account,
             materialized_state=SimpleNamespace(ir=body_current),
             source_adjudication=SimpleNamespace(
                 source_pathologies=[],

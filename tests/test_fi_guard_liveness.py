@@ -5955,6 +5955,7 @@ def drill_timeline_execution_issue_replay_products_stage() -> None:
         parent_id=ctx.id,
         replay_result=replay_result,
         replay_mode="legal_pit",
+        compile_mode="quirks",
         compiled_ops=[],
         replay_meta={},
         canonical_ops=[],

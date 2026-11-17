@@ -34,6 +34,7 @@ from lawvm.finland.replay_request import (
 from lawvm.finland.replay_pipeline import ReplaySignalBuffers
 from lawvm.finland.replay_horizon import ReplayHorizonRequest, choose_replay_horizon
 from lawvm.finland.statute import FiReplayRunAccount
+from lawvm.finland.strict_profile import default_finland_strict_profile
 from tests.corpus_pin_helpers import replay_xml_for_test
 
 def test_replay_result_retains_exact_source_read_accounts() -> None:
@@ -150,6 +151,7 @@ def test_run_account_rejects_duplicate_requests_and_separates_assessment() -> No
 
 
 def test_compile_owner_attaches_posthoc_verdict_without_execution_claim() -> None:
+    strict_profile = default_finland_strict_profile()
     compiled_ops: list[dict[str, object]] = []
     replay_meta: dict[str, object] = {}
     canonical_ops: list[Any] = []
@@ -159,6 +161,8 @@ def test_compile_owner_attaches_posthoc_verdict_without_execution_claim() -> Non
             parent_id="2023/127",
             mode="legal_pit",
             quiet=True,
+            strict_johto_temporal=True,
+            strict_profile=strict_profile,
         ),
         sinks=ReplayXmlSinks(
             compiled_ops_out=compiled_ops,
@@ -171,6 +175,8 @@ def test_compile_owner_attaches_posthoc_verdict_without_execution_claim() -> Non
         parent_id="2023/127",
         replay_result=replay,
         replay_mode="legal_pit",
+        compile_mode="strict",
+        strict_profile=strict_profile,
         compiled_ops=compiled_ops,
         replay_meta=replay_meta,
         canonical_ops=canonical_ops,

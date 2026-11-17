@@ -59,6 +59,41 @@ __all__ = [
 _FI_JOHTO_GROUP_PREFIX = "finland-johto:"
 
 
+class FiStrictReplayProfileBindingError(RuntimeError):
+    """Reject a strict dossier whose replay was not run under its profile."""
+
+    code = "FI_STRICT_REPLAY_PROFILE_UNBOUND"
+
+    def __init__(
+        self,
+        *,
+        expected_profile_name: str,
+        expected_profile_fingerprint: str,
+        supplied_profile_fingerprint: str | None,
+    ) -> None:
+        self.expected_profile_name = expected_profile_name
+        self.expected_profile_fingerprint = expected_profile_fingerprint
+        self.supplied_profile_fingerprint = supplied_profile_fingerprint
+        super().__init__(
+            f"{self.code}: supplied replay records profile "
+            f"{supplied_profile_fingerprint!r}, compile declares "
+            f"{expected_profile_name}:{expected_profile_fingerprint}"
+        )
+
+
+def _replay_strict_profile_fingerprint(
+    replay_result: "ReplayResult",
+) -> str | None:
+    """Read the exact profile binding from a production replay account."""
+
+    from lawvm.finland.statute import FiReplayRunAccount
+
+    account = replay_result.run_account
+    if type(account) is not FiReplayRunAccount:
+        return None
+    return account.strict_assessment.profile_fingerprint
+
+
 def _finding_merge_key(finding: Finding) -> tuple[str, str, str, str, bool, str]:
     """Return the wire-canonical identity used when merging compile findings.
 
@@ -889,6 +924,18 @@ def compile_fi_facade_from_replay(
     """Build Finland's native CompileDossier from an already-executed replay."""
     from lawvm.core.compile_facade import CompileDossier
     from lawvm.core.phase_result import PhaseBuilder
+    from lawvm.finland.statute import _strict_profile_fingerprint
+
+    profile = strict_profile or default_finland_strict_profile()
+    if compile_mode == "strict":
+        supplied_profile_fingerprint = _replay_strict_profile_fingerprint(replay_result)
+        expected_profile_fingerprint = _strict_profile_fingerprint(profile)
+        if supplied_profile_fingerprint != expected_profile_fingerprint:
+            raise FiStrictReplayProfileBindingError(
+                expected_profile_name=profile.name,
+                expected_profile_fingerprint=expected_profile_fingerprint,
+                supplied_profile_fingerprint=supplied_profile_fingerprint,
+            )
 
     if (
         replay_result.products.timelines is None
@@ -902,7 +949,6 @@ def compile_fi_facade_from_replay(
             "materialization stage are validated and accounted"
         )
 
-    profile = strict_profile or default_finland_strict_profile()
     replay_meta_snapshot = _coerce_replay_compile_metadata(replay_meta)
     artifacts = _compile_artifacts_from_replay(
         parent_id=parent_id,
