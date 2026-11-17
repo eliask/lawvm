@@ -16,6 +16,7 @@ from lawvm.finland.amendment_chapter_precreate import (
     ChapterMembershipSkipReason,
     PrecreateApplyChaptersRequest,
     SourceChapter,
+    SourcePseudoChapter,
     precreate_apply_chapters,
     withheld_ops_for_unresolved_transfers,
 )
@@ -798,6 +799,310 @@ def test_explicit_typed_destination_part_survives_full_apply() -> None:
         ("part", "2"),
         ("chapter", "9"),
         ("section", "16"),
+    )
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize(
+    "with_failure_sink", [False, True], ids=["no_sink", "sink"]
+)
+def test_typed_destination_binds_matching_source_part_over_other_part(
+    strict: bool,
+    with_failure_sink: bool,
+) -> None:
+    transfer = _resolved(
+        "typed_destination_with_other_part",
+        "16",
+        "9",
+        part="2",
+        destination_part="2",
+        action=StructuralAction.REPLACE,
+        op_type=OpType.REPLACE,
+    )
+    source_xml = """
+      <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+        <part>
+          <num>I osa</num>
+          <chapter><num>9 luku</num>
+            <section><num>16 §</num><content><p>OTHER</p></content></section>
+          </chapter>
+        </part>
+        <part>
+          <num>II osa</num>
+          <chapter><num>9 luku</num>
+            <section><num>16 §</num><content><p>CREATED</p></content></section>
+          </chapter>
+        </part>
+      </body>
+    """
+    failures: list[FailedOp] | None = [] if with_failure_sink else None
+    applied = _apply_roman_transfer(
+        _state(
+            _part(
+                "1",
+                _chapter("7", _section("16", "OTHER SOURCE")),
+                _chapter("9", _section("16", "OTHER DESTINATION")),
+            ),
+            _part("2", _chapter("7", _section("16", "RIGHT SOURCE"))),
+        ),
+        strict=strict,
+        failed_ops_out=failures,
+        operation_pair=(transfer.op, transfer),
+        source_xml_text=source_xml,
+    )
+
+    assert applied.failures == ()
+    assert failures == [] if with_failure_sink else failures is None
+    assert applied.state.find_section("16", "7", "2") is None
+    destination = applied.state.find_section("16", "9", "2")
+    assert destination is not None and destination.text == "CREATED"
+    other_source = applied.state.find_section("16", "7", "1")
+    assert other_source is not None and other_source.text == "OTHER SOURCE"
+    other_destination = applied.state.find_section("16", "9", "1")
+    assert other_destination is not None and other_destination.text == "OTHER DESTINATION"
+    moves = [event for event in applied.migration_events if event.kind == "move"]
+    assert [(event.from_address.path, event.to_address.path) for event in moves] == [
+        (
+            (("part", "2"), ("chapter", "7"), ("section", "16")),
+            (("part", "2"), ("chapter", "9"), ("section", "16")),
+        )
+    ]
+    bound = [
+        finding
+        for finding in applied.findings
+        if finding.kind == "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL"
+        and finding.detail.get("reason_code")
+        == ChapterMembershipSkipReason.TARGET_BOUND_CHAPTER_DECLARATION
+    ]
+    assert len(bound) == 1
+    assert bound[0].detail["part_label"] == "2"
+    assert "competing owners=1/9,2/9" in bound[0].detail["detail"]
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize(
+    "with_failure_sink", [False, True], ids=["no_sink", "sink"]
+)
+def test_same_part_duplicate_destination_remains_withheld(
+    strict: bool,
+    with_failure_sink: bool,
+) -> None:
+    transfer = _resolved(
+        "same_part_duplicate_destination",
+        "16",
+        "9",
+        part="2",
+        destination_part="2",
+        action=StructuralAction.REPLACE,
+        op_type=OpType.REPLACE,
+    )
+    source_xml = """
+      <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+        <part>
+          <num>II osa</num>
+          <chapter><num>9 luku</num>
+            <section><num>16 §</num><content><p>FIRST</p></content></section>
+          </chapter>
+        </part>
+        <part>
+          <num>II osa</num>
+          <chapter><num>9 luku</num>
+            <section><num>16 §</num><content><p>SECOND</p></content></section>
+          </chapter>
+        </part>
+      </body>
+    """
+    state = _state(_part("2", _chapter("7", _section("16", "SOURCE"))))
+    failures: list[FailedOp] | None = [] if with_failure_sink else None
+    applied = _apply_roman_transfer(
+        state,
+        strict=strict,
+        failed_ops_out=failures,
+        operation_pair=(transfer.op, transfer),
+        source_xml_text=source_xml,
+    )
+
+    assert applied.state.ir == state.ir
+    assert not [event for event in applied.migration_events if event.kind == "move"]
+    if with_failure_sink:
+        assert [failure.reason_code for failure in failures or ()] == [
+            "required_chapter_transfer_unresolved"
+        ]
+    else:
+        assert applied.failures == ()
+    residual = next(
+        finding
+        for finding in applied.findings
+        if finding.kind == "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL"
+        and finding.detail.get("required_transfer")
+    )
+    assert residual.detail["reason_code"] == "move_destination_not_bound"
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize(
+    "with_failure_sink", [False, True], ids=["no_sink", "sink"]
+)
+def test_single_wrong_source_part_remains_withheld(
+    strict: bool,
+    with_failure_sink: bool,
+) -> None:
+    transfer = _resolved(
+        "wrong_source_part",
+        "16",
+        "9",
+        part="2",
+        destination_part="2",
+        action=StructuralAction.REPLACE,
+        op_type=OpType.REPLACE,
+    )
+    source_xml = """
+      <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+        <part>
+          <num>I osa</num>
+          <chapter><num>9 luku</num>
+            <section><num>16 §</num><content><p>WRONG PART</p></content></section>
+          </chapter>
+        </part>
+      </body>
+    """
+    state = _state(_part("2", _chapter("7", _section("16", "SOURCE"))))
+    failures: list[FailedOp] | None = [] if with_failure_sink else None
+    applied = _apply_roman_transfer(
+        state,
+        strict=strict,
+        failed_ops_out=failures,
+        operation_pair=(transfer.op, transfer),
+        source_xml_text=source_xml,
+    )
+
+    assert applied.state.ir == state.ir
+    assert not [event for event in applied.migration_events if event.kind == "move"]
+    if with_failure_sink:
+        assert [failure.reason_code for failure in failures or ()] == [
+            "required_chapter_transfer_unresolved"
+        ]
+    else:
+        assert applied.failures == ()
+    assert any(
+        finding.kind == "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL"
+        and finding.detail.get("reason_code") == "move_destination_not_bound"
+        and finding.detail.get("required_transfer")
+        for finding in applied.findings
+    )
+
+
+def test_typed_pseudo_destination_binds_matching_part_over_other_part() -> None:
+    transfer = _resolved(
+        "typed_pseudo_destination_with_other_part",
+        "16",
+        "9",
+        part="2",
+        destination_part="2",
+        action=StructuralAction.REPLACE,
+        op_type=OpType.REPLACE,
+    )
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=_state(_part("2", _chapter("7", _section("16", "SOURCE")))),
+            resolved=[transfer],
+            amendment_id="1994/16",
+            vts_ops_enrich_done=False,
+            source_pseudo_chapters=(
+                SourcePseudoChapter("1", "9", "9 luku"),
+                SourcePseudoChapter("2", "9", "9 luku"),
+            ),
+        )
+    )
+
+    assert [(ref.part_label, ref.chapter_label) for ref in result.pseudo_chapter_refs] == [
+        ("2", "9")
+    ]
+    assert result.state.find_chapter("9") is not None
+    assert not [
+        residual
+        for residual in result.membership_residuals
+        if residual.required_transfer
+    ]
+    target_bound = [
+        residual
+        for residual in result.membership_residuals
+        if residual.reason is ChapterMembershipSkipReason.TARGET_BOUND_CHAPTER_DECLARATION
+    ]
+    assert len(target_bound) == 1
+    assert target_bound[0].part_label == "2"
+    assert any(
+        residual.reason is ChapterMembershipSkipReason.AMBIGUOUS_CHAPTER_SCOPE
+        and residual.part_label == "1"
+        for residual in result.membership_residuals
+    )
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize(
+    "with_failure_sink", [False, True], ids=["no_sink", "sink"]
+)
+def test_competing_pseudo_part_does_not_change_full_apply_destination(
+    strict: bool,
+    with_failure_sink: bool,
+) -> None:
+    transfer = _resolved(
+        "typed_destination_with_pseudo_other_part",
+        "16",
+        "9",
+        part="2",
+        destination_part="2",
+        action=StructuralAction.REPLACE,
+        op_type=OpType.REPLACE,
+    )
+    source_xml = """
+      <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+        <part>
+          <num>I osa</num>
+          <chapter><num>8 luku</num>
+            <section><num>9 luku</num><content><p>OTHER PSEUDO</p></content></section>
+          </chapter>
+        </part>
+        <part>
+          <num>II osa</num>
+          <chapter><num>9 luku</num>
+            <section><num>16 §</num><content><p>CREATED</p></content></section>
+          </chapter>
+        </part>
+      </body>
+    """
+    state = _state(
+        _part("1", _chapter("8")),
+        _part("2", _chapter("7", _section("16", "SOURCE"))),
+    )
+    failures: list[FailedOp] | None = [] if with_failure_sink else None
+    applied = _apply_roman_transfer(
+        state,
+        strict=strict,
+        failed_ops_out=failures,
+        operation_pair=(transfer.op, transfer),
+        source_xml_text=source_xml,
+    )
+
+    assert applied.failures == ()
+    assert failures == [] if with_failure_sink else failures is None
+    assert applied.state.find_section("16", "7", "2") is None
+    destination = applied.state.find_section("16", "9", "2")
+    assert destination is not None and destination.text == "CREATED"
+    assert applied.state.find_section("16", "9", "1") is None
+    moves = [event for event in applied.migration_events if event.kind == "move"]
+    assert [(event.from_address.path, event.to_address.path) for event in moves] == [
+        (
+            (("part", "2"), ("chapter", "7"), ("section", "16")),
+            (("part", "2"), ("chapter", "9"), ("section", "16")),
+        )
+    ]
+    assert any(
+        finding.kind == "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL"
+        and finding.detail.get("reason_code")
+        == ChapterMembershipSkipReason.AMBIGUOUS_CHAPTER_SCOPE
+        and "pseudo-marker shell withheld" in finding.detail.get("detail", "")
+        for finding in applied.findings
     )
 
 

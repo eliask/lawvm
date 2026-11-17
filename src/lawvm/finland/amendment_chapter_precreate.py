@@ -401,6 +401,23 @@ def _source_chapter_label_parts(
     return {label: tuple(owners) for label, owners in parts.items()}
 
 
+def _target_bound_chapter_declaration(
+    part_label: str,
+    chapter_label: str,
+    declaration_parts: dict[str, tuple[str, ...]],
+) -> bool:
+    """Return whether the target scope selects one source declaration.
+
+    A single body-level declaration is the existing unscoped source relation;
+    a typed part may inherit it.  Once the source has competing declarations,
+    only one declaration in the typed target part binds the transfer.
+    """
+    owners = declaration_parts.get(chapter_label, ())
+    if len(owners) == 1:
+        return owners[0] == "" or owners[0] == part_label
+    return bool(part_label) and owners.count(part_label) == 1
+
+
 def _partition_required_real_chapters(
     required_labels: set[tuple[str, str]],
     *,
@@ -430,7 +447,11 @@ def _partition_required_real_chapters(
         owners = ",".join(
             f"{owner_part or '-'}/{chapter_label}" for owner_part in owner_labels
         )
-        if part_label and owner_labels.count(part_label) == 1:
+        if _target_bound_chapter_declaration(
+            part_label,
+            chapter_label,
+            declaration_parts,
+        ):
             creatable.add((part_label, chapter_label))
             residuals.append(
                 ChapterMembershipResidual(
@@ -570,18 +591,29 @@ def _qualified_resolved_move_destinations(
     source_pseudo_chapters: tuple[SourcePseudoChapter, ...],
     resolved: "tuple[ResolvedOp, ...] | list[ResolvedOp]",
 ) -> dict[str, tuple[str, str]]:
-    occurrences = _source_chapter_label_occurrences(
+    declaration_parts = _source_chapter_label_parts(
         source_chapters, source_pseudo_chapters
     )
     candidates = _resolved_transfer_destination_candidates(
         source_chapters, source_pseudo_chapters, resolved
     )
-    return {
-        section: next(iter(destinations))
-        for section, destinations in candidates.items()
-        if len(destinations) == 1
-        and occurrences.get(next(iter(destinations))[1], 0) == 1
-    }
+    qualified: dict[str, tuple[str, str]] = {}
+    for section, destinations in candidates.items():
+        if len(destinations) != 1:
+            continue
+        destination = next(iter(destinations))
+        part_label, chapter_label = destination
+        if part_label:
+            if not _target_bound_chapter_declaration(
+                part_label,
+                chapter_label,
+                declaration_parts,
+            ):
+                continue
+        elif len(declaration_parts.get(chapter_label, ())) != 1:
+            continue
+        qualified[section] = destination
+    return qualified
 
 
 def _transfer_ops_for_destination(
@@ -990,15 +1022,25 @@ def precreate_apply_chapters(
     source_chapter_label_occurrences = _source_chapter_label_occurrences(
         source_chapters, source_pseudo_chapters
     )
+    source_chapter_declaration_parts = _source_chapter_label_parts(
+        source_chapters, source_pseudo_chapters
+    )
+    target_bound_destination_refs = frozenset(
+        destination
+        for destination in move_destinations.values()
+        if _target_bound_chapter_declaration(
+            destination[0],
+            destination[1],
+            source_chapter_declaration_parts,
+        )
+    )
     (
         required_real_chapters,
         chapter_scope_residuals,
     ) = _partition_required_real_chapters(
         required_real_chapters,
         occurrences=source_chapter_label_occurrences,
-        declaration_parts=_source_chapter_label_parts(
-            source_chapters, source_pseudo_chapters
-        ),
+        declaration_parts=source_chapter_declaration_parts,
     )
     real_chapters = _pre_create_source_chapters(
         request.state,
@@ -1021,6 +1063,7 @@ def precreate_apply_chapters(
             for destination in move_destinations.values()
             if destination[0]
         ),
+        target_bound_refs=target_bound_destination_refs,
     )
     (
         migrated_state,
@@ -1091,10 +1134,20 @@ def _chapter_start_labels(
     move_destinations = _qualified_resolved_move_destinations(
         source_chapters, source_pseudo_chapters, resolved
     )
+    declaration_parts = _source_chapter_label_parts(
+        source_chapters, source_pseudo_chapters
+    )
     occurrences = _source_chapter_label_occurrences(
         source_chapters, source_pseudo_chapters
     )
     move_destination_refs = set(move_destinations.values())
+    target_bound_refs = {
+        destination
+        for destination in move_destination_refs
+        if _target_bound_chapter_declaration(
+            destination[0], destination[1], declaration_parts
+        )
+    }
     if not created and not move_destination_refs:
         return ()
     starts: list[tuple[str, str, str]] = []
@@ -1108,7 +1161,10 @@ def _chapter_start_labels(
             }
             if len(inherited_refs) == 1:
                 chapter_ref = next(iter(inherited_refs))
-        if occurrences.get(chapter.chapter_label, 0) > 1:
+        if (
+            occurrences.get(chapter.chapter_label, 0) > 1
+            and chapter_ref not in target_bound_refs
+        ):
             continue
         explicit_existing_move = (
             chapter_ref in move_destination_refs and chapter_ref not in created
@@ -1955,6 +2011,7 @@ def _pre_create_source_pseudo_marker_chapters(
     *,
     label_occurrences: dict[str, int] | None = None,
     typed_destination_refs: frozenset[tuple[str, str]] = frozenset(),
+    target_bound_refs: frozenset[tuple[str, str]] = frozenset(),
 ) -> PrecreatedChaptersResult:
     """Pre-create pseudo-marker chapters from typed amendment source declarations."""
     created_refs: list[ChapterRef] = []
@@ -1973,9 +2030,10 @@ def _pre_create_source_pseudo_marker_chapters(
             }
             if len(inherited_parts) == 1:
                 part_label = next(iter(inherited_parts))
+        target_bound = (part_label, pseudo_label) in target_bound_refs
         if label_occurrences is not None:
             occurrence_count = label_occurrences.get(pseudo_label, 0)
-            if occurrence_count > 1:
+            if occurrence_count > 1 and not target_bound:
                 residuals.append(
                     ChapterMembershipResidual(
                         section_label="",
