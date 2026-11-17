@@ -113,7 +113,7 @@ def stat_fi_data_input(path: Path, *, effect: str) -> os.stat_result:
 def _read_required_input(path: Path, *, effect: str) -> str:
     stat_fi_data_input(path, effect=effect)
     try:
-        return path.read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8", newline="")
     except FileNotFoundError as exc:
         raise FiRequiredDataInputMissing(path=path, effect=effect) from exc
     except (OSError, UnicodeError) as exc:
@@ -124,8 +124,10 @@ def _read_required_input(path: Path, *, effect: str) -> str:
 
 def read_correction_jsonl(path: Path, *, effect: str) -> Iterator[tuple[str, object]]:
     """Decode raw rows with their source positions, before consumer-specific rules."""
-    for line_no, line in enumerate(_read_required_input(path, effect=effect).splitlines(), 1):
-        if not line.strip():
+    # JSON strings may contain Unicode line separators; only LF ends a record.
+    for line_no, line in enumerate(_read_required_input(path, effect=effect).split("\n"), 1):
+        line = line.removesuffix("\r")  # CRLF record terminator.
+        if not line:
             continue
         try:
             row = json.loads(line)
@@ -141,7 +143,9 @@ def read_correction_yaml(path: Path, *, effect: str) -> object:
     text = _read_required_input(path, effect=effect)
     try:
         return yaml.safe_load(text)
-    except yaml.YAMLError as exc:
+    # SafeConstructor's int/float/date conversions also raise these for
+    # invalid or out-of-range scalars, without wrapping them in YAMLError.
+    except (yaml.YAMLError, ValueError, OverflowError) as exc:
         raise FiRequiredDataInputUnusable(
             path=path, reason=f"{type(exc).__name__}: {exc}"
         ) from exc
