@@ -18,7 +18,9 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from lawvm.core.frozen_values import FrozenDict
+from lawvm.core import timeline_identity as timeline_identity_module
 from lawvm.core.timeline_identity import (
+    TIMELINE_IDENTITY_PROJECTION_CYCLE_RULE_ID,
     require_exact_timeline_identity_projection,
     timeline_identity_hash,
     timeline_identity_hex_digest,
@@ -603,6 +605,173 @@ def test_cyclic_encoder_retains_predecessor_exception(kind: str) -> None:
         value["k"] = value
     _assert_same(value, canonical_json_bytes, _oracle_canonical_json_bytes)
     _assert_same(value, _CONSUMERS[1][0], _oracle_leaf)
+
+
+def _cycle_cases() -> list[tuple[str, Any, str]]:
+    self_list: list[Any] = []
+    self_list.append(self_list)
+    self_dict: dict[str, Any] = {}
+    self_dict["self"] = self_dict
+
+    left_list: list[Any] = []
+    right_list: list[Any] = []
+    left_list.append(right_list)
+    right_list.append(left_list)
+
+    left_dict: dict[str, Any] = {}
+    right_dict: dict[str, Any] = {}
+    left_dict["right"] = right_dict
+    right_dict["left"] = left_dict
+
+    mixed_mapping: dict[str, Any] = {"list": []}
+    mixed_list = mixed_mapping["list"]
+    assert isinstance(mixed_list, list)
+    mixed_list.append(mixed_mapping)
+
+    return [
+        ("self-list", self_list, "timeline.identity[0]"),
+        ("self-dict", self_dict, "timeline.identity.self"),
+        ("mutual-list", left_list, "timeline.identity[0][0]"),
+        ("mutual-dict", left_dict, "timeline.identity.right.left"),
+        ("mixed", mixed_mapping, "timeline.identity.list[0]"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("consumer", "path"),
+    [
+        (require_exact_timeline_identity_projection, "timeline.identity"),
+        (timeline_identity_hash, "timeline.identity"),
+        (timeline_identity_hex_digest, "timeline.identity"),
+    ],
+    ids=["validator", "timeline-hash", "timeline-hex"],
+)
+@pytest.mark.parametrize(
+    ("case_name", "value", "cycle_path"),
+    _cycle_cases(),
+    ids=lambda case: case[0] if isinstance(case, tuple) else str(case),
+)
+def test_timeline_identity_public_consumers_refuse_cycles(
+    consumer: Any,
+    path: str,
+    case_name: str,
+    value: Any,
+    cycle_path: str,
+) -> None:
+    del case_name
+    with pytest.raises(timeline_identity_module.TimelineIdentityProjectionError) as raised:
+        if consumer is require_exact_timeline_identity_projection:
+            consumer(value, path=path)
+        else:
+            consumer(value)
+    assert str(raised.value) == (
+        f"{TIMELINE_IDENTITY_PROJECTION_CYCLE_RULE_ID}: "
+        f"{cycle_path} must be an acyclic JSON tree"
+    )
+
+
+def test_cycle_refusal_keeps_first_walk_violation() -> None:
+    cycle: list[Any] = []
+    cycle.append(cycle)
+
+    with pytest.raises(timeline_identity_module.TimelineIdentityProjectionError) as raised:
+        timeline_identity_hash([1.5, cycle])
+    assert str(raised.value) == (
+        "core.timeline.identity_projection_scalar_shape.v1: "
+        "timeline.identity[0] must be an exact JSON scalar, list, or mapping"
+    )
+
+    with pytest.raises(timeline_identity_module.TimelineIdentityProjectionError) as raised:
+        timeline_identity_hash([cycle, 1.5])
+    assert str(raised.value) == (
+        f"{TIMELINE_IDENTITY_PROJECTION_CYCLE_RULE_ID}: "
+        "timeline.identity[0][0] must be an acyclic JSON tree"
+    )
+
+
+def test_cycle_refusal_preserves_injected_projection_error_signature() -> None:
+    value: list[Any] = []
+    value.append(value)
+    calls: list[tuple[str, str]] = []
+
+    def projection_error(*, path: str, expected: str) -> Any:
+        calls.append((path, expected))
+        raise RuntimeError("custom projection refusal")
+
+    with pytest.raises(RuntimeError, match="custom projection refusal"):
+        require_exact_timeline_identity_projection(
+            value,
+            path="timeline.identity",
+            _projection_error=projection_error,
+        )
+    assert calls == [("timeline.identity[0]", "an acyclic JSON tree")]
+
+
+def test_cycle_default_uses_captured_nominal_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    value: list[Any] = []
+    value.append(value)
+
+    def replacement(**_kwargs: Any) -> Any:
+        raise AssertionError("the captured default must remain the owner")
+
+    monkeypatch.setattr(timeline_identity_module, "timeline_identity_projection_error", replacement)
+    with pytest.raises(timeline_identity_module.TimelineIdentityProjectionError) as raised:
+        timeline_identity_module.require_exact_timeline_identity_projection(
+            value,
+            path="timeline.identity",
+        )
+    assert str(raised.value) == (
+        f"{TIMELINE_IDENTITY_PROJECTION_CYCLE_RULE_ID}: "
+        "timeline.identity[0] must be an acyclic JSON tree"
+    )
+
+
+def test_cycle_refusal_preserves_path_formatting() -> None:
+    value: list[Any] = []
+    value.append(value)
+    calls: list[str] = []
+
+    class Path(str):
+        def __format__(self, spec: str) -> str:
+            calls.append(spec)
+            return "formatted"
+
+    with pytest.raises(timeline_identity_module.TimelineIdentityProjectionError) as raised:
+        timeline_identity_hash(value, path=Path("timeline.identity"))
+    assert str(raised.value) == (
+        f"{TIMELINE_IDENTITY_PROJECTION_CYCLE_RULE_ID}: "
+        "formatted[0] must be an acyclic JSON tree"
+    )
+    assert calls == [""]
+
+
+def test_cycle_refusal_preserves_supplied_item_reader() -> None:
+    value: dict[str, Any] = {}
+    value["self"] = value
+    calls: list[dict[str, Any]] = []
+
+    def items(mapping: dict[str, Any]) -> Any:
+        calls.append(mapping)
+        return dict.items(mapping)
+
+    with pytest.raises(timeline_identity_module.TimelineIdentityProjectionError) as raised:
+        require_exact_timeline_identity_projection(
+            value,
+            path="timeline.identity",
+            _dict_items=items,
+        )
+    assert str(raised.value) == (
+        f"{TIMELINE_IDENTITY_PROJECTION_CYCLE_RULE_ID}: "
+        "timeline.identity.self must be an acyclic JSON tree"
+    )
+    assert calls == [value]
+
+
+def test_shared_nested_containers_are_not_cycles() -> None:
+    shared: dict[str, Any] = {"leaf": ["x", 0]}
+    value = [shared, {"nested": shared}, shared]
+    for production, oracle in _CONSUMERS[2:]:
+        _assert_same(value, production, oracle)
 
 
 def test_shared_exact_containers_retain_supported_bytes() -> None:
