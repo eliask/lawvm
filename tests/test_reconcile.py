@@ -1,10 +1,11 @@
 """Tests for the reconcile verb: replay-L1 vs oracle-L1 + divergence classes."""
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from lxml import etree
 
+from lawvm.provision_state import ProvisionStateRuntime
 from lawvm.tools import reconcile as rec
 
 _FIN_NS = "http://data.finlex.fi/schema/finlex"
@@ -431,3 +432,257 @@ class TestRenderAndJson:
         assert "⚠ DISAGREE (editorial)" in out
         assert "replay did NOT apply" not in out
         assert "snapshot cutoff" not in out
+
+
+class _FakeProvisionRuntime:
+    def __init__(self, payloads: dict[str, dict[str, Any]], statute_id: str = "2011/805") -> None:
+        self.statute_id = statute_id
+        self.payloads = payloads
+        self.calls: list[dict[str, Any]] = []
+
+    def resolve(
+        self,
+        *,
+        provision: str,
+        as_of: str,
+        jurisdiction: str,
+        query_type: str,
+        territory: str | None,
+        include_ir: bool,
+    ) -> dict[str, Any]:
+        self.calls.append(
+            {
+                "provision": provision,
+                "as_of": as_of,
+                "jurisdiction": jurisdiction,
+                "query_type": query_type,
+                "territory": territory,
+                "include_ir": include_ir,
+            }
+        )
+        return self.payloads[provision]
+
+
+def test_reconcile_batch_compiles_once_and_matches_standalone(monkeypatch):
+    selectors = ("chapter:3/section:1", "chapter:4/section:2")
+    payloads = {
+        selectors[0]: {
+            "statute_id": "2011/805",
+            "provision_status": "selected",
+            "version": {"effective": "2026-04-14", "content_state": "live"},
+            "source": {"statute_id": "2026/222"},
+            "text": {"rendered": "FIRST BODY", "available": True},
+        },
+        selectors[1]: {
+            "statute_id": "2011/805",
+            "provision_status": "selected",
+            "version": {"effective": "2026-05-01", "content_state": "live"},
+            "source": {"statute_id": "2026/333"},
+            "text": {"rendered": "SECOND BODY", "available": True},
+        },
+    }
+    oracles = {
+        selectors[0]: rec.OracleL1(text="FIRST BODY", available=True, basis="structural"),
+        selectors[1]: rec.OracleL1(text="SECOND BODY", available=True, basis="structural"),
+    }
+    compiled: list[_FakeProvisionRuntime] = []
+
+    def fake_compile(*, statute_id: str, status_stream: Any) -> _FakeProvisionRuntime:
+        assert statute_id == "2011/805"
+        assert status_stream is not None
+        runtime = _FakeProvisionRuntime(payloads)
+        compiled.append(runtime)
+        return runtime
+
+    def fake_oracle(
+        statute_id: str,
+        section_filter: str,
+        as_of: str,
+        at_amendment: str = "",
+    ) -> rec.OracleL1:
+        assert statute_id == "2011/805"
+        assert as_of == "2026-06-09"
+        return oracles[section_filter]
+
+    def fake_resolve(**kwargs: Any) -> dict[str, Any]:
+        return payloads[kwargs["provision"]]
+
+    monkeypatch.setattr("lawvm.provision_state.compile_provision_state_runtime", fake_compile)
+    monkeypatch.setattr(rec, "build_oracle_l1", fake_oracle)
+    batch = rec.reconcile_provisions(
+        statute_id="2011/805",
+        selectors=selectors,
+        as_of="2026-06-09",
+    )
+
+    assert len(compiled) == 1
+    assert [call["provision"] for call in compiled[0].calls] == list(selectors)
+    assert [result.replay_text for result in batch] == ["FIRST BODY", "SECOND BODY"]
+    assert [result.replay_source["statute_id"] for result in batch if result.replay_source] == [
+        "2026/222",
+        "2026/333",
+    ]
+
+    monkeypatch.setattr("lawvm.provision_state.resolve_provision_state", fake_resolve)
+    standalone = tuple(
+        rec.reconcile_provision(
+            statute_id="2011/805",
+            selector=selector,
+            as_of="2026-06-09",
+        )
+        for selector in selectors
+    )
+    assert [rec._result_to_jsonable(result) for result in batch] == [
+        rec._result_to_jsonable(result) for result in standalone
+    ]
+
+
+def test_reconcile_batch_json_has_named_envelope_and_unchanged_results(monkeypatch):
+    _patch_oracle(monkeypatch)
+    TestReconcileClassification()._patch_replay(
+        monkeypatch,
+        rendered="AMENDED MOM1 IN FORCE ADDED MOM2 IN FORCE",
+    )
+    result = rec.reconcile_provision(
+        statute_id="2011/805",
+        selector="chapter:3/section:1",
+        as_of="2026-06-09",
+    )
+    envelope = rec._batch_to_jsonable(
+        statute_id="2011/805",
+        as_of="2026-06-09",
+        query_type="in_force",
+        results=(result,),
+    )
+    assert set(envelope) == {"reconcile_batch"}
+    assert envelope["reconcile_batch"]["statute_id"] == "2011/805"
+    assert envelope["reconcile_batch"]["results"] == [rec._result_to_jsonable(result)]
+
+
+def test_reconcile_runtime_refuses_a_different_statute_subject():
+    runtime = _FakeProvisionRuntime({}, statute_id="2011/806")
+    with pytest.raises(ValueError, match="LAWVM_RECONCILE_RUNTIME_SUBJECT_MISMATCH"):
+        rec.reconcile_provision(
+            statute_id="2011/805",
+            selector="chapter:3/section:1",
+            as_of="2026-06-09",
+            runtime=cast(ProvisionStateRuntime, runtime),
+        )
+
+
+def test_reconcile_parser_accepts_repeatable_also():
+    from lawvm.tools.cli import _build_parser
+
+    args = _build_parser().parse_args(
+        [
+            "reconcile",
+            "2011/805",
+            "chapter:3/section:1",
+            "--also",
+            "chapter:4/section:2",
+            "--also",
+            "chapter:5/section:1",
+            "--as-of",
+            "2026-06-09",
+        ]
+    )
+    assert args.also == ["chapter:4/section:2", "chapter:5/section:1"]
+
+
+def test_reconcile_main_rejects_also_without_primary_selector(capsys):
+    with pytest.raises(SystemExit, match="2"):
+        rec.main(
+            type(
+                "Args",
+                (),
+                {
+                    "selector": "",
+                    "also": ["chapter:4/section:2"],
+                    "as_of": "2026-06-09",
+                    "query_type": "in_force",
+                    "jurisdiction": "fi",
+                    "statute_id": "2011/805",
+                    "json": False,
+                },
+            )()
+        )
+    assert "--also requires a primary selector" in capsys.readouterr().err
+
+
+def test_reconcile_cli_rejects_also_with_sweep(monkeypatch, capsys):
+    from lawvm.tools import cli
+
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "lawvm",
+            "reconcile",
+            "2009/1599",
+            "--sweep",
+            "--also",
+            "chapter:6/section:26",
+            "--as-of",
+            "2026-11-01",
+        ],
+    )
+    with pytest.raises(SystemExit, match="2"):
+        cli._main_impl()
+    assert "--also requires a selector" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("positionals", "diagnostic"),
+    [
+        (("2011/805",), "positional statute_id"),
+        (("2011/805", "chapter:3/section:1"), "positional selector"),
+    ],
+)
+def test_reconcile_cli_rejects_sweep_positionals(
+    monkeypatch, capsys, positionals, diagnostic
+):
+    from lawvm.tools import cli
+
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "lawvm",
+            "reconcile",
+            *positionals,
+            "--sweep",
+            "--sample",
+            "1",
+            "--as-of",
+            "2026-11-01",
+        ],
+    )
+    with pytest.raises(SystemExit, match="2"):
+        cli._main_impl()
+    assert diagnostic in capsys.readouterr().err
+
+
+def test_reconcile_cli_dispatches_valid_sweep_scope(monkeypatch):
+    from lawvm.tools import cli, reconcile_sweep
+
+    captured = []
+    monkeypatch.setattr(reconcile_sweep, "main", captured.append)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "lawvm",
+            "reconcile",
+            "--sweep",
+            "--statute",
+            "2011/805",
+            "--sample",
+            "1",
+            "--as-of",
+            "2026-11-01",
+        ],
+    )
+    cli._main_impl()
+    assert len(captured) == 1
+    assert captured[0].sweep is True
+    assert captured[0].statute == ["2011/805"]
+    assert captured[0].sample == 1
+    assert captured[0].statute_id == ""
+    assert captured[0].selector == ""

@@ -5138,6 +5138,10 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         help="provision selector, e.g. '§3:1'; omit to scan the whole statute",
     )
     reconcile_p.add_argument(
+        "--also", dest="also", action="append", default=[], metavar="ADDRESS",
+        help="reconcile another selector in the same replay runtime (repeatable; requires a selector)",
+    )
+    reconcile_p.add_argument(
         "--as-of", dest="as_of", metavar="DATE",
         help="PIT date (YYYY-MM-DD). Required; the wall-clock date is not used.",
     )
@@ -17593,6 +17597,26 @@ def _main_impl() -> None:
     elif args.command == "reconcile":
         _require_explicit_legal_as_of(args, command="reconcile")
         if getattr(args, "sweep", False):
+            if getattr(args, "also", ()):
+                print(
+                    "reconcile: --also requires a selector and cannot be used with --sweep",
+                    file=sys.stderr,
+                )
+                raise SystemExit(2)
+            positional_errors: list[str] = []
+            if getattr(args, "statute_id", ""):
+                positional_errors.append(
+                    "reconcile: --sweep does not accept positional statute_id; "
+                    "use --statute ID"
+                )
+            if getattr(args, "selector", ""):
+                positional_errors.append(
+                    "reconcile: --sweep does not accept positional selector"
+                )
+            if positional_errors:
+                for error in positional_errors:
+                    print(error, file=sys.stderr)
+                raise SystemExit(2)
             from lawvm.tools.reconcile_sweep import main as reconcile_sweep_main
 
             reconcile_sweep_main(args)

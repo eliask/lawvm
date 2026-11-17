@@ -41,6 +41,7 @@ from lawvm.core.selector import (
     to_locator_string,
 )
 from lawvm.finland.section_keys import _clean_section_text
+from lawvm.provision_state import ProvisionStateRuntime
 
 # Agree threshold — matches the existing dedup thresholds elsewhere in the tool.
 _AGREE_RATIO = 0.995
@@ -302,11 +303,16 @@ def reconcile_provision(
     query_type: str = "in_force",
     jurisdiction: str = "fi",
     at_amendment: str = "",
+    runtime: ProvisionStateRuntime | None = None,
 ) -> ReconcileResult:
     """Compute the replay-L1 vs oracle-L1 reconciliation for one provision."""
-    from lawvm.provision_state import resolve_provision_state
 
     as_of = _calendar_as_of(as_of)
+    if runtime is not None and runtime.statute_id != statute_id:
+        raise ValueError(
+            "LAWVM_RECONCILE_RUNTIME_SUBJECT_MISMATCH: runtime statute_id "
+            f"{runtime.statute_id!r} does not match requested statute_id {statute_id!r}"
+        )
 
     # The oracle consolidated resolver segments whole <section> elements, not
     # momentit. So reconcile compares at SECTION granularity on both sides. When
@@ -326,16 +332,28 @@ def reconcile_provision(
             f"({section_locator})."
         )
 
-    payload = resolve_provision_state(
-        statute_id=statute_id,
-        jurisdiction=jurisdiction,
-        provision=section_locator,
-        as_of=as_of,
-        query_type=query_type,
-        territory=None,
-        include_ir=False,
-        status_stream=sys.stderr,
-    )
+    if runtime is None:
+        from lawvm.provision_state import resolve_provision_state
+
+        payload = resolve_provision_state(
+            statute_id=statute_id,
+            jurisdiction=jurisdiction,
+            provision=section_locator,
+            as_of=as_of,
+            query_type=query_type,
+            territory=None,
+            include_ir=False,
+            status_stream=sys.stderr,
+        )
+    else:
+        payload = runtime.resolve(
+            provision=section_locator,
+            as_of=as_of,
+            jurisdiction=jurisdiction,
+            query_type=query_type,
+            territory=None,
+            include_ir=False,
+        )
     replay_status = payload.get("provision_status", "")
     text_block = payload.get("text") or {}
     replay_text = text_block.get("rendered", "") if replay_status == "selected" else ""
@@ -388,6 +406,53 @@ def reconcile_provision(
     )
 
 
+def reconcile_provisions(
+    *,
+    statute_id: str,
+    selectors: tuple[str, ...],
+    as_of: str,
+    query_type: str = "in_force",
+    jurisdiction: str = "fi",
+    at_amendment: str = "",
+) -> tuple[ReconcileResult, ...]:
+    """Reconcile several selectors against one replay-backed runtime."""
+
+    if not selectors:
+        raise ValueError("reconcile batch requires at least one selector")
+    as_of = _calendar_as_of(as_of)
+    if jurisdiction != "fi":
+        return tuple(
+            reconcile_provision(
+                statute_id=statute_id,
+                selector=selector,
+                as_of=as_of,
+                query_type=query_type,
+                jurisdiction=jurisdiction,
+                at_amendment=at_amendment,
+            )
+            for selector in selectors
+        )
+
+    from lawvm.provision_state import compile_provision_state_runtime
+
+    runtime = compile_provision_state_runtime(
+        statute_id=statute_id,
+        status_stream=sys.stderr,
+    )
+    return tuple(
+        reconcile_provision(
+            statute_id=statute_id,
+            selector=selector,
+            as_of=as_of,
+            query_type=query_type,
+            jurisdiction=jurisdiction,
+            at_amendment=at_amendment,
+            runtime=runtime,
+        )
+        for selector in selectors
+    )
+
+
 def _result_to_jsonable(r: ReconcileResult) -> dict[str, Any]:
     return {
         "selector": r.selector,
@@ -418,6 +483,25 @@ def _result_to_jsonable(r: ReconcileResult) -> dict[str, Any]:
             "cutoff_date": r.oracle.cutoff_date,
             "oracle_version_amendment_id": r.oracle.oracle_version_amendment_id,
         },
+    }
+
+
+def _batch_to_jsonable(
+    *,
+    statute_id: str,
+    as_of: str,
+    query_type: str,
+    results: tuple[ReconcileResult, ...],
+) -> dict[str, Any]:
+    """Wrap unchanged per-selector results in a named batch envelope."""
+
+    return {
+        "reconcile_batch": {
+            "statute_id": statute_id,
+            "as_of": as_of,
+            "query_type": query_type,
+            "results": [_result_to_jsonable(result) for result in results],
+        }
     }
 
 
@@ -492,8 +576,23 @@ def _render_human(r: ReconcileResult) -> str:
     return "\n".join(lines)
 
 
+def _render_batch_human(
+    *,
+    statute_id: str,
+    as_of: str,
+    results: tuple[ReconcileResult, ...],
+) -> str:
+    """Render a named batch header followed by unchanged result renderings."""
+
+    lines = [f"{statute_id} reconcile batch @ {as_of} ({len(results)} selectors)"]
+    for result in results:
+        lines.extend(("", _render_human(result)))
+    return "\n".join(lines)
+
+
 def main(args: Any) -> None:
     selector = getattr(args, "selector", "") or ""
+    also_selectors = tuple(getattr(args, "also", ()) or ())
     try:
         as_of = _calendar_as_of(str(getattr(args, "as_of", "") or ""))
     except ValueError as exc:
@@ -512,7 +611,47 @@ def main(args: Any) -> None:
         raise SystemExit(2)
 
     if not selector:
+        if also_selectors:
+            print(
+                "ERROR: reconcile --also requires a primary selector",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
         _run_statute_scope(args, as_of, query_type)
+        return
+
+    selectors = (selector, *also_selectors)
+    if len(selectors) > 1:
+        results = reconcile_provisions(
+            statute_id=args.statute_id,
+            selectors=selectors,
+            as_of=as_of,
+            query_type=query_type,
+            jurisdiction=jurisdiction,
+            at_amendment=getattr(args, "at_amendment", "") or "",
+        )
+        if getattr(args, "json", False):
+            print(
+                json.dumps(
+                    _batch_to_jsonable(
+                        statute_id=args.statute_id,
+                        as_of=as_of,
+                        query_type=query_type,
+                        results=results,
+                    ),
+                    ensure_ascii=False,
+                    indent=2,
+                    default=str,
+                )
+            )
+        else:
+            print(
+                _render_batch_human(
+                    statute_id=args.statute_id,
+                    as_of=as_of,
+                    results=results,
+                )
+            )
         return
 
     result = reconcile_provision(
