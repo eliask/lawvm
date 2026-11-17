@@ -18289,14 +18289,13 @@ def test_pre_create_amendment_chapters_keeps_part_scope_for_same_label_chapters(
     assert "2" in part_5_chapters
 
 
-def test_pre_create_amendment_chapters_skips_duplicate_of_relocated_unique_chapter() -> None:
-    """A globally-unique chapter scoped under a relabelled part is not duplicated.
+def test_pre_create_amendment_chapters_withholds_cross_part_unique_chapter() -> None:
+    """An explicit part does not widen to a unique chapter in another part.
 
-    Continuous-numbering statutes (e.g. Kirkkolaki 1993/1054) keep each chapter
-    label tree-wide unique. When an amendment re-presents such a chapter under a
-    relabelled part scope — a container for sparse section amendments, not an
-    explicit ``uusi N luku`` insert — pre-creation must recognise the existing
-    chapter and skip rather than seed a second instance under the new part.
+    A source wrapper may be a relabelled presentation of an existing chapter,
+    but this helper has no typed relocation witness.  It therefore preserves
+    the missing exact binding instead of treating the other part as a match or
+    seeding a duplicate there.
     """
     state = ReplayState(
         ir=IRNode(
@@ -18352,9 +18351,7 @@ def test_pre_create_amendment_chapters_skips_duplicate_of_relocated_unique_chapt
     result = _pre_create_amendment_chapters(state, muutos_body_el, "2003/1274")
     new_state = result.state
 
-    assert result.created_refs == (), (
-        "Globally-unique chapter:22 must not be duplicated under the relabelled part"
-    )
+    assert result.created_refs == ()
     ch22_paths = tree_find_all(new_state.ir, "chapter", "22")
     assert len(ch22_paths) == 1, f"Expected exactly one chapter:22, got {ch22_paths}"
     assert ch22_paths[0][0] == ("part", "5"), (

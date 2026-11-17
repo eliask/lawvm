@@ -244,6 +244,74 @@ def test_named_source_part_and_duplicate_parent_withhold_the_move() -> None:
     assert residual.owning_op_ids == ("transfer_1_7_16",)
 
 
+def test_explicit_source_part_does_not_use_unique_chapter_from_other_part() -> None:
+    rop = _resolved(
+        "scoped_insert",
+        "16",
+        "9",
+        part="1",
+        move_from="7",
+    )
+    state = _state(_part("2", _chapter("9", _section("1", "OTHERPART"))))
+
+    result = precreate_apply_chapters(
+        _request(
+            state,
+            [rop],
+            (SourceChapter("1", "9", ("16",)),),
+            "muutetaan I osan 7 luvun 16 § seuraavasti:",
+        )
+    )
+
+    assert result.state.ir == state.ir
+    assert result.real_chapter_refs == ()
+    assert result.membership_migrations == ()
+
+
+def test_explicit_source_part_with_missing_parent_stays_uncreated() -> None:
+    rop = _resolved(
+        "missing_part",
+        "16",
+        "9",
+        part="1",
+        move_from="7",
+    )
+    state = _state(_part("2", _chapter("8")))
+
+    result = precreate_apply_chapters(
+        _request(
+            state,
+            [rop],
+            (SourceChapter("1", "9", ("16",)),),
+            "muutetaan I osan 7 luvun 16 § seuraavasti:",
+        )
+    )
+
+    assert result.state.ir == state.ir
+    assert result.real_chapter_refs == ()
+
+
+def test_unscoped_duplicate_chapter_does_not_select_first_part() -> None:
+    rop = _resolved("ambiguous_unscoped", "16", "9", move_from="7")
+    state = _state(
+        _part("1", _chapter("9", _section("1", "FIRST"))),
+        _part("2", _chapter("9", _section("1", "SECOND"))),
+    )
+
+    result = precreate_apply_chapters(
+        _request(
+            state,
+            [rop],
+            (SourceChapter("", "9", ("16",)),),
+            "muutetaan 7 luvun 16 § seuraavasti:",
+        )
+    )
+
+    assert result.state.ir == state.ir
+    assert result.real_chapter_refs == ()
+    assert result.membership_migrations == ()
+
+
 def test_typed_source_chapter_is_not_recovered_from_a_different_occupant() -> None:
     rop = _resolved("typed_transfer_7_16", "16", "9", move_from="7")
     result = precreate_apply_chapters(
@@ -595,6 +663,111 @@ def test_roman_transfer_does_not_choose_an_unrelated_first_part(strict: bool) ->
         finding.kind == "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED"
         for finding in applied.findings
     )
+
+
+@pytest.mark.parametrize("wrong_part", ["1", "3"], ids=["first_part", "last_part"])
+@pytest.mark.parametrize("wrong_destination_text", [None, "WRONG"], ids=["empty", "occupied"])
+@pytest.mark.parametrize("explicit_destination", [False, True], ids=["inherited_part", "typed_part"])
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize("with_failure_sink", [False, True], ids=["no_sink", "sink"])
+def test_part_scoped_transfer_never_widens_to_wrong_part_chapter(
+    wrong_part: str,
+    wrong_destination_text: str | None,
+    explicit_destination: bool,
+    strict: bool,
+    with_failure_sink: bool,
+) -> None:
+    operation_pair: tuple[AmendmentOp, ResolvedOp] | None = None
+    if explicit_destination:
+        transfer = _resolved(
+            "explicit_destination_part",
+            "16",
+            "9",
+            part="2",
+            destination_part="2",
+            action=StructuralAction.REPLACE,
+            op_type=OpType.REPLACE,
+        )
+        operation_pair = (transfer.op, transfer)
+    wrong_chapter = _chapter("9")
+    if wrong_destination_text is not None:
+        wrong_chapter = _chapter("9", _section("16", wrong_destination_text))
+    failures: list[FailedOp] | None = [] if with_failure_sink else None
+    applied = _apply_roman_transfer(
+        _state(
+            _part(wrong_part, wrong_chapter),
+            _part("2", _chapter("7", _section("16", "SOURCE"))),
+        ),
+        strict=strict,
+        failed_ops_out=failures,
+        operation_pair=operation_pair,
+    )
+
+    assert applied.failures == ()
+    assert applied.state.find_section_path("16", "7", "2") is None
+    unrelated = applied.state.find_section_path("16", "9", wrong_part)
+    if wrong_destination_text is None:
+        assert unrelated is None
+    else:
+        assert unrelated is not None
+        unrelated_node = applied.state.resolve(unrelated)
+        assert unrelated_node is not None
+        assert unrelated_node.text == wrong_destination_text
+    destination = applied.state.find_section_path("16", "9", "2")
+    assert destination is not None
+    destination_node = applied.state.resolve(destination)
+    assert destination_node is not None
+    assert destination_node.text == "CREATED"
+    moves = [event for event in applied.migration_events if event.kind == "move"]
+    assert [(event.from_address.path, event.to_address.path) for event in moves] == [
+        (
+            (("part", "2"), ("chapter", "7"), ("section", "16")),
+            (("part", "2"), ("chapter", "9"), ("section", "16")),
+        )
+    ]
+    if with_failure_sink:
+        assert failures == []
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize("with_failure_sink", [False, True], ids=["no_sink", "sink"])
+def test_typed_transfer_with_missing_destination_part_withholds_without_widening(
+    strict: bool,
+    with_failure_sink: bool,
+) -> None:
+    transfer = _resolved(
+        "missing_destination_part",
+        "16",
+        "9",
+        part="2",
+        destination_part="3",
+        action=StructuralAction.REPLACE,
+        op_type=OpType.REPLACE,
+    )
+    source_xml = (
+        '<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        "<part><num>III osa</num><chapter><num>9 luku</num>"
+        "<section><num>16 §</num><content><p>CREATED</p></content>"
+        "</section></chapter></part></body>"
+    )
+    state = _state(_part("2", _chapter("7", _section("16", "SOURCE"))))
+    failures: list[FailedOp] | None = [] if with_failure_sink else None
+    applied = _apply_roman_transfer(
+        state,
+        strict=strict,
+        failed_ops_out=failures,
+        operation_pair=(transfer.op, transfer),
+        source_xml_text=source_xml,
+    )
+
+    assert applied.state.ir == state.ir
+    assert not [event for event in applied.migration_events if event.kind == "move"]
+    if with_failure_sink:
+        assert [failure.reason_code for failure in failures or ()] == [
+            "required_chapter_transfer_unresolved"
+        ]
+    else:
+        assert applied.failures == ()
 
 
 def test_explicit_typed_destination_part_survives_full_apply() -> None:

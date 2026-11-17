@@ -814,19 +814,11 @@ def _globally_unique_chapter_path(
     state: "ReplayState",
     chapter_label: str,
 ) -> tuple[tuple[str, str], ...] | None:
-    """Return the chapter path iff exactly one chapter carries this label tree-wide.
+    """Return a path only when exactly one chapter carries this label tree-wide.
 
-    Statutes whose chapters are numbered continuously across parts (e.g.
-    Kirkkolaki) keep each chapter label globally unique. When an amendment
-    declares such a chapter under a relabelled part scope, the part-scoped
-    lookup misses even though the chapter already exists under its original
-    part — pre-creating it would duplicate the chapter. A single tree-wide
-    match means the part-scoped declaration refers to that same chapter, so it
-    is returned instead of seeding a duplicate.
-
-    Per-part chapter-restart statutes (the same ``1 luku`` under several osat)
-    yield more than one match and fall through to ``None``, preserving the
-    legitimately distinct per-part chapters.
+    Callers use this census to recognize an existing chapter outside an
+    explicit scope.  It is never itself an explicit-scope match: the caller
+    must preserve that scope or emit its existing withholding/residual.
     """
     matches = _tops.find_all(
         state.ir, "chapter", chapter_label, label_index=state.provision_index
@@ -836,28 +828,72 @@ def _globally_unique_chapter_path(
     return None
 
 
-def _find_existing_chapter_path(
+def _find_scoped_chapter_path(
     state: "ReplayState",
     chapter_label: str,
     part_label: str,
 ) -> tuple[tuple[str, str], ...] | None:
-    if part_label:
-        part_path = find_unique_part_path(
-            state.ir,
-            part_label,
-            provision_index=state.provision_index,
-        )
-        if part_path is not None:
-            chapter_key = ("chapter", _tops.normalized_label_key(chapter_label))
-            for chapter_path in (state.provision_index[chapter_key] if chapter_key in state.provision_index else []):
-                if len(chapter_path) > len(part_path) and chapter_path[: len(part_path)] == part_path:
-                    return tuple(chapter_path)
-        # The part-scoped lookup missed. Before seeding a duplicate, treat a
-        # globally-unique existing chapter as the same unit relocated under a
-        # relabelled part (continuous-numbering statutes); only fall through to
-        # creation when the label is genuinely absent or per-part ambiguous.
-        return _globally_unique_chapter_path(state, chapter_label)
-    return state.find("chapter", chapter_label)
+    """Find a chapter without widening an explicit part scope.
+
+    An explicit part is a legal-address binding.  A tree-wide chapter match
+    cannot satisfy that binding, even when the label happens to be unique.
+    An unscoped source declaration is usable only when its chapter label is
+    globally unique; duplicate labels remain unresolved instead of selecting
+    the first tree occurrence.
+    """
+    matches = _chapter_paths_in_part(state, chapter_label, part_label)
+    return tuple(matches[0]) if len(matches) == 1 else None
+
+
+def _chapter_paths_in_part(
+    state: "ReplayState",
+    chapter_label: str,
+    part_label: str,
+) -> tuple[tuple[tuple[str, str], ...], ...]:
+    """Return all normalized chapter paths in one explicit part scope."""
+    if not part_label:
+        chapter_key = ("chapter", _tops.normalized_label_key(chapter_label))
+        return tuple(state.provision_index.get(chapter_key, ()))
+    part_path = find_unique_part_path(
+        state.ir,
+        part_label,
+        provision_index=state.provision_index,
+    )
+    if part_path is None:
+        return ()
+    chapter_key = ("chapter", _tops.normalized_label_key(chapter_label))
+    return tuple(
+        chapter_path
+        for chapter_path in state.provision_index.get(chapter_key, ())
+        if len(chapter_path) > len(part_path)
+        and chapter_path[: len(part_path)] == part_path
+    )
+
+
+def _globally_unique_chapter_conflicts_with_part(
+    state: "ReplayState",
+    chapter_label: str,
+    part_label: str,
+) -> bool:
+    """Report a unique same-label chapter outside an explicit source part.
+
+    This is an absence guard, not a recovery lookup.  Without a typed
+    source-bound relocation witness, a unique chapter in another part cannot
+    satisfy the explicit part; callers preserve the missing exact binding.
+    """
+    if not part_label:
+        return False
+    existing = _globally_unique_chapter_path(state, chapter_label)
+    if existing is None:
+        return False
+    part_path = find_unique_part_path(
+        state.ir,
+        part_label,
+        provision_index=state.provision_index,
+    )
+    return part_path is None or not (
+        len(existing) > len(part_path) and existing[: len(part_path)] == part_path
+    )
 
 
 def state_has_scoped_chapter(
@@ -865,21 +901,7 @@ def state_has_scoped_chapter(
     part_label: str,
     chapter_label: str,
 ) -> bool:
-    if part_label:
-        part_path = find_unique_part_path(
-            state.ir,
-            part_label,
-            provision_index=state.provision_index,
-        )
-        if part_path is None:
-            return False
-        chapter_key = ("chapter", _tops.normalized_label_key(chapter_label))
-        return any(
-            len(chapter_path) > len(part_path)
-            and chapter_path[: len(part_path)] == part_path
-            for chapter_path in (state.provision_index[chapter_key] if chapter_key in state.provision_index else [])
-        )
-    return state.find("chapter", chapter_label) is not None
+    return _find_scoped_chapter_path(state, chapter_label, part_label) is not None
 
 
 def precreate_apply_chapters(
@@ -983,7 +1005,7 @@ def precreate_apply_chapters(
         request.amendment_id,
         source_chapters,
         required_labels=required_real_chapters,
-        inherited_destination_refs=frozenset(
+        typed_destination_refs=frozenset(
             destination
             for destination in move_destinations.values()
             if destination[0]
@@ -994,6 +1016,11 @@ def precreate_apply_chapters(
         request.amendment_id,
         source_pseudo_chapters,
         label_occurrences=source_chapter_label_occurrences,
+        typed_destination_refs=frozenset(
+            destination
+            for destination in move_destinations.values()
+            if destination[0]
+        ),
     )
     (
         migrated_state,
@@ -1695,7 +1722,11 @@ def _migrate_flat_sections_into_source_chapters(
                     )
                 )
             continue
-        chapter_path = _find_existing_chapter_path(state, chapter_label, part_label)
+        chapter_path = _find_scoped_chapter_path(
+            state,
+            chapter_label,
+            part_label,
+        )
         if chapter_path is None:
             if move_destination is not None or matching_transfer_ops:
                 residuals.append(
@@ -1729,7 +1760,7 @@ def _migrate_flat_sections_into_source_chapters(
             continue
         without_section = _tops.remove_at_required(state.ir, from_path)
         after_remove = state.with_ir(without_section)
-        chapter_path_after_remove = _find_existing_chapter_path(
+        chapter_path_after_remove = _find_scoped_chapter_path(
             after_remove,
             chapter_label,
             part_label,
@@ -1780,21 +1811,21 @@ def _chapter_insert_parent(
     *,
     part_label: str,
     chapter_label: str,
-) -> tuple[tuple[str, str], ...]:
-    part_path = (
-        find_unique_part_path(
+) -> tuple[tuple[str, str], ...] | None:
+    if part_label:
+        part_path = find_unique_part_path(
             state.ir,
             part_label,
             provision_index=state.provision_index,
         )
-        if part_label
-        else None
-    )
-    if part_path is not None:
-        return tuple(part_path)
-    family = _tops.find_family(state.ir, "chapter", chapter_label)
-    if family is not None:
-        return family[:-1]
+        return tuple(part_path) if part_path is not None else None
+
+    chapter_paths = _chapter_paths_in_part(state, chapter_label, "")
+    if len(chapter_paths) > 1:
+        return None
+    if len(chapter_paths) == 1:
+        return tuple(chapter_paths[0][:-1])
+
     # A source-declared chapter can be new to the live tree while its statute
     # already has part containers (the FI-SV lane exposes this for 3a/13a in
     # 1994/1486).  Reuse the existing FI structural parent resolver instead of
@@ -1812,7 +1843,7 @@ def _pre_create_source_chapters(
     source_chapters: tuple[SourceChapter, ...],
     *,
     required_labels: set[tuple[str, str]] | None = None,
-    inherited_destination_refs: frozenset[tuple[str, str]] = frozenset(),
+    typed_destination_refs: frozenset[tuple[str, str]] = frozenset(),
 ) -> PrecreatedChaptersResult:
     """Pre-create real chapter nodes from typed amendment source declarations."""
     created_refs: list[ChapterRef] = []
@@ -1825,7 +1856,7 @@ def _pre_create_source_chapters(
         if not part_label:
             inherited_parts = {
                 part
-                for part, label in inherited_destination_refs
+                for part, label in typed_destination_refs
                 if label == ch_label and part
             }
             if len(inherited_parts) == 1:
@@ -1833,7 +1864,21 @@ def _pre_create_source_chapters(
         chapter_ref = (part_label, ch_label)
         if required_labels is not None and chapter_ref not in required_labels:
             continue
-        if _find_existing_chapter_path(state, ch_label, part_label) is not None:
+        typed_destination = chapter_ref in typed_destination_refs
+        if _chapter_paths_in_part(state, ch_label, part_label):
+            continue
+        if not typed_destination and _globally_unique_chapter_conflicts_with_part(
+            state,
+            ch_label,
+            part_label,
+        ):
+            continue
+        parent_path = _chapter_insert_parent(
+            state,
+            part_label=part_label,
+            chapter_label=ch_label,
+        )
+        if parent_path is None:
             continue
         num_text = source_chapter.num_text or f"{ch_label} luku"
         ch_children: list[IRNode] = [IRNode(kind=IRNodeKind.NUM, text=num_text)]
@@ -1843,7 +1888,7 @@ def _pre_create_source_chapters(
         state = state.with_ir(
             _tops.insert_sorted(
                 state.ir,
-                _chapter_insert_parent(state, part_label=part_label, chapter_label=ch_label),
+                parent_path,
                 new_ch,
             )
         )
@@ -1877,20 +1922,27 @@ def _pre_create_amendment_chapters(
         chapter_ref = (part_label, ch_label)
         if required_labels is not None and chapter_ref not in required_labels:
             continue
-        if _find_existing_chapter_path(state, ch_label, part_label) is not None:
+        if _chapter_paths_in_part(state, ch_label, part_label):
+            continue
+        if _globally_unique_chapter_conflicts_with_part(
+            state,
+            ch_label,
+            part_label,
+        ):
             continue
         ch_heading = ch_el.find("{*}heading")
         ch_children: list[IRNode] = [IRNode(kind=IRNodeKind.NUM, text=ch_num.text.strip())]
         if ch_heading is not None and ch_heading.text:
             ch_children.append(IRNode(kind=IRNodeKind.HEADING, text=ch_heading.text.strip()))
         new_ch = IRNode(kind=IRNodeKind.CHAPTER, label=ch_label, children=tuple(ch_children))
-        state = state.with_ir(
-            _tops.insert_sorted(
-                state.ir,
-                _chapter_insert_parent(state, part_label=part_label, chapter_label=ch_label),
-                new_ch,
-            )
+        parent_path = _chapter_insert_parent(
+            state,
+            part_label=part_label,
+            chapter_label=ch_label,
         )
+        if parent_path is None:
+            continue
+        state = state.with_ir(_tops.insert_sorted(state.ir, parent_path, new_ch))
         created_refs.append(ChapterRef(part_label=part_label, chapter_label=ch_label))
         logger.debug("  [%s] uncovered chapter CREATE %s/%s", amendment_id, part_label or "-", ch_label)
     return PrecreatedChaptersResult(state=state, created_refs=tuple(created_refs))
@@ -1902,6 +1954,7 @@ def _pre_create_source_pseudo_marker_chapters(
     source_pseudo_chapters: tuple[SourcePseudoChapter, ...],
     *,
     label_occurrences: dict[str, int] | None = None,
+    typed_destination_refs: frozenset[tuple[str, str]] = frozenset(),
 ) -> PrecreatedChaptersResult:
     """Pre-create pseudo-marker chapters from typed amendment source declarations."""
     created_refs: list[ChapterRef] = []
@@ -1912,6 +1965,14 @@ def _pre_create_source_pseudo_marker_chapters(
         if not pseudo_label:
             continue
         part_label = source_pseudo.part_label
+        if not part_label:
+            inherited_parts = {
+                part
+                for part, label in typed_destination_refs
+                if label == pseudo_label and part
+            }
+            if len(inherited_parts) == 1:
+                part_label = next(iter(inherited_parts))
         if label_occurrences is not None:
             occurrence_count = label_occurrences.get(pseudo_label, 0)
             if occurrence_count > 1:
@@ -1931,15 +1992,29 @@ def _pre_create_source_pseudo_marker_chapters(
                     )
                 )
                 continue
-        if _find_existing_chapter_path(state, pseudo_label, part_label) is not None:
+        typed_destination = (part_label, pseudo_label) in typed_destination_refs
+        if _chapter_paths_in_part(state, pseudo_label, part_label):
+            continue
+        if not typed_destination and _globally_unique_chapter_conflicts_with_part(
+            state,
+            pseudo_label,
+            part_label,
+        ):
             continue
         raw_num = source_pseudo.num_text or f"{pseudo_label} luku"
         ch_children: list[IRNode] = [IRNode(kind=IRNodeKind.NUM, text=raw_num)]
         new_ch = IRNode(kind=IRNodeKind.CHAPTER, label=pseudo_label, children=tuple(ch_children))
+        parent_path = _chapter_insert_parent(
+            state,
+            part_label=part_label,
+            chapter_label=pseudo_label,
+        )
+        if parent_path is None:
+            continue
         state = state.with_ir(
             _tops.insert_sorted(
                 state.ir,
-                _chapter_insert_parent(state, part_label=part_label, chapter_label=pseudo_label),
+                parent_path,
                 new_ch,
             )
         )
@@ -1982,14 +2057,27 @@ def _pre_create_pseudo_marker_chapters(
             if not pseudo_label:
                 continue
             part_label = _part_label_for_element(child)
-            if _find_existing_chapter_path(state, pseudo_label, part_label) is not None:
+            if _chapter_paths_in_part(state, pseudo_label, part_label):
+                continue
+            if _globally_unique_chapter_conflicts_with_part(
+                state,
+                pseudo_label,
+                part_label,
+            ):
                 continue
             ch_children: list[IRNode] = [IRNode(kind=IRNodeKind.NUM, text=raw_num)]
             new_ch = IRNode(kind=IRNodeKind.CHAPTER, label=pseudo_label, children=tuple(ch_children))
+            parent_path = _chapter_insert_parent(
+                state,
+                part_label=part_label,
+                chapter_label=pseudo_label,
+            )
+            if parent_path is None:
+                continue
             state = state.with_ir(
                 _tops.insert_sorted(
                     state.ir,
-                    _chapter_insert_parent(state, part_label=part_label, chapter_label=pseudo_label),
+                    parent_path,
                     new_ch,
                 )
             )

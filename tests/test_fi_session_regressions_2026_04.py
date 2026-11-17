@@ -3254,11 +3254,10 @@ def test_precreate_ambiguous_chapter_heading_keeps_flat_sections_and_accounts() 
 
 
 def test_precreate_chapterization_without_unique_source_section_path_is_accounted() -> None:
-    """A live label with competing paths outside the new chapter is a residual."""
+    """An explicit source part with no live parent stays withheld."""
     from lxml import etree
 
     from lawvm.finland.amendment_chapter_precreate import (
-        ChapterMembershipSkipReason,
         PrecreateApplyChaptersRequest,
         precreate_apply_chapters,
         source_chapters_from_tree,
@@ -3303,17 +3302,8 @@ def test_precreate_chapterization_without_unique_source_section_path_is_accounte
     )
 
     assert result.membership_migrations == ()
-    assert result.state.find_chapter("5b") is not None
-    assert [
-        residual.reason for residual in result.membership_residuals
-    ] == [ChapterMembershipSkipReason.AMBIGUOUS_SOURCE_SECTION_PATH]
-    residual = result.membership_residuals[0]
-    assert (residual.section_label, residual.part_label, residual.chapter_label) == (
-        "29e",
-        "1",
-        "5b",
-    )
-    assert residual.reason_code == "ambiguous_source_section_path"
+    assert result.state.find_chapter("5b") is None
+    assert result.membership_residuals == ()
 
 
 def test_precreate_pseudo_chapter_counts_as_competing_scope() -> None:
@@ -3637,7 +3627,7 @@ def test_precreate_required_chapter_shell_with_repeated_source_label_is_withheld
 
 
 def test_precreate_required_chapter_shell_binds_target_qualified_part() -> None:
-    """An operation target that names the part may bind one of two declarations."""
+    """A target part without a live parent is not widened to another scope."""
     from lxml import etree
 
     from lawvm.finland.amendment_chapter_precreate import (
@@ -3692,20 +3682,13 @@ def test_precreate_required_chapter_shell_binds_target_qualified_part() -> None:
         )
     )
 
-    assert [
-        (ref.part_label, ref.chapter_label) for ref in result.real_chapter_refs
-    ] == [("1", "5b")]
-    assert result.state.find_chapter("5b") is not None
-    bound = [
-        residual
-        for residual in result.membership_residuals
-        if residual.chapter_label == "5b"
-        and residual.reason
-        is ChapterMembershipSkipReason.TARGET_BOUND_CHAPTER_DECLARATION
-    ]
-    assert len(bound) == 1
-    assert bound[0].part_label == "1"
-    assert "competing owners=1/5b,-/5b" in bound[0].detail
+    assert result.real_chapter_refs == ()
+    assert result.state.find_chapter("5b") is None
+    assert len(result.membership_residuals) == 1
+    residual = result.membership_residuals[0]
+    assert residual.reason is ChapterMembershipSkipReason.TARGET_BOUND_CHAPTER_DECLARATION
+    assert residual.part_label == "1"
+    assert residual.chapter_label == "5b"
 
 
 def test_precreate_ambiguous_move_without_live_destination_payload_is_accounted() -> None:
@@ -3921,11 +3904,12 @@ def test_chapter_membership_residual_projects_a_blocking_finding() -> None:
 
 
 def test_chapter_membership_residual_reaches_the_production_apply_ledger() -> None:
-    """A real apply run carries the withheld precreate candidate to findings."""
+    """A typed withheld transfer reaches the production apply ledger."""
     from lxml import etree
 
     from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
     from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
+    from lawvm.finland.johtolause import extract_legal_ops
     from lawvm.finland.source_model import AmendmentSourceModel
     from lawvm.finland.statute import StatuteContext
 
@@ -3935,13 +3919,28 @@ def test_chapter_membership_residual_reaches_the_production_apply_ledger() -> No
             _chapter("9"),
         )
     )
+    transfer_clause = (
+        "muutetaan 6 luvun 1 a §, joka samalla siirretään 9 lukuun "
+        "seuraavasti:"
+    )
+    lo = extract_legal_ops(transfer_clause)[0]
+    op = AmendmentOp.from_lo(lo, 0)[0]
+    resolved = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1a",
+        target_chapter="6",
+        target_address=lo.target,
+    )
     muutos_tree = etree.fromstring(
         """
         <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
           <act>
             <body>
               <chapter>
-                <num>9 luku</num>
+                <num>8 luku</num>
                 <section><num>1 §</num></section>
               </chapter>
             </body>
@@ -3950,8 +3949,11 @@ def test_chapter_membership_residual_reaches_the_production_apply_ledger() -> No
         """
     )
     findings: list[Finding] = []
+    failed_ops = []
+    lo_ops = []
+    mutation_events = []
 
-    _apply_ops_to_tree_typed(
+    output_state = _apply_ops_to_tree_typed(
         ApplyOpsRequest(
             state=state,
             ctx=StatuteContext(
@@ -3960,13 +3962,10 @@ def test_chapter_membership_residual_reaches_the_production_apply_ledger() -> No
                 base_ir=state.ir,
                 base_xml_bytes=b"<akomaNtoso/>",
             ),
-            resolved=[],
-            ops=[],
+            resolved=[resolved],
+            ops=[op],
             source_model=AmendmentSourceModel.from_tree(muutos_tree),
-            johto=(
-                "muutetaan 1 a §, joka samalla siirretään 9 lukuun "
-                "seuraavasti:"
-            ),
+            johto=transfer_clause,
             amendment_id="2025/909",
             source_title="Synthetic amendment",
             amendment_issue_date=dt.date(2025, 9, 9),
@@ -3977,10 +3976,10 @@ def test_chapter_membership_residual_reaches_the_production_apply_ledger() -> No
             vts_ops_enrich_done=False,
         ),
         ApplyOpsSinks(
-            lo_ops_out=[],
-            failed_ops_out=[],
+            lo_ops_out=lo_ops,
+            failed_ops_out=failed_ops,
             source_pathologies_out=[],
-            mutation_events_out=[],
+            mutation_events_out=mutation_events,
             findings_out=findings,
         ),
     )
@@ -3995,6 +3994,12 @@ def test_chapter_membership_residual_reaches_the_production_apply_ledger() -> No
     assert residual_findings[0].detail["reason_code"] == (
         "move_destination_not_bound"
     )
+    assert output_state is state
+    assert lo_ops == []
+    assert mutation_events == []
+    assert [failure.reason_code for failure in failed_ops] == [
+        "required_chapter_transfer_unresolved"
+    ]
 
 
 def test_chapter_membership_residual_without_findings_sink_fails_loud() -> None:
