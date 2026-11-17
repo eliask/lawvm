@@ -972,18 +972,65 @@ def test_jsonl_physical_lines_keep_positions_and_parse_errors(
     assert isinstance(refused.value.__cause__, json.JSONDecodeError)
 
 
-@pytest.mark.parametrize("invalid_line", (" ", "\t", "\u0085", '{}\r{}'))
-def test_jsonl_skips_only_empty_physical_records(tmp_path: Path, invalid_line: str) -> None:
+@pytest.mark.parametrize("terminator", ("\n", "\r\n"))
+@pytest.mark.parametrize("kind", ("official", "overlay"))
+def test_jsonl_whitespace_only_lines_preserve_records_positions_and_correction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, terminator: str,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    (finland / _RECORD_NAMES["source_defect"]).write_text("", encoding="utf-8")
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    if kind == "overlay":
+        _write_correction_record(finland, "official", _correction_record("official"))
+    first = _correction_record(kind)
+    second = _correction_record(kind)
+    second.update(stable_id="other#0", amendment_id="124/2020")
+    path = finland / _RECORD_NAMES[kind]
+    content = terminator.join((" ", json.dumps(first), " \t\u0085\v\f ", json.dumps(second), "\t", ""))
+    path.write_bytes(content.encode("utf-8"))
+    load = (corrigendum_records.load_official_records if kind == "official"
+            else corrigendum_records.load_retry_overlay_records)
+    assert load(path) == [first, second]
+    assert list(corrigendum_records.read_correction_jsonl(path, effect="test")) == [
+        ("line 2", first), ("line 4", second),
+    ]
+    result = corrigendum.apply_amendment_source_corrections(
+        b"<body><p>old text</p></body>", "2020/123"
+    )
+    expected = b"official text" if kind == "official" else b"overlaid text"
+    assert b"<p>" + expected + b"</p>" in result.source_bytes
+    assert b"old text" not in result.source_bytes
+    assert result.body_patch_op_ids == ("body_patch/2020/123/0",)
+    path.write_bytes((content + "{" + terminator).encode("utf-8"))
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
+        _correct_synthetic_source()
+    assert refused.value.path == path
+    assert "line 6: JSONDecodeError" in str(refused.value)
+    assert isinstance(refused.value.__cause__, json.JSONDecodeError)
+
+
+def test_jsonl_rejects_objects_separated_by_bare_cr(tmp_path: Path) -> None:
     path = tmp_path / "records.jsonl"
-    path.write_bytes(("\n" + invalid_line + "\n").encode("utf-8"))
+    path.write_bytes(b"\n{}\r{}\n")
     with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
         list(corrigendum_records.read_correction_jsonl(path, effect="test"))
     assert "line 2: JSONDecodeError" in str(refused.value)
 
 
+_YAML_SCALAR_FAILURES = (
+    pytest.param("!!timestamp invalid", AttributeError, id="tagged-timestamp"),
+    pytest.param("!!bool invalid", KeyError, id="tagged-bool"),
+    pytest.param("!!int ''", IndexError, id="empty-int"),
+    pytest.param("!!int '+'", IndexError, id="sign-only-int"),
+    pytest.param("!!float ''", IndexError, id="empty-float"),
+    pytest.param("2026-13-01", ValueError, id="invalid-date"),
+)
+
+
+@pytest.mark.parametrize(("scalar", "cause"), _YAML_SCALAR_FAILURES)
 @pytest.mark.parametrize("kind", ("unresolvable", "source_defect"))
-def test_yaml_timestamp_failure_names_input_at_maintenance_and_source_consumers(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
+def test_yaml_scalar_failure_names_input_at_maintenance_and_source_consumers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, scalar: str, cause: type[Exception],
 ) -> None:
     finland = _synthetic_correction_root(tmp_path)
     monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
@@ -991,39 +1038,41 @@ def test_yaml_timestamp_failure_names_input_at_maintenance_and_source_consumers(
     document = yaml.safe_dump([_correction_record(kind)])
     load = (corrigendum_records.load_unresolvable_overrides if kind == "unresolvable"
             else corrigendum_records.load_source_defect_records)
-    path.write_text(document + '  verified_at: "2026-13-01"\n', encoding="utf-8")
-    assert load(path)[0]["verified_at"] == "2026-13-01"
+    path.write_text(document + "  verified_at: " + json.dumps(scalar) + "\n", encoding="utf-8")
+    assert load(path)[0]["verified_at"] == scalar
     expected = b"first text" if kind == "unresolvable" else b"defect text"
-    assert expected in _correct_synthetic_source()  # Quoted metadata is text, not a date.
-    path.write_text(document + "  verified_at: 2026-13-01\n", encoding="utf-8")
+    assert expected in _correct_synthetic_source()  # Quoted metadata remains text.
+    path.write_text(document + "  verified_at: " + scalar + "\n", encoding="utf-8")
     for consume in (lambda: load(path), _correct_synthetic_source):
         with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
             consume()
         assert refused.value.path == path
         assert "FI.DATA_INPUT_UNUSABLE" in str(refused.value)
-        assert str(path) in str(refused.value) and "ValueError" in str(refused.value)
-        assert isinstance(refused.value.__cause__, ValueError)
+        assert str(path) in str(refused.value) and cause.__name__ in str(refused.value)
+        assert isinstance(refused.value.__cause__, cause)
 
 
+@pytest.mark.parametrize(("scalar", "cause"), _YAML_SCALAR_FAILURES)
 @pytest.mark.parametrize("strict", (False, True))
 @pytest.mark.parametrize("kind", ("unresolvable", "source_defect"))
-def test_yaml_timestamp_failure_propagates_through_replay(
+def test_yaml_scalar_failure_propagates_through_replay(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, strict: bool,
+    scalar: str, cause: type[Exception],
 ) -> None:
     _read_2022_661()
     finland = _canonical_root_for_replay(tmp_path, monkeypatch)
     path = finland / _RECORD_NAMES[kind]
     path.unlink()  # Never write through a real-data symlink.
     path.write_text(
-        yaml.safe_dump([_correction_record(kind)]) + "  verified_at: 2026-13-01\n",
+        yaml.safe_dump([_correction_record(kind)]) + "  verified_at: " + scalar + "\n",
         encoding="utf-8",
     )
     with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
         _replay_2019_1497_base(strict=strict)
     assert refused.value.path == path
     assert "FI.DATA_INPUT_UNUSABLE" in str(refused.value)
-    assert str(path) in str(refused.value) and "ValueError" in str(refused.value)
-    assert isinstance(refused.value.__cause__, ValueError)
+    assert str(path) in str(refused.value) and cause.__name__ in str(refused.value)
+    assert isinstance(refused.value.__cause__, cause)
 
 
 @pytest.mark.parametrize(("scalar", "cause"), (
@@ -1042,18 +1091,94 @@ def test_yaml_numeric_scalar_failure_names_input(
     assert isinstance(refused.value.__cause__, cause)
 
 
-@pytest.mark.parametrize("failure", (TypeError, RuntimeError))
-def test_yaml_adapter_does_not_translate_unrelated_programming_failures(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: type[Exception],
+@pytest.mark.parametrize("kind", ("jsonl", "yaml"))
+@pytest.mark.parametrize("failure", (Exception, TypeError, RuntimeError))
+def test_decoder_call_exceptions_name_input_and_keep_cause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, failure: type[Exception],
 ) -> None:
-    path = tmp_path / "records.yaml"
+    path = tmp_path / ("records." + kind)
     path.write_text("[]\n", encoding="utf-8")
     error = failure("unexpected decoder failure")
 
     def fail(_text):
         raise error
 
-    monkeypatch.setattr(yaml, "safe_load", fail)
-    with pytest.raises(failure) as raised:
-        corrigendum_records.read_correction_yaml(path, effect="test")
+    monkeypatch.setattr(json if kind == "jsonl" else yaml, "loads" if kind == "jsonl" else "safe_load", fail)
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
+        if kind == "jsonl":
+            list(corrigendum_records.read_correction_jsonl(path, effect="test"))
+        else:
+            corrigendum_records.read_correction_yaml(path, effect="test")
+    assert refused.value.path == path
+    assert str(path) in str(refused.value) and failure.__name__ in str(refused.value)
+    assert refused.value.__cause__ is error
+    if kind == "jsonl":
+        assert "line 1" in str(refused.value)
+
+
+@pytest.mark.parametrize("kind", ("jsonl", "yaml"))
+def test_decoder_memory_error_propagates_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
+) -> None:
+    path = tmp_path / ("records." + kind)
+    path.write_text("[]\n", encoding="utf-8")
+    error = MemoryError("decoder allocation failed")
+
+    def fail(_text):
+        raise error
+
+    monkeypatch.setattr(json if kind == "jsonl" else yaml, "loads" if kind == "jsonl" else "safe_load", fail)
+    with pytest.raises(MemoryError) as raised:
+        if kind == "jsonl":
+            list(corrigendum_records.read_correction_jsonl(path, effect="test"))
+        else:
+            corrigendum_records.read_correction_yaml(path, effect="test")
     assert raised.value is error
+
+
+@pytest.mark.parametrize("kind", ("official", "overlay"))
+def test_jsonl_integer_limit_names_input_at_maintenance_and_source_consumers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    (finland / _RECORD_NAMES["source_defect"]).write_text("", encoding="utf-8")
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    if kind == "overlay":
+        _write_correction_record(finland, "official", _correction_record("official"))
+    row = _correction_record(kind)
+    row["correction_index"] = 2
+    path = _write_correction_record(finland, kind, row)
+    load = (corrigendum_records.load_official_records if kind == "official"
+            else corrigendum_records.load_retry_overlay_records)
+    assert load(path)[0]["correction_index"] == 2
+    expected = b"official text" if kind == "official" else b"overlaid text"
+    assert expected in _correct_synthetic_source()
+    path.write_text("\n\n" + json.dumps(row).replace('"correction_index": 2', '"correction_index": ' + "1" * 5000) + "\n",
+                    encoding="utf-8")
+    for consume in (lambda: load(path), _correct_synthetic_source):
+        with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
+            consume()
+        assert refused.value.path == path
+        assert "FI.DATA_INPUT_UNUSABLE" in str(refused.value)
+        assert str(path) in str(refused.value) and "line 3: ValueError" in str(refused.value)
+        assert isinstance(refused.value.__cause__, ValueError)
+
+
+@pytest.mark.parametrize("strict", (False, True))
+@pytest.mark.parametrize("kind", ("official", "overlay"))
+def test_jsonl_integer_limit_propagates_through_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, strict: bool,
+) -> None:
+    _read_2022_661()
+    finland = _canonical_root_for_replay(tmp_path, monkeypatch)
+    path = finland / _RECORD_NAMES[kind]
+    path.unlink()
+    row = _correction_record(kind)
+    path.write_text("\n\n" + json.dumps(row)[:-1] + ', "correction_index": ' + "1" * 5000 + "}\n",
+                    encoding="utf-8")
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
+        _replay_2019_1497_base(strict=strict)
+    assert refused.value.path == path
+    assert "FI.DATA_INPUT_UNUSABLE" in str(refused.value)
+    assert str(path) in str(refused.value) and "line 3: ValueError" in str(refused.value)
+    assert isinstance(refused.value.__cause__, ValueError)

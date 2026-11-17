@@ -127,11 +127,14 @@ def read_correction_jsonl(path: Path, *, effect: str) -> Iterator[tuple[str, obj
     # JSON strings may contain Unicode line separators; only LF ends a record.
     for line_no, line in enumerate(_read_required_input(path, effect=effect).split("\n"), 1):
         line = line.removesuffix("\r")  # CRLF record terminator.
-        if not line:
+        if not line.strip():
             continue
+        # This try contains only the library decode call, with no repository code.
         try:
             row = json.loads(line)
-        except json.JSONDecodeError as exc:
+        except MemoryError:
+            raise
+        except Exception as exc:
             raise FiRequiredDataInputUnusable(
                 path=path, reason=f"line {line_no}: {type(exc).__name__}: {exc}"
             ) from exc
@@ -141,11 +144,12 @@ def read_correction_jsonl(path: Path, *, effect: str) -> Iterator[tuple[str, obj
 def read_correction_yaml(path: Path, *, effect: str) -> object:
     """Decode one raw document; each consumer owns its record admission rules."""
     text = _read_required_input(path, effect=effect)
+    # This try contains only the library decode call, with no repository code.
     try:
         return yaml.safe_load(text)
-    # SafeConstructor's int/float/date conversions also raise these for
-    # invalid or out-of-range scalars, without wrapping them in YAMLError.
-    except (yaml.YAMLError, ValueError, OverflowError) as exc:
+    except MemoryError:
+        raise
+    except Exception as exc:
         raise FiRequiredDataInputUnusable(
             path=path, reason=f"{type(exc).__name__}: {exc}"
         ) from exc
