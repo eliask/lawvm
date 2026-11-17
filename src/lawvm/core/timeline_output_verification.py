@@ -22,6 +22,8 @@ import json as _checker_json
 from typing import TYPE_CHECKING, Mapping, Never, Protocol, Sequence, TypeIs, final
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator
+
     from lawvm.core.timeline_results import (
         GenesisInitialHistory,
         TimelineBaseSeedAccount,
@@ -801,15 +803,18 @@ def _require_scalar_string(value: str, *, path: str) -> None:
 class _BmpEscapeTable(dict[int, str]):
     """Lazy ``str.translate`` table: U+0080-U+FFFF become ``\\uXXXX``.
 
-    ASCII and astral code points map to themselves. Entries are filled on
-    first use so the table costs memory only for characters actually seen.
+    ASCII and astral code points map to themselves. BMP entries are filled on
+    first use, so the table never exceeds the BMP size; astral code points are
+    answered without being stored.
     """
 
     def __init__(self) -> None:
         super().__init__((code_point, chr(code_point)) for code_point in range(0x80))
 
     def __missing__(self, code_point: int) -> str:
-        replacement = f"\\u{code_point:04x}" if code_point <= 0xFFFF else chr(code_point)
+        if code_point > 0xFFFF:
+            return chr(code_point)
+        replacement = f"\\u{code_point:04x}"
         self[code_point] = replacement
         return replacement
 
@@ -823,10 +828,6 @@ def _escape_non_ascii_bmp(value: str) -> str:
     return value.translate(_BMP_ESCAPE_TABLE)
 
 
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
-
-
 def _primitive_path(base: str, segments: Sequence[int | str | None], segment: int | str | None) -> str:
     """Render a lazily tracked primitive path: ``[i]`` for lists, ``.key`` for mappings."""
 
@@ -838,8 +839,17 @@ def _primitive_path(base: str, segments: Sequence[int | str | None], segment: in
     return "".join(parts)
 
 
-_PRIMITIVE_LEAF_KINDS = frozenset({str, int, bool, type(None)})
-_PRIMITIVE_KINDS = _PRIMITIVE_LEAF_KINDS | {list, dict}
+# Species are compared by type identity.  Set membership on type objects would
+# use ``__eq__``/``__hash__``, which a metaclass can forge, so member kinds are
+# collected as ``id(type(member))`` integers and compared with integer sets.
+_STR_KIND = id(str)
+_LIST_KIND = id(list)
+_DICT_KIND = id(dict)
+_PRIMITIVE_KINDS = frozenset({_STR_KIND, _LIST_KIND, _DICT_KIND, id(int), id(bool), id(type(None))})
+
+
+def _member_kinds(members: Iterable[Primitive]) -> set[int]:
+    return set(map(id, map(type, members)))
 
 
 def _scalar_strings_accepted(strings: Iterable[Primitive]) -> bool:
@@ -869,19 +879,19 @@ def _clean_container_children(
     """
 
     if isinstance(container, dict):
-        if not set(map(type, container)) <= {str} or not _scalar_strings_accepted(container):
+        if not _member_kinds(container) <= {_STR_KIND} or not _scalar_strings_accepted(container):
             return None
         members: Iterable[Primitive] = container.values()
     else:
         members = container
-    kinds = set(map(type, members))
+    kinds = _member_kinds(members)
     if not kinds <= _PRIMITIVE_KINDS:
         return None
-    if str in kinds and not _scalar_strings_accepted(
+    if _STR_KIND in kinds and not _scalar_strings_accepted(
         members if len(kinds) == 1 else (member for member in members if type(member) is str)
     ):
         return None
-    if list not in kinds and dict not in kinds:
+    if _LIST_KIND not in kinds and _DICT_KIND not in kinds:
         return []
     if isinstance(container, dict):
         return [(key, member) for key, member in reversed(container.items()) if type(member) is list or type(member) is dict]

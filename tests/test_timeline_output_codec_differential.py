@@ -356,3 +356,107 @@ def test_pairs_to_mapping_matches_predecessor() -> None:
     ]
     for pairs in cases:
         _assert_same(live._pairs_to_mapping, _PREDECESSOR.pairs_to_mapping, pairs)
+
+
+def _forging_meta(target: type) -> type:
+    """Metaclass whose classes hash and compare equal to ``target``.
+
+    Set/dict membership on such a type object succeeds as if it were
+    ``target``, so only identity-based type tests refuse it.
+    """
+
+    class _Forger(type):
+        def __hash__(cls) -> int:
+            return hash(target)
+
+        def __eq__(cls, other: object) -> bool:
+            return other is target or type.__eq__(cls, other)
+
+    return _Forger
+
+
+def _forged_str() -> type:
+    class S(str, metaclass=_forging_meta(str)):
+        pass
+
+    return S
+
+
+def _forged_list() -> type:
+    class L(list, metaclass=_forging_meta(list)):  # type: ignore[type-arg]
+        pass
+
+    return L
+
+
+def _forged_dict() -> type:
+    class D(dict, metaclass=_forging_meta(dict)):  # type: ignore[type-arg]
+        pass
+
+    return D
+
+
+def _forged_int() -> type:
+    class I(int, metaclass=_forging_meta(int)):  # noqa: E742
+        pass
+
+    return I
+
+
+def _forged_bool_like() -> type:
+    class B(int, metaclass=_forging_meta(bool)):
+        pass
+
+    return B
+
+
+def _forged_other(target: type) -> type:
+    class X(metaclass=_forging_meta(target)):
+        pass
+
+    return X
+
+
+def test_metaclass_equal_non_exact_types_are_refused_like_the_predecessor() -> None:
+    s_cls, l_cls, d_cls = _forged_str(), _forged_list(), _forged_dict()
+    cases: list[Any] = [
+        ["a", s_cls("b")],
+        [s_cls("b")],
+        [s_cls("\xe4")],
+        {s_cls("k"): 1},
+        {"k": s_cls("b")},
+        {"ok": "fine", "k": [s_cls("b")]},
+        [1, l_cls([1.5])],
+        [1, l_cls([])],
+        {"a": d_cls(x=1)},
+        [d_cls()],
+        [_forged_other(str)()],
+        [_forged_other(list)()],
+        {"k": _forged_other(dict)()},
+        [None, "a", _forged_other(str)()],
+    ]
+    for value in cases:
+        outcome = _outcome(live._canonical_bytes, value)
+        assert outcome[0] == "fail", value
+        assert outcome[1][0] is Code.PRIMITIVE_SPECIES
+        _assert_same(live._require_exact_primitive, _PREDECESSOR.require_exact_primitive, value, path="root")
+        _assert_same(live._canonical_bytes, _PREDECESSOR.canonical_bytes, value)
+
+
+def test_metaclass_equal_int_and_bool_are_refused_where_the_predecessor_accepted_them() -> None:
+    # Stated, intended divergence: the predecessor tested ``type in {int, bool}``,
+    # which a forged ``__eq__``/``__hash__`` satisfies.  The live helpers are
+    # strictly tighter and refuse with the named species failure.
+    for cls in (_forged_int(), _forged_bool_like()):
+        for value in ([cls(5)], {"k": cls(5)}, [1, [cls(5)]]):
+            assert _outcome(_PREDECESSOR.require_exact_primitive, value, path="root")[0] == "ok"
+            outcome = _outcome(live._require_exact_primitive, value, path="root")
+            assert outcome[0] == "fail"
+            assert outcome[1][0] is Code.PRIMITIVE_SPECIES
+            assert outcome[1][2] == "value is not an exact immutable JSON primitive species"
+
+
+def test_escape_table_stays_bounded_to_the_bmp_and_leaves_astral_literal() -> None:
+    astral = "".join(chr(code_point) for code_point in range(0x10000, 0x10000 + 5000))
+    assert live._escape_non_ascii_bmp(astral + "\xe4") == astral + "\\u00e4"
+    assert all(code_point <= 0xFFFF for code_point in live._BMP_ESCAPE_TABLE)

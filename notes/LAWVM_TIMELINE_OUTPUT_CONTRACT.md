@@ -250,8 +250,9 @@ boundary consists of the frozen product's immutable primitive bytes, root
 inventory, the checker's closed grammar and schema/profile constants, its
 canonical JSON implementation, and SHA-256. It imports no producer module and
 has no compiler, planner, selection, repair, mutation, or replay-authority
-capability. Its codec helpers use only built-in `str`/`set` methods and the
-stdlib `json` binding; `collections.abc` is imported for type annotations only.
+capability. Its codec helpers use only built-in string, set and map
+operations (species are compared by type identity, never by set membership on
+type objects) and the stdlib `json` binding; `collections.abc` is imported for type annotations only.
 
 The checker decodes the three preimages, verifies their closed shapes and
 canonical encoding, reconstructs every finite relation and cardinality it
