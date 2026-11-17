@@ -428,6 +428,32 @@ class _ResolverCtx:
     last_section_part: str = ""
     all_resolved_vgs: list[ResolvedVerbGroup] | None = None
 
+    @staticmethod
+    def _context_chapter_for_target(target: ResolvedTargetRef) -> str:
+        """Return the chapter carried forward after a typed move.
+
+        ``target.chapter`` is the source occupant scope.  A later clause-local
+        back-reference or context relabel follows the moved provision at its
+        destination, so it consumes the separate destination carrier here
+        without rewriting the source address.
+        """
+        if (
+            target.move_clause_target_unit_kind == "chapter"
+            and target.renumber_dest_chapter
+        ):
+            return target.renumber_dest_chapter
+        return target.chapter
+
+    @staticmethod
+    def _context_part_for_target(target: ResolvedTargetRef) -> str:
+        """Return the part carried forward after a typed move."""
+        if (
+            target.move_clause_target_unit_kind == "part"
+            and target.renumber_dest_part
+        ):
+            return target.renumber_dest_part
+        return target.part
+
     def update_chapter(self, resolved_nodes: list[ResolvedNode]) -> None:
         """Propagate chapter context from newly resolved nodes."""
         for node in reversed(resolved_nodes):
@@ -435,8 +461,9 @@ class _ResolverCtx:
                 if node.kind == TargetKind.CHAPTER and node.label and not node.notes:
                     self.chapter = node.label
                     return
-                if node.chapter:
-                    self.chapter = node.chapter
+                context_chapter = self._context_chapter_for_target(node)
+                if context_chapter:
+                    self.chapter = context_chapter
                     return
             elif isinstance(node, ResolvedScopeBlock):
                 if node.scope_kind == ScopeKind.CHAPTER:
@@ -450,8 +477,9 @@ class _ResolverCtx:
                 if node.kind == TargetKind.PART and node.label:
                     self.part = node.label
                     return
-                if node.part:
-                    self.part = node.part
+                context_part = self._context_part_for_target(node)
+                if context_part:
+                    self.part = context_part
                     return
             elif isinstance(node, ResolvedScopeBlock):
                 if node.scope_kind == ScopeKind.PART:
@@ -464,8 +492,8 @@ class _ResolverCtx:
             if isinstance(node, ResolvedTargetRef):
                 if node.kind == TargetKind.SECTION and node.label:
                     self.last_section = node.label
-                    self.last_section_chapter = node.chapter
-                    self.last_section_part = node.part
+                    self.last_section_chapter = self._context_chapter_for_target(node)
+                    self.last_section_part = self._context_part_for_target(node)
                     return
             elif isinstance(node, ResolvedScopeBlock):
                 for target in reversed(node.targets):
@@ -592,9 +620,6 @@ def _apply_move_destination(
     destination_part: str,
 ) -> ResolvedTargetRef:
     """Return a new ResolvedTargetRef with move destination applied."""
-    new_chapter = destination_chapter if (destination_chapter and not target.chapter) else target.chapter
-    new_part = destination_part if (destination_part and not target.part) else target.part
-
     notes = target.notes
     move_clause_target_unit_kind = target.move_clause_target_unit_kind
     if destination_chapter:
@@ -606,14 +631,17 @@ def _apply_move_destination(
     return ResolvedTargetRef(
         kind=target.kind,
         label=target.label,
-        chapter=new_chapter,
-        part=new_part,
+        # ``chapter`` and ``part`` are the source address.  A move tail is a
+        # destination rider; filling an omitted source slot here silently
+        # retargets the occupant before binding can inspect it.
+        chapter=target.chapter,
+        part=target.part,
         sub_refs=target.sub_refs,
         notes=notes,
         move_clause_target_unit_kind=move_clause_target_unit_kind,
         renumber_dest=target.renumber_dest,
-        renumber_dest_chapter=target.renumber_dest_chapter,
-        renumber_dest_part=target.renumber_dest_part,
+        renumber_dest_chapter=destination_chapter or target.renumber_dest_chapter,
+        renumber_dest_part=destination_part or target.renumber_dest_part,
         surface_witness=target.surface_witness,
         resolution_witness=ResolutionWitness(
             resolution_kind=ResolutionKind.MOVE_TAIL_APPLIED,
@@ -738,14 +766,26 @@ def _resolve_back_ref(
         for prev in reversed(ctx.last_target_batch):
             if prev.kind == TargetKind.SECTION and prev.label and prev.label not in seen:
                 seen.add(prev.label)
-                prev_sections.append((prev.label, prev.chapter or ctx.chapter, prev.part or ctx.part))
+                prev_sections.append(
+                    (
+                        prev.label,
+                        _ResolverCtx._context_chapter_for_target(prev) or ctx.chapter,
+                        _ResolverCtx._context_part_for_target(prev) or ctx.part,
+                    )
+                )
                 break
     else:
         # Plural: scan forwards to preserve original batch order
         for prev in ctx.last_target_batch:
             if prev.kind == TargetKind.SECTION and prev.label and prev.label not in seen:
                 seen.add(prev.label)
-                prev_sections.append((prev.label, prev.chapter or ctx.chapter, prev.part or ctx.part))
+                prev_sections.append(
+                    (
+                        prev.label,
+                        _ResolverCtx._context_chapter_for_target(prev) or ctx.chapter,
+                        _ResolverCtx._context_part_for_target(prev) or ctx.part,
+                    )
+                )
 
     if not prev_sections:
         ctx.residuals.append(node)
@@ -804,11 +844,13 @@ def _resolve_valiotsikko_ref(
 
     for prev in reversed(ctx.last_target_batch):
         if prev.kind == TargetKind.SECTION and prev.label:
+            context_chapter = _ResolverCtx._context_chapter_for_target(prev) or ctx.chapter
+            context_part = _ResolverCtx._context_part_for_target(prev) or ctx.part
             result = ResolvedTargetRef(
                 kind=TargetKind.SECTION,
                 label=prev.label,
-                chapter=prev.chapter or ctx.chapter,
-                part=prev.part or ctx.part,
+                chapter=context_chapter,
+                part=context_part,
                 sub_refs=(SurfaceSubRef(facet=FacetKind.HEADING),),
                 notes=(),
                 renumber_dest="",
@@ -818,7 +860,7 @@ def _resolve_valiotsikko_ref(
                 resolution_witness=ResolutionWitness(
                     resolution_kind=ResolutionKind.VALIOTSIKKO_REF,
                     antecedent_label=prev.label,
-                    antecedent_chapter=prev.chapter or ctx.chapter,
+                    antecedent_chapter=context_chapter,
                     source_span=span,
                 ),
             )
@@ -941,14 +983,16 @@ def _cross_verb_patch_target(
     return ResolvedTargetRef(
         kind=rn.kind,
         label=rn.label,
-        chapter=node.destination_chapter if (node.destination_chapter and not rn.chapter) else rn.chapter,
-        part=node.destination_part if (node.destination_part and not rn.part) else rn.part,
+        # The prior target remains the source occupant.  The cross-verb move
+        # destination belongs in the typed destination fields below.
+        chapter=rn.chapter,
+        part=rn.part,
         sub_refs=rn.sub_refs,
         notes=notes,
         move_clause_target_unit_kind=move_clause_target_unit_kind,
         renumber_dest=rn.renumber_dest,
-        renumber_dest_chapter=rn.renumber_dest_chapter,
-        renumber_dest_part=rn.renumber_dest_part,
+        renumber_dest_chapter=node.destination_chapter or rn.renumber_dest_chapter,
+        renumber_dest_part=node.destination_part or rn.renumber_dest_part,
         surface_witness=rn.surface_witness,
         resolution_witness=ResolutionWitness(
             resolution_kind=ResolutionKind.CROSS_VERB_MOVE_RETARGET,
@@ -1054,8 +1098,12 @@ def _resolve_cross_verb_move_tail(
                 if isinstance(rn, ResolvedTargetRef):
                     if rn.kind == TargetKind.SECTION and rn.label:
                         ctx.last_section = rn.label
-                        ctx.last_section_chapter = rn.chapter
-                        ctx.last_section_part = rn.part
+                        ctx.last_section_chapter = (
+                            _ResolverCtx._context_chapter_for_target(rn)
+                        )
+                        ctx.last_section_part = (
+                            _ResolverCtx._context_part_for_target(rn)
+                        )
                         break
                 elif isinstance(rn, ResolvedScopeBlock):
                     for t in reversed(rn.targets):
@@ -1063,11 +1111,11 @@ def _resolve_cross_verb_move_tail(
                             continue
                         if t.kind == TargetKind.SECTION and t.label:
                             ctx.last_section = t.label
-                            ch = t.chapter
+                            ch = _ResolverCtx._context_chapter_for_target(t)
                             if not ch and rn.scope_kind == ScopeKind.CHAPTER:
                                 ch = rn.scope_label
                             ctx.last_section_chapter = ch
-                            part = t.part
+                            part = _ResolverCtx._context_part_for_target(t)
                             if not part and rn.scope_kind == ScopeKind.PART:
                                 part = rn.scope_label
                             ctx.last_section_part = part
@@ -1078,8 +1126,12 @@ def _resolve_cross_verb_move_tail(
                 elif isinstance(rn, ResolvedDescendantCoordination):
                     if rn.base.kind == TargetKind.SECTION and rn.base.label:
                         ctx.last_section = rn.base.label
-                        ctx.last_section_chapter = rn.base.chapter
-                        ctx.last_section_part = rn.base.part
+                        ctx.last_section_chapter = (
+                            _ResolverCtx._context_chapter_for_target(rn.base)
+                        )
+                        ctx.last_section_part = (
+                            _ResolverCtx._context_part_for_target(rn.base)
+                        )
                         break
             else:
                 continue

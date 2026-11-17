@@ -805,11 +805,11 @@ class TestNormalizeAndCompileOps:
     """normalize_and_compile_ops: johtolause (str) → PhaseResult(output=List[AmendmentOp])."""
 
     @staticmethod
-    def _moved_to_chapter(op: object, expected_chapter: str) -> bool:
+    def _move_destination_chapter(op: object, expected_chapter: str) -> bool:
         lo = getattr(op, "lo", None)
-        if lo is None or lo.target is None:
+        if lo is None or lo.move_destination is None:
             return False
-        return dict(lo.target.path).get("chapter") == expected_chapter
+        return dict(lo.move_destination.path).get("chapter") == expected_chapter
 
     def test_simple_replace_subsection(self) -> None:
         master = _make_master((_section("3 §", [_subsection("1", "Vanha teksti.")]),))
@@ -1087,12 +1087,16 @@ class TestNormalizeAndCompileOps:
         ).output
 
         moved_replace = [
-            op for op in ops if op.op_type == "REPLACE" and _target_section(op) == "85b" and _target_chapter(op) == "9"
+            op
+            for op in ops
+            if op.op_type == "REPLACE"
+            and _target_section(op) == "85b"
+            and _target_chapter(op) == "8"
         ]
         orphan_renumber = [op for op in ops if op.op_type == "RENUMBER" and _target_section(op) == "85b"]
 
         assert moved_replace
-        assert all(self._moved_to_chapter(op, "9") for op in moved_replace)
+        assert all(self._move_destination_chapter(op, "9") for op in moved_replace)
         assert orphan_renumber == []
 
     def test_direct_same_label_move_clause_accepts_optional_comma_before_chapter(self) -> None:
@@ -1119,12 +1123,16 @@ class TestNormalizeAndCompileOps:
         ).output
 
         moved_replace = [
-            op for op in ops if op.op_type == "REPLACE" and _target_section(op) == "85b" and _target_chapter(op) == "9"
+            op
+            for op in ops
+            if op.op_type == "REPLACE"
+            and _target_section(op) == "85b"
+            and _target_chapter(op) == "8"
         ]
         orphan_renumber = [op for op in ops if op.op_type == "RENUMBER" and _target_section(op) == "85b"]
 
         assert moved_replace
-        assert all(self._moved_to_chapter(op, "9") for op in moved_replace)
+        assert all(self._move_destination_chapter(op, "9") for op in moved_replace)
         assert orphan_renumber == []
 
     def test_inline_same_label_move_clause_accepts_variant_without_samalla(self) -> None:

@@ -375,7 +375,12 @@ class TestResolveMultiVerbGroup:
         clause = parse_surface(apply_annotations(tokenize(text)))
         ops = resolve(clause)
 
-        moved = [op for op in ops if op.number in {"33", "34"} and op.chapter == "5"]
+        moved = [
+            op
+            for op in ops
+            if op.number in {"33", "34"}
+            and op.renumber_dest_chapter == "5"
+        ]
 
         assert len(moved) == 4
         assert [op.number for op in moved] == ["33", "34", "33", "34"]
@@ -396,7 +401,8 @@ class TestResolveMultiVerbGroup:
         assert moved.verb == "M"
         assert moved.kind == "P"
         assert moved.number == "85b"
-        assert moved.chapter == "9"
+        assert moved.chapter == ""
+        assert moved.renumber_dest_chapter == "9"
         assert moved.move_clause_target_unit_kind == "chapter"
 
     def test_parse_surface_resolves_section_heading_insertion_to_otsikko(self):
@@ -439,7 +445,8 @@ class TestResolveMultiVerbGroup:
 
         moved_29e = [op for op in ops if op.number == "29e"]
         assert len(moved_29e) == 1
-        assert moved_29e[0].chapter == "5b"
+        assert moved_29e[0].chapter == "5a"
+        assert moved_29e[0].renumber_dest_chapter == "5b"
         assert moved_29e[0].move_clause_target_unit_kind == "chapter"
 
     def test_parse_surface_keeps_leading_destination_chapter_on_same_clause_move(self):
@@ -457,7 +464,8 @@ class TestResolveMultiVerbGroup:
         moved = batch.ops[0]
         assert moved.kind == "P"
         assert moved.number == "11"
-        assert moved.chapter == "3a"
+        assert moved.chapter == ""
+        assert moved.renumber_dest_chapter == "3a"
         assert moved.move_clause_target_unit_kind == "chapter"
 
     def test_parse_surface_keeps_direct_section_relabel_semantics(self):

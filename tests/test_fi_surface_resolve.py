@@ -643,7 +643,8 @@ class TestMoveTailApplication:
         node = nodes[0]
         assert isinstance(node, ResolvedTargetRef)
         assert node.label == "33"
-        assert node.chapter == "5"
+        assert node.chapter == ""
+        assert node.renumber_dest_chapter == "5"
         assert node.move_clause_target_unit_kind == "chapter"
         assert node.resolution_witness is not None
         assert node.resolution_witness.resolution_kind == ResolutionKind.MOVE_TAIL_APPLIED
@@ -721,7 +722,8 @@ class TestMoveTailApplication:
         assert len(nodes) == 1
         node = nodes[0]
         assert isinstance(node, ResolvedTargetRef)
-        assert node.part == "II"
+        assert node.part == ""
+        assert node.renumber_dest_part == "II"
         assert node.move_clause_target_unit_kind == "part"
 
     def test_move_tail_skips_sub_ref_targets(self):
@@ -800,7 +802,8 @@ class TestMoveTailApplication:
         assert len(nodes) == 2
         for node in nodes:
             assert isinstance(node, ResolvedTargetRef)
-            assert node.chapter == "3"
+            assert node.chapter == ""
+            assert node.renumber_dest_chapter == "3"
 
 
 # ---------------------------------------------------------------------------
@@ -1208,7 +1211,8 @@ class TestCrossVerbMoveTailScopeBlock:
         assert isinstance(scope_block, ResolvedScopeBlock)
         target = cast(ResolvedTargetRef, scope_block.targets[0])
         assert target.label == "10"
-        assert target.chapter == "3"
+        assert target.chapter == ""
+        assert target.renumber_dest_chapter == "3"
         assert target.move_clause_target_unit_kind == "chapter"
         assert result.residuals == ()
 
@@ -1235,7 +1239,8 @@ class TestCrossVerbMoveTailScopeBlock:
         coord = first_vg.nodes[0]
         assert isinstance(coord, ResolvedDescendantCoordination)
         assert coord.base.label == "20"
-        assert coord.base.chapter == "7"
+        assert coord.base.chapter == ""
+        assert coord.base.renumber_dest_chapter == "7"
         assert coord.base.move_clause_target_unit_kind == "chapter"
         assert result.residuals == ()
 
@@ -1256,7 +1261,8 @@ class TestCrossVerbMoveTailScopeBlock:
         node = first_vg.nodes[0]
         assert isinstance(node, ResolvedTargetRef)
         assert node.label == "33"
-        assert node.chapter == "5"
+        assert node.chapter == ""
+        assert node.renumber_dest_chapter == "5"
         assert result.residuals == ()
 
     def test_cross_verb_move_part_destination(self):
@@ -1276,7 +1282,8 @@ class TestCrossVerbMoveTailScopeBlock:
         node = first_vg.nodes[0]
         assert isinstance(node, ResolvedTargetRef)
         assert node.label == "15"
-        assert node.part == "III"
+        assert node.part == ""
+        assert node.renumber_dest_part == "III"
         assert node.move_clause_target_unit_kind == "part"
         assert result.residuals == ()
 
@@ -1342,7 +1349,8 @@ class TestCrossVerbMoveContextRefresh:
         first_vg = result.verb_groups[0]
         node = first_vg.nodes[0]
         assert isinstance(node, ResolvedTargetRef)
-        assert node.chapter == "5"
+        assert node.chapter == ""
+        assert node.renumber_dest_chapter == "5"
 
         # VG3 should resolve using the refreshed context (chapter "5")
         third_vg = result.verb_groups[2]
@@ -1532,7 +1540,8 @@ class TestCrossVerbMoveNearestAntecedent:
         assert isinstance(vg2_node, ResolvedTargetRef)
         assert vg2_node.label == "3"
         assert vg2_node.chapter == "2"
-        assert vg2_node.part == "III"  # patched
+        assert vg2_node.part == ""  # source scope remains omitted
+        assert vg2_node.renumber_dest_part == "III"  # destination
         assert vg2_node.move_clause_target_unit_kind == "part"
 
         assert result.residuals == ()
@@ -1573,7 +1582,8 @@ class TestCrossVerbMoveNearestAntecedent:
         vg3_node = result.verb_groups[2].nodes[0]
         assert isinstance(vg3_node, ResolvedTargetRef)
         assert vg3_node.label == "5"
-        assert vg3_node.chapter == "9"
+        assert vg3_node.chapter == ""
+        assert vg3_node.renumber_dest_chapter == "9"
         assert vg3_node.move_clause_target_unit_kind == "chapter"
 
         assert result.residuals == ()
@@ -1599,11 +1609,13 @@ class TestCrossVerbMoveNearestAntecedent:
 
         vg1_node = result.verb_groups[0].nodes[0]
         assert isinstance(vg1_node, ResolvedTargetRef)
-        assert vg1_node.chapter == "4"
+        assert vg1_node.chapter == ""
+        assert vg1_node.renumber_dest_chapter == "4"
 
         vg2_node = result.verb_groups[1].nodes[0]
         assert isinstance(vg2_node, ResolvedTargetRef)
-        assert vg2_node.chapter == "6"
+        assert vg2_node.chapter == ""
+        assert vg2_node.renumber_dest_chapter == "6"
 
         assert result.residuals == ()
 
@@ -1644,7 +1656,8 @@ class TestCrossVerbMoveNearestAntecedent:
         # VG2 (nearest) must be patched
         vg2_node = result.verb_groups[1].nodes[0]
         assert isinstance(vg2_node, ResolvedTargetRef)
-        assert vg2_node.chapter == "5"
+        assert vg2_node.chapter == ""
+        assert vg2_node.renumber_dest_chapter == "5"
 
         assert result.residuals == ()
 
@@ -1690,7 +1703,8 @@ class TestInlineMoveTailBatchScope:
         assert section_5.move_clause_target_unit_kind is None
 
         # section "7" was in batch 2 — move tail MUST have patched it
-        assert section_7.chapter == "3"
+        assert section_7.chapter == ""
+        assert section_7.renumber_dest_chapter == "3"
         assert section_7.move_clause_target_unit_kind == "chapter"
 
     def test_move_tail_after_meta_clause_does_not_reach_earlier_target(self):
@@ -1714,7 +1728,8 @@ class TestInlineMoveTailBatchScope:
         section_12 = next(n for n in nodes if isinstance(n, ResolvedTargetRef) and n.label == "12")
 
         assert section_10.chapter == ""
-        assert section_12.chapter == "4"
+        assert section_12.chapter == ""
+        assert section_12.renumber_dest_chapter == "4"
 
     def test_move_tail_scoped_same_label_in_two_batches(self):
         """When the same label appears in two batches, move tail only hits the current one."""
@@ -1741,4 +1756,5 @@ class TestInlineMoveTailBatchScope:
         assert section_refs[0].chapter == ""
 
         # Second "3" (batch 2, after insertion reset) must be patched
-        assert section_refs[1].chapter == "7"
+        assert section_refs[1].chapter == ""
+        assert section_refs[1].renumber_dest_chapter == "7"

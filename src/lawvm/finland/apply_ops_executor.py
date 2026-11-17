@@ -22,6 +22,7 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
 from lawvm.finland.amendment_chapter_precreate import (
     FI_CHAPTER_MEMBERSHIP_MIGRATION_RULE_ID,
     ChapterMembershipResidual,
+    withheld_ops_for_unresolved_transfers,
 )
 from lawvm.finland.apply_group_replay import (
     ApplyGroupSnapshotRequest as _ApplyGroupSnapshotRequest,
@@ -864,6 +865,7 @@ def _apply_ops_to_tree_typed(
                         "section_label": migration.section_label,
                         "chapter_label": migration.chapter_label,
                         "scope_basis": migration.scope_basis,
+                        "relation": migration.relation,
                     },
                 )
             if findings_out is not None:
@@ -888,6 +890,63 @@ def _apply_ops_to_tree_typed(
         findings_out=findings_out,
         amendment_id=amendment_id,
     )
+    # The residual ledger is the eligibility gate.  The optional failed-op
+    # sink records the already-withheld disposition, but never decides it;
+    # omitting that sink must not re-admit the owning operation.
+    _withheld_transfers = withheld_ops_for_unresolved_transfers(
+        resolved,
+        _precreate_chapters.membership_residuals,
+    )
+    if _withheld_transfers:
+        _withheld_transfer_ids = {
+            rop.op_id for rop in _withheld_transfers if rop.op_id
+        }
+        _withheld_transfer_object_ids = {id(rop) for rop in _withheld_transfers}
+        _withheld_transfer_raw_object_ids = {
+            id(rop.op) for rop in _withheld_transfers
+        }
+        resolved = [
+            rop
+            for rop in resolved
+            if (
+                rop.op_id not in _withheld_transfer_ids
+                and id(rop) not in _withheld_transfer_object_ids
+            )
+        ]
+        if failed_ops_out is not None:
+            from lawvm.finland.ops import FailedOp
+
+            for rop in _withheld_transfers:
+                failed_ops_out.append(
+                    FailedOp.from_scope(
+                        amendment_id=amendment_id,
+                        description=rop.description(),
+                        reason=(
+                            "A required chapter transfer did not qualify its "
+                            "named occupant; the operation stays unresolved "
+                            "and is not applied as a creation."
+                        ),
+                        reason_code="required_chapter_transfer_unresolved",
+                        target_section=(
+                            rop.resolved_target_section_label or rop.target_norm or ""
+                        ),
+                        target_unit_kind=rop.target_unit_kind,
+                        target_chapter=rop.resolved_target_chapter_label,
+                        target_part=rop.resolved_target_part_label,
+                    )
+                )
+        # The supplemental recovery lane consumes raw AmendmentOps after the
+        # resolved fold.  Keep the same custody decision across that boundary;
+        # otherwise an operation withheld above could be re-admitted as an
+        # uncovered-body recovery candidate when the failure sink is omitted.
+        ops = [
+            op
+            for op in ops
+            if (
+                op.op_id not in _withheld_transfer_ids
+                and id(op) not in _withheld_transfer_raw_object_ids
+            )
+        ]
 
     _atomic_subsection_wave_plan = _plan_atomic_subsection_relabel_waves(
         resolved,

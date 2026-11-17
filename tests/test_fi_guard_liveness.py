@@ -11388,24 +11388,43 @@ def drill_chapter_membership_residual_apply_ledger() -> None:
     """APPLY.CHAPTER_MEMBERSHIP_RESIDUAL reaches the production apply ledger.
 
     Production lane: ``_apply_ops_to_tree_typed`` runs the chapter-membership
-    precreate against a source-declared move whose destination chapter is not
-    bound. The live residual recorder projects the withheld candidate onto the
-    apply finding sink, and the strict verdict lane surfaces the code.
+    precreate against a typed move whose destination chapter is not declared.
+    The live residual recorder projects the withheld candidate onto the apply
+    finding sink, and the strict verdict lane surfaces the code. A separate
+    raw-only run remains negative: johtolause text without a resolved transfer
+    is evidence, not an apply authority carrier.
     """
     import datetime as dt
 
     from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
     from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
+    from lawvm.finland.johtolause import extract_legal_ops
+    from lawvm.finland.ops import ResolvedOp
     from tests.test_fi_session_regressions_2026_04 import _body, _chapter, _sec
 
     state = ReplayState(ir=_body(_chapter("6", _sec("1a")), _chapter("9")))
+    transfer_clause = (
+        "muutetaan 6 luvun 1 a §, joka samalla siirretään 9 lukuun "
+        "seuraavasti:"
+    )
+    lo = extract_legal_ops(transfer_clause)[0]
+    op = AmendmentOp.from_lo(lo, 0)[0]
+    resolved = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1a",
+        target_chapter="6",
+        target_address=lo.target,
+    )
     muutos_tree = etree.fromstring(
         """
         <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
           <act>
             <body>
               <chapter>
-                <num>9 luku</num>
+                <num>8 luku</num>
                 <section><num>1 §</num></section>
               </chapter>
             </body>
@@ -11414,7 +11433,10 @@ def drill_chapter_membership_residual_apply_ledger() -> None:
         """
     )
     findings: list[Finding] = []
-    _apply_ops_to_tree_typed(
+    failed_ops = []
+    lo_ops = []
+    mutation_events = []
+    output_state = _apply_ops_to_tree_typed(
         ApplyOpsRequest(
             state=state,
             ctx=StatuteContext(
@@ -11423,15 +11445,71 @@ def drill_chapter_membership_residual_apply_ledger() -> None:
                 base_ir=state.ir,
                 base_xml_bytes=b"<akomaNtoso/>",
             ),
-            resolved=[],
-            ops=[],
+            resolved=[resolved],
+            ops=[op],
             source_model=AmendmentSourceModel.from_tree(muutos_tree),
-            johto=(
-                "muutetaan 1 a §, joka samalla siirretään 9 lukuun "
-                "seuraavasti:"
-            ),
+            johto=transfer_clause,
             amendment_id="2025/909",
             source_title="Synthetic amendment",
+            amendment_issue_date=dt.date(2025, 9, 9),
+            amendment_effective_date=dt.date(2025, 9, 10),
+            amendment_expiry_date=None,
+            replay_mode="legal_pit",
+            strict_profile=None,
+            vts_ops_enrich_done=False,
+        ),
+        ApplyOpsSinks(
+            lo_ops_out=lo_ops,
+            failed_ops_out=failed_ops,
+            source_pathologies_out=[],
+            mutation_events_out=mutation_events,
+            findings_out=findings,
+        ),
+    )
+    hits = [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL"
+    ]
+    assert hits, "withheld chapter-membership candidate did not reach the apply ledger"
+    assert hits[0].blocking is True
+    assert hits[0].detail.get("reason_code") == "move_destination_not_bound"
+    assert output_state is state
+    assert lo_ops == []
+    assert mutation_events == []
+    assert [failure.reason_code for failure in failed_ops] == [
+        "required_chapter_transfer_unresolved"
+    ]
+    assert "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL" in _verdict_barrier_codes_from_findings(
+        findings=hits
+    )
+
+    raw_only_findings: list[Finding] = []
+    _apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=state,
+            ctx=StatuteContext(
+                id="2025/909-raw-only",
+                title="Synthetic parent",
+                base_ir=state.ir,
+                base_xml_bytes=b"<akomaNtoso/>",
+            ),
+            resolved=[],
+            ops=[],
+            source_model=AmendmentSourceModel.from_tree(
+                etree.fromstring(
+                    """
+                    <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+                      <act><body><chapter><num>9 luku</num>
+                        <section><num>1 §</num></section>
+                      </chapter></body></act>
+                    </akomaNtoso>
+                    """
+                )
+            ),
+            johto="muutetaan 1 a §, joka samalla siirretään 9 lukuun seuraavasti:",
+            amendment_id="2025/909-raw-only",
+            source_title="Synthetic raw-only amendment",
             amendment_issue_date=dt.date(2025, 9, 9),
             amendment_effective_date=dt.date(2025, 9, 10),
             amendment_expiry_date=None,
@@ -11444,20 +11522,14 @@ def drill_chapter_membership_residual_apply_ledger() -> None:
             failed_ops_out=[],
             source_pathologies_out=[],
             mutation_events_out=[],
-            findings_out=findings,
+            findings_out=raw_only_findings,
         ),
     )
-    hits = [
+    assert not [
         finding
-        for finding in findings
+        for finding in raw_only_findings
         if finding.kind == "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL"
     ]
-    assert hits, "withheld chapter-membership candidate did not reach the apply ledger"
-    assert hits[0].blocking is True
-    assert hits[0].detail.get("reason_code") == "move_destination_not_bound"
-    assert "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL" in _verdict_barrier_codes_from_findings(
-        findings=hits
-    )
 
 
 def drill_operation_identity_ambiguous_ordering_kernel() -> None:

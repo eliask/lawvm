@@ -186,58 +186,75 @@ def _move_clause_kind_for_target(target: ResolvedTargetRef) -> TargetUnitKind | 
     return kind
 
 
-def _resolved_node_move_clause_kinds(node: ResolvedNode) -> list[TargetUnitKind | None]:
-    """Per-op move-rider destination kinds, 1:1 with the scope-confidence walk.
+def _move_clause_destination_for_target(
+    target: ResolvedTargetRef,
+    kind: TargetUnitKind | None,
+) -> LegalAddress | None:
+    """Build the destination-container carrier without mutating the source."""
+    if kind == "chapter":
+        label = target.renumber_dest_chapter
+    elif kind == "part":
+        label = target.renumber_dest_part
+    else:
+        return None
+    if not label:
+        return None
+    return LegalAddress(path=((kind, label),))
 
-    The surface parser resolves "X §, joka samalla siirretään Y lukuun" by
-    rewriting the target chapter to the DESTINATION and stamping
-    ``move_clause_target_unit_kind`` on the resolved surface ref. The native
-    ClauseAST lowering intentionally keeps core nodes field-free, so the rider
-    must be re-attached at this Finland bridge or it is silently dropped
-    before compile (the bug class: a destination-scoped REPLACE whose move
-    semantics are invisible to apply).
-    """
+
+def _resolved_node_move_clause_carriers(
+    node: ResolvedNode,
+) -> list[tuple[TargetUnitKind | None, LegalAddress | None]]:
+    """Return move kind and destination in the same operation order."""
     if isinstance(node, ResolvedTargetRef):
-        per_subref: list[TargetUnitKind | None] = []
         sub_refs = _lowerable_sub_refs(node.sub_refs)
-        for sr in sub_refs:
-            whole_section = sr is None or (
-                not sr.momentti and not sr.item and sr.facet is None
+        kind = _move_clause_kind_for_target(node)
+        destination = _move_clause_destination_for_target(node, kind)
+        return [
+            (
+                kind if sr is None or (not sr.momentti and not sr.item and sr.facet is None) else None,
+                destination
+                if sr is None or (not sr.momentti and not sr.item and sr.facet is None)
+                else None,
             )
-            per_subref.append(_move_clause_kind_for_target(node) if whole_section else None)
-        return per_subref
+            for sr in sub_refs
+        ]
     if isinstance(node, ResolvedInsertion):
-        return [None]
+        return [(None, None)]
     if isinstance(node, ResolvedHeadingPlacement):
-        return [None]
+        return [(None, None)]
     if isinstance(node, ResolvedScopeBlock):
-        out: list[TargetUnitKind | None] = []
+        out: list[tuple[TargetUnitKind | None, LegalAddress | None]] = []
         for target in node.targets:
             if not isinstance(target, ResolvedTargetRef):
                 continue
             sub_refs = _lowerable_sub_refs(target.sub_refs)
+            kind = _move_clause_kind_for_target(target)
+            destination = _move_clause_destination_for_target(target, kind)
             for sr in sub_refs:
                 whole_section = sr is None or (
                     not sr.momentti and not sr.item and sr.facet is None
                 )
-                out.append(_move_clause_kind_for_target(target) if whole_section else None)
+                out.append((kind if whole_section else None, destination if whole_section else None))
         return out
     if isinstance(node, ResolvedDescendantCoordination):
         return [
-            None
+            (None, None)
             for arm in node.arms
             if _sub_ref_lowers_to_clause_node(arm)
         ]
     return []
 
 
-def _resolved_move_clause_kinds(resolved: ResolvedSurfaceClause | None) -> list[TargetUnitKind | None]:
+def _resolved_move_clause_carriers(
+    resolved: ResolvedSurfaceClause | None,
+) -> list[tuple[TargetUnitKind | None, LegalAddress | None]]:
     if resolved is None:
         return []
-    out: list[TargetUnitKind | None] = []
+    out: list[tuple[TargetUnitKind | None, LegalAddress | None]] = []
     for verb_group in resolved.verb_groups:
         for node in verb_group.nodes:
-            out.extend(_resolved_node_move_clause_kinds(node))
+            out.extend(_resolved_node_move_clause_carriers(node))
     return out
 
 
@@ -328,16 +345,18 @@ def extract_legal_ops_from_parse_result(
             lo_with_scope_confidence(op, scope_confidence) if scope_confidence is not None else op
             for op, scope_confidence in zip(ops, scope_confidences, strict=True)
         ]
-    move_clause_kinds = _resolved_move_clause_kinds(result.resolved)
-    if move_clause_kinds:
-        if len(move_clause_kinds) != len(ops):
+    move_clause_carriers = _resolved_move_clause_carriers(result.resolved)
+    if move_clause_carriers:
+        if len(move_clause_carriers) != len(ops):
             raise RuntimeError(
                 "extract_legal_ops_from_parse_result move-clause carrier length mismatch: "
-                f"{len(move_clause_kinds)} resolved structural nodes vs {len(ops)} legal ops"
+                f"{len(move_clause_carriers)} resolved structural nodes vs {len(ops)} legal ops"
             )
         ops = [
-            lo_with_move_destination(op, kind) if kind is not None else op
-            for op, kind in zip(ops, move_clause_kinds, strict=True)
+            lo_with_move_destination(op, destination=destination)
+            if kind is not None
+            else op
+            for op, (kind, destination) in zip(ops, move_clause_carriers, strict=True)
         ]
     return ops
 

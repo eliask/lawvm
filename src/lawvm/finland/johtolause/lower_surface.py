@@ -516,12 +516,13 @@ def _lower_verb_group(
             for op in batch:
                 if op.typed_kind is TargetKind.SECTION and not op.momentti and not op.item and not op.facet:
                     if node.destination_chapter:
-                        if not op.chapter:
-                            op.chapter = node.destination_chapter
+                        # ParsedOp.chapter is the source scope.  Keep an
+                        # omitted source omitted; the move destination is a
+                        # separate typed field consumed by lowering.
+                        op.renumber_dest_chapter = node.destination_chapter
                         op.move_clause_target_unit_kind = "chapter"
                     if node.destination_part:
-                        if not op.part:
-                            op.part = node.destination_part
+                        op.renumber_dest_part = node.destination_part
                         op.move_clause_target_unit_kind = "part"
             continue
 

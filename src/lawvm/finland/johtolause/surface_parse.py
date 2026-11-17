@@ -142,6 +142,7 @@ def _skip_reinstatement_preamble_to_uusi(s: Stream) -> bool:
 # surface_parse edge).  It is re-exported here for the in-module call sites.
 
 from lawvm.finland.johtolause.provenance_span import _skip_prov_span
+from lawvm.finland.johtolause.grammar.moves import retag_move_target_batch
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -3362,66 +3363,6 @@ def _has_doc_ill_in_range(s: Stream, start: int, end: int) -> bool:
 # SurfaceMoveTail to the nodes list.
 
 
-def _tag_inline_move_clause_target_batch(
-    all_nodes: list[SurfaceNode],
-    batch_nodes: list[SurfaceNode],
-    *,
-    dest_chapter: str = "",
-    dest_part: str = "",
-) -> None:
-    """Attach inline move-tail destination scope to the immediately preceding batch.
-
-    Mutates the all_nodes list by replacing affected SurfaceTargetRef nodes
-    with copies that have chapter/part set.
-    """
-    if not dest_chapter and not dest_part:
-        return
-
-    # Find labels of whole-section targets in the batch, plus their source
-    # chapter/part context so we only retag the intended batch lineage.
-    moved_labels: set[str] = set()
-    batch_chapters: set[str] = set()
-    batch_parts: set[str] = set()
-    for node in batch_nodes:
-        if isinstance(node, SurfaceTargetRef) and node.kind == TargetKind.SECTION:
-            if _is_whole_target(node):
-                moved_labels.add(node.label)
-                if node.chapter:
-                    batch_chapters.add(node.chapter)
-                if node.part:
-                    batch_parts.add(node.part)
-    if not moved_labels:
-        return
-
-    for i, node in enumerate(all_nodes):
-        if not isinstance(node, SurfaceTargetRef):
-            continue
-        if node.kind != TargetKind.SECTION or node.label not in moved_labels:
-            continue
-        if not _is_whole_target(node):
-            continue
-        if node.chapter and batch_chapters and node.chapter not in batch_chapters and node.chapter != dest_chapter:
-            continue
-        if node.part and batch_parts and node.part not in batch_parts and node.part != dest_part:
-            continue
-
-        new_chapter = dest_chapter if dest_chapter else node.chapter
-        new_part = dest_part if dest_part and not node.part else node.part
-        all_nodes[i] = SurfaceTargetRef(
-            kind=node.kind,
-            label=node.label,
-            chapter=new_chapter,
-            part=new_part,
-            sub_refs=node.sub_refs,
-            notes=node.notes,
-            move_clause_target_unit_kind="chapter" if dest_chapter else "part" if dest_part else None,
-            renumber_dest=node.renumber_dest,
-            renumber_dest_chapter=node.renumber_dest_chapter,
-            renumber_dest_part=node.renumber_dest_part,
-            witness=node.witness,
-        )
-
-
 def _inline_move_clause_tail_destination(
     s: Stream,
     all_nodes: list[SurfaceNode] | None = None,
@@ -3471,12 +3412,12 @@ def _inline_move_clause_tail_destination(
     if t.cat == "LUKU" and t.case == "ILL":
         s.pos += 1
         if all_nodes is not None and batch_nodes is not None:
-            _tag_inline_move_clause_target_batch(all_nodes, batch_nodes, dest_chapter=dest_label)
+            retag_move_target_batch(all_nodes, batch_nodes, dest_chapter=dest_label)
         return (dest_label, "")
     if t.cat == "OSA" and t.case == "ILL":
         s.pos += 1
         if all_nodes is not None and batch_nodes is not None:
-            _tag_inline_move_clause_target_batch(all_nodes, batch_nodes, dest_part=dest_label)
+            retag_move_target_batch(all_nodes, batch_nodes, dest_part=dest_label)
         return ("", dest_label)
     s.restore(saved)
     return None
@@ -5219,7 +5160,7 @@ def parse(
                         SurfaceTargetRef(
                             kind=node.kind,
                             label=node.label,
-                            chapter=node.chapter or leading_move_destination_chapter,
+                            chapter=node.chapter,
                             part=node.part,
                             sub_refs=node.sub_refs,
                             notes=node.notes,

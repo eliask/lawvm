@@ -831,16 +831,12 @@ def _move_rider_origin_path(
     state: "ReplayState",
     rop: ResolvedOp,
 ) -> Path | None:
-    """Resolve the unique move ORIGIN slot for a destination-scoped move rider.
+    """Resolve a legacy destination-scoped move rider's unique ORIGIN slot.
 
-    A johtolause move rider ("29 e §, joka samalla siirretään 5 b lukuun")
-    resolves the target scope to the DESTINATION chapter/part at parse time,
-    so the destination slot is legitimately absent before the move lands.
-    The slot the op consumes is the ORIGIN: the unique live same-label
-    section in a different chapter (or part). Mirrors the candidate
-    selection of the section move+replace recovery in
-    ``_apply_whole_section_op`` (recovery rule
-    ``section_move_replace_destination_rebind``).
+    The canonical source-bound route is handled by
+    ``_move_rider_landed_destination_path`` below. This path remains only for
+    explicitly typed older producers whose target already names the
+    destination; it is never a raw-text or document-order recovery.
     """
     lookup_scope = rop.resolved_section_lookup_scope_view
     if not lookup_scope.target_norm:
@@ -864,6 +860,75 @@ def _move_rider_origin_path(
     else:
         return None
     return origin
+
+
+def _move_rider_landed_destination_path(
+    state: "ReplayState",
+    rop: ResolvedOp,
+) -> Path | None:
+    """Resolve the exact destination after a source-bound move precreate.
+
+    Canonical FI lowering keeps the source address on ``ResolvedOp`` and
+    carries the move destination separately.  The precreate migration runs
+    before the per-op occupancy closure, so the source slot is absent and the
+    landed destination is the slot that the following whole-section replace
+    consumes.  This helper only uses that typed destination plus an explicit
+    source-part inheritance rule; it never falls back to document order.
+    """
+    address = rop.resolved_destination_address
+    destination_labels = (
+        {kind: label for kind, label in address.path}
+        if address is not None
+        else {}
+    )
+    destination_kind = rop.move_clause_target_unit_kind
+    if destination_kind == "chapter":
+        destination_chapter = normalized_label_key(
+            destination_labels.get("chapter") or rop.move_clause_target_chapter or ""
+        )
+        if not destination_chapter:
+            return None
+    elif destination_kind == "part":
+        destination_chapter = ""
+    else:
+        return None
+    source_labels = (
+        {kind: label for kind, label in rop.resolved_target_address.path}
+        if rop.resolved_target_address is not None
+        else {}
+    )
+    destination_part = normalized_label_key(
+        destination_labels.get("part")
+        or rop.move_clause_target_part
+        or (
+            source_labels.get("part")
+            if destination_kind == "chapter"
+            else ""
+        )
+        or ""
+    )
+    section_label = normalized_label_key(rop.resolved_target_section_label or "")
+    if not section_label:
+        return None
+    candidates: list[Path] = []
+    for raw_path in state.provision_index.get(("section", section_label), ()):
+        path = _tops._as_path(raw_path)
+        labels = {kind: label for kind, label in path}
+        if destination_chapter and normalized_label_key(labels.get("chapter", "")) != destination_chapter:
+            continue
+        if destination_part and normalized_label_key(labels.get("part", "")) != destination_part:
+            continue
+        if destination_kind == "chapter" and not destination_part:
+            source_chapter = normalized_label_key(source_labels.get("chapter", ""))
+            if source_chapter and normalized_label_key(labels.get("chapter", "")) == source_chapter:
+                continue
+        elif destination_kind == "part":
+            source_part = normalized_label_key(source_labels.get("part", ""))
+            if source_part and normalized_label_key(labels.get("part", "")) == source_part:
+                continue
+        if _tops.resolve(state.ir, path) is not None:
+            candidates.append(path)
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def _occupant_slot_identity(
@@ -1331,6 +1396,14 @@ def evaluate_fi_occupancy_policy(
         and rop.resolved_action_type == "REPLACE"
         and rop.move_clause_target_unit_kind in ("chapter", "part")
     ):
+        landed_destination_path = _move_rider_landed_destination_path(state, rop)
+        if landed_destination_path is not None:
+            return FiOccupancyPolicyEvaluation(
+                FiOccupancyPolicyEvaluationDisposition.CHECKABLE,
+                observe_fi_section_occupancy(state, landed_destination_path),
+                "section_move_replace_destination_rebind",
+                landed_destination_path,
+            )
         origin_path = _move_rider_origin_path(state, rop)
         if origin_path is not None:
             evaluated_path = origin_path
@@ -1450,7 +1523,7 @@ def _check_occupancy_policy(
         return
     if evaluation.rule_id == "section_move_replace_destination_rebind":
         logger.debug(
-            "  %s → occupancy evaluated at move-rider origin %s "
+            "  %s → occupancy evaluated at move-rider bound slot %s "
             "(rule: section_move_replace_destination_rebind)",
             ctx_label,
             LegalAddress(path=evaluation.evaluated_path or ()),
