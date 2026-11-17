@@ -19,7 +19,7 @@ import datetime as _checker_datetime
 from enum import StrEnum
 from hashlib import sha256 as _checker_sha256
 import json as _checker_json
-from typing import TYPE_CHECKING, Mapping, Never, Protocol, Sequence, TypeIs, cast, final
+from typing import TYPE_CHECKING, Mapping, Never, Protocol, Sequence, TypeIs, final
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -1311,20 +1311,18 @@ def _same_primitive(observed: Primitive, expected: Primitive) -> bool:
         left, right = pending.pop()
         if type(left) is not type(right):
             return False
-        if _is_exact_list(left):
-            right_list = cast(list[Primitive], right)
-            if len(left) != len(right_list):
+        if _is_exact_list(left) and _is_exact_list(right):
+            if len(left) != len(right):
                 return False
-            pending.extend(zip(left, right_list, strict=True))
-        elif _is_exact_mapping(left):
-            right_mapping = cast(dict[str, Primitive], right)
+            pending.extend(zip(left, right, strict=True))
+        elif _is_exact_mapping(left) and _is_exact_mapping(right):
             if (
                 any(type(key) is not str for key in left)
-                or any(type(key) is not str for key in right_mapping)
-                or left.keys() != right_mapping.keys()
+                or any(type(key) is not str for key in right)
+                or left.keys() != right.keys()
             ):
                 return False
-            pending.extend((left[key], right_mapping[key]) for key in left)
+            pending.extend((left[key], right[key]) for key in left)
         elif left != right:
             return False
     return True
