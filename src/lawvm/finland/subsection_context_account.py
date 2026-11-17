@@ -1001,14 +1001,16 @@ def _public_section_attr_items(section: IRNode) -> tuple[tuple[str, str], ...]:
 def _account_section_containers(
     *labeled_sections: tuple[str, IRNode],
 ) -> SubsectionReplaceContextResidual | None:
-    """Account section container text/attrs as shell evidence.
+    """Account source/expanded section shells without restamping the live one.
 
     Nonempty attrs are allowed. Internal ``lawvm_*`` projection markers on the
     source body are not required on the expanded payload. When the expanded
-    payload carries public attrs, they must equal the live section's public
-    attrs (forged identity is residual). An expanded payload with no public
-    attrs leaves live identity on the live section. Source public attrs, when
-    present, must match the expanded public set. Never erase attrs.
+    payload carries public attrs, they must be conserved from the source shell
+    (forged or newly invented identity is residual). An expanded payload with
+    no public attrs leaves live identity on the live section. The live shell is
+    a separate target-container subject: its public identity is checked by the
+    qualified occurrence join and the exact landed ``replace_at`` transition,
+    not by accidental source/expanded/live attr equality. Never erase attrs.
     """
     by_label: dict[str, IRNode] = {}
     for label, section in labeled_sections:
@@ -1031,25 +1033,13 @@ def _account_section_containers(
             )
     source = by_label.get("source")
     expanded = by_label.get("expanded")
-    live = by_label.get("live")
-    if expanded is not None and live is not None:
-        expanded_pub = _public_section_attr_items(expanded)
-        live_pub = _public_section_attr_items(live)
-        if expanded_pub and expanded_pub != live_pub:
-            return _residual(
-                SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
-                "expanded section public attrs diverge from live without a named normalization witness",
-                offending_unit="expanded",
-                expected=repr(dict(live_pub)),
-                observed=repr(dict(expanded_pub)),
-            )
     if source is not None and expanded is not None:
         source_pub = _public_section_attr_items(source)
         expanded_pub = _public_section_attr_items(expanded)
-        if source_pub and source_pub != expanded_pub:
+        if source_pub != expanded_pub:
             return _residual(
                 SubsectionReplaceContextResidualCode.SOURCE_BODY_NOT_CONSERVED,
-                "expanded section attrs diverge from source without a named normalization witness",
+                "expanded section public attrs are not conserved from source shell",
                 offending_unit="expanded",
                 expected=repr(dict(source_pub)),
                 observed=repr(dict(expanded_pub)),
