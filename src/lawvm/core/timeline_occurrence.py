@@ -6778,7 +6778,7 @@ def _require_timeline_frozen_output_product(
             raise ValueError(
                 "output account preimage is missing a frozen account section"
             )
-        if _decode(section_bytes) != account_preimage[section_name]:
+        if section_bytes != _canonical_bytes(account_preimage[section_name]):
             raise ValueError(
                 "frozen account section does not match its root preimage"
             )

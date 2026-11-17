@@ -12905,7 +12905,7 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
     decoded_sections: dict[str, Primitive] = {}
     for name, preimage in section_bytes:
         section = _decode(preimage, path=f"output_account.{name}")
-        if section != account_mapping[name]:
+        if preimage != _canonical_bytes(account_mapping[name]):
             _fail(
                 TimelineOutputVerificationDisagreementCode.FROZEN_SECTION,
                 f"output_account.{name}",

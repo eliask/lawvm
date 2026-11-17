@@ -43,27 +43,30 @@ from tests.test_timeline_output_verification import (
 def _section_species_tampered_account(
     product: TimelineFrozenOutputProduct,
     *,
-    partition: str,
+    section: str,
+    path: tuple[str | int, ...],
     species_value: Any,
 ) -> tuple[TimelineFrozenOutputAccount, bytes, bytes]:
-    """Return the account with only the ``coverage`` section bytes re-typed.
+    """Return the account with only one section's bytes re-typed at ``path``.
 
     The account preimage, both roots, and every other section are untouched, so
-    the account root still commits the exact-int count.  Only the separate
-    ``coverage`` section bytes carry the same count as a bool.
+    the account root still commits the exact-int value.  Only the separate
+    section bytes carry the same value under another scalar species.
     """
 
     account = product.output_account
-    original_bytes = account.coverage
-    coverage = json.loads(original_bytes)
-    counts = coverage["declared_partition_counts"]
-    assert counts[partition] == species_value  # Python equality: same value ...
-    assert type(counts[partition]) is not type(species_value)  # ... other species
-    counts[partition] = species_value
-    tampered_bytes = _canonical_bytes(coverage)
+    original_bytes = getattr(account, section)
+    decoded = json.loads(original_bytes)
+    holder = decoded
+    for step in path[:-1]:
+        holder = holder[step]
+    assert holder[path[-1]] == species_value  # Python equality: same value ...
+    assert type(holder[path[-1]]) is not type(species_value)  # ... other species
+    holder[path[-1]] = species_value
+    tampered_bytes = _canonical_bytes(decoded)
     assert tampered_bytes != original_bytes
     carried = {f.name: getattr(account, f.name) for f in fields(TimelineFrozenOutputAccount)}
-    carried["coverage"] = tampered_bytes
+    carried[section] = tampered_bytes
     return (
         _raw_carrier(TimelineFrozenOutputAccount, **carried),
         original_bytes,
@@ -84,9 +87,17 @@ def _tampered_product(
 
 
 _SPECIES_CASES = pytest.mark.parametrize(
-    ("partition", "species_value"),
-    [("operation", True), ("base", False)],
-    ids=["operation_1_as_true", "base_0_as_false"],
+    ("section", "path", "species_value"),
+    [
+        ("coverage", ("declared_partition_counts", "operation"), True),
+        ("coverage", ("declared_partition_counts", "base"), False),
+        (
+            "declared_population",
+            ("partitions", "operation", 0, "input_occurrence", "occurrence_coordinate"),
+            False,
+        ),
+    ],
+    ids=["operation_1_as_true", "base_0_as_false", "list_element_leaf_0_as_false"],
 )
 
 
@@ -100,60 +111,46 @@ def test_untampered_product_is_accepted_by_producer_and_checker() -> None:
 
 @_SPECIES_CASES
 def test_species_tamper_leaves_account_root_and_all_other_bytes_unchanged(
-    partition: str,
+    section: str,
+    path: tuple[str | int, ...],
     species_value: Any,
 ) -> None:
     product = _finish_one()
 
     account, original, tampered = _section_species_tampered_account(
-        product, partition=partition, species_value=species_value
+        product, section=section, path=path, species_value=species_value
     )
 
     assert json.loads(original) == json.loads(tampered)  # Python equality merges them
     assert account.canonical_preimage == product.output_account.canonical_preimage
     assert account.canonical_preimage == product.root_inventory.output_account.canonical_preimage
-    assert account.coverage == tampered != product.output_account.coverage
+    assert getattr(account, section) == tampered != getattr(product.output_account, section)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "frozen-section/account species defect: "
-        "_require_timeline_frozen_output_product compares decoded sections to the "
-        "decoded account with Python !=, so bool-for-int passes"
-    ),
-)
 @_SPECIES_CASES
 def test_producer_refuses_section_that_differs_from_account_only_by_species(
-    partition: str,
+    section: str,
+    path: tuple[str | int, ...],
     species_value: Any,
 ) -> None:
     product = _finish_one()
     account, _original, _tampered = _section_species_tampered_account(
-        product, partition=partition, species_value=species_value
+        product, section=section, path=path, species_value=species_value
     )
 
     with pytest.raises((ValueError, TypeError)):
         TimelineFrozenOutputProduct(**_tampered_product(product, account))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "frozen-section/account species defect: "
-        "timeline_output_verification._verify compares decoded sections to the "
-        "decoded account with Python !=, so bool-for-int passes and the checker "
-        "returns an Agreement over a value the account root does not commit"
-    ),
-)
 @_SPECIES_CASES
 def test_checker_refuses_section_that_differs_from_account_only_by_species(
-    partition: str,
+    section: str,
+    path: tuple[str | int, ...],
     species_value: Any,
 ) -> None:
     product = _finish_one()
     account, _original, _tampered = _section_species_tampered_account(
-        product, partition=partition, species_value=species_value
+        product, section=section, path=path, species_value=species_value
     )
     tampered_product = _raw_carrier(TimelineFrozenOutputProduct, **_tampered_product(product, account))
 
