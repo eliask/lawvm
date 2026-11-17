@@ -81,14 +81,24 @@ class _ClaimFieldError(ValueError):
 class RequiredEffectInfluenceDischargeRefusal:
     """One named reason the adjudication did not discharge its influence."""
 
-    influence_root: str
+    influence_root: str | None
+    claim_id: str
     code: InfluenceDischargeRefusalCode
     detail: str
 
     def __post_init__(self) -> None:
-        _require_text(self.influence_root, "influence_root")
         if type(self.code) is not InfluenceDischargeRefusalCode:
             raise TypeError("discharge refusal code must be exact")
+        if self.influence_root is not None:
+            _require_text(self.influence_root, "influence_root")
+        _require_text(self.claim_id, "claim_id")
+        if (
+            self.influence_root is None
+            and self.code is not InfluenceDischargeRefusalCode.MALFORMED_CLAIM
+        ):
+            raise ValueError(
+                "an unnameable influence may only have a malformed-claim refusal"
+            )
         _require_text(self.detail, "detail")
 
 
@@ -226,6 +236,7 @@ def verify_required_effect_influence_discharge(
     except _ClaimFieldError as exc:
         return RequiredEffectInfluenceDischargeRefusal(
             influence_root=influence.influence_root,
+            claim_id=adjudication.assertion.assertion_id,
             code=InfluenceDischargeRefusalCode.MALFORMED_CLAIM,
             detail=str(exc),
         )
@@ -251,6 +262,7 @@ def _verify_required_effect_influence_discharge(
     ) -> RequiredEffectInfluenceDischargeRefusal:
         return RequiredEffectInfluenceDischargeRefusal(
             influence_root=influence.influence_root,
+            claim_id=assertion.assertion_id,
             code=code,
             detail=detail,
         )
@@ -462,9 +474,13 @@ def verify_required_effect_influence_discharges(
 ]:
     """Verify offers against one account and the actual requested history.
 
-    Rejected offers never replace accepted support.  Incompatible accepted
-    propositions withhold that influence; independent support for one exact
-    proposition is retained through a deterministic evidence-root choice.
+    Rejected offers never replace accepted support.  The complete offer
+    population is verified before aggregation, so offer order cannot decide
+    which evidence is retained.  Incompatible accepted propositions withhold
+    that influence; every accepted support for one exact proposition is
+    retained as a canonical discharge, while conflicting accepted supports
+    become canonical conflict refusals.  Every refusal keeps the exact claim
+    identity that produced it.
     """
 
     by_root = {influence.influence_root: influence for influence in influences}
@@ -475,16 +491,27 @@ def verify_required_effect_influence_discharges(
         "expected_influence_account_root",
     )
     _require_text(expected_history_input_root, "expected_history_input_root")
-    discharges: dict[str, RequiredEffectInfluenceDischarge] = {}
-    conflicted_roots: set[str] = set()
+    accepted: dict[str, list[RequiredEffectInfluenceDischarge]] = {}
     refusals: list[RequiredEffectInfluenceDischargeRefusal] = []
     for adjudication in adjudications:
-        named_root = _text(adjudication.assertion.target, "influence_root")
+        try:
+            named_root = _text(adjudication.assertion.target, "influence_root")
+        except _ClaimFieldError as exc:
+            refusals.append(
+                RequiredEffectInfluenceDischargeRefusal(
+                    influence_root=None,
+                    claim_id=adjudication.assertion.assertion_id,
+                    code=InfluenceDischargeRefusalCode.MALFORMED_CLAIM,
+                    detail=str(exc),
+                )
+            )
+            continue
         influence = by_root.get(named_root)
         if influence is None:
             refusals.append(
                 RequiredEffectInfluenceDischargeRefusal(
                     influence_root=named_root,
+                    claim_id=adjudication.assertion.assertion_id,
                     code=InfluenceDischargeRefusalCode.INFLUENCE,
                     detail="adjudication names an influence outside the account",
                 )
@@ -499,54 +526,66 @@ def verify_required_effect_influence_discharges(
         if isinstance(verified, RequiredEffectInfluenceDischargeRefusal):
             refusals.append(verified)
             continue
-        previous = discharges.get(verified.influence_root)
-        if verified.influence_root in conflicted_roots:
+        accepted.setdefault(verified.influence_root, []).append(verified)
+    discharges: list[RequiredEffectInfluenceDischarge] = []
+    for influence_root in sorted(accepted):
+        offers = accepted[influence_root]
+        propositions: dict[
+            tuple[str, str, str, str], list[RequiredEffectInfluenceDischarge]
+        ] = {}
+        for offer in offers:
+            propositions.setdefault(
+                (
+                    offer.influence_root,
+                    offer.influence_account_root,
+                    offer.history_input_root,
+                    offer.resolution,
+                ),
+                [],
+            ).append(offer)
+        if len(propositions) == 1:
+            discharges.extend(sorted(offers, key=_discharge_sort_key))
+            continue
+        for offer in sorted(offers, key=_discharge_sort_key):
             refusals.append(
                 RequiredEffectInfluenceDischargeRefusal(
-                    influence_root=verified.influence_root,
+                    influence_root=offer.influence_root,
+                    claim_id=offer.claim_id,
                     code=InfluenceDischargeRefusalCode.CONFLICT,
-                    detail="influence already has incompatible accepted discharges",
+                    detail="incompatible accepted discharges are withheld",
                 )
             )
-            continue
-        if previous is None:
-            discharges[verified.influence_root] = verified
-            continue
-        if _same_discharge_proposition(previous, verified):
-            if verified.discharge_root < previous.discharge_root:
-                discharges[verified.influence_root] = verified
-            continue
-        discharges.pop(verified.influence_root)
-        conflicted_roots.add(verified.influence_root)
-        refusals.append(
-            RequiredEffectInfluenceDischargeRefusal(
-                influence_root=verified.influence_root,
-                code=InfluenceDischargeRefusalCode.CONFLICT,
-                detail="incompatible accepted discharges cannot be ordered",
-            )
-        )
     return (
-        tuple(discharges[root] for root in sorted(discharges)),
+        tuple(discharges),
         tuple(
             sorted(
                 refusals,
-                key=lambda row: (row.influence_root, row.code.value, row.detail),
+                key=_refusal_sort_key,
             )
         ),
     )
 
 
-def _same_discharge_proposition(
-    left: RequiredEffectInfluenceDischarge,
-    right: RequiredEffectInfluenceDischarge,
-) -> bool:
-    """Treat independent evidence for one semantic resolution as duplicate support."""
-
+def _discharge_sort_key(
+    discharge: RequiredEffectInfluenceDischarge,
+) -> tuple[str, str, str, str, str]:
     return (
-        left.influence_root == right.influence_root
-        and left.influence_account_root == right.influence_account_root
-        and left.history_input_root == right.history_input_root
-        and left.resolution == right.resolution
+        discharge.influence_root,
+        discharge.resolution,
+        discharge.claim_id,
+        discharge.authorization_evidence_hash,
+        discharge.discharge_root,
+    )
+
+
+def _refusal_sort_key(
+    refusal: RequiredEffectInfluenceDischargeRefusal,
+) -> tuple[str, str, str, str]:
+    return (
+        refusal.influence_root or "",
+        refusal.claim_id,
+        refusal.code.value,
+        refusal.detail,
     )
 
 

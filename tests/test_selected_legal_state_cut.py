@@ -12,6 +12,7 @@ or a protected W2D positive.
 
 import ast
 from collections.abc import Iterator
+from itertools import permutations
 from typing import Any, Literal
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -904,6 +905,7 @@ def _influence_adjudication(
     value_overrides: dict[str, Any] | None = None,
     dependency_refs: tuple[Any, ...] | None = None,
     source_refs: tuple[Any, ...] | None = None,
+    omit_target_keys: tuple[str, ...] = (),
     extra_attestations: tuple[Any, ...] = (),
     authorization_authorized: bool = True,
     gate_frontier_ref: str | None = None,
@@ -956,6 +958,8 @@ def _influence_adjudication(
     }
     if target_overrides:
         target.update(target_overrides)
+    for key in omit_target_keys:
+        target.pop(key, None)
     value: dict[str, object] = {
         "source_quote": "synthetic outside prefix",
         "resolution_kind": "influence_inapplicable",
@@ -1293,7 +1297,14 @@ def test_independent_support_for_one_resolution_is_not_a_conflict(
         influence_adjudications=offered,
     )
     assert type(outcome) is MaterializationCompleted
-    assert len(outcome.influence_discharges) == 2
+    assert len(outcome.influence_discharges) == 3
+    assert {
+        discharge.claim_id for discharge in outcome.influence_discharges
+    } == {
+        first.assertion.assertion_id,
+        second_support.assertion.assertion_id,
+        valid_other.assertion.assertion_id,
+    }
     assert not any(
         refusal.code is InfluenceDischargeRefusalCode.CONFLICT
         for refusal in outcome.influence_discharge_refusals
@@ -1303,6 +1314,128 @@ def test_independent_support_for_one_resolution_is_not_a_conflict(
         outcome,
         influence_adjudications=offered,
     ) == ()
+
+
+def test_three_accepted_offers_are_permutation_stable_and_conserve_conflict_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A complete accepted population decides conflict independent of order."""
+
+    from lawvm.core.required_effect_influence_adjudication import (
+        InfluenceDischargeRefusalCode,
+    )
+
+    request, compiled, influences = _adjudicated_cut_context(monkeypatch)
+    first = _influence_adjudication(influences[0], compiled, index=0)
+    conflicting = _influence_adjudication(
+        influences[0],
+        compiled,
+        index=1,
+        value_overrides={"resolution_kind": "effect_not_required"},
+    )
+    second_support = _influence_adjudication(influences[0], compiled, index=2)
+    valid_other = _influence_adjudication(influences[1], compiled, index=3)
+    same_influence_offers = (first, conflicting, second_support)
+    outcomes = []
+    for order in permutations(same_influence_offers):
+        for offered in (order + (valid_other,), (valid_other,) + order):
+            outcome = compute_selected_legal_state(
+                request,
+                influence_adjudications=offered,
+            )
+            assert type(outcome) is MaterializationWithheld
+            assert check_selected_legal_state(
+                request,
+                outcome,
+                influence_adjudications=offered,
+            ) == ()
+            outcomes.append(outcome)
+
+    baseline = outcomes[0]
+    assert all(
+        outcome.influence_discharges == baseline.influence_discharges
+        and outcome.influence_discharge_refusals
+        == baseline.influence_discharge_refusals
+        for outcome in outcomes
+    )
+    assert tuple(discharge.influence_root for discharge in baseline.influence_discharges) == (
+        influences[1].influence_root,
+    )
+    conflict_refusals = tuple(
+        refusal
+        for refusal in baseline.influence_discharge_refusals
+        if refusal.code is InfluenceDischargeRefusalCode.CONFLICT
+    )
+    assert len(conflict_refusals) == 3
+    assert tuple(refusal.claim_id for refusal in conflict_refusals) == tuple(
+        sorted(
+            adjudication.assertion.assertion_id
+            for adjudication in same_influence_offers
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("target_overrides", "omit_target_keys"),
+    (
+        (None, ("influence_root",)),
+        ({"influence_root": 42}, ()),
+    ),
+)
+def test_unnameable_influence_offer_is_typed_and_order_stable(
+    monkeypatch: pytest.MonkeyPatch,
+    target_overrides: dict[str, object] | None,
+    omit_target_keys: tuple[str, ...],
+) -> None:
+    """Missing or mistyped roots refuse by claim identity without a sentinel."""
+
+    from lawvm.core.required_effect_influence_adjudication import (
+        InfluenceDischargeRefusalCode,
+    )
+
+    request, compiled, influences = _adjudicated_cut_context(monkeypatch)
+    valid = _influence_adjudication(influences[0], compiled, index=0)
+    malformed = _influence_adjudication(
+        influences[0],
+        compiled,
+        index=1,
+        target_overrides=target_overrides,
+        omit_target_keys=omit_target_keys,
+    )
+    valid_other = _influence_adjudication(influences[1], compiled, index=2)
+    offered_orders = (
+        (valid, malformed, valid_other),
+        (malformed, valid, valid_other),
+        (valid_other, malformed, valid),
+    )
+    outcomes = tuple(
+        compute_selected_legal_state(
+            request,
+            influence_adjudications=offered,
+        )
+        for offered in offered_orders
+    )
+    baseline = outcomes[0]
+    assert type(baseline) is MaterializationCompleted
+    assert all(
+        outcome.influence_discharges == baseline.influence_discharges
+        and outcome.influence_discharge_refusals
+        == baseline.influence_discharge_refusals
+        for outcome in outcomes
+    )
+    refusal = next(
+        row
+        for row in baseline.influence_discharge_refusals
+        if row.claim_id == malformed.assertion.assertion_id
+    )
+    assert refusal.influence_root is None
+    assert refusal.code is InfluenceDischargeRefusalCode.MALFORMED_CLAIM
+    for offered in offered_orders:
+        assert check_selected_legal_state(
+            request,
+            baseline,
+            influence_adjudications=offered,
+        ) == ()
 
 
 def test_rejected_offer_does_not_erase_independent_valid_discharge(
