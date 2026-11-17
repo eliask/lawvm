@@ -82,7 +82,7 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
 )
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
-    exclusively_owned_tree_copy,
+    OwnedStateSnapshots,
 )
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
 from lawvm.core.source_acquisition import SourceBundleAdmission
@@ -2857,10 +2857,9 @@ def _process_muutoslaki_resolved_body(
                 "FINLAND_PARENT_SOURCE_SLOT_CALL_MISMATCH: preserve the actual "
                 "retained call work pair, edge kind, and observation request"
             )
+    composition_snapshots = OwnedStateSnapshots()
     composition_initial_snapshot = (
-        ImmutableIRStateSnapshot(
-            exclusively_owned_root=exclusively_owned_tree_copy(state.ir)
-        )
+        composition_snapshots.capture(state.ir)
         if retain_composition_process_evidence
         else None
     )
@@ -7985,9 +7984,7 @@ def _process_muutoslaki_resolved_body(
         }:
             append_draft_main_fold_publication_terminal(publication)
         elif type(publication) is FiMainFoldPublicationReceipt:
-            returned_snapshot = ImmutableIRStateSnapshot(
-                exclusively_owned_root=exclusively_owned_tree_copy(final_state.ir)
-            )
+            returned_snapshot = composition_snapshots.capture(final_state.ir)
             if (
                 returned_snapshot.snapshot_root
                 == publication.executor_after_state_root
@@ -8109,17 +8106,13 @@ def _process_muutoslaki_resolved_body(
             raise RuntimeError(
                 "FI_COMPOSITION_PROCESS_ADMISSION_MISSING: completed process lacks its owner result"
             )
-        attempted_snapshot = ImmutableIRStateSnapshot(
-            exclusively_owned_root=exclusively_owned_tree_copy(
-                composition_attempted_state.ir
-            )
+        # Capture order follows the fold (before -> attempted -> returned) so
+        # an unchanged root reuses the previous capture of the same object.
+        before_apply_snapshot = composition_snapshots.capture(before_apply_ir)
+        attempted_snapshot = composition_snapshots.capture(
+            composition_attempted_state.ir
         )
-        returned_snapshot = ImmutableIRStateSnapshot(
-            exclusively_owned_root=exclusively_owned_tree_copy(final_state.ir)
-        )
-        before_apply_snapshot = ImmutableIRStateSnapshot(
-            exclusively_owned_root=exclusively_owned_tree_copy(before_apply_ir)
-        )
+        returned_snapshot = composition_snapshots.capture(final_state.ir)
         final_emission_captures = projected_captures(
             tuple(composition_member_emission_captures),
             tuple(emission_sanitizer_pairs),

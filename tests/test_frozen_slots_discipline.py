@@ -257,6 +257,11 @@ _GENUINELY_MUTABLE: dict[str, str] = {
         "Stage runtime totals accumulator mutated on every cache hit/miss "
         "(src/lawvm/core/stage_artifact_store.py:997)."
     ),
+    "lawvm.core.promotion_chain_carriers.state_snapshot:OwnedStateSnapshots": (
+        "One-entry identity reuse of the last root capture; _last reassigned "
+        "on each new root "
+        "(src/lawvm/core/promotion_chain_carriers/state_snapshot.py:662)."
+    ),
     "lawvm.core.state_head:StateHeadCache": (
         "Two-entry identity cache; _entries appended/truncated in-place "
         "(src/lawvm/core/state_head.py:41)."

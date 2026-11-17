@@ -635,8 +635,37 @@ class ImmutableIRStateSnapshot:
         )
 
 
+@dataclass(slots=True, match_args=False)
+class OwnedStateSnapshots:
+    """Capture live copy-on-write tree states, once per root object.
+
+    A live CoW tree may hold repeated node identities, so each capture first
+    materializes one exclusive copy (``exclusively_owned_tree_copy``).
+
+    ``IRNode`` is a frozen value with tuple children and frozen attrs, and the
+    snapshot constructor already requires its caller to exclude
+    ``object.__setattr__`` bypass. The same root object therefore has the same
+    tree state: a capture of the root last captured returns that snapshot.
+    Holding the root keeps its ``id`` from being reused by another tree. One
+    instance lives for one fold or process call, never process-wide.
+    """
+
+    _last: tuple[IRNode, ImmutableIRStateSnapshot] | None = None
+
+    def capture(self, root: IRNode) -> ImmutableIRStateSnapshot:
+        last = self._last
+        if last is not None and last[0] is root:
+            return last[1]
+        snapshot = ImmutableIRStateSnapshot(
+            exclusively_owned_root=exclusively_owned_tree_copy(root)
+        )
+        self._last = (root, snapshot)
+        return snapshot
+
+
 __all__ = [
     "SCHEMA_IR_STATE_SNAPSHOT",
     "IRStateSnapshotError",
     "ImmutableIRStateSnapshot",
+    "OwnedStateSnapshots",
 ]
