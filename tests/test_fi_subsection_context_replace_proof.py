@@ -1940,8 +1940,30 @@ def test_section_attrs_conserved_source_to_expanded_accounts() -> None:
     assert isinstance(prep, SubsectionReplacePreparationFrame)
 
 
+def test_section_source_shell_may_differ_from_live_target_identity() -> None:
+    """Source/expanded shell identity is distinct from the live target shell."""
+    live_s2 = _subsection("2", "carried")
+    live_section = _section(
+        "6", _subsection("1", "old"), live_s2, attrs={"eId": "part_2__sec_6"}
+    )
+    source_sub = _subsection("1", "new")
+    source_body = _section(
+        "6", source_sub, _omission(), attrs={"eId": "sec_6"}
+    )
+    expanded = _section("6", source_sub, live_s2, attrs={"eId": "sec_6"})
+    prep = _make_preparation(
+        compile_tree=_wrap_chapter_section("17", live_section),
+        live_section=live_section,
+        source_body=source_body,
+        expanded=expanded,
+        assigned=source_sub,
+        leftovers=("2:2",),
+    )
+    assert isinstance(prep, SubsectionReplacePreparationFrame)
+
+
 def test_section_attrs_divergent_expanded_rejects() -> None:
-    """Expanded public attrs that diverge from live residual."""
+    """Expanded public attrs invented beyond the source shell are residual."""
     live_s2 = _subsection("2", "carried")
     live_section = _section(
         "6", _subsection("1", "old"), live_s2, attrs={"eId": "live"}
@@ -1969,7 +1991,7 @@ def test_section_attrs_divergent_expanded_rejects() -> None:
     )
     assert isinstance(prep, tuple)
     assert any(
-        "public attrs diverge from live" in r.message
+        "public attrs are not conserved from source shell" in r.message
         for r in prep
     )
 

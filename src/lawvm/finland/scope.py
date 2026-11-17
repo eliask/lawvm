@@ -1066,23 +1066,28 @@ def _ir_child_matches_target_segment(node: IRNode, kind: str, label: str) -> boo
     )
 
 
-def _descendant_path_exists(node: IRNode, relative_path: tuple[tuple[str, str], ...]) -> bool:
-    """Prove a descendant address through typed IR children.
+def _descendant_path_count(
+    node: IRNode,
+    relative_path: tuple[tuple[str, str], ...],
+) -> int:
+    """Count physical descendant occurrences proved by typed IR children.
 
     Number/heading/content wrappers are transparent for this proof, but a
-    different structural level is never skipped.  This keeps a subsection's
-    item from being mistaken for a direct section item merely because both
-    labels are present somewhere below the same section.
+    different structural level is never skipped.  The count is over child
+    positions, not object identity or normalized paths: a shared IR object
+    appearing twice is two occurrences, and two matching terminals nested
+    under one section are ambiguous.  Callers can therefore require exactly
+    one occurrence before selecting a mutable part/chapter.
     """
 
     if not relative_path:
-        return True
+        return 1
 
     kind, label = relative_path[0]
+    count = 0
     for child in node.children:
         if _ir_child_matches_target_segment(child, kind, label):
-            if _descendant_path_exists(child, relative_path[1:]):
-                return True
+            count += _descendant_path_count(child, relative_path[1:])
             continue
         if child.kind in {
             IRNodeKind.NUM,
@@ -1091,9 +1096,9 @@ def _descendant_path_exists(node: IRNode, relative_path: tuple[tuple[str, str], 
             IRNodeKind.CONTENT,
             IRNodeKind.BLOCK,
             IRNodeKind.HCONTAINER,
-        } and _descendant_path_exists(child, relative_path):
-            return True
-    return False
+        }:
+            count += _descendant_path_count(child, relative_path)
+    return count
 
 
 def _unique_live_chapter_for_base_descendant(
@@ -1139,7 +1144,7 @@ def _unique_live_chapter_for_base_descendant(
         if section_node is None or section_node.kind is not IRNodeKind.SECTION:
             continue
         indexed_candidate_seen = True
-        if _descendant_path_exists(section_node, relative_path):
+        if _descendant_path_count(section_node, relative_path) == 1:
             live_part = next(
                 (
                     _norm_num_token(label)
@@ -1150,13 +1155,12 @@ def _unique_live_chapter_for_base_descendant(
             )
             indexed_matches.append((live_part, chapter))
     if indexed_candidate_seen:
-        if wanted_part is None:
-            if len(indexed_matches) != 1:
-                return None
-            _live_part, live_chapter = indexed_matches[0]
-            return wanted_chapter if live_chapter == wanted_chapter else None
-        live_chapters = {chapter for _live_part, chapter in indexed_matches}
-        return wanted_chapter if live_chapters == {wanted_chapter} else None
+        if len(indexed_matches) != 1:
+            return None
+        live_part, live_chapter = indexed_matches[0]
+        if wanted_part is not None and live_part != wanted_part:
+            return None
+        return wanted_chapter if live_chapter == wanted_chapter else None
 
     matches: list[tuple[str | None, str]] = []
 
@@ -1172,7 +1176,7 @@ def _unique_live_chapter_for_base_descendant(
                         child.kind is IRNodeKind.SECTION
                         and child.label
                         and _norm_num_token(child.label) == wanted_section
-                        and _descendant_path_exists(child, relative_path)
+                        and _descendant_path_count(child, relative_path) == 1
                     ):
                         matches.append((next_part, chapter))
                         break
@@ -1180,13 +1184,52 @@ def _unique_live_chapter_for_base_descendant(
             walk(child, next_part)
 
     walk(master.ir, None)
-    if wanted_part is None:
-        if len(matches) != 1:
-            return None
-        _live_part, live_chapter = matches[0]
-        return wanted_chapter if live_chapter == wanted_chapter else None
-    live_chapters = {chapter for _live_part, chapter in matches}
-    return wanted_chapter if live_chapters == {wanted_chapter} else None
+    if len(matches) != 1:
+        return None
+    live_part, live_chapter = matches[0]
+    if wanted_part is not None and live_part != wanted_part:
+        return None
+    return wanted_chapter if live_chapter == wanted_chapter else None
+
+
+def _unique_base_live_descendant_scope(
+    master: "ReplayState",
+    base_ir: IRNode,
+    section_label: str,
+    relative_path: tuple[tuple[str, str], ...],
+) -> _BaseSectionScope | None:
+    """Join one immutable section scope to one complete live occurrence.
+
+    The unfiltered live proof runs before the exact base-part proof.  This is
+    intentional: a duplicate same-label descendant in another live part is an
+    ambiguity even when the base part itself remains unique.  The returned
+    scope is the existing immutable-base binding; it is not derived from the
+    mutable tree and is consumed by the caller's existing typed address
+    update.
+    """
+
+    base_scope = _unique_base_section_scope(base_ir, section_label)
+    if base_scope is None or base_scope.part is None:
+        return None
+    global_live_chapter = _unique_live_chapter_for_base_descendant(
+        master,
+        section_label,
+        relative_path,
+        base_chapter=base_scope.chapter,
+    )
+    exact_live_chapter = _unique_live_chapter_for_base_descendant(
+        master,
+        section_label,
+        relative_path,
+        base_chapter=base_scope.chapter,
+        part_label=base_scope.part,
+    )
+    if (
+        global_live_chapter != base_scope.chapter
+        or exact_live_chapter != base_scope.chapter
+    ):
+        return None
+    return base_scope
 
 
 # Dash-like separators seen in comitative ranges: hyphen-minus, en/em dash,
@@ -2622,26 +2665,120 @@ def assign_chapter_scope_from_johtolause(
                 chapter_section_index=chapter_section_index,
             )
         ):
-            base_descendant_chapter = None
-            if base_ir is not None and relative_target_path:
-                base_chapters = _section_chapter_candidates_in_base_ir(
+            if base_ir is not None and lo.action is StructuralAction.INSERT and part_label is None:
+                # A later insertion may be a new child of the already named
+                # section.  Re-prove the existing host's complete
+                # source/base/live scope before carrying the part; the new
+                # child's absent live occurrence cannot prove it itself.
+                full_base_scope = _unique_base_live_descendant_scope(
+                    master,
                     base_ir,
                     section_label,
-                    part_label=part_label,
+                    (),
                 )
-                base_chapter = (
-                    next(iter(base_chapters)) if len(base_chapters) == 1 else None
-                )
-                if base_chapter is not None:
-                    base_descendant_chapter = (
-                        _unique_live_chapter_for_base_descendant(
-                            master,
-                            section_label,
-                            relative_target_path,
-                            base_chapter=base_chapter,
-                            part_label=part_label,
-                        )
+                if (
+                    full_base_scope is not None
+                    and full_base_scope.chapter == last_section_chapter
+                ):
+                    lo_new = _lo_with_path_update(
+                        lo,
+                        part=full_base_scope.part,
+                        chapter=full_base_scope.chapter,
                     )
+                    result[i] = lo_with_scope_confidence(
+                        lo_with_added_scope_tag(
+                            lo_new,
+                            "chapter_scope_from_base_unique_section",
+                        ),
+                        ScopeConfidence(
+                            tag="chapter_scope_from_base_unique_section",
+                            source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+                            confidence=ScopeResolutionConfidence.INFERRED,
+                            resolved_chapter=full_base_scope.chapter,
+                        ),
+                    )
+                    continue
+            base_descendant_chapter = None
+            if base_ir is not None and relative_target_path:
+                if part_label is None:
+                    full_base_scope = _unique_base_live_descendant_scope(
+                        master,
+                        base_ir,
+                        section_label,
+                        relative_target_path,
+                    )
+                    if (
+                        full_base_scope is not None
+                        and full_base_scope.chapter == last_section_chapter
+                    ):
+                        lo_new = _lo_with_path_update(
+                            lo,
+                            part=full_base_scope.part,
+                            chapter=full_base_scope.chapter,
+                        )
+                        result[i] = lo_with_scope_confidence(
+                            lo_with_added_scope_tag(
+                                lo_new,
+                                "chapter_scope_from_base_unique_descendant",
+                            ),
+                            ScopeConfidence(
+                                tag="chapter_scope_from_base_unique_descendant",
+                                source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+                                confidence=ScopeResolutionConfidence.INFERRED,
+                                resolved_chapter=full_base_scope.chapter,
+                            ),
+                        )
+                        continue
+                    base_chapters = _section_chapter_candidates_in_base_ir(
+                        base_ir,
+                        section_label,
+                    )
+                    base_scope = _unique_base_section_scope(base_ir, section_label)
+                    if (
+                        len(base_chapters) == 1
+                        and base_scope is not None
+                        and base_scope.part is None
+                    ):
+                        base_chapter = base_chapters[0]
+                        base_descendant_chapter = (
+                            _unique_live_chapter_for_base_descendant(
+                                master,
+                                section_label,
+                                relative_target_path,
+                                base_chapter=base_chapter,
+                            )
+                        )
+                    # Once the immutable base names a section, an unscoped
+                    # descendant cannot fall back to the prior operation's
+                    # chapter.  A moved, missing, duplicate, or conflicting
+                    # live occurrence remains unresolved.
+                    if (
+                        base_descendant_chapter is None
+                        and _section_chapter_candidates_in_base_ir(
+                            base_ir,
+                            section_label,
+                        )
+                    ):
+                        continue
+                else:
+                    base_chapters = _section_chapter_candidates_in_base_ir(
+                        base_ir,
+                        section_label,
+                        part_label=part_label,
+                    )
+                    base_chapter = (
+                        next(iter(base_chapters)) if len(base_chapters) == 1 else None
+                    )
+                    if base_chapter is not None:
+                        base_descendant_chapter = (
+                            _unique_live_chapter_for_base_descendant(
+                                master,
+                                section_label,
+                                relative_target_path,
+                                base_chapter=base_chapter,
+                                part_label=part_label,
+                            )
+                        )
             if (
                 base_descendant_chapter is not None
                 and base_descendant_chapter == last_section_chapter
@@ -2665,6 +2802,43 @@ def assign_chapter_scope_from_johtolause(
             continue
 
         if lo.action is StructuralAction.INSERT:
+            if base_ir is not None and part_label is None:
+                # An inserted descendant is not present in the live tree yet,
+                # so its leaf path cannot establish the enclosing part.  The
+                # existing section occurrence is the independently checked
+                # source/base/live identity witness: require one unique base
+                # section with a part and one matching live section across the
+                # complete population before carrying that full scope to the
+                # new child.  This deliberately withholds moved, duplicate,
+                # or wrong-part hosts instead of copying a prior operation's
+                # context.
+                full_base_scope = _unique_base_live_descendant_scope(
+                    master,
+                    base_ir,
+                    section_label,
+                    (),
+                )
+                if full_base_scope is not None:
+                    lo_new = _lo_with_path_update(
+                        lo,
+                        part=full_base_scope.part,
+                        chapter=full_base_scope.chapter,
+                    )
+                    result[i] = lo_with_scope_confidence(
+                        lo_with_added_scope_tag(
+                            lo_new,
+                            "chapter_scope_from_base_unique_section",
+                        ),
+                        ScopeConfidence(
+                            tag="chapter_scope_from_base_unique_section",
+                            source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+                            confidence=ScopeResolutionConfidence.INFERRED,
+                            resolved_chapter=full_base_scope.chapter,
+                        ),
+                    )
+                    last_section_norm = section_norm
+                    last_section_chapter = full_base_scope.chapter
+                    continue
             stem_host_chapter = infer_letter_suffix_section_chapter_from_stem_host(
                 master,
                 section_label,
@@ -2860,35 +3034,21 @@ def assign_chapter_scope_from_johtolause(
                     and full_base_scope.part is not None
                     and relative_target_path
                 ):
-                    # The unfiltered proof establishes uniqueness over every
-                    # live part before the exact base part is checked.  A
-                    # chapter-only result is not safe when the same
+                    # The shared proof establishes uniqueness over every
+                    # live part before the exact immutable part is checked.
+                    # A chapter-only result is not safe when the same
                     # section/descendant also exists in another part.
-                    global_descendant_chapter = (
-                        _unique_live_chapter_for_base_descendant(
-                            master,
-                            section_label,
-                            relative_target_path,
-                            base_chapter=full_base_scope.chapter,
-                        )
+                    proven_scope = _unique_base_live_descendant_scope(
+                        master,
+                        base_ir,
+                        section_label,
+                        relative_target_path,
                     )
-                    exact_descendant_chapter = (
-                        _unique_live_chapter_for_base_descendant(
-                            master,
-                            section_label,
-                            relative_target_path,
-                            base_chapter=full_base_scope.chapter,
-                            part_label=full_base_scope.part,
-                        )
-                    )
-                    if (
-                        global_descendant_chapter == full_base_scope.chapter
-                        and exact_descendant_chapter == full_base_scope.chapter
-                    ):
+                    if proven_scope is not None:
                         lo_new = _lo_with_path_update(
                             lo,
-                            part=full_base_scope.part,
-                            chapter=full_base_scope.chapter,
+                            part=proven_scope.part,
+                            chapter=proven_scope.chapter,
                         )
                         result[i] = lo_with_scope_confidence(
                             lo_with_added_scope_tag(
@@ -2899,11 +3059,11 @@ def assign_chapter_scope_from_johtolause(
                                 tag="chapter_scope_from_base_unique_descendant",
                                 source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
                                 confidence=ScopeResolutionConfidence.INFERRED,
-                                resolved_chapter=full_base_scope.chapter,
+                                resolved_chapter=proven_scope.chapter,
                             ),
                         )
                         last_section_norm = section_norm
-                        last_section_chapter = full_base_scope.chapter
+                        last_section_chapter = proven_scope.chapter
                     # A unique immutable part is a binding obligation for this
                     # descendant route.  If the current lineage moved,
                     # disappeared, or became ambiguous, do not fall back to a
