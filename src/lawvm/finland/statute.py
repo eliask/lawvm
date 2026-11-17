@@ -66,6 +66,11 @@ from lawvm.finland.replay_products import FiSourceCompilationProduct
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
+_FI_REPLAY_RUN_SUBJECT_SCHEMA = "lawvm.fi.replay_run_subject.v2"
+_FI_REPLAY_RUN_SUBJECT_DOMAIN = "fi.replay_run_subject.v2"
+_FI_REPLAY_RUN_ACCOUNT_SCHEMA = "lawvm.fi.replay_run_account.v2"
+_FI_REPLAY_RUN_ACCOUNT_DOMAIN = "fi.replay_run_account.v2"
+
 # ---------------------------------------------------------------------------
 # Base observation collection helpers
 # ---------------------------------------------------------------------------
@@ -954,7 +959,7 @@ class FiStrictExecutionStatus(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class FiReplayRunSubject:
-    """Exact replay request coordinates that identify one run subject."""
+    """Exact replay request coordinates for the v2 subject commitment."""
 
     parent_id: str
     replay_mode: str
@@ -983,7 +988,7 @@ class FiReplayRunSubject:
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
-            "schema": "lawvm.fi.replay_run_subject.v1",
+            "schema": _FI_REPLAY_RUN_SUBJECT_SCHEMA,
             "parent_id": self.parent_id,
             "replay_mode": self.replay_mode,
             "as_of": self.as_of,
@@ -996,7 +1001,7 @@ class FiReplayRunSubject:
     def run_id(self) -> str:
         """Content identity of the request subject, never a mutation authority."""
 
-        return leaf_hash("fi.replay_run_subject.v1", self.to_canonical_dict())
+        return leaf_hash(_FI_REPLAY_RUN_SUBJECT_DOMAIN, self.to_canonical_dict())
 
 
 @dataclass(frozen=True, slots=True)
@@ -1230,7 +1235,7 @@ def _source_read_projection(result: "SourceReadResult") -> dict[str, JsonValue]:
 
 @dataclass(frozen=True, slots=True)
 class FiReplayRunAccount:
-    """Completed-run evidence account; it carries no mutation authority."""
+    """Completed-run v2 evidence account; it carries no mutation authority."""
 
     subject: FiReplayRunSubject
     source_read_results: "tuple[SourceReadResult, ...]"
@@ -1297,7 +1302,7 @@ class FiReplayRunAccount:
 
     def _body(self) -> dict[str, JsonValue]:
         return {
-            "schema": "lawvm.fi.replay_run_account.v1",
+            "schema": _FI_REPLAY_RUN_ACCOUNT_SCHEMA,
             "subject": self.subject.to_canonical_dict(),
             "source_read_results": [
                 _source_read_projection(result) for result in self.source_read_results
@@ -1323,7 +1328,7 @@ class FiReplayRunAccount:
 
     @property
     def account_root(self) -> str:
-        return leaf_hash("fi.replay_run_account.v1", self._body())
+        return leaf_hash(_FI_REPLAY_RUN_ACCOUNT_DOMAIN, self._body())
 
     def recompute_account_root(self) -> str:
         return self.account_root

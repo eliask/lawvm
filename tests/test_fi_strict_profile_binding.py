@@ -28,6 +28,7 @@ from lawvm.finland.statute import (
     FiReplayRunSubject,
     build_fi_replay_run_account,
 )
+from lawvm.substrate.roots import leaf_hash
 from lawvm.tools import diff as diff_tool
 from lawvm.tools import explain as explain_tool
 from lawvm.tools import seeded_fault_study
@@ -57,6 +58,40 @@ def _strict_run_account(
         findings=(),
         strict_profile=strict_profile,
     )
+
+
+def test_temporal_subject_uses_a_versioned_commitment_successor() -> None:
+    """The temporal request changes identity without reusing the v1 root."""
+
+    account = _strict_run_account(
+        strict_profile=default_finland_strict_profile(),
+        strict_johto_temporal=None,
+    )
+    canonical = account.to_canonical_dict()
+    assert canonical["schema"] == "lawvm.fi.replay_run_account.v2"
+    assert canonical["subject"]["schema"] == "lawvm.fi.replay_run_subject.v2"
+
+    historical_subject = {
+        "schema": "lawvm.fi.replay_run_subject.v1",
+        "parent_id": "2023/127",
+        "replay_mode": "legal_pit",
+        "as_of": "",
+        "stop_before": "",
+        "build_full_products": True,
+    }
+    historical_subject_root = leaf_hash(
+        "fi.replay_run_subject.v1", historical_subject
+    )
+    assert account.subject.run_id != historical_subject_root
+
+    historical_account = dict(canonical)
+    historical_account.pop("account_root")
+    historical_account["schema"] = "lawvm.fi.replay_run_account.v1"
+    historical_account["subject"] = historical_subject
+    historical_account_root = leaf_hash(
+        "fi.replay_run_account.v1", historical_account
+    )
+    assert account.account_root != historical_account_root
 
 
 def test_strict_compile_request_carries_the_profile_and_temporal_authority(
