@@ -14,6 +14,7 @@ from typing import Never, Protocol
 
 from lawvm.substrate.canonical_json import (
     JsonValue,
+    _canonical_json_bytes_after_exact_tree,
     canonical_json_bytes,
     is_exact_json_tree,
 )
@@ -103,6 +104,9 @@ def require_exact_timeline_identity_projection(
     return value
 
 
+_CAPTURED_TIMELINE_IDENTITY_PROJECTION = require_exact_timeline_identity_projection
+
+
 def timeline_identity_hash(
     body: JsonValue,
     *,
@@ -117,9 +121,26 @@ def timeline_identity_hash(
 ) -> str:
     """Validate a complete timeline projection, then hash unchanged bytes."""
 
-    projection = _validate_projection(body, path=path)
-    canonical_bytes = _canonical_json_bytes(projection)
-    digest = _sha256(canonical_bytes)
+    if (
+        _validate_projection is _CAPTURED_TIMELINE_IDENTITY_PROJECTION
+        and _canonical_json_bytes is _CAPTURED_SUBSTRATE_CANONICAL_JSON_BYTES
+        and type(path) is str
+    ):
+        try:
+            exact = _CAPTURED_EXACT_JSON_TREE(body)
+        except RecursionError:
+            # Match the validator's frame-budget fallback before its located
+            # walk supplies the typed result or diagnostic.
+            exact = False
+        if exact:
+            encoded = _canonical_json_bytes_after_exact_tree(body)
+        else:
+            projection = _validate_projection(body, path=path)
+            encoded = _canonical_json_bytes(projection)
+    else:
+        projection = _validate_projection(body, path=path)
+        encoded = _canonical_json_bytes(projection)
+    digest = _sha256(encoded)
     return "sha256:" + digest.hexdigest()
 
 
@@ -143,6 +164,23 @@ def timeline_identity_hex_digest(
     hash; timeline-facing roots use the prefixed form.
     """
 
-    projection = _validate_projection(body, path=path)
-    canonical_bytes = _canonical_json_bytes(projection)
-    return _sha256(canonical_bytes).hexdigest()
+    if (
+        _validate_projection is _CAPTURED_TIMELINE_IDENTITY_PROJECTION
+        and _canonical_json_bytes is _CAPTURED_SUBSTRATE_CANONICAL_JSON_BYTES
+        and type(path) is str
+    ):
+        try:
+            exact = _CAPTURED_EXACT_JSON_TREE(body)
+        except RecursionError:
+            # Match the validator's frame-budget fallback before its located
+            # walk supplies the typed result or diagnostic.
+            exact = False
+        if exact:
+            encoded = _canonical_json_bytes_after_exact_tree(body)
+        else:
+            projection = _validate_projection(body, path=path)
+            encoded = _canonical_json_bytes(projection)
+    else:
+        projection = _validate_projection(body, path=path)
+        encoded = _canonical_json_bytes(projection)
+    return _sha256(encoded).hexdigest()
