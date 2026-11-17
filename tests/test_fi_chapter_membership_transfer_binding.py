@@ -55,6 +55,7 @@ def _resolved(
     action: StructuralAction = StructuralAction.INSERT,
     op_type: OpType = OpType.INSERT,
 ) -> ResolvedOp:
+    move_destination: LegalAddress | None = None
     if move_from is not None:
         path = ([("part", part)] if part else []) + [
             ("chapter", chapter),
@@ -577,10 +578,12 @@ def test_roman_transfer_does_not_choose_an_unrelated_first_part(strict: bool) ->
     )
 
     assert failures == []
-    assert applied.state.find_section("16", "7", "1").text == "OTHERPART"
+    other_part = applied.state.find_section("16", "7", "1")
+    assert other_part is not None and other_part.text == "OTHERPART"
     assert applied.state.find_section("16", "7", "2") is None
     assert applied.state.find_section("16", "9", "1") is None
-    assert applied.state.find_section("16", "9", "2").text == "CREATED"
+    destination = applied.state.find_section("16", "9", "2")
+    assert destination is not None and destination.text == "CREATED"
     moves = [event for event in applied.migration_events if event.kind == "move"]
     assert [(event.from_address.path, event.to_address.path) for event in moves] == [
         (
@@ -614,7 +617,8 @@ def test_explicit_typed_destination_part_survives_full_apply() -> None:
 
     assert failures == []
     assert applied.state.find_section("16", "7", "2") is None
-    assert applied.state.find_section("16", "9", "2").text == "CREATED"
+    destination = applied.state.find_section("16", "9", "2")
+    assert destination is not None and destination.text == "CREATED"
     moves = [event for event in applied.migration_events if event.kind == "move"]
     assert len(moves) == 1
     assert moves[0].to_address.path == (
@@ -646,8 +650,10 @@ def test_occupied_transfer_destination_withholds_move_and_replacement(
     assert [failure.reason_code for failure in failures] == [
         "required_chapter_transfer_unresolved"
     ]
-    assert applied.state.find_section("16", "7", "2").text == "SOURCE"
-    assert applied.state.find_section("16", "9", "2").text == destination_text
+    source = applied.state.find_section("16", "7", "2")
+    destination = applied.state.find_section("16", "9", "2")
+    assert source is not None and source.text == "SOURCE"
+    assert destination is not None and destination.text == destination_text
     assert not [event for event in applied.migration_events if event.kind == "move"]
     assert any(
         finding.kind == "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL"
@@ -677,8 +683,10 @@ def test_occupied_transfer_does_not_leak_when_failure_sink_is_omitted(
     )
 
     assert applied.failures == ()
-    assert applied.state.find_section("16", "7", "2").text == "SOURCE"
-    assert applied.state.find_section("16", "9", "2").text == "DESTINATION"
+    source = applied.state.find_section("16", "7", "2")
+    destination = applied.state.find_section("16", "9", "2")
+    assert source is not None and source.text == "SOURCE"
+    assert destination is not None and destination.text == "DESTINATION"
     assert not [event for event in applied.migration_events if event.kind == "move"]
 
 
@@ -715,7 +723,8 @@ def test_ambiguous_destination_declaration_withholds_full_apply(strict: bool) ->
     assert [failure.reason_code for failure in failures] == [
         "required_chapter_transfer_unresolved"
     ]
-    assert applied.state.find_section("16", "7").text == "SOURCE"
+    source = applied.state.find_section("16", "7")
+    assert source is not None and source.text == "SOURCE"
     assert applied.state.find_section("16", "9", "1") is None
     assert applied.state.find_section("16", "9", "2") is None
     assert not [event for event in applied.migration_events if event.kind == "move"]
@@ -750,7 +759,8 @@ def test_missing_destination_declaration_withholds_full_apply(strict: bool) -> N
     assert [failure.reason_code for failure in failures] == [
         "required_chapter_transfer_unresolved"
     ]
-    assert applied.state.find_section("16", "7", "2").text == "SOURCE"
+    source = applied.state.find_section("16", "7", "2")
+    assert source is not None and source.text == "SOURCE"
     assert applied.state.find_section("16", "9", "2") is None
     assert not [event for event in applied.migration_events if event.kind == "move"]
 
