@@ -887,12 +887,10 @@ def parse_surface(tokens: list[Token]) -> SurfaceClause:
                 for op in pending_ops:
                     if op.typed_kind is TargetKind.SECTION and not op.momentti and not op.item and not op.facet:
                         if node.move_clause_target_unit_kind == "chapter" and node.destination_chapter:
-                            if not op.chapter:
-                                op.chapter = node.destination_chapter
+                            op.renumber_dest_chapter = node.destination_chapter
                             op.move_clause_target_unit_kind = "chapter"
                         if node.move_clause_target_unit_kind == "part" and node.destination_part:
-                            if not op.part:
-                                op.part = node.destination_part
+                            op.renumber_dest_part = node.destination_part
                             op.move_clause_target_unit_kind = "part"
             elif isinstance(node, SurfaceRenumberTail):
                 if pending_ops:
@@ -924,12 +922,10 @@ def parse_surface(tokens: list[Token]) -> SurfaceClause:
                                 and not op.facet
                             ):
                                 if node.move_clause_target_unit_kind == "chapter" and node.destination_chapter:
-                                    if not op.chapter:
-                                        op.chapter = node.destination_chapter
+                                    op.renumber_dest_chapter = node.destination_chapter
                                     op.move_clause_target_unit_kind = "chapter"
                                 if node.move_clause_target_unit_kind == "part" and node.destination_part:
-                                    if not op.part:
-                                        op.part = node.destination_part
+                                    op.renumber_dest_part = node.destination_part
                                     op.move_clause_target_unit_kind = "part"
                                 patched_vg = True
                     if patched_vg:

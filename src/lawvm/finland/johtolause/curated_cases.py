@@ -1008,9 +1008,9 @@ CURATED_CASES = [
             "muutettu 85 b § 9 lukuun ja lisätään\n                         "
             "lakiin uusi 85 d § seuraavasti:"
         ),
-        # Same-label move is now modeled by retargeting the prior replace op
-        # instead of emitting a standalone S-op.
-        "expected": ["M P L:9 85b", "M P 85c", "L P 85d"],
+        # Same-label move is carried by the prior replace op's typed
+        # destination instead of emitting a standalone S-op.
+        "expected": ["M P 85b", "M P 85c", "L P 85d"],
         "features": {
             "verb_muuttaa",
             "verb_siirtaa",
@@ -1037,7 +1037,7 @@ CURATED_CASES = [
             "271 a §, 272 §:n 1 momentin johdantokappale ja 325 §:n 2 momentti seuraavasti:"
         ),
         "expected": [
-            "M P L:29a 250",
+            "M P 250",
             "M P 271a",
             "M P 272 1 j",
             "M P 325 2",

@@ -7,9 +7,11 @@ import pytest
 from lxml import etree
 
 from lawvm.core.phase_result import Finding, PhaseResult
-from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.provenance import MigrationEvent
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
+from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
 from lawvm.finland.amendment_chapter_precreate import (
     ChapterMembershipSkipReason,
     PrecreateApplyChaptersRequest,
@@ -17,8 +19,11 @@ from lawvm.finland.amendment_chapter_precreate import (
     precreate_apply_chapters,
     withheld_ops_for_unresolved_transfers,
 )
-from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
+from lawvm.finland.migration_ledger import MigrationLedger
+from lawvm.finland.ops import AmendmentOp, FailedOp, OpType, ResolvedOp
+from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState
+from lawvm.finland.statute import StatuteContext
 from lawvm.finland.target_selector_facades import fi_section_target
 
 
@@ -45,25 +50,55 @@ def _resolved(
     *,
     part: str | None = None,
     move_from: str | None = None,
+    source_chapter: str = "7",
 ) -> ResolvedOp:
-    path = (("part", part),) if part else ()
-    path += (("chapter", chapter), ("section", section))
-    op = AmendmentOp(
-        op_id=op_id,
-        op_type=OpType.INSERT,
-        **fi_section_target(section, chapter=chapter, part=part),
-        source_statute="1994/16",
-        source_issue_date=dt.date(1994, 1, 1),
-        body_chapter_move_from=move_from,
-    )
+    if move_from is not None:
+        path = ([("part", part)] if part else []) + [
+            ("chapter", chapter),
+            ("section", section),
+        ]
+        op = AmendmentOp(
+            op_id=op_id,
+            op_type=OpType.INSERT,
+            **fi_section_target(section, chapter=chapter, part=part),
+            source_statute="1994/16",
+            source_issue_date=dt.date(1994, 1, 1),
+            body_chapter_move_from=move_from,
+        )
+        target_address = LegalAddress(path=tuple(path))
+        target_chapter = chapter
+    else:
+        path = ([("part", part)] if part else []) + [
+            ("chapter", source_chapter),
+            ("section", section),
+        ]
+        target_address = LegalAddress(path=tuple(path))
+        move_destination = LegalAddress(path=(("chapter", chapter),))
+        lo = LegalOperation(
+            op_id=op_id,
+            sequence=0,
+            action=StructuralAction.INSERT,
+            target=target_address,
+            payload=_section(section, "CREATED"),
+            move_destination=move_destination,
+        )
+        op = AmendmentOp(
+            op_id=op_id,
+            op_type=OpType.INSERT,
+            move_clause_target_unit_kind="chapter",
+            source_statute="1994/16",
+            source_issue_date=dt.date(1994, 1, 1),
+            lo=lo,
+        )
+        target_chapter = source_chapter
     return ResolvedOp.from_amendment_op(
         op=op,
         muutos_ir=_section(section, "CREATED"),
         cross_ir=None,
         target_unit_kind="section",
         target_norm=section,
-        target_chapter=chapter,
-        target_address=LegalAddress(path=path),
+        target_chapter=target_chapter,
+        target_address=target_address,
     )
 
 
@@ -386,6 +421,170 @@ def test_strict_apply_keeps_an_unresolved_transfer_out_of_the_destination() -> N
     ]
     assert applied.find_section_path("16", "6") is not None
     assert applied.find_section_path("16", "9") is None
+
+
+_ROMAN_TRANSFER_JOHTO = (
+    "muutetaan II osan 7 luvun 16 §, joka samalla siirretään "
+    "9 lukuun seuraavasti:"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _RomanTransferApply:
+    state: ReplayState
+    migration_events: tuple[MigrationEvent, ...]
+    findings: tuple[Finding, ...]
+    failures: tuple[FailedOp, ...]
+
+
+def _roman_transfer_operations() -> tuple[AmendmentOp, ResolvedOp]:
+    from lawvm.finland.johtolause import extract_legal_ops
+
+    lo = extract_legal_ops(_ROMAN_TRANSFER_JOHTO)[0]
+    op = AmendmentOp.from_lo(lo, 0)[0]
+    resolved = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_section("16", "CREATED"),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="16",
+        target_chapter="7",
+        target_address=lo.target,
+    )
+    return op, resolved
+
+
+def _apply_roman_transfer(
+    state: ReplayState,
+    *,
+    strict: bool,
+    failed_ops_out: list[FailedOp] | None,
+) -> _RomanTransferApply:
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
+    op, resolved = _roman_transfer_operations()
+    source_xml = etree.fromstring(
+        '<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        "<chapter><num>9 luku</num><section><num>16 §</num>"
+        "<content><p>CREATED</p></content></section></chapter></body>"
+    )
+    source_model = AmendmentSourceModel.from_tree(
+        source_xml,
+        source_ref="roman/16",
+    )
+    migration_ledger = MigrationLedger()
+    findings: list[Finding] = []
+    applied = _apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=state,
+            ctx=StatuteContext(
+                id="1978/38",
+                title="Synthetic parent",
+                base_ir=state.ir,
+                base_xml_bytes=b"<body/>",
+            ),
+            resolved=[resolved],
+            ops=[op],
+            source_model=source_model,
+            johto=_ROMAN_TRANSFER_JOHTO,
+            amendment_id="roman/16",
+            source_title="Synthetic amendment",
+            amendment_issue_date=dt.date(2026, 1, 1),
+            amendment_effective_date=dt.date(2026, 1, 1),
+            amendment_expiry_date=None,
+            replay_mode="legal_pit",
+            strict_profile=(default_finland_strict_profile() if strict else None),
+            vts_ops_enrich_done=False,
+        ),
+        ApplyOpsSinks(
+            failed_ops_out=failed_ops_out,
+            findings_out=findings,
+            migration_ledger=migration_ledger,
+        ),
+    )
+    return _RomanTransferApply(
+        state=applied,
+        migration_events=migration_ledger.events,
+        findings=tuple(findings),
+        failures=tuple(failed_ops_out or ()),
+    )
+
+
+def test_roman_source_part_survives_full_apply_and_moves_exact_occupant() -> None:
+    op, resolved = _roman_transfer_operations()
+
+    assert op.lo is not None
+    assert op.lo.target.path == (
+        ("part", "II"),
+        ("chapter", "7"),
+        ("section", "16"),
+    )
+    assert op.lo.move_destination is not None
+    assert op.lo.move_destination.path == (("chapter", "9"),)
+    assert resolved.resolved_target_address is not None
+    assert resolved.resolved_target_address.path == (
+        ("part", "2"),
+        ("chapter", "7"),
+        ("section", "16"),
+    )
+    assert resolved.move_clause_target_chapter == "9"
+
+    applied = _apply_roman_transfer(
+        _state(_part("2", _chapter("7", _section("16", "RIGHTSOURCE")))),
+        strict=False,
+        failed_ops_out=[],
+    )
+
+    assert applied.failures == ()
+    assert applied.state.find_section_path("16", "7", "2") is None
+    assert applied.state.find_section_path("16", "9", "2") is not None
+    moves = [event for event in applied.migration_events if event.kind == "move"]
+    assert [(event.from_address.path, event.to_address.path) for event in moves] == [
+        (
+            (("part", "2"), ("chapter", "7"), ("section", "16")),
+            (("part", "2"), ("chapter", "9"), ("section", "16")),
+        )
+    ]
+    assert moves[0].source_statute == "roman/16"
+    assert moves[0].witness is not None
+    assert moves[0].witness.get("relation") == "source_transfer_clause"
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+def test_roman_missing_source_part_withholds_move_in_both_profiles(strict: bool) -> None:
+    failures: list[FailedOp] = []
+    applied = _apply_roman_transfer(
+        _state(_part("1", _chapter("7", _section("16", "WRONGSOURCE")))),
+        strict=strict,
+        failed_ops_out=failures,
+    )
+
+    assert [failure.reason_code for failure in failures] == [
+        "required_chapter_transfer_unresolved"
+    ]
+    assert failures[0].target_part == "2"
+    assert failures[0].target_chapter == "7"
+    assert applied.state.find_section_path("16", "7", "1") is not None
+    assert applied.state.find_section_path("16", "9", "2") is None
+    assert not [event for event in applied.migration_events if event.kind == "move"]
+    assert any(
+        finding.kind == "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL"
+        and finding.blocking
+        for finding in applied.findings
+    )
+
+
+def test_roman_missing_source_does_not_leak_when_failure_sink_is_omitted() -> None:
+    applied = _apply_roman_transfer(
+        _state(_part("1", _chapter("7", _section("16", "WRONGSOURCE")))),
+        strict=False,
+        failed_ops_out=None,
+    )
+
+    assert applied.failures == ()
+    assert applied.state.find_section_path("16", "7", "1") is not None
+    assert applied.state.find_section_path("16", "9", "2") is None
+    assert not [event for event in applied.migration_events if event.kind == "move"]
 
 
 @dataclass(frozen=True, slots=True)

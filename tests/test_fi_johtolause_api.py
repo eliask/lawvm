@@ -753,11 +753,8 @@ def test_extract_legal_ops_carries_move_rider_kind_through_clause_ast() -> None:
     """The johtolause move rider must survive the ClauseAST bridge.
 
     Regression (2014/1429 ← 2025/1382): "29 e §, joka samalla siirretään
-    5 b lukuun" parses with the DESTINATION chapter rewritten onto the
-    target, but the typed ``move_clause_target_unit_kind`` stamp was dropped
-    at surface→ClauseAST lowering, so apply saw a bare destination-scoped
-    REPLACE and the occupancy policy reported a false REPLACE-on-absent
-    violation at the destination slot.
+    5 b lukuun" must retain the source occupant while carrying the destination
+    chapter as a typed move rider through the ClauseAST bridge.
     """
     from lawvm.finland.johtolause import extract_legal_ops
 
@@ -769,14 +766,15 @@ def test_extract_legal_ops_carries_move_rider_kind_through_clause_ast() -> None:
     ops = extract_legal_ops(text)
 
     by_target = {str(lo.target): lo for lo in ops}
-    moved = by_target["chapter:5b/section:29e"]
+    moved = by_target["chapter:5a/section:29e"]
     assert moved.move_destination is not None
     assert moved.move_destination.leaf_kind() == "chapter"
     assert moved.move_destination.leaf_label() == "5b"
+    assert moved.target.path == (("chapter", "5a"), ("section", "29e"))
 
     # The carrier is scoped to the moved section only — siblings stay unstamped.
     for target_str, lo in by_target.items():
-        if target_str == "chapter:5b/section:29e":
+        if target_str == "chapter:5a/section:29e":
             continue
         assert lo.move_destination is None, target_str
 
@@ -829,15 +827,19 @@ def test_extract_legal_ops_context_prefix_part_scope_carries_to_sections() -> No
 
 def test_extract_legal_ops_move_rider_flows_into_amendment_op() -> None:
     """AmendmentOp.from_lo reads the Finland-local move-rider carrier."""
+    from lawvm.core.ir import LegalAddress
     from lawvm.finland.johtolause import extract_legal_ops
     from lawvm.finland.ops import AmendmentOp
 
     text = "muutetaan 29 e §, joka samalla siirretään 5 b lukuun, seuraavasti:"
     ops = extract_legal_ops(text)
-    (moved_lo,) = [lo for lo in ops if str(lo.target) == "chapter:5b/section:29e"]
+    (moved_lo,) = [lo for lo in ops if str(lo.target) == "section:29e"]
 
     (am_op,) = AmendmentOp.from_lo(moved_lo, 0)
     assert am_op.move_clause_target_unit_kind == "chapter"
+    assert am_op.lo is not None
+    assert am_op.lo.target.path == (("section", "29e"),)
+    assert am_op.lo.move_destination == LegalAddress(path=(("chapter", "5b"),))
 
 
 def test_amendment_op_from_lo_preserves_nested_target_path_projection() -> None:

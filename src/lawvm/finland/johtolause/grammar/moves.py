@@ -48,8 +48,8 @@ context-level, not a context-free move recognizer's job):
     prior section) — the resolver's job.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from lawvm.core.target_scope import TargetUnitKind
@@ -64,8 +64,10 @@ from lawvm.finland.johtolause.grammar.sections import (
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.surface_model import (
     SurfaceCrossVerbMoveTail,
+    SurfaceDescendantCoordination,
     SurfaceNode,
     SurfaceRelabelFromContext,
+    SurfaceScopeBlock,
     SurfaceTargetRef,
     SurfaceWitness,
     TargetKind,
@@ -403,28 +405,16 @@ def apply_leading_move_destination_chapter(
     """
     if not dest_chapter:
         return nodes
-    out: list[SurfaceNode] = []
-    for node in nodes:
-        if isinstance(node, SurfaceTargetRef) and node.kind == TargetKind.SECTION:
-            out.append(
-                SurfaceTargetRef(
-                    kind=node.kind,
-                    label=node.label,
-                    chapter=node.chapter or dest_chapter,
-                    part=node.part,
-                    sub_refs=node.sub_refs,
-                    notes=node.notes,
-                    move_clause_target_unit_kind="chapter",
-                    is_exception=node.is_exception,
-                    renumber_dest=node.renumber_dest,
-                    renumber_dest_chapter=dest_chapter,
-                    renumber_dest_part=node.renumber_dest_part,
-                    witness=node.witness,
-                )
-            )
-        else:
-            out.append(node)
-    return out
+    return _map_surface_move_targets(
+        nodes,
+        lambda node: replace(
+            node,
+            move_clause_target_unit_kind="chapter",
+            renumber_dest_chapter=dest_chapter,
+        )
+        if node.kind == TargetKind.SECTION
+        else node,
+    )
 
 
 def apply_leading_move_destination_part(
@@ -437,31 +427,17 @@ def apply_leading_move_destination_part(
     """
     if not dest_part:
         return nodes
-    out: list[SurfaceNode] = []
-    for node in nodes:
-        if isinstance(node, SurfaceTargetRef):
-            new_rd = node.renumber_dest
-            if node.kind == TargetKind.PART and not new_rd:
-                new_rd = dest_part
-            out.append(
-                SurfaceTargetRef(
-                    kind=node.kind,
-                    label=node.label,
-                    chapter=node.chapter,
-                    part=node.part,
-                    sub_refs=node.sub_refs,
-                    notes=node.notes,
-                    move_clause_target_unit_kind=node.move_clause_target_unit_kind,
-                    is_exception=node.is_exception,
-                    renumber_dest=new_rd,
-                    renumber_dest_chapter=node.renumber_dest_chapter,
-                    renumber_dest_part=dest_part,
-                    witness=node.witness,
-                )
-            )
-        else:
-            out.append(node)
-    return out
+    def apply(node: SurfaceTargetRef) -> SurfaceTargetRef:
+        new_rd = node.renumber_dest
+        if node.kind == TargetKind.PART and not new_rd:
+            new_rd = dest_part
+        return replace(
+            node,
+            renumber_dest=new_rd,
+            renumber_dest_part=dest_part,
+        )
+
+    return _map_surface_move_targets(nodes, apply)
 
 
 def recognize_inline_move_tail(scan: _Scan) -> ParsedMove | None:
@@ -747,60 +723,120 @@ def retag_moved_targets(
     if not dest_chapter and not dest_part:
         return
 
-    moved_labels: set[str] = set()
-    batch_chapters: set[str] = set()
-    batch_parts: set[str] = set()
-    for node in batch_nodes:
-        if isinstance(node, SurfaceTargetRef) and node.kind == TargetKind.SECTION:
-            if _is_whole_section_target(node):
-                moved_labels.add(node.label)
-                if node.chapter:
-                    batch_chapters.add(node.chapter)
-                if node.part:
-                    batch_parts.add(node.part)
+    batch_refs = [
+        (node, chapter, part)
+        for node, chapter, part in _iter_surface_target_refs(batch_nodes)
+        if node.kind == TargetKind.SECTION and _is_whole_section_target(node)
+    ]
+    moved_labels = {node.label for node, _chapter, _part in batch_refs}
+    batch_contexts = {(chapter, part) for _node, chapter, part in batch_refs}
     if not moved_labels:
         return
 
-    for i, node in enumerate(all_nodes):
-        if not isinstance(node, SurfaceTargetRef):
-            continue
+    def retag(node: SurfaceTargetRef, chapter: str, part: str) -> SurfaceTargetRef:
         if node.kind != TargetKind.SECTION or node.label not in moved_labels:
-            continue
+            return node
         if not _is_whole_section_target(node):
-            continue
-        if (
-            node.chapter
-            and batch_chapters
-            and node.chapter not in batch_chapters
-            and node.chapter != dest_chapter
-        ):
-            continue
-        if (
-            node.part
-            and batch_parts
-            and node.part not in batch_parts
-            and node.part != dest_part
-        ):
-            continue
-
-        new_chapter = dest_chapter if dest_chapter else node.chapter
-        new_part = dest_part if dest_part and not node.part else node.part
+            return node
+        if (chapter, part) not in batch_contexts:
+            return node
         kind: TargetUnitKind | None = (
             "chapter" if dest_chapter else "part" if dest_part else None
         )
-        all_nodes[i] = SurfaceTargetRef(
-            kind=node.kind,
-            label=node.label,
-            chapter=new_chapter,
-            part=new_part,
-            sub_refs=node.sub_refs,
-            notes=node.notes,
+        return replace(
+            node,
             move_clause_target_unit_kind=kind,
-            renumber_dest=node.renumber_dest,
-            renumber_dest_chapter=node.renumber_dest_chapter,
-            renumber_dest_part=node.renumber_dest_part,
-            witness=node.witness,
+            renumber_dest_chapter=dest_chapter or node.renumber_dest_chapter,
+            renumber_dest_part=dest_part or node.renumber_dest_part,
         )
+
+    def map_with_context(
+        nodes: Sequence[SurfaceNode], chapter: str = "", part: str = ""
+    ) -> list[SurfaceNode]:
+        out: list[SurfaceNode] = []
+        for node in nodes:
+            if isinstance(node, SurfaceTargetRef):
+                out.append(retag(node, node.chapter or chapter, node.part or part))
+            elif isinstance(node, SurfaceScopeBlock):
+                scoped_chapter = chapter
+                scoped_part = part
+                if node.scope_kind.value == "chapter":
+                    scoped_chapter = node.scope_label
+                else:
+                    scoped_part = node.scope_label
+                out.append(
+                    replace(
+                        node,
+                        targets=tuple(
+                            map_with_context(node.targets, scoped_chapter, scoped_part)
+                        ),
+                    )
+                )
+            elif isinstance(node, SurfaceDescendantCoordination):
+                out.append(
+                    replace(
+                        node,
+                        base=retag(
+                            node.base,
+                            node.base.chapter or chapter,
+                            node.base.part or part,
+                        ),
+                    )
+                )
+            else:
+                out.append(node)
+        return out
+
+    all_nodes[:] = map_with_context(all_nodes)
+
+
+def _iter_surface_target_refs(
+    nodes: Sequence[SurfaceNode],
+    chapter: str = "",
+    part: str = "",
+) -> list[tuple[SurfaceTargetRef, str, str]]:
+    """Return target refs with their explicit enclosing scope.
+
+    Move-tail retagging happens before the resolver applies a scope block.  The
+    scope therefore has to be carried as context here; writing a destination
+    into ``chapter`` or ``part`` would otherwise erase the source address.
+    """
+    refs: list[tuple[SurfaceTargetRef, str, str]] = []
+    for node in nodes:
+        if isinstance(node, SurfaceTargetRef):
+            refs.append((node, node.chapter or chapter, node.part or part))
+        elif isinstance(node, SurfaceScopeBlock):
+            scoped_chapter = chapter
+            scoped_part = part
+            if node.scope_kind.value == "chapter":
+                scoped_chapter = node.scope_label
+            else:
+                scoped_part = node.scope_label
+            refs.extend(_iter_surface_target_refs(node.targets, scoped_chapter, scoped_part))
+        elif isinstance(node, SurfaceDescendantCoordination):
+            base = node.base
+            refs.append((base, base.chapter or chapter, base.part or part))
+    return refs
+
+
+def _map_surface_move_targets(
+    nodes: Sequence[SurfaceNode],
+    transform: Callable[[SurfaceTargetRef], SurfaceTargetRef],
+) -> list[SurfaceNode]:
+    """Map target refs through nested scope/coordination nodes."""
+    out: list[SurfaceNode] = []
+    for node in nodes:
+        if isinstance(node, SurfaceTargetRef):
+            out.append(transform(node))
+        elif isinstance(node, SurfaceScopeBlock):
+            out.append(replace(node, targets=tuple(_map_surface_move_targets(node.targets, transform))))
+        elif isinstance(node, SurfaceDescendantCoordination):
+            out.append(replace(node, base=transform(node.base)))
+        else:
+            out.append(node)
+    return out
+
+
 
 
 def emit_moves_nodes(parsed: ParsedMove) -> list[SurfaceNode]:

@@ -210,11 +210,10 @@ class TestMoveCases:
 
     def test_corpus_2020_575_move_retargets_section(self):
         """corpus_2020_575: '85 b § ... siirretään ... 9 lukuun' — the replace
-        op for 85b must carry chapter 9 as destination.
+        The source target and move destination must remain separate.
 
-        In ParsedOp the code is "M P L:9 85b" which encodes the destination
-        chapter in the target address.  In the ClauseAST (native path from
-        LabelAmend) the source address must be separable from the destination.
+        ParsedOp.code() intentionally shows the source occupant only; the
+        typed ``renumber_dest_chapter`` field carries the destination.
         """
         text = (
             "muutetaan\n                         "
@@ -224,13 +223,15 @@ class TestMoveCases:
             "lakiin uusi 85 d § seuraavasti:"
         )
         result = parse_clause(text)
-        # The op for 85b must be a replace (cross-verb retarget means the
-        # siirretään patches the replace op's chapter to "9").
+        # The op for 85b remains bound to the source occupant.
         codes = [op.code() for op in result.parsed_ops]
-        assert "M P L:9 85b" in codes, f"Expected M P L:9 85b in {codes}"
+        assert "M P 85b" in codes, f"Expected M P 85b in {codes}"
+        moved = next(op for op in result.parsed_ops if op.number == "85b")
+        assert moved.chapter == ""
+        assert moved.renumber_dest_chapter == "9"
 
-        # In the ClauseAST: the "replace" verb group must have section 85b
-        # with chapter "9" baked into its target address.
+        # In the ClauseAST the source address remains chapter-free; the move
+        # destination is carried by the typed bridge above.
         replace_vg = _vg_by_action(result.clause_ast, "replace")
         flat_replace = []
         for n in replace_vg.nodes:
@@ -242,14 +243,17 @@ class TestMoveCases:
         assert len(sec85b_nodes) >= 1, (
             f"Expected at least one node for section 85b in replace group; nodes: {flat_replace}"
         )
-        # The node for 85b must carry chapter 9 in its target
+        # The node for 85b must not be retargeted to the destination chapter.
         for n85b in sec85b_nodes:
             path_dict = dict(n85b.target.path)
-            assert path_dict.get("chapter") == "9", f"Section 85b must carry chapter '9', got path: {n85b.target.path}"
+            assert "chapter" not in path_dict, (
+                f"Section 85b source target must remain unscoped, got path: {n85b.target.path}"
+            )
 
     def test_inline_move_tail_section_inside_new_chapter(self):
         """'250 §, joka samalla siirretään lakiin lisättävään 29 a lukuun' —
-        section 250 must land in chapter 29a in the ClauseAST.
+        section 250 must retain its source scope while carrying chapter 29a as
+        a typed move destination.
         """
         text = (
             "muutetaan tietoyhteiskuntakaaren (917/2014) 250 §, "
@@ -257,19 +261,22 @@ class TestMoveCases:
             "271 a §, 272 §:n 1 momentin johdantokappale ja 325 §:n 2 momentti seuraavasti:"
         )
         result = parse_clause(text)
-        # ParsedOp-level: "M P L:29a 250"
+        # ParsedOp-level: the source occupant is not destination-folded.
         codes = [op.code() for op in result.parsed_ops]
-        assert "M P L:29a 250" in codes, f"Expected M P L:29a 250 in {codes}"
+        assert "M P 250" in codes, f"Expected M P 250 in {codes}"
+        moved = next(op for op in result.parsed_ops if op.number == "250")
+        assert moved.chapter == ""
+        assert moved.renumber_dest_chapter == "29a"
 
-        # ClauseAST-level: section 250 must have chapter "29a" in target path
+        # ClauseAST-level: section 250 must remain source-scoped.
         all_flat = _flat_nodes(result.clause_ast)
         nodes_250 = [
             n for n in all_flat if isinstance(n, (RefAmend, LabelAmend)) and ("section", "250") in n.target.path
         ]
         assert len(nodes_250) >= 1, "Expected a node for section 250"
         for n250 in nodes_250:
-            assert ("chapter", "29a") in n250.target.path, (
-                f"Section 250 must carry chapter '29a', got {n250.target.path}"
+            assert ("chapter", "29a") not in n250.target.path, (
+                f"Section 250 source target was destination-folded: {n250.target.path}"
             )
 
     def test_leading_chapter_destination_carries_to_moved_section(self):
@@ -283,7 +290,7 @@ class TestMoveCases:
         assert op.verb == "S"
         assert op.kind == "P"
         assert op.number == "11"
-        assert op.chapter == "3a"
+        assert op.chapter == ""
         assert op.move_clause_target_unit_kind == "chapter"
         assert op.renumber_dest_chapter == "3a"
 
@@ -295,7 +302,7 @@ class TestMoveCases:
         result = parse_clause(text)
         codes = [op.code() for op in result.parsed_ops]
 
-        assert "M P L:11a 76" in codes, f"Expected moved section 76 in {codes}"
+        assert "M P 76" in codes, f"Expected moved section 76 in {codes}"
         assert "M P 87 2" in codes, f"Expected sibling section 87 subsection 2 in {codes}"
 
         moved_legal_ops = [
@@ -304,7 +311,12 @@ class TestMoveCases:
             if dict(lo.target.path).get("section") == "76"
         ]
         assert moved_legal_ops
-        assert any(dict(lo.target.path).get("chapter") == "11a" for lo in moved_legal_ops)
+        assert all(dict(lo.target.path).get("chapter") is None for lo in moved_legal_ops)
+        assert any(
+            dict(lo.move_destination.path).get("chapter") == "11a"
+            for lo in moved_legal_ops
+            if lo.move_destination is not None
+        )
 
         sibling_legal_ops = [
             lo

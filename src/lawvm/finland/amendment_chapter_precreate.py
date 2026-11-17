@@ -51,34 +51,24 @@ _ANCHOR_LIST_TOKEN_RE = compile_classifier_regex(
     classifier_id="finland.amendment_chapter_precreate.ANCHOR_LIST_TOKEN_RE",
     enable_prefilter=True,
 )
-_MOVE_LABEL = r"(?:\d{1,4}\s{0,3}[a-z]|\d{1,4})"
-_MOVE_TAIL = (
-    r"\s{0,3}§\s{0,3},?\s{0,3}"
-    r"joka\s{1,8}(?:samalla\s{1,8}siirretään|siirretään)\s{1,8}"
-)
-# Keep source-bearing and source-free clauses in one fixed-shape parser.  The
-# explicit branches avoid an optional repeated label group: source chapter and
-# source part are semantic binding facts, not decoration to be recovered later.
-_SINGULAR_SAME_LABEL_MOVE_CLAUSE_RE = compile_classifier_regex(
-    rf"(?P<source_part>{_MOVE_LABEL})\s{{1,8}}osan\s{{1,8}}"
-    rf"(?P<source_chapter_with_part>{_MOVE_LABEL})\s{{1,8}}luvun\s{{1,8}}"
-    rf"(?P<section_with_part>{_MOVE_LABEL}){_MOVE_TAIL}"
-    rf"(?P<chapter_with_part>{_MOVE_LABEL})\s{{1,8}}lukuun"
-    r"|"
-    rf"(?P<source_chapter>{_MOVE_LABEL})\s{{1,8}}luvun\s{{1,8}}"
-    rf"(?P<section_with_chapter>{_MOVE_LABEL}){_MOVE_TAIL}"
-    rf"(?P<chapter_with_chapter>{_MOVE_LABEL})\s{{1,8}}lukuun"
-    r"|"
-    rf"(?P<section>{_MOVE_LABEL}){_MOVE_TAIL}"
-    rf"(?P<chapter>{_MOVE_LABEL})\s{{1,8}}lukuun",
-    re.IGNORECASE,
-    classifier_id="fi.amendment_chapter_precreate.singular_same_label_move_clause_re",
-)
+
+# Supplemental chapter recovery uses this source-only candidate census.  It
+# is deliberately not used to bind transfer operations; typed ResolvedOp
+# carriers own that relation.
 _JOHTO_CHAPTER_MENTION_RE = compile_classifier_regex(
     r"(?<![\d])(?P<chapter>\d{1,4}\s?[a-z]|\d{1,4})\s{1,8}luku",
     re.IGNORECASE,
     classifier_id="fi.amendment_chapter_precreate.johto_chapter_mention_re",
 )
+
+
+def _johto_chapter_labels(johto: str) -> frozenset[str]:
+    """Return source-only chapter candidates for supplemental recovery."""
+    return frozenset(
+        _norm_num_token(match.group("chapter")).removesuffix("luku")
+        for match in _JOHTO_CHAPTER_MENTION_RE.finditer(johto)
+    )
+
 
 @dataclass(frozen=True, slots=True)
 class ChapterRef:
@@ -162,31 +152,6 @@ class ChapterMembershipResidual:
             "owning_op_ids": list(self.owning_op_ids),
             "required_transfer": self.required_transfer,
         }
-
-
-@dataclass(frozen=True, slots=True)
-class _TransferClaim:
-    """One typed or source-clause transfer claim.
-
-    A missing source scope is deliberately represented as unstated.  It is
-    resolved only against the unique live occupant outside the destination;
-    it never authorizes a first matching flat or chaptered section.
-
-    Destination and source coordinates are retained independently because the
-    source occupant and destination chapter are different legal addresses.
-    The stated flags preserve explicit-vs-omitted scope, and ``op_id`` keeps
-    the claim attached to the execution attempt that owns it.
-    """
-
-    dest_part: str
-    dest_chapter: str
-    dest_part_stated: bool
-    section: str
-    source_part: str
-    source_chapter: str
-    source_part_stated: bool
-    source_stated: bool
-    op_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,19 +311,6 @@ def _chapter_heading_anchors(johto: str) -> dict[str, str]:
     return anchors
 
 
-def _johto_chapter_labels(johto: str) -> frozenset[str]:
-    """Return normalized chapter labels mentioned in the johtolause.
-
-    This is a source-candidate scan, not a binding rule. A label is only
-    usable when the source declarations and the required-label partition leave
-    one unambiguous owner.
-    """
-    return frozenset(
-        _norm_num_token(match.group("chapter")).removesuffix("luku")
-        for match in _JOHTO_CHAPTER_MENTION_RE.finditer(johto)
-    )
-
-
 def _unnumbered_chapter_heading_anchor_labels(johto: str) -> frozenset[str]:
     if "luvun otsikko" not in johto or "§:n edelle" not in johto:
         return frozenset()
@@ -407,20 +359,6 @@ def _chapter_heading_anchor_list_labels_before(prefix: str) -> tuple[str, ...]:
     return tuple(label for label in labels if label)
 
 
-def _move_group(match: re.Match[str], role: str) -> str:
-    """Read a label from the fixed-shape move-clause branch that matched."""
-    for name in (
-        role,
-        f"{role}_with_chapter",
-        f"{role}_with_part",
-        f"source_{role}_with_part",
-    ):
-        value = match.groupdict().get(name)
-        if value:
-            return value
-    return ""
-
-
 def _chapter_key(label: str) -> str:
     return _norm_num_token(label).removesuffix("luku")
 
@@ -429,48 +367,6 @@ def _part_key(label: str | None) -> str:
     if not label:
         return ""
     return _norm_num_token(label).removesuffix("osa").removesuffix("osasto")
-
-
-def _johto_transfer_claims(johto: str) -> tuple[_TransferClaim, ...]:
-    """Parse source and destination scopes from one transfer-clause family.
-
-    The late ``ResolvedOp`` carrier owns the operation and its destination but
-    does not retain the source chapter for this same-label construction.  This
-    bounded precreate parser therefore supplies the missing source-scope
-    witness only; it does not rediscover operation kind or dispatch payload.
-    """
-    if "siirret" not in johto or "lukuun" not in johto:
-        return ()
-    claims: list[_TransferClaim] = []
-    for match in _SINGULAR_SAME_LABEL_MOVE_CLAUSE_RE.finditer(johto):  # lawvm-regex: owning_parser same-label move-clause anchor over own johtolause (optional E3 johto-anchor consolidation)
-        section_label = _section_label_from_num_text(_move_group(match, "section"))
-        destination_chapter = _chapter_key(_move_group(match, "chapter"))
-        if not section_label or not destination_chapter:
-            continue
-        source_chapter_raw = _move_group(match, "source_chapter")
-        source_part_raw = _move_group(match, "source_part")
-        claims.append(
-            _TransferClaim(
-                dest_part="",
-                dest_chapter=destination_chapter,
-                dest_part_stated=False,
-                section=section_label,
-                source_part=_part_key(source_part_raw),
-                source_chapter=_chapter_key(source_chapter_raw),
-                source_part_stated=bool(source_part_raw),
-                source_stated=bool(source_chapter_raw),
-                op_id="",
-            )
-        )
-    return tuple(claims)
-
-
-def _singular_same_label_move_starts(johto: str) -> dict[str, str]:
-    """Return destination chapter starts named in the transfer clause family."""
-    return {
-        claim.dest_chapter: claim.section
-        for claim in _johto_transfer_claims(johto)
-    }
 
 
 def _source_chapter_label_occurrences(
@@ -568,182 +464,128 @@ def _partition_required_real_chapters(
     return creatable, tuple(residuals)
 
 
-def _qualified_same_label_move_destinations(
-    source_chapters: tuple[SourceChapter, ...],
-    source_pseudo_chapters: tuple[SourcePseudoChapter, ...],
-    johto: str,
-) -> dict[str, tuple[str, str]]:
-    """Section label -> unique part-qualified destination from a move clause.
-
-    The johtolause names a chapter label, not a part.  When that label is
-    declared under more than one source part, the clause is ambiguous and
-    contributes no destination.
-    """
-    raw = _singular_same_label_move_starts(johto)
-    if not raw:
-        return {}
-    occurrences = _source_chapter_label_occurrences(
-        source_chapters, source_pseudo_chapters
-    )
-    source_refs = _same_label_move_source_refs(source_chapters, raw)
-    return {
-        section_label: next(iter(refs))
-        for section_label, refs in source_refs.items()
-        if len(refs) == 1
-        and occurrences.get(next(iter(refs))[1], 0) == 1
-    }
-
-
-def _same_label_move_source_refs(
-    source_chapters: tuple[SourceChapter, ...],
-    raw_move_starts: dict[str, str],
-) -> dict[str, set[tuple[str, str]]]:
-    """Section label -> every source chapter that declares it under a move clause."""
-    refs: dict[str, set[tuple[str, str]]] = {}
-    for chapter in source_chapters:
-        move_start = raw_move_starts.get(chapter.chapter_label)
-        if not move_start:
-            continue
-        if move_start not in chapter.section_labels:
-            continue
-        refs.setdefault(move_start, set()).add(
-            (chapter.part_label, chapter.chapter_label)
-        )
-    return refs
-
-
-def _resolved_transfer_claims(
+def _resolved_transfer_ops(
     resolved: "tuple[ResolvedOp, ...] | list[ResolvedOp]",
-) -> tuple[_TransferClaim, ...]:
-    """Lift typed move carriers into the same source-binding claim family."""
-    claims: list[_TransferClaim] = []
-    for rop in resolved:
-        if rop.target_unit_kind != "section":
-            continue
-        section = _norm_num_token(rop.resolved_target_section_label or "")
-        if not section:
-            continue
-        target_chapter = _chapter_key(rop.resolved_target_chapter_label or "")
-        target_part = _part_key(rop.resolved_target_part_label)
-        target_part_stated = bool(rop.resolved_target_part_label)
-        op_id = rop.op_id or ""
-        if (
-            rop.move_clause_target_unit_kind == "chapter"
-            and rop.move_clause_target_chapter
-        ):
-            destination_chapter = _chapter_key(rop.move_clause_target_chapter)
-            if rop.move_clause_target_part:
-                destination_part = _part_key(rop.move_clause_target_part)
-                destination_part_stated = True
-            elif target_chapter == destination_chapter and target_part_stated:
-                # The compiler may fold a destination part onto the section
-                # target address while retaining the chapter move carrier.
-                destination_part = target_part
-                destination_part_stated = True
-            else:
-                destination_part = ""
-                destination_part_stated = False
-            source_stated = bool(target_chapter) and target_chapter != destination_chapter
-            claims.append(
-                _TransferClaim(
-                    dest_part=destination_part,
-                    dest_chapter=destination_chapter,
-                    dest_part_stated=destination_part_stated,
-                    section=section,
-                    source_part=target_part if source_stated else "",
-                    source_chapter=target_chapter if source_stated else "",
-                    source_part_stated=source_stated and target_part_stated,
-                    source_stated=source_stated,
-                    op_id=op_id,
-                )
-            )
-        if target_chapter and rop.body_chapter_move_from:
-            claims.append(
-                _TransferClaim(
-                    dest_part=target_part,
-                    dest_chapter=target_chapter,
-                    dest_part_stated=target_part_stated,
-                    section=section,
-                    source_part="",
-                    source_chapter=_chapter_key(rop.body_chapter_move_from),
-                    source_part_stated=False,
-                    source_stated=True,
-                    op_id=op_id,
-                )
-            )
-    return tuple(claims)
-
-
-def _bind_johto_claims_to_resolved_targets(
-    johto_claims: tuple[_TransferClaim, ...],
-    resolved: "tuple[ResolvedOp, ...] | list[ResolvedOp]",
-) -> tuple[_TransferClaim, ...]:
-    """Attach operation custody to source-clause claims at their target."""
-    bound: list[_TransferClaim] = []
-    section_targets = tuple(
+) -> tuple["ResolvedOp", ...]:
+    """Return section operations carrying the canonical transfer facts."""
+    return tuple(
         rop
         for rop in resolved
         if rop.target_unit_kind == "section"
-    )
-    for claim in johto_claims:
-        matching_targets = tuple(
-            rop
-            for rop in section_targets
-            if _norm_num_token(rop.resolved_target_section_label or "")
-            == claim.section
-            and _chapter_key(rop.resolved_target_chapter_label or "")
-            == claim.dest_chapter
-            and (
-                not claim.dest_part_stated
-                or _part_key(rop.resolved_target_part_label) == claim.dest_part
+        and (
+            (
+                rop.move_clause_target_unit_kind == "chapter"
+                and bool(rop.move_clause_target_chapter)
             )
+            or bool(rop.body_chapter_move_from)
         )
-        op_ids = tuple(rop.op_id or "" for rop in matching_targets)
-        unique_ids = tuple(dict.fromkeys(op_id for op_id in op_ids if op_id))
-        bound_part = claim.dest_part
-        bound_part_stated = claim.dest_part_stated
-        if not bound_part_stated and len(matching_targets) == 1:
-            target_part = _part_key(matching_targets[0].resolved_target_part_label)
-            if target_part:
-                # The raw clause names the chapter, while the typed target
-                # carrier may bind the enclosing part. Keep the raw source
-                # scope but inherit that more precise destination identity.
-                bound_part = target_part
-                bound_part_stated = True
-        bound_template = _TransferClaim(
-            dest_part=bound_part,
-            dest_chapter=claim.dest_chapter,
-            dest_part_stated=bound_part_stated,
-            section=claim.section,
-            source_part=claim.source_part,
-            source_chapter=claim.source_chapter,
-            source_part_stated=claim.source_part_stated,
-            source_stated=claim.source_stated,
-            op_id=unique_ids[0] if len(unique_ids) == 1 else "",
-        )
-        bound.append(bound_template)
-        # Preserve multiple owning operations as separate claims so their
-        # custody remains visible to the residual filter.
-        if len(unique_ids) > 1:
-            bound[-1:] = [
-                _TransferClaim(
-                    dest_part=bound_template.dest_part,
-                    dest_chapter=bound_template.dest_chapter,
-                    dest_part_stated=bound_template.dest_part_stated,
-                    section=bound_template.section,
-                    source_part=bound_template.source_part,
-                    source_chapter=bound_template.source_chapter,
-                    source_part_stated=bound_template.source_part_stated,
-                    source_stated=bound_template.source_stated,
-                    op_id=op_id,
-                )
-                for op_id in unique_ids
-            ]
-    return tuple(bound)
+    )
 
 
-def _claim_op_ids(claims: tuple[_TransferClaim, ...]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(claim.op_id for claim in claims if claim.op_id))
+def _resolved_target_part_chapter(rop: "ResolvedOp") -> tuple[str, str]:
+    address = rop.resolved_target_address
+    if address is None:
+        return "", ""
+    labels = {kind: label for kind, label in address.path}
+    return _part_key(labels.get("part")), _chapter_key(labels.get("chapter", ""))
+
+
+def _resolved_transfer_source_scope(
+    rop: "ResolvedOp",
+) -> tuple[bool, str, str, bool]:
+    """Return (part-stated, part, chapter, scope-stated) from the source target."""
+    if rop.body_chapter_move_from:
+        return False, "", _chapter_key(rop.body_chapter_move_from), True
+    part, chapter = _resolved_target_part_chapter(rop)
+    return bool(part), part, chapter, bool(part or chapter)
+
+
+def _resolved_transfer_destination_candidates(
+    source_chapters: tuple[SourceChapter, ...],
+    source_pseudo_chapters: tuple[SourcePseudoChapter, ...],
+    resolved: "tuple[ResolvedOp, ...] | list[ResolvedOp]",
+) -> dict[str, set[tuple[str, str]]]:
+    """Census typed move destinations without copying their source claims.
+
+    The operation remains the authority carrier.  This index only derives the
+    declaration population needed to decide whether its destination chapter is
+    unique; it never reads or reparses the johtolause text.
+    """
+    declared_by_chapter: dict[str, set[tuple[str, str]]] = {}
+    for chapter in source_chapters:
+        declared_by_chapter.setdefault(chapter.chapter_label, set()).add(
+            (_part_key(chapter.part_label), _chapter_key(chapter.chapter_label))
+        )
+    for pseudo in source_pseudo_chapters:
+        declared_by_chapter.setdefault(pseudo.chapter_label, set()).add(
+            (_part_key(pseudo.part_label), _chapter_key(pseudo.chapter_label))
+        )
+
+    candidates: dict[str, set[tuple[str, str]]] = {}
+    for rop in _resolved_transfer_ops(resolved):
+        section = _norm_num_token(rop.resolved_target_section_label or "")
+        if not section:
+            continue
+        target_part, target_chapter = _resolved_target_part_chapter(rop)
+        if rop.body_chapter_move_from:
+            destination = (target_part, target_chapter)
+            if destination[1]:
+                candidates.setdefault(section, set()).add(destination)
+            continue
+        destination_chapter = _chapter_key(rop.move_clause_target_chapter or "")
+        if not destination_chapter:
+            continue
+        if rop.move_clause_target_part:
+            destinations = {
+                (_part_key(rop.move_clause_target_part), destination_chapter)
+            }
+        else:
+            declared = declared_by_chapter.get(destination_chapter, set())
+            matching_part = {
+                ref for ref in declared if target_part and ref[0] == target_part
+            }
+            destinations = matching_part or declared or {("", destination_chapter)}
+        candidates.setdefault(section, set()).update(destinations)
+    return candidates
+
+
+def _qualified_resolved_move_destinations(
+    source_chapters: tuple[SourceChapter, ...],
+    source_pseudo_chapters: tuple[SourcePseudoChapter, ...],
+    resolved: "tuple[ResolvedOp, ...] | list[ResolvedOp]",
+) -> dict[str, tuple[str, str]]:
+    occurrences = _source_chapter_label_occurrences(
+        source_chapters, source_pseudo_chapters
+    )
+    candidates = _resolved_transfer_destination_candidates(
+        source_chapters, source_pseudo_chapters, resolved
+    )
+    return {
+        section: next(iter(destinations))
+        for section, destinations in candidates.items()
+        if len(destinations) == 1
+        and occurrences.get(next(iter(destinations))[1], 0) == 1
+    }
+
+
+def _transfer_ops_for_destination(
+    transfer_ops: tuple["ResolvedOp", ...],
+    *,
+    section_label: str,
+    destination: tuple[str, str],
+    qualified_destinations: dict[str, tuple[str, str]],
+) -> tuple["ResolvedOp", ...]:
+    if qualified_destinations.get(section_label) != destination:
+        return ()
+    return tuple(
+        rop
+        for rop in transfer_ops
+        if _norm_num_token(rop.resolved_target_section_label or "") == section_label
+    )
+
+
+def _transfer_op_ids(ops: tuple["ResolvedOp", ...]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(rop.op_id for rop in ops if rop.op_id))
 
 
 def _live_section_paths(
@@ -773,7 +615,7 @@ def _paths_at_source(
     return tuple(
         path
         for path in _live_section_paths(state, section_label)
-        if _path_part_chapter(path)[1] == source_chapter_key
+        if (not source_chapter_key or _path_part_chapter(path)[1] == source_chapter_key)
         and (
             not source_part_stated
             or _path_part_chapter(path)[0] == source_part_key
@@ -798,46 +640,6 @@ def _paths_outside_destination(
             continue
         paths.append(path)
     return tuple(paths)
-
-
-def _scope_matches_destination(
-    state: "ReplayState",
-    claim: _TransferClaim,
-    *,
-    dest_part: str,
-    dest_chapter: str,
-    section_label: str,
-) -> bool:
-    if claim.section != section_label or claim.dest_chapter != _chapter_key(dest_chapter):
-        return False
-    if claim.dest_part_stated:
-        return claim.dest_part == _part_key(dest_part)
-    if not _part_key(dest_part):
-        return True
-    # An unqualified chapter label may bind a part only when the chapter is
-    # globally unique; otherwise the source declaration remains ambiguous.
-    return _globally_unique_chapter_path(state, dest_chapter) is not None
-
-
-def _matching_transfer_claims(
-    state: "ReplayState",
-    claims: tuple[_TransferClaim, ...],
-    *,
-    dest_part: str,
-    dest_chapter: str,
-    section_label: str,
-) -> tuple[_TransferClaim, ...]:
-    return tuple(
-        claim
-        for claim in claims
-        if _scope_matches_destination(
-            state,
-            claim,
-            dest_part=dest_part,
-            dest_chapter=dest_chapter,
-            section_label=section_label,
-        )
-    )
 
 
 def _part_label_for_element(el: etree._Element) -> str:
@@ -953,6 +755,11 @@ def precreate_apply_chapters(
         source_pseudo_chapters,
         request.johto,
     )
+    move_destinations = _qualified_resolved_move_destinations(
+        source_chapters,
+        source_pseudo_chapters,
+        request.resolved,
+    )
     required_real_chapters = {
         (
             _norm_num_token(rop.resolved_target_scope_part_label or "")
@@ -973,6 +780,11 @@ def precreate_apply_chapters(
             rop.resolved_target_chapter_label,
         )
     }
+    required_real_chapters.update(
+        destination
+        for destination in move_destinations.values()
+        if not state_has_scoped_chapter(request.state, *destination)
+    )
     required_real_chapters.update(chapterization_labels)
     source_chapter_label_occurrences = _source_chapter_label_occurrences(
         source_chapters, source_pseudo_chapters
@@ -1059,12 +871,13 @@ def _chapter_start_labels(
     source_pseudo_chapters: tuple[SourcePseudoChapter, ...],
     johto: str,
     created_refs: tuple[ChapterRef, ...],
+    resolved: "tuple[ResolvedOp, ...] | list[ResolvedOp]" = (),
 ) -> tuple[tuple[str, str, str], ...]:
     created = {(ref.part_label, ref.chapter_label) for ref in created_refs}
     anchors = _chapter_heading_anchors(johto)
     unnumbered_anchor_labels = _unnumbered_chapter_heading_anchor_labels(johto)
-    move_destinations = _qualified_same_label_move_destinations(
-        source_chapters, source_pseudo_chapters, johto
+    move_destinations = _qualified_resolved_move_destinations(
+        source_chapters, source_pseudo_chapters, resolved
     )
     occurrences = _source_chapter_label_occurrences(
         source_chapters, source_pseudo_chapters
@@ -1294,8 +1107,14 @@ def withheld_ops_for_unresolved_transfers(
             # sharing the same destination.
             continue
         section = _norm_num_token(rop.resolved_target_section_label or "")
-        chapter = _chapter_key(rop.resolved_target_chapter_label or "")
-        part = _part_key(rop.resolved_target_part_label)
+        if rop.body_chapter_move_from:
+            chapter = _chapter_key(rop.resolved_target_chapter_label or "")
+            part = _part_key(rop.resolved_target_part_label)
+        else:
+            chapter = _chapter_key(rop.move_clause_target_chapter or "")
+            part = _part_key(
+                rop.move_clause_target_part or rop.resolved_target_part_label
+            )
         for residual in required:
             if rop.target_unit_kind != "section" or not section or not chapter:
                 continue
@@ -1324,6 +1143,7 @@ def _migrate_flat_sections_into_source_chapters(
         source_pseudo_chapters=source_pseudo_chapters,
         johto=johto,
         created_refs=created_refs,
+        resolved=resolved,
     )
     migrations: list[ChapterMembershipMigration] = []
     residuals: list[ChapterMembershipResidual] = []
@@ -1347,32 +1167,20 @@ def _migrate_flat_sections_into_source_chapters(
     occurrences = _source_chapter_label_occurrences(
         source_chapters, source_pseudo_chapters
     )
-    move_destinations = _qualified_same_label_move_destinations(
-        source_chapters, source_pseudo_chapters, johto
+    move_destinations = _qualified_resolved_move_destinations(
+        source_chapters, source_pseudo_chapters, resolved
     )
     chapter_anchors = _chapter_heading_anchors(johto)
     unnumbered_anchor_labels = _unnumbered_chapter_heading_anchor_labels(johto)
-    raw_move_starts = _singular_same_label_move_starts(johto)
-    transfer_claims = _bind_johto_claims_to_resolved_targets(
-        _johto_transfer_claims(johto), resolved
-    ) + _resolved_transfer_claims(resolved)
-    transfer_destinations_by_section: dict[str, set[tuple[str, str]]] = {}
-    for claim in transfer_claims:
-        transfer_destinations_by_section.setdefault(claim.section, set()).add(
-            (claim.dest_part if claim.dest_part_stated else "", claim.dest_chapter)
-        )
-    competing_transfer_destinations = {
-        destination
-        for destinations in transfer_destinations_by_section.values()
-        if len(destinations) > 1
-        for destination in destinations
-    }
-    move_clause_chapters = set(raw_move_starts)
+    transfer_ops = _resolved_transfer_ops(resolved)
+    transfer_destinations_by_section = _resolved_transfer_destination_candidates(
+        source_chapters, source_pseudo_chapters, resolved
+    )
     ambiguous_scope_labels = {
         label
         for label, count in occurrences.items()
         if count > 1
-        and (label in chapter_anchors or label in move_clause_chapters)
+        and label in chapter_anchors
     }
     for chapter in source_chapters:
         if chapter.chapter_label not in ambiguous_scope_labels:
@@ -1394,116 +1202,60 @@ def _migrate_flat_sections_into_source_chapters(
                 ),
             )
         )
-    # An explicit move clause is a separate candidate relation from the
-    # chapter-span census above.  When it cannot be bound to one
-    # part-qualified destination, retain it with a named reason instead of
-    # letting a bare ``continue`` drop the candidate from accounting.
-    move_source_refs = _same_label_move_source_refs(source_chapters, raw_move_starts)
+    # A typed transfer is a separate candidate relation from the chapter-span
+    # census above.  If its destination declaration is not unique, retain the
+    # owning operation as a required residual and block generic chapterization
+    # for that section.
     competing_transfer_sections = {
         section
-        for section in {
-            claim.section for claim in transfer_claims
-        }
-        if len(
-            {
-                (
-                    claim.dest_part if claim.dest_part_stated else "",
-                    claim.dest_chapter,
-                )
-                for claim in transfer_claims
-                if claim.section == section
-            }
-        ) > 1
+        for section, destinations in transfer_destinations_by_section.items()
+        if len(destinations) != 1
     }
-    accounted_competing_transfer_sections: set[str] = set()
+    withheld_transfer_sections: set[str] = set()
     accounted_candidates = {
         (residual.section_label, residual.chapter_label) for residual in residuals
     }
-    for chapter_label, section_label in raw_move_starts.items():
+    for section_label, candidate_refs in transfer_destinations_by_section.items():
         if not _has_live_section(state, section_label):
             continue
-        if section_label in competing_transfer_sections:
-            if section_label in accounted_competing_transfer_sections:
-                continue
-            candidate_refs = move_source_refs.get(section_label, set())
-            competing_labels = {
-                (
-                    claim.dest_part if claim.dest_part_stated else "",
-                    claim.dest_chapter,
-                )
-                for claim in transfer_claims
-                if claim.section == section_label
-            }
+        if section_label in competing_transfer_sections or section_label not in move_destinations:
+            competing_labels = candidate_refs
             residuals.append(
                 ChapterMembershipResidual(
                     section_label=section_label,
                     part_label="",
-                    chapter_label=sorted(competing_labels)[0][1],
-                    reason=ChapterMembershipSkipReason.AMBIGUOUS_MOVE_DESTINATION,
+                    chapter_label=sorted(competing_labels)[0][1] if competing_labels else "",
+                    reason=(
+                        ChapterMembershipSkipReason.AMBIGUOUS_MOVE_DESTINATION
+                        if len(competing_labels) > 1
+                        else ChapterMembershipSkipReason.MOVE_DESTINATION_NOT_BOUND
+                    ),
                     detail=(
-                        "competing transfer destinations="
+                        (
+                            "competing transfer destinations="
+                            if len(competing_labels) > 1
+                            else "typed transfer destination has no unique source declaration: "
+                        )
                         + ",".join(
                             f"{part or '-'}/{chapter}"
                             for part, chapter in sorted(competing_labels)
                         )
                     ),
-                    owning_op_ids=_claim_op_ids(
+                    owning_op_ids=_transfer_op_ids(
                         tuple(
-                            claim
-                            for claim in transfer_claims
-                            if claim.section == section_label
+                            rop
+                            for rop in transfer_ops
+                            if _norm_num_token(rop.resolved_target_section_label or "")
+                            == section_label
                         )
                     ),
                     required_transfer=True,
                 )
             )
-            accounted_competing_transfer_sections.add(section_label)
+            withheld_transfer_sections.add(section_label)
             accounted_candidates.update(
                 (section_label, chapter) for _part, chapter in candidate_refs
             )
-            continue
-        if section_label in move_destinations:
-            continue
-        if (section_label, chapter_label) in accounted_candidates:
-            continue
-        if section_label in move_source_refs:
-            candidate_refs = move_source_refs[section_label]
-        else:
-            candidate_refs = set()
-        if occurrences.get(chapter_label, 0) > 1 or len(candidate_refs) > 1:
-            reason = ChapterMembershipSkipReason.AMBIGUOUS_MOVE_DESTINATION
-            detail = (
-                f"chapter label declared {occurrences.get(chapter_label, 0)} times; "
-                "candidate refs="
-                + ",".join(
-                    f"{part}/{chapter}" for part, chapter in sorted(candidate_refs)
-                )
-            )
-        else:
-            reason = ChapterMembershipSkipReason.MOVE_DESTINATION_NOT_BOUND
-            detail = (
-                "no source chapter declares the moved section under the named "
-                "destination"
-            )
-        residuals.append(
-            ChapterMembershipResidual(
-                section_label=section_label,
-                part_label=next(iter(candidate_refs))[0] if len(candidate_refs) == 1 else "",
-                chapter_label=chapter_label,
-                reason=reason,
-                detail=detail,
-                owning_op_ids=_claim_op_ids(
-                    tuple(
-                        claim
-                        for claim in transfer_claims
-                        if claim.section == section_label
-                        and claim.dest_chapter == chapter_label
-                    )
-                ),
-                required_transfer=True,
-            )
-        )
-        accounted_candidates.add((section_label, chapter_label))
     if not starts:
         return state, (), tuple(residuals)
 
@@ -1522,149 +1274,61 @@ def _migrate_flat_sections_into_source_chapters(
     if heading_anchor_span:
         candidate_labels.update(_flat_section_labels(state.ir))
     for section_label in sorted(candidate_labels, key=_tops.default_label_sort_key):
+        if section_label in withheld_transfer_sections:
+            continue
         move_destination = move_destinations.get(section_label)
         owners = source_label_owners.get(section_label)
-        matching_transfer_claims: tuple[_TransferClaim, ...] = ()
+        matching_transfer_ops: tuple["ResolvedOp", ...] = ()
         if move_destination is not None:
-            # An explicit same-label move names its destination directly; it
-            # overrides unrelated duplicate declarations and payload order.
             destination = move_destination
-        else:
-            # A typed transfer can bind a destination even when the johtolause
-            # did not provide the source-label shortcut used above.  Choose it
-            # only when the typed destination is itself unique among the
-            # chapter starts; competing claims remain residuals below.
-            claim_destinations = {
-                (
-                    claim.dest_part if claim.dest_part_stated else "",
-                    claim.dest_chapter,
-                )
-                for claim in transfer_claims
-                if claim.section == section_label
-                and any(
-                    (start_part, start_chapter)
-                    == (
-                        claim.dest_part if claim.dest_part_stated else start_part,
-                        claim.dest_chapter,
-                    )
-                    for start_part, start_chapter, _start in starts
-                )
-            }
-            if len(claim_destinations) == 1:
-                candidate_destination = next(iter(claim_destinations))
-                matching_transfer_claims = _matching_transfer_claims(
-                    state,
-                    transfer_claims,
-                    dest_part=candidate_destination[0],
-                    dest_chapter=candidate_destination[1],
-                    section_label=section_label,
-                )
-                if matching_transfer_claims:
-                    destination = candidate_destination
-                else:
-                    destination = None
-            elif len(claim_destinations) > 1:
-                residuals.append(
-                    ChapterMembershipResidual(
-                        section_label=section_label,
-                        part_label="",
-                        chapter_label=next(
-                            iter(sorted(claim_destinations)), ("", "")
-                        )[1],
-                        reason=ChapterMembershipSkipReason.AMBIGUOUS_MOVE_DESTINATION,
-                        detail=(
-                            "competing transfer destinations="
-                            + ",".join(
-                                f"{part or '-'}/{chapter}"
-                                for part, chapter in sorted(claim_destinations)
-                            )
-                        ),
-                        owning_op_ids=_claim_op_ids(
-                            tuple(
-                                claim
-                                for claim in transfer_claims
-                                if claim.section == section_label
-                            )
-                        ),
-                        required_transfer=True,
-                    )
-                )
-                continue
-            else:
-                destination = None
-            if destination is None:
-                if owners is not None and len(owners) != 1:
-                    # The source declares this label under several chapters.
-                    # The global label cannot choose one of them.
-                    if _has_live_section(state, section_label):
-                        residuals.append(
-                            ChapterMembershipResidual(
-                                section_label=section_label,
-                                part_label=next(iter(owners))[0],
-                                chapter_label=next(iter(owners))[1],
-                                reason=ChapterMembershipSkipReason.AMBIGUOUS_SOURCE_LABEL_OWNER,
-                                detail="owners="
-                                + ",".join(
-                                    f"{part}/{chapter}"
-                                    for part, chapter in sorted(owners)
-                                ),
-                            )
-                        )
-                    continue
-                destination = _chapter_for_section_label(section_label, starts)
-                if destination is None:
-                    continue
-                if owners is not None and destination not in owners:
-                    # The span lookup assigned the label to a chapter other
-                    # than the one that declares it.  Do not silently move a
-                    # live section.
-                    if _has_live_section(state, section_label):
-                        residuals.append(
-                            ChapterMembershipResidual(
-                                section_label=section_label,
-                                part_label=destination[0],
-                                chapter_label=destination[1],
-                                reason=(
-                                    ChapterMembershipSkipReason
-                                    .SPAN_DESTINATION_DIFFERS_FROM_OWNER
-                                ),
-                                detail="owners="
-                                + ",".join(
-                                    f"{part}/{chapter}"
-                                    for part, chapter in sorted(owners)
-                                ),
-                            )
-                        )
-                    continue
-        matching_transfer_claims = matching_transfer_claims or _matching_transfer_claims(
-            state,
-            transfer_claims,
-            dest_part=destination[0],
-            dest_chapter=destination[1],
-            section_label=section_label,
-        )
-        destination_key = (destination[0], destination[1])
-        if (
-            matching_transfer_claims
-            and destination_key in competing_transfer_destinations
-        ):
-            if section_label in accounted_competing_transfer_sections:
-                continue
-            residuals.append(
-                ChapterMembershipResidual(
-                    section_label=section_label,
-                    part_label=destination[0],
-                    chapter_label=destination[1],
-                    reason=ChapterMembershipSkipReason.AMBIGUOUS_MOVE_DESTINATION,
-                    detail=(
-                        "competing transfer claims name multiple destinations for "
-                        f"section {section_label}"
-                    ),
-                    owning_op_ids=_claim_op_ids(matching_transfer_claims),
-                    required_transfer=True,
-                )
+            matching_transfer_ops = _transfer_ops_for_destination(
+                transfer_ops,
+                section_label=section_label,
+                destination=destination,
+                qualified_destinations=move_destinations,
             )
-            continue
+        else:
+            if owners is not None and len(owners) != 1:
+                # The source declares this label under several chapters.  The
+                # global label cannot choose one without a typed scope.
+                if _has_live_section(state, section_label):
+                    residuals.append(
+                        ChapterMembershipResidual(
+                            section_label=section_label,
+                            part_label=next(iter(owners))[0],
+                            chapter_label=next(iter(owners))[1],
+                            reason=ChapterMembershipSkipReason.AMBIGUOUS_SOURCE_LABEL_OWNER,
+                            detail="owners="
+                            + ",".join(
+                                f"{part}/{chapter}"
+                                for part, chapter in sorted(owners)
+                            ),
+                        )
+                    )
+                continue
+            destination = _chapter_for_section_label(section_label, starts)
+            if destination is None:
+                continue
+            if owners is not None and destination not in owners:
+                # A span assignment may not override the source declaration.
+                if _has_live_section(state, section_label):
+                    residuals.append(
+                        ChapterMembershipResidual(
+                            section_label=section_label,
+                            part_label=destination[0],
+                            chapter_label=destination[1],
+                            reason=(
+                                ChapterMembershipSkipReason
+                                .SPAN_DESTINATION_DIFFERS_FROM_OWNER
+                            ),
+                            detail="owners="
+                            + ",".join(
+                                f"{part}/{chapter}"
+                                for part, chapter in sorted(owners)
+                            ),
+                        )
+                    )
+                continue
         part_label, chapter_label = destination
         start_label = next(
             (
@@ -1689,11 +1353,11 @@ def _migrate_flat_sections_into_source_chapters(
             ):
                 continue
         migration_relation: ChapterMembershipRelation = "source_declared_label"
-        if matching_transfer_claims:
+        if matching_transfer_ops:
             source_scopes = {
-                (claim.source_part_stated, claim.source_part, claim.source_chapter)
-                for claim in matching_transfer_claims
-                if claim.source_stated
+                _resolved_transfer_source_scope(rop)[:3]
+                for rop in matching_transfer_ops
+                if _resolved_transfer_source_scope(rop)[3]
             }
             if len(source_scopes) > 1:
                 residuals.append(
@@ -1702,16 +1366,14 @@ def _migrate_flat_sections_into_source_chapters(
                         part_label=part_label,
                         chapter_label=chapter_label,
                         reason=ChapterMembershipSkipReason.AMBIGUOUS_MOVE_DESTINATION,
-                        detail="competing transfer claims name different source scopes",
-                        owning_op_ids=_claim_op_ids(matching_transfer_claims),
+                        detail="competing transfer operations name different source scopes",
+                        owning_op_ids=_transfer_op_ids(matching_transfer_ops),
                         required_transfer=True,
                     )
                 )
                 continue
             if source_scopes:
-                source_part_stated, source_part, source_chapter = next(
-                    iter(source_scopes)
-                )
+                source_part_stated, source_part, source_chapter = next(iter(source_scopes))
                 source_paths = _paths_at_source(
                     state,
                     section_label,
@@ -1748,7 +1410,7 @@ def _migrate_flat_sections_into_source_chapters(
                         chapter_label=chapter_label,
                         reason=ChapterMembershipSkipReason.MOVE_SOURCE_UNAVAILABLE,
                         detail=source_detail,
-                        owning_op_ids=_claim_op_ids(matching_transfer_claims),
+                        owning_op_ids=_transfer_op_ids(matching_transfer_ops),
                         required_transfer=True,
                     )
                 )
@@ -1774,7 +1436,7 @@ def _migrate_flat_sections_into_source_chapters(
                 )
         if from_path is None:
             if _has_live_section(state, section_label):
-                if move_destination is not None or matching_transfer_claims:
+                if move_destination is not None or matching_transfer_ops:
                     reason = ChapterMembershipSkipReason.MOVE_SOURCE_UNAVAILABLE
                     detail = (
                         "live section has no unique source path outside destination"
@@ -1794,12 +1456,12 @@ def _migrate_flat_sections_into_source_chapters(
                         chapter_label=chapter_label,
                         reason=reason,
                         detail=detail,
-                        owning_op_ids=_claim_op_ids(matching_transfer_claims),
-                        required_transfer=bool(matching_transfer_claims),
+                        owning_op_ids=_transfer_op_ids(matching_transfer_ops),
+                        required_transfer=bool(matching_transfer_ops),
                     )
                 )
             continue
-        if not from_flat_wrapper and move_destination is None and not matching_transfer_claims:
+        if not from_flat_wrapper and move_destination is None and not matching_transfer_ops:
             # Moving a section out of an existing chapter is a transfer, not
             # chapterization.  Require an explicit source relation: either the
             # johtolause's same-label move clause, or a new chapter whose
@@ -1826,7 +1488,7 @@ def _migrate_flat_sections_into_source_chapters(
             migration_relation = "heading_anchor_split"
         moving_node = _tops.resolve(state.ir, from_path)
         if moving_node is None:
-            if move_destination is not None or matching_transfer_claims:
+            if move_destination is not None or matching_transfer_ops:
                 residuals.append(
                     ChapterMembershipResidual(
                         section_label=section_label,
@@ -1834,14 +1496,14 @@ def _migrate_flat_sections_into_source_chapters(
                         chapter_label=chapter_label,
                         reason=ChapterMembershipSkipReason.MOVE_SOURCE_UNAVAILABLE,
                         detail=f"from={_path_text(tuple(from_path))}",
-                        owning_op_ids=_claim_op_ids(matching_transfer_claims),
-                        required_transfer=bool(matching_transfer_claims),
+                        owning_op_ids=_transfer_op_ids(matching_transfer_ops),
+                        required_transfer=bool(matching_transfer_ops),
                     )
                 )
             continue
         chapter_path = _find_existing_chapter_path(state, chapter_label, part_label)
         if chapter_path is None:
-            if move_destination is not None or matching_transfer_claims:
+            if move_destination is not None or matching_transfer_ops:
                 residuals.append(
                     ChapterMembershipResidual(
                         section_label=section_label,
@@ -1849,8 +1511,8 @@ def _migrate_flat_sections_into_source_chapters(
                         chapter_label=chapter_label,
                         reason=ChapterMembershipSkipReason.MOVE_DESTINATION_UNAVAILABLE,
                         detail="destination chapter is neither live nor pre-created",
-                        owning_op_ids=_claim_op_ids(matching_transfer_claims),
-                        required_transfer=bool(matching_transfer_claims),
+                        owning_op_ids=_transfer_op_ids(matching_transfer_ops),
+                        required_transfer=bool(matching_transfer_ops),
                     )
                 )
             continue
@@ -1864,7 +1526,7 @@ def _migrate_flat_sections_into_source_chapters(
             part_label,
         )
         if chapter_path_after_remove is None:
-            if move_destination is not None or matching_transfer_claims:
+            if move_destination is not None or matching_transfer_ops:
                 residuals.append(
                     ChapterMembershipResidual(
                         section_label=section_label,
@@ -1872,8 +1534,8 @@ def _migrate_flat_sections_into_source_chapters(
                         chapter_label=chapter_label,
                         reason=ChapterMembershipSkipReason.MOVE_DESTINATION_UNAVAILABLE,
                         detail="destination chapter disappeared after source removal",
-                        owning_op_ids=_claim_op_ids(matching_transfer_claims),
-                        required_transfer=bool(matching_transfer_claims),
+                        owning_op_ids=_transfer_op_ids(matching_transfer_ops),
+                        required_transfer=bool(matching_transfer_ops),
                     )
                 )
             continue

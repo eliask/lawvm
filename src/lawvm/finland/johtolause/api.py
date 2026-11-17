@@ -14,7 +14,7 @@ ParsedOps are derived from ClauseAST via clause_ast_to_legal_ops.
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal, assert_never
 from collections.abc import Sequence
@@ -806,7 +806,9 @@ def parse_clause(
         lowering_diagnostics = ()
 
     # -- Derive ParsedOps from ClauseAST --
-    ops = _derive_parsed_ops_from_ast(clause_ast)
+    ops = _project_move_fields_from_resolved(
+        _derive_parsed_ops_from_ast(clause_ast), resolved
+    )
     compatibility_artifacts = (
         _build_parsed_ops_compatibility_artifact(
             source_hash=core_token_tape.source_hash,
@@ -1790,20 +1792,11 @@ def _derive_parsed_ops_from_ast(clause_ast: ClauseAST) -> list[ParsedOp]:
                 is_jolloin_renumber = node.witness_rule_id == "fi.jolloin_renumber"
                 if is_jolloin_renumber:
                     move_clause_target_unit_kind = None
-                if (
-                    kind is TargetKind.SECTION
-                    and move_clause_target_unit_kind == "chapter"
-                    and renumber_dest_chapter
-                    and not is_jolloin_renumber
-                ):
-                    chapter = renumber_dest_chapter
-                elif (
-                    kind is TargetKind.SECTION
-                    and move_clause_target_unit_kind == "part"
-                    and renumber_dest_part
-                    and not is_jolloin_renumber
-                ):
-                    part = renumber_dest_part
+                # ``chapter``/``part`` identify the source occupant.  Keep
+                # them intact even when a move destination is present; the
+                # destination is already carried by the separate
+                # ``renumber_dest_*`` fields.  Replacing the source here made
+                # the later transfer binder select the destination homonym.
         elif isinstance(node, LabelAmend) and node.new_label and node.action == LabelAction.RENUMBER:
             renumber_dest = node.new_label
 
@@ -1880,6 +1873,55 @@ def _derive_parsed_ops_from_ast(clause_ast: ClauseAST) -> list[ParsedOp]:
     return ops
 
 
+def _project_move_fields_from_resolved(
+    ops: list[ParsedOp],
+    resolved: "_ResolvedSurfaceClauseType | None",
+) -> list[ParsedOp]:
+    """Keep the compatibility ParsedOp projection bound to the resolved carrier.
+
+    ``ClauseAST.RefAmend`` intentionally has no jurisdiction-local move rider.
+    The resolved FI target does, so the lossy compatibility projection must be
+    stamped from that typed carrier rather than reparsing the source clause.
+    """
+    if resolved is None:
+        return ops
+    # A lowerer failure deliberately leaves an empty ClauseAST while retaining
+    # the resolved surface for diagnostics.  There is no compatibility op to
+    # project in that residual path; preserve the existing parse diagnostic
+    # instead of turning it into a carrier-length exception.
+    if not ops:
+        return ops
+    from lawvm.finland.johtolause import _resolved_move_clause_carriers
+
+    carriers = _resolved_move_clause_carriers(resolved)
+    if not carriers:
+        return ops
+    if len(carriers) != len(ops):
+        raise RuntimeError(
+            "ParsedOp move carrier length mismatch: "
+            f"{len(carriers)} resolved structural nodes vs {len(ops)} ParsedOps"
+        )
+    projected: list[ParsedOp] = []
+    for op, (kind, destination) in zip(ops, carriers, strict=True):
+        if kind is None or destination is None:
+            projected.append(op)
+            continue
+        destination_labels = dict(destination.path)
+        projected.append(
+            replace(
+                op,
+                renumber_dest_chapter=destination_labels.get(
+                    "chapter", op.renumber_dest_chapter
+                ),
+                renumber_dest_part=destination_labels.get(
+                    "part", op.renumber_dest_part
+                ),
+                move_clause_target_unit_kind=kind,
+            )
+        )
+    return projected
+
+
 def parse_to_ops(tokens: list[Token]) -> list[ParsedOp]:
     """Parse a filtered token stream into a flat ``ParsedOp`` list.
 
@@ -1916,7 +1958,9 @@ def parse_to_ops(tokens: list[Token]) -> list[ParsedOp]:
         raise RuntimeError(
             f"parse_to_ops: clause_ast lowering failed: {type(exc).__name__}: {exc}"
         ) from exc
-    return _derive_parsed_ops_from_ast(clause_ast)
+    return _project_move_fields_from_resolved(
+        _derive_parsed_ops_from_ast(clause_ast), resolved
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════

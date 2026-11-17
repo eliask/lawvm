@@ -430,7 +430,8 @@ class TestMoveTail:
 
         ops = lower_surface_clause_to_parsed_ops(clause)
         assert len(ops) == 1
-        assert ops[0].chapter == "5"
+        assert ops[0].chapter == ""
+        assert ops[0].renumber_dest_chapter == "5"
         assert ops[0].move_clause_target_unit_kind == "chapter"
         assert "move_clause_target_chapter" not in ops[0].notes
 

@@ -891,19 +891,25 @@ def lo_with_scope_confidence(
 def lo_with_move_destination(
     lo: _LegalOperation,
     move_clause_target_unit_kind: "TargetUnitKind | None",
+    destination: LegalAddress | None = None,
 ) -> _LegalOperation:
     """Attach the neutral move-scope destination address to one LegalOperation.
 
-    Older Finnish move riders resolve the DESTINATION scope onto ``lo.target``;
-    canonical coordinated moves instead preserve the source target and carry a
-    typed ``lo.destination``. Build the neutral destination-container address
-    from whichever typed carrier owns it, preferring the established target
-    encoding and then the explicit destination path. No raw clause text is
-    rescanned. The carrier must survive to the apply layer as typed evidence:
-    ``AmendmentOp.from_lo`` reads it and occupancy evaluates the origin and
-    destination independently.
+    Canonical Finnish move riders preserve the source target and pass the
+    destination as a typed address. Legacy producers that folded the
+    destination into the target remain readable as a compatibility projection;
+    no raw clause text is rescanned. The carrier must survive to the apply
+    layer as typed evidence: ``AmendmentOp.from_lo`` reads it and occupancy
+    evaluates the origin and destination independently.
     """
-    dest = move_destination_from_unit_kind(lo.target, move_clause_target_unit_kind)
+    # Canonical FI surface lowering keeps the source address on ``lo.target``.
+    # Callers that have the typed destination carrier pass it explicitly; the
+    # target projection remains the compatibility fallback for older producers.
+    dest = (
+        destination
+        if destination is not None
+        else move_destination_from_unit_kind(lo.target, move_clause_target_unit_kind)
+    )
     if (
         dest is None
         and lo.destination is not None
@@ -924,11 +930,11 @@ def move_destination_from_unit_kind(
 ) -> LegalAddress | None:
     """Build the neutral move-destination address for a chapter/part unit kind.
 
-    The FI surface lowering folds the move DESTINATION container label onto the
-    target address (``surface_resolve._apply_move_destination``), then flags the
-    container kind. The destination address is therefore ``(unit_kind, label)``
-    where ``label`` is read back from the target path. Returns ``None`` when the
-    unit kind is not a container move (``None``/section) or the label is absent.
+    This is a compatibility projection for older producers whose surface
+    lowering folded the move destination container label onto the target
+    address. Canonical lowering carries the destination separately. Returns
+    ``None`` when the unit kind is not a container move (``None``/section) or
+    the label is absent.
     """
     if unit_kind not in ("chapter", "part"):
         return None
