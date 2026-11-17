@@ -5,7 +5,7 @@ and report emission WITHOUT running the (slow) real replay — the replay/oracle
 seam is monkeypatched so the test stays fast and deterministic.
 """
 from pathlib import Path
-from typing import Any, cast
+from types import SimpleNamespace
 
 from lawvm.tools import reconcile_sweep as rs
 
@@ -125,29 +125,111 @@ def test_reconcile_statute_replay_error_is_data_defect(monkeypatch) -> None:
     assert "data_defect" in r.class_counts
 
 
-def test_memoized_provision_replay_caches_no_outparam_calls() -> None:
-    import lawvm.finland.replay_entrypoint as replay_entrypoint
-    from lawvm.finland.replay_request import ReplayXmlRequest
+def test_reconcile_statute_compiles_once_and_accounts_section_errors(monkeypatch) -> None:
+    addresses = [
+        "chapter:3/section:1",
+        "chapter:3/section:1/subsection:1",
+        "chapter:4/section:2",
+    ]
+    runtime = object()
+    replay_requests = []
+    compile_requests = []
+    reconcile_calls = []
 
-    calls = {"n": 0}
-    real = replay_entrypoint.replay_xml
+    def fake_roster(replay, *, request):
+        replay_requests.append(request)
+        return SimpleNamespace(timelines=addresses)
 
-    def _counting(*, request: ReplayXmlRequest, sinks: Any = None) -> str:
-        calls["n"] += 1
-        return f"master::{request.parent_id}"
+    def fake_compile(*, statute_id, status_stream):
+        compile_requests.append((statute_id, status_stream))
+        return runtime
 
-    cast(Any, replay_entrypoint).replay_xml = _counting
-    try:
-        with rs._memoized_provision_replay():
-            # Same statute, no out-params: cached after first call.
-            a1 = replay_entrypoint.replay_xml(request=ReplayXmlRequest(parent_id="x/1", quiet=True))
-            a2 = replay_entrypoint.replay_xml(request=ReplayXmlRequest(parent_id="x/1", quiet=True))
-            assert a1 == a2 == "master::x/1"
-            assert calls["n"] == 1
-            # Different statute: a fresh call.
-            replay_entrypoint.replay_xml(request=ReplayXmlRequest(parent_id="y/2", quiet=True))
-            assert calls["n"] == 2
-        # Restored after context exit.
-        assert replay_entrypoint.replay_xml is _counting
-    finally:
-        cast(Any, replay_entrypoint).replay_xml = real
+    def fake_reconcile(**kwargs):
+        reconcile_calls.append(kwargs)
+        if kwargs["selector"] == addresses[1]:
+            raise LookupError("selector unavailable")
+        return SimpleNamespace(
+            locator=kwargs["selector"],
+            verdict="AGREE",
+            divergence_class=None,
+            agree_ratio=1.0,
+        )
+
+    monkeypatch.setattr("lawvm.finland.replay_request.call_replay_xml", fake_roster)
+    monkeypatch.setattr(rs, "compile_provision_state_runtime", fake_compile)
+    monkeypatch.setattr(rs, "reconcile_provision", fake_reconcile)
+
+    result = rs.reconcile_statute("2011/805", 3, as_of="2026-06-09")
+
+    assert len(replay_requests) == 1
+    assert len(compile_requests) == 1
+    assert compile_requests[0][0] == "2011/805"
+    assert compile_requests[0][1] is not None
+    assert [call["selector"] for call in reconcile_calls] == addresses
+    assert all(call["runtime"] is runtime for call in reconcile_calls)
+    assert result.sections_checked == len(addresses)
+    assert result.divergence_count == 1
+    assert result.diverging[0]["locator"] == addresses[1]
+    assert result.diverging[0]["verdict"] == "ERROR"
+    assert result.failures[0].stage == "reconcile_section"
+    assert result.failures[0].rule_id == "lawvm_reconcile_sweep_section_failed"
+    assert result.failures[0].detail == "LookupError: selector unavailable"
+
+
+def test_reconcile_statute_shared_compile_failure_accounts_every_selector(monkeypatch) -> None:
+    addresses = ["chapter:3/section:1", "chapter:4/section:2"]
+    reconcile_calls = []
+
+    def fake_roster(replay, *, request):
+        return SimpleNamespace(timelines=addresses)
+
+    def fake_compile(*, statute_id, status_stream):
+        raise RuntimeError("runtime unavailable")
+
+    def fake_reconcile(**kwargs):
+        reconcile_calls.append(kwargs)
+        raise AssertionError("per-selector reconcile must not run after compile failure")
+
+    monkeypatch.setattr("lawvm.finland.replay_request.call_replay_xml", fake_roster)
+    monkeypatch.setattr(rs, "compile_provision_state_runtime", fake_compile)
+    monkeypatch.setattr(rs, "reconcile_provision", fake_reconcile)
+
+    result = rs.reconcile_statute("2011/805", 3, as_of="2026-06-09")
+
+    assert reconcile_calls == []
+    assert result.replay_error == ""
+    assert result.sections_checked == len(addresses)
+    assert result.divergence_count == len(addresses)
+    assert [row["locator"] for row in result.diverging] == addresses
+    assert all(row["verdict"] == "ERROR" for row in result.diverging)
+    assert [failure.locator for failure in result.failures] == addresses
+    assert all(failure.stage == "reconcile_section" for failure in result.failures)
+    assert all(
+        failure.rule_id == "lawvm_reconcile_sweep_section_failed"
+        for failure in result.failures
+    )
+    assert all(failure.detail == "RuntimeError: runtime unavailable" for failure in result.failures)
+
+
+def test_reconcile_statute_empty_and_zero_limit_skip_runtime(monkeypatch) -> None:
+    compile_calls = []
+    rosters = [[], ["chapter:3/section:1"]]
+
+    def fake_roster(replay, *, request):
+        return SimpleNamespace(timelines=rosters.pop(0))
+
+    def fake_compile(*, statute_id, status_stream):
+        compile_calls.append(statute_id)
+        raise AssertionError("empty selected population must not compile")
+
+    monkeypatch.setattr("lawvm.finland.replay_request.call_replay_xml", fake_roster)
+    monkeypatch.setattr(rs, "compile_provision_state_runtime", fake_compile)
+
+    empty = rs.reconcile_statute("2011/805", 3, as_of="2026-06-09")
+    zero = rs.reconcile_statute("2011/805", 3, as_of="2026-06-09", max_sections=0)
+
+    for result in (empty, zero):
+        assert result.sections_checked == 0
+        assert result.diverging == []
+        assert result.failures == []
+    assert compile_calls == []
