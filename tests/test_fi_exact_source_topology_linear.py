@@ -51,9 +51,14 @@ def _many_carrier_payload() -> bytes:
             f'<section eId="a{body}s{index}"><num/></section>'
             for index in range(_SECTIONS_PER_REGION)
         )
-        bodies.append(f"<body>{direct}<attachments>{nested}</attachments></body>")
+        # A section after the nested carrier, inside the same body: it is BODY
+        # again, so the walk must not leak the nested carrier's region.
+        tail = f'<section eId="bTail{body}"><num/></section>'
+        bodies.append(f"<body>{direct}<attachments>{nested}</attachments>{tail}</body>")
+    # A non-carrier element after the bodies, directly under the act.
     return (
-        f'<akomaNtoso xmlns="{_AKN}"><act>{"".join(bodies)}</act></akomaNtoso>'
+        f'<akomaNtoso xmlns="{_AKN}"><act>{"".join(bodies)}'
+        '<preface eId="actTail"/></act></akomaNtoso>'
     ).encode()
 
 
@@ -98,14 +103,9 @@ def test_checker_region_derivation_is_linear_in_units() -> None:
     assert partition.partition_complete
 
 
-def test_many_carrier_regions_are_innermost_and_checked() -> None:
-    payload = _many_carrier_payload()
-    request, computation = _bss_and_topology(payload)
-    assert computation.outcome is SourceTopologyOutcome.PRODUCED
-    assert check_finland_exact_source_topology(request, computation) == ()
-    (attempt,) = computation.account.attempts
-    sections = [row for row in attempt.occurrences if row.local_name == "section"]
-    assert len(sections) == _BODIES * 2 * _SECTIONS_PER_REGION
+def _assert_region_expectations(occurrences) -> None:  # type: ignore[no-untyped-def]
+    sections = [row for row in occurrences if row.local_name == "section"]
+    assert len(sections) == _BODIES * (2 * _SECTIONS_PER_REGION + 1)
     for row in sections:
         assert row.channel is SourcePopulationChannel.IN_POPULATION
         assert row.source_eid is not None
@@ -115,8 +115,27 @@ def test_many_carrier_regions_are_innermost_and_checked() -> None:
             else SourceRegionKind.ATTACHMENTS
         )
         assert row.region is expected, row.source_eid
-    by_id = {row.occurrence_id: row for row in attempt.occurrences}
-    for row in attempt.occurrences:
+    assert sum(row.source_eid.startswith("bTail") for row in sections) == _BODIES
+    (act_tail,) = [row for row in occurrences if row.source_eid == "actTail"]
+    assert act_tail.region is SourceRegionKind.OUTSIDE_DECLARED_SCOPE
+    assert act_tail.channel is SourcePopulationChannel.OUT_OF_POPULATION
+    by_id = {row.occurrence_id: row for row in occurrences}
+    for row in occurrences:
         if row.local_name == "num":
             parent = by_id[row.parent_occurrence_id]
             assert row.region is parent.region
+
+
+def test_many_carrier_regions_are_innermost_and_checked() -> None:
+    payload = _many_carrier_payload()
+    request, computation = _bss_and_topology(payload)
+    assert computation.outcome is SourceTopologyOutcome.PRODUCED
+    assert check_finland_exact_source_topology(request, computation) == ()
+    (attempt,) = computation.account.attempts
+    _assert_region_expectations(attempt.occurrences)
+
+
+def test_checker_partition_regions_after_nested_carrier() -> None:
+    syntax, _ = _counting_syntax(_many_carrier_payload())
+    partition = _checker_partition(revision_id="rev:lab", syntax=syntax)
+    _assert_region_expectations(partition.occurrences)
