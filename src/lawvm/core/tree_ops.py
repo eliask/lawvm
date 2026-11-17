@@ -1087,11 +1087,10 @@ def find(
 def replace_at(tree: IRNode, path: Sequence[PathStep], content: IRNode) -> IRNode:
     """Return new tree with node at path replaced by content.
 
-    The target is bound by the shared write-target rule
-    (:func:`_bind_walk`): a raw-exact walk wins; several raw spellings
-    with none exact are ``AmbiguousLookupError`` before any write; one
-    normalized spelling is tolerated; exact raw duplicates stay first-match
-   .
+    The shared write-target rule (:func:`_bind_walk`) prefers a complete
+    raw-exact walk. Without one, exactly one complete normalized walk is
+    required; several are ambiguous. Compatibility operations retain their
+    first complete raw-exact duplicate.
     A missing path returns a copy of the root with nothing replaced.
 
     >>> t = IRNode('body', children=[IRNode('section', '1', 'old')])
@@ -1258,7 +1257,8 @@ def relabel_range_atomic(
                 return _SiblingResolution("missing", None)
             if len(matches) != 1:
                 return _SiblingResolution("ambiguous", None)
-            return _SiblingResolution("unique", matches[0])
+            (index,) = matches
+            return _SiblingResolution("unique", index)
         if ordinal > len(matches):
             return _SiblingResolution("missing", None)
         return _SiblingResolution("unique", matches[ordinal - 1])
