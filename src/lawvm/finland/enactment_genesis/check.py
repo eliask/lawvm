@@ -13,6 +13,7 @@ replay, timeline, PIT, or oracle.
 """
 
 from collections import Counter
+from dataclasses import InitVar, dataclass, field
 from enum import StrEnum
 
 from lawvm.finland.base_source_set.account import (
@@ -167,6 +168,62 @@ def _dedupe_check_findings(
         if key not in deduped:
             deduped[key] = finding
     return tuple(deduped.values())
+
+
+_ENACTMENT_GENESIS_CHECK_SEAL = object()
+
+
+@dataclass(frozen=True, slots=True)
+class EnactmentGenesisCheckResult:
+    """Independent genesis-check findings bound to one checked subject.
+
+    Minted only by this module's genesis check. A later step of the same
+    computation may consume it through ``enactment_genesis_check_violations_for``,
+    which refuses a result checked over any other request or computation
+    object. Non-granting evidence; an empty ``violations`` tuple is not a permit.
+    """
+
+    request: FinlandEnactmentGenesisRequest = field(compare=False, repr=False)
+    computation: FinlandEnactmentGenesisComputation = field(compare=False, repr=False)
+    request_root: str
+    claim_root: str
+    violations: tuple[EnactmentGenesisCheckFinding, ...]
+    _seal: InitVar[object]
+
+    def __post_init__(self, _seal: object) -> None:
+        if _seal is not _ENACTMENT_GENESIS_CHECK_SEAL:
+            raise TypeError(
+                "EnactmentGenesisCheckResult is minted only by the enactment-genesis checker"
+            )
+
+    def __bool__(self) -> bool:
+        raise TypeError(
+            "EnactmentGenesisCheckResult has no truth value; read .violations"
+        )
+
+
+def enactment_genesis_check_violations_for(
+    result: EnactmentGenesisCheckResult,
+    request: FinlandEnactmentGenesisRequest,
+    computation: FinlandEnactmentGenesisComputation,
+) -> tuple[EnactmentGenesisCheckFinding, ...]:
+    """Return ``result.violations`` only when it checked exactly this subject.
+
+    The result must be the checker-minted carrier for this request object and
+    this computation object, with the roots they held when checked. Anything
+    else raises: a step never consumes a check of another subject.
+    """
+    if (
+        type(result) is not EnactmentGenesisCheckResult
+        or result.request is not request
+        or result.computation is not computation
+        or result.request_root != request.request_root
+        or result.claim_root != computation.claim_root
+    ):
+        raise ValueError(
+            "enactment-genesis check result is not bound to this computation"
+        )
+    return result.violations
 
 
 def _recompute_topology_check(
@@ -460,18 +517,19 @@ def check_finland_enactment_genesis(
     """
     return _check_enactment_genesis_given_topology_check(
         request, computation, _recompute_topology_check(request)
-    )
+    ).violations
 
 
 def _check_enactment_genesis_given_topology_check(
     request: FinlandEnactmentGenesisRequest,
     computation: FinlandEnactmentGenesisComputation,
     topology_check_result: ExactSourceTopologyCheckResult,
-) -> tuple[EnactmentGenesisCheckFinding, ...]:
+) -> EnactmentGenesisCheckResult:
     """Genesis check consuming the topology check of this same computation.
 
     ``topology_check_result`` must have checked exactly
-    ``request.exact_source_topology``; any other result raises.
+    ``request.exact_source_topology``; any other result raises. Returns the
+    result bound to ``request`` and ``computation``.
     """
     violations: list[EnactmentGenesisCheckFinding] = []
     violations.extend(
@@ -794,7 +852,14 @@ def _check_enactment_genesis_given_topology_check(
     if computation.claim_root != expected_claim:
         violations.append(EnactmentGenesisCheckViolation.CLAIM_ROOT_MISMATCH)
 
-    return _dedupe_check_findings(violations)
+    return EnactmentGenesisCheckResult(
+        request=request,
+        computation=computation,
+        request_root=request.request_root,
+        claim_root=computation.claim_root,
+        violations=_dedupe_check_findings(violations),
+        _seal=_ENACTMENT_GENESIS_CHECK_SEAL,
+    )
 
 
 def _check_request_binding(

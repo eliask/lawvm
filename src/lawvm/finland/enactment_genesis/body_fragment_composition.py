@@ -49,6 +49,10 @@ from lawvm.finland.enactment_genesis.request import (
 from lawvm.substrate.roots import RootError, leaf_hash, set_root
 
 if TYPE_CHECKING:
+    from lawvm.finland.enactment_genesis.check import (
+        EnactmentGenesisCheckFinding,
+        EnactmentGenesisCheckResult,
+    )
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FragmentProgrammeClaimAccount,
         FragmentProgrammeClaimComputation,
@@ -3992,6 +3996,40 @@ def compute_finland_body_fragment_composition(
     either: doing so would re-enter this composition from the owner it cites.
     The default composition carries the projection.
     """
+    return _enter_body_fragment_composition(
+        request,
+        observation_genesis=observation_genesis,
+        checked_account_profile_id=checked_account_profile_id,
+        genesis_check=None,
+    )
+
+
+def _compute_body_fragment_composition_given_genesis_check(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    genesis_check: "EnactmentGenesisCheckResult",
+) -> FinlandBaseBodyFragmentComputation:
+    """Default composition of ``genesis`` consuming its genesis check.
+
+    ``genesis_check`` must have checked exactly ``request`` and ``genesis``;
+    any other value raises here, before composition starts.
+    """
+    _require_bound_genesis_check(genesis_check, request, genesis)
+    return _enter_body_fragment_composition(
+        request,
+        observation_genesis=genesis,
+        checked_account_profile_id=None,
+        genesis_check=genesis_check,
+    )
+
+
+def _enter_body_fragment_composition(
+    request: FinlandEnactmentGenesisRequest,
+    *,
+    observation_genesis: FinlandEnactmentGenesisComputation | None,
+    checked_account_profile_id: str | None,
+    genesis_check: "EnactmentGenesisCheckResult | None",
+) -> FinlandBaseBodyFragmentComputation:
     nested = _composition_depth.get() > 0 or _source_owned_close_depth.get() > 0
     token = _composition_depth.set(_composition_depth.get() + 1)
     try:
@@ -4000,9 +4038,57 @@ def compute_finland_body_fragment_composition(
             observation_genesis=observation_genesis,
             checked_account_profile_id=checked_account_profile_id,
             nested=nested,
+            genesis_check=genesis_check,
         )
     finally:
         _composition_depth.reset(token)
+
+
+def _require_bound_genesis_check(
+    genesis_check: "EnactmentGenesisCheckResult",
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+) -> None:
+    from lawvm.finland.enactment_genesis.check import (
+        enactment_genesis_check_violations_for,
+    )
+
+    enactment_genesis_check_violations_for(genesis_check, request, genesis)
+
+
+def _genesis_check_violations(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    genesis_check: "EnactmentGenesisCheckResult | None",
+) -> "tuple[EnactmentGenesisCheckFinding, ...]":
+    """Recompute the genesis check, or consume the one bound to this subject."""
+    from lawvm.finland.enactment_genesis.check import (
+        check_finland_enactment_genesis,
+        enactment_genesis_check_violations_for,
+    )
+
+    if genesis_check is None:
+        return check_finland_enactment_genesis(request, genesis)
+    return enactment_genesis_check_violations_for(genesis_check, request, genesis)
+
+
+def _consume_original(
+    genesis: FinlandEnactmentGenesisComputation,
+    genesis_check: "EnactmentGenesisCheckResult | None",
+    *,
+    content_profile_id: str | None = None,
+) -> "WholeWorkOriginalConsumption":
+    """Receive the original, consuming the genesis check bound to ``genesis``."""
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        _consume_whole_work_original_given_genesis_check,
+        consume_whole_work_original,
+    )
+
+    if genesis_check is None:
+        return consume_whole_work_original(genesis, content_profile_id=content_profile_id)
+    return _consume_whole_work_original_given_genesis_check(
+        genesis, genesis_check, content_profile_id=content_profile_id
+    )
 
 
 def _compute_finland_body_fragment_composition(
@@ -4011,6 +4097,7 @@ def _compute_finland_body_fragment_composition(
     observation_genesis: FinlandEnactmentGenesisComputation | None = None,
     checked_account_profile_id: str | None = None,
     nested: bool = False,
+    genesis_check: "EnactmentGenesisCheckResult | None" = None,
 ) -> FinlandBaseBodyFragmentComputation:
     """Construct cuts and citation from one received source claim account.
 
@@ -4052,14 +4139,14 @@ def _compute_finland_body_fragment_composition(
     )
     original_inputs = None
     if body9:
-        from lawvm.finland.enactment_genesis.check import check_finland_enactment_genesis
         from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
-            _OriginalBodyInputs, _construct_modern_original_inputs, consume_whole_work_original,
+            _OriginalBodyInputs, _construct_modern_original_inputs,
         )
-        if genesis.outcome is EnactmentGenesisOutcome.PRODUCED and not check_finland_enactment_genesis(request, genesis):
+        genesis_violations = _genesis_check_violations(request, genesis, genesis_check)
+        if genesis.outcome is EnactmentGenesisOutcome.PRODUCED and not genesis_violations:
             original_inputs = _construct_modern_original_inputs(genesis)
         else:
-            original_inputs = _OriginalBodyInputs(consume_whole_work_original(genesis), (), ())
+            original_inputs = _OriginalBodyInputs(_consume_original(genesis, genesis_check), (), ())
     cut2 = _seal_cut2(request, genesis, original_inputs=original_inputs)
     cut3 = _seal_cut3(request, genesis, cut2, original_inputs=original_inputs)
     expected_profile = _plain_section_claim_profile(
@@ -4216,14 +4303,14 @@ def _compute_finland_body_fragment_composition(
             cut4_check_result_root=cut4.check_result_root,
             profile_id=composition_profile,
         )
-    from lawvm.finland.enactment_genesis.whole_work_original_consumption import consume_whole_work_original
     from lawvm.finland.enactment_genesis.original_section_construction import (
         FI_ORIGINAL_SECTION_LEGAL_CONTRIBUTION_V1,
         FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3,
     )
 
-    whole_work_original = original_inputs.original if original_inputs is not None else consume_whole_work_original(
+    whole_work_original = original_inputs.original if original_inputs is not None else _consume_original(
         genesis,
+        genesis_check,
         content_profile_id=FI_ORIGINAL_SECTION_LEGAL_CONTRIBUTION_V1 if modern else FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3,
     )
     # Provisional result root (empty violations) so claim binding can be checked
@@ -4278,7 +4365,12 @@ def _compute_finland_body_fragment_composition(
     owner_check = not nested
     owner_token = _owner_check.set(True) if owner_check else None
     try:
-        violations = check_finland_body_fragment_composition(request, provisional, checked_account_profile_id=checked_account_profile_id)
+        violations = _enter_body_fragment_composition_check(
+            request,
+            provisional,
+            checked_account_profile_id=checked_account_profile_id,
+            genesis_check=genesis_check,
+        )
     finally:
         if owner_token is not None:
             _owner_check.reset(owner_token)
@@ -4394,18 +4486,52 @@ def check_finland_body_fragment_composition(
     A re-entered call, or the readiness opt-in, keeps the withheld
     source-owned closure. The default composition's own check projects it.
     """
+    return _enter_body_fragment_composition_check(
+        request,
+        computation,
+        checked_account_profile_id=checked_account_profile_id,
+        genesis_check=None,
+    )
+
+
+def _check_body_fragment_composition_given_genesis_check(
+    request: FinlandEnactmentGenesisRequest,
+    computation: FinlandBaseBodyFragmentComputation,
+    genesis_check: "EnactmentGenesisCheckResult",
+) -> tuple[FragmentCompositionCheckViolation, ...]:
+    """Composition join check consuming the genesis check of its observation.
+
+    ``genesis_check`` must have checked exactly ``request`` and
+    ``computation.observation_genesis``; any other value raises here.
+    """
+    _require_bound_genesis_check(genesis_check, request, computation.observation_genesis)
+    return _enter_body_fragment_composition_check(
+        request,
+        computation,
+        checked_account_profile_id=None,
+        genesis_check=genesis_check,
+    )
+
+
+def _enter_body_fragment_composition_check(
+    request: FinlandEnactmentGenesisRequest,
+    computation: FinlandBaseBodyFragmentComputation,
+    *,
+    checked_account_profile_id: str | None,
+    genesis_check: "EnactmentGenesisCheckResult | None",
+) -> tuple[FragmentCompositionCheckViolation, ...]:
     reentered = _check_depth.get() > 0 or (
         not _owner_check.get()
         and (_composition_depth.get() > 0 or _source_owned_close_depth.get() > 0)
     )
     token = _check_depth.set(_check_depth.get() + 1)
     try:
-        if checked_account_profile_id is not None:
-            return _check_finland_body_fragment_composition(request, computation, reentered=reentered, checked_account_profile_id=checked_account_profile_id)
         return _check_finland_body_fragment_composition(
             request,
             computation,
             reentered=reentered,
+            checked_account_profile_id=checked_account_profile_id,
+            genesis_check=genesis_check,
         )
     finally:
         _check_depth.reset(token)
@@ -4473,6 +4599,7 @@ def _check_finland_body_fragment_composition(
     *,
     reentered: bool,
     checked_account_profile_id: str | None = None,
+    genesis_check: "EnactmentGenesisCheckResult | None" = None,
 ) -> tuple[FragmentCompositionCheckViolation, ...]:
     """Independent composition join checker.
 
@@ -4542,12 +4669,7 @@ def _check_finland_body_fragment_composition(
         violations.append(FragmentCompositionCheckViolation.CUT1_BSS_CHECK_FAILED)
 
     # Hard rule: observation Produced + empty genesis violations is NOT join CLEAR.
-    # Lazy import: check.py re-exports the composition checker.
-    from lawvm.finland.enactment_genesis.check import (
-        check_finland_enactment_genesis,
-    )
-
-    genesis_violations = check_finland_enactment_genesis(request, genesis)
+    genesis_violations = _genesis_check_violations(request, genesis, genesis_check)
     # Upstream conservation / observation refusals must not launder to
     # composition Produced with an empty join violation tuple.
     if genesis_violations:
@@ -4891,7 +5013,6 @@ def _check_finland_body_fragment_composition(
         _modern_original_receipt_holds,
         _original_receipt_header_species_holds,
         _withheld_original_receipt_holds,
-        consume_whole_work_original,
     )
 
     received = computation.whole_work_original
@@ -4930,7 +5051,9 @@ def _check_finland_body_fragment_composition(
         if not original_holds:
             violations.append(FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH)
     else:
-        expected_work = consume_whole_work_original(genesis, content_profile_id=FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3)
+        expected_work = _consume_original(
+            genesis, genesis_check, content_profile_id=FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3
+        )
         if (
             plain_scope_profile
             and expected_work.consumption_status

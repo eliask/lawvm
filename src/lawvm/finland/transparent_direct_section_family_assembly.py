@@ -64,8 +64,6 @@ from lawvm.finland.enactment_genesis import (
     InterpretationResidualRuleId,
     InterpretationResidualScopeKind,
     InterpretationResidualWitnessRow,
-    check_finland_body_fragment_composition,
-    compute_finland_body_fragment_composition,
     compute_finland_enactment_genesis,
     make_enactment_genesis_request,
 )
@@ -76,6 +74,10 @@ from lawvm.finland.exact_source_topology import (
     check_finland_exact_source_topology,
     compute_finland_exact_source_topology,
     make_exact_source_topology_request,
+)
+from lawvm.finland.enactment_genesis.body_fragment_composition import (
+    _check_body_fragment_composition_given_genesis_check,
+    _compute_body_fragment_composition_given_genesis_check,
 )
 from lawvm.finland.enactment_genesis.check import (
     _check_enactment_genesis_given_topology_check,
@@ -630,9 +632,11 @@ def evaluate_transparent_direct_section_family_assembly(
         exact_source_topology=topology,
     )
     genesis = compute_finland_enactment_genesis(genesis_request)
-    genesis_violations = _check_enactment_genesis_given_topology_check(
+    # One genesis check for this immutable ``genesis``; composition consumes it.
+    genesis_check = _check_enactment_genesis_given_topology_check(
         genesis_request, genesis, topology_check
     )
+    genesis_violations = genesis_check.violations
     facet = genesis.elaboration.account.interpretation_observation
     residual_ids = tuple(
         sorted({str(row.residual_rule_id) for row in facet.residual_witnesses})
@@ -784,13 +788,13 @@ def evaluate_transparent_direct_section_family_assembly(
         )
 
     # Layer B — admission premises (always non-positive in this packet).
-    composition = compute_finland_body_fragment_composition(
-        genesis_request, observation_genesis=genesis
+    composition = _compute_body_fragment_composition_given_genesis_check(
+        genesis_request, genesis, genesis_check
     )
     # The origin slot is a reception candidate, not a composition mint.
     # Other mint slots stay on the account the checker recomputes.
-    composition_check = check_finland_body_fragment_composition(
-        genesis_request, _composition_for_base_reception(composition)
+    composition_check = _check_body_fragment_composition_given_genesis_check(
+        genesis_request, _composition_for_base_reception(composition), genesis_check
     )
     cut2_outcome = composition.cut2.outcome
     composition_outcome = composition.outcome

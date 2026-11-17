@@ -119,7 +119,9 @@ def test_composition_and_check_depth_do_not_cross_contexts(monkeypatch: pytest.M
     """A parent context's depth does not make another context look re-entered."""
     nested_flags: list[bool] = []
 
-    def _compute(request, *, observation_genesis, checked_account_profile_id, nested):
+    def _compute(request, *, observation_genesis, checked_account_profile_id, nested, genesis_check):
+        # The public entry never supplies a genesis check result.
+        assert genesis_check is None
         nested_flags.append(nested)
         return "composition"
 
@@ -130,7 +132,8 @@ def test_composition_and_check_depth_do_not_cross_contexts(monkeypatch: pytest.M
     )
     reentered_flags: list[bool] = []
 
-    def _check(request, computation, *, reentered):
+    def _check(request, computation, *, reentered, checked_account_profile_id, genesis_check):
+        assert checked_account_profile_id is None and genesis_check is None
         reentered_flags.append(reentered)
         return ()
 

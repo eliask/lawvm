@@ -270,13 +270,13 @@ def test_same_subject_cut2_produced_and_nonpositive_both_refuse_via_replay_xml()
 
     owned = get_corpus().read_source("2023/127")
     assert owned is not None
-    native_compute = gate_module.compute_finland_body_fragment_composition
+    native_compute = gate_module._compute_body_fragment_composition_given_genesis_check
 
     def _inject_nonpositive_at_producer_seam(
         request: FinlandEnactmentGenesisRequest,
-        **kwargs: Any,
+        *args: Any,
     ) -> Any:
-        honest = native_compute(request, **kwargs)
+        honest = native_compute(request, *args)
         # Typed non-positive dependency claim at the consumer seam: cut-2 and
         # outer composition outcomes are withheld without altering checker
         # source-relation derivation over the honest genesis request.
@@ -330,7 +330,7 @@ def test_same_subject_cut2_produced_and_nonpositive_both_refuse_via_replay_xml()
                 stack.enter_context(
                     patch.object(
                         gate_module,
-                        "compute_finland_body_fragment_composition",
+                        "_compute_body_fragment_composition_given_genesis_check",
                         side_effect=_inject_nonpositive_at_producer_seam,
                     )
                 )

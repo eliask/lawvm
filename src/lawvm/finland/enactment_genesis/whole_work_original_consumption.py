@@ -57,6 +57,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
+    from lawvm.finland.enactment_genesis.check import EnactmentGenesisCheckResult
     from lawvm.core.timeline_plan import (
         GenesisMemberDateBinding,
         PlannedGenesisOrigin,
@@ -570,6 +571,29 @@ def consume_whole_work_original(
     if computation.outcome is not EnactmentGenesisOutcome.PRODUCED:
         return _withheld(request.work_id, claim, WholeWorkOriginalWithholdReason.OUTCOME_NOT_PRODUCED)
     if check_finland_enactment_genesis(request, computation):
+        return _withheld(request.work_id, claim, WholeWorkOriginalWithholdReason.CHECK_REFUSED)
+    return _consume_original_from_qualified_genesis(computation, content_profile_id=content_profile_id)
+
+
+def _consume_whole_work_original_given_genesis_check(
+    computation: FinlandEnactmentGenesisComputation,
+    genesis_check: "EnactmentGenesisCheckResult",
+    *,
+    content_profile_id: str | None = None,
+) -> WholeWorkOriginalConsumption:
+    """``consume_whole_work_original`` consuming this computation's genesis check.
+
+    ``genesis_check`` must have checked exactly ``computation`` against its own
+    request; any other result raises.
+    """
+
+    from lawvm.finland.enactment_genesis.check import enactment_genesis_check_violations_for
+    request = computation.request
+    claim = computation.account.full_work_claim
+    violations = enactment_genesis_check_violations_for(genesis_check, request, computation)
+    if computation.outcome is not EnactmentGenesisOutcome.PRODUCED:
+        return _withheld(request.work_id, claim, WholeWorkOriginalWithholdReason.OUTCOME_NOT_PRODUCED)
+    if violations:
         return _withheld(request.work_id, claim, WholeWorkOriginalWithholdReason.CHECK_REFUSED)
     return _consume_original_from_qualified_genesis(computation, content_profile_id=content_profile_id)
 

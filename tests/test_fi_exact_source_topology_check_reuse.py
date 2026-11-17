@@ -1,10 +1,11 @@
-"""One topology check per family-assembly computation; receivers stay closed.
+"""One check per subject inside a family-assembly computation; receivers stay closed.
 
-``evaluate_transparent_direct_section_family_assembly`` owns one immutable
-exact-source topology. It checks that object once and hands the checker-minted
-result to the scoped and genesis steps, which accept it only when it checked
-exactly that object. The public scoped and genesis checkers take no result and
-recompute the topology check for any caller.
+``evaluate_transparent_direct_section_family_assembly`` and the
+source-completeness computation each own one immutable exact-source topology
+and one genesis computation. Each is checked once; the checker-minted result
+goes to the scoped, genesis, composition and original-consumption steps, which
+accept it only when it checked exactly that object. The public checkers and
+receivers take no result and recompute for any caller.
 """
 
 import sys
@@ -27,11 +28,24 @@ from lawvm.finland.enactment_genesis import (
     compute_finland_enactment_genesis,
     make_enactment_genesis_request,
 )
+from lawvm.finland.enactment_genesis import check as genesis_check_module
+from lawvm.finland.enactment_genesis.body_fragment_composition import (
+    _check_body_fragment_composition_given_genesis_check,
+    _compute_body_fragment_composition_given_genesis_check,
+    check_finland_body_fragment_composition,
+    compute_finland_body_fragment_composition,
+)
 from lawvm.finland.enactment_genesis.check import (
+    EnactmentGenesisCheckResult,
     EnactmentGenesisCheckViolation,
     _check_base_elaboration_given_topology_check,
     _check_enactment_genesis_given_topology_check,
     check_finland_enactment_genesis,
+)
+from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+    WholeWorkOriginalWithholdReason,
+    _consume_whole_work_original_given_genesis_check,
+    consume_whole_work_original,
 )
 from lawvm.finland.exact_source_topology import (
     ExactSourceTopologyCheckResult,
@@ -182,7 +196,7 @@ def test_result_is_minted_only_by_the_checker_and_has_no_truth_value() -> None:
             _seal=object(),
         )
     # ``replace`` cannot re-mint a result with other violations.
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError, match="InitVar"):
         replace(result, violations=(ExactSourceTopologyCheckViolation.ORDER_MISMATCH,))
     # A result is not a cached boolean.
     with pytest.raises(TypeError, match="no truth value"):
@@ -223,7 +237,7 @@ def test_each_step_refuses_a_result_that_checked_another_subject() -> None:
     assert steps["scoped"](honest) == check_finland_scoped_source_legal_topology(
         scoped_request, scoped
     )
-    assert steps["genesis"](honest) == check_finland_enactment_genesis(
+    assert steps["genesis"](honest).violations == check_finland_enactment_genesis(
         genesis_request, genesis
     )
 
@@ -320,3 +334,136 @@ def test_outside_family_route_checks_topology_once(
     assert evaluation.scoped_source_legal_topology_check_violations == ()
     assert evaluation.genesis_check_violations == ()
     assert counts["topology_check"] == 1
+
+
+def _count_genesis_checks(monkeypatch: pytest.MonkeyPatch) -> Counter[str]:
+    """Count every genesis check: the public checker and family steps share this step."""
+    original = genesis_check_module._check_enactment_genesis_given_topology_check
+    counts: Counter[str] = Counter()
+
+    def counting(*args, **kwargs):
+        counts["genesis_check"] += 1
+        return original(*args, **kwargs)
+
+    for module in tuple(sys.modules.values()):
+        if getattr(module, "_check_enactment_genesis_given_topology_check", None) is original:
+            monkeypatch.setattr(
+                module, "_check_enactment_genesis_given_topology_check", counting
+            )
+    return counts
+
+
+def test_genesis_result_is_minted_only_by_the_checker() -> None:
+    topology, _scoped_request, _scoped, genesis_request, genesis = _subject(_act(1, 2))
+    result = _check_enactment_genesis_given_topology_check(
+        genesis_request,
+        genesis,
+        check_finland_exact_source_topology(topology.request, topology),
+    )
+    assert result.violations == check_finland_enactment_genesis(genesis_request, genesis)
+    with pytest.raises(TypeError, match="minted only by"):
+        EnactmentGenesisCheckResult(
+            request=genesis_request,
+            computation=genesis,
+            request_root=genesis_request.request_root,
+            claim_root=genesis.claim_root,
+            violations=(),
+            _seal=object(),
+        )
+    with pytest.raises(TypeError, match="InitVar"):
+        replace(result, violations=())
+    with pytest.raises(TypeError, match="no truth value"):
+        bool(result)
+
+
+def test_composition_steps_refuse_a_genesis_result_for_another_subject() -> None:
+    topology, _scoped_request, _scoped, genesis_request, genesis = _subject(_act(1, 2))
+    topology_check = check_finland_exact_source_topology(topology.request, topology)
+    honest = _check_enactment_genesis_given_topology_check(
+        genesis_request, genesis, topology_check
+    )
+    composition = _compute_body_fragment_composition_given_genesis_check(
+        genesis_request, genesis, honest
+    )
+    # The bound steps agree with the public recomputing entries.
+    assert composition == compute_finland_body_fragment_composition(
+        genesis_request, observation_genesis=genesis
+    )
+    assert _check_body_fragment_composition_given_genesis_check(
+        genesis_request, composition, honest
+    ) == check_finland_body_fragment_composition(genesis_request, composition)
+    assert _consume_whole_work_original_given_genesis_check(
+        genesis, honest
+    ) == consume_whole_work_original(genesis)
+
+    # Equal content is not custody: a recomputed twin's check does not bind.
+    twin = compute_finland_enactment_genesis(genesis_request)
+    assert twin == genesis and twin is not genesis
+    foreign = _check_enactment_genesis_given_topology_check(
+        genesis_request, twin, topology_check
+    )
+    steps = (
+        lambda result: _compute_body_fragment_composition_given_genesis_check(
+            genesis_request, genesis, result
+        ),
+        lambda result: _check_body_fragment_composition_given_genesis_check(
+            genesis_request, composition, result
+        ),
+        lambda result: _consume_whole_work_original_given_genesis_check(genesis, result),
+    )
+    for result in (foreign, (), None):
+        for step in steps:
+            with pytest.raises(ValueError, match="not bound to this computation"):
+                step(result)
+
+
+def test_public_genesis_receivers_recompute_on_a_tampered_genesis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    topology, _scoped_request, _scoped, genesis_request, genesis = _subject(_act(1, 2))
+    honest = _check_enactment_genesis_given_topology_check(
+        genesis_request,
+        genesis,
+        check_finland_exact_source_topology(topology.request, topology),
+    )
+    assert honest.violations == ()
+    tampered = replace(genesis, claim_root=_FORGED_ROOT)
+    counts = _count_genesis_checks(monkeypatch)
+
+    assert check_finland_enactment_genesis(genesis_request, tampered)
+    assert counts["genesis_check"] == 1
+    received = consume_whole_work_original(tampered)
+    assert counts["genesis_check"] == 2
+    assert received.withhold_reason is WholeWorkOriginalWithholdReason.CHECK_REFUSED
+    # The honest result for the untampered object never stands in for it.
+    with pytest.raises(ValueError, match="not bound to this computation"):
+        _consume_whole_work_original_given_genesis_check(tampered, honest)
+
+
+def test_in_family_route_checks_each_subject_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """2023/127: the family evaluation checks its own topology and genesis once.
+
+    The evaluation re-enters through the source-completeness owner for each of
+    its four claimed grids. Each re-entry builds its own subjects: the
+    completeness computation (one topology, one genesis check), its nested
+    family evaluation (one and one), and the claim source binding, which checks
+    the claim request's topology (one topology check). Before the bound steps
+    the same evaluation made 32 genesis checks.
+    """
+    owned = _corpus_bytes("2023/127")
+    topology_counts = _count_topology_checks(monkeypatch)
+    genesis_counts = _count_genesis_checks(monkeypatch)
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="2023/127", owned_bytes=owned
+    )
+    assert evaluation.route is TransparentFamilyRouteMembership.IN_FAMILY
+    assert evaluation.genesis_check_violations == ()
+    assert evaluation.composition_check_violations == ()
+    outer = (1, 1)
+    per_grid = (1 + 1 + 1, 1 + 1)
+    assert (topology_counts["topology_check"], genesis_counts["genesis_check"]) == (
+        outer[0] + 4 * per_grid[0],
+        outer[1] + 4 * per_grid[1],
+    )

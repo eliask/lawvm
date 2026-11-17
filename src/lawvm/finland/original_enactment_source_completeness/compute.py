@@ -52,7 +52,9 @@ from lawvm.finland.enactment_genesis.body_fragment_composition import (
 from lawvm.finland.enactment_genesis.compute import (
     compute_finland_enactment_genesis,
 )
-from lawvm.finland.enactment_genesis.check import check_finland_enactment_genesis
+from lawvm.finland.enactment_genesis.check import (
+    _check_enactment_genesis_given_topology_check,
+)
 from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
     exact_attr_value,
     index_syntax_units,
@@ -154,7 +156,7 @@ from lawvm.finland.scoped_source_legal_topology.account import (
     ScopedSourceToLegalOutcome,
 )
 from lawvm.finland.scoped_source_legal_topology.check import (
-    check_finland_scoped_source_legal_topology,
+    _check_scoped_source_legal_topology_given_topology_check,
 )
 from lawvm.finland.scoped_source_legal_topology.compute import (
     compute_finland_scoped_source_legal_topology,
@@ -1073,7 +1075,10 @@ def compute_original_enactment_source_completeness(
         owned_bytes_by_revision={ORIGINAL_ENACTMENT_REVISION_ID: read.owned_bytes},
     )
     topology = compute_finland_exact_source_topology(topology_request)
-    topology_violations = check_finland_exact_source_topology(topology_request, topology).violations
+    # One topology check for this immutable ``topology``; the genesis and
+    # scoped steps below consume it bound to the same object.
+    topology_check = check_finland_exact_source_topology(topology.request, topology)
+    topology_violations = topology_check.violations
     if topology_violations or topology.outcome is not SourceTopologyOutcome.PRODUCED:
         account = _seal(
             requirement_set_root=requirement_set.requirement_set_root,
@@ -1105,7 +1110,9 @@ def compute_original_enactment_source_completeness(
         exact_source_topology=topology,
     )
     genesis = compute_finland_enactment_genesis(genesis_request)
-    genesis_violations = check_finland_enactment_genesis(genesis_request, genesis)
+    genesis_violations = _check_enactment_genesis_given_topology_check(
+        genesis_request, genesis, topology_check
+    ).violations
     if genesis_violations:
         account = _seal(
             requirement_set_root=requirement_set.requirement_set_root,
@@ -1161,7 +1168,9 @@ def compute_original_enactment_source_completeness(
         exact_source_topology=topology,
     )
     scoped = compute_finland_scoped_source_legal_topology(scoped_request)
-    scoped_check = check_finland_scoped_source_legal_topology(scoped_request, scoped)
+    scoped_check = _check_scoped_source_legal_topology_given_topology_check(
+        scoped_request, scoped, topology_check
+    )
     if (
         scoped_check.violations
         or scoped.outcome is not ScopedSourceToLegalOutcome.PRODUCED
