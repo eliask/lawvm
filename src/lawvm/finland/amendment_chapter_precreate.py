@@ -122,6 +122,7 @@ class ChapterMembershipSkipReason(StrEnum):
     MOVE_DESTINATION_NOT_BOUND = "move_destination_not_bound"
     MOVE_SOURCE_UNAVAILABLE = "move_source_unavailable"
     MOVE_DESTINATION_UNAVAILABLE = "move_destination_unavailable"
+    MOVE_DESTINATION_OCCUPIED = "move_destination_occupied"
 
 
 @dataclass(frozen=True, slots=True)
@@ -535,16 +536,31 @@ def _resolved_transfer_destination_candidates(
         destination_chapter = _chapter_key(rop.move_clause_target_chapter or "")
         if not destination_chapter:
             continue
-        if rop.move_clause_target_part:
+        destination_address = rop.resolved_destination_address
+        destination_labels = (
+            {kind: label for kind, label in destination_address.path}
+            if destination_address is not None
+            else {}
+        )
+        destination_part = _part_key(
+            rop.move_clause_target_part or destination_labels.get("part")
+        )
+        if destination_part:
             destinations = {
-                (_part_key(rop.move_clause_target_part), destination_chapter)
+                (destination_part, destination_chapter)
             }
+        elif target_part:
+            # A chapter-only move tail inherits the source part when the
+            # source relation named one.  A payload declaration under an
+            # unrelated first part must not choose the destination by source
+            # document order.
+            destinations = {(target_part, destination_chapter)}
         else:
             declared = declared_by_chapter.get(destination_chapter, set())
-            matching_part = {
-                ref for ref in declared if target_part and ref[0] == target_part
-            }
-            destinations = matching_part or declared or {("", destination_chapter)}
+            # With no source or destination part, a single source declaration
+            # may establish the enclosing part.  No declaration, or more than
+            # one declaration, leaves the destination unbound.
+            destinations = declared
         candidates.setdefault(section, set()).update(destinations)
     return candidates
 
@@ -804,6 +820,11 @@ def precreate_apply_chapters(
         request.amendment_id,
         source_chapters,
         required_labels=required_real_chapters,
+        inherited_destination_refs=frozenset(
+            destination
+            for destination in move_destinations.values()
+            if destination[0]
+        ),
     )
     pseudo_chapters = _pre_create_source_pseudo_marker_chapters(
         real_chapters.state,
@@ -888,6 +909,14 @@ def _chapter_start_labels(
     starts: list[tuple[str, str, str]] = []
     for chapter in source_chapters:
         chapter_ref = (chapter.part_label, chapter.chapter_label)
+        if not chapter.part_label:
+            inherited_refs = {
+                ref
+                for ref in move_destination_refs
+                if ref[1] == chapter.chapter_label and ref[0]
+            }
+            if len(inherited_refs) == 1:
+                chapter_ref = next(iter(inherited_refs))
         if occurrences.get(chapter.chapter_label, 0) > 1:
             continue
         explicit_existing_move = (
@@ -905,7 +934,7 @@ def _chapter_start_labels(
         if start_label is None and chapter.section_labels:
             start_label = chapter.section_labels[0]
         if start_label:
-            starts.append((chapter.part_label, chapter.chapter_label, start_label))
+            starts.append((chapter_ref[0], chapter_ref[1], start_label))
     return tuple(starts)
 
 
@@ -1517,6 +1546,21 @@ def _migrate_flat_sections_into_source_chapters(
                 )
             continue
         if _chapter_has_section(state.ir, tuple(chapter_path), section_label):
+            if matching_transfer_ops:
+                residuals.append(
+                    ChapterMembershipResidual(
+                        section_label=section_label,
+                        part_label=part_label,
+                        chapter_label=chapter_label,
+                        reason=ChapterMembershipSkipReason.MOVE_DESTINATION_OCCUPIED,
+                        detail=(
+                            "required transfer destination already contains the "
+                            "named section; move and replacement are withheld"
+                        ),
+                        owning_op_ids=_transfer_op_ids(matching_transfer_ops),
+                        required_transfer=True,
+                    )
+                )
             continue
         without_section = _tops.remove_at_required(state.ir, from_path)
         after_remove = state.with_ir(without_section)
@@ -1603,6 +1647,7 @@ def _pre_create_source_chapters(
     source_chapters: tuple[SourceChapter, ...],
     *,
     required_labels: set[tuple[str, str]] | None = None,
+    inherited_destination_refs: frozenset[tuple[str, str]] = frozenset(),
 ) -> PrecreatedChaptersResult:
     """Pre-create real chapter nodes from typed amendment source declarations."""
     created_refs: list[ChapterRef] = []
@@ -1612,6 +1657,14 @@ def _pre_create_source_chapters(
         if not ch_label:
             continue
         part_label = source_chapter.part_label
+        if not part_label:
+            inherited_parts = {
+                part
+                for part, label in inherited_destination_refs
+                if label == ch_label and part
+            }
+            if len(inherited_parts) == 1:
+                part_label = next(iter(inherited_parts))
         chapter_ref = (part_label, ch_label)
         if required_labels is not None and chapter_ref not in required_labels:
             continue

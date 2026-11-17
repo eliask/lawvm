@@ -890,38 +890,21 @@ def lo_with_scope_confidence(
 
 def lo_with_move_destination(
     lo: _LegalOperation,
-    move_clause_target_unit_kind: "TargetUnitKind | None",
     destination: LegalAddress | None = None,
 ) -> _LegalOperation:
     """Attach the neutral move-scope destination address to one LegalOperation.
 
     Canonical Finnish move riders preserve the source target and pass the
-    destination as a typed address. Legacy producers that folded the
-    destination into the target remain readable as a compatibility projection;
-    no raw clause text is rescanned. The carrier must survive to the apply
+    destination as a typed address. The carrier must survive to the apply
     layer as typed evidence: ``AmendmentOp.from_lo`` reads it and occupancy
-    evaluates the origin and destination independently.
+    evaluates the origin and destination independently. A caller that has no
+    typed destination has no move destination to attach; older folded-target
+    projections are handled by their explicit lowering owners before this
+    waist and are not recovered here.
     """
-    # Canonical FI surface lowering keeps the source address on ``lo.target``.
-    # Callers that have the typed destination carrier pass it explicitly; the
-    # target projection remains the compatibility fallback for older producers.
-    dest = (
-        destination
-        if destination is not None
-        else move_destination_from_unit_kind(lo.target, move_clause_target_unit_kind)
-    )
-    if (
-        dest is None
-        and lo.destination is not None
-        and move_clause_target_unit_kind in ("chapter", "part")
-    ):
-        for index, (kind, _label) in enumerate(lo.destination.path):
-            if kind == move_clause_target_unit_kind:
-                dest = LegalAddress(path=lo.destination.path[: index + 1])
-                break
-    if dest is None:
+    if destination is None:
         return lo
-    return dc_replace(lo, move_destination=dest)
+    return dc_replace(lo, move_destination=destination)
 
 
 def move_destination_from_unit_kind(

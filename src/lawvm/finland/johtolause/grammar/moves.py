@@ -705,21 +705,21 @@ def emit_coordinated_section_move_nodes(
     ]
 
 
-def retag_moved_targets(
+def retag_move_target_batch(
     all_nodes: list[SurfaceNode],
     batch_nodes: list[SurfaceNode],
-    parsed: ParsedMove,
+    *,
+    dest_chapter: str = "",
+    dest_part: str = "",
 ) -> None:
     """Retag the preceding section batch with an inline move-tail destination.
 
-    Faithful port of ``surface_parse._tag_inline_move_clause_target_batch``:
-    mutates ``all_nodes`` in place, replacing the whole-section ``SurfaceTargetRef``
-    nodes named in ``batch_nodes`` with copies carrying the destination
-    chapter/part and ``move_clause_target_unit_kind``. This is the form the old
-    parser's move-to-chapter/part output actually takes (no standalone node).
+    Mutates ``all_nodes`` in place, replacing the whole-section
+    ``SurfaceTargetRef`` nodes named in ``batch_nodes`` with copies carrying
+    the destination chapter/part and ``move_clause_target_unit_kind``. This is
+    the form the parser's move-to-chapter/part output actually takes (no
+    standalone node).
     """
-    dest_chapter = parsed.destination_chapter
-    dest_part = parsed.destination_part
     if not dest_chapter and not dest_part:
         return
 
@@ -788,6 +788,20 @@ def retag_moved_targets(
         return out
 
     all_nodes[:] = map_with_context(all_nodes)
+
+
+def retag_moved_targets(
+    all_nodes: list[SurfaceNode],
+    batch_nodes: list[SurfaceNode],
+    parsed: ParsedMove,
+) -> None:
+    """Retag a batch from one parsed inline move-tail carrier."""
+    retag_move_target_batch(
+        all_nodes,
+        batch_nodes,
+        dest_chapter=parsed.destination_chapter,
+        dest_part=parsed.destination_part,
+    )
 
 
 def _iter_surface_target_refs(

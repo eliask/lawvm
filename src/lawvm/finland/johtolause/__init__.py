@@ -353,7 +353,7 @@ def extract_legal_ops_from_parse_result(
                 f"{len(move_clause_carriers)} resolved structural nodes vs {len(ops)} legal ops"
             )
         ops = [
-            lo_with_move_destination(op, kind, destination=destination)
+            lo_with_move_destination(op, destination=destination)
             if kind is not None
             else op
             for op, (kind, destination) in zip(ops, move_clause_carriers, strict=True)

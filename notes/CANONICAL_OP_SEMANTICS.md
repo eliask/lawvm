@@ -333,11 +333,17 @@ Jurisdiction-specific "replace into absent slot" behavior must be explicit and
 non-default.
 
 Typed exception (Finland move riders): "muutetaan X §, joka samalla
-siirretään Y lukuun" compiles to a `replace` scoped to the move DESTINATION,
-which is absent until the move lands. With the typed move-rider evidence the
-occupancy of such a `replace` is evaluated against the unique live ORIGIN
-slot. See APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md §6,
-`section_move_replace_destination_rebind`.
+siirretään Y lukuun" keeps the cited ORIGIN address on the canonical target
+and carries the move DESTINATION as a separate typed address. Chapter
+precreation admits a unique destination binding and migrates the named
+occupant before the payload replace is evaluated. A chapter-only destination
+inherits the explicitly named source part; omitted or competing part bindings
+withhold the required transfer. The occupancy receipt therefore observes the
+landed destination, while retaining the exact origin and migration witness.
+`section_move_replace_destination_rebind` remains the named evaluation rule
+for this typed source-bound route and for explicitly typed legacy
+destination-scoped producers; it never recovers a destination from document
+order or raw clause text. See APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md §6.
 
 ### 6.3 `repeal`
 
