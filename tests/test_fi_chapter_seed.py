@@ -2,12 +2,9 @@
 
 from typing import Any, Dict, Optional, Tuple, cast
 
-import pytest
-
 from lawvm.core.ir import IRNode
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
-    IRStateSnapshotError,
     ImmutableIRStateSnapshot,
 )
 from lawvm.core.semantic_types import IRNodeKind
@@ -459,20 +456,21 @@ def test_seed_missing_chapters_refused_ambiguous_container_records_no_seed() -> 
     assert all(diagnostic.blocking is True for diagnostic in diagnostics)
     assert all(diagnostic.strict_disposition == "block" for diagnostic in diagnostics)
     assert all(diagnostic.quirks_disposition == "record_failure" for diagnostic in diagnostics)
-    with pytest.raises(IRStateSnapshotError, match="repeats a node identity"):
-        ImmutableIRStateSnapshot(exclusively_owned_root=updated)
+    snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=updated)
+    projected = snapshot.to_ir_node()
+    assert projected == updated
+    assert len(projected.children) == 2
+    assert projected.children[0] is not projected.children[1]
 
 
 def test_execute_replay_plan_surfaces_refused_ambiguous_chapter_seed() -> None:
     """Replay records the refusal and does not keep a chapter that was not inserted.
 
-    A repeated node is not snapshot state, so it is not the plan's initial tree.
-    ``execute_replay_plan`` still consumes the skip set and diagnostics returned
-    by ``seed_missing_chapters`` for that tree.
+    Capturing a shared tree does not resolve its ambiguous legal container.
+    Replay must retain the original tree and the source-pathology diagnostics.
     """
     provisions = _hcontainer("", _chapter("1"), _omission(), _chapter("3"))
-    ambiguous = _body(provisions, provisions)
-    replay_tree = _body()
+    replay_tree = _body(provisions, provisions)
     corpus = _FakeCorpus({"1991/1": _chapter_xml("2", "4")})
     plan = ReplayPlan(
         parent_id="test/1",
@@ -506,20 +504,6 @@ def test_execute_replay_plan_surfaces_refused_ambiguous_chapter_seed() -> None:
     )
     findings: list[Finding] = []
     compiled_ops: list[dict[str, object]] = []
-    observed: list[tuple[IRNode, set[ChapterSeedSkip]]] = []
-
-    def seed_refused_ambiguous_container(ir, mids, corpus_store, diagnostics_out=None):
-        assert ir is replay_tree
-        assert mids == ["1991/1"]
-        updated, seeded = seed_missing_chapters(
-            ambiguous,
-            mids,
-            corpus_store,
-            diagnostics_out=diagnostics_out,
-        )
-        observed.append((updated, seeded))
-        return ir, seeded
-
     def fake_process_muutoslaki(
         request: ProcessAmendmentRequest,
         _sinks: ProcessAmendmentSinks,
@@ -532,7 +516,7 @@ def test_execute_replay_plan_surfaces_refused_ambiguous_chapter_seed() -> None:
         plan,
         corpus=cast(CorpusStore, corpus),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=seed_refused_ambiguous_container,
+        seed_missing_chapters=seed_missing_chapters,
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -541,8 +525,6 @@ def test_execute_replay_plan_surfaces_refused_ambiguous_chapter_seed() -> None:
         compiled_ops_out=compiled_ops,
     )
 
-    assert observed[0][0] is ambiguous
-    assert observed[0][1] == set()
     assert result.ir is replay_tree
     assert [
         child.label

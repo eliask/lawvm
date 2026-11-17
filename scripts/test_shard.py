@@ -2482,7 +2482,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_intent_compat.py",
         "test_fi_optype_strenum.py",
         "test_ir_*.py",
-        # Exclusive-copy semantics belong with the Core state snapshot
+        # Tree-occurrence semantics belong with the Core state snapshot
         # carriers, alongside the existing IR snapshot contract glob.
         "test_state_snapshot_occurrences.py",
         # #186 §5.4: optional ordinal disambiguator on LegalAddress path elements

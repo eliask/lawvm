@@ -56,6 +56,8 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.fi_fi_dossiers import build_first_divergence_dossiers
 from lawvm.finland.fi_fi_closure import evaluate_fi_fi_closure
+from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+from lawvm.finland.corpus import get_consolidated_oracle_inspection
 from lawvm.replay_adjudication import OracleCommensurability, OracleCommensurabilityStatus
 from lawvm.semantic.diff import semantic_diff, semantic_diff_events
 from lawvm.semantic.model import (
@@ -1864,10 +1866,23 @@ def test_real_fi_ledger_carries_selected_oracle_manifestation_root() -> None:
     )
     row = ledger.statute_rows[0]
 
-    assert row.status is FiFiStatuteStatus.ERROR
-    assert row.error_code == "FI_FI_COMPARISON_FAILURE"
-    assert "shared DAG nodes are not tree state" in row.error_detail
-    assert row.coordinate.oracle_manifestation_id.startswith("sha256:")
+    inspection = get_consolidated_oracle_inspection(
+        "1995/386", selector=ConsolidatedArtifactSelector.bench_comparable()
+    )
+    assert inspection.manifestation_digest
+    assert row.coordinate.oracle_manifestation_id == (
+        f"sha256:{inspection.manifestation_digest}"
+    )
+    assert row.coordinate.oracle_version_tag == inspection.version_tag
+    assert row.status is FiFiStatuteStatus.DIVERGENCE
+    assert row.error_code == ""
+    assert row.error_detail == ""
+    assert any(
+        residual.rule_id == FI_PARENT_COMPOSITION_RESIDUAL_RULE_ID
+        and residual.blocking
+        and residual.to_dict()["replay_authorized"] is False
+        for residual in row.residuals
+    )
     assert row.event_count == 0
     assert ledger.event_rows == ()
     ledger.validate()
