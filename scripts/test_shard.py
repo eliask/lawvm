@@ -3302,6 +3302,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_corpus_frontend_sweep.py",
         "test_legal_inclusion_demo.py",
         "test_distribution_release_gates.py",
+        "test_runtime_frame_reserve.py",
         # Public wording/runtime contract is a release-facing projection
         # guard; it has no jurisdiction replay dependency.
         "test_public_runtime_contract.py",
@@ -4526,6 +4527,8 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # Shared archive/corpus path validation is consumed by every frontend and
     # module shard; keep its affected closure explicit for the bounded gate.
     "src/lawvm/corpus_store.py": ("frontends", "modules"),
+    # Console-script entry wrapper; the real CLI is reached through it.
+    "src/lawvm/runtime_frame_reserve.py": ("tools_audit_release",),
     # Helper modules imported wholesale by test_promotion_chain_integrity.py.
     # They intentionally do not use the test_ prefix, so affected selection
     # needs an explicit owner instead of silently treating them as unknown.
@@ -4626,7 +4629,8 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # execution path, so edits need the parity shard, not every frontend shard.
     "src/lawvm/core/cross_jurisdiction_parity.py": ("core_tree_apply",),
 }
-GLOBAL_CHANGE_PATHS = frozenset({"pyproject.toml", "uv.lock"})
+# ``tests/conftest.py`` wraps every test run (frame-stack reservation hook).
+GLOBAL_CHANGE_PATHS = frozenset({"pyproject.toml", "uv.lock", "tests/conftest.py"})
 DOCUMENTATION_PREFIXES = (
     "docs/",
     "notes/",

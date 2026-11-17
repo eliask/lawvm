@@ -157,7 +157,7 @@ if missing_metadata:
     raise SystemExit("FAIL: wheel metadata missing: " + ", ".join(missing_metadata))
 
 required_entry_points = (
-    "lawvm = lawvm.tools.cli:main",
+    "lawvm = lawvm.runtime_frame_reserve:cli_main",
     "lawvm-uk-bootstrap = lawvm.uk_legislation.bootstrap:main",
     "lawvm-eu-cellar = lawvm.eu.cellar:main",
     "lawvm-us-bootstrap = lawvm.us_federal.bootstrap:main",

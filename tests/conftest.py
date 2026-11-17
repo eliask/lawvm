@@ -97,6 +97,22 @@ _POST_GRAMMAR_MERGE_REPLAY_PIN_DRIFT_PREFIXES = (
 )
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> bool:
+    """Run each test's setup/call/teardown under a reserved frame-stack chunk.
+
+    Same protocol as pytest's own implementation, called from a frame that
+    reserves one large interpreter data-stack chunk, so deep replay recursion
+    does not map/unmap 16 KiB chunks on every boundary crossing
+    (``lawvm.runtime_frame_reserve``). Hook wrappers still wrap this call.
+    """
+    from _pytest.runner import pytest_runtest_protocol as default_protocol
+
+    from lawvm.runtime_frame_reserve import run_with_reserved_frame_stack
+
+    return run_with_reserved_frame_stack(default_protocol, item, nextitem)
+
+
 def pytest_configure(config: pytest.Config) -> None:
     import lawvm.estonia.acquisition  # noqa: F401 — install EE RT source-access defaults
 
