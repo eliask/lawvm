@@ -1,7 +1,15 @@
+import pytest
+from datetime import date
+
+from lawvm.core.canonical_intent import Insert
 from lawvm.core import tree_ops as _tops
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.finland.statute import ReplayState
+from lawvm.finland.apply import apply_op
+from lawvm.finland.apply_events import ApplyMutationEvent
+from lawvm.finland.ops import AmendmentOp, FailedOp, OpType, ResolvedOp
+from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.strict_profile import default_finland_strict_profile
 
 def _sec(label: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label)
@@ -169,3 +177,143 @@ def test_section_path_cache_reuses_roman_and_arabic_part_scope_aliases() -> None
         ("section", "7"),
     )
     assert state._section_path_cache == {("7", "1", "2"): roman_path}
+
+
+def _unlabeled(kind: IRNodeKind, *children: IRNode) -> IRNode:
+    return IRNode(kind=kind, label=None, children=children)
+
+
+def _splice(body: IRNode, path: tuple[tuple[str, str], ...], new_subtree: IRNode) -> tuple[ReplayState, IRNode]:
+    state = ReplayState(ir=body)
+    assert state.provision_index is not None
+    old_subtree = _tops.resolve_required(body, path)
+    new_ir = _tops.replace_at(body, path, new_subtree)
+    updated = state.with_replaced_provision_subtree_index(
+        new_ir,
+        path=path,
+        old_subtree=old_subtree,
+        new_subtree=new_subtree,
+    )
+    return updated, new_ir
+
+
+def test_spliced_provision_index_keys_unlabeled_nodes_as_the_rebuild_does() -> None:
+    """The splice and rebuild share one keying rule for unlabeled nodes."""
+    chapter_path = (("chapter", "2"),)
+    cases = [
+        # adds an unlabeled section
+        (_body(_chap("2", _sec("1"))), _chap("2", _sec("1"), _unlabeled(IRNodeKind.SECTION))),
+        # removes an unlabeled section
+        (_body(_chap("2", _sec("1"), _unlabeled(IRNodeKind.SECTION))), _chap("2", _sec("1"))),
+        # adds an unlabeled chapter level with a section inside; an earlier
+        # unlabeled section fixes the insertion position of the shared key
+        (
+            _body(_unlabeled(IRNodeKind.SECTION), _chap("2", _sec("1")), _unlabeled(IRNodeKind.SECTION)),
+            _chap("2", _unlabeled(IRNodeKind.CHAPTER, _sec("4")), _unlabeled(IRNodeKind.SECTION)),
+        ),
+    ]
+    for body, new_chapter in cases:
+        updated, new_ir = _splice(body, chapter_path, new_chapter)
+        rebuilt = ReplayState(ir=new_ir)
+        assert updated.provision_index == rebuilt.provision_index
+        assert updated.find("section", ".") == rebuilt.find("section", ".") == _tops.find(new_ir, "section", ".")
+
+
+def test_spliced_provision_index_keeps_a_section_nested_in_a_section_out_of_position_counts() -> None:
+    """Insertion positions count the index's own entries: sections are terminal."""
+    body = _body(
+        IRNode(kind=IRNodeKind.SECTION, label="1", children=(_sub("1", _sec("5")),)),
+        _chap("2", _sec("1")),
+        _chap("3", _sec("5")),
+    )
+    updated, new_ir = _splice(body, (("chapter", "2"),), _chap("2", _sec("1"), _sec("5")))
+    assert updated.provision_index == ReplayState(ir=new_ir).provision_index
+    assert updated.provision_index[("section", "5")] == [
+        (("chapter", "2"), ("section", "5")),
+        (("chapter", "3"), ("section", "5")),
+    ]
+
+
+@pytest.mark.parametrize("other_label", ["2", "2."], ids=["raw_duplicate", "normalized_collision"])
+def test_spliced_index_preserves_duplicate_paths_and_scoped_preorder(other_label: str) -> None:
+    body = _body(
+        _chap("2", _unlabeled(IRNodeKind.SECTION), _sec("1")),
+        _chap(other_label, _unlabeled(IRNodeKind.SECTION), _sec("2")),
+    )
+    replacement = _chap("2", _unlabeled(IRNodeKind.SECTION), _sec("3"))
+    updated, new_ir = _splice(body, (("chapter", "2"),), replacement)
+    cold = ReplayState(ir=new_ir)
+    assert updated.provision_index == cold.provision_index
+    expected = [
+        (("chapter", "2"), ("section", "")),
+        (("chapter", other_label), ("section", "")),
+    ]
+    for index in (updated.provision_index, cold.provision_index, None):
+        assert _tops.find_all(new_ir, "section", ".", "chapter", "2", label_index=index) == expected
+    assert updated.find("section", "2", "chapter", "2") == (("chapter", other_label), ("section", "2"))
+
+
+def test_spliced_index_preserves_unlabeled_duplicate_multiplicity_within_subtree() -> None:
+    body = _body(_chap("2", _unlabeled(IRNodeKind.SECTION), _unlabeled(IRNodeKind.SECTION)))
+    replacement = _chap("2", *(_unlabeled(IRNodeKind.SECTION) for _ in range(3)))
+    updated, new_ir = _splice(body, (("chapter", "2"),), replacement)
+    assert updated.provision_index == ReplayState(ir=new_ir).provision_index
+    assert updated.provision_index[("section", "")] == [(("chapter", "2"), ("section", ""))] * 3
+    with pytest.raises(_tops.AmbiguousLookupError):
+        _tops.find_unique(new_ir, "section", ".", label_index=updated.provision_index)
+
+
+def test_spliced_index_rebuilds_when_relabeling_creates_a_duplicate_container() -> None:
+    body = _body(_chap("1", _sec("1")), _chap("2", _sec("2")))
+    updated, new_ir = _splice(body, (("chapter", "1"),), _chap("2", _sec("3")))
+    assert updated.provision_index == ReplayState(ir=new_ir).provision_index
+    assert updated.provision_index[("chapter", "2")] == [(("chapter", "2"),)] * 2
+    assert updated.find("section", "2", "chapter", "2") == (("chapter", "2"), ("section", "2"))
+
+
+def test_spliced_index_does_not_publish_descendants_of_an_unlabeled_section() -> None:
+    body = _body(_chap("2", _sec("1")))
+    replacement = _chap("2", _unlabeled(IRNodeKind.SECTION, _sec("99")))
+    updated, new_ir = _splice(body, (("chapter", "2"),), replacement)
+    assert updated.provision_index == ReplayState(ir=new_ir).provision_index
+    assert updated.find("section", ".") == (("chapter", "2"), ("section", ""))
+    assert updated.find("section", "99") is None
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["compatibility", "strict"])
+@pytest.mark.parametrize("with_failure_sink", [False, True], ids=["no_sink", "sink"])
+def test_full_apply_chapter_merge_keeps_the_canonical_sparse_query_population(
+    strict: bool, with_failure_sink: bool,
+) -> None:
+    tree = _body(_chap("5", _sec("31"), _unlabeled(IRNodeKind.SECTION, _sec("99"))))
+    state = ReplayState(ir=tree)
+    assert state.provision_index
+    context = StatuteContext(id="2000/1", title="Cache control", base_ir=tree, base_xml_bytes=b"")
+    op = AmendmentOp(
+        op_id="insert33", op_type=OpType.INSERT, target_unit_kind="section",
+        target_section="33", target_chapter="5", source_statute="2000/2",
+        source_issue_date=date(2020, 1, 1),
+    )
+    payload = IRNode(kind=IRNodeKind.SECTION, label="33", children=(
+        IRNode(kind=IRNodeKind.CONTENT, text="new text"),
+    ))
+    address = LegalAddress(path=(("chapter", "5"), ("section", "33")))
+    resolved = ResolvedOp.from_amendment_op(
+        op, muutos_ir=payload, cross_ir=None, target_unit_kind="section",
+        target_norm="33", target_chapter="5", target_address=address,
+    )
+    assert isinstance(resolved.intent, Insert)
+    failures: list[FailedOp] | None = [] if with_failure_sink else None
+    events: list[ApplyMutationEvent] = []
+    result = apply_op(
+        state, op, context, payload, replay_mode="legal_pit", rop=resolved,
+        failed_ops_out=failures, mutation_events_out=events,
+        strict_profile=default_finland_strict_profile() if strict else None,
+    )
+    assert result.ir != tree
+    assert failures in (None, [])
+    assert [(event.helper, event.outcome) for event in events] == [("_apply_whole_section_op", "applied")]
+    assert result.provision_index == ReplayState(ir=result.ir).provision_index
+    assert result.find_section_path("33", "5") == (("chapter", "5"), ("section", "33"))
+    assert result.find("section", ".") == (("chapter", "5"), ("section", ""))
+    assert result.find("section", "99") is None

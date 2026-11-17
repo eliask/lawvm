@@ -22,7 +22,13 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.source_read_result import SourceReadResult, SourceReadUnavailable
 from lawvm.core.stage_result import AuthoritySurface, CoverageCertificate, StageResult
 from lawvm.core import tree_ops as _tops
-from lawvm.core.tree_ops import LabelIndex, Path, build_label_index, normalized_label_key
+from lawvm.core.tree_ops import (
+    LabelIndex,
+    Path,
+    build_label_index,
+    collect_provision_label_index_entries,
+    label_index_key,
+)
 from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot, SnapshotEntry, SnapshotLookup
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -412,24 +418,7 @@ class StatuteContext:
 # ---------------------------------------------------------------------------
 
 _PROVISION_INDEXED_KINDS: frozenset[str] = frozenset({"section", "chapter", "part"})
-
-
-def _collect_provision_index_entries(node: IRNode, path: Path) -> LabelIndex:
-    index: LabelIndex = {}
-
-    def _walk(current: IRNode, current_path: Path) -> None:
-        kind = current.kind.value
-        if current.label and kind in _PROVISION_INDEXED_KINDS:
-            key = (kind, normalized_label_key(current.label))
-            index.setdefault(key, []).append(current_path)
-            if kind == "section":
-                return
-        for child in current.children:
-            child_path = current_path + ((child.kind.value, child.label or ""),)
-            _walk(child, child_path)
-
-    _walk(node, path)
-    return index
+_PROVISION_TERMINAL_KINDS: frozenset[str] = frozenset({"section"})
 
 
 def _subtree_insertion_positions_by_key(
@@ -437,6 +426,11 @@ def _subtree_insertion_positions_by_key(
     subtree_path: Path,
     wanted_keys: frozenset[tuple[str, str]],
 ) -> tuple[dict[tuple[str, str], int], bool]:
+    """Count index entries of ``wanted_keys`` that precede ``subtree_path``.
+
+    Walks and keys exactly as the provision index does (shared keying rule,
+    sections terminal), so the counts are positions in that index.
+    """
     counts = {key: 0 for key in wanted_keys}
     insertion_positions: dict[tuple[str, str], int] = {}
     found_subtree = False
@@ -449,10 +443,12 @@ def _subtree_insertion_positions_by_key(
                 insertion_positions.setdefault(key, count)
             return
         kind = current.kind.value
-        if current.label and kind in _PROVISION_INDEXED_KINDS:
-            key = (kind, normalized_label_key(current.label))
+        if current_path and kind in _PROVISION_INDEXED_KINDS:
+            key = label_index_key(current)
             if key in counts:
                 counts[key] += 1
+        if current_path and kind in _PROVISION_TERMINAL_KINDS:
+            return
         for child in current.children:
             child_path = current_path + ((child.kind.value, child.label or ""),)
             _walk(child, child_path)
@@ -470,9 +466,27 @@ def _replace_provision_index_subtree(
     old_subtree: IRNode,
     new_subtree: IRNode,
 ) -> LabelIndex | None:
-    old_entries = _collect_provision_index_entries(old_subtree, subtree_path)
     new_subtree_path = subtree_path[:-1] + ((new_subtree.kind.value, new_subtree.label or ""),)
-    new_entries = _collect_provision_index_entries(new_subtree, new_subtree_path)
+    # A path-only splice cannot identify which duplicate raw occurrence the
+    # writer changed. Rebuild the canonical cache in that case. This qualifies
+    # the cache update only; the tree writer already owns the mutation binding.
+    try:
+        if _tops.resolve_unique_raw_occurrence(tree, subtree_path) is not old_subtree:
+            return None
+        if _tops.resolve_unique_raw_occurrence(new_tree, new_subtree_path) is not new_subtree:
+            return None
+    except (_tops.AmbiguousLookupError, _tops.MissingPathError):
+        return None
+    old_entries = collect_provision_label_index_entries(
+        old_subtree, subtree_path,
+        indexed_kinds=_PROVISION_INDEXED_KINDS,
+        terminal_kinds=_PROVISION_TERMINAL_KINDS,
+    )
+    new_entries = collect_provision_label_index_entries(
+        new_subtree, new_subtree_path,
+        indexed_kinds=_PROVISION_INDEXED_KINDS,
+        terminal_kinds=_PROVISION_TERMINAL_KINDS,
+    )
     changed_keys = frozenset(old_entries.keys() | new_entries.keys())
     if not changed_keys:
         return provision_index
@@ -520,41 +534,7 @@ def _replace_provision_index_subtree(
             insert_at = insertion_positions.get(key, len(existing))
         next_index[key] = existing[:insert_at] + list(new_paths) + existing[insert_at:]
 
-    updated_index = {key: paths for key, paths in next_index.items() if paths}
-    if not _changed_provision_index_paths_resolve(
-        new_tree,
-        replacement_path=new_subtree_path,
-        replacement_entries=new_entries,
-    ):
-        return None
-    return updated_index
-
-
-def _changed_provision_index_paths_resolve(
-    tree: IRNode,
-    *,
-    replacement_path: Path,
-    replacement_entries: LabelIndex,
-) -> bool:
-    """Validate an index splice without re-resolving every unchanged path.
-
-    ``provision_index`` was valid for the old immutable tree, and the tree
-    operation replaces exactly one subtree at ``replacement_path``.  Therefore
-    every retained path outside that subtree remains valid by construction;
-    the newly collected paths are already proved by the source subtree walk.
-    One root lookup catches a failed/misaligned replacement, while the prefix
-    check prevents a malformed collected path from crossing the replacement
-    boundary.  This preserves the old fail-closed fallback without an O(N)
-    resolver pass over the entire index for every write.
-    """
-    if _tops.resolve(tree, replacement_path) is None:
-        return False
-    prefix_length = len(replacement_path)
-    for paths in replacement_entries.values():
-        for path in paths:
-            if path[:prefix_length] != replacement_path:
-                return False
-    return True
+    return {key: paths for key, paths in next_index.items() if paths}
 
 @dataclass
 class ReplayState:
@@ -664,6 +644,7 @@ class ReplayState:
             self._provision_index = _tops.build_provision_label_index(
                 self.ir,
                 indexed_kinds=_PROVISION_INDEXED_KINDS,
+                terminal_kinds=_PROVISION_TERMINAL_KINDS,
             )
         return self._provision_index
 
