@@ -673,27 +673,195 @@ def find_unique(
     return only_match
 
 
-def _resolve_from_path(
+def _bind_walk(
     tree: IRNode,
-    path: _NormalizedPath,
-    depth: int,
-    path_len: int,
+    path: Path,
+    ordinals: Mapping[int, int] | None = None,
+    *,
+    refuse_duplicates: bool = False,
+) -> tuple[int, ...] | None:
+    """Bind one complete path before a read or copy-on-write rebuild.
+
+    The settled complete-walk relation (owner decision 2026-11-07) prefers
+    one complete raw-exact walk. Without one, exactly one normalized walk
+    is required; several normalized walks are ambiguous even if their raw
+    spellings agree. Ordinals constrain normalized sibling occurrences.
+
+    Plain compatibility operations retain their first raw-exact duplicate;
+    unique-occurrence consumers set ``refuse_duplicates=True``. Every other
+    ambiguity is refused. Searches stop after the first complete exact walk
+    (two for the unique relation), or after two normalized walks.
+    """
+    if not path:
+        return ()
+    normalized = _normalize_path(path)
+    wanted_ordinals = ordinals if ordinals is not None else {}
+    last = len(path) - 1
+
+    def collect(*, raw_exact: bool, limit: int) -> list[tuple[int, ...]]:
+        walks: list[tuple[int, ...]] = []
+
+        def descend(node: IRNode, depth: int, prefix: tuple[int, ...]) -> bool:
+            kind, label = normalized[depth]
+            raw_label = path[depth][1] or ""
+            ordinal = wanted_ordinals.get(depth)
+            seen = 0
+            for index, child in enumerate(node.children):
+                if _kind_str(child.kind) != kind:
+                    continue
+                if ordinal is None and raw_exact:
+                    if (child.label or "") != raw_label:
+                        continue
+                else:
+                    if _norm(child.label or "") != label:
+                        continue
+                    seen += 1
+                    if ordinal is not None and seen != ordinal:
+                        continue
+                    if raw_exact and (child.label or "") != raw_label:
+                        continue
+                walk = prefix + (index,)
+                if depth == last:
+                    walks.append(walk)
+                    if len(walks) == limit:
+                        return True
+                elif descend(child, depth + 1, walk):
+                    return True
+                if ordinal is not None:
+                    break
+            return False
+
+        descend(tree, 0, ())
+        return walks
+
+    exact = collect(raw_exact=True, limit=2 if refuse_duplicates else 1)
+    if exact:
+        if len(exact) > 1:
+            raise AmbiguousLookupError(
+                f"Ambiguous lookup for {path!r}: several complete raw-exact walks"
+            )
+        return exact[0]
+    normalized_walks = collect(raw_exact=False, limit=2)
+    if len(normalized_walks) > 1:
+        raise AmbiguousLookupError(
+            f"Ambiguous lookup for {path!r}: several complete normalized walks "
+            "and no raw-exact walk"
+        )
+    return normalized_walks[0] if normalized_walks else None
+
+def _node_at(tree: IRNode, walk: tuple[int, ...]) -> IRNode:
+    node = tree
+    for index in walk:
+        node = node.children[index]
+    return node
+
+
+def _path_at_walk(tree: IRNode, walk: tuple[int, ...]) -> Path:
+    """Project the already bound occurrence without another lookup."""
+
+    path: list[PathStep] = []
+    for index in walk:
+        tree = tree.children[index]
+        path.append((_kind_str(tree.kind), tree.label or ""))
+    return tuple(path)
+
+def _rebuild_at(
+    tree: IRNode,
+    walk: tuple[int, ...],
+    update: Callable[[IRNode], IRNode],
+) -> IRNode:
+    """Copy-on-write rebuild of ``tree`` with the node at ``walk`` updated."""
+
+    if not walk:
+        return update(tree)
+    index = walk[0]
+    children = list(tree.children)
+    children[index] = _rebuild_at(children[index], walk[1:], update)
+    return _with_children(tree, children)
+
+def _remove_walk(tree: IRNode, walk: tuple[int, ...]) -> IRNode:
+    index = walk[-1]
+    return _rebuild_at(
+        tree,
+        walk[:-1],
+        lambda parent: _with_children(
+            parent, parent.children[:index] + parent.children[index + 1 :]
+        ),
+    )
+
+def _address_walk(tree: IRNode, address: LegalAddress) -> tuple[int, ...] | None:
+    return _bind_walk(tree, _as_path(address.path), dict(address.ordinals))
+
+def _insert_beside_address_once(
+    tree: IRNode, anchor: LegalAddress, content: IRNode, *, offset: int
 ) -> IRNode | None:
-    kind, label_key = path[depth]
-    leaf_depth = path_len - 1
-    for child in tree.children:
-        if _kind_str(child.kind) != kind or _norm(child.label or "") != label_key:
-            continue
-        if depth == leaf_depth:
-            return child
-        resolved = _resolve_from_path(child, path, depth + 1, path_len)
-        if resolved is not None:
-            return resolved
-    return None
+    if not anchor.path:
+        return None
+    walk = _address_walk(tree, anchor)
+    if walk is None:
+        return None
+    return _insert_beside_walk(tree, walk, content, offset=offset)
+
+
+def _insert_beside_walk(
+    tree: IRNode, walk: tuple[int, ...], content: IRNode, *, offset: int
+) -> IRNode:
+    """Insert beside an already bound non-root occurrence."""
+
+    position = walk[-1] + offset
+    return _rebuild_at(
+        tree,
+        walk[:-1],
+        lambda node: _with_children(
+            node, node.children[:position] + (content,) + node.children[position:]
+        ),
+    )
+
+
+def _unique_anchor_walk(
+    tree: IRNode,
+    parent: Path,
+    anchor_label: str,
+    content: IRNode,
+    *,
+    what: str,
+) -> tuple[int, ...]:
+    anchor = parent + ((_kind_str(content.kind), anchor_label),)
+    try:
+        walk = _bind_walk(tree, anchor, refuse_duplicates=True)
+    except AmbiguousLookupError as exc:
+        raise ValueError(f"{what} anchor must resolve to exactly one sibling: {exc}") from exc
+    if walk is None:
+        if parent and _bind_walk(tree, parent) is None:
+            raise MissingPathError(f"Missing tree path: {parent!r}")
+        raise ValueError(f"{what} anchor must resolve to exactly one sibling")
+    return walk
+
+
+def _insert_beside_unique_anchor(
+    tree: IRNode,
+    parent: Path,
+    anchor_label: str,
+    content: IRNode,
+    *,
+    before: bool,
+    what: str,
+) -> IRNode:
+    """Bind one complete unique anchor path, then insert beside it."""
+
+    walk = _unique_anchor_walk(tree, parent, anchor_label, content, what=what)
+    return _insert_beside_walk(tree, walk, content, offset=0 if before else 1)
+
 
 
 def resolve(tree: IRNode, path: Sequence[PathStep]) -> IRNode | None:
     """Find the node at path, or None if not found.
+
+    Reads bind the node every writer binds (:func:`_bind_walk`): a raw-exact
+    walk wins; several normalized walks with none exact are
+    ``AmbiguousLookupError``; one normalized walk is tolerated; exact raw
+    duplicates stay first-match.  So ``resolve`` followed by
+    ``replace_at`` on the same path reads and writes one node.
 
     The input path is normalized to an immutable tuple path so callers may
     pass either a tuple path or a list path.
@@ -710,12 +878,8 @@ def resolve(tree: IRNode, path: Sequence[PathStep]) -> IRNode | None:
       - legal_target_authority
       - checker_independence
     """
-    path = _as_path(path)
-    if not path:
-        return tree
-
-    normalized_path = _normalize_path(path)
-    return _resolve_from_path(tree, normalized_path, 0, len(normalized_path))
+    walk = _bind_walk(tree, _as_path(path))
+    return _node_at(tree, walk) if walk is not None else None
 
 
 def resolve_required(tree: IRNode, path: Sequence[PathStep]) -> IRNode:
@@ -727,50 +891,6 @@ def resolve_required(tree: IRNode, path: Sequence[PathStep]) -> IRNode:
     return resolved
 
 
-def _resolve_from_path_ordinal(
-    tree: IRNode,
-    path: _NormalizedPath,
-    ordinals: Mapping[int, int],
-    depth: int,
-    path_len: int,
-) -> IRNode | None:
-    """Ordinal-aware analogue of :func:`_resolve_from_path`.
-
-    ``ordinals`` maps a path-element index to a 1-indexed occurrence selector.
-    At a depth carrying an ordinal ``n``, the ``n``-th sibling matching ``(kind,
-    label)`` is selected (the disambiguator for DUPLICATE labels — a defective-
-    but-enacted statute condition); if fewer than ``n`` siblings match, the path
-    is absent. At a depth WITHOUT an ordinal the behavior is identical to
-    :func:`_resolve_from_path`: first match, with backtracking so a deeper miss
-    can be recovered from a later duplicate. See ``LegalAddress.ordinals``.
-    """
-
-    kind, label_key = path[depth]
-    leaf_depth = path_len - 1
-    ordinal = ordinals.get(depth)
-    if ordinal is not None:
-        seen = 0
-        for child in tree.children:
-            if _kind_str(child.kind) != kind or _norm(child.label or "") != label_key:
-                continue
-            seen += 1
-            if seen != ordinal:
-                continue
-            if depth == leaf_depth:
-                return child
-            return _resolve_from_path_ordinal(child, path, ordinals, depth + 1, path_len)
-        return None
-    for child in tree.children:
-        if _kind_str(child.kind) != kind or _norm(child.label or "") != label_key:
-            continue
-        if depth == leaf_depth:
-            return child
-        resolved = _resolve_from_path_ordinal(child, path, ordinals, depth + 1, path_len)
-        if resolved is not None:
-            return resolved
-    return None
-
-
 def resolve_with_ordinals(
     tree: IRNode,
     path: Sequence[PathStep],
@@ -778,21 +898,22 @@ def resolve_with_ordinals(
 ) -> IRNode | None:
     """Resolve ``path`` selecting the Nth match at any depth named in ``ordinals``.
 
-    ``ordinals`` maps a path-element index to a 1-indexed occurrence selector.
-    With an empty ``ordinals`` this is identical to :func:`resolve` (every
-    element resolves to its first match, so ordinal-free addresses are
-    unchanged). The ordinal disambiguator selects among DUPLICATE labels — the
-    defective-but-enacted statute condition the US "the second paragraph (1)"
-    redesignations name. See FABLE_UNIVERSAL_ALGEBRA §5.4.
+    ``ordinals`` maps a path-element index to a 1-indexed occurrence selector
+    among the normalized matches at that depth.  The read binds through
+    :func:`_bind_walk` with the same ordinals the address writers use, so a
+    read of a :class:`LegalAddress` and a write of it select one node.  At a
+    depth without an ordinal the shared rule applies unchanged: a raw-exact
+    walk wins, several normalized walks with none exact are
+    ``AmbiguousLookupError``, one normalized walk is tolerated, and exact
+    raw duplicates stay first-match.  With empty ``ordinals``
+    this is :func:`resolve`.  The ordinal disambiguator selects among
+    DUPLICATE labels — the defective-but-enacted statute condition the US
+    "the second paragraph (1)" redesignations name.  See
+    FABLE_UNIVERSAL_ALGEBRA §5.4.
     """
 
-    if not ordinals:
-        return resolve(tree, path)
-    path = _as_path(path)
-    if not path:
-        return tree
-    normalized_path = _normalize_path(path)
-    return _resolve_from_path_ordinal(tree, normalized_path, dict(ordinals), 0, len(normalized_path))
+    walk = _bind_walk(tree, _as_path(path), dict(ordinals))
+    return _node_at(tree, walk) if walk is not None else None
 
 
 def resolve_address(tree: IRNode, address: LegalAddress) -> IRNode | None:
@@ -803,98 +924,31 @@ def resolve_address(tree: IRNode, address: LegalAddress) -> IRNode | None:
     return resolve_with_ordinals(tree, address.path, dict(address.ordinals))
 
 
-def _relative_ordinals(
-    ordinals: Mapping[int, int], depth: int
-) -> dict[int, int]:
-    return {
-        index - depth: ordinal
-        for index, ordinal in ordinals.items()
-        if index >= depth
-    }
-
-
-def _rewrite_address(
-    tree: IRNode,
-    address: LegalAddress,
-    *,
-    replacement: IRNode | None,
-    remove: bool,
-) -> IRNode:
-    """Copy-on-write rewrite for one exact ordinal-aware address."""
-
-    path = _as_path(address.path)
-    ordinals = dict(address.ordinals)
-    if not path:
-        if remove:
-            raise MissingPathError("cannot remove the tree root")
-        if replacement is None:
-            raise ValueError("replacement is required for an address rewrite")
-        return replacement
-
-    def descend(node: IRNode, depth: int) -> IRNode:
-        if depth == len(path):
-            if remove:
-                raise AssertionError("remove must be handled at the parent")
-            if replacement is None:
-                raise ValueError("replacement is required for an address rewrite")
-            return replacement
-        kind, label = path[depth]
-        relative = _relative_ordinals(ordinals, depth + 1)
-        wanted_ordinal = ordinals.get(depth)
-        matching_indices = [
-            index
-            for index, child in enumerate(node.children)
-            if _kind_matches(child.kind, kind) and _match_label(child.label, label)
-        ]
-        if wanted_ordinal is not None:
-            if wanted_ordinal > len(matching_indices):
-                raise MissingPathError(f"Missing ordinal address path: {address!r}")
-            matching_indices = [matching_indices[wanted_ordinal - 1]]
-        chosen: int | None = None
-        updated_child: IRNode | None = None
-        for index in matching_indices:
-            child = node.children[index]
-            try:
-                if depth + 1 == len(path):
-                    if remove:
-                        updated_children = node.children[:index] + node.children[index + 1 :]
-                        return with_children(node, updated_children)
-                    updated_child = descend(child, depth + 1)
-                elif resolve_with_ordinals(child, path[depth + 1 :], relative) is not None:
-                    updated_child = descend(child, depth + 1)
-                else:
-                    continue
-            except MissingPathError:
-                continue
-            chosen = index
-            break
-        if chosen is None or updated_child is None:
-            raise MissingPathError(f"Missing address path: {address!r}")
-        updated_children = list(node.children)
-        updated_children[chosen] = updated_child
-        return with_children(node, updated_children)
-
-    return descend(tree, 0)
-
-
 def replace_at_address_required(
     tree: IRNode, address: LegalAddress, content: IRNode
 ) -> IRNode:
-    """Replace one exact :class:`LegalAddress`, honouring duplicate ordinals."""
+    """Replace one :class:`LegalAddress` bound by the write-target rule.
+
+    Ordinals select a duplicate occurrence; see :func:`_bind_walk`.
+    """
 
     if type(content) is not IRNode:
         raise TypeError("content must be exactly IRNode")
-    if resolve_address(tree, address) is None:
+    walk = _address_walk(tree, address)
+    if walk is None:
         raise MissingPathError(f"Missing address path: {address!r}")
-    return _rewrite_address(tree, address, replacement=content, remove=False)
+    return _rebuild_at(tree, walk, lambda _node: content)
 
 
 def remove_at_address_required(tree: IRNode, address: LegalAddress) -> IRNode:
-    """Remove one exact :class:`LegalAddress`, honouring duplicate ordinals."""
+    """Remove one :class:`LegalAddress` bound by the write-target rule."""
 
-    if resolve_address(tree, address) is None:
+    if not address.path:
+        raise MissingPathError("cannot remove the tree root")
+    walk = _address_walk(tree, address)
+    if walk is None:
         raise MissingPathError(f"Missing address path: {address!r}")
-    return _rewrite_address(tree, address, replacement=None, remove=True)
+    return _remove_walk(tree, walk)
 
 
 def insert_sorted_address_required(
@@ -905,62 +959,30 @@ def insert_sorted_address_required(
         [str | None], DefaultLabelSortKey | tuple[int, str, int]
     ] = _default_sort_key,
 ) -> IRNode:
-    """Insert below one exact ordinal-aware parent address."""
+    """Insert below one parent address bound by the write-target rule."""
 
-    parent_node = resolve_address(tree, parent)
-    if parent_node is None:
+    walk = _address_walk(tree, parent)
+    if walk is None:
         raise MissingPathError(f"Missing parent address: {parent!r}")
-    updated_parent = _insert_child_sorted(parent_node, content, sort_key_fn)
-    return replace_at_address_required(tree, parent, updated_parent)
+    return _rebuild_at(
+        tree, walk, lambda node: _insert_child_sorted(node, content, sort_key_fn)
+    )
 
 
 def insert_after_address_once(
     tree: IRNode, anchor: LegalAddress, content: IRNode
 ) -> IRNode | None:
-    """Insert after one exact ordinal-aware sibling anchor, or return ``None``."""
+    """Insert after one sibling anchor bound by the write-target rule, or ``None``."""
 
-    anchor_node = resolve_address(tree, anchor)
-    parent_address = anchor.parent()
-    if anchor_node is None or parent_address is None:
-        parent = tree if parent_address is None else resolve_address(tree, parent_address)
-    else:
-        parent = resolve_address(tree, parent_address)
-    if parent is None:
-        return None
-    matches = [index for index, child in enumerate(parent.children) if child is anchor_node]
-    if len(matches) != 1:
-        return None
-    (index,) = matches
-    updated_parent = with_children(
-        parent,
-        parent.children[: index + 1] + (content,) + parent.children[index + 1 :],
-    )
-    if parent_address is None:
-        return updated_parent
-    return replace_at_address_required(tree, parent_address, updated_parent)
+    return _insert_beside_address_once(tree, anchor, content, offset=1)
 
 
 def insert_before_address_once(
     tree: IRNode, anchor: LegalAddress, content: IRNode
 ) -> IRNode | None:
-    """Insert before one exact ordinal-aware sibling anchor, or return ``None``."""
+    """Insert before one sibling anchor bound by the write-target rule, or ``None``."""
 
-    anchor_node = resolve_address(tree, anchor)
-    parent_address = anchor.parent()
-    parent = tree if parent_address is None else resolve_address(tree, parent_address)
-    if anchor_node is None or parent is None:
-        return None
-    matches = [index for index, child in enumerate(parent.children) if child is anchor_node]
-    if len(matches) != 1:
-        return None
-    (index,) = matches
-    updated_parent = with_children(
-        parent,
-        parent.children[:index] + (content,) + parent.children[index:],
-    )
-    if parent_address is None:
-        return updated_parent
-    return replace_at_address_required(tree, parent_address, updated_parent)
+    return _insert_beside_address_once(tree, anchor, content, offset=0)
 
 
 def find_provisions_parent(tree: IRNode) -> Path:
@@ -1065,6 +1087,13 @@ def find(
 def replace_at(tree: IRNode, path: Sequence[PathStep], content: IRNode) -> IRNode:
     """Return new tree with node at path replaced by content.
 
+    The target is bound by the shared write-target rule
+    (:func:`_bind_walk`): a raw-exact walk wins; several raw spellings
+    with none exact are ``AmbiguousLookupError`` before any write; one
+    normalized spelling is tolerated; exact raw duplicates stay first-match
+   .
+    A missing path returns a copy of the root with nothing replaced.
+
     >>> t = IRNode('body', children=[IRNode('section', '1', 'old')])
     >>> t2 = replace_at(t, [('section', '1')], IRNode('section', '1', 'new'))
     >>> t2.children[0].text
@@ -1092,31 +1121,21 @@ def replace_at(tree: IRNode, path: Sequence[PathStep], content: IRNode) -> IRNod
     path = _as_path(path)
     if not path:
         return content
-    kind, label = path[0]
-    new_children = []
-    replaced = False
-    for child in tree.children:
-        if (
-            not replaced
-            and _kind_matches(child.kind, kind)
-            and _match_label(child.label, label)
-            and (len(path) == 1 or resolve(child, path[1:]) is not None)
-        ):
-            new_children.append(replace_at(child, path[1:], content))
-            replaced = True
-        else:
-            new_children.append(child)
-    result = _with_children(tree, new_children)
-    if tree.children and result is tree:
-        raise AssertionError("replace_at must return a new tree root (copy-on-write update)")
-    return result
+    walk = _bind_walk(tree, path)
+    if walk is None:
+        return _with_children(tree, tree.children)
+    return _rebuild_at(tree, walk, lambda _node: content)
 
 
 def replace_at_required(tree: IRNode, path: Sequence[PathStep], content: IRNode) -> IRNode:
-    """Replace one path or fail explicitly when the target is absent."""
+    """Replace one path bound by the write-target rule, or fail when absent."""
     normalized_path = _as_path(path)
-    resolve_required(tree, normalized_path)
-    return replace_at(tree, normalized_path, content)
+    if not normalized_path:
+        return content
+    walk = _bind_walk(tree, normalized_path)
+    if walk is None:
+        raise MissingPathError(f"Missing tree path: {normalized_path!r}")
+    return _rebuild_at(tree, walk, lambda _node: content)
 
 
 class _SiblingResolution(NamedTuple):
@@ -1133,8 +1152,14 @@ def relabel_range_atomic(
     """Apply a validated same-parent relabel set in one copy-on-write step.
 
     Every source is resolved against the original tree before any write.
-    ``_match_label`` yields missing, one child, or several children; those
-    are not the same result. Sources must be distinct children. A destination
+    The parent and each source bind through :func:`_bind_walk` with
+    ``refuse_duplicates=True``: a raw-exact walk wins over another spelling,
+    and a duplicated occurrence is unresolved (parent) or ambiguous (source)
+    rather than first-match.  That stricter unique-occurrence relation is the
+    documented exception to the R2 first-match of the plain path writers; a
+    range migration over a duplicated parent is refused, not guessed.
+    Missing, one child, and several children are not the same result.
+    Sources must be distinct children. A destination
     may overlap a source this batch moves (the usual ``8..10 → 9..11``
     shift). Overlap is that source's normalized child, so a punctuation
     spelling (``8`` → ``8.``) is the source and not a foreign occupant. A
@@ -1149,20 +1174,6 @@ def relabel_range_atomic(
         raise TypeError("tree must be exactly IRNode")
     if type(spec) is not RangeMigrationSpec:
         raise TypeError("spec must be exactly RangeMigrationSpec")
-
-    def collect(
-        node: IRNode,
-        path: tuple[PathStep, ...],
-        depth: int = 0,
-    ) -> list[IRNode]:
-        if depth == len(path):
-            return [node]
-        kind, label = path[depth]
-        values: list[IRNode] = []
-        for child in node.children:
-            if _kind_matches(child.kind, kind) and _match_label(child.label, label):
-                values.extend(collect(child, path, depth + 1))
-        return values
 
     def parent_address(address: LegalAddress) -> LegalAddress | None:
         if len(address.path) <= 1:
@@ -1179,24 +1190,26 @@ def relabel_range_atomic(
         )
 
     first_parent = parent_address(spec.steps[0].source)
-    if first_parent is None:
-        parent_values = [tree]
-    elif first_parent.ordinals:
-        resolved_parent = resolve_with_ordinals(
-            tree,
-            first_parent.path,
-            dict(first_parent.ordinals),
+    try:
+        parent_walk = (
+            ()
+            if first_parent is None
+            else _bind_walk(
+                tree,
+                _as_path(first_parent.path),
+                dict(first_parent.ordinals),
+                refuse_duplicates=True,
+            )
         )
-        parent_values = [resolved_parent] if resolved_parent is not None else []
-    else:
-        parent_values = collect(tree, first_parent.path)
-    if len(parent_values) != 1:
+    except AmbiguousLookupError:
+        parent_walk = None
+    if parent_walk is None:
         return RangeMigrationApplyResult(
             status="blocked",
             reason_code="core_range_migration_parent_unresolved",
             detail="range migration parent is missing or duplicated",
         )
-    parent = parent_values[0]
+    parent = _node_at(tree, parent_walk)
 
     def blocked(reason_code: str, detail: str) -> RangeMigrationApplyResult:
         return RangeMigrationApplyResult(
@@ -1213,6 +1226,27 @@ def relabel_range_atomic(
             if _kind_matches(child.kind, kind) and _match_label(child.label, label)
         ]
 
+    def bind_source(address: LegalAddress) -> _SiblingResolution:
+        # The source binds by the shared rule with the unique-occurrence
+        # relation (raw-exact wins over another spelling; a duplicate is
+        # ambiguous).  Destinations keep normalized occupancy below.
+        if not address.path:
+            return _SiblingResolution("missing", None)
+        leaf_depth = len(address.path) - 1
+        ordinal = address.ordinal_at(leaf_depth)
+        try:
+            walk = _bind_walk(
+                parent,
+                (address.path[-1],),
+                {0: ordinal} if ordinal is not None else None,
+                refuse_duplicates=True,
+            )
+        except AmbiguousLookupError:
+            return _SiblingResolution("ambiguous", None)
+        if walk is None:
+            return _SiblingResolution("missing", None)
+        return _SiblingResolution("unique", walk[0])
+
     def resolve_child(address: LegalAddress) -> _SiblingResolution:
         # ``_match_label``: missing, one child, and several stay distinct.
         if not address.path:
@@ -1224,8 +1258,7 @@ def relabel_range_atomic(
                 return _SiblingResolution("missing", None)
             if len(matches) != 1:
                 return _SiblingResolution("ambiguous", None)
-            (only_index,) = matches
-            return _SiblingResolution("unique", only_index)
+            return _SiblingResolution("unique", matches[0])
         if ordinal > len(matches):
             return _SiblingResolution("missing", None)
         return _SiblingResolution("unique", matches[ordinal - 1])
@@ -1240,7 +1273,7 @@ def relabel_range_atomic(
     source_indexes: dict[LegalAddress, int] = {}
     claimed_source_indexes: set[int] = set()
     for step in spec.steps:
-        resolved = resolve_child(step.source)
+        resolved = bind_source(step.source)
         index = resolved.index
         if resolved.resolution_status == "missing":
             return blocked(
@@ -1350,99 +1383,38 @@ def relabel_range_atomic(
     for index, child in enumerate(parent.children):
         new_children.append(replacement_by_index.get(index, child))
     new_parent = with_children(parent, new_children)
-    if first_parent is None:
-        new_tree = new_parent
-    else:
-        def replace_exact(
-            node: IRNode,
-            address: LegalAddress,
-            depth: int = 0,
-        ) -> IRNode | None:
-            if depth == len(address.path):
-                return new_parent
-            kind, label = address.path[depth]
-            desired = address.ordinal_at(depth)
-            if desired is None:
-                # Same backtracking as ``_resolve_from_path``: a label match
-                # whose suffix misses is not the parent. Exactly one accepting
-                # sibling is the parent ``collect`` already proved unique; zero
-                # or several is ``parent_unresolved``, never the first match.
-                accepted = 0
-                children: list[IRNode] = []
-                for child in node.children:
-                    if _kind_matches(child.kind, kind) and _match_label(child.label, label):
-                        child_replacement = replace_exact(child, address, depth + 1)
-                        if child_replacement is not None:
-                            accepted += 1
-                            if accepted > 1:
-                                return None
-                            children.append(child_replacement)
-                            continue
-                    children.append(child)
-                if accepted == 1:
-                    return with_children(node, children)
-                return None
-            seen = 0
-            replaced = False
-            children = []
-            for child in node.children:
-                if _kind_matches(child.kind, kind) and _match_label(child.label, label):
-                    seen += 1
-                    if seen == desired:
-                        child_replacement = replace_exact(child, address, depth + 1)
-                        if child_replacement is None:
-                            return None
-                        children.append(child_replacement)
-                        replaced = True
-                        continue
-                children.append(child)
-            return with_children(node, children) if replaced else None
-
-        new_tree = replace_exact(tree, first_parent)
-        if new_tree is None:
-            return RangeMigrationApplyResult(
-                status="blocked",
-                reason_code="core_range_migration_parent_unresolved",
-                detail="range migration parent could not be rebuilt at its exact address",
-            )
+    new_tree = _rebuild_at(tree, parent_walk, lambda _node: new_parent)
     return RangeMigrationApplyResult(status="applied", node=new_tree)
 
 
 def remove_at(tree: IRNode, path: Sequence[PathStep]) -> IRNode:
-    """Return new tree with node at path removed."""
+    """Return new tree with node at path removed.
+
+    The target is bound by the shared write-target rule
+    (:func:`_bind_walk`): a raw-exact walk wins; several raw spellings
+    with none exact are ``AmbiguousLookupError`` before any write; one
+    normalized spelling is tolerated; exact raw duplicates stay first-match
+   .
+    A missing path returns a copy of the root with nothing removed.
+    """
     path = _as_path(path)
-    if len(path) == 1:
-        kind, label = path[0]
-        removed = False
-        new_children = []
-        for child in tree.children:
-            if not removed and _kind_matches(child.kind, kind) and _match_label(child.label, label):
-                removed = True
-                continue
-            new_children.append(child)
-        return _with_children(tree, new_children)
-    kind, label = path[0]
-    new_children = []
-    removed = False
-    for child in tree.children:
-        if (
-            not removed
-            and _kind_matches(child.kind, kind)
-            and _match_label(child.label, label)
-            and resolve(child, path[1:]) is not None
-        ):
-            new_children.append(remove_at(child, path[1:]))
-            removed = True
-        else:
-            new_children.append(child)
-    return _with_children(tree, new_children)
+    if not path:
+        raise MissingPathError("cannot remove the tree root")
+    walk = _bind_walk(tree, path)
+    if walk is None:
+        return _with_children(tree, tree.children)
+    return _remove_walk(tree, walk)
 
 
 def remove_at_required(tree: IRNode, path: Sequence[PathStep]) -> IRNode:
-    """Remove one path or fail explicitly when the target is absent."""
+    """Remove one path bound by the write-target rule, or fail when absent."""
     normalized_path = _as_path(path)
-    resolve_required(tree, normalized_path)
-    return remove_at(tree, normalized_path)
+    if not normalized_path:
+        raise MissingPathError("cannot remove the tree root")
+    walk = _bind_walk(tree, normalized_path)
+    if walk is None:
+        raise MissingPathError(f"Missing tree path: {normalized_path!r}")
+    return _remove_walk(tree, walk)
 
 
 # NOTE: Removed postcondition check (resolve() in lambda was fragile on some
@@ -1458,28 +1430,14 @@ def insert_sorted(
     """Return new tree with content inserted at sorted position among parent's children.
 
     Only compares against children of the same kind as content. Insert position
-    is determined by sort_key_fn(label).
+    is determined by sort_key_fn(label).  The parent is bound by the shared
+    write-target rule (:func:`_bind_walk`).  A missing parent returns a
+    copy of the root with nothing inserted.
     """
-    if content.kind is None or content.kind == "":
-        raise ValueError("inserted content must have a kind")
-    parent_path = _as_path(parent_path)
-    if not parent_path:
-        return _insert_child_sorted(tree, content, sort_key_fn)
-    kind, label = parent_path[0]
-    new_children = []
-    inserted = False
-    for child in tree.children:
-        if (
-            not inserted
-            and _kind_matches(child.kind, kind)
-            and _match_label(child.label, label)
-            and (len(parent_path) == 1 or resolve(child, parent_path[1:]) is not None)
-        ):
-            new_children.append(insert_sorted(child, parent_path[1:], content, sort_key_fn))
-            inserted = True
-        else:
-            new_children.append(child)
-    return _with_children(tree, new_children)
+    walk = _bind_walk(tree, _as_path(parent_path))
+    if walk is None:
+        return _with_children(tree, tree.children)
+    return _rebuild_at(tree, walk, lambda node: _insert_child_sorted(node, content, sort_key_fn))
 
 
 def insert_sorted_required(
@@ -1488,11 +1446,12 @@ def insert_sorted_required(
     content: IRNode,
     sort_key_fn: Callable[[str | None], tuple[int, str, int]] = _default_sort_key,
 ) -> IRNode:
-    """Insert under one parent path or fail explicitly when the parent is absent."""
+    """Insert under one parent bound by the write-target rule, or fail when absent."""
     normalized_parent_path = _as_path(parent_path)
-    if normalized_parent_path:
-        resolve_required(tree, normalized_parent_path)
-    return insert_sorted(tree, normalized_parent_path, content, sort_key_fn)
+    walk = _bind_walk(tree, normalized_parent_path)
+    if walk is None:
+        raise MissingPathError(f"Missing tree path: {normalized_parent_path!r}")
+    return _rebuild_at(tree, walk, lambda node: _insert_child_sorted(node, content, sort_key_fn))
 
 
 # ---------------------------------------------------------------------------
@@ -1677,52 +1636,6 @@ def receipt_from_diff(
     )
 
 
-def _reject_colliding_bound_raw_labels(tree: IRNode, path: Sequence[PathStep]) -> None:
-    """Reject a bound step that is not one unique normalized raw label.
-
-    Exact duplicate labels (every normalized match spells the same raw label)
-    stay on first-match, as ``find`` does. Distinct spellings that normalize
-    together (``1`` and ``1.``) are :class:`AmbiguousLookupError` before any
-    write. The parent at each step is the first normalized match whose
-    remaining path resolves — the same chain ``replace_at`` writes — not an
-    earlier match that merely shares the step. A removal diffs as the parent,
-    and a clean audit of that parent is not a landing of the bound raw path.
-    A missing step is left to the caller.
-    """
-
-    node = tree
-    steps = tuple(path)
-    for index, (step_kind, step_label) in enumerate(steps):
-        matches = [
-            child
-            for child in node.children
-            if _kind_matches(child.kind, step_kind) and _match_label(child.label, step_label)
-        ]
-        if not matches:
-            return
-        raw_labels = {(child.label or "") for child in matches}
-        if len(raw_labels) != 1:
-            raise AmbiguousLookupError(
-                "Ambiguous lookup for "
-                f"({_kind_str(step_kind)!r}, {step_label!r}): "
-                "raw label is not the unique normalized match"
-            )
-        rest = steps[index + 1 :]
-        if not rest:
-            return
-        if len(matches) == 1:
-            (only_match,) = matches
-            node = only_match
-            continue
-        selected = next(
-            (child for child in matches if resolve(child, rest) is not None),
-            None,
-        )
-        if selected is None:
-            return
-        node = selected
-
-
 def _witnessed_outcome(
     before: IRNode,
     after: IRNode,
@@ -1758,12 +1671,15 @@ def replace_at_witnessed(
 
     The bound path must resolve before the receipt is built. A missing path
     is ``MissingPathError``, not an empty-diff receipt whose landed path is
-    the absent address. A step whose normalized matches use more than one raw
-    label is ``AmbiguousLookupError`` before the write.
+    the absent address.  The target follows the shared write-target rule
+    (:func:`_bind_walk`).
     """
     target_path = _as_path(path)
-    _reject_colliding_bound_raw_labels(tree, target_path)
-    after = replace_at_required(tree, target_path, content)
+    walk = _bind_walk(tree, target_path)
+    if walk is None:
+        raise MissingPathError(f"Missing tree path: {target_path!r}")
+    target_path = _path_at_walk(tree, walk)
+    after = _rebuild_at(tree, walk, lambda _node: content)
     return _witnessed_outcome(
         tree,
         after,
@@ -1786,12 +1702,24 @@ def remove_at_witnessed(
 
     The bound path must resolve before the receipt is built. A missing path
     is ``MissingPathError``, not an empty-diff receipt whose landed path is
-    the absent address. A step whose normalized matches use more than one raw
-    label is ``AmbiguousLookupError`` before the write.
+    the absent address.  The target follows the shared write-target rule
+    (:func:`_bind_walk`).
+
+    Receipt limitation under a normalized sibling collision: removing ``"1."``
+    beside ``"1"`` diffs as a change of the parent, so ``removed_paths`` holds
+    only the parent path and is the same whichever sibling was removed.  The
+    receipt's ``bound_target_path`` and the post-state hash are what tell the
+    two removals apart; the removed-path footprint alone does not attest
+    which sibling went.
     """
     target_path = _as_path(path)
-    _reject_colliding_bound_raw_labels(tree, target_path)
-    after = remove_at_required(tree, target_path)
+    if not target_path:
+        raise MissingPathError("cannot remove the tree root")
+    walk = _bind_walk(tree, target_path)
+    if walk is None:
+        raise MissingPathError(f"Missing tree path: {target_path!r}")
+    target_path = _path_at_walk(tree, walk)
+    after = _remove_walk(tree, walk)
     return _witnessed_outcome(
         tree,
         after,
@@ -1819,7 +1747,13 @@ def insert_sorted_witnessed(
     landed path is the absent child address.
     """
     parent = _as_path(parent_path)
-    after = insert_sorted_required(tree, parent, content, sort_key_fn)
+    walk = _bind_walk(tree, parent)
+    if walk is None:
+        raise MissingPathError(f"Missing parent path: {parent!r}")
+    parent = _path_at_walk(tree, walk)
+    after = _rebuild_at(
+        tree, walk, lambda node: _insert_child_sorted(node, content, sort_key_fn)
+    )
     created = parent + ((_kind_str(content.kind), content.label or ""),)
     return _witnessed_outcome(
         tree,
@@ -1846,44 +1780,14 @@ def insert_relative_witnessed(
 
     Unlike ``insert_sorted``, this primitive preserves the source-owned
     relative direction.  It requires one matching sibling under the named
-    parent and never broadens to another container.
+    parent and never broadens to another container; the parent and anchor
+    are bound by :func:`_insert_beside_unique_anchor`.
     """
 
     parent = _as_path(parent_path)
-    resolve_required(tree, parent)
-
-    def insert_into(node: IRNode, remaining: TreePath) -> IRNode:
-        if not remaining:
-            children = list(node.children)
-            matches = [
-                index
-                for index, child in enumerate(children)
-                if _kind_matches(child.kind, content.kind)
-                and _match_label(child.label, anchor_label)
-            ]
-            if len(matches) != 1:
-                raise ValueError(
-                    "relative insert anchor must resolve to exactly one sibling"
-                )
-            (index,) = matches
-            children.insert(index if before else index + 1, content)
-            return _with_children(node, children)
-        kind, label = remaining[0]
-        candidates = [
-            child
-            for child in node.children
-            if _kind_matches(child.kind, kind) and _match_label(child.label, label)
-        ]
-        if len(candidates) != 1:
-            raise ValueError("relative insert parent must resolve to exactly one node")
-        (child,) = candidates
-        replaced = insert_into(child, remaining[1:])
-        return _with_children(
-            node,
-            tuple(replaced if candidate is child else candidate for candidate in node.children),
-        )
-
-    after = insert_into(tree, parent)
+    walk = _unique_anchor_walk(tree, parent, anchor_label, content, what="relative insert")
+    parent = _path_at_walk(tree, walk[:-1])
+    after = _insert_beside_walk(tree, walk, content, offset=0 if before else 1)
     created = parent + ((_kind_str(content.kind), content.label or ""),)
     return _witnessed_outcome(
         tree,
@@ -1894,18 +1798,6 @@ def insert_relative_witnessed(
         bound_target_path=created,
         footprint_kind="create",
     )
-
-
-def _node_contains(ancestor: IRNode, node: IRNode) -> bool:
-    """Return whether ``node`` is ``ancestor`` or a descendant, by identity."""
-
-    pending = [ancestor]
-    while pending:
-        current = pending.pop()
-        if current is node:
-            return True
-        pending.extend(current.children)
-    return False
 
 
 def move_at_witnessed(
@@ -1923,9 +1815,9 @@ def move_at_witnessed(
     The source is removed and the same intrinsic node (optionally relabelled)
     is inserted through the shared copy-on-write primitives.  Occupancy and
     descendant-destination checks are explicit; callers must resolve those
-    conditions before this helper is invoked.  A source or destination-parent
-    step whose normalized matches use more than one raw label is
-    ``AmbiguousLookupError`` before the write.  The returned receipt is computed
+    conditions before this helper is invoked.  The source and the destination
+    parent are bound by the shared write-target rule (:func:`_bind_walk`)
+    before the write.  The returned receipt is computed
     from the complete before/after diff, so both the source removal and landed
     destination remain in one conservation account.
     """
@@ -1934,13 +1826,17 @@ def move_at_witnessed(
     destination_parent = _as_path(destination_parent_path)
     if not source:
         raise ValueError("move source path must be non-empty")
-    _reject_colliding_bound_raw_labels(tree, source)
-    _reject_colliding_bound_raw_labels(tree, destination_parent)
-    source_node = resolve_required(tree, source)
-    destination_node = resolve_required(tree, destination_parent)
-    # Resolution is normalized first-match. Raw prefix equality misses a
-    # destination that resolves inside the source under a different spelling.
-    if _node_contains(source_node, destination_node) or destination_parent[: len(source)] == source:
+    source_walk = _bind_walk(tree, source)
+    if source_walk is None:
+        raise MissingPathError(f"Missing tree path: {source!r}")
+    destination_walk = _bind_walk(tree, destination_parent)
+    if destination_walk is None:
+        raise MissingPathError(f"Missing tree path: {destination_parent!r}")
+    source_node = _node_at(tree, source_walk)
+    destination_node = _node_at(tree, destination_walk)
+    # Raw prefix equality misses a destination that binds inside the source
+    # under a different spelling; node identity does not.
+    if destination_walk[: len(source_walk)] == source_walk:
         raise ValueError("move destination parent cannot be inside the source subtree")
     moving = source_node
     if destination_label is not None and not destination_label.strip():
@@ -1955,25 +1851,30 @@ def move_at_witnessed(
         attrs=moving.attrs,
         children=moving.children,
     )
-    destination = destination_parent + ((_kind_str(content.kind), landed_label),)
-    if resolve(tree, destination) is not None and destination != source:
-        raise ValueError(f"move destination is occupied: {destination!r}")
-    without = remove_at_required(tree, source)
-    resolved_after = resolve(without, destination_parent)
-    destination_is_ancestor = _node_contains(destination_node, source_node)
-    if destination_is_ancestor:
-        if resolved_after is None:
-            raise ValueError(
-                "move destination parent no longer resolves after source removal"
-            )
-    elif resolved_after is not destination_node:
-        # Removal rebuilt only the source's ancestors. A destination that was
-        # not one of them keeps its object; a different node means the path
-        # now denotes another survivor.
-        raise ValueError(
-            "move destination parent no longer denotes the resolved node after source removal"
-        )
-    after = insert_sorted_required(without, destination_parent, content, sort_key_fn)
+    occupied = _bind_walk(
+        destination_node,
+        ((_kind_str(content.kind), landed_label),),
+        refuse_duplicates=True,
+    )
+    if occupied is not None and destination_walk + occupied != source_walk:
+        raise ValueError("move destination is occupied")
+    source = _path_at_walk(tree, source_walk)
+    without = _remove_walk(tree, source_walk)
+    # Removing a preceding sibling shifts the destination's physical walk;
+    # it cannot change which already bound occurrence is the destination.
+    source_depth = len(source_walk) - 1
+    destination_after = list(destination_walk)
+    if (
+        len(destination_walk) > source_depth
+        and destination_walk[:source_depth] == source_walk[:-1]
+        and destination_walk[source_depth] > source_walk[-1]
+    ):
+        destination_after[source_depth] -= 1
+    after = _rebuild_at(
+        without,
+        tuple(destination_after),
+        lambda node: _insert_child_sorted(node, content, sort_key_fn),
+    )
     return _witnessed_outcome(
         tree,
         after,
@@ -2133,52 +2034,14 @@ def insert_after(
 ) -> IRNode:
     """Return new tree with content inserted after one addressed child.
 
-    The parent path and the anchor label must each resolve to exactly one
-    node. An ambiguous normalized match fails. The insert does not repeat
-    after every match and does not walk a prefix that does not resolve the
-    rest of the path.
+    The parent and the anchor are bound by
+    :func:`_insert_beside_unique_anchor`: the shared write-target rule with
+    the unique-occurrence relation, so an ambiguous or duplicated match fails
+    and the insert never repeats after every match.
     """
-    parent_path = _as_path(parent_path)
-
-    def descend(node: IRNode, remaining: Path) -> IRNode:
-        if not remaining:
-            children = list(node.children)
-            matches = [
-                index
-                for index, child in enumerate(children)
-                if _kind_matches(child.kind, content.kind)
-                and _match_label(child.label, after_label)
-            ]
-            if len(matches) != 1:
-                raise ValueError("insert_after anchor must resolve to exactly one sibling")
-            (index,) = matches
-            children.insert(index + 1, content)
-            return _with_children(node, children)
-        kind, label = remaining[0]
-        if len(remaining) == 1:
-            candidates = [
-                child
-                for child in node.children
-                if _kind_matches(child.kind, kind) and _match_label(child.label, label)
-            ]
-        else:
-            candidates = [
-                child
-                for child in node.children
-                if _kind_matches(child.kind, kind)
-                and _match_label(child.label, label)
-                and resolve(child, remaining[1:]) is not None
-            ]
-        if len(candidates) != 1:
-            raise ValueError("insert_after parent must resolve to exactly one node")
-        (chosen,) = candidates
-        replaced = descend(chosen, remaining[1:])
-        return _with_children(
-            node,
-            tuple(replaced if child is chosen else child for child in node.children),
-        )
-
-    return descend(tree, parent_path)
+    return _insert_beside_unique_anchor(
+        tree, _as_path(parent_path), after_label, content, before=False, what="insert_after"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2463,12 +2326,18 @@ def replace_or_insert(
     content: IRNode,
     sort_key_fn: Callable[[str | None], tuple[int, str, int]] = _default_sort_key,
 ) -> IRNode:
-    """Replace node at path if it exists, otherwise insert at sorted position."""
+    """Replace the node the write-target rule binds at path, else insert sorted.
+
+    An ambiguous target is ``AmbiguousLookupError``; it never falls through to
+    an insert beside the colliding spellings.
+    """
     path = _as_path(path)
-    if resolve(tree, path) is not None:
-        return replace_at(tree, path, content)
-    parent_path = path[:-1] if len(path) > 1 else ()
-    return insert_sorted(tree, parent_path, content, sort_key_fn)
+    if not path:
+        return content
+    walk = _bind_walk(tree, path)
+    if walk is not None:
+        return _rebuild_at(tree, walk, lambda _node: content)
+    return insert_sorted(tree, path[:-1], content, sort_key_fn)
 
 
 # ---------------------------------------------------------------------------

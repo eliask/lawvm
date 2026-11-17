@@ -240,7 +240,7 @@ def _wrapper_snapshot(
     )
 
 
-def test_selected_anonymous_wrapper_raw_collision_is_refused_before_write() -> None:
+def test_selected_anonymous_wrapper_binds_its_complete_raw_exact_walk() -> None:
     path = (("hcontainer", ""), ("section", "3"))
     replacement = _section("3", "NEW")
     only = _body(_colliding_sections("target"))
@@ -251,11 +251,12 @@ def test_selected_anonymous_wrapper_raw_collision_is_refused_before_write() -> N
 
     for tree in (only, first, later):
         snapshot = _wrapper_snapshot(tree)
-        with pytest.raises(
-            AmbiguousLookupError,
-            match="raw label is not the unique normalized match",
-        ):
-            replace_at_witnessed(tree, path, replacement, op_id="collide")
+        outcome = replace_at_witnessed(tree, path, replacement, op_id="collide")
+        target = next(child for child in outcome.tree.children if child.attrs["eId"] == "target")
+        assert [(child.label, child.text) for child in target.children] == [
+            ("3", "NEW"), ("3.", "RIGHT")
+        ]
+        assert outcome.audit.audit_status == "clean"
         assert _wrapper_snapshot(tree) == snapshot
 
     unique_later = _body(_unrelated_section("other"), _hcontainer("target", _section("3", "OLD")))

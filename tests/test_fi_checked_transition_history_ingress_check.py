@@ -12007,7 +12007,7 @@ def test_complete_section_replace_audit_refinement_fi_copy_uses_readonly_validat
         ("lawvm.core.tree_ops", "_as_path")
     ] > 0
     assert calls[
-        ("lawvm.core.tree_ops", "_resolve_from_path")
+        ("lawvm.core.tree_ops", "_bind_walk")
     ] > 0
     # Qualifier/full-tree routes must not open execution or foreign resolve paths.
     assert calls[("lawvm.finland.apply_resolved_op", "apply_resolved_op")] == 0
@@ -13637,7 +13637,8 @@ def test_guard_removal_meta_subcheck_join_is_live(
 _RUNTIME_READ_ONLY_RESOLVERS = frozenset(
     {
         ("lawvm.core.tree_ops", "_as_path"),
-        ("lawvm.core.tree_ops", "_resolve_from_path"),
+        ("lawvm.core.tree_ops", "_bind_walk"),
+        ("lawvm.core.tree_ops", "_node_at"),
         ("lawvm.core.tree_ops", "resolve"),
         ("lawvm.core.tree_ops", "resolve_required"),
         ("lawvm.core.tree_ops", "find_all"),
@@ -13648,6 +13649,44 @@ _RUNTIME_READ_ONLY_RESOLVERS = frozenset(
     }
 )
 _RUNTIME_ACCEPTED_RESOLVER_ROUTES = (
+    (
+        (
+            "lawvm.finland.structural_replace_transition_check",
+            "_candidate_receipt_hash_value_contradictions",
+        ),
+        (
+            "lawvm.finland.structural_replace_transition_check",
+            "_check_computation_or_raise",
+        ),
+        (
+            "lawvm.finland.structural_replace_transition_consumer_check",
+            "_rederive_transition_agreement",
+        ),
+        ("lawvm.finland.checked_transition_history_ingress_check", "_check_subchecks"),
+        (
+            "lawvm.finland.checked_transition_history_ingress_check",
+            "check_finland_parent_composition_receiving",
+        ),
+    ),
+    (
+        (
+            "lawvm.finland.structural_replace_transition_check",
+            "_candidate_receipt_hash_value_contradictions",
+        ),
+        (
+            "lawvm.finland.structural_replace_transition_check",
+            "_check_computation_or_raise",
+        ),
+        (
+            "lawvm.finland.structural_replace_transition_consumer_check",
+            "_rederive_transition_agreement",
+        ),
+        ("lawvm.finland.checked_transition_history_ingress_check", "_check_subchecks"),
+        (
+            "lawvm.finland.checked_transition_history_ingress_check",
+            "check_finland_checked_transition_history_ingress",
+        ),
+    ),
     (
         (
             "lawvm.finland.exact_replace_idempotence_check",
@@ -13818,6 +13857,8 @@ _RUNTIME_FORBIDDEN_CALLS = frozenset(
             "consume_finland_structural_replace_transition_outcomes",
         ),
         ("lawvm.core.tree_ops", "replace_at"),
+        ("lawvm.core.tree_ops", "_rebuild_at"),
+        ("lawvm.core.tree_ops", "_remove_walk"),
         ("lawvm.core.tree_ops", "replace_at_witnessed"),
         ("lawvm.core.timeline", "_land_produced_version"),
         ("lawvm.core.timeline", "_write_timeline_version"),
@@ -13933,9 +13974,10 @@ def test_runtime_trace_qualifies_nonexecution_and_only_the_accepted_resolver_rou
     assert adapter_violations == ()
     assert fi_calls == Counter(
         {
-            ("lawvm.core.tree_ops", "_as_path"): 32,
-            ("lawvm.core.tree_ops", "_resolve_from_path"): 64,
-            ("lawvm.core.tree_ops", "resolve"): 24,
+            ("lawvm.core.tree_ops", "_as_path"): 36,
+            ("lawvm.core.tree_ops", "_bind_walk"): 28,
+            ("lawvm.core.tree_ops", "_node_at"): 28,
+            ("lawvm.core.tree_ops", "resolve"): 28,
             ("lawvm.core.tree_ops", "resolve_required"): 8,
             (
                 "lawvm.finland.exact_replace_idempotence_check",

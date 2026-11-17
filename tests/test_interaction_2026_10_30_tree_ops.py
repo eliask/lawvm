@@ -98,8 +98,8 @@ def test_receipt_hash_uses_raw_unique_label_when_normalization_collides() -> Non
     diff_path = (("section", "1."),)
 
     assert diff_ir_paths_identity_pruned(before, after) == (diff_path,)
-    assert resolve(before, diff_path) is keep
-    assert resolve(after, diff_path) is keep
+    assert resolve(before, diff_path) is before_changed
+    assert resolve(after, diff_path) is after_changed
 
     receipt = receipt_from_diff(
         before,
@@ -402,19 +402,19 @@ def test_unexplained_divergence_counts_one_violation_outside_the_footprint() -> 
     assert staged.coverage.is_clean is False
 
 
-def test_witnessed_colliding_raw_label_is_ambiguous_before_write() -> None:
+def test_witnessed_collision_without_a_raw_exact_walk_is_ambiguous_before_write() -> None:
     keep = _section("1", "KEEP")
     old = _section("1.", "OLD")
     tree = _body(keep, old)
 
-    with pytest.raises(AmbiguousLookupError, match="unique normalized match"):
-        remove_at_witnessed(tree, [("section", "1.")])
-    with pytest.raises(AmbiguousLookupError, match="unique normalized match"):
-        replace_at_witnessed(tree, [("section", "1.")], _section("1", "NEW"))
-    with pytest.raises(AmbiguousLookupError, match="unique normalized match"):
-        replace_at_witnessed(tree, [("section", "1")], _section("1", "NEW"))
-    with pytest.raises(AmbiguousLookupError, match="unique normalized match"):
-        move_at_witnessed(tree, [("section", "1.")], [], destination_label="9")
+    with pytest.raises(AmbiguousLookupError, match="complete normalized walks"):
+        remove_at_witnessed(tree, [("section", "1 ")])
+    with pytest.raises(AmbiguousLookupError, match="complete normalized walks"):
+        replace_at_witnessed(tree, [("section", "1 ")], _section("1", "NEW"))
+    with pytest.raises(AmbiguousLookupError, match="complete normalized walks"):
+        replace_at_witnessed(tree, [("section", "1 ")], _section("1", "NEW"))
+    with pytest.raises(AmbiguousLookupError, match="complete normalized walks"):
+        move_at_witnessed(tree, [("section", "1 ")], [], destination_label="9")
 
     assert [child.text for child in tree.children] == ["KEEP", "OLD"]
     assert tree.children[0] is keep
