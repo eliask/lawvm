@@ -994,6 +994,16 @@ def _identity_hash(value: Primitive) -> str:
     return "sha256:" + _checker_sha256(_canonical_bytes(value)).hexdigest()
 
 
+def _decoded_preimage_root(preimage: bytes) -> str:
+    """Root of bytes that ``_decode`` accepted as the canonical encoding.
+
+    ``_decode`` refuses any preimage other than ``_canonical_bytes`` of its
+    decoded value, so this equals ``_identity_hash`` of that value.
+    """
+
+    return "sha256:" + _checker_sha256(preimage).hexdigest()
+
+
 def _operation_identity_domain_root(domain: str, body: Primitive) -> str:
     """Recompute one operation-identity domain without producer imports."""
 
@@ -12916,8 +12926,8 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             "root_inventory.output_account",
             "output account schema/profile is unsupported",
         )
-    expected_value_root = _identity_hash(value_preimage)
-    expected_occurrence_root = _identity_hash(occurrence_preimage)
+    expected_value_root = _decoded_preimage_root(product.value_preimage)
+    expected_occurrence_root = _decoded_preimage_root(product.occurrence_preimage)
     if product.value_root != expected_value_root:
         _fail(
             TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,
@@ -12953,8 +12963,16 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
     )
     decoded_sections: dict[str, Primitive] = {}
     for name, preimage in section_bytes:
-        section = _decode(preimage, path=f"output_account.{name}")
-        if preimage != _canonical_bytes(account_mapping[name]):
+        # The decoded account already holds each section as an exact
+        # primitive; equal bytes make the section its canonical encoding.
+        if type(preimage) is not bytes:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.PRIMITIVE_SPECIES,
+                f"output_account.{name}",
+                "canonical preimage must be exact bytes",
+            )
+        section = account_mapping[name]
+        if preimage != _canonical_bytes(section):
             _fail(
                 TimelineOutputVerificationDisagreementCode.FROZEN_SECTION,
                 f"output_account.{name}",
@@ -13068,7 +13086,9 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         standalone_count=standalone_count,
         residual_count=residual_count,
     )
-    expected_account_root = _identity_hash(account_preimage)
+    expected_account_root = _decoded_preimage_root(
+        product.inventory_account_preimage
+    )
     if product.account_root != expected_account_root:
         _fail(
             TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH,

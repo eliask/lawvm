@@ -356,6 +356,30 @@ def test_a_lying_content_hash_fails_at_its_first_landing_inside_the_memo() -> No
     assert not workspace.read_timelines()
 
 
+def test_verifier_decodes_each_preimage_once_and_agrees_on_roots() -> None:
+    """The checker decodes four preimages, not each section a second time."""
+
+    from lawvm.core import timeline_output_verification as checker
+
+    population = _Population()
+    workspace = _build(population)
+    _write(workspace, population)
+    product = workspace.finish().frozen_product
+    with _counting({"decode": checker._decode.__code__}) as counts:
+        agreement = verify_timeline_frozen_output(product)
+    assert type(agreement) is TimelineOutputVerificationAgreement
+    # Serving map, value map, occurrence mapping, output account.
+    assert counts["decode"] == 4
+    inventory = product.root_inventory
+    for entry, agreed in (
+        (inventory.value_map, agreement.value_map_root),
+        (inventory.occurrence_mapping, agreement.occurrence_mapping_root),
+        (inventory.output_account, agreement.output_account_root),
+    ):
+        decoded = _decode_timeline_canonical_preimage(entry.canonical_preimage)
+        # The plain identity hash of the decoded value, not the byte digest.
+        assert agreed == timeline_identity_hash(decoded) == entry.baseline_root
+
 
 def test_producer_root_from_preimage_bytes_equals_the_identity_hash() -> None:
     population = _Population()
@@ -390,3 +414,13 @@ def test_bundle_receiving_cut_recomputes_a_product_its_constructor_trusted() -> 
         rebuilt.require_frozen_consistency()
     disagreement = verify_timeline_frozen_output(rebuilt.frozen_product)
     assert type(disagreement) is not TimelineOutputVerificationAgreement
+
+
+def test_checker_canonical_order_does_not_merge_scalar_species() -> None:
+    """``True == 1`` must not let byte-unsorted rows pass as sorted."""
+
+    from lawvm.core import timeline_output_verification as checker
+
+    checker._require_sorted([{"a": 1}, {"a": True}], path="rows")
+    with pytest.raises(ValueError, match="canonical byte order"):
+        checker._require_sorted([{"a": True}, {"a": 1}], path="rows")
