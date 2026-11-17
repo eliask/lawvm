@@ -12,7 +12,11 @@ from hashlib import sha256 as _substrate_sha256
 from collections.abc import Callable, ItemsView
 from typing import Never, Protocol
 
-from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
+from lawvm.substrate.canonical_json import (
+    JsonValue,
+    canonical_json_bytes,
+    is_exact_json_tree,
+)
 
 TIMELINE_IDENTITY_PROJECTION_RULE_ID = (
     "core.timeline.identity_projection_scalar_shape.v1"
@@ -21,6 +25,7 @@ TIMELINE_IDENTITY_PROJECTION_RULE_ID = (
 _DICT_ITEMS = dict.items
 _CAPTURED_SUBSTRATE_CANONICAL_JSON_BYTES = canonical_json_bytes
 _CAPTURED_SUBSTRATE_SHA256 = _substrate_sha256
+_CAPTURED_EXACT_JSON_TREE = is_exact_json_tree
 
 
 class _HexDigest(Protocol):
@@ -53,9 +58,18 @@ def require_exact_timeline_identity_projection(
         [dict[str, JsonValue]], ItemsView[str, JsonValue]
     ] = _DICT_ITEMS,
     _projection_error: Callable[..., Never] = timeline_identity_projection_error,
+    _is_exact_tree: Callable[[JsonValue], bool] = _CAPTURED_EXACT_JSON_TREE,
 ) -> JsonValue:
-    """Refuse non-exact JSON scalar and container species recursively."""
+    """Refuse non-exact JSON scalar and container species recursively.
 
+    A projection built only from exact ``str``/``int``/``bool``/``None`` leaves,
+    ``list`` and ``dict`` containers and exact-``str`` keys is admitted by one
+    C-speed type scan. Anything else is walked below, which names the first
+    offending path; that walk is the only place a path string is formatted.
+    """
+
+    if _is_exact_tree(value):
+        return value
     pending: list[tuple[JsonValue, str, bool]] = [(value, path, False)]
     while pending:
         candidate, candidate_path, is_mapping_key = pending.pop()
