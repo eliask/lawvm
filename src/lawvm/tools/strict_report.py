@@ -24,6 +24,7 @@ from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any, Literal, cast
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.ir import LegalOperation
 from lawvm.core.proof_gate_summary import proof_gate_summary_from_surfaces
 from lawvm.core.compile_result import (
@@ -786,7 +787,10 @@ def _to_json(cr: Any) -> dict[str, Any]:
     )
     payload["evidence_surface_report"] = finland_strict_report_evidence_surface(payload)
     payload["proof_gate_summary"] = _proof_gate_summary(payload)
-    return payload
+    wire = to_wire_jsonable(payload, path="strict_report")
+    if type(wire) is not dict:
+        raise TypeError("strict report must encode as a JSON object")
+    return wire
 
 
 # ---------------------------------------------------------------------------
@@ -2436,8 +2440,9 @@ def main(args: Any) -> None:
     if getattr(args, "json_output", False):
         json.dump(_to_json(report_record), sys.stdout, indent=2, ensure_ascii=False)
         print()
-    else:
-        print(_format_report(report_record, verbose=getattr(args, "verbose", False)))
+        return
+
+    print(_format_report(report_record, verbose=getattr(args, "verbose", False)))
 
     if show_facade:
         _print_facade_summary(

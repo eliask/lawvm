@@ -7,6 +7,7 @@ from lawvm.core.regex_recognition_coverage import (
     REGEX_RECOGNITION_UNCLASSIFIED_GAP,
     RegexRecognitionCoverage,
 )
+from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
 from lawvm.finland.ops import FailedOp
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 from lawvm.tools import strict_report
@@ -765,6 +766,38 @@ def test_to_json_preserves_projection_row_detail() -> None:
     assert payload["projection_rows"][0]["detail"]["collapse_kind"] == "destinationless_move_relabel"
     assert payload["projection_rows"][0]["detail"]["destination_missing"] is True
     assert payload["source_pathologies"] == []
+
+
+def test_to_json_encodes_nested_frozen_finding_and_proof_evidence() -> None:
+    finding = Finding(
+        kind="EVID.FI_AMENDMENT_VERTICAL_OUTSIDE_SELECTED_FAMILY_COMPATIBILITY",
+        role=OBSERVATION_ROLE,
+        stage="replay",
+        detail={
+            "code": "AUDIT_DIAGNOSTIC",
+            "detail": "retained compatibility evidence",
+            "witness": {"inputs": ["source", {"role": "body"}]},
+        },
+    )
+    original_witness = finding.detail["witness"]
+    record = SimpleNamespace(
+        statute_id="2022/368",
+        profile=FINLAND_INGESTION_V1,
+        finding_ledger=(finding,),
+        canonical_ops=(),
+        failed_ops=(),
+        strict_fail_reasons=(),
+    )
+
+    payload = strict_report._to_json(record)
+    encoded = json.loads(json.dumps(payload))
+    assert encoded["source_pathologies"] == []
+    assert encoded["projection_rows"][0]["detail"]["witness"] == {
+        "inputs": ["source", {"role": "body"}],
+    }
+    payload["projection_rows"][0]["detail"]["witness"]["inputs"].append("extra")
+    assert finding.detail["witness"] is original_witness
+    assert len(original_witness["inputs"]) == 2
 
 
 def test_format_report_surfaces_source_completeness_issue_reason() -> None:
@@ -1918,3 +1951,33 @@ def test_strict_report_main_suppresses_raw_replay_failed_chatter_for_1978_38(mon
 
     assert "REPLACE 10 luku otsikko → FAILED" not in out
     assert "INSERT 10 luku 16 § 2 mom → FAILED" not in out
+
+
+def test_strict_report_json_with_facade_is_one_json_document(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(
+        "lawvm.finland.replay_entrypoint.replay_xml",
+        lambda _statute_id, **_kwargs: SimpleNamespace(source_adjudication=None),
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.compile.compile_fi_facade_from_replay",
+        lambda **_kwargs: SimpleNamespace(
+            finding_ledger=(),
+            verdict=None,
+            bundle=SimpleNamespace(structural_ops=(), temporal_events=()),
+            source_pathology_rows=lambda: (),
+        ),
+    )
+
+    strict_report.main(
+        Namespace(
+            statute_id="1991/1",
+            mode="legal_pit",
+            facade=True,
+            json_output=True,
+        )
+    )
+
+    captured = capsys.readouterr()
+    report = json.loads(captured.out)
+    assert report["statute_id"] == "1991/1"
+    assert captured.err == ""

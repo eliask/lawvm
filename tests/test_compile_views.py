@@ -165,6 +165,32 @@ def test_source_pathology_projection_ignores_scalar_detail_on_generic_findings()
     assert source_pathology_rows_from_findings((finding,)) == ()
 
 
+@pytest.mark.parametrize("code", ["AUDIT_DIAGNOSTIC", 7])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "EVID.FI_AMENDMENT_VERTICAL_OUTSIDE_SELECTED_FAMILY_COMPATIBILITY",
+        "EVID.FI_SOURCE_GROUP_BINDING_QUALIFIED",
+    ],
+)
+def test_generic_code_does_not_reclassify_a_finding_as_source_pathology(
+    kind: str, code: str | int,
+) -> None:
+    finding = Finding(
+        kind=kind,
+        role=OBSERVATION_ROLE,
+        stage="replay",
+        detail={"code": code, "detail": "retained non-authorizing evidence"},
+    )
+
+    assert source_pathology_rows_from_findings((finding,)) == ()
+    (projected,) = projection_rows_from_findings((finding,))
+    assert projected["kind"] == kind
+    assert projected["detail"] == {
+        "code": code, "detail": "retained non-authorizing evidence",
+    }
+
+
 def test_compile_views_rejects_untyped_nested_detail_and_projection_fields() -> None:
     nested_detail = Finding(
         kind="ELAB.SOURCE_PATHOLOGY",

@@ -90,6 +90,12 @@ def source_pathology_rows_from_findings(
     for finding in findings:
         kind = str(finding.kind or "").strip()
         projected_kind = _projected_kind(finding)
+        spec = get_finding_spec(projected_kind)
+        if spec is None or spec.family != "source_pathology":
+            # Other families may use code/detail for their own diagnostics.
+            # They remain in the ledger and general projection; those field
+            # names do not make them source-pathology carriers.
+            continue
         detail = dict(finding.detail)
         nested_detail = detail.get("detail")
         code = require_mapping_string(
@@ -98,12 +104,9 @@ def source_pathology_rows_from_findings(
             field_name="code",
             required=False,
         ).strip()
-        # Generic findings may carry a scalar ``detail`` witness (for example
-        # ``meta_kind=commencement`` on an unsupported Clause AST node).  They
-        # are not source-pathology rows, so do not interpret that witness as
-        # the nested mapping owned by this projection.  Code-bearing findings
-        # still take the strict mapping path below; malformed pathology rows
-        # remain rejectable rather than being silently flattened.
+        # Explicit pathology carriers may place the code in their nested
+        # detail. Other source-family findings need the outer code before
+        # their diagnostic can be projected as a pathology row.
         if not code and kind not in _SOURCE_PATHOLOGY_KINDS and projected_kind not in _SOURCE_PATHOLOGY_KINDS:
             continue
         pathology_detail = _pathology_detail(
