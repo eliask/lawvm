@@ -39,6 +39,7 @@ from typing import Any
 import pytest
 
 import lawvm.core.timeline_output_verification as checker_module
+import tests.test_compile_timelines_ex_checked_history as checked_history_tests
 from lawvm.core.ir import LegalAddress
 from lawvm.core.timeline import TimelineOutputVerificationRefusal, compile_timelines_ex
 from lawvm.core.timeline_occurrence import (
@@ -67,7 +68,6 @@ from tests.test_compile_timelines_ex_checked_history import (
     _unchanged_checked_wave,
     _unresolved,
     _zero_wave_fixture,
-    test_zero_wave_plural_retained_influence_reaches_v14_freeze_and_verify,
 )
 from tests.test_timeline_frozen_output_product import (
     _finish_with_accepted_standalone_event,
@@ -704,7 +704,7 @@ def _v14() -> TimelineFrozenOutputProduct:
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(checker_module, "_extract_product", extract)
-        test_zero_wave_plural_retained_influence_reaches_v14_freeze_and_verify()
+        checked_history_tests.test_zero_wave_plural_retained_influence_reaches_v14_freeze_and_verify()
     return captured[-1]
 
 
