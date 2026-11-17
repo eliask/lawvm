@@ -20,6 +20,8 @@ class ClassifyResult:
     source_pathologies: list[dict] = field(default_factory=list)
     html_topology: dict[str, Any] = field(default_factory=dict)
     contingent_effective_sources: list[str] = field(default_factory=list)
+    # Fingerprint of the ingestion profile the compared replay ran under.
+    ingestion_profile_fingerprint: str = ""
     # Private fields so callers can reuse already-computed objects
     replay_result: Any = field(default=None, repr=False)
     compiled_ops: list = field(default_factory=list, repr=False)

@@ -86,6 +86,8 @@ from lawvm.finland.corpus import get_consolidated_meta as _get_consolidated_meta
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
+from lawvm.core.compile_result import StrictProfile
+from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 from lawvm.finland.statute import StatuteContext, ReplayState
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.oracle_classify_result import ClassifyResult
@@ -1256,6 +1258,25 @@ def _get_pre_blame_sections(
 # Per-statute classification
 # ---------------------------------------------------------------------------
 
+# The ingestion profile the classify replay declares: the Finnish ingestion
+# profile, which permits estimated dates and source corrections. The selected
+# source lane substitutes no default profile, so the consumer names it here.
+# A supplied replay result is compared only when its run account records the
+# same profile.
+CLASSIFY_INGESTION_PROFILE: StrictProfile = FINLAND_INGESTION_V1
+
+
+def _replay_ingestion_profile_fingerprint(replay_result: Any) -> str | None:
+    """Return the profile fingerprint recorded by a completed replay run."""
+
+    from lawvm.finland.statute import FiReplayRunAccount
+
+    account = getattr(replay_result, "run_account", None)
+    if type(account) is not FiReplayRunAccount:
+        return None
+    return account.strict_assessment.profile_fingerprint
+
+
 def _classify_statute(
     sid: str,
     mode: Literal["official_consolidation", "legal_pit"],
@@ -1272,8 +1293,21 @@ def _classify_statute(
     The returned ClassifyResult exposes ``replay_result`` and ``compiled_ops``
     attributes so callers can extract and reuse them.
     """
+    from lawvm.finland.statute import _strict_profile_fingerprint
+
+    declared_fingerprint = _strict_profile_fingerprint(CLASSIFY_INGESTION_PROFILE)
     try:
         if replay_result is not None:
+            supplied_fingerprint = _replay_ingestion_profile_fingerprint(replay_result)
+            if supplied_fingerprint != declared_fingerprint:
+                return ClassifyResult(
+                    sid=sid,
+                    error=(
+                        "fi_oracle_check_replay_profile_unbound: supplied replay "
+                        f"records profile {supplied_fingerprint!r}, classify declares "
+                        f"{CLASSIFY_INGESTION_PROFILE.name}:{declared_fingerprint}"
+                    ),
+                )
             master = replay_result
             compiled_ops = precomputed_compiled_ops if precomputed_compiled_ops is not None else []
             failed_ops: list[Any] = []
@@ -1288,6 +1322,7 @@ def _classify_statute(
                     parent_id=sid,
                     mode=mode,
                     quiet=True,
+                    strict_profile=CLASSIFY_INGESTION_PROFILE,
                 ),
                 sinks=ReplayXmlSinks(
                     compiled_ops_out=compiled_ops,
@@ -2032,6 +2067,7 @@ def _classify_statute(
             source_pathologies=source_pathologies,
             html_topology=html_topology,
             contingent_effective_sources=contingent_effective_sources,
+            ingestion_profile_fingerprint=declared_fingerprint,
             replay_result=master,
             compiled_ops=compiled_ops,
             lo_ops=lo_ops,

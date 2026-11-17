@@ -1729,6 +1729,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "finland_replay_compile": (
         "test_fi_compile.py",
+        "test_fi_strict_profile_binding.py",
         "test_fi_cited_scope_artifact.py",
         "test_fi_exact_node_replace_seal.py",
         "test_fi_replay_metadata.py",

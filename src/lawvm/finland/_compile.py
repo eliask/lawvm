@@ -981,9 +981,20 @@ def compile_fi_facade(
     This is the native Finland top-level compile path. It reuses the replay
     execution directly and returns the shared `CompileDossier` without
     reconstructing a second Finland-specific dossier carrier.
+
+    ``compile_mode="strict"`` binds the strict profile (the supplied one, or
+    ``default_finland_strict_profile()``) before replay, so the strict apply
+    refusals run on the replay the dossier is labelled with; the dossier is
+    evaluated against that same profile.  ``"quirks"`` replays without one.
     """
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
+
+    replay_strict_profile = (
+        (strict_profile or default_finland_strict_profile())
+        if compile_mode == "strict"
+        else None
+    )
 
     compiled_ops: list[dict[str, object]] = []
     replay_meta_sink: dict[str, object] = {}
@@ -995,7 +1006,7 @@ def compile_fi_facade(
             parent_id=parent_id,
             mode=replay_mode,
             strict_johto_temporal=(compile_mode == "strict"),
-            strict_profile=None,
+            strict_profile=replay_strict_profile,
         ),
         sinks=ReplayXmlSinks(
             compiled_ops_out=compiled_ops,
@@ -1010,7 +1021,7 @@ def compile_fi_facade(
         replay_result=master,
         replay_mode=replay_mode,
         compile_mode=compile_mode,
-        strict_profile=strict_profile,
+        strict_profile=replay_strict_profile or strict_profile,
         compiled_ops=compiled_ops,
         replay_meta=FiReplayCompileMetadata.from_legacy(replay_meta_sink),
         canonical_ops=canonical_ops,

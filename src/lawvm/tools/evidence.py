@@ -3402,12 +3402,17 @@ def build_evidence_bundle(
     replay_meta: dict[str, object] = {}
     replay_canonical_ops: list[Any] = []
     replay_failed_ops: list[Any] = []
+    evidence_strict_profile = default_finland_strict_profile()
     replay_result = _run_quietly(
         call_replay_xml,
         replay_xml,
         request=ReplayXmlRequest(
             parent_id=statute_id,
             mode=cast(Literal["official_consolidation", "legal_pit"], mode),
+            # The dossier below is strict; its replay must carry the same
+            # profile and temporal authority before classification consumes it.
+            strict_johto_temporal=True,
+            strict_profile=evidence_strict_profile,
         ),
         sinks=ReplayXmlSinks(
             compiled_ops_out=replay_compiled_ops,
@@ -3455,7 +3460,7 @@ def build_evidence_bundle(
         replay_result=ctx.replay_result,
         replay_mode=mode,
         compile_mode="strict",
-        strict_profile=None,
+        strict_profile=evidence_strict_profile,
         compiled_ops=replay_compiled_ops,
         replay_meta=FiReplayCompileMetadata.from_legacy(replay_meta),
         canonical_ops=replay_canonical_ops,
