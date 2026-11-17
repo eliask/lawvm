@@ -100,17 +100,16 @@ from lawvm.finland.corrigendum_records import (
     RETRY_OVERLAYS_ABSENT_EFFECT,
     SOURCE_DEFECT_ABSENT_EFFECT,
     UNRESOLVABLE_ABSENT_EFFECT,
-    FiRequiredDataInputUnusable,
+    correction_amendment_id,
     default_misapplied_records_path,
     default_official_records_path,
     default_retry_overlays_path,
     default_source_defect_fixes_path,
     default_unresolvable_overrides_path,
     load_official_records,
-    load_required_yaml_records,
     load_retry_overlay_records,
+    load_source_defect_records,
     load_unresolvable_overlay_stable_ids,
-    require_record_text_fields,
     stat_fi_data_input,
 )
 from lawvm.finland.metadata import _normalize_fi_parse_text as _normalize_ws_base
@@ -267,37 +266,17 @@ def _load_retry_overlays(path: Path | None = None) -> "dict[str, _RetryOverlay]"
     """
     target_path = path or default_retry_overlays_path()
     overlays: dict[str, _RetryOverlay] = {}
-    for record_no, record in enumerate(load_retry_overlay_records(target_path), 1):
-        require_record_text_fields(
-            record, fields=("stable_id", "amendment_id"), path=target_path, record=record_no,
-            optional_fields=("rule_id", "family", "source_pdf_witness", "correction_type", "verified_at"),
-        )
-        if "span_verified" in record and type(record["span_verified"]) is not bool:
-            raise FiRequiredDataInputUnusable(
-                path=target_path, reason=f"record {record_no}: expected boolean span_verified"
-            )
+    for record in load_retry_overlay_records(target_path):
         stable_id = record["stable_id"].strip()
-        patches_raw = record.get("patches")
-        if not stable_id or not isinstance(patches_raw, list) or not patches_raw:
-            raise FiRequiredDataInputUnusable(
-                path=target_path, reason=f"record {record_no}: expected stable_id and nonempty patches list"
-            )
         patches_list: list[_RetryOverlayPatch] = []
-        for patch_no, patch in enumerate(patches_raw, 1):
-            if not isinstance(patch, dict):
-                raise FiRequiredDataInputUnusable(
-                    path=target_path, reason=f"record {record_no}, patch {patch_no}: expected a mapping"
-                )
-            require_record_text_fields(
-                patch, fields=("wrong_text", "correct_text"), path=target_path, record=record_no
-            )
+        for patch in record["patches"]:
             wrong = patch["wrong_text"].strip()
             correct = patch["correct_text"].strip()
             # Text-shaped but non-executable rows remain tool-side residuals,
             # as do unsupported official corrigenda; this is not a decode failure.
             if not wrong or not correct or wrong == correct:
                 continue
-            eac = _required_apply_count(patch, path=target_path, record=record_no)
+            eac = patch.get("expected_apply_count", 1)
             patches_list.append(_RetryOverlayPatch(wrong, correct, eac))
         if not patches_list:
             _record_misapplied(
@@ -307,31 +286,18 @@ def _load_retry_overlays(path: Path | None = None) -> "dict[str, _RetryOverlay]"
                 surface="retry_overlay", wrong_text=stable_id, correct_text="",
             )
             continue
-        if stable_id in overlays:
-            raise FiRequiredDataInputUnusable(
-                path=target_path, reason=f"record {record_no}: duplicate overlay target {stable_id!r}"
-            )
         overlays[stable_id] = _RetryOverlay(
             stable_id=stable_id,
-            rule_id=str(record.get("rule_id") or "FINLAND.CORR.EXTRACTION_RETRY"),
-            family=str(record.get("family") or ""),
+            rule_id=record.get("rule_id") or "FINLAND.CORR.EXTRACTION_RETRY",
+            family=record.get("family", ""),
             amendment_id_numyr=record["amendment_id"].strip(),
-            source_pdf_witness=str(record.get("source_pdf_witness") or "").strip(),
-            correction_type=str(record.get("correction_type") or "johtolause").strip() or "johtolause",
-            span_verified=bool(record.get("span_verified", False)),
-            verified_at=str(record.get("verified_at") or "").strip(),
+            source_pdf_witness=record.get("source_pdf_witness", "").strip(),
+            correction_type=record.get("correction_type", "johtolause").strip() or "johtolause",
+            span_verified=record.get("span_verified", False),
+            verified_at=record.get("verified_at", "").strip(),
             patches=tuple(patches_list),
         )
     return overlays
-
-
-def _required_apply_count(row: Mapping[str, JsonValue], *, path: Path, record: int) -> int:
-    count = row.get("expected_apply_count", 1)
-    if type(count) is not int or count < 1:
-        raise FiRequiredDataInputUnusable(
-            path=path, reason=f"record {record}: expected a positive integer expected_apply_count"
-        )
-    return count
 
 
 def _corrigendum_text_replace_op(
@@ -2037,30 +2003,11 @@ def _apply_text_replace_single_text_slot(
 # ---------------------------------------------------------------------------
 
 def _to_grafter_mid(amendment_id: str) -> str | None:
-    """Convert DB amendment_id (NUM/YEAR or YEAR/NUM) to grafter YEAR/NUM format.
-
-    Finnish statute IDs are written as NUM/YEAR in text (e.g. "984/2018").
-    Grafter uses YEAR/NUM (e.g. "2018/984") matching Finlex AKN path structure.
-    Some LLM extractions flip the order — disambiguate by identifying which
-    component is a plausible year (1900–2050).
-
-    Returns None if neither component looks like a year.
-    """
-    parts = amendment_id.split("/")
-    if len(parts) != 2:
-        return None
-    a, b = parts
+    """Tool-side nullable view of the canonical correction ID binding."""
     try:
-        a_int, b_int = int(a), int(b)
+        return correction_amendment_id(amendment_id)
     except ValueError:
         return None
-    if 1900 <= b_int <= 2050:
-        # b is year — format is NUM/YEAR → return YEAR/NUM
-        return f"{b}/{a}"
-    if 1900 <= a_int <= 2050:
-        # a is year — format is already YEAR/NUM
-        return f"{a}/{b}"
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -2436,17 +2383,8 @@ class CorrigendumPatchTable:
         inputs they exercise.
         """
         table = cls()
-        official_path = default_official_records_path()
-        rows = load_official_records(official_path)
-        # Tooling also reads unextracted official evidence rows. A replay
-        # table requires patch-shaped records at this receiving boundary.
-        for record_no, row in enumerate(rows, 1):
-            require_record_text_fields(
-                row, fields=("amendment_id", "correction_type", "wrong_text", "correct_text"),
-                path=official_path, record=record_no,
-                optional_fields=("stable_id", "source_pdf", "statute_id", "location_desc"),
-            )
-        source_defect_path = default_source_defect_fixes_path()
+        rows = load_official_records(require_extraction=True)
+        entries = load_source_defect_records()
 
         # Deduplicate: ellipsis style variants (… vs ...) from different extractors
         # that agree on (amendment_id, corr_type, wrong_norm, correct_norm) are the
@@ -2589,18 +2527,12 @@ class CorrigendumPatchTable:
         overlay_op_counters: dict[str, int] = {}
         for overlay_stable_id, overlay in overlays.items():
             amendment_id_numyr = overlay.amendment_id_numyr
-            if not amendment_id_numyr:
-                continue
-            amendment_id = _to_grafter_mid(amendment_id_numyr)
-            if amendment_id is None:
-                continue
+            amendment_id = correction_amendment_id(amendment_id_numyr)
             overlay_corr_type = overlay.correction_type
             op_seq = overlay_op_counters.get(amendment_id, 0)
             for patch_idx, patch in enumerate(overlay.patches):
                 wrong = patch.wrong_text.strip()
                 correct = patch.correct_text.strip()
-                if not wrong or not correct or wrong == correct:
-                    continue
                 wrong_norm = _WHITESPACE_RE.sub(
                     " ", _normalize_ws(_ell_re.sub("…", wrong))
                 ).strip()
@@ -2685,18 +2617,18 @@ class CorrigendumPatchTable:
             # patches have already been emitted above; processing this row's
             # auto-extracted (wrong, correct) would double-emit and re-introduce
             # the misapplied patch that the overlay exists to replace.
-            row_stable_id = str(row.get("stable_id") or "").strip()
-            if row_stable_id and row_stable_id in overlay_targeted_stable_ids:
+            row_stable_id = row["stable_id"].strip()
+            if row_stable_id in overlay_targeted_stable_ids:
                 continue
-            amendment_id_numyr = str(row.get("amendment_id") or "").strip()
-            idx = int(row.get("correction_index") or 0)
-            location = str(row.get("location_desc") or "")
+            amendment_id_numyr = row["amendment_id"].strip()
+            idx = row.get("correction_index", 0)
+            location = row.get("location_desc", "")
             corr_type = _effective_corrigendum_type(
-                str(row.get("correction_type") or "").strip(),
+                row["correction_type"].strip(),
                 location,
             )
-            wrong = str(row.get("wrong_text") or "").strip()
-            correct = str(row.get("correct_text") or "").strip()
+            wrong = row["wrong_text"].strip()
+            correct = row["correct_text"].strip()
             if (
                 corr_type == "johtolause"
                 and _is_section_num_before_heading_location(location)
@@ -2705,19 +2637,16 @@ class CorrigendumPatchTable:
             ):
                 corr_type = "prose"
             if (
-                not amendment_id_numyr
-                or not wrong
+                not wrong
                 or not correct
                 or wrong == correct
                 or row.get("parse_error")
             ):
                 continue
-            amendment_id = _to_grafter_mid(amendment_id_numyr)
-            if amendment_id is None:
-                continue
+            amendment_id = correction_amendment_id(amendment_id_numyr)
 
             # Track base statute (the statute that ultimately gets modified).
-            statute_id_raw = str(row.get("statute_id") or "").strip()
+            statute_id_raw = row.get("statute_id", "").strip()
             if statute_id_raw and amendment_id not in table._amendment_to_statute:
                 table._amendment_to_statute[amendment_id] = statute_id_raw
 
@@ -2752,7 +2681,7 @@ class CorrigendumPatchTable:
             # expansion as an additional patch can double-rewrite the johtolause.
             # Keep the official patch and skip the expanded duplicate.
             if (
-                str(row.get("extraction_source") or "").strip() == "manual_expanded"
+                row.get("extraction_source", "").strip() == "manual_expanded"
                 and _contains_same_text_family(amendment_id, corr_type, wrong_norm, correct_norm)
             ):
                 continue
@@ -2822,26 +2751,14 @@ class CorrigendumPatchTable:
         # rows here ONLY apply to amendments that have no upstream Finlex
         # corrigendum; the file has been curated to exclude upstream
         # retries (which moved to ``corrigendum_retry_overlays_fi.jsonl``).
-        entries = load_required_yaml_records(source_defect_path, effect=SOURCE_DEFECT_ABSENT_EFFECT)
         manual_seen: set[str] = set()
         for i, entry in enumerate(entries):
-            require_record_text_fields(
-                entry, fields=("amendment_id", "wrong_text", "correct_text"),
-                path=source_defect_path, record=i + 1,
-                optional_fields=("correction_type", "notes"),
-            )
-            amendment_id_numyr = str(entry.get("amendment_id", "")).strip()
-            wrong = str(entry.get("wrong_text", "")).strip()
-            correct = str(entry.get("correct_text", "")).strip()
-            corr_type = str(entry.get("correction_type", "johtolause")).strip()
-            if not (amendment_id_numyr and wrong and correct and wrong != correct):
-                raise FiRequiredDataInputUnusable(
-                    path=source_defect_path, reason=f"record {i + 1}: expected amendment_id and distinct nonempty text"
-                )
-            amendment_id = _to_grafter_mid(amendment_id_numyr)
-            if amendment_id is None:
-                continue
-            eac = _required_apply_count(entry, path=source_defect_path, record=i + 1)
+            amendment_id_numyr = entry["amendment_id"].strip()
+            wrong = entry["wrong_text"].strip()
+            correct = entry["correct_text"].strip()
+            corr_type = entry.get("correction_type", "johtolause").strip()
+            amendment_id = correction_amendment_id(amendment_id_numyr)
+            eac = entry.get("expected_apply_count", 1)
             wrong_norm = _WHITESPACE_RE.sub(" ", _normalize_ws(_ell_re.sub("…", wrong))).strip()
             correct_norm = _WHITESPACE_RE.sub(" ", _normalize_ws(_ell_re.sub("…", correct))).strip()
             # body_text corrections go to a separate dict — not johtolause

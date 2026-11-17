@@ -15,8 +15,10 @@ IR store records a named finding on the replay result.
 """
 
 from pathlib import Path
+import json
 
 import pytest
+import yaml
 
 from lawvm.corpus_store import resolve_data_path
 from lawvm.finland import corrigendum, corrigendum_records
@@ -381,6 +383,393 @@ def test_required_record_fields_cannot_coerce_wrong_shapes_to_text(
         _correct_synthetic_source()
     assert refused.value.path == finland / name
     assert refused.value.reason
+
+
+_RECORD_NAMES = dict(zip(("official", "overlay", "unresolvable", "source_defect"), _REQUIRED_CORRIGENDUM_INPUTS, strict=True))
+
+
+def _correction_record(kind: str) -> dict:
+    official = {
+        "stable_id": "target#0", "source_pdf": "target", "amendment_id": "123/2020",
+        "correction_type": "prose", "wrong_text": "old text", "correct_text": "official text",
+    }
+    return {
+        "official": official,
+        "overlay": {
+            "stable_id": "target#0", "amendment_id": "123/2020", "correction_type": "body_text",
+            "patches": [{"wrong_text": "old text", "correct_text": "overlaid text"}],
+        },
+        "unresolvable": {"stable_id": "target#0", "evidence": {"kind": "byte_anchor_absent"}},
+        "source_defect": {
+            "amendment_id": "123/2020", "correction_type": "body_text",
+            "wrong_text": "old text", "correct_text": "defect text",
+        },
+    }[kind]
+
+
+def _write_correction_record(finland: Path, kind: str, row: dict) -> Path:
+    """Use actual JSONL line numbers, not the number of nonblank records."""
+    path = finland / _RECORD_NAMES[kind]
+    if path.suffix == ".jsonl":
+        path.write_text("\n\n" + json.dumps(row) + "\n", encoding="utf-8")
+    else:
+        path.write_text(yaml.safe_dump([row], allow_unicode=True), encoding="utf-8")
+    return path
+
+
+def _raw_record_cases():
+    # This inventory is independent of the validators. Each consumed field
+    # gets hostile decoded types; missing required values and value constraints
+    # are separate cases. JSON/YAML null is supported only where listed below.
+    text_fields = {
+        "official": ("amendment_id", "stable_id", "source_pdf", "statute_id", "correction_type",
+                     "location_desc", "wrong_text", "correct_text", "extraction_source", "lang"),
+        "overlay": ("stable_id", "amendment_id", "rule_id", "family", "source_pdf_witness",
+                    "correction_type", "verified_at", "patches.0.wrong_text", "patches.0.correct_text"),
+        "unresolvable": ("stable_id", "amendment_id", "rule_id", "source_pdf_witness", "correction_type",
+                         "verified_at", "evidence.kind", "evidence.detail"),
+        "source_defect": ("amendment_id", "correction_type", "wrong_text", "correct_text", "notes"),
+    }
+    for kind, fields in text_fields.items():
+        for field in fields:
+            for bad in (None, False, 7, [], {}):
+                yield pytest.param(kind, field, bad, id=f"{kind}-{field}-{type(bad).__name__}")
+    for field in ("parse_error", "date_published"):
+        for bad in (False, 7, [], {}):
+            yield pytest.param("official", field, bad, id=f"official-{field}-{type(bad).__name__}")
+    for kind in _RECORD_NAMES:
+        for bad in ("", " ", "not-an-id", "123/2020x", "1776/1995x", "2020/123x", "2020/-1",
+                    "123/2020/7", "123/1800", "123 /2020", "2020/ 123", "123/20²0", "20²0/123"):
+            yield pytest.param(kind, "amendment_id", bad, id=f"{kind}-amendment_id-{bad!r}")
+    for kind, field, minimum in (("official", "correction_index", 0),
+                                  ("overlay", "patches.0.expected_apply_count", 1),
+                                  ("source_defect", "expected_apply_count", 1)):
+        for bad in (None, True, False, [], {}, "1", 1.0, float("inf"), -float("inf"), float("nan"), minimum - 1):
+            yield pytest.param(kind, field, bad, id=f"{kind}-{field}-{bad!r}")
+    for kind, field in (("overlay", "span_verified"), ("unresolvable", "manual_review_required"),
+                        ("unresolvable", "evidence.alternative_pit_filter")):
+        for bad in (None, 0, 1, "false", [], {}):
+            yield pytest.param(kind, field, bad, id=f"{kind}-{field}-{bad!r}")
+    for kind, field, values in (
+        ("overlay", "patches", (None, {}, "patch", [], [None], [[]])),
+        ("unresolvable", "evidence", (None, [], "evidence", {})),
+        ("unresolvable", "evidence.kind", ("", " ")),
+        ("overlay", "stable_id", ("", " ")),
+        ("unresolvable", "stable_id", ("", " ")),
+        ("source_defect", "wrong_text", ("", " ")),
+        ("source_defect", "correct_text", ("", " ", "old text")),
+    ):
+        for bad in values:
+            yield pytest.param(kind, field, bad, id=f"{kind}-{field}-{bad!r}")
+    for kind, fields in {
+        "official": ("amendment_id", "correction_type", "wrong_text", "correct_text"),
+        "overlay": ("amendment_id", "stable_id", "patches", "patches.0.wrong_text", "patches.0.correct_text"),
+        "unresolvable": ("stable_id", "evidence", "evidence.kind"),
+        "source_defect": ("amendment_id", "wrong_text", "correct_text"),
+    }.items():
+        for field in fields:
+            yield pytest.param(kind, field, ..., id=f"{kind}-{field}-missing")
+
+
+def _change_field(row: dict, field: str, value) -> None:
+    keys = field.split(".")
+    target = row
+    for key in keys[:-1]:
+        target = target[int(key)] if key.isdigit() else target[key]
+    if value is ...:
+        del target[keys[-1]]
+    else:
+        target[keys[-1]] = value
+
+
+@pytest.mark.parametrize(("kind", "field", "bad"), _raw_record_cases())
+def test_raw_record_fields_refuse_before_matching_or_admission(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, field: str, bad,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    (finland / _RECORD_NAMES["source_defect"]).write_text("", encoding="utf-8")
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    if kind != "source_defect":
+        _write_correction_record(finland, "official", _correction_record("official"))
+    row = _correction_record(kind)
+    _write_correction_record(finland, kind, row)
+    expected = {"official": b"official text", "overlay": b"overlaid text",
+                "unresolvable": b"old text", "source_defect": b"defect text"}[kind]
+    assert expected in _correct_synthetic_source()  # supported, warm control
+    _change_field(row, field, bad)
+    path = _write_correction_record(finland, kind, row)
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
+        _correct_synthetic_source()
+    error = refused.value
+    assert error.rule_id == "FI.DATA_INPUT_UNUSABLE"
+    assert error.path == path
+    assert str(path) in str(error)
+    assert ("line 3" if path.suffix == ".jsonl" else "record 1") in error.reason
+    assert field.split(".")[-1] in error.reason
+
+
+@pytest.mark.parametrize("kind", _RECORD_NAMES)
+@pytest.mark.parametrize("strict", (False, True))
+def test_raw_record_refusal_propagates_through_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, strict: bool,
+) -> None:
+    _read_2022_661()
+    finland = _canonical_root_for_replay(tmp_path, monkeypatch)
+    path = finland / _RECORD_NAMES[kind]
+    path.unlink()  # replace the scratch symlink, never change corpus inputs
+    row = _correction_record(kind)
+    row["amendment_id"] = "123/2020x"
+    _write_correction_record(finland, kind, row)
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
+        _replay_2019_1497_base(strict=strict)
+    assert refused.value.path == path
+    assert "amendment_id" in refused.value.reason
+
+
+@pytest.mark.parametrize("kind", _RECORD_NAMES)
+def test_empty_required_files_are_valid_no_record_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    for name in _REQUIRED_CORRIGENDUM_INPUTS:
+        (finland / name).write_text("", encoding="utf-8")
+    _write_correction_record(finland, kind, _correction_record(kind))
+    _correct_synthetic_source()
+    (finland / _RECORD_NAMES[kind]).write_text("", encoding="utf-8")
+    assert _correct_synthetic_source() == b"<body><p>old text</p></body>"
+
+
+@pytest.mark.parametrize("kind", _RECORD_NAMES)
+@pytest.mark.parametrize("flag", (False, True))
+def test_supported_optional_record_fields_preserve_correction_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, flag: bool,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    (finland / _RECORD_NAMES["source_defect"]).write_text("", encoding="utf-8")
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    if kind in ("overlay", "unresolvable"):
+        _write_correction_record(finland, "official", _correction_record("official"))
+    row = _correction_record(kind)
+    optional = {
+        "official": {"statute_id": "2019/321", "lang": "fi", "location_desc": "",
+                     "correction_index": 0, "extraction_source": "manual", "parse_error": None,
+                     "date_published": "1.1.2020" if flag else None},
+        "overlay": {"rule_id": "FINLAND.CORR.EXTRACTION_RETRY", "family": "extraction_retry",
+                    "source_pdf_witness": "target", "span_verified": flag, "verified_at": "2026-11-17"},
+        "unresolvable": {"amendment_id": "2020/123", "rule_id": "FINLAND.CORR.UNRESOLVABLE.BYTE_ANCHOR_ABSENT",
+                         "source_pdf_witness": "target", "correction_type": "prose",
+                         "verified_at": "2026-11-17", "manual_review_required": flag,
+                         "evidence": {"kind": "byte_anchor_absent", "detail": "anchor absent",
+                                      "alternative_pit_filter": flag}},
+        "source_defect": {"notes": "source typo", "expected_apply_count": 1},
+    }[kind]
+    row.update(optional)
+    if kind == "overlay":
+        row["patches"][0]["expected_apply_count"] = 1
+    _write_correction_record(finland, kind, row)
+    expected = {"official": b"official text", "overlay": b"overlaid text",
+                "unresolvable": b"old text", "source_defect": b"defect text"}[kind]
+    assert expected in _correct_synthetic_source()
+
+
+@pytest.mark.parametrize("kind", _RECORD_NAMES)
+@pytest.mark.parametrize("amendment_id,engine_id", (("123/2020", "2020/123"), ("2020/123", "2020/123"),
+                                                   ("1776/1995", "1995/1776"), ("2015/1752", "2015/1752")))
+def test_supported_amendment_id_ordering_reaches_the_bound_amendment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, amendment_id: str, engine_id: str,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    (finland / _RECORD_NAMES["source_defect"]).write_text("", encoding="utf-8")
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    row = _correction_record(kind)
+    row["amendment_id"] = amendment_id
+    if kind in ("overlay", "unresolvable"):
+        official = _correction_record("official")
+        official["amendment_id"] = amendment_id
+        _write_correction_record(finland, "official", official)
+    _write_correction_record(finland, kind, row)
+    result = corrigendum.apply_amendment_source_corrections(b"<body><p>old text</p></body>", engine_id)
+    expected = {"official": b"official text", "overlay": b"overlaid text",
+                "unresolvable": b"old text", "source_defect": b"defect text"}[kind]
+    assert expected in result.source_bytes
+    assert bool(result.body_patch_op_ids) is (kind != "unresolvable")
+
+
+@pytest.mark.parametrize("kind", ("overlay", "unresolvable"))
+@pytest.mark.parametrize("field,bad", (("correction_index", []), ("wrong_text", None), ("amendment_id", "123/2020x")))
+def test_official_fields_are_checked_even_when_a_matching_record_suppresses_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, field: str, bad,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    (finland / _RECORD_NAMES["source_defect"]).write_text("", encoding="utf-8")
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    _write_correction_record(finland, kind, _correction_record(kind))
+    row = _correction_record("official")
+    _write_correction_record(finland, "official", row)
+    _correct_synthetic_source()
+    row[field] = bad
+    path = _write_correction_record(finland, "official", row)
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable, match=field) as refused:
+        _correct_synthetic_source()
+    assert refused.value.path == path
+
+
+def test_unextracted_tool_evidence_does_not_become_a_replay_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    row = _correction_record("official")
+    del row["wrong_text"]
+    path = _write_correction_record(finland, "official", row)
+    assert corrigendum_records.load_official_records(path) == [row]
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable, match="wrong_text"):
+        _correct_synthetic_source()
+    row["stable_id"] = 7
+    _write_correction_record(finland, "official", row)
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable, match="stable_id"):
+        corrigendum_records.load_official_records(path)
+
+
+@pytest.mark.parametrize("source_pdf", (None, "", " "))
+def test_missing_official_id_requires_a_bindable_derivation_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_pdf: str | None,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    row = _correction_record("official")
+    del row["stable_id"]
+    if source_pdf is None:
+        del row["source_pdf"]
+    else:
+        row["source_pdf"] = source_pdf
+    path = _write_correction_record(finland, "official", row)
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable, match="source_pdf") as refused:
+        _correct_synthetic_source()
+    assert refused.value.path == path
+
+
+@pytest.mark.parametrize("kind", ("unresolvable", "source_defect"))
+def test_yaml_refusal_names_the_actual_record_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    first = _correction_record(kind)
+    second = _correction_record(kind)
+    second["amendment_id"] = "not-an-id"
+    path = finland / _RECORD_NAMES[kind]
+    path.write_text(yaml.safe_dump([first, second]), encoding="utf-8")
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
+        _correct_synthetic_source()
+    assert refused.value.path == path
+    assert "record 2: amendment_id:" in refused.value.reason
+
+
+@pytest.mark.parametrize("stable_id", (None, "", " "))
+@pytest.mark.parametrize("index", (None, 0, 2))
+def test_missing_official_id_derives_only_from_checked_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stable_id: str | None, index: int | None,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    (finland / _RECORD_NAMES["source_defect"]).write_text("", encoding="utf-8")
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    row = _correction_record("official")
+    if stable_id is None:
+        del row["stable_id"]  # a missing field; explicit null is an invalid raw type
+    else:
+        row["stable_id"] = stable_id
+    if index is not None:
+        row["correction_index"] = index
+    _write_correction_record(finland, "official", row)
+    overlay = _correction_record("overlay")
+    overlay["stable_id"] = f"target#{index if index is not None else 0}"
+    _write_correction_record(finland, "overlay", overlay)
+    assert b"overlaid text" in _correct_synthetic_source()
+    assert corrigendum_records.load_official_records()[0]["stable_id"] == overlay["stable_id"]
+    row["source_pdf"] = ""
+    _write_correction_record(finland, "official", row)
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable, match="source_pdf"):
+        _correct_synthetic_source()
+
+
+@pytest.mark.parametrize("bad", (7, ["target#0"]))
+def test_malformed_official_identity_cannot_match_unresolvable_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bad,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    (finland / _RECORD_NAMES["source_defect"]).write_text("", encoding="utf-8")
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    skip = _correction_record("unresolvable")
+    skip["stable_id"] = str(bad)
+    _write_correction_record(finland, "unresolvable", skip)
+    official = _correction_record("official")
+    _write_correction_record(finland, "official", official)
+    assert b"official text" in _correct_synthetic_source()
+    official["stable_id"] = bad
+    _write_correction_record(finland, "official", official)
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable, match="stable_id"):
+        _correct_synthetic_source()
+
+
+@pytest.mark.parametrize("kind", ("official", "overlay"))
+@pytest.mark.parametrize("residual", ("empty", "same", "parse_error"))
+def test_extraction_residuals_still_validate_all_record_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, residual: str,
+) -> None:
+    finland = _synthetic_correction_root(tmp_path)
+    (finland / _RECORD_NAMES["source_defect"]).write_text("", encoding="utf-8")
+    monkeypatch.setenv("LAWVM_CANONICAL_DATA_ROOT", str(tmp_path))
+    row = _correction_record(kind)
+    patch = row if kind == "official" else row["patches"][0]
+    if residual == "empty":
+        patch["wrong_text"] = ""
+    elif residual == "same":
+        patch["correct_text"] = patch["wrong_text"]
+    elif kind == "official":
+        row["parse_error"] = "extractor could not read the text"
+    else:
+        patch["wrong_text"] = " "
+    _write_correction_record(finland, kind, row)
+    corrigendum.clear_misapplied_records()
+    assert _correct_synthetic_source() == b"<body><p>old text</p></body>"
+    if kind == "overlay":
+        assert any(r["reason"] == "FINLAND.CORRIGENDUM_RETRY_OVERLAY_EMPTY_PATCHES"
+                   for r in corrigendum.get_misapplied_records())
+    # A residual's index/expected count is still a record field: classification
+    # must not hide its malformed raw value.
+    field = "correction_index" if kind == "official" else "expected_apply_count"
+    (row if kind == "official" else patch)[field] = []
+    _write_correction_record(finland, kind, row)
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable, match=field):
+        _correct_synthetic_source()
+
+
+def test_source_defect_invalid_id_refuses_archived_source_after_warm_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.corpus_store import get_corpus_store
+
+    _read_2022_661()
+    xml = get_corpus_store(readonly=True).read_source("1995/1776")
+    assert xml is not None
+    finland = _canonical_root(tmp_path, monkeypatch)
+    wrong = b"ei saada sen vakuutema olevasta pantista"
+    correct = b"ei saada sen vakuutena olevasta pantista"
+    good = corrigendum.apply_amendment_source_corrections(xml, "1995/1776")
+    assert wrong not in good.source_bytes and correct in good.source_bytes
+    assert "body_patch/1995/1776/0" in good.body_patch_op_ids
+    path = finland / _RECORD_NAMES["source_defect"]
+    rows = yaml.safe_load(path.read_text(encoding="utf-8"))
+    selected = [row for row in rows if row["wrong_text"] == wrong.decode()]
+    assert len(selected) == 1
+    selected[0]["amendment_id"] = "1776/1995x"
+    path.unlink()
+    path.write_text(yaml.safe_dump(rows, allow_unicode=True), encoding="utf-8")
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable, match="amendment_id") as refused:
+        corrigendum.apply_amendment_source_corrections(xml, "1995/1776")
+    assert refused.value.path == path
 
 
 def _plan_2019_1497(*, strict: bool):

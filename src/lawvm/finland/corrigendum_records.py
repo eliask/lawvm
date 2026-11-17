@@ -1,7 +1,7 @@
 import json
 import os
 import stat
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -9,6 +9,11 @@ from typing import Any
 import yaml
 
 from lawvm.corpus_store import resolve_data_path
+from lawvm.finland.statute_id import (
+    StatuteIdError,
+    _source_doc_number_engine_id,
+    split_year_num,
+)
 
 # FI corrigendum data inputs.  Every default path resolves at call time through
 # ``resolve_data_path`` -- the same canonical ``data/`` root the farchive uses --
@@ -117,7 +122,9 @@ def _read_required_input(path: Path, *, effect: str) -> str:
         ) from exc
 
 
-def _load_required_jsonl_records(path: Path, *, effect: str) -> list[JsonRow]:
+def _load_required_jsonl_records(
+    path: Path, *, effect: str, validate: Callable[[JsonRow, Path, str], None],
+) -> list[JsonRow]:
     records: list[JsonRow] = []
     for line_no, line in enumerate(_read_required_input(path, effect=effect).splitlines(), 1):
         if not line.strip():
@@ -132,11 +139,14 @@ def _load_required_jsonl_records(path: Path, *, effect: str) -> list[JsonRow]:
             raise FiRequiredDataInputUnusable(
                 path=path, reason=f"line {line_no}: expected a JSON object"
             )
+        validate(row, path, f"line {line_no}")
         records.append(row)
     return records
 
 
-def load_required_yaml_records(path: Path, *, effect: str) -> list[JsonRow]:
+def _load_required_yaml_records(
+    path: Path, *, effect: str, validate: Callable[[JsonRow, Path, str], None],
+) -> list[JsonRow]:
     """Decode required YAML once; an empty document explicitly has no rows."""
     text = _read_required_input(path, effect=effect)
     try:
@@ -147,20 +157,146 @@ def load_required_yaml_records(path: Path, *, effect: str) -> list[JsonRow]:
         ) from exc
     if raw is None:
         return []
-    if not isinstance(raw, list) or any(not isinstance(row, dict) for row in raw):
+    if not isinstance(raw, list):
         raise FiRequiredDataInputUnusable(path=path, reason="expected a YAML list of mappings")
+    for index, row in enumerate(raw, 1):
+        if not isinstance(row, dict):
+            raise FiRequiredDataInputUnusable(
+                path=path, reason=f"record {index}: expected a YAML mapping"
+            )
+        validate(row, path, f"record {index}")
     return raw
 
 
-def require_record_text_fields(
-    row: JsonRow, *, fields: tuple[str, ...], path: Path, record: int,
-    optional_fields: tuple[str, ...] = (),
+def _field_error(path: Path, position: str, field: str, reason: str) -> FiRequiredDataInputUnusable:
+    return FiRequiredDataInputUnusable(path=path, reason=f"{position}: {field}: {reason}")
+
+
+def _text_field(
+    row: JsonRow, field: str, path: Path, position: str, *,
+    optional: bool = False, nullable: bool = False, nonempty: bool = False,
 ) -> None:
-    for field in (*fields, *(name for name in optional_fields if name in row)):
-        if not isinstance(row.get(field), str):
-            raise FiRequiredDataInputUnusable(
-                path=path, reason=f"record {record}: expected text field {field!r}"
-            )
+    if optional and field not in row:
+        return
+    value = row.get(field)
+    if nullable and value is None:
+        return
+    if type(value) is not str or (nonempty and not value.strip()):
+        rule = "expected nonempty text" if nonempty else "expected text"
+        raise _field_error(path, position, field, rule)
+
+
+def _integer_field(
+    row: JsonRow, field: str, path: Path, position: str, *, minimum: int,
+) -> None:
+    if field in row and (type(row[field]) is not int or row[field] < minimum):
+        raise _field_error(path, position, field, f"expected an integer >= {minimum} (not bool)")
+
+
+def _boolean_field(row: JsonRow, field: str, path: Path, position: str) -> None:
+    if field in row and type(row[field]) is not bool:
+        raise _field_error(path, position, field, "expected a boolean")
+
+
+def correction_amendment_id(value: str) -> str:
+    """Bind correction IDs using the canonical FI source-ID parser in full.
+
+    Keep the correction corpus's existing modern-year binding: prefer the
+    publisher ordering when its year is 1900..2050, otherwise the engine
+    ordering. This preserves both 1776/1995 and 2015/1752. Lexical validity
+    belongs to the exact publisher-ID parser, not the permissive normalizer.
+    """
+    try:
+        publisher_id = _source_doc_number_engine_id(value.strip())
+    except StatuteIdError:
+        publisher_id = None
+    if publisher_id is not None and 1900 <= int(publisher_id.split("/")[0]) <= 2050:
+        return publisher_id
+    parts = split_year_num(value)
+    if parts is None:
+        raise StatuteIdError("expected a complete Finnish statute ID")
+    year, number = parts
+    engine_id = _source_doc_number_engine_id(f"{number}/{year}")
+    if engine_id != value.strip():
+        raise StatuteIdError("expected an exact year/number ID without internal whitespace")
+    if not 1900 <= int(year) <= 2050:
+        raise StatuteIdError("cannot bind correction amendment outside the supported 1900..2050 year range")
+    return engine_id
+
+
+def _amendment_field(
+    row: JsonRow, path: Path, position: str, *, optional: bool = False,
+) -> None:
+    _text_field(row, "amendment_id", path, position, optional=optional, nonempty=True)
+    if optional and "amendment_id" not in row:
+        return
+    try:
+        correction_amendment_id(row["amendment_id"])
+    except ValueError as exc:
+        raise _field_error(path, position, "amendment_id", f"cannot bind statute ID: {exc}") from exc
+
+
+def _validate_official_record(
+    row: JsonRow, path: Path, position: str, *, require_extraction: bool,
+) -> None:
+    # Validate all replay/matching/ordering fields before deriving stable_id.
+    # Empty extracted text and parse_error are extraction residuals, not bad
+    # record shapes. Audit extraction payloads remain evidence, not patches.
+    _amendment_field(row, path, position)
+    for field in ("correction_type", "wrong_text", "correct_text"):
+        _text_field(row, field, path, position, optional=not require_extraction)
+    for field in ("stable_id", "source_pdf", "statute_id", "location_desc", "extraction_source", "lang"):
+        _text_field(row, field, path, position, optional=True)
+    for field in ("parse_error", "date_published"):
+        _text_field(row, field, path, position, optional=True, nullable=True)
+    _integer_field(row, "correction_index", path, position, minimum=0)
+    if not row.get("stable_id", "").strip() and not row.get("source_pdf", "").strip():
+        raise _field_error(path, position, "source_pdf", "expected nonempty text to derive missing stable_id")
+
+
+def _validate_retry_overlay_record(row: JsonRow, path: Path, position: str) -> None:
+    _amendment_field(row, path, position)
+    _text_field(row, "stable_id", path, position, nonempty=True)
+    for field in ("rule_id", "family", "source_pdf_witness", "correction_type", "verified_at"):
+        _text_field(row, field, path, position, optional=True)
+    _boolean_field(row, "span_verified", path, position)
+    patches = row.get("patches")
+    if type(patches) is not list or not patches:
+        raise _field_error(path, position, "patches", "expected a nonempty list of mappings")
+    for index, patch in enumerate(patches, 1):
+        patch_position = f"{position}, patches[{index}]"
+        if type(patch) is not dict:
+            raise _field_error(path, position, f"patches[{index}]", "expected a mapping")
+        for field in ("wrong_text", "correct_text"):
+            _text_field(patch, field, path, patch_position)
+        # Check even a text-shaped non-executable patch's other fields before
+        # the runtime classifies it as an extraction residual.
+        _integer_field(patch, "expected_apply_count", path, patch_position, minimum=1)
+
+
+def _validate_unresolvable_record(row: JsonRow, path: Path, position: str) -> None:
+    _text_field(row, "stable_id", path, position, nonempty=True)
+    _amendment_field(row, path, position, optional=True)
+    for field in ("rule_id", "source_pdf_witness", "correction_type", "verified_at"):
+        _text_field(row, field, path, position, optional=True)
+    evidence = row.get("evidence")
+    if type(evidence) is not dict:
+        raise _field_error(path, position, "evidence", "expected a mapping")
+    _text_field(evidence, "kind", path, f"{position}: evidence", nonempty=True)
+    _text_field(evidence, "detail", path, f"{position}: evidence", optional=True)
+    _boolean_field(evidence, "alternative_pit_filter", path, f"{position}: evidence")
+    _boolean_field(row, "manual_review_required", path, position)
+
+
+def _validate_source_defect_record(row: JsonRow, path: Path, position: str) -> None:
+    _amendment_field(row, path, position)
+    for field in ("wrong_text", "correct_text"):
+        _text_field(row, field, path, position, nonempty=True)
+    if row["wrong_text"].strip() == row["correct_text"].strip():
+        raise _field_error(path, position, "correct_text", "must differ from wrong_text")
+    for field in ("correction_type", "notes"):
+        _text_field(row, field, path, position, optional=True)
+    _integer_field(row, "expected_apply_count", path, position, minimum=1)
 
 
 _OFFICIAL_FIELDS = [
@@ -466,18 +602,25 @@ def _merge_official_and_adjudications(
     return combined
 
 
-def load_official_records(path: Path | None = None) -> list[JsonRow]:
-    """Load official corrigendum rows; REQUIRED -- absent refuses by name."""
+def load_official_records(
+    path: Path | None = None, *, require_extraction: bool = False,
+) -> list[JsonRow]:
+    """Read checked official records, including unextracted tool-side evidence.
+
+    Replay requires the three extraction fields. Tooling can also read records
+    awaiting extraction; every present field has the same raw validation.
+    """
     target = Path(path) if path is not None else default_official_records_path()
-    records = _load_required_jsonl_records(target, effect=OFFICIAL_ABSENT_EFFECT)
-    for index, row in enumerate(records, 1):
-        try:
-            int(row.get("correction_index") or 0)
-            row["stable_id"] = str(row.get("stable_id") or _stable_id(row))
-        except (TypeError, ValueError) as exc:
-            raise FiRequiredDataInputUnusable(
-                path=target, reason=f"record {index}: invalid correction_index: {exc}"
-            ) from exc
+
+    def validate(row: JsonRow, source: Path, position: str) -> None:
+        _validate_official_record(row, source, position, require_extraction=require_extraction)
+
+    records = _load_required_jsonl_records(
+        target, effect=OFFICIAL_ABSENT_EFFECT, validate=validate,
+    )
+    for row in records:
+        if not row.get("stable_id", "").strip():
+            row["stable_id"] = f"{row['source_pdf'].strip()}#{row.get('correction_index', 0)}"
     return records
 
 
@@ -554,7 +697,16 @@ def load_retry_overlay_records(path: Path | None = None) -> list[JsonRow]:
     --update`` merging new candidates) operate on the canonical schema.
     """
     target = Path(path) if path is not None else default_retry_overlays_path()
-    return _load_required_jsonl_records(target, effect=RETRY_OVERLAYS_ABSENT_EFFECT)
+    records = _load_required_jsonl_records(
+        target, effect=RETRY_OVERLAYS_ABSENT_EFFECT, validate=_validate_retry_overlay_record,
+    )
+    seen: set[str] = set()
+    for index, row in enumerate(records, 1):
+        stable_id = row["stable_id"].strip()
+        if stable_id in seen:
+            raise _field_error(target, f"record {index}", "stable_id", f"duplicate overlay target {stable_id!r}")
+        seen.add(stable_id)
+    return records
 
 
 def write_retry_overlay_records(records: list[JsonRow], path: Path | None = None) -> Path:
@@ -743,19 +895,17 @@ def load_unresolvable_overrides(path: Path | None = None) -> list[JsonRow]:
     An empty document has no records.
     """
     target = Path(path) if path is not None else default_unresolvable_overrides_path()
-    records = load_required_yaml_records(target, effect=UNRESOLVABLE_ABSENT_EFFECT)
-    for index, entry in enumerate(records, 1):
-        stable_id = entry.get("stable_id")
-        evidence = entry.get("evidence")
-        if (
-            not isinstance(stable_id, str) or not stable_id.strip()
-            or not isinstance(evidence, dict)
-            or not isinstance(evidence.get("kind"), str) or not evidence["kind"].strip()
-        ):
-            raise FiRequiredDataInputUnusable(
-                path=target, reason=f"record {index}: expected stable_id and evidence.kind text"
-            )
-    return records
+    return _load_required_yaml_records(
+        target, effect=UNRESOLVABLE_ABSENT_EFFECT, validate=_validate_unresolvable_record,
+    )
+
+
+def load_source_defect_records(path: Path | None = None) -> list[JsonRow]:
+    """Read fully checked source-defect fixes before amendment matching."""
+    target = Path(path) if path is not None else default_source_defect_fixes_path()
+    return _load_required_yaml_records(
+        target, effect=SOURCE_DEFECT_ABSENT_EFFECT, validate=_validate_source_defect_record,
+    )
 
 
 def load_unresolvable_overlay_stable_ids(path: Path | None = None) -> set[str]:
