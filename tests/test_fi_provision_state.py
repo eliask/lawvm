@@ -1,5 +1,6 @@
 import hashlib
 import json
+from pathlib import Path
 import subprocess
 from types import MappingProxyType, SimpleNamespace
 
@@ -608,13 +609,16 @@ def test_operation_source_locator_rejects_duplicate_markup_split_quote_container
 
 
 def test_lawvm_code_identity_ignores_untracked_files(monkeypatch) -> None:
+    from lawvm import provision_state_response
+
     calls: list[tuple[str, ...]] = []
 
     def fake_run(args, **kwargs):
         command = tuple(str(part) for part in args)
         calls.append(command)
-        if "rev-parse" in command and "--is-inside-work-tree" in command:
-            return subprocess.CompletedProcess(command, 0, stdout="true\n", stderr="")
+        if "rev-parse" in command and "--show-toplevel" in command:
+            root = Path(provision_state_response.__file__).resolve().parents[2]
+            return subprocess.CompletedProcess(command, 0, stdout=str(root) + "\n", stderr="")
         if "rev-parse" in command and "HEAD" in command:
             return subprocess.CompletedProcess(command, 0, stdout="a" * 40 + "\n", stderr="")
         if "status" in command:
@@ -632,10 +636,13 @@ def test_lawvm_code_identity_ignores_untracked_files(monkeypatch) -> None:
 
 
 def test_lawvm_code_identity_marks_tracked_changes_dirty(monkeypatch) -> None:
+    from lawvm import provision_state_response
+
     def fake_run(args, **kwargs):
         command = tuple(str(part) for part in args)
-        if "rev-parse" in command and "--is-inside-work-tree" in command:
-            return subprocess.CompletedProcess(command, 0, stdout="true\n", stderr="")
+        if "rev-parse" in command and "--show-toplevel" in command:
+            root = Path(provision_state_response.__file__).resolve().parents[2]
+            return subprocess.CompletedProcess(command, 0, stdout=str(root) + "\n", stderr="")
         if "rev-parse" in command and "HEAD" in command:
             return subprocess.CompletedProcess(command, 0, stdout="b" * 40 + "\n", stderr="")
         if "status" in command:
@@ -648,6 +655,42 @@ def test_lawvm_code_identity_marks_tracked_changes_dirty(monkeypatch) -> None:
 
     assert identity["git_dirty"] == "true"
     assert identity["build_id"] == "git:" + "b" * 40 + "+dirty"
+
+
+@pytest.mark.parametrize("own_checkout", [True, False])
+def test_public_provision_state_identity_names_the_loaded_checkout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, own_checkout: bool,
+) -> None:
+    from lawvm import provision_state_response
+
+    checkout = tmp_path / "parent" / "isolated"
+    monkeypatch.setattr(
+        provision_state_response, "__file__",
+        str(checkout / "src" / "lawvm" / "provision_state_response.py"),
+    )
+
+    def fake_run(args, **kwargs):
+        command = tuple(str(part) for part in args)
+        if "--show-toplevel" in command:
+            stdout = str(checkout if own_checkout else checkout.parent) + "\n"
+        elif "HEAD" in command:
+            stdout = ("a" if command[2] == str(checkout) else "b") * 40 + "\n"
+        elif "status" in command:
+            stdout = ""
+        else:
+            raise AssertionError(f"unexpected subprocess command: {command!r}")
+        return subprocess.CompletedProcess(command, 0, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(provision_state_response.subprocess, "run", fake_run)
+    payload = resolve_provision_state(
+        statute_id="ukpga/2000/1", jurisdiction="uk",
+        provision="section:1", as_of="2024-01-01",
+    )
+
+    assert payload["engine"]["repository"] == "isolated"
+    assert payload["engine"]["git_commit"] == ("a" * 40 if own_checkout else "")
+    assert payload["engine"]["build_id"] == ("git:" + "a" * 40 if own_checkout else "")
+    assert payload["engine"]["git_dirty"] == ("false" if own_checkout else "unknown")
 
 
 def test_operation_source_witness_char_span_uses_raw_text_boundary_trim() -> None:

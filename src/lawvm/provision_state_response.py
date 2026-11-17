@@ -4456,15 +4456,15 @@ def _sha256_text(text: str) -> str:
 
 
 def _lawvm_code_identity() -> dict[str, str]:
-    repo_root = Path(__file__).resolve().parents[3]
+    repo_root = Path(__file__).resolve().parents[2]
     inside = subprocess.run(
-        ("git", "-C", str(repo_root), "rev-parse", "--is-inside-work-tree"),
+        ("git", "-C", str(repo_root), "rev-parse", "--show-toplevel"),
         check=False,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
     )
-    if inside.returncode != 0 or inside.stdout.strip() != "true":
+    if inside.returncode != 0 or inside.stdout.strip() != str(repo_root):
         return {
             "repository": repo_root.name,
             "git_commit": "",
