@@ -9,17 +9,19 @@ Two disjoint owners contribute here:
 
 A binding is admitted only when the atom text equals the complete checked span
 or heading. The binding stores contribution-relative source offsets separately
-from whole-atom offsets. No partial span is consumed. The sec_6
-``edellyttäen`` condition is deliberately not bound: it is a real condition,
-not an inline ownership defect.
+from whole-atom offsets. No partial span is consumed. A surface condition
+does not establish temporal or genesis-grouping irrelevance.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
 
 from lawvm.finland.enactment_genesis.account import PlainSectionContentAccount
+from lawvm.finland.enactment_genesis.account import PlainSectionContentContribution
+from lawvm.finland.enactment_genesis.account import FinlandEnactmentGenesisComputation
+from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+    AtomDispositionRow,
+    CoverageAtom,
+)
 from lawvm.finland.enactment_genesis.original_section_construction import (
     read_rich_section_source,
 )
@@ -38,21 +40,11 @@ from lawvm.finland.exact_source_topology.syntax import FinlandFrozenSyntaxUnit
 from lawvm.finland.original_enactment_source_completeness.content_families import (
     InlinePreservedParagraphContribution,
     SourceSpanRole,
+    SourceTextSpan,
     inline_from_subsection,
 )
 from lawvm.substrate.roots import leaf_hash
-
-if TYPE_CHECKING:
-    from lawvm.finland.enactment_genesis.account import (
-        FinlandEnactmentGenesisComputation,
-    )
-    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        AtomDispositionRow,
-        CoverageAtom,
-    )
-    from lawvm.finland.enactment_genesis.request import (
-        FinlandEnactmentGenesisRequest,
-    )
+from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
 
 
 _BINDING_DOMAIN = "fi.fpcp.inline_source_binding.v1"
@@ -64,9 +56,12 @@ _RICH_OWNER = "rich_section"
 
 
 @dataclass(frozen=True, slots=True)
-class _InlineOwner:
+class _SourceScopeOwner:
+    revision_id: str
     section_eid: str
-    contribution: InlinePreservedParagraphContribution
+    section_occurrence_id: str
+    family_id: str
+    spans: tuple[SourceTextSpan, ...]
     owner_kind: str
     owner_root: str
     heading_unit_id: str | None
@@ -167,6 +162,20 @@ def _mapped_plain_occurrences(
     return {key: frozenset(values) for key, values in mapped.items()}
 
 
+def _plain_contributions_by_slot(
+    plain: PlainSectionContentAccount,
+) -> dict[tuple[str, str], PlainSectionContentContribution]:
+    """Index plain ownership by the exact revision and section occurrence."""
+    by_slot: dict[tuple[str, str], PlainSectionContentContribution] = {}
+    for row in plain.contributions:
+        slot = (row.revision_id, row.source_section_occurrence_id)
+        previous = by_slot.get(slot)
+        if previous is not None and previous != row:
+            raise ValueError("plain section contributions have conflicting source slots")
+        by_slot[slot] = row
+    return by_slot
+
+
 def _attempt_indices(
     request: FinlandEnactmentGenesisRequest,
 ) -> tuple[_AttemptIndex, ...]:
@@ -190,12 +199,12 @@ def _attempt_indices(
 def _plain_inline_owners(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
-) -> tuple[_InlineOwner, ...]:
+) -> tuple[_SourceScopeOwner, ...]:
     """Only sections the plain bank already owns. Never mixed with rich."""
     plain = genesis.elaboration.account.plain_section_content
-    plain_by_eid = {row.source_section_eid: row for row in plain.contributions}
+    plain_by_slot = _plain_contributions_by_slot(plain)
     mapped = _mapped_plain_occurrences(plain)
-    owners: list[_InlineOwner] = []
+    owners: list[_SourceScopeOwner] = []
     for index in _attempt_indices(request):
         for occurrence in index.attempt.occurrences:
             if (
@@ -204,7 +213,9 @@ def _plain_inline_owners(
                 or occurrence.source_eid is None
             ):
                 continue
-            plain_row = plain_by_eid.get(occurrence.source_eid)
+            plain_row = plain_by_slot.get(
+                (index.attempt.revision_id, occurrence.occurrence_id)
+            )
             if plain_row is None:
                 continue
             allowed = mapped.get(plain_row.contribution_key, frozenset())
@@ -224,9 +235,12 @@ def _plain_inline_owners(
                     and inline.paragraph_occurrence_id in allowed
                 ):
                     owners.append(
-                        _InlineOwner(
+                        _SourceScopeOwner(
+                            revision_id=index.attempt.revision_id,
                             section_eid=occurrence.source_eid,
-                            contribution=inline,
+                            section_occurrence_id=inline.section_occurrence_id,
+                            family_id=inline.family_id,
+                            spans=inline.spans,
                             owner_kind=_PLAIN_OWNER,
                             owner_root=plain_row.content_value_root,
                             heading_unit_id=None,
@@ -238,20 +252,22 @@ def _plain_inline_owners(
 def _rich_inline_owners(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
-) -> tuple[_InlineOwner, ...]:
+) -> tuple[_SourceScopeOwner, ...]:
     """Only sections the plain bank does not own. Never mixed with plain."""
-    plain_eids = {
-        row.source_section_eid
-        for row in genesis.elaboration.account.plain_section_content.contributions
-    }
-    owners: list[_InlineOwner] = []
+    plain_by_slot = _plain_contributions_by_slot(
+        genesis.elaboration.account.plain_section_content
+    )
+    owners: list[_SourceScopeOwner] = []
     for index in _attempt_indices(request):
         for occurrence in index.attempt.occurrences:
             if (
                 occurrence.local_name != SECTION_LOCAL_NAME
                 or occurrence.namespace_uri not in POSITIVE_ELEMENT_NAMESPACES
                 or occurrence.source_eid is None
-                or occurrence.source_eid in plain_eids
+                or (
+                    index.attempt.revision_id,
+                    occurrence.occurrence_id,
+                ) in plain_by_slot
             ):
                 continue
             source = read_rich_section_source(
@@ -275,9 +291,12 @@ def _rich_inline_owners(
                 },
             )
             owners.append(
-                _InlineOwner(
+                _SourceScopeOwner(
+                    revision_id=index.attempt.revision_id,
                     section_eid=occurrence.source_eid,
-                    contribution=source.contribution,
+                    section_occurrence_id=source.contribution.section_occurrence_id,
+                    family_id=source.contribution.family_id,
+                    spans=source.contribution.spans,
                     owner_kind=_RICH_OWNER,
                     owner_root=owner_root,
                     heading_unit_id=(
@@ -288,9 +307,11 @@ def _rich_inline_owners(
     return tuple(owners)
 
 
+
+
 def _build_evidence(
     request: FinlandEnactmentGenesisRequest,
-    owners: tuple[_InlineOwner, ...],
+    owners: tuple[_SourceScopeOwner, ...],
 ) -> tuple[InlineSourceBinding, ...]:
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         CoverageChannel,
@@ -300,12 +321,12 @@ def _build_evidence(
 
     atoms = reconstruct_coverage_atoms(request)
     atom_by_slot = {
-        (atom.unit_id, str(atom.channel)): atom for atom in atoms
+        (atom.revision_id, atom.unit_id, str(atom.channel)): atom
+        for atom in atoms
     }
     bindings: dict[str, InlineSourceBinding] = {}
     for owner in owners:
-        contribution = owner.contribution
-        for span in contribution.spans:
+        for span in owner.spans:
             if span.role is SourceSpanRole.TAIL:
                 channel = CoverageChannel.ELEMENT_TAIL
                 owner_role = "inline_tail"
@@ -321,7 +342,9 @@ def _build_evidence(
                 )
             else:
                 continue
-            atom = atom_by_slot.get((span.syntax_unit_id, str(channel)))
+            atom = atom_by_slot.get(
+                (owner.revision_id, span.syntax_unit_id, str(channel))
+            )
             if atom is None:
                 continue
             text = _atom_text(request, atom)
@@ -340,7 +363,11 @@ def _build_evidence(
         if owner.heading_unit_id is None:
             continue
         heading_atom = atom_by_slot.get(
-            (owner.heading_unit_id, str(CoverageChannel.ELEMENT_TEXT))
+            (
+                owner.revision_id,
+                owner.heading_unit_id,
+                str(CoverageChannel.ELEMENT_TEXT),
+            )
         )
         if heading_atom is None or heading_atom.section_eid != owner.section_eid:
             continue
@@ -372,7 +399,7 @@ def _build_evidence(
 def _make_binding(
     *,
     atom: CoverageAtom,
-    owner: _InlineOwner,
+    owner: _SourceScopeOwner,
     owner_role: str,
     channel: str,
     source_span_start: int,
@@ -382,8 +409,8 @@ def _make_binding(
     return InlineSourceBinding(
         revision_id=atom.revision_id,
         section_eid=owner.section_eid,
-        section_occurrence_id=owner.contribution.section_occurrence_id,
-        family_id=owner.contribution.family_id,
+        section_occurrence_id=owner.section_occurrence_id,
+        family_id=owner.family_id,
         owner_kind=owner.owner_kind,
         owner_root=owner.owner_root,
         owner_role=owner_role,
@@ -398,8 +425,8 @@ def _make_binding(
         binding_root=_binding_root(
             revision_id=atom.revision_id,
             section_eid=owner.section_eid,
-            section_occurrence_id=owner.contribution.section_occurrence_id,
-            family_id=owner.contribution.family_id,
+            section_occurrence_id=owner.section_occurrence_id,
+            family_id=owner.family_id,
             owner_kind=owner.owner_kind,
             owner_root=owner.owner_root,
             owner_role=owner_role,
@@ -500,8 +527,7 @@ def apply_inline_source_scope_overlay(
         if (
             atom is None
             or binding is None
-            or row.disposition
-            not in (
+            or row.disposition not in (
                 AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
                 AtomDispositionKind.RESIDUAL_UNCONSUMED,
             )
@@ -519,11 +545,9 @@ def apply_inline_source_scope_overlay(
         elif row.relation_id == TEMPORAL_APPLICABILITY_POPULATION:
             if not _observe_meta_clauses(text):
                 rule_id = FPCP_IRREL_PLAIN_BODY_NO_META_CLAUSE_V1
-        elif (
-            row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
-            and _first_cue_hit(row.atom_id, text) is None
-        ):
-            rule_id = FPCP_IRREL_PLAIN_BODY_NO_GROUPING_CUE_V1
+        elif row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION:
+            if _first_cue_hit(row.atom_id, text) is None:
+                rule_id = FPCP_IRREL_PLAIN_BODY_NO_GROUPING_CUE_V1
         if rule_id is None:
             rows.append(row)
             continue
@@ -545,7 +569,6 @@ def apply_inline_source_scope_overlay(
                 consumed_span_start=None,
                 consumed_span_end=None,
                 witness_root=witness,
-                retained_classification=None,
             )
         )
     return rows

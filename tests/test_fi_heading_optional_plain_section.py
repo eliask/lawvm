@@ -1,5 +1,7 @@
 """Heading-optional plain-section profile for original provisions."""
 
+from dataclasses import replace
+
 import pytest
 
 from lawvm.corpus_store import get_corpus_store
@@ -26,6 +28,8 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     GENESIS_GROUPING_DEPENDENCY_POPULATION,
     TEMPORAL_APPLICABILITY_POPULATION,
     AtomDispositionKind,
+    CoverageAtom,
+    CoverageChannel,
     FragmentProgrammeClaimOutcome,
     FpcpCheckViolation,
     TemporalExpressionKind,
@@ -38,6 +42,7 @@ from lawvm.finland.enactment_genesis.rich_inline_source_scope import (
     produce_plain_inline_source_scope_evidence,
     produce_rich_inline_source_scope_evidence,
 )
+from lawvm.finland.enactment_genesis import rich_inline_source_scope as source_scope
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
     FragmentCompositionOutcome,
     check_finland_body_fragment_composition,
@@ -48,6 +53,7 @@ from lawvm.finland.enactment_genesis.interpretation_check import (
 from lawvm.finland.enactment_genesis.request import (
     FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
     FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+    FinlandEnactmentGenesisRequest,
     make_enactment_genesis_request,
 )
 from lawvm.finland.enactment_genesis.original_source_scope import (
@@ -72,6 +78,10 @@ from lawvm.finland.original_enactment_source_completeness.universe import (
 )
 from lawvm.finland.source_model import content_digest_witness
 from lawvm.finland.transparent_store import TransparentCorpusStore
+from lawvm.finland.original_enactment_source_completeness.content_families import (
+    SourceSpanRole,
+    SourceTextSpan,
+)
 from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
     WholeWorkOriginalConsumptionStatus,
     WholeWorkOriginalWithholdReason,
@@ -798,7 +808,7 @@ def test_2022_1169_plain_scope_applies_fixed_date_commencement_grouping_lemma() 
     )
 
 
-def test_2022_1169_rich_inline_scope_consumes_only_cue_free_atoms() -> None:
+def test_2022_1169_rich_inline_scope_preserves_condition_residual() -> None:
     request = _request("2022/1169", FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1)
     composition = body.compute_finland_body_fragment_composition(request)
     assert composition.fpcp is not None
@@ -850,12 +860,24 @@ def test_2022_1169_rich_inline_scope_consumes_only_cue_free_atoms() -> None:
         and row.disposition.name.startswith("RESIDUAL")
     ]
     assert len(grouping_residuals) == 1
-    residual = grouping_residuals[0]
-    assert residual.residual_id == "fpcp_cue_directed_dependency_edellyttaen_v1"
+    condition = grouping_residuals[0]
+    assert condition.residual_id == "fpcp_cue_directed_dependency_edellyttaen_v1"
     atom = next(
-        row for row in account.coverage_atoms if row.atom_id == residual.atom_id
+        row for row in account.coverage_atoms if row.atom_id == condition.atom_id
     )
     assert atom.section_eid == "sec_6"
+    assert not any(row.atom_id == atom.atom_id for row in evidence.bindings)
+    # Attachment alone proves no applicability or grouping fact. The local
+    # condition and the repeal of another work both retain their residuals.
+    remaining = [
+        row for row in account.atom_dispositions
+        if row.disposition.name.startswith("RESIDUAL")
+    ]
+    assert len(remaining) == 2
+    assert {
+        a.section_eid for a in account.coverage_atoms
+        if a.atom_id in {row.atom_id for row in remaining}
+    } == {"sec_6", "sec_16"}
 
     from dataclasses import replace
 
@@ -908,3 +930,252 @@ def test_2022_1169_rich_handoff_reaches_checked_origin_consumer() -> None:
         result.withhold_reason
         is WholeWorkOriginalWithholdReason.CHECKED_ORIGIN_UNQUALIFIED
     )
+
+
+
+
+def test_prerequisite_on_delegated_commencement_remains_grouping_residual() -> None:
+    """A controlled source mutation reaches the real FPCP receiver.
+
+    Unique POWER attachment is a surface fact even when the action decides
+    commencement. It cannot supply a no-genesis-edge disposition.
+    """
+    request = _request("2022/1169", FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1)
+    composition = body.compute_finland_body_fragment_composition(request)
+    source = _source_bytes_from_request(request)
+    assert source is not None
+    syntax = request.revision_syntax_bindings[0].syntax
+    assert syntax is not None
+    texts = (unit.text for unit in index_syntax_units(syntax).values())
+    condition = next(
+        text for text in texts
+        if text is not None and "edellyttäen, että asukastoimikunta" in text
+    )
+    assert source.count(condition.encode()) == 1
+    delegated = (
+        "Valtioneuvosto päättää lain voimaantulosta edellyttäen, että "
+        "valmiudet ovat olemassa."
+    )
+    hostile = _request(
+        "2022/1169", FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+        payload_override=source.replace(condition.encode(), delegated.encode()),
+    )
+    result = body.compute_finland_body_fragment_composition(hostile)
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import _atom_text
+    from lawvm.finland.legal_surface.condition_exception_parse import (
+        ATTACH_RESOLVED, parse_condition_exception_sentence,
+    )
+    surface = parse_condition_exception_sentence(delegated)
+    assert len(surface.cores) == 1 and len(surface.qualifiers) == 1
+    assert surface.qualifiers[0].attachment_status == ATTACH_RESOLVED
+    assert result.fpcp is not None
+    atom = next(
+        row for row in result.fpcp.account.coverage_atoms
+        if _atom_text(hostile, row) == delegated
+    )
+    disposition = next(
+        row for row in result.fpcp.account.atom_dispositions
+        if row.atom_id == atom.atom_id
+        and row.relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION
+    )
+    assert disposition.disposition is AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE
+    assert disposition.irrelevance_rule_id is None
+    assert result.outcome is FragmentCompositionOutcome.WITHHELD
+
+
+def test_plain_inline_owner_requires_exact_revision_occurrence_and_namespace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _request(
+        "2022/1169",
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+    )
+    genesis = compute_finland_enactment_genesis(request)
+    indexes = source_scope._attempt_indices(request)
+    assert len(indexes) == 1
+    base = indexes[0]
+    section = next(
+        occurrence
+        for occurrence in base.attempt.occurrences
+        if occurrence.source_eid == "sec_2"
+    )
+    contribution = next(
+        row
+        for row in genesis.elaboration.account.plain_section_content.contributions
+        if row.source_section_eid == "sec_2"
+    )
+    assert contribution.source_section_occurrence_id == section.occurrence_id
+
+    other_attempt = replace(
+        base.attempt,
+        revision_id=base.attempt.revision_id + ":other",
+    )
+    other = source_scope._AttemptIndex(
+        other_attempt,
+        base.by_id,
+        base.units,
+    )
+    foreign_section = replace(section, namespace_uri="urn:foreign:test")
+    foreign_occurrences = tuple(
+        foreign_section if row.occurrence_id == section.occurrence_id else row
+        for row in base.attempt.occurrences
+    )
+    foreign_attempt = replace(base.attempt, occurrences=foreign_occurrences)
+    foreign_by_id = dict(base.by_id)
+    foreign_by_id[section.occurrence_id] = foreign_section
+    foreign = source_scope._AttemptIndex(
+        foreign_attempt,
+        foreign_by_id,
+        base.units,
+    )
+    monkeypatch.setattr(
+        source_scope,
+        "_attempt_indices",
+        lambda _request: (base, other, foreign),
+    )
+
+    owners = source_scope._plain_inline_owners(request, genesis)
+
+    assert owners
+    assert {owner.revision_id for owner in owners} == {base.attempt.revision_id}
+    assert {owner.section_eid for owner in owners} == {"sec_2", "sec_4"}
+
+
+def test_rich_inline_owner_does_not_cross_revision_plain_slot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _request(
+        "2022/1169",
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+    )
+    genesis = compute_finland_enactment_genesis(request)
+    indexes = source_scope._attempt_indices(request)
+    assert len(indexes) == 1
+    base = indexes[0]
+    section = next(
+        occurrence
+        for occurrence in base.attempt.occurrences
+        if occurrence.source_eid == "sec_1"
+    )
+    plain = genesis.elaboration.account.plain_section_content
+    sample = plain.contributions[0]
+    other_revision = base.attempt.revision_id + ":other"
+    synthetic_plain_row = replace(
+        sample,
+        revision_id=other_revision,
+        source_section_eid=section.source_eid or "",
+        source_section_occurrence_id=section.occurrence_id,
+    )
+    synthetic_plain = replace(
+        plain,
+        contributions=plain.contributions + (synthetic_plain_row,),
+    )
+    synthetic_account = replace(
+        genesis.elaboration.account,
+        plain_section_content=synthetic_plain,
+    )
+    synthetic_elaboration = replace(
+        genesis.elaboration,
+        account=synthetic_account,
+    )
+    synthetic_genesis = replace(genesis, elaboration=synthetic_elaboration)
+    other_attempt = replace(base.attempt, revision_id=other_revision)
+    other = source_scope._AttemptIndex(
+        other_attempt,
+        base.by_id,
+        base.units,
+    )
+    monkeypatch.setattr(
+        source_scope,
+        "_attempt_indices",
+        lambda _request: (base, other),
+    )
+
+    owners = source_scope._rich_inline_owners(request, synthetic_genesis)
+
+    assert any(
+        owner.revision_id == base.attempt.revision_id
+        and owner.section_eid == "sec_1"
+        for owner in owners
+    )
+    assert not any(
+        owner.revision_id == other_revision and owner.section_eid == "sec_1"
+        for owner in owners
+    )
+
+
+
+
+def test_source_scope_atom_lookup_keeps_revision_owner_and_heading_roots(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.finland.enactment_genesis.fragment_programme_claims as fpc
+
+    request = _request(
+        "2022/368",
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+    )
+    owner = source_scope._SourceScopeOwner(
+        revision_id="revision-a",
+        section_eid="sec-synthetic",
+        section_occurrence_id="occ-synthetic",
+        family_id="family-synthetic",
+        spans=(
+            SourceTextSpan(
+                span_id="host-span",
+                role=SourceSpanRole.HOST_TEXT,
+                order=0,
+                text="host-a",
+                char_start=0,
+                char_end=6,
+                paragraph_occurrence_id="paragraph",
+                syntax_unit_id="unit-host",
+                inline_occurrence_id=None,
+            ),
+        ),
+        owner_kind="rich_section",
+        owner_root="owner-root-a",
+        heading_unit_id="unit-heading",
+    )
+    atoms = tuple(
+        CoverageAtom(
+            atom_id=f"{revision}:{unit}",
+            revision_id=revision,
+            unit_id=unit,
+            channel=CoverageChannel.ELEMENT_TEXT,
+            section_eid="sec-synthetic",
+            text_digest="digest",
+            text_length=len(text),
+            atom_root=f"atom-root-{revision}-{unit}",
+        )
+        for revision in ("revision-a", "revision-b")
+        for unit, text in (("unit-host", "host-a"), ("unit-heading", "heading-a"))
+    )
+    text_by_atom_id = {
+        atom.atom_id: (
+            "host-a" if atom.unit_id == "unit-host" else "heading-a"
+        )
+        for atom in atoms
+    }
+
+    def fake_reconstruct(
+        _request: FinlandEnactmentGenesisRequest,
+    ) -> tuple[CoverageAtom, ...]:
+        return atoms
+
+    def fake_atom_text(
+        _request: FinlandEnactmentGenesisRequest,
+        atom: CoverageAtom,
+    ) -> str:
+        return text_by_atom_id[atom.atom_id]
+
+    monkeypatch.setattr(fpc, "reconstruct_coverage_atoms", fake_reconstruct)
+    monkeypatch.setattr(fpc, "_atom_text", fake_atom_text)
+
+    bindings = source_scope._build_evidence(request, (owner,))
+
+    assert len(bindings) == 2
+    assert {binding.revision_id for binding in bindings} == {"revision-a"}
+    assert {binding.owner_root for binding in bindings} == {"owner-root-a"}
+    assert {binding.text for binding in bindings} == {"host-a", "heading-a"}
+    assert all(binding.atom_id.startswith("revision-a:") for binding in bindings)
