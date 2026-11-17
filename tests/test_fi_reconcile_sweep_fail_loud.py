@@ -18,15 +18,30 @@ def test_replay_failure_retains_typed_witness(monkeypatch) -> None:
 
 
 def test_section_failure_retains_typed_witness(monkeypatch) -> None:
+    runtime = object()
+    seen_runtimes = []
+
+    def _fail_reconcile(**kwargs):
+        seen_runtimes.append(kwargs["runtime"])
+        raise RuntimeError("section failed")
+
     monkeypatch.setattr(
         sweep,
         "reconcile_provision",
-        lambda **kwargs: (_ for _ in ()).throw(RuntimeError("section failed")),
+        _fail_reconcile,
     )
     result = sweep.StatuteSweepResult("2020/1", 2, "2026-01-01")
 
-    sweep._reconcile_sections(result, "2020/1", ["section:1"], "2026-01-01", "in_force")
+    sweep._reconcile_sections(
+        result,
+        "2020/1",
+        ["section:1"],
+        "2026-01-01",
+        "in_force",
+        runtime,
+    )
 
+    assert seen_runtimes == [runtime]
     assert result.failures[0].rule_id == "lawvm_reconcile_sweep_section_failed"
     assert result.failures[0].locator == "section:1"
     assert result.diverging[0]["failure"]["rule_id"] == "lawvm_reconcile_sweep_section_failed"

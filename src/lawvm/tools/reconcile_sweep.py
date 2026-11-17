@@ -4,9 +4,8 @@ This is the corpus-scale generalization of the single-statute reconcile mode
 (`lawvm reconcile <statute>` with no selector). It iterates the Finland statute
 corpus, runs replay-L1 vs oracle-L1 per section, and produces a RANKED
 divergence report — the mechanical analogue of an audit that falsifies its own
-claims: most sections AGREE (replay reproduces the consolidated text); the
-sections that DISAGREE are the signal, and ranking them surfaces where replay or
-the oracle is wrong.
+claims: sections that DISAGREE are the signal, and ranking them surfaces where
+replay or the oracle is wrong.
 
 Selection: the full corpus (~60k statutes) is too slow to reconcile section by
 section in one pass, so by default the sweep samples the highest-amendment-count
@@ -521,10 +520,15 @@ def main(args: Any) -> None:
         raise SystemExit(2) from None
     query_type = getattr(args, "query_type", "in_force") or "in_force"
     sample_raw = getattr(args, "sample", None)
-    sample: int | None = int(sample_raw) if sample_raw else None
-    min_amendments = int(getattr(args, "min_amendments", 1) or 1)
+    sample: int | None = int(sample_raw) if sample_raw is not None else None
+    min_amendments_raw = getattr(args, "min_amendments", None)
+    min_amendments = (
+        int(min_amendments_raw) if min_amendments_raw is not None else 1
+    )
     max_sections_raw = getattr(args, "max_sections", None)
-    max_sections: int | None = int(max_sections_raw) if max_sections_raw else None
+    max_sections: int | None = (
+        int(max_sections_raw) if max_sections_raw is not None else None
+    )
     label = getattr(args, "label", None) or f"sweep_{as_of}"
     out_dir = getattr(args, "out_dir", None) or "reports"
     verbose = bool(getattr(args, "verbose", False))

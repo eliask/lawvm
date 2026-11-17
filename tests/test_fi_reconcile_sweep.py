@@ -37,6 +37,21 @@ def test_select_respects_min_amendments(monkeypatch) -> None:
     assert log["eligible_count"] == 1
 
 
+def test_select_keeps_explicit_zero_sample_and_minimum(monkeypatch) -> None:
+    monkeypatch.setattr(
+        rs,
+        "_amendment_counts",
+        lambda: {"a/1": 0, "b/2": 2, "c/3": 1},
+    )
+
+    chosen, log = rs.select_statutes(sample=0, min_amendments=0)
+
+    assert chosen == []
+    assert log["eligible_count"] == 3
+    assert log["selected"] == 0
+    assert log["skipped_lower_ranked"] == 3
+
+
 def test_select_explicit_ids(monkeypatch) -> None:
     monkeypatch.setattr(rs, "_amendment_counts", lambda: {"x/9": 3})
     chosen, log = rs.select_statutes(
@@ -233,3 +248,68 @@ def test_reconcile_statute_empty_and_zero_limit_skip_runtime(monkeypatch) -> Non
         assert result.diverging == []
         assert result.failures == []
     assert compile_calls == []
+
+
+def test_main_forwards_explicit_zero_numeric_options(monkeypatch) -> None:
+    captured = {}
+
+    def fake_run_sweep(**kwargs):
+        captured.update(kwargs)
+        return [], {"selected": 0}
+
+    monkeypatch.setattr(rs, "run_sweep", fake_run_sweep)
+    monkeypatch.setattr(
+        rs,
+        "write_reports",
+        lambda *args, **kwargs: (Path("zero.csv"), Path("zero.md")),
+    )
+
+    rs.main(
+        SimpleNamespace(
+            as_of="2026-06-09",
+            query_type="in_force",
+            sample=0,
+            min_amendments=0,
+            max_sections=0,
+            label="zero",
+            out_dir="reports",
+            verbose=False,
+            statute=[],
+            all=False,
+        )
+    )
+
+    assert captured["sample"] == 0
+    assert captured["min_amendments"] == 0
+    assert captured["max_sections"] == 0
+
+
+def test_main_uses_omitted_numeric_defaults(monkeypatch) -> None:
+    captured = {}
+
+    def fake_run_sweep(**kwargs):
+        captured.update(kwargs)
+        return [], {"selected": 0}
+
+    monkeypatch.setattr(rs, "run_sweep", fake_run_sweep)
+    monkeypatch.setattr(
+        rs,
+        "write_reports",
+        lambda *args, **kwargs: (Path("default.csv"), Path("default.md")),
+    )
+
+    rs.main(
+        SimpleNamespace(
+            as_of="2026-06-09",
+            query_type="in_force",
+            label="defaults",
+            out_dir="reports",
+            verbose=False,
+            statute=[],
+            all=True,
+        )
+    )
+
+    assert captured["sample"] is None
+    assert captured["min_amendments"] == 1
+    assert captured["max_sections"] is None
