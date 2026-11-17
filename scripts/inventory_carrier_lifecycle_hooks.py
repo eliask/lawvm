@@ -6,7 +6,9 @@ Scans ``src/lawvm/core`` + ``src/lawvm/substrate`` for class-body definitions of
 ``__reduce__`` / ``__reduce_ex__`` / ``__getnewargs__`` / ``__getnewargs_ex__``,
 plus ``copyreg`` registrations.
 
-Unauthorized hooks are hard-zero. Tip allowlist is exactly the FrozenDict /
+Literal TypeError-only copy/reduction refusals are inventoried as denial, not
+reconstruction. Their process-bound lifetime remains a review obligation.
+Unauthorized reconstructing hooks are hard-zero. Tip allowlist is exactly the FrozenDict /
 FrozenList hooks that already exist (shrink-only exact-site bank). Does not
 authorize pickle as a LawVM codec or integrity path (PY-002 still owns that).
 
@@ -31,7 +33,7 @@ _DEFAULT_ROOTS = (
 SCHEMA_ID = "lawvm.carrier_lifecycle_hooks_inventory"
 # Version 3 adds an AST structural fingerprint and explicit duplicate
 # multiplicity to lifecycle-hook identities.  Lines remain diagnostic only.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 BASELINE_SCHEMA_ID = "lawvm.carrier_lifecycle_hooks_baseline"
 BASELINE_PATH = Path("tests/data/carrier_lifecycle_hooks_baseline.json")
 
@@ -58,6 +60,7 @@ class LifecycleHookHit:
     class_name: str | None
     label: str
     structural_fingerprint: str = ""
+    denial_only: bool = False
 
     @property
     def site_key(self) -> str:
@@ -98,6 +101,24 @@ def _stable_ast_fingerprint(node: ast.AST) -> str:
     return hashlib.sha256(shape.encode("utf-8")).hexdigest()[:16]
 
 
+def _is_denial_only(node: ast.FunctionDef | ast.AsyncFunctionDef, *, shadowed: bool) -> bool:
+    """Recognize only the inert literal refusal, never infer arbitrary behavior."""
+    if (shadowed or not isinstance(node, ast.FunctionDef) or node.decorator_list
+            or node.name not in {"__copy__", "__deepcopy__", "__reduce__", "__reduce_ex__"}):
+        return False
+    body = node.body
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+        body = body[1:]
+    if len(body) != 1 or not isinstance(body[0], ast.Raise) or body[0].cause is not None:
+        return False
+    exc = body[0].exc
+    return (
+        isinstance(exc, ast.Call) and isinstance(exc.func, ast.Name)
+        and exc.func.id == "TypeError" and not exc.keywords and len(exc.args) == 1
+        and isinstance(exc.args[0], ast.Constant) and type(exc.args[0].value) is str
+    )
+
+
 def scan_source(
     *, rel_path: str, text: str
 ) -> tuple[list[LifecycleHookHit], LifecycleHookResidual | None]:
@@ -109,6 +130,20 @@ def scan_source(
         )
 
     hits: list[LifecycleHookHit] = []
+    # Conservative module-wide binding check: a shadowed name cannot prove
+    # builtin refusal. Arbitrary same-interpreter monkeypatching is outside
+    # the permitted-operations trust model (PY-121).
+    shadowed_type_error = any(
+        (isinstance(n, ast.Name) and n.id == "TypeError" and isinstance(n.ctx, ast.Store))
+        or (isinstance(n, ast.arg) and n.arg == "TypeError")
+        or (isinstance(n, ast.alias) and (n.asname or n.name) == "TypeError")
+        or (isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "TypeError")
+        or (isinstance(n, ast.ExceptHandler) and n.name == "TypeError")
+        or (isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names))
+        or (isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name == "TypeError")
+        or (isinstance(n, ast.MatchMapping) and n.rest == "TypeError")
+        for n in ast.walk(tree)
+    )
     copyreg_aliases: set[str] = set()
     pickle_from_copyreg: set[str] = set()
 
@@ -149,6 +184,7 @@ def scan_source(
                             class_name=owner,
                             label=f"{owner}.{stmt.name}",
                             structural_fingerprint=_stable_ast_fingerprint(stmt),
+                            denial_only=_is_denial_only(stmt, shadowed=shadowed_type_error),
                         )
                     )
             self.generic_visit(node)
@@ -245,7 +281,7 @@ def allowlisted_site_keys(hits: list[LifecycleHookHit]) -> list[str]:
 
     The baseline owns the exact allowlist; this helper is only for payload shape.
     """
-    return sorted({h.site_key for h in hits})
+    return sorted({h.site_key for h in hits if not h.denial_only})
 
 
 def site_multiplicities(hits: list[LifecycleHookHit]) -> dict[str, int]:
@@ -261,7 +297,7 @@ def hard_zero_residuals(
 def unauthorized_hits(
     hits: list[LifecycleHookHit], allowlisted: set[str]
 ) -> list[LifecycleHookHit]:
-    return [h for h in hits if h.site_key not in allowlisted]
+    return [h for h in hits if not h.denial_only and h.site_key not in allowlisted]
 
 
 def load_baseline(path: Path) -> dict[str, object]:
@@ -280,7 +316,7 @@ def baseline_payload(
     *,
     site_notes: dict[str, str] | None = None,
 ) -> dict[str, object]:
-    allowlisted = sorted({h.site_key for h in hits})
+    allowlisted = allowlisted_site_keys(hits)
     notes = site_notes or {}
     return {
         "_doc": (
@@ -395,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
             if (hit.path, hit.class_name or "<module>", hit.kind) in note_by_kind
         }
         expected = set(notes)
-        current = {h.site_key for h in hits}
+        current = set(allowlisted_site_keys(hits))
         unexpected = sorted(current - expected)
         if unexpected:
             raise SystemExit(
@@ -425,6 +461,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             "OK carrier_lifecycle_hooks "
             f"(hits={len(hits)}, allowlisted={len(allow_raw)}, "
+            f"denial_only={sum(h.denial_only for h in hits)}, "
             f"unauthorized=0)"
         )
         return 0

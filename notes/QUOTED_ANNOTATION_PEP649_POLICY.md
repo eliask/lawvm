@@ -1,4 +1,4 @@
-> **Status (2026-08-20):** Current. Descriptive engineering policy for typed
+> **Status (2026-11-17):** Current. Descriptive engineering policy for typed
 > annotations on the Python 3.14 floor.
 
 # Quoted annotation / PEP 649 policy
@@ -16,26 +16,49 @@ module-wide stringification.
 2. **Do not blanket-enable** ruff `UP037` (quoted-annotation removal) or
    `UP040` (non-PEP695 type-alias migration). Those rules stay **unselected**
    until each site is consciously reviewed.
-3. **Prefer eliminating quotes** by:
-   - moving the referenced type to a **runtime import** (reorder imports if
-     needed; use `TYPE_CHECKING` only when import cycles truly block runtime
-     import), or
-   - replacing ad-hoc forward references with a **`typing.Protocol`** or other
-     stable interface type already at module scope.
+3. Remove unnecessary quotes under deferred evaluation. Do not add runtime
+   imports that create cycles, or weaken a nominal semantic type to a Protocol,
+   merely to lower a quote count. The runtime annotation consumer determines
+   what must resolve, not a style counter.
 
-## Intentional quoted annotations
+## Quoted annotations and reviewed exceptions
 
-When a quoted annotation must remain (unbreakable import cycle, bootstrap
-typing shim, or other documented reason), mark it on the **same source line**:
+PY-001 and the exact register in language-standard §8.3 govern permission.
+A same-line `# pep649-forward-ref: PY-X-...` identifies a reviewed exception;
+an inline reason alone cannot authorize one. Each quoted-annotation entry uses
+`mechanism: "quoted_annotation"` and binds `path`, `symbol` (qualified owner
+plus parameter, field or `return`), and exact `annotation` text. It also names
+`annotation_consumer`, `unresolved_behavior` for type-only names/references,
+and runtime consumer tests, in addition to the usual register fields.
+No such exception is currently registered. Existing markers are unreviewed
+debt, not evidence that the runtime consumer has been qualified.
 
-```python
-def f(x: "HeavyCarrier") -> None:  # pep649-forward-ref: import cycle with tree_ops
+The existing whole-quote scanner in
+`tests/test_quoted_annotation_policy_ratchet.py` inventories every whole string
+annotation in `src/lawvm/core`, including marked ones. It matches registered
+exceptions exactly and compares remaining debt by path, qualified symbol,
+annotation/marker fingerprint and multiplicity. Lines are diagnostic only.
+`tests/data/quoted_annotation_debt_baseline.json` retains the existing sites;
+removing a site cannot buy a different one. Baseline maintenance requires
+reviewing the exact delta, not automatically approving newly discovered sites.
+This bounded scanner does not claim coverage of nested string references or
+PEP-695 aliases; the half-quoted union curtain remains separate. All semantic
+profile code remains subject to PY-001 regardless of scanner scope.
+
+A parse/read/inventory failure or a missing/empty required root raises
+`QuotedAnnotationScanError`; it cannot be reported as zero findings. Inspect
+its actual output with:
+
+```bash
+uv run python tests/test_quoted_annotation_policy_ratchet.py --check
 ```
 
-The ratchet counts quoted annotations in `src/lawvm/core` **without** this
-marker. Counts may only fall (`tests/data/quoted_annotation_debt_baseline.json`).
+Annotation introspection may execute code. VALUE, FORWARDREF and STRING are not
+general safety guarantees; a real consumer declares unresolved-name behavior
+and tests it. Semantic compilation does not evaluate annotations for authority
+or codecs. See [Python annotationlib](https://docs.python.org/3.14/library/annotationlib.html).
 
-## Ruff UP allowlist (this tranche)
+## Ruff UP allowlist
 
 Safe, mechanical UP codes enabled in `[tool.ruff.lint] select`:
 

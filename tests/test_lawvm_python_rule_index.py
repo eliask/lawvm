@@ -127,3 +127,10 @@ def test_rule_index_matches_generator_output() -> None:
         f"{_INDEX_PATH} is stale; regenerate with "
         "uv run python scripts/generate_lawvm_python_rule_index.py"
     )
+
+
+def test_py001_quotes_require_exact_registered_deviations() -> None:
+    rules = _load_index()["rules"]
+    assert isinstance(rules, list)
+    py001, = [row for row in rules if row["id"] == "PY-001"]
+    assert py001["deviation"] == "exact_exception_register"

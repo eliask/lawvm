@@ -132,7 +132,7 @@ debt under existing rules, not permission to add sites.
 | Accidental identity | runtime falsifier + partial AST + manual review | Runtime: `tests/test_semantic_effect_audit_perturbations.py` (`PYTHONHASHSEED` / `-O` parity); `tests/test_replay_determinism.py`; content-address / canonical-hash carrier tests (e.g. promotion / stage identity suites). Partial AST: `tests/test_determinism_spine_ratchet.py` (order→hash-sink heuristic); §4.6 forbids `hash()` in identity/root/cache keys in policy | **No** dedicated whole-cone AST hard-zero on `id()` / built-in `hash()` / address-alone identity. Residual owner for uncurtained forms: LawVM Python enforcement maintainer + manual adversarial review (manual review only until a capability gate lands). |
 | Ambient input | AST curtain | `tests/test_core_ambient_effects_ratchet.py` + `scripts/inventory_semantic_ambient_effects.py` + `tests/data/semantic_ambient_effects_baseline.json`; `tests/test_determinism_spine_ratchet.py` (spine wall-clock / random hard-zero); §4.4; joined by `scripts/inventory_semantic_effect_audit.py` | Ambient bank is shrink-only. Day-one kinds cover wall_clock / random / env / cwd / locale — not every plugin-discovery or observer-presence shape (see Effect escape residual). |
 | Failure masking | AST curtain + runtime falsifier | `tests/test_fail_loud_ratchet.py` + `scripts/inventory_control_flow_smells.py`; `tests/test_core_exc_lazy_async_ratchet.py` + `scripts/inventory_semantic_exc_lazy_async.py`; `tests/test_context_manager_suppress_cleanup_ratchet.py`; `tests/test_assert_never_exhaustiveness_ratchet.py`; `tests/test_core_dict_get_guess_ratchet.py`; maintained `python -O` semantic smoke (§4.5 / §8.3) | CM-suppress and bankable exc/lazy kinds are shrink-only. Message-text classification and some fallback paths remain review-sensitive beyond scanners. |
-| Codec escape | AST curtain + runtime falsifier + manual review | AST: `tests/test_dataclass_reflection_ratchet.py` (`asdict`/`astuple`/`fields`); `tests/test_carrier_lifecycle_hooks_ratchet.py`; `tests/test_core_eval_pickle_ratchet.py`; `tests/test_open_encoding_ratchet.py`. Runtime / contract: canonical codec/hash suites cited in §3 (PY-500–PY-504); §4.6 | **PY-504 retained/public format-root matrix** remains a §10.5(2) sibling GAP — do not treat this row as codec-matrix discharge. Unknown-field / version-skew policy is normative; per-codec application is manual/matrix-owned until closed. |
+| Codec escape | AST curtain + runtime falsifier + manual review | AST: `tests/test_dataclass_reflection_ratchet.py` (`asdict`/`astuple`/`fields`); `tests/test_carrier_lifecycle_hooks_ratchet.py`; `tests/test_core_eval_pickle_ratchet.py`; `tests/test_open_encoding_ratchet.py`. Runtime / contract: canonical codec/hash suites cited in §3 (PY-500–PY-504); §4.6 | **PY-504 format-root dispositions** are recorded for 31 roots at `ec64e5a031fcdfeaacd74fe49be31fde6ccadeb1` (zero included unresolved owners). This historical census is not a current-tree completeness check; new or changed codecs still require owner review. The AST row alone does not discharge §10.5(2). |
 | Effect escape | AST curtain + runtime falsifier | AST: ambient + `tests/test_core_exc_lazy_async_ratchet.py` (async / generator escapes); decorator + manual cache curtains; §4.4 / §4.5a. Runtime join: `scripts/inventory_semantic_effect_audit.py`; `tests/test_semantic_effect_audit_perturbations.py` / harness | §9 leaves complete observer-failure injection / closed open-import sets as a blocked follow-up — residual **manual review only** for influential-observer completeness beyond the currently bounded perturbation evidence. |
 | Contract escape | AST curtain | `tests/test_icontract_curtain_ratchet.py` + `scripts/inventory_icontract_usage.py` + `tests/data/icontract_curtain_baseline.json` (PY-313); PY-803 doc anti-patterns + load-bearing section allowlist in `scripts/inventory_python_capability_gates.py` / `tests/test_python_capability_gates_ratchet.py`; §3 / §4.5a | icontract baseline shrink-only (target empty). Docstring section coverage is closed-allowlist only — not proof that prose never overclaims elsewhere. |
 | Unsafe execution | AST curtain + manual review | Hard-zero AST: `tests/test_core_eval_pickle_ratchet.py` (`eval`/`exec`/`compile`/pickle-family); `tests/test_sys_path_mutation_ratchet.py`. Inventory observation: `scripts/inventory_python_language_features.py` feature `subprocess_shell_true` | **No** dedicated CI hard-zero ratchet for shell interpolation / `subprocess(..., shell=True)` in the semantic cone. Unbounded hostile-input limits are §4.7 runtime themes, not a single whole-graph curtain. Residual owner: enforcement maintainer (manual review only for shell / hostile-input beyond named gates). |
@@ -204,6 +204,15 @@ Requirements:
 - type-alias and field annotations included, not only function signatures;
 - synthetic trip tests;
 - semantic profile hard zero.
+
+The whole-quote ratchet (`tests/test_quoted_annotation_policy_ratchet.py`)
+retains exact-site debt including legacy markers. A `pep649-forward-ref` comment
+matches only an exact PY-001 register entry with annotation and runtime consumer
+contract; it does not suppress an unregistered site. Parse/read/inventory
+failures and missing/empty required roots fail the aggregate scan. This tooth
+covers core whole-string annotations, not every form or the whole semantic
+profile; see `QUOTED_ANNOTATION_PEP649_POLICY.md` for scope. Per-file counts are
+inventory only: they cannot prove absence of new sites when old sites disappear.
 
 ### 4.2 Deep carrier ownership
 
@@ -383,7 +392,8 @@ Gate retained/hash-bearing/public boundaries for:
 - pickle-family formats;
 - carrier ``__copy__`` / ``__deepcopy__`` / ``__getstate__`` / ``__setstate__`` /
   ``__reduce__`` / ``__reduce_ex__`` / ``__getnewargs__*`` / ``copyreg`` hooks
-  outside the FrozenDict/FrozenList shrink-only allowlist (carrier-lifecycle
+  outside the FrozenDict/FrozenList shrink-only allowlist or the literal
+  denial-only category below (carrier-lifecycle
   curtain; ``tests/data/carrier_lifecycle_hooks_baseline.json`` via
   ``scripts/inventory_carrier_lifecycle_hooks.py``) — does not authorize pickle
   as a retained codec;
@@ -404,10 +414,29 @@ Gate retained/hash-bearing/public boundaries for:
 - SQL result order treated as semantic without explicit `ORDER BY` + owned
   reconstruction;
 - live cursors crossing semantic waists;
-- retained/hash-bearing writes that publish without atomic temp→fsync→replace
-  (or equivalent) when a torn file would look like success (PY-715);
+- retained/hash-bearing writes that expose incomplete final bytes, claim crash
+  durability without the required file/directory synchronization or equivalent,
+  or silently conflict under concurrent identity publication (PY-715);
 - admitting `memoryview` / `bytearray` / mmap views into frozen carriers
   without copy (PY-121).
+
+The lifecycle inventory retains denial-only copy/reduction hooks separately:
+synchronous, undecorated methods whose body (apart from a docstring) only raises
+builtin `TypeError` with a literal message, without a cause. Shadowed exception
+names, state-returning hooks, arbitrary reducers and other hook kinds do not
+qualify. This proves the narrow absence of a reconstruction capability;
+process-bound evidence lifetime is still an owner review obligation. Denials
+need no permanent per-class exception and ordinary values need no denial hooks.
+
+PY-221/501 runtime evidence includes species-confused scalars, nested fields,
+sequences and ordering in `tests/substrate/test_canonical_json.py`. PY-320
+language counterexamples in `tests/test_semantic_decorator_caches_ratchet.py`
+pin nested tuple/frozen-record collisions despite `typed=True`, and explicit
+species-preserving keys. The AST intish-parameter check supplies immediate-
+argument discrimination only; it cannot prove a composite domain homogeneous
+or its key complete. Those remain owner review obligations. Proposition-
+specific reuse is exercised by `tests/test_fi_exact_source_topology_check_reuse.py`;
+its same-computation evidence contract is not a generic trusted-value badge.
 
 Private tooling JSON and report-only measurements are classified separately;
 the strict gate applies at named trust boundaries.

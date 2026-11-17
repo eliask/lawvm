@@ -243,3 +243,18 @@ def test_diagnostic_pretty_json_is_not_commitment_domain() -> None:
     assert spaced != retained
     assert semantic_hash(obj) == "sha256:" + hashlib.sha256(retained).hexdigest()
     assert semantic_hash(obj) != "sha256:" + hashlib.sha256(pretty).hexdigest()
+
+
+@pytest.mark.parametrize("left,right,left_bytes,right_bytes", [
+    (True, 1, b'true', b'1'),
+    ({"field": True}, {"field": 1}, b'{"field":true}', b'{"field":1}'),
+    ({"nested": [True]}, {"nested": [1]}, b'{"nested":[true]}', b'{"nested":[1]}'),
+    ([True, 1], [1, True], b'[true,1]', b'[1,true]'),
+])
+def test_python_equality_cannot_prove_canonical_byte_identity(
+    left: JsonValue, right: JsonValue, left_bytes: bytes, right_bytes: bytes,
+) -> None:
+    assert left == right  # Python's relation deliberately loses species here.
+    assert canonical_json_bytes(left) == left_bytes
+    assert canonical_json_bytes(right) == right_bytes
+    assert semantic_hash(left) != semantic_hash(right)
