@@ -14,6 +14,7 @@ from lawvm.core.effect_lifecycle import (
 )
 from lawvm.core.phase_result import Finding
 from lawvm.core.selected_legal_state_cut import MaterializationCompleted
+from lawvm.core.address_occupancy_materialization import AddressOccupancyMaterializationCompleted
 from lawvm.core.timeline_results import (
     GenesisInitialHistory,
     TimelineCheckedTransitionHistoryInputAccount,
@@ -61,6 +62,10 @@ from lawvm.finland.checked_transition_history_ingress_check import (
 from lawvm.finland.replay_product_projection import (
     ReplayProductProjectionRequest,
     project_replay_products,
+)
+from lawvm.finland.selected_legal_state_projection import (
+    selected_legal_state_positive_value,
+    selected_legal_state_tombstones,
 )
 from lawvm.finland.replay_findings import (
     materialized_attachments_wrapper_split_finding,
@@ -607,8 +612,10 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         if (
             private_products is not None
             and evaluation.selected_legal_state_present
-            and type(evaluation.selected_legal_state_outcome)
-            is MaterializationCompleted
+            and (
+                type(evaluation.selected_legal_state_outcome) is MaterializationCompleted
+                or type(evaluation.selected_legal_state_outcome) is AddressOccupancyMaterializationCompleted
+            )
         ):
             served = evaluation.selected_legal_state_outcome
             history = private_history[0]
@@ -625,7 +632,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             )
 
             projected_statute = project_address_closed_value_to_ir_statute(
-                served.value
+                selected_legal_state_positive_value(served.value)
             )
             if projected_statute.statute_id != request.parent_id:
                 raise ValueError(
@@ -669,6 +676,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                     outcome=served,
                 ),
                 selected_legal_state=served,
+                tombstones=selected_legal_state_tombstones(served.value),
                 selected_legal_state_occupancy=occupancy_outcome,
                 selected_legal_state_occupancy_check_violations=(
                     evaluation.selected_legal_state_occupancy_check_violations

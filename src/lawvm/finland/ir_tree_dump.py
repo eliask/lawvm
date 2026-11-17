@@ -310,6 +310,16 @@ def _format_tombstone_line_pretty(tomb: "TombstoneRecord", indent: int) -> str:
     )
 
 
+def format_tombstone_record(
+    tomb: "TombstoneRecord",
+    *,
+    indent: int = 0,
+) -> str:
+    """Render one source-backed tombstone for an address-scoped projection."""
+
+    return _format_tombstone_line_pretty(tomb, indent)
+
+
 def _format_node_technical(
     node: IRNode,
     lines: list[str],

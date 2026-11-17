@@ -16,6 +16,14 @@ from lawvm.core.address_occupancy_materialization import (
 from lawvm.core.address_occupancy_legal_state import (
     construct_address_occupancy_legal_state_value,
 )
+from lawvm.core.address_closed_legal_state import (
+    AddressClosedClosureProduced,
+    AddressClosedForestInput,
+    AttachmentCompleteness,
+    LegalStateScope,
+    TitleNotEstablished,
+    close_address_closed_legal_state,
+)
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -31,7 +39,57 @@ from lawvm.core.timeline_results import (
     TimelineAbsenceAdmissionContext,
     TimelineAbsenceWriteBinding,
 )
-from tests.test_selected_legal_state_cut import _capture, _request
+from tests.test_selected_legal_state_cut import _asserted, _capture, _fragment, _request
+
+
+def test_checker_rebases_surviving_siblings_without_using_selection_or_assembly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured, first, _version, first_binding = _sealed_repeal()
+    _other, third, _third_version, third_binding = _sealed_repeal(
+        address=LegalAddress(path=(("section", "3"),)), state_locus="body:2",
+    )
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=tuple(IRNode(kind=IRNodeKind.SECTION, label=str(n), text=f"Text {n}") for n in range(1, 5)),
+    )
+    closed = close_address_closed_legal_state(AddressClosedForestInput(
+        work_reference=captured.base.statute_id,
+        expression_reference=f"{captured.base.statute_id}@fin",
+        scope=LegalStateScope.BODY_FRAGMENT,
+        title=TitleNotEstablished(reason="controlled body fragment"),
+        body=body,
+        attachments=(),
+        attachment_completeness=AttachmentCompleteness.COMPLETE,
+        documentary=(),
+    ))
+    assert type(closed) is AddressClosedClosureProduced
+    context = captured.compiled.absence_admission_context
+    history = replace(captured.compiled, absence_admission_context=TimelineAbsenceAdmissionContext._from_compile(
+        input_account=context.input_account,
+        operations=context.operations,
+        compile_context_root=context.compile_context_root,
+        accepted_operation_root=context.accepted_operation_root,
+        write_bindings=(first_binding, third_binding),
+    ))
+    subject = owner._Subject(loci=(*first.loci, *third.loci), active_influence_roots=())
+    request = replace(_request(captured, "2100-01-01", base=_asserted(closed.value)), history=history)
+    monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
+    outcome = compute_address_occupancy_legal_state(request)
+    assert type(outcome) is AddressOccupancyMaterializationCompleted
+    assert tuple(node.label for node in outcome.value.positive.body.children) == ("2", "4")
+
+    def forbidden(*_args):
+        raise AssertionError("the checker used the producer's selection or IR assembly")
+
+    monkeypatch.setattr(occupancy, "_select_locus", forbidden)
+    monkeypatch.setattr(occupancy, "_relate", forbidden)
+    monkeypatch.setattr(occupancy, "_assemble_positive", forbidden)
+    assert check_address_occupancy_legal_state(request, outcome) == ()
+    forged_cut = replace(outcome.cut)
+    object.__setattr__(forged_cut, "loci", ())
+    forged = replace(outcome, cut=forged_cut)
+    assert "cut" in check_address_occupancy_legal_state(request, forged)
 
 
 def test_exact_repeal_becomes_a_checked_address_vacancy() -> None:
@@ -112,6 +170,12 @@ def test_exact_repeal_becomes_a_checked_address_vacancy() -> None:
         assert type(outcome) is AddressOccupancyMaterializationCompleted
         assert outcome.value.vacant[0].address == address
         assert check_address_occupancy_legal_state(request, outcome) == ()
+        for field in ("cut", "relations", "value"):
+            malformed = replace(outcome)
+            object.__setattr__(malformed, field, None)
+            assert check_address_occupancy_legal_state(request, malformed) == (
+                "outcome_shape",
+            )
         # The V1 path remains withheld; this is a versioned successor only.
         assert type(owner.compute_selected_legal_state(request)) is owner.MaterializationWithheld
 
@@ -312,6 +376,91 @@ def test_vacancy_under_selected_snapshot_withholds() -> None:
         outcome = compute_address_occupancy_legal_state(request)
         assert type(outcome) is AddressOccupancyMaterializationWithheld
         assert outcome.reasons == ("vacancy_under_selected_snapshot",)
+
+
+def test_selected_descendant_under_vacancy_withholds_and_checker_refuses() -> None:
+    parent_address = LegalAddress(path=(("section", "1"),))
+    child_address = LegalAddress(
+        path=(("section", "1"), ("subsection", "1"))
+    )
+    captured, parent_subject, _parent_version, parent_binding = _sealed_repeal(
+        address=parent_address,
+        state_locus="body:0",
+    )
+    child_source = OperationSource(
+        statute_id="2099/19",
+        title="Synthetic child snapshot",
+        raw_text="muutetaan 1 §:n 1 momentti",
+    )
+    child_version = ProvisionVersion(
+        effective="2100-01-01",
+        content=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="1",
+            children=(IRNode(kind=IRNodeKind.CONTENT, text="Uusi lapsi"),),
+        ),
+        source=child_source,
+        operation_sequence=2,
+        snapshot_ownership="complete_subtree",
+    )
+    child_row = owner._SubjectLocus(
+        work_id=captured.base.statute_id,
+        address=child_address,
+        state_locus="body:0/subsection:0",
+        crosswalk_reasons=(),
+        base_node=IRNode(kind=IRNodeKind.SUBSECTION, label="1"),
+        base_title=None,
+        candidates=(
+            owner._SubjectCandidate(
+                output_occurrence_id="sha256:child-selected",
+                role=Role.OPERATION_PRIMARY,
+                enriched=False,
+                version=child_version,
+            ),
+        ),
+    )
+    context = captured.compiled.absence_admission_context
+    history = replace(
+        captured.compiled,
+        absence_admission_context=TimelineAbsenceAdmissionContext._from_compile(
+            input_account=context.input_account,
+            operations=context.operations,
+            compile_context_root=context.compile_context_root,
+            accepted_operation_root=context.accepted_operation_root,
+            write_bindings=(parent_binding,),
+        ),
+    )
+    subject = owner._Subject(
+        loci=(*parent_subject.loci, child_row),
+        active_influence_roots=(),
+    )
+    request = replace(_request(captured, "2100-01-01"), history=history)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(owner, "_subject", lambda *_args: subject)
+        monkeypatch.setattr(occupancy, "_subject", lambda *_args: subject)
+        outcome = compute_address_occupancy_legal_state(request)
+        assert type(outcome) is AddressOccupancyMaterializationWithheld
+        assert outcome.reasons == ("selected_descendant_under_vacancy",)
+
+        relations = owner.SnapshotRelationSet(
+            selected_loci=("body:0/subsection:0",),
+            relations=(),
+            relation_root=owner._relation_root(
+                selected_loci=("body:0/subsection:0",),
+                relations=(),
+            ),
+        )
+        candidate = AddressOccupancyMaterializationCompleted(
+            cut=outcome.cut,
+            relations=relations,
+            value=construct_address_occupancy_legal_state_value(
+                positive=_fragment(captured.base),
+                vacant=(),
+            ),
+        )
+        assert check_address_occupancy_legal_state(request, candidate) == (
+            "selected_descendant_under_vacancy",
+        )
 
 
 def test_nested_vacancies_withhold_before_assembly() -> None:

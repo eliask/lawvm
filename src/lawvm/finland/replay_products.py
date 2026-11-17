@@ -159,7 +159,9 @@ from lawvm.finland.tree_invariant_allowances import (
 
 if TYPE_CHECKING:
     from lawvm.core.address_closed_legal_state import AddressClosedLegalStateValue
+    from lawvm.core.address_occupancy_legal_state import AddressOccupancyLegalStateValueV1
     from lawvm.core.address_occupancy_materialization import (
+        AddressOccupancyMaterializationCompleted,
         AddressOccupancyMaterializationOutcome,
     )
     from lawvm.core.selected_legal_state_cut import MaterializationCompleted
@@ -863,10 +865,12 @@ class ReplayProducts:
     # attachments, value root) with its cut and relations. ``materialized_state``
     # carries the body of the full-work projection; title and attachments stay
     # on ``materialization_stage`` and ``selected_legal_state``.
-    selected_legal_state: "MaterializationCompleted | None" = None
-    # The V2 address-occupancy value produced from the same checked cut.
-    # Its positive value is the unchanged V1 value; this carrier adds the
-    # explicit vacancy rows. Evidence only; it does not authorize serving.
+    selected_legal_state: (
+        "MaterializationCompleted | AddressOccupancyMaterializationCompleted | None"
+    ) = None
+    # The canonical occupancy computation. With no vacancies, selected_legal_state
+    # is its independently checked V1 projection; otherwise it is this exact
+    # completed outcome. Neither carrier grants mutation authority.
     selected_legal_state_occupancy: (
         "AddressOccupancyMaterializationOutcome | None"
     ) = None
@@ -4908,8 +4912,8 @@ def selected_legal_state_timeline_population_projection(
 def selected_legal_state_materialization_stage(
     *,
     work_id: str,
-    value: "AddressClosedLegalStateValue",
-    outcome: "MaterializationCompleted",
+    value: "AddressClosedLegalStateValue | AddressOccupancyLegalStateValueV1",
+    outcome: "MaterializationCompleted | AddressOccupancyMaterializationCompleted",
 ) -> "StageResult[IRStatute]":
     """Project the completed selected cut as its own materialization stage.
 
@@ -4918,6 +4922,8 @@ def selected_legal_state_materialization_stage(
     mint a second legal state.
     """
     from lawvm.core.selected_legal_state_cut import MaterializationCompleted
+    from lawvm.core.address_occupancy_materialization import AddressOccupancyMaterializationCompleted
+    from lawvm.finland.selected_legal_state_projection import selected_legal_state_positive_value
     from lawvm.core.stage_result import (
         EMPTY_EVIDENCE,
         NEUTRAL_AUTHORITY,
@@ -4929,7 +4935,7 @@ def selected_legal_state_materialization_stage(
         project_address_closed_value_to_ir_statute,
     )
 
-    if type(outcome) is not MaterializationCompleted:
+    if type(outcome) not in (MaterializationCompleted, AddressOccupancyMaterializationCompleted):
         raise TypeError(
             "selected-state materialization stage requires a completed outcome"
         )
@@ -4937,7 +4943,7 @@ def selected_legal_state_materialization_stage(
         raise ValueError(
             "selected-state materialization stage value is not the outcome value"
         )
-    projected = project_address_closed_value_to_ir_statute(value)
+    projected = project_address_closed_value_to_ir_statute(selected_legal_state_positive_value(value))
     if projected.statute_id != work_id:
         raise ValueError(
             "selected-state full-work projection names a different work"
@@ -5970,6 +5976,8 @@ def validate_replay_products(
                     "selected_legal_state_occupancy_check_failed"
                 )
             served = products.selected_legal_state
+            if type(served) is AddressOccupancyMaterializationCompleted and served != occupancy:
+                violations.append("selected_legal_state_occupancy_diverges")
             if (
                 type(served) is MaterializationCompleted
                 and occupancy.value.positive.value_root

@@ -130,6 +130,7 @@ from lawvm.finland.he_payload_verdict_store import (
     FI_HE_PAYLOAD_VERDICT_STORE as _FI_HE_PAYLOAD_VERDICT_STORE,
 )
 from lawvm.finland.selected_legal_state_projection import (
+    selected_legal_state_positive_value,
     selected_legal_state_projection,
     selected_legal_state_residual_projection,
 )
@@ -16844,7 +16845,11 @@ def _main_impl() -> None:
                 getattr(result, "products", None), "selected_legal_state", None
             )
             served_value = getattr(served_outcome, "value", None)
-            if served_value is not None and result.ir != served_value.body:
+            served_positive = (
+                selected_legal_state_positive_value(served_value)
+                if served_value is not None else None
+            )
+            if served_positive is not None and result.ir != served_positive.body:
                 _replay_section_error(
                     "LAWVM_REPLAY_SELECTED_STATE_BODY_MISMATCH",
                     "the replay tree is not the served selected-state body; "
@@ -16945,7 +16950,17 @@ def _main_impl() -> None:
                         served = selected_legal_state_projection(served_value)
                         print(f"Title: {served['title'] or ''}")
                         print(f"Selected legal state: {served['value_root']}")
-                        print(f"Attachments: {len(served_value.attachments)}")
+                        assert served_positive is not None
+                        print(f"Attachments: {len(served_positive.attachments)}")
+                        from lawvm.core.address_occupancy_legal_state import AddressOccupancyLegalStateValueV1
+
+                        if type(served_value) is AddressOccupancyLegalStateValueV1:
+                            for vacancy in served_value.vacant:
+                                print(
+                                    f"{vacancy.address}: repealed by "
+                                    f"{vacancy.binding.source_statute} "
+                                    f"from {vacancy.effective}"
+                                )
                         products = getattr(result, "products", None)
                         outside = getattr(
                             products, "selected_legal_state_residuals", ()
@@ -16964,12 +16979,13 @@ def _main_impl() -> None:
                     else:
                         print(f"Title: {result.title}")
                     if served_value is not None:
+                        assert served_positive is not None
                         from lawvm.core.address_closed_legal_state import (
                             project_address_closed_value_to_ir_statute,
                         )
 
                         render_tree = project_address_closed_value_to_ir_statute(
-                            served_value
+                            served_positive
                         ).body
                         section_views = _replay_section_views(render_tree, None)
                     else:

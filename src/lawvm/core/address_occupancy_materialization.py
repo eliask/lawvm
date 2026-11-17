@@ -11,8 +11,6 @@ V1 positive value plus explicit vacant addresses. A vacancy is not an
 incarnation or entity closure.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import final
 
@@ -21,6 +19,7 @@ from lawvm.core.address_closed_legal_state import (
     BODY_COMPARTMENT,
     AddressClosedClosureProduced,
     AddressClosedForestInput,
+    AddressClosedLegalStateValue,
     AttachmentCompleteness,
     TitleNotEstablished,
     close_address_closed_legal_state,
@@ -31,21 +30,27 @@ from lawvm.core.address_occupancy_legal_state import (
     check_address_occupancy_legal_state_value,
     construct_address_occupancy_legal_state_value,
 )
-from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.ir import IRNode, LegalAddress, ProvisionVersion
 from lawvm.core.selected_legal_state_cut import (
     CheckedBaseLegalState,
     LocusOutcome,
     SelectedLegalStateCut,
     SelectedLegalStatePrerequisite,
+    SelectedLegalStateRequest,
     SnapshotRelationKind,
+    SnapshotRelation,
     SnapshotRelationSet,
     _Subject,
     _chosen,
+    _check_locus,
+    _check_nested,
     _exact_source_backed_permanent_repeal,
+    _expected_value_root,
     _install,
     _is_descendant,
     _locus_path,
     _relate,
+    _relation_root,
     _select_locus,
     _subject,
     assembled_snapshot_loci,
@@ -75,7 +80,7 @@ class AddressOccupancyMaterializationCompleted:
 class AddressOccupancyMaterializationWithheld:
     """The cut exists, but no checked occupancy value may be exposed."""
 
-    cut: SelectedLegalStateCut | None
+    cut: SelectedLegalStateCut
     reasons: tuple[str, ...]
 
     def __post_init__(self) -> None:
@@ -104,11 +109,9 @@ AddressOccupancyMaterializationOutcome = (
 
 
 def compute_address_occupancy_legal_state(
-    request: object,
+    request: SelectedLegalStateRequest,
 ) -> AddressOccupancyMaterializationOutcome:
     """Compute the V2 value from one checked base and verified history."""
-    from lawvm.core.selected_legal_state_cut import SelectedLegalStateRequest
-
     if type(request) is not SelectedLegalStateRequest:
         raise TypeError(
             "occupancy materialization requires a SelectedLegalStateRequest"
@@ -155,6 +158,10 @@ def compute_address_occupancy_legal_state(
         return AddressOccupancyMaterializationWithheld(
             cut=cut, reasons=("vacancy_under_selected_snapshot",)
         )
+    if _selected_descendant_under_vacancy(cut):
+        return AddressOccupancyMaterializationWithheld(
+            cut=cut, reasons=("selected_descendant_under_vacancy",)
+        )
     vacancies, reason = _vacancies_for_cut(cut, subject, history)
     if reason is not None:
         return AddressOccupancyMaterializationWithheld(
@@ -177,16 +184,22 @@ def compute_address_occupancy_legal_state(
 
 
 def check_address_occupancy_legal_state(
-    request: object,
-    outcome: object,
+    request: SelectedLegalStateRequest,
+    outcome: AddressOccupancyMaterializationOutcome,
 ) -> tuple[str, ...]:
-    """Recompute the cut, vacancy evidence, positive assembly, and V2 root."""
-    from lawvm.core.selected_legal_state_cut import SelectedLegalStateRequest
-
+    """Check decisions and roots independently of selection and IR assembly."""
     if type(request) is not SelectedLegalStateRequest:
         return ("request",)
     if type(outcome) is not AddressOccupancyMaterializationCompleted:
         return ("outcome",)
+    if (
+        type(outcome.cut) is not SelectedLegalStateCut
+        or type(outcome.relations) is not SnapshotRelationSet
+        or type(outcome.value) is not AddressOccupancyLegalStateValueV1
+        or type(outcome.value.positive) is not AddressClosedLegalStateValue
+        or type(outcome.value.vacant) is not tuple
+    ):
+        return ("outcome_shape",)
     missing = selected_legal_state_prerequisites(request)
     base, history = request.base, request.history
     if (
@@ -199,17 +212,25 @@ def check_address_occupancy_legal_state(
     cut = selected_legal_state_cut(
         request_root=selected_legal_state_request_root(request),
         base_value_root=base.value.value_root,
-        loci=tuple(_select_locus(row, request.instant) for row in subject.loci),
+        loci=tuple(_check_locus(row, request.instant) for row in subject.loci),
         active_influence_roots=subject.active_influence_roots,
     )
     errors: list[str] = []
-    if outcome.cut.cut_root != cut.cut_root:
+    if outcome.cut != cut:
         errors.append("cut")
-    relations = _relate(cut, subject)
+    if cut.active_influence_roots or any(
+        row.outcome in (LocusOutcome.UNAVAILABLE, LocusOutcome.WITHHELD_AMBIGUOUS)
+        for row in cut.loci
+    ):
+        errors.append("incomplete_cut")
+    relations = _checked_relations(cut, subject)
     if outcome.relations != relations:
         errors.append("relations")
     if _vacancy_under_selected_snapshot(cut, subject, relations):
         errors.append("vacancy_under_selected_snapshot")
+        return tuple(errors)
+    if _selected_descendant_under_vacancy(cut):
+        errors.append("selected_descendant_under_vacancy")
         return tuple(errors)
     vacancies, reason = _vacancies_for_cut(cut, subject, history)
     if reason is not None:
@@ -217,14 +238,65 @@ def check_address_occupancy_legal_state(
         return tuple(errors)
     if outcome.value.vacant != vacancies:
         errors.append("vacant")
-    positive = _assemble_positive(base.value, cut, relations, subject, vacancies)
-    if positive is None:
-        errors.append("positive_forest")
-    elif outcome.value.positive != positive.value:
+    installed = {
+        row.state_locus: _chosen(row, source).version.content
+        for row, source in zip(cut.loci, subject.loci, strict=True)
+        if row.state_locus is not None
+        and row.state_locus in assembled_snapshot_loci(relations)
+        and row.outcome is LocusOutcome.SELECTED_VERSION
+    }
+    removed = frozenset(
+        row.state_locus for row in cut.loci
+        if row.outcome is LocusOutcome.VACANT and row.state_locus is not None
+    )
+    expected_positive_root = _expected_value_root(base.value, installed, removed=removed)
+    if outcome.value.positive.value_root != expected_positive_root:
         errors.append("positive_value")
+    try:
+        AddressClosedLegalStateValue.__post_init__(outcome.value.positive)
+    except (TypeError, ValueError):
+        errors.append("positive_forest")
     if check_address_occupancy_legal_state_value(outcome.value):
         errors.append("value")
     return tuple(errors)
+
+
+def _checked_relations(
+    cut: SelectedLegalStateCut,
+    subject: _Subject,
+) -> SnapshotRelationSet:
+    """Restate snapshot precedence independently of the producer's relation pass."""
+    governing: dict[str, ProvisionVersion] = {}
+    selected: set[str] = set()
+    for row, source in zip(cut.loci, subject.loci, strict=True):
+        if row.state_locus is None or row.outcome not in (
+            LocusOutcome.SELECTED_VERSION, LocusOutcome.RETAIN_BASE_STATE,
+        ):
+            continue
+        governing[row.state_locus] = _chosen(row, source).version
+        if row.outcome is LocusOutcome.SELECTED_VERSION:
+            selected.add(row.state_locus)
+    rows: list[SnapshotRelation] = []
+    for ancestor in sorted(selected):
+        for descendant, version in sorted(governing.items()):
+            if descendant == ancestor or not _check_nested(descendant, ancestor):
+                continue
+            masks = version.effective < governing[ancestor].effective or (
+                descendant not in selected
+                and version.effective == governing[ancestor].effective
+            )
+            rows.append(SnapshotRelation(
+                ancestor_locus=ancestor,
+                descendant_locus=descendant,
+                kind=(SnapshotRelationKind.COMPLETE_ANCESTOR_MASKS_DESCENDANT
+                      if masks else SnapshotRelationKind.CONFLICT_WITHHELD),
+            ))
+    selected_loci, relations = tuple(sorted(selected)), tuple(rows)
+    return SnapshotRelationSet(
+        selected_loci=selected_loci,
+        relations=relations,
+        relation_root=_relation_root(selected_loci=selected_loci, relations=relations),
+    )
 
 
 def _vacancy_under_selected_snapshot(
@@ -245,6 +317,27 @@ def _vacancy_under_selected_snapshot(
             for ancestor in assembled
         )
         for row, _source in zip(cut.loci, subject.loci, strict=True)
+    )
+
+
+def _selected_descendant_under_vacancy(cut: SelectedLegalStateCut) -> bool:
+    """Whether a selected child would be erased by a vacant whole-node parent."""
+
+    vacant_loci = tuple(
+        row.state_locus
+        for row in cut.loci
+        if row.outcome is LocusOutcome.VACANT and row.state_locus is not None
+    )
+    selected_loci = tuple(
+        row.state_locus
+        for row in cut.loci
+        if row.outcome is LocusOutcome.SELECTED_VERSION
+        and row.state_locus is not None
+    )
+    return any(
+        _is_descendant(selected, vacancy)
+        for vacancy in vacant_loci
+        for selected in selected_loci
     )
 
 
@@ -321,16 +414,11 @@ def _vacancy_population_conflict(
 
 
 def _vacancy_sort_key(vacancy: AddressVacancyV1) -> bytes:
-    from lawvm.substrate.canonical_json import canonical_json_bytes
-    from lawvm.core.promotion_chain_carriers.execution_subject import (
-        closed_address_projection,
-    )
-
-    return canonical_json_bytes(closed_address_projection(vacancy.address))
+    return _address_key(vacancy.address)
 
 
 def _assemble_positive(
-    base,
+    base: AddressClosedLegalStateValue,
     cut: SelectedLegalStateCut,
     relations: SnapshotRelationSet,
     subject: _Subject,
@@ -344,7 +432,7 @@ def _assemble_positive(
     }
     body = base.body
     attachments = list(base.attachments)
-    for locus in _assembled_snapshot_loci(relations):
+    for locus in assembled_snapshot_loci(relations):
         snapshot = content[locus]
         if snapshot is None:
             return None
@@ -397,13 +485,6 @@ def _assemble_positive(
         )
     )
     return outcome if type(outcome) is AddressClosedClosureProduced else None
-
-
-def _assembled_snapshot_loci(relations: SnapshotRelationSet) -> tuple[str, ...]:
-    masked = {row.descendant_locus for row in relations.relations}
-    return tuple(
-        locus for locus in relations.selected_loci if locus not in masked
-    )
 
 
 def _remove(root: IRNode, path: tuple[int, ...]) -> IRNode:

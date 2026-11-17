@@ -4666,6 +4666,9 @@ TEST_SHARD_OWNER_OVERRIDES: dict[str, str] = {
     "test_semantic_custom_new_ratchet.py": "core_discipline_gates",
     "test_manual_semantic_caches_ratchet.py": "core_discipline_gates",
     "test_python_optimize_semantic_smoke.py": "core_discipline_gates",
+    # Selected FI occupancy is a replay-product consumer contract, kept on
+    # the existing producer-owned products shard.
+    "test_fi_selected_occupancy.py": "finland_replay_products_core",
 }
 
 

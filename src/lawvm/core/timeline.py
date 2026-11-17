@@ -2309,6 +2309,7 @@ def _write_admitted_timelines(
     _complete_history_builder: Callable[..., TimelineCompleteHistoryInputAccount],
     input_account: TimelineCompilationInputAccount,
     rebuilt_complete_history_input_account: TimelineCompleteHistoryInputAccount | None,
+    parent_composition_agreement: TimelineParentCompositionAgreement | None = None,
     capture_plan_observation: bool = False,
     _iter_seed_nodes: Callable[[IRStatute], tuple[tuple[LegalAddress, IRNode], ...]] = _iter_timeline_base_seed_nodes,
     _project_base_seed: Callable[..., JsonValue] = _timeline_base_seed_identity_projection,
@@ -3367,10 +3368,22 @@ def _write_admitted_timelines(
         )
 
     if executable_ops and _history_input_committed_terminal_count(history_input):
-        raise ValueError(
-            "checked history with committed terminals refuses a nonempty "
-            "executable operation population"
-        )
+        # The parent receiver already proved the complete source/occurrence
+        # partition for this immutable computation. A standalone checked
+        # account supplies no such custody over executable ordinary inputs.
+        if not (
+            type(history_input) is TimelineParentCheckedCompositionRelation
+            and type(parent_composition_agreement) is TimelineParentCompositionAgreement
+            and type(parent_composition_agreement.history) is TimelineParentCheckedCompositionRelation
+            and parent_composition_agreement.history.composition is history_input.composition
+            and parent_composition_agreement.history.expected_population is history_input.expected_population
+            and parent_composition_agreement.parent_receiving_input is history_input.composition.parent_receiving_input
+            and parent_composition_agreement.actual_input_account is input_account
+        ):
+            raise ValueError(
+                "checked history with committed terminals refuses a nonempty "
+                "executable operation population"
+            )
 
     temporal_event_authority_bindings = tuple(
         _select_temporal_event_authority(
@@ -7318,6 +7331,7 @@ def _compile_timelines_ex_captured(
             raise ValueError("verified parent compile requires its fresh original parent agreement")
         owned = _write_admitted_timelines(
             capture_plan_observation=include_plan,
+            parent_composition_agreement=parent_composition_agreement,
             history_input=required_history,
             history_composition_projection=composition_projection,
             history_composition_expectation=composition_expectation,

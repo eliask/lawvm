@@ -36,7 +36,6 @@ from lawvm.core.selected_legal_state_cut import (
     SelectedLegalStatePrerequisite,
     SelectedLegalStateRequest,
     check_selected_legal_state,
-    compute_selected_legal_state,
     selected_legal_state_premise_prerequisites,
 )
 from lawvm.core.timeline_results import VerifiedTimelineCompilation
@@ -103,6 +102,7 @@ from lawvm.finland.scoped_source_legal_topology.profile import (
 
 if TYPE_CHECKING:
     from lawvm.core.address_occupancy_materialization import (
+        AddressOccupancyMaterializationCompleted,
         AddressOccupancyMaterializationOutcome,
     )
     from lawvm.core.timeline_plan import PlannedGenesisOrigin
@@ -319,7 +319,9 @@ class TransparentFamilyAssemblyEvaluation:
         "GenesisBaseSeedProjectionReceipt | None"
     ) = None
     selected_legal_state_request: SelectedLegalStateRequest | None = None
-    selected_legal_state_outcome: SelectedLegalStateOutcome | None = None
+    selected_legal_state_outcome: (
+        "SelectedLegalStateOutcome | AddressOccupancyMaterializationCompleted | None"
+    ) = None
     selected_legal_state_check_violations: tuple[str, ...] = ()
     selected_legal_state_occupancy_outcome: (
         "AddressOccupancyMaterializationOutcome | None"
@@ -482,9 +484,9 @@ def evaluate_transparent_direct_section_family_assembly(
     """Bind revision/profiles and decide route + non-positive admission.
 
     ``work_id`` is a witness only. Route membership does not require cut-2
-    PRODUCED, selected state, or composition success. Positive assembly is not
-    implemented: in-family and route-unknown subjects receive non-positive
-    admission terminals. ``selected_legal_state_present`` is the selected-state
+    PRODUCED, selected state, or composition success. This pre-compilation
+    boundary returns non-positive admission; the post-compilation selected-cut
+    receiver establishes any positive. ``selected_legal_state_present`` is the selected-state
     cut owner's premise answer for this pre-compilation boundary.
 
     ``scope_request`` and ``source_scope`` are the checked original-source
@@ -982,7 +984,7 @@ def _with_selected_state(
     *,
     selected_legal_state_present: bool,
     request: SelectedLegalStateRequest,
-    outcome: SelectedLegalStateOutcome | None,
+    outcome: "SelectedLegalStateOutcome | AddressOccupancyMaterializationCompleted | None",
     reason_code: str,
     check_violations: tuple[str, ...] = (),
     occupancy_outcome: "AddressOccupancyMaterializationOutcome | None" = None,
@@ -1064,9 +1066,48 @@ def evaluate_transparent_family_selected_state(
         base=base,
         history=history,
     )
-    outcome = compute_selected_legal_state(request)
-    if type(outcome) is MaterializationCompleted:
-        violations = check_selected_legal_state(request, outcome)
+    from lawvm.core.address_occupancy_materialization import (
+        AddressOccupancyMaterializationCompleted,
+        AddressOccupancyMaterializationUnavailable,
+        check_address_occupancy_legal_state,
+        compute_address_occupancy_legal_state,
+    )
+
+    occupancy_outcome = compute_address_occupancy_legal_state(request)
+    if type(occupancy_outcome) is AddressOccupancyMaterializationCompleted:
+        occupancy_violations = check_address_occupancy_legal_state(
+            request, occupancy_outcome,
+        )
+        # V1 remains the explicit positive-only projection. Selection and
+        # assembly are owned by the occupancy computation even on this arm.
+        outcome = (
+            occupancy_outcome
+            if occupancy_outcome.value.vacant
+            else MaterializationCompleted(
+                cut=occupancy_outcome.cut,
+                relations=occupancy_outcome.relations,
+                value=occupancy_outcome.value.positive,
+            )
+        )
+        violations = (
+            check_selected_legal_state(request, outcome)
+            if type(outcome) is MaterializationCompleted
+            else ()
+        )
+        if occupancy_violations:
+            return _with_selected_state(
+                evaluation,
+                selected_legal_state_present=False,
+                request=request,
+                outcome=outcome,
+                reason_code=(
+                    "occupancy_check_failed:"
+                    + ",".join(occupancy_violations)
+                ),
+                check_violations=violations,
+                occupancy_outcome=occupancy_outcome,
+                occupancy_check_violations=occupancy_violations,
+            )
         if violations:
             return _with_selected_state(
                 evaluation,
@@ -1078,43 +1119,11 @@ def evaluate_transparent_family_selected_state(
                     + ",".join(violations)
                 ),
                 check_violations=violations,
+                occupancy_outcome=occupancy_outcome,
             )
-        from lawvm.core.address_occupancy_materialization import (
-            AddressOccupancyMaterializationCompleted,
-            AddressOccupancyMaterializationWithheld,
-            check_address_occupancy_legal_state,
-            compute_address_occupancy_legal_state,
-        )
-
-        occupancy_outcome = compute_address_occupancy_legal_state(request)
-        occupancy_violations: tuple[str, ...] = ()
-        if type(occupancy_outcome) is AddressOccupancyMaterializationCompleted:
-            occupancy_violations = check_address_occupancy_legal_state(
-                request,
-                occupancy_outcome,
-            )
-            if (
-                occupancy_outcome.value.positive.value_root
-                != outcome.value.value_root
-            ):
-                occupancy_violations = (
-                    *occupancy_violations,
-                    "positive_diverges_from_v1",
-                )
-        if occupancy_violations:
-            occupancy_reason = (
-                "occupancy_check_failed:"
-                + ",".join(occupancy_violations)
-            )
-        elif type(occupancy_outcome) is AddressOccupancyMaterializationCompleted:
-            occupancy_reason = "occupancy_present"
-        elif type(occupancy_outcome) is AddressOccupancyMaterializationWithheld:
-            occupancy_reason = "occupancy_withheld"
-        else:
-            occupancy_reason = "occupancy_unavailable"
         reason_code = (
-            "selected_legal_state_present;fold_free_assembly_not_wired;"
-            f"{occupancy_reason}"
+            "selected_legal_state_present;checked_occupancy_v1;"
+            f"occupancy_present;vacancies={len(occupancy_outcome.value.vacant)}"
         )
         return _with_selected_state(
             evaluation,
@@ -1125,12 +1134,19 @@ def evaluate_transparent_family_selected_state(
             occupancy_outcome=occupancy_outcome,
             occupancy_check_violations=occupancy_violations,
         )
-    if type(outcome) is MaterializationUnavailable:
+    if type(occupancy_outcome) is AddressOccupancyMaterializationUnavailable:
+        outcome = MaterializationUnavailable(
+            prerequisites=occupancy_outcome.prerequisites,
+            cut=occupancy_outcome.cut,
+        )
         reason_code = (
             "selected_legal_state_cut_unavailable:"
             + ",".join(str(item) for item in outcome.prerequisites)
         )
     else:
+        from lawvm.core.selected_legal_state_cut import MaterializationWithheld
+
+        outcome = MaterializationWithheld(cut=occupancy_outcome.cut, relations=None)
         reason_code = "selected_legal_state_cut_withheld"
     return _with_selected_state(
         evaluation,
@@ -1138,6 +1154,7 @@ def evaluate_transparent_family_selected_state(
         request=request,
         outcome=outcome,
         reason_code=reason_code,
+        occupancy_outcome=occupancy_outcome,
     )
 
 

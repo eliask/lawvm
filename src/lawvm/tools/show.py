@@ -41,6 +41,7 @@ from lawvm.core.timeline_results import (
 from lawvm.core.timeline_occurrence import bind_timeline_named_source_target
 from lawvm.finland.ir_tree_dump import (
     format_ir_pretty,
+    format_tombstone_record,
     format_unified_statute,
 )
 from lawvm.finland.replay_entrypoint import replay_xml
@@ -268,6 +269,54 @@ def main(args) -> None:
             sys.exit(2)
         path = _find_show_address(body_ir, addr)
         if not path:
+            matching_tombstones = tuple(
+                tomb
+                for tomb in tombstones
+                if tomb.address.path == tuple(addr)
+            )
+            if matching_tombstones:
+                _require_influence_safe_show_subject(
+                    master,
+                    statute_id=sid,
+                    as_of=as_of,
+                    requested_path=tuple(addr),
+                    printed_path=tuple(addr),
+                )
+                if use_json:
+                    import json as _json
+
+                    print(_json.dumps(
+                        {
+                            "statute_id": sid,
+                            "as_of": as_of,
+                            "address": address,
+                            "tombstones": [
+                                {
+                                    "kind": tomb.kind,
+                                    "label": tomb.label,
+                                    "source_statute": tomb.source_statute,
+                                    "effective": tomb.effective,
+                                    "enacted": tomb.enacted,
+                                    "variant_kind": tomb.variant_kind,
+                                    "op_id": tomb.op_id,
+                                    "disposition": tomb.disposition,
+                                }
+                                for tomb in matching_tombstones
+                            ],
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    ))
+                else:
+                    print(f"Statute: {sid}  Address: {address}")
+                    for tomb in matching_tombstones:
+                        print(
+                            _hyperlink_statute_tokens(
+                                format_tombstone_record(tomb),
+                                enabled=link_enabled,
+                            )
+                        )
+                return
             print(f"(provision {address} not found in replay output)", file=sys.stderr)
             sys.exit(1)
         node = _tops.resolve(body_ir, path)

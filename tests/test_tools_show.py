@@ -234,9 +234,24 @@ def test_show_1988_718_legal_pit_serves_true_removal_consumer(capsys) -> None:
             "never",
         ]
     )
-    with pytest.raises(SystemExit):
-        show_main(removed_args)
-    assert "(provision section:5 not found in replay output)" in capsys.readouterr().err
+    show_main(removed_args)
+    removed_output = capsys.readouterr().out
+    assert "Statute: 1988/718  Address: section:5" in removed_output
+    assert "5 § [TOMBSTONED" in removed_output
+
+    removed_json = _run_show(
+        [
+            "1988/718",
+            "--as-of",
+            "1993-01-01",
+            "--address",
+            "section:5",
+            "--json",
+        ]
+    )
+    payload = json.loads(removed_json)
+    assert payload["address"] == "section:5"
+    assert payload["tombstones"][0]["source_statute"] == "1992/1015"
 
     retained_args = parser.parse_args(
         [

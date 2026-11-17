@@ -222,6 +222,47 @@ def test_temporary_or_wrong_effective_evidence_is_refused() -> None:
         _vacancy(address, binding=binding, effective="2030-01-02")
 
 
+@pytest.mark.parametrize("expires", [0, False, None])
+def test_checker_rejects_non_string_permanence_expiry(expires: object) -> None:
+    positive = _positive(_section("1", "Yksi"))
+    value = construct_address_occupancy_legal_state_value(
+        positive=positive,
+        vacant=(_vacancy(_address("2")),),
+    )
+    object.__setattr__(value.vacant[0], "expires", expires)
+    object.__setattr__(
+        value,
+        "value_root",
+        address_occupancy_legal_state_value_root(
+            positive=value.positive,
+            vacant=value.vacant,
+        ),
+    )
+    assert check_address_occupancy_legal_state_value(value) == (
+        AddressOccupancyRefusalCodeV1.VACANCY_PERMANENCE,
+    )
+
+
+def test_checker_rejects_a_forged_binding_root() -> None:
+    positive = _positive(_section("1", "Yksi"))
+    value = construct_address_occupancy_legal_state_value(
+        positive=positive,
+        vacant=(_vacancy(_address("2")),),
+    )
+    object.__setattr__(value.vacant[0].binding, "compile_context_root", "not-a-root")
+    object.__setattr__(
+        value,
+        "value_root",
+        address_occupancy_legal_state_value_root(
+            positive=value.positive,
+            vacant=value.vacant,
+        ),
+    )
+    assert check_address_occupancy_legal_state_value(value) == (
+        AddressOccupancyRefusalCodeV1.VACANCY_BINDING,
+    )
+
+
 def test_duplicate_vacancy_address_is_refused() -> None:
     positive = _positive(_section("1", "Yksi"))
     address = _address("2")

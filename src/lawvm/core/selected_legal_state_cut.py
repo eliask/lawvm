@@ -1098,8 +1098,8 @@ def _require_text(value: str, label: str) -> None:
 
 
 def _require_influence_evidence(
-    discharges: object,
-    refusals: object,
+    discharges: tuple[RequiredEffectInfluenceDischarge, ...],
+    refusals: tuple[RequiredEffectInfluenceDischargeRefusal, ...],
 ) -> None:
     if type(discharges) is not tuple or any(
         type(discharge) is not RequiredEffectInfluenceDischarge
@@ -1415,8 +1415,13 @@ def _check_locus(source: _SubjectLocus, instant: str) -> CutLocus:
     return _cut_locus(source.address, source.state_locus, outcome, tuple(sorted(reasons)), tuple(decisions))
 
 
-def _expected_value_root(base: AddressClosedLegalStateValue, installed: Mapping[str, IRNode | None]) -> str:
-    """Base loci, minus each installed subtree, plus that snapshot's loci."""
+def _expected_value_root(
+    base: AddressClosedLegalStateValue,
+    installed: Mapping[str, IRNode | None],
+    *,
+    removed: frozenset[str] = frozenset(),
+) -> str:
+    """Check snapshots and removals by locus arithmetic, without assembling IR."""
 
     loci = [
         locus
@@ -1455,6 +1460,48 @@ def _expected_value_root(base: AddressClosedLegalStateValue, installed: Mapping[
                 (address_closed_child_locus(locus_id, position), child, None)
                 for position, child in enumerate(node.children)
             )
+    if removed:
+        # Removal changes state-local ordinals, never legal identity. Count
+        # deleted siblings in the original coordinate frame at every depth.
+        removed_steps = {
+            locus: tuple(_locus_index(step) for step in locus.partition(":")[2].split("/"))
+            for locus in removed
+        }
+
+        def rebase(locus_id: str) -> str:
+            compartment, _, tail = locus_id.partition(":")
+            if not tail:
+                return locus_id
+            steps = tuple(_locus_index(step) for step in tail.split("/"))
+            rebased = tuple(
+                step - sum(
+                    other[-1] < step
+                    and other[:-1] == steps[:depth]
+                    for removed_locus, other in removed_steps.items()
+                    if removed_locus.partition(":")[0] == compartment
+                )
+                for depth, step in enumerate(steps)
+            )
+            return compartment + ":" + "/".join(str(step) for step in rebased)
+
+        survivors: list[AddressClosedLocus] = []
+        for locus in loci:
+            if any(locus.locus_id == root or _check_nested(locus.locus_id, root) for root in removed):
+                continue
+            locus_id = rebase(locus.locus_id)
+            parent = locus.parent
+            if type(parent) is LocusParent:
+                parent = LocusParent(locus_id=rebase(parent.locus_id))
+            tail = locus_id.partition(":")[2]
+            survivors.append(AddressClosedLocus(
+                locus_id=locus_id,
+                compartment_id=locus.compartment_id,
+                parent=parent,
+                sibling_order=_locus_index(tail.rsplit("/", 1)[-1]) if tail else locus.sibling_order,
+                occurrence_reference="occurrence:" + locus_id,
+                content=locus.content,
+            ))
+        loci = survivors
     return address_closed_legal_value_root(
         scope=base.scope,
         work_reference=base.state.work_reference,

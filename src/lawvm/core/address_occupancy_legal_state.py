@@ -94,12 +94,12 @@ class AddressVacancyV1:
         *,
         address: LegalAddress,
         version: ProvisionVersion,
-    ) -> "AddressVacancyV1":
+    ) -> AddressVacancyV1:
         """Derive a vacancy from one exact permanent repeal version.
 
-        This is a convenience constructor for synthetic and future admission
-        tests. It is not an authority path: the resulting value still carries
-        the binding, and an unsealed or unsourced version is refused.
+        This retains the compile-owned binding. The receiving materialization
+        checker still requires its exact membership in the verified history;
+        constructing the value alone establishes no admission.
         """
 
         if type(address) is not LegalAddress:
@@ -188,7 +188,7 @@ def address_occupancy_legal_state_value_root(
 
 
 def check_address_occupancy_legal_state_value(
-    value: object,
+    value: AddressOccupancyLegalStateValueV1,
 ) -> tuple[AddressOccupancyRefusalCodeV1, ...]:
     """Independently recompute and check one occupancy value.
 
@@ -210,6 +210,10 @@ def _vacancy_issues(
     if type(vacancy.binding) is not TimelineAbsenceWriteBinding:
         issues.append(AddressOccupancyRefusalCodeV1.VACANCY_BINDING)
         return tuple(issues)
+    try:
+        vacancy.binding.__post_init__()
+    except (TypeError, ValueError):
+        issues.append(AddressOccupancyRefusalCodeV1.VACANCY_BINDING)
     if type(vacancy.address) is LegalAddress and vacancy.binding.address != vacancy.address:
         issues.append(AddressOccupancyRefusalCodeV1.VACANCY_ADDRESS)
     if vacancy.binding.action is not StructuralAction.REPEAL:
@@ -224,11 +228,17 @@ def _vacancy_issues(
         issues.append(AddressOccupancyRefusalCodeV1.VACANCY_SOURCE)
     if (
         vacancy.reason is not AddressVacancyReasonV1.EXACT_PERMANENT_WHOLE_NODE_REPEAL
+        or type(vacancy.variant_kind) is not str
         or vacancy.variant_kind != "permanent"
+        or type(vacancy.expires) is not str
         or vacancy.expires
     ):
         issues.append(AddressOccupancyRefusalCodeV1.VACANCY_PERMANENCE)
-    if not vacancy.effective or vacancy.effective != vacancy.binding.effective:
+    if (
+        type(vacancy.effective) is not str
+        or not vacancy.effective
+        or vacancy.effective != vacancy.binding.effective
+    ):
         issues.append(AddressOccupancyRefusalCodeV1.VACANCY_EFFECTIVE)
     if type(vacancy.address) is LegalAddress and not vacancy.address.path and vacancy.address.special is None:
         issues.append(AddressOccupancyRefusalCodeV1.VACANCY_ADDRESS)

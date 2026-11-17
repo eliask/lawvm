@@ -324,6 +324,14 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
     """
     from lawvm.finland import replay_product_assembly as assembly_module
 
+    def _retired_v1_producer(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("the production cut re-entered the V1 selection/assembly producer")
+
+    monkeypatch.setattr(
+        "lawvm.core.selected_legal_state_cut.compute_selected_legal_state",
+        _retired_v1_producer,
+    )
+
     real_build = assembly_module.build_replay_products
     captured_sinks: list[object] = []
     captured_base_dates: list[str] = []
@@ -505,6 +513,7 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
         compute_address_occupancy_legal_state,
     )
 
+    assert checked.selected_legal_state_request is not None
     occupancy = compute_address_occupancy_legal_state(
         checked.selected_legal_state_request
     )
@@ -542,17 +551,18 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
         "check_address_occupancy_legal_state",
         lambda _request, _outcome: ("forced",),
     )
-    forced_result = replay_xml_for_test(
-        "2023/127",
-        mode="legal_pit",
-        as_of="2100-01-01",
-        quiet=True,
-        build_full_products=False,
-        strict_profile=default_finland_strict_profile(),
-    )
-    assert forced_result.products.selected_legal_state_occupancy is None
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as forced:
+        replay_xml_for_test(
+            "2023/127",
+            mode="legal_pit",
+            as_of="2100-01-01",
+            quiet=True,
+            build_full_products=False,
+            strict_profile=default_finland_strict_profile(),
+        )
+    assert forced.value.evaluation.selected_legal_state_present is False
     assert (
-        forced_result.products.selected_legal_state_occupancy_check_violations
+        forced.value.evaluation.selected_legal_state_occupancy_check_violations
         == ("forced",)
     )
     monkeypatch.setattr(
@@ -577,7 +587,7 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
         instant="2100-01-01",
     )
     assert (
-        "positive_diverges_from_v1"
+        "positive_value"
         in divergent.selected_legal_state_occupancy_check_violations
     )
     forged_products = replace(
@@ -609,8 +619,9 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
     )
     assert "occupancy_present" in checked.reason_code.split(";")
     assert checked.reason_code.startswith(
-        "selected_legal_state_present;fold_free_assembly_not_wired;"
+        "selected_legal_state_present;checked_occupancy_v1;"
     )
+    assert "vacancies=0" in checked.reason_code.split(";")
     # F5: the outside-fragment residual accounting survives the successful cut.
     assert (
         "outside_fragment_residuals=14:documentary=14,unresolved=0"
@@ -1205,7 +1216,7 @@ def test_contradicted_family_evaluation_cannot_mint_a_private_positive(
         raise AssertionError("unqualified evaluation reached the cut owner")
 
     monkeypatch.setattr(
-        "lawvm.finland.transparent_direct_section_family_assembly.compute_selected_legal_state",
+        "lawvm.core.address_occupancy_materialization.compute_address_occupancy_legal_state",
         _must_not_compute,
     )
     assert (
