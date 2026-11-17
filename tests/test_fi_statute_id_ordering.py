@@ -29,10 +29,12 @@ from lawvm.finland.replay_pipeline import prepare_replay_plan
 from lawvm.finland.statute_id import (
     FiBaseWorkIdentityBindingKind,
     StatuteIdError,
+    _source_doc_number_engine_id,
     bind_fi_base_work_identity,
     canonical_statute_id,
     engine_statute_id,
     looks_like_statute_id,
+    require_year_major,
     split_year_num,
 )
 
@@ -253,3 +255,36 @@ def test_genuinely_unamended_statute_builds_base_plan_without_error() -> None:
     plan = _build_plan(_ENGINE, resolver=resolve_empty)
     assert plan.parent_id == _ENGINE
     assert plan.amendment_ids == []  # legitimately empty, no error
+
+
+@pytest.mark.parametrize("number", ("¹²³", "١٢٣", "１２３"))
+def test_statute_number_parser_refuses_non_ascii_digits(number: str) -> None:
+    with pytest.raises(StatuteIdError, match="FI_BASE_SOURCE_DOCNUMBER_INVALID"):
+        _source_doc_number_engine_id(f"{number}/2020")
+    assert split_year_num(f"{number}/2020") is None
+    assert split_year_num(f"2020/{number}") is None
+    with pytest.raises(StatuteIdError, match="FI_STATUTE_ID_NOT_YEAR_MAJOR"):
+        require_year_major(f"2020/{number}")
+
+
+@pytest.mark.parametrize("year", ("²⁰²⁰", "٢٠٢٠", "２０２０"))
+def test_statute_year_parser_refuses_non_ascii_digits(year: str) -> None:
+    with pytest.raises(StatuteIdError, match="FI_BASE_SOURCE_DOCNUMBER_INVALID"):
+        _source_doc_number_engine_id(f"123/{year}")
+    assert split_year_num(f"123/{year}") is None
+    assert split_year_num(f"{year}/123") is None
+    with pytest.raises(StatuteIdError, match="FI_STATUTE_ID_NOT_YEAR_MAJOR"):
+        require_year_major(f"{year}/123")
+
+
+@pytest.mark.parametrize("suffix", ("⁰⁰¹", "٠٠١", "００１"))
+def test_historical_instance_suffix_refuses_non_ascii_digits(suffix: str) -> None:
+    with pytest.raises(StatuteIdError):
+        bind_fi_base_work_identity(engine_work_id=f"1889/39-{suffix}", source_doc_number="39/1889")
+
+
+def test_statute_number_and_year_accept_ascii_decimal_digits() -> None:
+    assert _source_doc_number_engine_id("123/2020") == "2020/123"
+    assert split_year_num("123/2020") == ("2020", "123")
+    assert split_year_num("2020/123") == ("2020", "123")
+    assert require_year_major("2020/123") == "2020/123"

@@ -79,6 +79,7 @@ class FiBaseWorkIdentityBinding:
 def _is_plausible_year(token: str) -> bool:
     return (
         len(token) == 4
+        and token.isascii()
         and token.isdigit()
         and _MIN_PLAUSIBLE_YEAR <= int(token) <= _MAX_PLAUSIBLE_YEAR
     )
@@ -96,7 +97,7 @@ def split_year_num(statute_id: str) -> tuple[str, str] | None:
     if len(parts) != 2:
         return None
     a, b = parts[0].strip(), parts[1].strip()
-    if not a or not b:
+    if not a or not b or not a.isascii() or not b.isascii():
         return None
     a_year = _is_plausible_year(a)
     b_year = _is_plausible_year(b)
@@ -158,12 +159,12 @@ def _source_doc_number_engine_id(source_doc_number: str) -> str:
     if (
         not number
         or number != number.strip()
-        or not number.isdigit()
+        or not (number.isascii() and number.isdigit())
         or not _is_plausible_year(year)
     ):
         raise StatuteIdError(
             "FI_BASE_SOURCE_DOCNUMBER_INVALID: source docNumber must use the "
-            "publisher number/year ordering with an exact numeric number and "
+            "publisher number/year ordering with an exact ASCII decimal number and "
             "a plausible four-digit year"
         )
     return f"{year}/{number}"
@@ -193,6 +194,7 @@ def require_year_major(statute_id: str) -> str:
         and _is_plausible_year(first)
         and bool(second)
         and second == second.strip()
+        and second.isascii()
     ):
         return raw
     raise StatuteIdError(
@@ -225,6 +227,7 @@ def _fi_base_work_identity_binding_kind(
         if (
             work_year == source_year
             and len(suffix) == 3
+            and suffix.isascii()
             and suffix.isdigit()
         ):
             return FiBaseWorkIdentityBindingKind.HISTORICAL_INSTANCE_SUFFIX
