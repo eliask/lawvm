@@ -11,7 +11,7 @@ it is not shared as an executable dispatch with the producer.
 
 from dataclasses import InitVar, dataclass, field
 from enum import StrEnum
-from typing import Never
+from typing import Never, SupportsIndex
 
 from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
 from lawvm.finland.base_source_set.request import (
@@ -146,7 +146,7 @@ class ExactSourceTopologyCheckResult:
     def __reduce__(self) -> Never:
         self.__copy__()
 
-    def __reduce_ex__(self, protocol: int) -> Never:
+    def __reduce_ex__(self, protocol: SupportsIndex, /) -> Never:
         self.__copy__()
 
 
@@ -876,6 +876,11 @@ def check_finland_exact_source_topology(
     computation: FinlandExactSourceTopologyComputation,
 ) -> ExactSourceTopologyCheckResult:
     """Return independent violations for ``computation`` against ``request``."""
+    if (
+        type(request) is not FinlandExactSourceTopologyRequest
+        or type(computation) is not FinlandExactSourceTopologyComputation
+    ):
+        raise TypeError("exact source-topology check requires exact immutable subjects")
     violations: list[ExactSourceTopologyCheckViolation] = []
     account = computation.account
     embedded = computation.request

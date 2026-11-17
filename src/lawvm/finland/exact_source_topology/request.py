@@ -18,6 +18,7 @@ from lawvm.finland.base_source_set.request import (
 from lawvm.finland.exact_source_topology.syntax import (
     FI_EXACT_SOURCE_SYNTAX_FREEZE_ORIGINAL_ENACTMENT_V0,
 )
+from lawvm.finland.base_source_set.roles import BaseSourceRole
 from lawvm.finland.source_model import content_digest_witness
 from lawvm.substrate.roots import leaf_hash, set_root
 
@@ -35,6 +36,15 @@ class FinlandOwnedSourceByteRow:
     observed_content_digest: str
     expected_content_digest: str
     selected_use_roots: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.selected_use_roots) is not tuple or any(type(item) is not str for item in self.selected_use_roots):
+            raise TypeError("FinlandOwnedSourceByteRow.selected_use_roots must be deeply immutable tuple[str, ...]")
+        if type(self.owned_bytes) is not bytes or any(
+            type(value) is not str
+            for value in (self.revision_id, self.observed_content_digest, self.expected_content_digest)
+        ):
+            raise TypeError("FinlandOwnedSourceByteRow requires exact immutable fields")
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +70,91 @@ class FinlandExactSourceTopologyRequest:
     owned_byte_rows: tuple[FinlandOwnedSourceByteRow, ...]
     inherited_bss_gap: bool
     request_root: str
+
+    def __post_init__(self) -> None:
+        if type(self.selected_uses) is not tuple or any(
+            type(item) is not FinlandSelectedBaseSourceUse for item in self.selected_uses
+        ):
+            raise TypeError(
+                "FinlandExactSourceTopologyRequest.selected_uses must be deeply immutable tuple[FinlandSelectedBaseSourceUse, ...]"
+            )
+        if type(self.selected_use_roots) is not tuple or any(type(item) is not str for item in self.selected_use_roots):
+            raise TypeError(
+                "FinlandExactSourceTopologyRequest.selected_use_roots must be deeply immutable tuple[str, ...]"
+            )
+        if type(self.read_bindings) is not tuple or any(
+            type(item) is not FinlandBaseSourceReadBinding for item in self.read_bindings
+        ):
+            raise TypeError(
+                "FinlandExactSourceTopologyRequest.read_bindings must be deeply immutable tuple[FinlandBaseSourceReadBinding, ...]"
+            )
+        if type(self.owned_byte_rows) is not tuple or any(
+            type(item) is not FinlandOwnedSourceByteRow for item in self.owned_byte_rows
+        ):
+            raise TypeError(
+                "FinlandExactSourceTopologyRequest.owned_byte_rows must be deeply immutable tuple[FinlandOwnedSourceByteRow, ...]"
+            )
+        if (
+            self.bss_source_set_root is not None
+            and type(self.bss_source_set_root) is not str
+            or type(self.bss_outcome) is not BaseSourceSetOutcome
+            or any(
+                type(value) is not str
+                for value in (
+                    self.profile_id,
+                    self.tip_pin,
+                    self.work_id,
+                    self.parser_freeze_policy_id,
+                    self.bss_request_root,
+                    self.bss_account_root,
+                    self.bss_claim_root,
+                    self.request_root,
+                )
+            )
+            or (type(self.inherited_bss_gap) is not bool)
+        ):
+            raise TypeError("FinlandExactSourceTopologyRequest requires exact immutable fields")
+        for use in self.selected_uses:
+            _require_immutable_selected_use(use)
+        for binding in self.read_bindings:
+            _require_immutable_read_binding(binding)
+
+
+def _require_immutable_selected_use(value: FinlandSelectedBaseSourceUse) -> None:
+    if type(value) is not FinlandSelectedBaseSourceUse:
+        raise TypeError("FinlandSelectedBaseSourceUse must be exact for topology reuse")
+    if type(value.role) is not BaseSourceRole:
+        raise TypeError("FinlandSelectedBaseSourceUse.role must be deeply immutable BaseSourceRole")
+    if any(
+        type(value) is not str
+        for value in (
+            value.work_id,
+            value.revision_id,
+            value.content_digest,
+            value.expression_language,
+            value.selected_use_root,
+        )
+    ):
+        raise TypeError("FinlandSelectedBaseSourceUse requires exact str fields")
+
+
+def _require_immutable_read_binding(value: FinlandBaseSourceReadBinding) -> None:
+    if type(value) is not FinlandBaseSourceReadBinding:
+        raise TypeError("FinlandBaseSourceReadBinding must be exact for topology reuse")
+    if type(value.role) is not BaseSourceRole:
+        raise TypeError("FinlandBaseSourceReadBinding.role must be deeply immutable BaseSourceRole")
+    if value.observed_digest is not None and type(value.observed_digest) is not str:
+        raise TypeError("FinlandBaseSourceReadBinding.observed_digest must be deeply immutable str | None")
+    if any(
+        type(value) is not str
+        for value in (
+            value.expected_digest,
+            value.pairing_group,
+        )
+    ):
+        raise TypeError("FinlandBaseSourceReadBinding requires exact str fields")
+    if type(value.abridged_gap_marker_present) is not bool:
+        raise TypeError("FinlandBaseSourceReadBinding.abridged_gap_marker_present must be an exact bool")
 
 
 def owned_byte_row_leaf(row: FinlandOwnedSourceByteRow) -> str:

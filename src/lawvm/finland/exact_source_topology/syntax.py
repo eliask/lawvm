@@ -52,6 +52,28 @@ class FinlandFrozenSyntaxUnit:
     source_path: str
     document_order_index: int
 
+    def __post_init__(self) -> None:
+        if type(self.attributes) is not tuple or any(
+            type(item) is not tuple or len(item) != 2 or type(item[0]) is not str or (type(item[1]) is not str)
+            for item in self.attributes
+        ):
+            raise TypeError("FinlandFrozenSyntaxUnit.attributes must be deeply immutable tuple[tuple[str, str], ...]")
+        if type(self.children) is not tuple or any(type(item) is not FinlandFrozenSyntaxUnit for item in self.children):
+            raise TypeError(
+                "FinlandFrozenSyntaxUnit.children must be deeply immutable tuple['FinlandFrozenSyntaxUnit', ...]"
+            )
+        if (
+            type(self.kind) is not FrozenSyntaxUnitKind
+            or (self.text is not None and type(self.text) is not str)
+            or (self.tail is not None and type(self.tail) is not str)
+            or any(
+                type(value) is not str
+                for value in (self.unit_id, self.namespace_uri, self.local_name, self.source_path)
+            )
+            or (type(self.document_order_index) is not int)
+        ):
+            raise TypeError("FinlandFrozenSyntaxUnit requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class FinlandFrozenSourceSyntax:
@@ -66,6 +88,31 @@ class FinlandFrozenSourceSyntax:
     unit_count: int
     syntax_root: str
 
+    def __post_init__(self) -> None:
+        if type(self.leading_units) is not tuple or any(
+            type(item) is not FinlandFrozenSyntaxUnit for item in self.leading_units
+        ):
+            raise TypeError(
+                "FinlandFrozenSourceSyntax.leading_units must be deeply immutable tuple[FinlandFrozenSyntaxUnit, ...]"
+            )
+        if type(self.trailing_units) is not tuple or any(
+            type(item) is not FinlandFrozenSyntaxUnit for item in self.trailing_units
+        ):
+            raise TypeError(
+                "FinlandFrozenSourceSyntax.trailing_units must be deeply immutable tuple[FinlandFrozenSyntaxUnit, ...]"
+            )
+        if (
+            self.document_element is not None
+            and type(self.document_element) is not FinlandFrozenSyntaxUnit
+            or (self.doctype_string is not None and type(self.doctype_string) is not str)
+            or any(
+                type(value) is not str
+                for value in (self.owned_bytes_digest, self.parser_freeze_policy_id, self.syntax_root)
+            )
+            or (type(self.unit_count) is not int)
+        ):
+            raise TypeError("FinlandFrozenSourceSyntax requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class FinlandFrozenSyntaxAdmission:
@@ -78,6 +125,19 @@ class FinlandFrozenSyntaxAdmission:
     doctype_witness: str | None
     diagnostic: str | None
     admission_root: str
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.kind) is not FrozenSyntaxAdmissionKind
+            or (self.syntax is not None and type(self.syntax) is not FinlandFrozenSourceSyntax)
+            or (self.doctype_witness is not None and type(self.doctype_witness) is not str)
+            or (self.diagnostic is not None and type(self.diagnostic) is not str)
+            or any(
+                type(value) is not str
+                for value in (self.owned_bytes_digest, self.parser_freeze_policy_id, self.admission_root)
+            )
+        ):
+            raise TypeError("FinlandFrozenSyntaxAdmission requires exact immutable fields")
 
 
 def expanded_name(namespace_uri: str, local_name: str) -> str:

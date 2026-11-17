@@ -580,18 +580,21 @@ def evaluate_transparent_direct_section_family_assembly(
             detail=f"BSS outcome={bss.outcome.value}",
         )
 
-    topology = compute_finland_exact_source_topology(
-        make_exact_source_topology_request(
-            tip_pin=_TIP_PIN,
-            bss_computation=bss,
-            owned_bytes_by_revision={binding.revision_id: owned_bytes},
-        )
+    topology_request = make_exact_source_topology_request(
+        tip_pin=_TIP_PIN,
+        bss_computation=bss,
+        owned_bytes_by_revision={binding.revision_id: owned_bytes},
     )
+    topology = compute_finland_exact_source_topology(topology_request)
     # One topology check for this immutable ``topology``; the scoped and
     # genesis steps below consume it bound to the same object.
-    topology_check = check_finland_exact_source_topology(topology.request, topology)
+    topology_check = check_finland_exact_source_topology(topology_request, topology)
     topology_violations = topology_check.violations
-    if topology.outcome is not SourceTopologyOutcome.PRODUCED or topology_violations:
+    if (
+        topology.outcome is not SourceTopologyOutcome.PRODUCED
+        or topology.request is not topology_request
+        or topology_violations
+    ):
         # B-N3: do not invent a scoped §2.2 account when §2.1 is not produced.
         return _protective_unavailable(
             binding=binding,

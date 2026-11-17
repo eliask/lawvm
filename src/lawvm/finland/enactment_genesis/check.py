@@ -15,7 +15,7 @@ replay, timeline, PIT, or oracle.
 from collections import Counter
 from dataclasses import InitVar, dataclass, field
 from enum import StrEnum
-from typing import Never
+from typing import Never, SupportsIndex
 
 from lawvm.finland.base_source_set.account import (
     BaseSourceSetFrontierTerminal,
@@ -217,7 +217,7 @@ class EnactmentGenesisCheckResult:
     def __reduce__(self) -> Never:
         self.__copy__()
 
-    def __reduce_ex__(self, protocol: int) -> Never:
+    def __reduce_ex__(self, protocol: SupportsIndex, /) -> Never:
         self.__copy__()
 
 
@@ -275,6 +275,11 @@ def _check_base_elaboration_given_topology_check(
     ``topology_check_result`` must have checked exactly
     ``request.exact_source_topology``; any other result raises.
     """
+    if (
+        type(request) is not FinlandEnactmentGenesisRequest
+        or type(computation) is not FinlandBaseElaborationComputation
+    ):
+        raise TypeError("base-elaboration check requires exact immutable subjects")
     violations: list[EnactmentGenesisCheckFinding] = []
     account = computation.account
     bss = request.base_source_set
@@ -550,6 +555,11 @@ def _check_enactment_genesis_given_topology_check(
     ``request.exact_source_topology``; any other result raises. Returns the
     result bound to ``request`` and ``computation``.
     """
+    if (
+        type(request) is not FinlandEnactmentGenesisRequest
+        or type(computation) is not FinlandEnactmentGenesisComputation
+    ):
+        raise TypeError("enactment-genesis check requires exact immutable subjects")
     violations: list[EnactmentGenesisCheckFinding] = []
     violations.extend(
         _check_base_elaboration_given_topology_check(

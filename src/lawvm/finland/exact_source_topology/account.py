@@ -46,6 +46,26 @@ class FinlandSourceTopologyAttempt:
     residual_codes: tuple[str, ...]
     attempt_root: str
 
+    def __post_init__(self) -> None:
+        if type(self.occurrences) is not tuple or any(
+            type(item) is not FinlandSourceStructuralOccurrence for item in self.occurrences
+        ):
+            raise TypeError(
+                "FinlandSourceTopologyAttempt.occurrences must be deeply immutable tuple[FinlandSourceStructuralOccurrence, ...]"
+            )
+        if type(self.role_use_roots) is not tuple or any(type(item) is not str for item in self.role_use_roots):
+            raise TypeError("FinlandSourceTopologyAttempt.role_use_roots must be deeply immutable tuple[str, ...]")
+        if type(self.residual_codes) is not tuple or any(type(item) is not str for item in self.residual_codes):
+            raise TypeError("FinlandSourceTopologyAttempt.residual_codes must be deeply immutable tuple[str, ...]")
+        if (
+            type(self.disposition) is not SourceAttemptDisposition
+            or (self.owned_bytes_digest is not None and type(self.owned_bytes_digest) is not str)
+            or (self.syntax_root is not None and type(self.syntax_root) is not str)
+            or (self.population_root is not None and type(self.population_root) is not str)
+            or any(type(value) is not str for value in (self.revision_id, self.attempt_root))
+        ):
+            raise TypeError("FinlandSourceTopologyAttempt requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class FinlandExactSourceTopologyAccount:
@@ -61,6 +81,31 @@ class FinlandExactSourceTopologyAccount:
     empty_selection: bool
     account_root: str
 
+    def __post_init__(self) -> None:
+        if type(self.attempts) is not tuple or any(
+            type(item) is not FinlandSourceTopologyAttempt for item in self.attempts
+        ):
+            raise TypeError(
+                "FinlandExactSourceTopologyAccount.attempts must be deeply immutable tuple[FinlandSourceTopologyAttempt, ...]"
+            )
+        if (
+            any(
+                type(value) is not int
+                for value in (
+                    self.in_population_count,
+                    self.out_of_population_count,
+                    self.attempt_count,
+                    self.produced_attempt_count,
+                    self.withheld_attempt_count,
+                    self.unavailable_attempt_count,
+                    self.contradicted_attempt_count,
+                )
+            )
+            or any(type(value) is not bool for value in (self.inherited_bss_gap, self.empty_selection))
+            or type(self.account_root) is not str
+        ):
+            raise TypeError("FinlandExactSourceTopologyAccount requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class FinlandExactSourceTopologyComputation:
@@ -69,6 +114,16 @@ class FinlandExactSourceTopologyComputation:
     account: FinlandExactSourceTopologyAccount
     topology_root: str | None
     computation_root: str
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.request) is not FinlandExactSourceTopologyRequest
+            or type(self.outcome) is not SourceTopologyOutcome
+            or type(self.account) is not FinlandExactSourceTopologyAccount
+            or (self.topology_root is not None and type(self.topology_root) is not str)
+            or (type(self.computation_root) is not str)
+        ):
+            raise TypeError("FinlandExactSourceTopologyComputation requires exact immutable fields")
 
 
 def attempt_root_for(

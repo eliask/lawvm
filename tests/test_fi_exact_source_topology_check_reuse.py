@@ -9,11 +9,12 @@ receivers take no result and recompute for any caller.
 """
 
 import copy
+import importlib
 import pickle
 import sys
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import fields, is_dataclass, replace
 
 import pytest
 
@@ -69,6 +70,7 @@ from lawvm.finland.scoped_source_legal_topology.check import (
     _check_scoped_source_legal_topology_given_topology_check,
 )
 from lawvm.finland.source_model import content_digest_witness
+from lawvm.finland.exact_source_topology.request import exact_source_topology_request_root
 from lawvm.finland.transparent_direct_section_family_assembly import (
     TransparentFamilyAdmissionDisposition,
     TransparentFamilyRouteMembership,
@@ -302,6 +304,7 @@ def test_copied_checks_cannot_reach_consumers(
         )
         reached_step = True
         if carrier == "topology":
+            assert isinstance(cloned, ExactSourceTopologyCheckResult)
             cloned_request = make_scoped_source_legal_topology_request(
                 tip_pin=_TIP, exact_source_topology=cloned.computation
             )
@@ -310,6 +313,7 @@ def test_copied_checks_cannot_reach_consumers(
                 cloned_request, cloned_scoped, cloned
             )
         else:
+            assert isinstance(cloned, EnactmentGenesisCheckResult)
             _consume_whole_work_original_given_genesis_check(cloned.computation, cloned)
     assert reached_step is False
     assert topology_counts["topology_check"] == genesis_counts["genesis_check"] == 0
@@ -579,3 +583,255 @@ def test_in_family_route_checks_each_subject_once(
         outer[0] + 4 * per_grid[0],
         outer[1] + 4 * per_grid[1],
     )
+
+
+@pytest.fixture(scope="module")
+def immutable_subjects():
+    """Real original consumption plus its complete retained checker subjects."""
+    raw = _corpus_bytes("2023/127")
+    bss, topology = _topology(raw, work_id="2023/127", revision_id="rev:immutable")
+    request = make_enactment_genesis_request(tip_pin=_TIP, base_source_set=bss, exact_source_topology=topology)
+    genesis = compute_finland_enactment_genesis(request)
+    checked = _check_enactment_genesis_given_topology_check(
+        request, genesis, check_finland_exact_source_topology(topology.request, topology)
+    )
+    assert checked.violations == ()
+    assert _consume_whole_work_original_given_genesis_check(genesis, checked).consumption_status == "consumed"
+    return topology, genesis, checked
+
+
+@pytest.mark.parametrize("consumer", ("scoped", "base_elaboration"))
+def test_topology_alias_refused_before_reused_consumption(consumer: str) -> None:
+    topology, scoped_request, scoped, request, genesis = _subject(_act(1, 2))
+    checked = check_finland_exact_source_topology(topology.request, topology)
+    attempts = list(topology.account.attempts)
+    with pytest.raises(TypeError, match="FinlandExactSourceTopologyAccount.attempts"):
+        replace(topology, account=replace(topology.account, attempts=attempts))
+    # The alias was never retained. Both actual consumers still read the
+    # checked contents after a caller changes its rejected population.
+    attempts[0] = replace(attempts[0], attempt_root=_FORGED_ROOT)
+    assert topology.account.attempts[0].attempt_root != _FORGED_ROOT
+    result = _steps(scoped_request, scoped, request, genesis)[consumer](checked)
+    assert result.violations == () if consumer == "scoped" else result == ()
+
+
+def test_genesis_alias_refused_before_real_original_consumption(immutable_subjects) -> None:
+    _topology_value, genesis, checked = immutable_subjects
+    members = list(genesis.account.members)
+    with pytest.raises(TypeError, match="FinlandEnactmentGenesisAccount.members"):
+        replace(genesis, account=replace(genesis.account, members=members))
+    members[0] = replace(members[0], member_root=_FORGED_ROOT)
+    assert genesis.account.members[0].member_root != _FORGED_ROOT
+    private = _consume_whole_work_original_given_genesis_check(genesis, checked)
+    assert private.consumption_status == "consumed"
+    assert private == consume_whole_work_original(genesis)
+
+
+class _TupleWithMutableAlias(tuple):
+    """A tuple subclass can retain caller state; exact-container checks refuse it."""
+
+    alias: list[object]
+
+
+def _retained_populations(value, path=()):
+    if type(value) is tuple:
+        yield path, value
+        for index, child in enumerate(value):
+            yield from _retained_populations(child, (*path, index))
+    elif type(value) is bytes:
+        yield path, value
+    elif is_dataclass(value):
+        for field in fields(value):
+            yield from _retained_populations(getattr(value, field.name), (*path, field.name))
+
+
+def _replace_retained_path(value, path, replacement):
+    if not path:
+        return replacement
+    head, *tail = path
+    if type(head) is str:
+        return replace(value, **{head: _replace_retained_path(getattr(value, head), tail, replacement)})
+    children = list(value)
+    children[head] = _replace_retained_path(children[head], tail, replacement)
+    return tuple(children)
+
+
+@pytest.mark.parametrize("subject_index", (0, 1), ids=("topology", "genesis"))
+@pytest.mark.parametrize("attack", ("mutable_container", "container_subclass", "mutable_element"))
+def test_every_retained_population_refuses_mutable_contents(
+    immutable_subjects,
+    subject_index: int,
+    attack: str,
+) -> None:
+    """Sweep real nested populations, including external BSS, syntax and IR.
+
+    External carriers may construct alone; their receiving topology/genesis
+    constructor must refuse them before they become eligible for check reuse.
+    """
+    subject = immutable_subjects[subject_index]
+    seen = set()
+    for path, population in _retained_populations(subject):
+        if type(population) is bytes:
+            replacement = bytearray(population)
+        elif attack == "mutable_container":
+            replacement = list(population)
+        elif attack == "container_subclass":
+            replacement = _TupleWithMutableAlias(population)
+            replacement.alias = []
+        else:
+            replacement = ([],)
+        try:
+            rebuilt = _replace_retained_path(subject, path, replacement)
+        except TypeError as error:
+            assert "immutable" in str(error) or "exact" in str(error)
+        else:
+            # IRNode already takes ownership of children at its core owner.
+            # Safe normalization must preserve the subject and discard aliases.
+            assert attack != "mutable_element"
+            assert rebuilt == subject
+            retained = rebuilt
+            for part in path:
+                retained = getattr(retained, part) if type(part) is str else retained[part]
+            assert type(retained) is tuple
+            assert retained is not replacement
+        seen.add(path)
+    assert seen
+
+
+def _retained_scalars(value, path=()):
+    if type(value) is tuple:
+        for index, child in enumerate(value):
+            yield from _retained_scalars(child, (*path, index))
+    elif is_dataclass(value):
+        for field in fields(value):
+            yield from _retained_scalars(getattr(value, field.name), (*path, field.name))
+    else:
+        yield path
+
+
+@pytest.mark.parametrize("subject_index", (0, 1), ids=("topology", "genesis"))
+def test_retained_scalar_annotations_do_not_admit_mutable_aliases(
+    immutable_subjects,
+    subject_index: int,
+) -> None:
+    subject = immutable_subjects[subject_index]
+    for path in _retained_scalars(subject):
+        with pytest.raises(TypeError, match="immutable|exact"):
+            _replace_retained_path(subject, path, [])
+
+
+def test_reuse_mint_refuses_subject_subclasses_through_public_receivers(immutable_subjects) -> None:
+    topology, genesis, _checked = immutable_subjects
+
+    class MutableTopology(type(topology)):
+        def __post_init__(self):
+            pass
+
+    hostile_topology = MutableTopology(**{field.name: getattr(topology, field.name) for field in fields(topology)})
+    scoped_request = make_scoped_source_legal_topology_request(
+        tip_pin=_TIP, exact_source_topology=hostile_topology
+    )
+    scoped = compute_finland_scoped_source_legal_topology(scoped_request)
+    with pytest.raises(TypeError, match="exact immutable subjects"):
+        check_finland_scoped_source_legal_topology(scoped_request, scoped)
+
+    class MutableGenesis(type(genesis)):
+        def __post_init__(self):
+            pass
+
+    hostile_genesis = MutableGenesis(**{field.name: getattr(genesis, field.name) for field in fields(genesis)})
+    with pytest.raises(TypeError, match="exact immutable subjects"):
+        consume_whole_work_original(hostile_genesis)
+
+
+def test_genesis_refuses_mutable_ir_attribute_and_membership(immutable_subjects) -> None:
+    from lawvm.core.ir import IRNode
+
+    _topology_value, genesis, _checked = immutable_subjects
+    contribution = genesis.bounded_plain_section_content_bank.contributions[0]
+
+    # Core's mapping freezer preserves unknown typed values. The genesis
+    # receiving constructor must establish closure for the IR it retains.
+    class MutableAttribute:
+        pass
+
+    section = contribution.section_value
+    hostile_ir = IRNode(
+        kind=section.kind,
+        label=section.label,
+        text=section.text,
+        attrs={"mutable": MutableAttribute()},
+        children=section.children,
+    )
+    with pytest.raises(TypeError, match="IR attributes must be deeply immutable"):
+        replace(contribution, section_value=hostile_ir)
+    membership = genesis.original_content_membership
+    assert membership is not None
+    with pytest.raises(TypeError, match="OriginalContentMembership.members"):
+        replace(genesis, original_content_membership=replace(membership, members=list(membership.members)))
+
+
+@pytest.mark.parametrize("owner", ("completeness", "family"))
+@pytest.mark.parametrize("substitution", ("foreign_tip", "equal_request"))
+def test_producer_topology_must_match_owners_fixed_request(
+    monkeypatch: pytest.MonkeyPatch,
+    owner: str,
+    substitution: str,
+) -> None:
+    from lawvm.finland.original_enactment_source_completeness.selected_read import OriginalEnactmentReadAttempt
+    from lawvm.finland.original_enactment_source_completeness.pins import (
+        ORIGINAL_ENACTMENT_LOCATOR,
+        ORIGINAL_ENACTMENT_WORK_ID,
+    )
+
+    completeness = importlib.import_module("lawvm.finland.original_enactment_source_completeness.compute")
+    producer_owner = completeness if owner == "completeness" else assembly
+    real_compute = producer_owner.compute_finland_exact_source_topology
+    seen = []
+
+    def substitute(request):
+        changed = (
+            replace(request, tip_pin=request.tip_pin + ":foreign")
+            if substitution == "foreign_tip"
+            else replace(request)
+        )
+        changed = replace(
+            changed,
+            request_root=exact_source_topology_request_root(
+                **{
+                    field.name: getattr(changed, field.name)
+                    for field in fields(changed)
+                    if field.name != "request_root"
+                }
+            ),
+        )
+        assert changed is not request
+        result = real_compute(changed)
+        seen.append((request, result))
+        return result
+
+    monkeypatch.setattr(producer_owner, "compute_finland_exact_source_topology", substitute)
+    counts = _count_topology_checks(monkeypatch)
+    genesis_counts = _count_genesis_checks(monkeypatch)
+    raw = _corpus_bytes("2023/127")
+    if owner == "completeness":
+        result = completeness.compute_original_enactment_source_completeness(
+            completeness.OriginalEnactmentCompletenessRequest(
+                attempts=(
+                    OriginalEnactmentReadAttempt(
+                        replica_id=ORIGINAL_ENACTMENT_LOCATOR,
+                        work_id=ORIGINAL_ENACTMENT_WORK_ID,
+                        owned_bytes=raw,
+                    ),
+                )
+            )
+        )
+        assert result.reason == "source_topology_not_produced"
+        assert result.disposition.value == "account_contradicted"
+    else:
+        result = evaluate_transparent_direct_section_family_assembly(work_id="2023/127", owned_bytes=raw)
+        assert result.reason_code == "source_topology_not_produced"
+        assert result.selected_legal_state_present is False
+    assert len(seen) == 1
+    assert counts["topology_check"] == 1
+    assert genesis_counts["genesis_check"] == 0

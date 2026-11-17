@@ -12,10 +12,18 @@ from enum import StrEnum
 
 from lawvm.finland.base_source_set.account import (
     BaseSourceSetOutcome,
+    BaseSourceSetFrontierTerminal,
+    BaseSourceSetFullWorkClaim,
+    BaseSourceRoleRow,
+    BaseCompartmentRow,
+    FinlandBaseSourceSetAccount,
     FinlandBaseSourceSetComputation,
 )
 from lawvm.finland.base_source_set.request import (
     BaseSourceHorizon,
+    FinlandBaseSourceSetRequest,
+    FinlandSelectedBaseSourceUse,
+    FinlandBaseSourceReadBinding,
     BaseSourceSetClaimedScope,
 )
 from lawvm.finland.exact_source_topology.account import (
@@ -24,6 +32,8 @@ from lawvm.finland.exact_source_topology.account import (
 from lawvm.finland.exact_source_topology.request import (
     FI_EXACT_SOURCE_TOPOLOGY_ORIGINAL_ENACTMENT_AKN_V0,
     FinlandExactSourceTopologyRequest,
+    _require_immutable_selected_use,
+    _require_immutable_read_binding,
 )
 from lawvm.finland.exact_source_topology.syntax import (
     FI_EXACT_SOURCE_SYNTAX_FREEZE_ORIGINAL_ENACTMENT_V0,
@@ -31,6 +41,8 @@ from lawvm.finland.exact_source_topology.syntax import (
     FinlandFrozenSyntaxAdmission,
     admit_finland_frozen_source_syntax,
 )
+from lawvm.finland.base_source_set.roles import BaseSourceRole, BaseSourceRoleTerminal
+from lawvm.finland.base_source_set.compartments import BaseCompartmentKind, BaseCompartmentDisposition
 from lawvm.substrate.roots import leaf_hash, set_root
 
 FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0 = (
@@ -100,6 +112,16 @@ class PredecessorObservationRow:
     normalization_marker: str | None
     frontier_marker: bool
 
+    def __post_init__(self) -> None:
+        if (
+            type(self.kind) is not PredecessorObservationKind
+            or (self.topology_marker is not None and type(self.topology_marker) is not str)
+            or (self.normalization_marker is not None and type(self.normalization_marker) is not str)
+            or any(type(value) is not str for value in (self.observation_id, self.fingerprint))
+            or (type(self.frontier_marker) is not bool)
+        ):
+            raise TypeError("PredecessorObservationRow requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class FinlandRevisionSyntaxBinding:
@@ -116,6 +138,22 @@ class FinlandRevisionSyntaxBinding:
     admission: FinlandFrozenSyntaxAdmission
     syntax: FinlandFrozenSourceSyntax | None
     binding_root: str
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.admission) is not FinlandFrozenSyntaxAdmission
+            or (self.syntax is not None and type(self.syntax) is not FinlandFrozenSourceSyntax)
+            or any(
+                type(value) is not str
+                for value in (
+                    self.revision_id,
+                    self.owned_bytes_digest,
+                    self.parser_freeze_policy_id,
+                    self.binding_root,
+                )
+            )
+        ):
+            raise TypeError("FinlandRevisionSyntaxBinding requires exact immutable fields")
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +179,182 @@ class FinlandEnactmentGenesisRequest:
     interpretation_observation_policy_id: str
     plain_direct_section_content_profile_id: str
     request_root: str
+
+    def __post_init__(self) -> None:
+        if type(self.revision_syntax_bindings) is not tuple or any(
+            type(item) is not FinlandRevisionSyntaxBinding for item in self.revision_syntax_bindings
+        ):
+            raise TypeError(
+                "FinlandEnactmentGenesisRequest.revision_syntax_bindings must be deeply immutable tuple[FinlandRevisionSyntaxBinding, ...]"
+            )
+        if type(self.predecessor_observations) is not tuple or any(
+            type(item) is not PredecessorObservationRow for item in self.predecessor_observations
+        ):
+            raise TypeError(
+                "FinlandEnactmentGenesisRequest.predecessor_observations must be deeply immutable tuple[PredecessorObservationRow, ...]"
+            )
+        if type(self.exact_negative_absence_rule_ids) is not tuple or any(
+            type(item) is not str for item in self.exact_negative_absence_rule_ids
+        ):
+            raise TypeError(
+                "FinlandEnactmentGenesisRequest.exact_negative_absence_rule_ids must be deeply immutable tuple[str, ...]"
+            )
+        if type(self.allow_collapse_rule_ids) is not tuple or any(
+            type(item) is not str for item in self.allow_collapse_rule_ids
+        ):
+            raise TypeError(
+                "FinlandEnactmentGenesisRequest.allow_collapse_rule_ids must be deeply immutable tuple[str, ...]"
+            )
+        if (
+            type(self.claimed_scope) is not BaseSourceSetClaimedScope
+            or type(self.source_horizon) is not BaseSourceHorizon
+            or type(self.base_source_set) is not FinlandBaseSourceSetComputation
+            or (self.bound_bss_source_set_root is not None and type(self.bound_bss_source_set_root) is not str)
+            or (type(self.exact_source_topology) is not FinlandExactSourceTopologyComputation)
+            or (self.bound_topology_root is not None and type(self.bound_topology_root) is not str)
+            or any(
+                type(value) is not str
+                for value in (
+                    self.profile_id,
+                    self.tip_pin,
+                    self.work_id,
+                    self.bound_bss_account_root,
+                    self.bound_bss_claim_root,
+                    self.bound_topology_request_root,
+                    self.bound_topology_account_root,
+                    self.bound_topology_computation_root,
+                    self.interpretation_observation_policy_id,
+                    self.plain_direct_section_content_profile_id,
+                    self.request_root,
+                )
+            )
+        ):
+            raise TypeError("FinlandEnactmentGenesisRequest requires exact immutable fields")
+        _require_immutable_base_source_set(self.base_source_set)
+
+
+def _require_immutable_base_source_set(bss: FinlandBaseSourceSetComputation) -> None:
+    """Admit the external BSS graph without changing its owner or copying it."""
+    if type(bss.request) is not FinlandBaseSourceSetRequest:
+        raise TypeError("FinlandBaseSourceSetComputation.request must be deeply immutable FinlandBaseSourceSetRequest")
+    if type(bss.outcome) is not BaseSourceSetOutcome:
+        raise TypeError("FinlandBaseSourceSetComputation.outcome must be deeply immutable BaseSourceSetOutcome")
+    if type(bss.account) is not FinlandBaseSourceSetAccount:
+        raise TypeError("FinlandBaseSourceSetComputation.account must be deeply immutable FinlandBaseSourceSetAccount")
+    if bss.source_set_root is not None and type(bss.source_set_root) is not str:
+        raise TypeError("FinlandBaseSourceSetComputation.source_set_root must be deeply immutable str | None")
+    if type(bss.claim_root) is not str:
+        raise TypeError("FinlandBaseSourceSetComputation.claim_root must be an exact str")
+
+    request = bss.request
+    account = bss.account
+    if type(request.claimed_scope) is not BaseSourceSetClaimedScope:
+        raise TypeError("FinlandBaseSourceSetRequest.claimed_scope must be deeply immutable BaseSourceSetClaimedScope")
+    if type(request.source_horizon) is not BaseSourceHorizon:
+        raise TypeError("FinlandBaseSourceSetRequest.source_horizon must be deeply immutable BaseSourceHorizon")
+    if type(request.declared_roles) is not tuple or any(
+        type(item) is not BaseSourceRole for item in request.declared_roles
+    ):
+        raise TypeError(
+            "FinlandBaseSourceSetRequest.declared_roles must be deeply immutable tuple[BaseSourceRole, ...]"
+        )
+    if type(request.declared_compartments) is not tuple or any(
+        type(item) is not BaseCompartmentKind for item in request.declared_compartments
+    ):
+        raise TypeError(
+            "FinlandBaseSourceSetRequest.declared_compartments must be deeply immutable tuple[BaseCompartmentKind, ...]"
+        )
+    if type(request.selected_uses) is not tuple or any(
+        type(item) is not FinlandSelectedBaseSourceUse for item in request.selected_uses
+    ):
+        raise TypeError(
+            "FinlandBaseSourceSetRequest.selected_uses must be deeply immutable tuple[FinlandSelectedBaseSourceUse, ...]"
+        )
+    if type(request.read_bindings) is not tuple or any(
+        type(item) is not FinlandBaseSourceReadBinding for item in request.read_bindings
+    ):
+        raise TypeError(
+            "FinlandBaseSourceSetRequest.read_bindings must be deeply immutable tuple[FinlandBaseSourceReadBinding, ...]"
+        )
+    if type(request.later_amendment_digests) is not tuple or any(
+        type(item) is not str for item in request.later_amendment_digests
+    ):
+        raise TypeError("FinlandBaseSourceSetRequest.later_amendment_digests must be deeply immutable tuple[str, ...]")
+    if request.unresolved_owned_digest is not None and type(request.unresolved_owned_digest) is not str:
+        raise TypeError("FinlandBaseSourceSetRequest.unresolved_owned_digest must be deeply immutable str | None")
+    if request.unresolved_owned_revision_id is not None and type(request.unresolved_owned_revision_id) is not str:
+        raise TypeError("FinlandBaseSourceSetRequest.unresolved_owned_revision_id must be deeply immutable str | None")
+    if any(
+        type(value) is not str
+        for value in (
+            request.profile_id,
+            request.tip_pin,
+            request.work_id,
+            request.request_root,
+        )
+    ):
+        raise TypeError("FinlandBaseSourceSetRequest requires exact str fields")
+    for use in request.selected_uses:
+        _require_immutable_selected_use(use)
+    for binding in request.read_bindings:
+        _require_immutable_read_binding(binding)
+    if type(account.role_rows) is not tuple or any(type(item) is not BaseSourceRoleRow for item in account.role_rows):
+        raise TypeError("FinlandBaseSourceSetAccount.role_rows must be deeply immutable tuple[BaseSourceRoleRow, ...]")
+    if type(account.compartment_rows) is not tuple or any(
+        type(item) is not BaseCompartmentRow for item in account.compartment_rows
+    ):
+        raise TypeError(
+            "FinlandBaseSourceSetAccount.compartment_rows must be deeply immutable tuple[BaseCompartmentRow, ...]"
+        )
+    if type(account.source_horizon) is not BaseSourceHorizon:
+        raise TypeError("FinlandBaseSourceSetAccount.source_horizon must be deeply immutable BaseSourceHorizon")
+    if type(account.frontier_terminal) is not BaseSourceSetFrontierTerminal:
+        raise TypeError(
+            "FinlandBaseSourceSetAccount.frontier_terminal must be deeply immutable BaseSourceSetFrontierTerminal"
+        )
+    if type(account.full_work_claim) is not BaseSourceSetFullWorkClaim:
+        raise TypeError(
+            "FinlandBaseSourceSetAccount.full_work_claim must be deeply immutable BaseSourceSetFullWorkClaim"
+        )
+    if any(
+        type(value) is not int
+        for value in (
+            account.declared_role_count,
+            account.bound_count,
+            account.not_applicable_count,
+            account.unavailable_count,
+            account.ambiguous_count,
+            account.contradicted_count,
+            account.declared_compartment_count,
+            account.included_legal_count,
+            account.evidence_only_count,
+            account.publication_only_count,
+            account.outside_scoped_count,
+            account.compartment_unavailable_count,
+            account.unclassified_count,
+            account.compartment_contradicted_count,
+        )
+    ):
+        raise TypeError("FinlandBaseSourceSetAccount requires exact int fields")
+    if type(account.account_root) is not str:
+        raise TypeError("FinlandBaseSourceSetAccount.account_root must be an exact str")
+
+    for row in account.role_rows:
+        if type(row.role) is not BaseSourceRole:
+            raise TypeError("BaseSourceRoleRow.role must be deeply immutable BaseSourceRole")
+        if type(row.terminal) is not BaseSourceRoleTerminal:
+            raise TypeError("BaseSourceRoleRow.terminal must be deeply immutable BaseSourceRoleTerminal")
+        if row.selected_use_root is not None and type(row.selected_use_root) is not str:
+            raise TypeError("BaseSourceRoleRow.selected_use_root must be deeply immutable str | None")
+        if row.content_digest is not None and type(row.content_digest) is not str:
+            raise TypeError("BaseSourceRoleRow.content_digest must be deeply immutable str | None")
+        if row.revision_id is not None and type(row.revision_id) is not str:
+            raise TypeError("BaseSourceRoleRow.revision_id must be deeply immutable str | None")
+    for row in account.compartment_rows:
+        if type(row.compartment) is not BaseCompartmentKind:
+            raise TypeError("BaseCompartmentRow.compartment must be deeply immutable BaseCompartmentKind")
+        if type(row.disposition) is not BaseCompartmentDisposition:
+            raise TypeError("BaseCompartmentRow.disposition must be deeply immutable BaseCompartmentDisposition")
 
 
 def predecessor_observation_leaf(row: PredecessorObservationRow) -> str:

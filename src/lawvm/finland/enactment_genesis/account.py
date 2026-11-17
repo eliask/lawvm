@@ -18,6 +18,9 @@ if TYPE_CHECKING:
     )
 
 from lawvm.core.ir import IRNode
+from lawvm.core.frozen_values import FrozenDict
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
 from lawvm.finland.base_source_set.roles import BaseSourceRole
 from lawvm.finland.enactment_genesis.request import (
@@ -188,6 +191,19 @@ class SourceOccurrenceRow:
     collapse_rule_id: str | None
     occurrence_root: str
 
+    def __post_init__(self) -> None:
+        if (
+            type(self.role) is not BaseSourceRole
+            or type(self.compartment) is not BaseCompartmentKind
+            or (self.content_digest is not None and type(self.content_digest) is not str)
+            or (self.revision_id is not None and type(self.revision_id) is not str)
+            or (self.selected_use_root is not None and type(self.selected_use_root) is not str)
+            or (type(self.terminal) is not SourceOccurrenceTerminal)
+            or (self.collapse_rule_id is not None and type(self.collapse_rule_id) is not str)
+            or any(type(value) is not str for value in (self.occurrence_id, self.occurrence_root))
+        ):
+            raise TypeError("SourceOccurrenceRow requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class StructuralSourceOccurrenceRow:
@@ -208,6 +224,26 @@ class StructuralSourceOccurrenceRow:
     terminal: SourceOccurrenceTerminal
     disposition_rule_id: str
     terminal_root: str
+
+    def __post_init__(self) -> None:
+        if (
+            self.parent_occurrence_id is not None
+            and type(self.parent_occurrence_id) is not str
+            or type(self.channel) is not SourcePopulationChannel
+            or type(self.region) is not SourceRegionKind
+            or (type(self.terminal) is not SourceOccurrenceTerminal)
+            or any(
+                type(value) is not str
+                for value in (
+                    self.revision_id,
+                    self.occurrence_id,
+                    self.source_occurrence_leaf,
+                    self.disposition_rule_id,
+                    self.terminal_root,
+                )
+            )
+        ):
+            raise TypeError("StructuralSourceOccurrenceRow requires exact immutable fields")
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,6 +266,15 @@ class InterpretationDispositionRow:
     candidate_id: str | None
     disposition_root: str
 
+    def __post_init__(self) -> None:
+        if (
+            type(self.disposition_kind) is not InterpretationDispositionKind
+            or (self.residual_rule_id is not None and type(self.residual_rule_id) is not InterpretationResidualRuleId)
+            or (self.candidate_id is not None and type(self.candidate_id) is not str)
+            or any(type(value) is not str for value in (self.revision_id, self.occurrence_id, self.disposition_root))
+        ):
+            raise TypeError("InterpretationDispositionRow requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class TransparentCarrierProposalRow:
@@ -242,6 +287,26 @@ class TransparentCarrierProposalRow:
     ordered_child_candidate_ids: tuple[str, ...]
     source_occurrence_leaf: str
     proposal_root: str
+
+    def __post_init__(self) -> None:
+        if type(self.ordered_child_candidate_ids) is not tuple or any(
+            type(item) is not str for item in self.ordered_child_candidate_ids
+        ):
+            raise TypeError(
+                "TransparentCarrierProposalRow.ordered_child_candidate_ids must be deeply immutable tuple[str, ...]"
+            )
+        if any(
+            type(value) is not str
+            for value in (
+                self.candidate_id,
+                self.revision_id,
+                self.source_occurrence_id,
+                self.rule_id,
+                self.source_occurrence_leaf,
+                self.proposal_root,
+            )
+        ):
+            raise TypeError("TransparentCarrierProposalRow requires exact immutable fields")
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,6 +321,21 @@ class SectionNodeCandidateRow:
     subtree_evidence_root: str
     candidate_root: str
 
+    def __post_init__(self) -> None:
+        if any(
+            type(value) is not str
+            for value in (
+                self.candidate_id,
+                self.revision_id,
+                self.source_occurrence_id,
+                self.rule_id,
+                self.source_occurrence_leaf,
+                self.subtree_evidence_root,
+                self.candidate_root,
+            )
+        ):
+            raise TypeError("SectionNodeCandidateRow requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class InterpretationSupportEdgeRow:
@@ -268,6 +348,23 @@ class InterpretationSupportEdgeRow:
     child_source_occurrence_id: str
     ordinal: int
     edge_root: str
+
+    def __post_init__(self) -> None:
+        if (
+            any(
+                type(value) is not str
+                for value in (
+                    self.edge_id,
+                    self.revision_id,
+                    self.parent_candidate_id,
+                    self.child_candidate_id,
+                    self.child_source_occurrence_id,
+                    self.edge_root,
+                )
+            )
+            or type(self.ordinal) is not int
+        ):
+            raise TypeError("InterpretationSupportEdgeRow requires exact immutable fields")
 
 
 @dataclass(frozen=True, slots=True)
@@ -294,6 +391,25 @@ class InterpretationResidualWitnessRow:
     local_syntax_evidence_root: str | None
     residual_root: str
 
+    def __post_init__(self) -> None:
+        if (
+            type(self.residual_rule_id) is not InterpretationResidualRuleId
+            or (self.witness_snippet is not None and type(self.witness_snippet) is not str)
+            or type(self.scope_kind) is not InterpretationResidualScopeKind
+            or (self.section_candidate_id is not None and type(self.section_candidate_id) is not str)
+            or (self.section_source_occurrence_id is not None and type(self.section_source_occurrence_id) is not str)
+            or (
+                self.source_region_root_occurrence_id is not None
+                and type(self.source_region_root_occurrence_id) is not str
+            )
+            or (self.source_body_occurrence_id is not None and type(self.source_body_occurrence_id) is not str)
+            or (self.syntax_unit_id is not None and type(self.syntax_unit_id) is not str)
+            or (self.source_occurrence_leaf is not None and type(self.source_occurrence_leaf) is not str)
+            or (self.local_syntax_evidence_root is not None and type(self.local_syntax_evidence_root) is not str)
+            or any(type(value) is not str for value in (self.revision_id, self.occurrence_id, self.residual_root))
+        ):
+            raise TypeError("InterpretationResidualWitnessRow requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class InterpretationObservationFacet:
@@ -311,6 +427,47 @@ class InterpretationObservationFacet:
     residual_count: int
     observation_root: str
 
+    def __post_init__(self) -> None:
+        if type(self.dispositions) is not tuple or any(
+            type(item) is not InterpretationDispositionRow for item in self.dispositions
+        ):
+            raise TypeError(
+                "InterpretationObservationFacet.dispositions must be deeply immutable tuple[InterpretationDispositionRow, ...]"
+            )
+        if type(self.transparent_carriers) is not tuple or any(
+            type(item) is not TransparentCarrierProposalRow for item in self.transparent_carriers
+        ):
+            raise TypeError(
+                "InterpretationObservationFacet.transparent_carriers must be deeply immutable tuple[TransparentCarrierProposalRow, ...]"
+            )
+        if type(self.section_candidates) is not tuple or any(
+            type(item) is not SectionNodeCandidateRow for item in self.section_candidates
+        ):
+            raise TypeError(
+                "InterpretationObservationFacet.section_candidates must be deeply immutable tuple[SectionNodeCandidateRow, ...]"
+            )
+        if type(self.support_edges) is not tuple or any(
+            type(item) is not InterpretationSupportEdgeRow for item in self.support_edges
+        ):
+            raise TypeError(
+                "InterpretationObservationFacet.support_edges must be deeply immutable tuple[InterpretationSupportEdgeRow, ...]"
+            )
+        if type(self.residual_witnesses) is not tuple or any(
+            type(item) is not InterpretationResidualWitnessRow for item in self.residual_witnesses
+        ):
+            raise TypeError(
+                "InterpretationObservationFacet.residual_witnesses must be deeply immutable tuple[InterpretationResidualWitnessRow, ...]"
+            )
+        if any(type(value) is not str for value in (self.policy_id, self.observation_root)) or any(
+            type(value) is not int
+            for value in (
+                self.declared_disposition_count,
+                self.positive_carrier_count,
+                self.positive_section_count,
+                self.residual_count,
+            )
+        ):
+            raise TypeError("InterpretationObservationFacet requires exact immutable fields")
 
 
 class PlainSectionContentDispositionKind(StrEnum):
@@ -392,6 +549,19 @@ class PlainSectionNormalizationWitness:
     after_text: str
     witness_root: str
 
+    def __post_init__(self) -> None:
+        if type(self.rule_id) is not PlainSectionNormalizationRuleId or any(
+            type(value) is not str
+            for value in (
+                self.source_occurrence_id,
+                self.revision_id,
+                self.before_text,
+                self.after_text,
+                self.witness_root,
+            )
+        ):
+            raise TypeError("PlainSectionNormalizationWitness requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class PlainSectionMappingRow:
@@ -403,6 +573,18 @@ class PlainSectionMappingRow:
     contribution_key: str | None
     component_role: PlainSectionComponentRole
     mapping_root: str
+
+    def __post_init__(self) -> None:
+        if (
+            self.contribution_key is not None
+            and type(self.contribution_key) is not str
+            or type(self.component_role) is not PlainSectionComponentRole
+            or any(
+                type(value) is not str
+                for value in (self.mapping_id, self.revision_id, self.source_occurrence_id, self.mapping_root)
+            )
+        ):
+            raise TypeError("PlainSectionMappingRow requires exact immutable fields")
 
 
 @dataclass(frozen=True, slots=True)
@@ -418,6 +600,24 @@ class PlainSectionResolutionWitness:
     contribution_key: str | None
     resolution_root: str
 
+    def __post_init__(self) -> None:
+        if (
+            type(self.new_disposition) is not PlainSectionContentDispositionKind
+            or (self.contribution_key is not None and type(self.contribution_key) is not str)
+            or any(
+                type(value) is not str
+                for value in (
+                    self.revision_id,
+                    self.occurrence_id,
+                    self.old_terminal,
+                    self.old_terminal_root,
+                    self.rule_id,
+                    self.resolution_root,
+                )
+            )
+        ):
+            raise TypeError("PlainSectionResolutionWitness requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class PlainSectionContentDispositionRow:
@@ -427,6 +627,15 @@ class PlainSectionContentDispositionRow:
     residual_rule_id: PlainSectionResidualRuleId | None
     contribution_key: str | None
     disposition_root: str
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.disposition_kind) is not PlainSectionContentDispositionKind
+            or (self.residual_rule_id is not None and type(self.residual_rule_id) is not PlainSectionResidualRuleId)
+            or (self.contribution_key is not None and type(self.contribution_key) is not str)
+            or any(type(value) is not str for value in (self.revision_id, self.occurrence_id, self.disposition_root))
+        ):
+            raise TypeError("PlainSectionContentDispositionRow requires exact immutable fields")
 
 
 @dataclass(frozen=True, slots=True)
@@ -447,6 +656,28 @@ class PlainSectionContentContribution:
     unresolved_temporal_applicability: bool
     contribution_root: str
 
+    def __post_init__(self) -> None:
+        if any(
+            type(value) is not str
+            for value in (
+                self.contribution_key,
+                self.profile_id,
+                self.work_id,
+                self.revision_id,
+                self.source_section_eid,
+                self.source_section_occurrence_id,
+                self.content_value_root,
+                self.support_root,
+                self.evidence_root,
+                self.contribution_root,
+            )
+        ) or any(
+            type(value) is not bool
+            for value in (self.unresolved_external_placement, self.unresolved_temporal_applicability)
+        ):
+            raise TypeError("PlainSectionContentContribution requires exact immutable fields")
+        _require_immutable_section_value(self.section_value)
+
 
 @dataclass(frozen=True, slots=True)
 class PlainSectionContentAccount:
@@ -463,6 +694,41 @@ class PlainSectionContentAccount:
     unsupported_count: int
     account_root: str
 
+    def __post_init__(self) -> None:
+        if type(self.dispositions) is not tuple or any(
+            type(item) is not PlainSectionContentDispositionRow for item in self.dispositions
+        ):
+            raise TypeError(
+                "PlainSectionContentAccount.dispositions must be deeply immutable tuple[PlainSectionContentDispositionRow, ...]"
+            )
+        if type(self.contributions) is not tuple or any(
+            type(item) is not PlainSectionContentContribution for item in self.contributions
+        ):
+            raise TypeError(
+                "PlainSectionContentAccount.contributions must be deeply immutable tuple[PlainSectionContentContribution, ...]"
+            )
+        if type(self.mappings) is not tuple or any(type(item) is not PlainSectionMappingRow for item in self.mappings):
+            raise TypeError(
+                "PlainSectionContentAccount.mappings must be deeply immutable tuple[PlainSectionMappingRow, ...]"
+            )
+        if type(self.normalizations) is not tuple or any(
+            type(item) is not PlainSectionNormalizationWitness for item in self.normalizations
+        ):
+            raise TypeError(
+                "PlainSectionContentAccount.normalizations must be deeply immutable tuple[PlainSectionNormalizationWitness, ...]"
+            )
+        if type(self.resolutions) is not tuple or any(
+            type(item) is not PlainSectionResolutionWitness for item in self.resolutions
+        ):
+            raise TypeError(
+                "PlainSectionContentAccount.resolutions must be deeply immutable tuple[PlainSectionResolutionWitness, ...]"
+            )
+        if any(type(value) is not str for value in (self.profile_id, self.account_root)) or any(
+            type(value) is not int
+            for value in (self.declared_disposition_count, self.contribution_count, self.unsupported_count)
+        ):
+            raise TypeError("PlainSectionContentAccount requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class BoundedPlainSectionContentBank:
@@ -473,6 +739,18 @@ class BoundedPlainSectionContentBank:
     contributions: tuple[PlainSectionContentContribution, ...]
     content_account_root: str
     bank_root: str
+
+    def __post_init__(self) -> None:
+        if type(self.contributions) is not tuple or any(
+            type(item) is not PlainSectionContentContribution for item in self.contributions
+        ):
+            raise TypeError(
+                "BoundedPlainSectionContentBank.contributions must be deeply immutable tuple[PlainSectionContentContribution, ...]"
+            )
+        if type(self.claim) is not BoundedContentBankClaim or any(
+            type(value) is not str for value in (self.profile_id, self.content_account_root, self.bank_root)
+        ):
+            raise TypeError("BoundedPlainSectionContentBank requires exact immutable fields")
 
 
 @dataclass(frozen=True, slots=True)
@@ -581,6 +859,16 @@ class LegalContentContributionRow:
     contributor_occurrence_ids: tuple[str, ...]
     contribution_root: str
 
+    def __post_init__(self) -> None:
+        if type(self.contributor_occurrence_ids) is not tuple or any(
+            type(item) is not str for item in self.contributor_occurrence_ids
+        ):
+            raise TypeError(
+                "LegalContentContributionRow.contributor_occurrence_ids must be deeply immutable tuple[str, ...]"
+            )
+        if type(self.compartment) is not BaseCompartmentKind or type(self.contribution_root) is not str:
+            raise TypeError("LegalContentContributionRow requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class GenesisMemberRow:
@@ -597,6 +885,26 @@ class GenesisMemberRow:
     render_equality_key: str
     member_root: str
 
+    def __post_init__(self) -> None:
+        if (
+            type(self.role) is not BaseSourceRole
+            or type(self.compartment) is not BaseCompartmentKind
+            or (self.selected_use_root is not None and type(self.selected_use_root) is not str)
+            or (type(self.terminal) is not GenesisMemberTerminal)
+            or any(
+                type(value) is not str
+                for value in (
+                    self.member_id,
+                    self.occurrence_id,
+                    self.content_digest,
+                    self.revision_id,
+                    self.render_equality_key,
+                    self.member_root,
+                )
+            )
+        ):
+            raise TypeError("GenesisMemberRow requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class SourceToGenesisCrosswalkRow:
@@ -604,6 +912,15 @@ class SourceToGenesisCrosswalkRow:
     genesis_member_id: str | None
     terminal: SourceOccurrenceTerminal
     crosswalk_root: str
+
+    def __post_init__(self) -> None:
+        if (
+            self.genesis_member_id is not None
+            and type(self.genesis_member_id) is not str
+            or type(self.terminal) is not SourceOccurrenceTerminal
+            or any(type(value) is not str for value in (self.source_occurrence_id, self.crosswalk_root))
+        ):
+            raise TypeError("SourceToGenesisCrosswalkRow requires exact immutable fields")
 
 
 @dataclass(frozen=True, slots=True)
@@ -613,6 +930,14 @@ class PredecessorDeltaRow:
     delta_class: PredecessorDeltaClass
     matched_member_id: str | None
     delta_root: str
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.delta_class) is not PredecessorDeltaClass
+            or (self.matched_member_id is not None and type(self.matched_member_id) is not str)
+            or any(type(value) is not str for value in (self.observation_id, self.fingerprint, self.delta_root))
+        ):
+            raise TypeError("PredecessorDeltaRow requires exact immutable fields")
 
 
 @dataclass(frozen=True, slots=True)
@@ -645,6 +970,59 @@ class FinlandBaseElaborationAccount:
     topology_root: str | None
     account_root: str
 
+    def __post_init__(self) -> None:
+        if type(self.source_occurrence_rows) is not tuple or any(
+            type(item) is not SourceOccurrenceRow for item in self.source_occurrence_rows
+        ):
+            raise TypeError(
+                "FinlandBaseElaborationAccount.source_occurrence_rows must be deeply immutable tuple[SourceOccurrenceRow, ...]"
+            )
+        if type(self.structural_occurrence_rows) is not tuple or any(
+            type(item) is not StructuralSourceOccurrenceRow for item in self.structural_occurrence_rows
+        ):
+            raise TypeError(
+                "FinlandBaseElaborationAccount.structural_occurrence_rows must be deeply immutable tuple[StructuralSourceOccurrenceRow, ...]"
+            )
+        if type(self.legal_content_rows) is not tuple or any(
+            type(item) is not LegalContentContributionRow for item in self.legal_content_rows
+        ):
+            raise TypeError(
+                "FinlandBaseElaborationAccount.legal_content_rows must be deeply immutable tuple[LegalContentContributionRow, ...]"
+            )
+        if (
+            type(self.interpretation_observation) is not InterpretationObservationFacet
+            or type(self.plain_section_content) is not PlainSectionContentAccount
+            or type(self.frontier_terminal) is not EnactmentGenesisFrontierTerminal
+            or (self.topology_root is not None and type(self.topology_root) is not str)
+            or any(
+                type(value) is not int
+                for value in (
+                    self.declared_occurrence_count,
+                    self.declared_structural_count,
+                    self.emitted_legal_count,
+                    self.collapsed_count,
+                    self.evidence_only_count,
+                    self.publication_only_count,
+                    self.proved_absence_count,
+                    self.source_gap_count,
+                    self.unsupported_count,
+                    self.rejected_count,
+                    self.unavailable_count,
+                    self.contradicted_count,
+                    self.structural_unsupported_count,
+                    self.structural_evidence_only_count,
+                    self.structural_unavailable_count,
+                    self.structural_source_gap_count,
+                    self.structural_other_count,
+                )
+            )
+            or any(
+                type(value) is not str
+                for value in (self.topology_account_root, self.topology_computation_root, self.account_root)
+            )
+        ):
+            raise TypeError("FinlandBaseElaborationAccount requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class FinlandBaseElaborationComputation:
@@ -653,6 +1031,16 @@ class FinlandBaseElaborationComputation:
     account: FinlandBaseElaborationAccount
     elaboration_root: str | None
     claim_root: str
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.request) is not FinlandEnactmentGenesisRequest
+            or type(self.outcome) is not EnactmentGenesisOutcome
+            or type(self.account) is not FinlandBaseElaborationAccount
+            or (self.elaboration_root is not None and type(self.elaboration_root) is not str)
+            or (type(self.claim_root) is not str)
+        ):
+            raise TypeError("FinlandBaseElaborationComputation requires exact immutable fields")
 
 
 @dataclass(frozen=True, slots=True)
@@ -668,6 +1056,39 @@ class FinlandEnactmentGenesisAccount:
     unexplained_delta_count: int
     account_root: str
 
+    def __post_init__(self) -> None:
+        if type(self.members) is not tuple or any(type(item) is not GenesisMemberRow for item in self.members):
+            raise TypeError(
+                "FinlandEnactmentGenesisAccount.members must be deeply immutable tuple[GenesisMemberRow, ...]"
+            )
+        if type(self.crosswalk) is not tuple or any(
+            type(item) is not SourceToGenesisCrosswalkRow for item in self.crosswalk
+        ):
+            raise TypeError(
+                "FinlandEnactmentGenesisAccount.crosswalk must be deeply immutable tuple[SourceToGenesisCrosswalkRow, ...]"
+            )
+        if type(self.predecessor_deltas) is not tuple or any(
+            type(item) is not PredecessorDeltaRow for item in self.predecessor_deltas
+        ):
+            raise TypeError(
+                "FinlandEnactmentGenesisAccount.predecessor_deltas must be deeply immutable tuple[PredecessorDeltaRow, ...]"
+            )
+        if (
+            type(self.frontier_terminal) is not EnactmentGenesisFrontierTerminal
+            or type(self.full_work_claim) is not EnactmentGenesisFullWorkClaim
+            or any(
+                type(value) is not int
+                for value in (
+                    self.declared_member_count,
+                    self.compiled_member_count,
+                    self.nonpositive_member_count,
+                    self.unexplained_delta_count,
+                )
+            )
+            or (type(self.account_root) is not str)
+        ):
+            raise TypeError("FinlandEnactmentGenesisAccount requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class FinlandEnactmentGenesisComputation:
@@ -679,6 +1100,86 @@ class FinlandEnactmentGenesisComputation:
     claim_root: str
     bounded_plain_section_content_bank: BoundedPlainSectionContentBank
     original_content_membership: "OriginalContentMembership | None" = None
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.request) is not FinlandEnactmentGenesisRequest
+            or type(self.elaboration) is not FinlandBaseElaborationComputation
+            or type(self.outcome) is not EnactmentGenesisOutcome
+            or (type(self.account) is not FinlandEnactmentGenesisAccount)
+            or (self.programme_root is not None and type(self.programme_root) is not str)
+            or (type(self.bounded_plain_section_content_bank) is not BoundedPlainSectionContentBank)
+            or (type(self.claim_root) is not str)
+        ):
+            raise TypeError("FinlandEnactmentGenesisComputation requires exact immutable fields")
+        _require_immutable_original_content_membership(self.original_content_membership)
+
+
+def _require_immutable_original_content_membership(value: "OriginalContentMembership | None") -> None:
+    """Admit external membership at the genesis computation constructor."""
+    from lawvm.finland.enactment_genesis.original_content_membership import (
+        OriginalContentMembership,
+        OriginalContentSectionMember,
+    )
+
+    if value is None:
+        return
+    if type(value) is not OriginalContentMembership:
+        raise TypeError("OriginalContentMembership must be exact for genesis reuse")
+    if type(value.members) is not tuple or any(
+        type(item) is not OriginalContentSectionMember for item in value.members
+    ):
+        raise TypeError(
+            "OriginalContentMembership.members must be deeply immutable tuple[OriginalContentSectionMember, ...]"
+        )
+    if type(value.population_root) is not str:
+        raise TypeError("OriginalContentMembership.population_root must be an exact str")
+    for member in value.members:
+        if member.cell_binding_grammar is not None and type(member.cell_binding_grammar) is not str:
+            raise TypeError("OriginalContentSectionMember.cell_binding_grammar must be deeply immutable str | None")
+        if any(
+            type(value) is not str
+            for value in (
+                member.revision_id,
+                member.section_eid,
+                member.section_occurrence_id,
+                member.family_id,
+                member.anchor_occurrence_id,
+            )
+        ):
+            raise TypeError("OriginalContentSectionMember requires exact str fields")
+
+
+def _require_immutable_section_value(node: IRNode) -> None:
+    """Qualify retained IR contents without copying or changing the core owner."""
+    if (
+        type(node) is not IRNode
+        or type(node.kind) is not IRNodeKind
+        or (node.label is not None and type(node.label) is not str)
+        or type(node.text) is not str
+        or type(node.children) is not tuple
+        or type(node.attrs) is not FrozenDict
+    ):
+        raise TypeError("PlainSectionContentContribution.section_value must be deeply immutable IRNode")
+    _require_immutable_ir_attribute(node.attrs)
+    for child in node.children:
+        _require_immutable_section_value(child)
+
+
+def _require_immutable_ir_attribute(value: JsonValue) -> None:
+    if value is None or type(value) in (str, int, float, bool):
+        return
+    if type(value) is FrozenDict:
+        for key, child in value.items():
+            if type(key) is not str:
+                raise TypeError("PlainSectionContentContribution IR attribute keys must be exact str")
+            _require_immutable_ir_attribute(child)
+        return
+    if type(value) in (tuple, frozenset):
+        for child in value:
+            _require_immutable_ir_attribute(child)
+        return
+    raise TypeError("PlainSectionContentContribution IR attributes must be deeply immutable")
 
 
 def source_occurrence_row_leaf(row: SourceOccurrenceRow) -> str:

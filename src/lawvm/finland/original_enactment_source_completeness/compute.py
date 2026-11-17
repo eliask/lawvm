@@ -1077,9 +1077,13 @@ def compute_original_enactment_source_completeness(
     topology = compute_finland_exact_source_topology(topology_request)
     # One topology check for this immutable ``topology``; the genesis and
     # scoped steps below consume it bound to the same object.
-    topology_check = check_finland_exact_source_topology(topology.request, topology)
+    topology_check = check_finland_exact_source_topology(topology_request, topology)
     topology_violations = topology_check.violations
-    if topology_violations or topology.outcome is not SourceTopologyOutcome.PRODUCED:
+    if (
+        topology_violations
+        or topology.request is not topology_request
+        or topology.outcome is not SourceTopologyOutcome.PRODUCED
+    ):
         account = _seal(
             requirement_set_root=requirement_set.requirement_set_root,
             read=read,

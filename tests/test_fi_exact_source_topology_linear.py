@@ -3,12 +3,13 @@
 The producer and the independent checker each derive the innermost enclosing
 carrier region for every unit. A per-unit ancestor search over all carriers is
 quadratic in the number of units on documents with many carriers (the original
-enactment of 2009/1599 has ~13.7k units). These tests count child-tuple
-iterations over a synthetic many-carrier tree, so the budget is a visit count,
+enactment of 2009/1599 has ~13.7k units). These tests count iterator starts
+over a synthetic many-carrier tree, so the budget is a visit count,
 not wall-clock time.
 """
 
-from dataclasses import replace
+import dis
+import sys
 
 from lawvm.finland.exact_source_topology import (
     SourcePopulationChannel,
@@ -19,24 +20,14 @@ from lawvm.finland.exact_source_topology import (
 )
 from lawvm.finland.exact_source_topology.check import _checker_partition
 from lawvm.finland.exact_source_topology.compute import _partition_revision
+from lawvm.finland.exact_source_topology.population import SourcePopulationPartition
 from lawvm.finland.exact_source_topology.syntax import (
     FinlandFrozenSourceSyntax,
-    FinlandFrozenSyntaxUnit,
 )
 from tests.test_fi_exact_source_topology import _AKN, _bss_and_topology
 
 _BODIES = 40
 _SECTIONS_PER_REGION = 40
-
-
-class _CountingChildren(tuple):  # type: ignore[type-arg]
-    """Child tuple that counts every iteration over it, process-wide."""
-
-    iterations = 0
-
-    def __iter__(self):  # type: ignore[no-untyped-def]
-        type(self).iterations += 1
-        return super().__iter__()
 
 
 def _many_carrier_payload() -> bytes:
@@ -62,34 +53,51 @@ def _many_carrier_payload() -> bytes:
     ).encode()
 
 
-def _counting_copy(unit: FinlandFrozenSyntaxUnit) -> FinlandFrozenSyntaxUnit:
-    return replace(
-        unit,
-        children=_CountingChildren(_counting_copy(child) for child in unit.children),
-    )
-
-
 def _counting_syntax(payload: bytes) -> tuple[FinlandFrozenSourceSyntax, int]:
     admission = admit_finland_frozen_source_syntax(payload)
     assert admission.syntax is not None
     syntax = admission.syntax
     assert syntax.document_element is not None
-    return (
-        replace(syntax, document_element=_counting_copy(syntax.document_element)),
-        syntax.unit_count,
-    )
+    return syntax, syntax.unit_count
 
 
-def _iterations_for(partition_fn) -> tuple[int, object, int]:  # type: ignore[no-untyped-def]
+def _iterations_for(partition_fn) -> tuple[int, SourcePopulationPartition, int]:  # type: ignore[no-untyped-def]
     syntax, unit_count = _counting_syntax(_many_carrier_payload())
-    _CountingChildren.iterations = 0
-    partition = partition_fn(revision_id="rev:lab", syntax=syntax)
-    return _CountingChildren.iterations, partition, unit_count
+    # Constructor admission requires exact tuples. Observe iterator starts in
+    # the real partition code, including re-iteration of cached child tuples.
+    iterations = 0
+    iteration_offsets = {}
+
+    def trace(frame, event, arg):
+        nonlocal iterations
+        code = frame.f_code
+        if code.co_filename != partition_fn.__code__.co_filename:
+            return None
+        if event == "call":
+            if code not in iteration_offsets:
+                iteration_offsets[code] = {
+                    instruction.offset for instruction in dis.get_instructions(code)
+                    if instruction.opname == "GET_ITER"
+                }
+            frame.f_trace_opcodes = True
+            frame.f_trace_lines = False
+        elif event == "opcode" and frame.f_lasti in iteration_offsets[code]:
+            iterations += 1
+        return trace
+
+    previous = sys.gettrace()
+    sys.settrace(trace)
+    try:
+        partition = partition_fn(revision_id="rev:lab", syntax=syntax)
+    finally:
+        sys.settrace(previous)
+    return iterations, partition, unit_count
 
 
 def test_producer_region_derivation_is_linear_in_units() -> None:
     iterations, partition, unit_count = _iterations_for(_partition_revision)
     assert unit_count > 3000
+    assert iterations >= _BODIES * (2 * _SECTIONS_PER_REGION + 1)
     # One walk visits each unit's child tuple once; a per-unit ancestor search
     # over the carriers costs on the order of unit_count * carriers.
     assert iterations <= 2 * unit_count
@@ -99,6 +107,7 @@ def test_producer_region_derivation_is_linear_in_units() -> None:
 def test_checker_region_derivation_is_linear_in_units() -> None:
     iterations, partition, unit_count = _iterations_for(_checker_partition)
     assert unit_count > 3000
+    assert iterations >= _BODIES * (2 * _SECTIONS_PER_REGION + 1)
     assert iterations <= 2 * unit_count
     assert partition.partition_complete
 

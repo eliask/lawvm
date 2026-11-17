@@ -96,6 +96,33 @@ class FinlandSourceStructuralOccurrence:
     source_path: str
     syntax_unit_id: str
 
+    def __post_init__(self) -> None:
+        if type(self.ordered_child_ids) is not tuple or any(type(item) is not str for item in self.ordered_child_ids):
+            raise TypeError(
+                "FinlandSourceStructuralOccurrence.ordered_child_ids must be deeply immutable tuple[str, ...]"
+            )
+        if (
+            self.parent_occurrence_id is not None
+            and type(self.parent_occurrence_id) is not str
+            or type(self.channel) is not SourcePopulationChannel
+            or type(self.region) is not SourceRegionKind
+            or (type(self.carrier_marker) is not SourceCarrierMarker)
+            or (type(self.wrapper_kind) is not SourceWrapperKind)
+            or (self.source_eid is not None and type(self.source_eid) is not str)
+            or any(
+                type(value) is not str
+                for value in (
+                    self.revision_id,
+                    self.occurrence_id,
+                    self.namespace_uri,
+                    self.local_name,
+                    self.source_path,
+                    self.syntax_unit_id,
+                )
+            )
+        ):
+            raise TypeError("FinlandSourceStructuralOccurrence requires exact immutable fields")
+
 
 @dataclass(frozen=True, slots=True)
 class SourcePopulationPartition:
@@ -104,6 +131,18 @@ class SourcePopulationPartition:
     occurrences: tuple[FinlandSourceStructuralOccurrence, ...]
     residual_codes: tuple[str, ...]
     partition_complete: bool
+
+    def __post_init__(self) -> None:
+        if type(self.occurrences) is not tuple or any(
+            type(item) is not FinlandSourceStructuralOccurrence for item in self.occurrences
+        ):
+            raise TypeError(
+                "SourcePopulationPartition.occurrences must be deeply immutable tuple[FinlandSourceStructuralOccurrence, ...]"
+            )
+        if type(self.residual_codes) is not tuple or any(type(item) is not str for item in self.residual_codes):
+            raise TypeError("SourcePopulationPartition.residual_codes must be deeply immutable tuple[str, ...]")
+        if type(self.partition_complete) is not bool:
+            raise TypeError("SourcePopulationPartition requires exact immutable fields")
 
 
 def occurrence_leaf(row: FinlandSourceStructuralOccurrence) -> str:
