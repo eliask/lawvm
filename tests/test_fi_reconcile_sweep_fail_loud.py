@@ -1,5 +1,11 @@
 """Fail-loud witnesses for reconcile-sweep replay and section seams."""
+from types import MappingProxyType
+
+from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.provision_state import ProvisionStateRuntime
 from lawvm.tools import reconcile_sweep as sweep
+
 
 def test_replay_failure_retains_typed_witness(monkeypatch) -> None:
     import lawvm.finland.replay_entrypoint as replay_entrypoint
@@ -18,7 +24,23 @@ def test_replay_failure_retains_typed_witness(monkeypatch) -> None:
 
 
 def test_section_failure_retains_typed_witness(monkeypatch) -> None:
-    runtime = object()
+    statute = IRStatute(
+        statute_id="2020/1",
+        title="",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    runtime = ProvisionStateRuntime(
+        statute_id="2020/1",
+        title="",
+        timelines=MappingProxyType({}),
+        migration_events=(),
+        absence_admission_context=None,
+        base=statute,
+        timeline_breaks=(),
+        temporal_schedule_deltas=(),
+        findings=(),
+        source_xml_provider=lambda _locator: None,
+    )
     seen_runtimes = []
 
     def _fail_reconcile(**kwargs):
