@@ -118,6 +118,13 @@ def test_exception_register_schema_and_sites_exist() -> None:
                 f"{exception_id}: missing test file {candidate}"
             )
 
+        if rule_id == "PY-001" and entry["mechanism"] == "quoted_annotation":
+            for field in ("annotation", "annotation_consumer", "unresolved_behavior"):
+                value = entry.get(field)
+                assert isinstance(value, str) and value.strip(), (
+                    f"{exception_id}: quoted annotation requires {field}"
+                )
+
         triggers = entry["review_triggers"]
         assert isinstance(triggers, list) and triggers, (
             f"{exception_id}: review_triggers required"

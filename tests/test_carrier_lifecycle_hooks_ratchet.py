@@ -10,7 +10,6 @@ exactly FrozenDict/FrozenList hooks (shrink-only). Does not authorize pickle
 as a LawVM codec (PY-002).
 """
 
-import argparse
 import json
 from pathlib import Path
 
@@ -19,7 +18,8 @@ import pytest
 from scripts.inventory_carrier_lifecycle_hooks import (
     CarrierLifecycleHookCurtainError,
     LifecycleHookHit,
-    baseline_payload,
+    allowlisted_site_keys,
+    main as inventory_main,
     evaluate_against_baseline,
     hard_zero_residuals,
     load_baseline,
@@ -203,66 +203,88 @@ class TestCarrierLifecycleHookCurtain:
         # pickle artifacts and core pickle imports (see eval/pickle ratchet).
 
 
-def _update_baseline() -> None:
-    hits, residuals = scan_tree(repo_root=_REPO_ROOT)
-    if hard_zero_residuals(residuals):
-        raise SystemExit(
-            f"Refusing to bank residuals: {hard_zero_residuals(residuals)!r}"
-        )
-    note_by_kind = {
-        ("src/lawvm/core/frozen_values.py", "FrozenDict", "__deepcopy__"): (
-            "Immutable dict subclass; deep-copies and re-closes nested "
-            "containers through _freeze_value."
-        ),
-        ("src/lawvm/core/frozen_values.py", "FrozenDict", "__reduce_ex__"): (
-            "Reconstruction via (FrozenDict, (dict(self),)); does NOT admit "
-            "pickle as a LawVM integrity/codec path (PY-002)."
-        ),
-        ("src/lawvm/core/provenance_graph.py", "FrozenList", "__deepcopy__"): (
-            "Immutable list subclass; deep-copies elements."
-        ),
-    }
-    notes = {
-        hit.site_key: note_by_kind[(hit.path, hit.class_name or "<module>", hit.kind)]
-        for hit in hits
-        if (hit.path, hit.class_name or "<module>", hit.kind) in note_by_kind
-    }
-    expected = set(notes)
-    current = {h.site_key for h in hits}
-    unexpected = sorted(current - expected)
-    if unexpected:
-        raise SystemExit(
-            "Refusing to bank unexpected lifecycle hooks:\n  "
-            + "\n  ".join(unexpected)
-        )
-    payload = baseline_payload(hits, site_notes=notes)
-    _BASELINE_PATH.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    allow = payload["allowlisted_sites"]
-    assert isinstance(allow, list)
-    print(f"Wrote {len(allow)} sites to {_BASELINE_PATH}")
-
-
 def test_baseline_updater_accepts_the_current_known_hook_set(
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     """The maintenance path must recognize the same exact hooks as the gate."""
 
     output = tmp_path / "carrier_lifecycle_hooks.json"
-    monkeypatch.setattr("tests.test_carrier_lifecycle_hooks_ratchet._BASELINE_PATH", output)
-
-    _update_baseline()
+    assert inventory_main(["--update-baseline", "--baseline", str(output)]) == 0
 
     payload = json.loads(output.read_text(encoding="utf-8"))
     hits, _ = scan_tree(repo_root=_REPO_ROOT)
-    assert payload["allowlisted_sites"] == sorted(h.site_key for h in hits)
+    assert payload["allowlisted_sites"] == allowlisted_site_keys(hits)
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--update-baseline", action="store_true")
-    args = parser.parse_args()
-    if args.update_baseline:
-        _update_baseline()
-    else:
-        raise SystemExit("pass --update-baseline")
+@pytest.mark.parametrize("hook,args", [
+    ("__copy__", "self"), ("__deepcopy__", "self, memo"),
+    ("__reduce__", "self"), ("__reduce_ex__", "self, protocol"),
+])
+def test_literal_denial_is_not_reconstruction(tmp_path: Path, hook: str, args: str) -> None:
+    # Full inventory -> baseline consumer, with a real file under a declared root.
+    root = tmp_path / "src/lawvm/core"
+    root.mkdir(parents=True)
+    (root / "bound.py").write_text(
+        f'class BoundEvidence:\n    def {hook}({args}):\n        raise TypeError("process-bound evidence")\n',
+        encoding="utf-8",
+    )
+    hits, residuals = scan_tree((root,), repo_root=tmp_path)
+    assert len(hits) == 1 and hits[0].denial_only
+    evaluate_against_baseline(hits, residuals, {
+        "allowlisted_sites": [], "allowlisted_site_multiplicities": {},
+    })
+
+
+@pytest.mark.parametrize("body", [
+    'return (Carrier, ())', 'return self',
+    'log(); raise TypeError("no")', 'raise TypeError(message())',
+    'raise OtherError("no")', 'raise TypeError("no") from cause()',
+])
+def test_non_literal_or_reconstructing_hooks_stay_forbidden(body: str) -> None:
+    hits, residual = scan_source(rel_path="x.py", text=f'class Carrier:\n    def __reduce__(self):\n        {body}\n')
+    assert residual is None
+    assert not hits[0].denial_only
+    with pytest.raises(CarrierLifecycleHookCurtainError, match="unauthorized"):
+        evaluate_against_baseline(hits, [], {"allowlisted_sites": []})
+
+
+@pytest.mark.parametrize("prefix", [
+    'TypeError = factory\n', 'from custom import TypeError\n',
+    'from custom import *\n', 'def TypeError(message): pass\n',
+])
+def test_shadowed_exception_does_not_prove_denial(prefix: str) -> None:
+    hits, _ = scan_source(rel_path="x.py", text=prefix + 'class C:\n    def __copy__(self):\n        raise TypeError("no")\n')
+    assert not hits[0].denial_only
+
+
+@pytest.mark.parametrize("signature", [
+    '@decorator\n    def __copy__(self)', 'async def __copy__(self)',
+    'def __copy__(self, TypeError)', 'def __getstate__(self)',
+])
+def test_denial_allowance_does_not_widen_hook_protocol(signature: str) -> None:
+    hits, _ = scan_source(rel_path="x.py", text=f'class C:\n    {signature}:\n        raise TypeError("no")\n')
+    assert not hits[0].denial_only
+
+
+def test_cli_update_and_check_share_denial_classification(tmp_path: Path, monkeypatch, capsys) -> None:
+    from scripts import inventory_carrier_lifecycle_hooks as inventory
+
+    root = tmp_path / "src/lawvm/core"
+    root.mkdir(parents=True)
+    source = root / "bound.py"
+    source.write_text('class BoundEvidence:\n    def __copy__(self):\n        raise TypeError("process-bound")\n', encoding="utf-8")
+    scan = inventory.scan_tree
+    monkeypatch.setattr(inventory, "scan_tree", lambda **_: scan((root,), repo_root=tmp_path))
+    baseline = tmp_path / "baseline.json"
+    assert inventory.main(["--update-baseline", "--baseline", str(baseline)]) == 0
+    owned = baseline.read_bytes()
+    assert json.loads(owned)["allowlisted_sites"] == []
+    assert inventory.main(["--check", "--baseline", str(baseline)]) == 0
+    assert "denial_only=1, unauthorized=0" in capsys.readouterr().out
+
+    source.write_text('class BoundEvidence:\n    def __copy__(self):\n        return self\n', encoding="utf-8")
+    with pytest.raises(SystemExit, match="unexpected lifecycle hooks"):
+        inventory.main(["--update-baseline", "--baseline", str(baseline)])
+    assert baseline.read_bytes() == owned
+    with pytest.raises(CarrierLifecycleHookCurtainError, match="unauthorized"):
+        inventory.main(["--check", "--baseline", str(baseline)])

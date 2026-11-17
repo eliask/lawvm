@@ -1,7 +1,7 @@
 {
   "rules": [
     {
-      "deviation": "not_permitted",
+      "deviation": "exact_exception_register",
       "id": "PY-001",
       "profiles": [
         "universal"
@@ -127,7 +127,7 @@
         "semantic"
       ],
       "strength": "MUST",
-      "summary": "A frozen carrier is invalid if any reachable semantic child can still mutate.",
+      "summary": "A frozen carrier is invalid if any reachable semantic child can still mutate. Python `frozen=True` emulates immutability; it is not isolation against arbitrary code in the same interpreter. The contract assumes admitted objects are used th…",
       "title": "deep immutability, not decorator immutability"
     },
     {
@@ -647,7 +647,7 @@
         "boundary"
       ],
       "strength": "MUST",
-      "summary": "A retained, hash-bearing, or crash-visible artifact MUST NOT become visible at its final identity until its complete bytes and integrity conditions are durably established under the declared storage model.",
+      "summary": "A retained or hash-bearing artifact MUST NOT become visible at its final identity until its complete bytes and integrity conditions are established. The writer declares three separate guarantees: atomic reader visibility, crash durability…",
       "title": "retained artifact writes are atomic"
     },
     {

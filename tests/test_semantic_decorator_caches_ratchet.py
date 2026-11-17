@@ -277,3 +277,62 @@ if __name__ == "__main__":
         _update_baseline()
     else:
         raise SystemExit("pass --update-baseline")
+
+
+@pytest.mark.parametrize("shape", ["tuple", "record"])
+def test_typed_cache_only_discriminates_immediate_arguments(shape: str) -> None:
+    """Language counterexample and fixed-domain key; not a production cache finding."""
+    from dataclasses import dataclass
+    from functools import lru_cache
+
+    @dataclass(frozen=True)
+    class Row:
+        value: bool | int | float
+
+    @lru_cache(maxsize=8, typed=True)
+    def species(value):
+        return type(value[0] if shape == "tuple" else value.value)
+
+    values = [(v,) if shape == "tuple" else Row(v) for v in (True, 1, 1.0)]
+    assert [species(v) for v in values] == [bool, bool, bool]
+    assert species.cache_info().misses == 1
+
+    @lru_cache(maxsize=8)
+    def owned_key_species(key):
+        return key[0]
+
+    # The owned key's exact finite species field distinguishes the accepted
+    # scalar alternatives; this is not a generic recursive key framework.
+    assert [owned_key_species((type(v), v)) for v in (True, 1, 1.0)] == [bool, int, float]
+    assert owned_key_species.cache_info().misses == 3
+
+
+def test_nominal_key_domains_remain_distinct_where_required() -> None:
+    from dataclasses import dataclass
+    from enum import IntEnum
+    from functools import lru_cache
+
+    class First(IntEnum):
+        ITEM = 1
+
+    class Second(IntEnum):
+        ITEM = 1
+
+    @dataclass(frozen=True)
+    class FirstId:
+        value: int
+
+    @dataclass(frozen=True)
+    class SecondId:
+        value: int
+
+    @lru_cache(maxsize=8)
+    def species(key):
+        return key[0]
+
+    assert First.ITEM == Second.ITEM
+    assert species((type(First.ITEM), First.ITEM)) is First
+    assert species((type(Second.ITEM), Second.ITEM)) is Second
+    assert FirstId(1) != SecondId(1)
+    # Already admitted homogeneous fields need no recursive type tags.
+    assert FirstId(1) == FirstId(1)

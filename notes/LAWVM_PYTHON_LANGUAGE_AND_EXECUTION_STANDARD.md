@@ -1,4 +1,4 @@
-> **Status (2026-08-21):** Current. Normative.
+> **Status (2026-11-17):** Current. Normative.
 >
 > **Edition:** LawVM Python language and execution standard — **0.9
 > (publication-candidate)**. Target citation for external projects:
@@ -184,8 +184,17 @@ Forbidden:
 - bare `# type: ignore`;
 - checker suppression used instead of a typed boundary.
 
-Boundary-profile quoted annotations or ignores require an exact exception
-entry and a runtime annotation-consumer test.
+Quoted annotations and boundary-profile ignores require an exact exception
+register entry (§8.3) and a runtime annotation-consumer test. A same-line
+`# pep649-forward-ref: PY-X-...` identifies that entry; it does not grant one.
+The entry binds the path, qualified symbol, exact annotation, runtime consumer,
+and its handling of type-only names and unresolved references. Legacy markers
+remain migration debt, not reviewed exceptions. Deferred evaluation normally
+needs no quotes; do not add runtime dependencies or weaken nominal types merely
+to remove them. Annotation introspection can execute code, including through
+`annotationlib`; VALUE, FORWARDREF and STRING are not general no-execution
+promises. Semantic compilation derives neither authority nor codecs from
+annotation evaluation. See the [Python annotationlib documentation](https://docs.python.org/3.14/library/annotationlib.html).
 
 ### PY-002 — no dynamic-code or Python-native persistence escape hatch
 
@@ -323,6 +332,10 @@ At a semantic or trust boundary:
   mutable children.
 
 Duck typing is a boundary-adapter technique, not semantic admission.
+Previously admitted, deeply immutable owned values may be shared within one
+owned computation without recursive copying. A private helper call is not by
+itself a new trust boundary; newly imported or reconstructed candidates still
+follow their receiving contract.
 
 ## 3.2 Typed shape and explicit APIs
 
@@ -424,6 +437,11 @@ Composition replaces inheritance.
 ### PY-121 — deep immutability, not decorator immutability
 
 A frozen carrier is invalid if any reachable semantic child can still mutate.
+Python `frozen=True` emulates immutability; it is not isolation against arbitrary
+code in the same interpreter. The contract assumes admitted objects are used
+through permitted operations inside the owned computation; untrusted data and
+externally reconstructed carriers cross receiving checks. Repeated hashing does
+not create an interpreter security boundary. See the [Python dataclasses documentation](https://docs.python.org/3.14/library/dataclasses.html#frozen-instances).
 
 Across a waist:
 
@@ -479,7 +497,9 @@ Mutation is allowed inside one phase through a run-owned `Workspace` or
 - failed finishing does not leak a partially authoritative result.
 
 Freeze once at the waist. Do not make every hot local update allocate a new
-semantic graph merely to appear pure.
+semantic graph merely to appear pure. Share admitted immutable subvalues
+(PY-101); a workspace and a process-local completed-check record (PY-320) have
+different lifetimes from an immutable semantic value.
 
 ### PY-124 — reconstruction vs semantic succession
 
@@ -841,6 +861,10 @@ Forbidden as semantic, durable, or cross-run identity:
 
 Identity derives from exact domain facts under a named, versioned,
 domain-separated recipe. Unresolved identity remains typed unresolved.
+Operational reference identity may identify the retained subject of a process-
+local memo entry (PY-320). Retain strong references and bound its lifetime so
+object-id recycling cannot change the binding. This establishes neither legal
+identity nor semantic equality.
 
 ### PY-221 — equality domains are named
 
@@ -857,7 +881,14 @@ same projection row
 ```
 
 Default dataclass equality is used only when all fields are exactly the intended
-equality domain.
+equality domain. Python structural equality is not canonical-representation
+equality: `{"field": True} == {"field": 1}` even though their canonical bytes
+differ. Heterogeneous canonical primitive trees require exact species and
+structure under their declared profile, or exact bytes when byte identity is
+the proposition. This includes nested fields, sequences, and order-sensitive
+comparisons. Ordinary equality may suffice within an already admitted
+homogeneous nominal domain. Reuse owned canonical bytes rather than re-encoding
+in a hot loop merely to compare them.
 
 Custom `__eq__`, `__hash__`, ordering, or `compare=False` fields require a
 separate identity/equality specification and adversarial tests. Hash-table
@@ -938,7 +969,9 @@ an exact typed value or typed unavailability. Relevant environment identity is
 recorded in the account without becoming semantic authority.
 
 Profiling/logging may observe time outside the semantic result and account
-roots. It cannot branch semantic behavior.
+roots. It cannot branch semantic behavior. Process-local check reuse may avoid
+repeating established work under PY-320; cache warmth cannot change the checked
+proposition or the resulting value and account.
 
 ### PY-301 — no implicit normalization
 
@@ -1053,11 +1086,29 @@ A semantic cache:
 
 Decorator caches are forbidden in the semantic profile unless a specific pure,
 finite-domain function is entered in the exact exception register (or an
-enforcement-owned shrink-only bank that may only shrink). Decorator caches
-whose key domain includes `int` / `float` / `bool` must use `typed=True` (or
-an equivalent exact-species key) so equality-colliding species cannot share a
-slot (PY-201). Corpus/source-root caches use explicit service/session scope
-rather than ambient global state.
+enforcement-owned shrink-only bank that may only shrink). Each key must preserve
+every distinction on which the result depends (PY-201, PY-221), including policy, enum domain and nominal identity where relevant.
+`typed=True` distinguishes only immediate argument types: `(True,)`, `(1,)`
+and `(1.0,)`, or equal frozen records containing those species, can still
+collide. Composite keys require a validated homogeneous domain or an explicit
+owned species-preserving key. Exact admission of `tuple[int, ...]` excluding
+booleans needs no redundant tagging. Do not hash a whole tree on every hit to
+avoid designing the key. See the [Python functools documentation](https://docs.python.org/3.14/library/functools.html#functools.lru_cache).
+Corpus/source-root caches use explicit service/session scope rather than
+ambient global state.
+
+A completed check may be reused only for the exact subject, original premises,
+checker/profile and lifetime for which it was established. A proposition-
+specific process-local record may retain the immutable subjects and findings;
+equal-content different objects cannot borrow an attempt-bound check. Such
+reuse does not grant mutation permission, durable proof transport, a different
+receiving relation, or admission of newly imported material. Public receiving
+checks and genuinely independent checks remain required by their owners.
+Copying or serialization cannot transfer process-bound evidence; ordinary
+immutable values need no denial hooks. Test changed premises/profile, mutable
+nested inputs, copy/pickle refusal where applicable, and cold/warm value-and-
+account parity. Count checks by distinct subject and boundary to expose
+redundant rechecking without confusing it with independent evidence.
 
 ### PY-321 — registries are closed and deterministic
 
@@ -1397,6 +1448,10 @@ At an untrusted, retained, or hash-bearing JSON boundary:
 - decode to exact owned built-ins;
 - then construct and validate the nominal LawVM carrier.
 
+A verifier must not establish canonical-profile or byte identity by weaker
+Python equality of decoded trees (PY-221). Compare exact species/structure or
+the already owned canonical bytes under the receiving proposition.
+
 Private disposable tooling JSON may use a lighter decoder only when it cannot
 become semantic, retained, cached, or public input.
 
@@ -1688,24 +1743,29 @@ authority, or correctness evidence merely because it is convenient to parse.
 
 ### PY-715 — retained artifact writes are atomic
 
-A retained, hash-bearing, or crash-visible artifact MUST NOT become visible at
-its final identity until its complete bytes and integrity conditions are
-durably established under the declared storage model.
+A retained or hash-bearing artifact MUST NOT become visible at its final
+identity until its complete bytes and integrity conditions are established.
+The writer declares three separate guarantees: atomic reader visibility,
+crash durability of acknowledged publication, and concurrent publisher identity
+consistency. It must meet the declared failure model and must not claim durable
+publication from atomic visibility alone.
 
-On a POSIX filesystem the informative reference algorithm is: owned temp →
-flush → `fsync` → `os.replace` (or equivalent atomic rename on the same
-filesystem) so a torn file cannot look like success. On failure before
-replace, remove the temp; do not leave a partial final path. Databases,
-object stores, and other storage models may use different mechanisms that
-establish the same visibility property. Content-addressed stores re-check
-identity under their lock after taking the lock — last-writer-wins without
-verification is forbidden.
+On a local POSIX filesystem an informative pattern is: owned temp → flush →
+file `fsync` where durability requires it → same-filesystem `os.replace`.
+Before replace, failure removes the temp rather than publishing partial bytes.
+If the Linux filesystem contract promises the new directory entry survives a
+crash, synchronize the containing directory after replace (or establish an
+equivalent mechanism) before acknowledging durable success. A post-replace
+sync failure cannot be reported as durable success. See [fsync(2)](https://man7.org/linux/man-pages/man2/fsync.2.html).
+Databases and object stores may use different mechanisms for these guarantees.
+Content-addressed stores re-check identity under their lock after taking the
+lock, or provide equivalent concurrency control; silent conflicting contents
+under one identity are forbidden.
 
-Does not apply to diagnostic scratch, same-process temps never re-read as
-authority, or private disposable tooling JSON that cannot become semantic,
-retained, cached, or public input. Directory `fsync` and multi-writer locking
-are owner-local strengthenings when the consumer proves they are needed — do
-not invent a universal shared writer framework as semantic architecture.
+Diagnostic scratch and private disposable tooling output that cannot become
+semantic, retained, cached or public input need no retained-publication
+protocol. Choose synchronization and locking from the actual consumer failure
+model; do not add `fsync` everywhere or invent a universal writer framework.
 
 ### PY-716 — retry does not change the proposition
 
@@ -1924,6 +1984,10 @@ These are part of the standard and are not exception entries:
   `__post_init__` only — transitional custom `__init__` is residual debt, not
   a greenfield categorical allowance);
 - local mutable workspace as constrained by PY-123;
+- side-effect-free copy/reduction refusal on process-bound evidence records:
+  a hook that only raises `TypeError` grants no reconstruction or serialization
+  capability (PY-002). Reconstructing hooks and arbitrary reducers remain
+  forbidden; ordinary immutable values need no such hooks;
 - ordinary exact field access;
 - exact type checks;
 - generic same-type patch (`dataclasses.replace` / `copy.replace` / equivalent)
