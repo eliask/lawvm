@@ -542,6 +542,7 @@ def _derive_expected_attempt(
     revision_id: str,
     uses: tuple[FinlandSelectedBaseSourceUse, ...],
     row: FinlandOwnedSourceByteRow | None,
+    violations: list[ExactSourceTopologyCheckViolation],
 ) -> FinlandSourceTopologyAttempt:
     """Independently derive the complete permitted attempt shape."""
     role_use_roots = tuple(use.selected_use_root for use in uses)
@@ -654,6 +655,23 @@ def _derive_expected_attempt(
             role_use_roots=role_use_roots,
             residual_codes=("freeze_not_admitted",),
         )
+
+    # Check the exact syntax admitted from the independently owned bytes.
+    # Keep that fresh freeze for both integrity and population derivation;
+    # freezing it again later would repeat the same parser/root work.
+    syntax = admission.syntax
+    recomputed_syntax_root = syntax_root_for(
+        owned_bytes_digest=syntax.owned_bytes_digest,
+        parser_freeze_policy_id=syntax.parser_freeze_policy_id,
+        document_element=syntax.document_element,
+        leading_units=syntax.leading_units,
+        trailing_units=syntax.trailing_units,
+        doctype_string=syntax.doctype_string,
+        unit_count=syntax.unit_count,
+    )
+    if syntax.syntax_root != recomputed_syntax_root:
+        violations.append(ExactSourceTopologyCheckViolation.SYNTAX_ROOT_MISMATCH)
+        violations.append(ExactSourceTopologyCheckViolation.REFREEZE_MISMATCH)
 
     partition = _checker_partition(
         revision_id=revision_id,
@@ -992,6 +1010,7 @@ def check_finland_exact_source_topology(
                 revision_id=revision_id,
                 uses=_checker_uses_for_revision(request.selected_uses, revision_id),
                 row=owned_by_revision.get(revision_id),
+                violations=violations,
             )
             expected_attempts.append(expected)
 
@@ -1009,32 +1028,6 @@ def check_finland_exact_source_topology(
             if expected is None:
                 violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_SET_MISMATCH)
                 continue
-            # Re-freeze syntax root integrity when admitted.
-            if (
-                expected.syntax_root is not None
-                and owned_by_revision.get(actual.revision_id) is not None
-            ):
-                admission = admit_finland_frozen_source_syntax(
-                    owned_by_revision[actual.revision_id].owned_bytes,
-                    parser_freeze_policy_id=request.parser_freeze_policy_id,
-                )
-                if admission.syntax is not None:
-                    recomputed_syntax_root = syntax_root_for(
-                        owned_bytes_digest=admission.syntax.owned_bytes_digest,
-                        parser_freeze_policy_id=admission.syntax.parser_freeze_policy_id,
-                        document_element=admission.syntax.document_element,
-                        leading_units=admission.syntax.leading_units,
-                        trailing_units=admission.syntax.trailing_units,
-                        doctype_string=admission.syntax.doctype_string,
-                        unit_count=admission.syntax.unit_count,
-                    )
-                    if admission.syntax.syntax_root != recomputed_syntax_root:
-                        violations.append(
-                            ExactSourceTopologyCheckViolation.SYNTAX_ROOT_MISMATCH
-                        )
-                        violations.append(
-                            ExactSourceTopologyCheckViolation.REFREEZE_MISMATCH
-                        )
             _compare_attempt_shape(actual, expected, violations)
 
         # Independently fold verified expected dispositions — do not trust

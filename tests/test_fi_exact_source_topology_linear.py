@@ -10,6 +10,10 @@ not wall-clock time.
 
 import dis
 import sys
+from dataclasses import replace
+from unittest.mock import patch
+
+import pytest
 
 from lawvm.finland.exact_source_topology import (
     SourcePopulationChannel,
@@ -19,6 +23,7 @@ from lawvm.finland.exact_source_topology import (
     check_finland_exact_source_topology,
 )
 from lawvm.finland.exact_source_topology.check import _checker_partition
+from lawvm.finland.exact_source_topology import check as checker
 from lawvm.finland.exact_source_topology.compute import _partition_revision
 from lawvm.finland.exact_source_topology.population import SourcePopulationPartition
 from lawvm.finland.exact_source_topology.syntax import (
@@ -148,3 +153,38 @@ def test_checker_partition_regions_after_nested_carrier() -> None:
     syntax, _ = _counting_syntax(_many_carrier_payload())
     partition = _checker_partition(revision_id="rev:lab", syntax=syntax)
     _assert_region_expectations(partition.occurrences)
+
+
+def test_checker_freezes_each_revision_once_with_no_cross_check_reuse() -> None:
+    request, computation = _bss_and_topology(_many_carrier_payload())
+    with patch.object(
+        checker,
+        "admit_finland_frozen_source_syntax",
+        wraps=checker.admit_finland_frozen_source_syntax,
+    ) as freeze:
+        assert checker.check_finland_exact_source_topology(request, computation).violations == ()
+        assert freeze.call_count == 1
+        assert checker.check_finland_exact_source_topology(request, computation).violations == ()
+        assert freeze.call_count == 2
+
+
+def test_checker_rejects_corrupt_root_on_the_same_freshly_frozen_syntax(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request, computation = _bss_and_topology(_many_carrier_payload())
+    actual_freeze = checker.admit_finland_frozen_source_syntax
+
+    def freeze_with_corrupt_root(owned_bytes: bytes, *, parser_freeze_policy_id: str):
+        admission = actual_freeze(
+            owned_bytes, parser_freeze_policy_id=parser_freeze_policy_id
+        )
+        assert admission.syntax is not None
+        return replace(
+            admission,
+            syntax=replace(admission.syntax, syntax_root="sha256:" + "0" * 64),
+        )
+
+    monkeypatch.setattr(checker, "admit_finland_frozen_source_syntax", freeze_with_corrupt_root)
+    violations = checker.check_finland_exact_source_topology(request, computation).violations
+    assert checker.ExactSourceTopologyCheckViolation.SYNTAX_ROOT_MISMATCH in violations
+    assert checker.ExactSourceTopologyCheckViolation.REFREEZE_MISMATCH in violations
