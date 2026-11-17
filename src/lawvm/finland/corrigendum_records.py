@@ -385,9 +385,15 @@ def default_misapplied_records_path() -> Path:
     return resolve_data_path("finland", _MISAPPLIED_NAME)
 
 
-def _load_jsonl_records(path: Path) -> list[JsonRow]:
-    return [row for _position, row in read_correction_jsonl(path, effect=OFFICIAL_ABSENT_EFFECT)
-            if isinstance(row, dict)]
+def _load_jsonl_records(
+    path: Path, *, effect: str = OFFICIAL_ABSENT_EFFECT,
+) -> list[JsonRow]:
+    records: list[JsonRow] = []
+    for position, row in read_correction_jsonl(path, effect=effect):
+        if not isinstance(row, dict):
+            raise FiRequiredDataInputUnusable(path=path, reason=f"{position}: expected a mapping")
+        records.append(row)
+    return records
 
 
 def _stable_id(record: JsonRow) -> str:
@@ -556,7 +562,7 @@ def write_adjudication_records(records: list[JsonRow], path: Path | None = None)
 def load_retry_overlay_records(path: Path | None = None) -> list[JsonRow]:
     """Read maintenance overlays without imposing replay admission rules."""
     target = Path(path) if path is not None else default_retry_overlays_path()
-    return [row for _position, row in read_correction_jsonl(target, effect=RETRY_OVERLAYS_ABSENT_EFFECT)]
+    return _load_jsonl_records(target, effect=RETRY_OVERLAYS_ABSENT_EFFECT)
 
 
 def write_retry_overlay_records(records: list[JsonRow], path: Path | None = None) -> Path:

@@ -1182,3 +1182,31 @@ def test_jsonl_integer_limit_propagates_through_replay(
     assert "FI.DATA_INPUT_UNUSABLE" in str(refused.value)
     assert str(path) in str(refused.value) and "line 3: ValueError" in str(refused.value)
     assert isinstance(refused.value.__cause__, ValueError)
+
+
+@pytest.mark.parametrize("kind", ("official", "overlay", "adjudication", "source"))
+@pytest.mark.parametrize("raw_row", (None, False, 3, "text", ["item"]))
+def test_maintenance_jsonl_consumers_name_nonmapping_rows(
+    tmp_path: Path, kind: str, raw_row: object,
+) -> None:
+    """Maintenance may retain incomplete fields, but every record is a mapping."""
+    loaders = {
+        "official": corrigendum_records.load_official_records,
+        "overlay": corrigendum_records.load_retry_overlay_records,
+        "adjudication": corrigendum_records.load_adjudication_records,
+        "source": corrigendum_records.load_source_records,
+    }
+    path = tmp_path / f"{kind}.jsonl"
+    first = {"stable_id": "first", "unfinished_extraction": True}
+    path.write_text(json.dumps(first) + "\n" + json.dumps(raw_row) + "\n", encoding="utf-8")
+    assert list(corrigendum_records.read_correction_jsonl(path, effect="test")) == [
+        ("line 1", first), ("line 2", raw_row),
+    ]
+    with pytest.raises(corrigendum_records.FiRequiredDataInputUnusable) as refused:
+        loaders[kind](path)
+    assert refused.value.path == path
+    assert refused.value.reason == "line 2: expected a mapping"
+    assert "FI.DATA_INPUT_UNUSABLE" in str(refused.value)
+    assert str(path) in str(refused.value)
+    path.write_text(json.dumps(first) + "\n", encoding="utf-8")
+    assert loaders[kind](path) == [first]

@@ -334,7 +334,7 @@ def _validate_retry_overlay_record(row: JsonRow, path: Path, position: str) -> N
         raise _field_error(path, position, "patches", "expected a nonempty list of mappings")
     for index, patch in enumerate(patches, 1):
         patch_position = f"{position}, patches[{index}]"
-        if type(patch) is not dict:
+        if not isinstance(patch, dict):
             raise _field_error(path, position, f"patches[{index}]", "expected a mapping")
         for field in ("wrong_text", "correct_text"):
             _text_field(patch, field, path, patch_position)
