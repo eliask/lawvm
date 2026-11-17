@@ -1,5 +1,6 @@
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.scope import (
     _unique_live_chapter_for_base_descendant,
     assign_chapter_scope_from_johtolause,
@@ -328,12 +329,338 @@ def test_unscoped_item_replace_uses_base_chapter_and_unique_live_descendant() ->
     )
 
     assert scoped.target.path == (
+        ("part", "2"),
         ("chapter", "2"),
         ("section", "8"),
         ("subsection", "1"),
         ("item", "2"),
     )
     assert "chapter_scope_from_base_unique_descendant" in scoped.provenance_tags
+    assert scoped.scope_confidence is not None
+    assert scoped.scope_confidence.resolved_chapter == "2"
+
+    [amendment] = AmendmentOp.from_lo(scoped, 0)
+    assert amendment.target_cols.target_part == "2"
+    assert amendment.target_cols.target_chapter == "2"
+
+
+def test_unscoped_item_replace_withholds_when_live_descendant_is_in_wrong_part() -> None:
+    base_ir = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(_chapter("2", _section_with_items("8", "2")),),
+            ),
+        ),
+    )
+    live = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="1",
+                    children=(_chapter("2", _section_with_items("8", "2")),),
+                ),
+            ),
+        )
+    )
+    op = LegalOperation(
+        op_id="replace-8-wrong-live-part",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("section", "8"), ("subsection", "1"), ("item", "2"))
+        ),
+    )
+
+    [scoped] = assign_chapter_scope_from_johtolause(
+        [op],
+        "",
+        live,
+        base_ir=base_ir,
+    )
+
+    assert scoped.target.path == (
+        ("section", "8"),
+        ("subsection", "1"),
+        ("item", "2"),
+    )
+    assert "chapter_scope_from_base_unique_descendant" not in scoped.provenance_tags
+
+
+def test_unscoped_item_replace_withholds_duplicate_live_descendants_across_parts() -> None:
+    base_ir = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(_chapter("2", _section_with_items("8", "2")),),
+            ),
+        ),
+    )
+    live = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="1",
+                    children=(_chapter("2", _section_with_items("8", "2")),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="2",
+                    children=(_chapter("2", _section_with_items("8", "2")),),
+                ),
+            ),
+        )
+    )
+    op = LegalOperation(
+        op_id="replace-8-live-part-duplicate",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("section", "8"), ("subsection", "1"), ("item", "2"))
+        ),
+    )
+
+    [scoped] = assign_chapter_scope_from_johtolause(
+        [op],
+        "",
+        live,
+        base_ir=base_ir,
+    )
+
+    assert scoped.target.path == (
+        ("section", "8"),
+        ("subsection", "1"),
+        ("item", "2"),
+    )
+    assert "chapter_scope_from_base_unique_descendant" not in scoped.provenance_tags
+
+
+def test_unscoped_item_replace_withholds_duplicate_base_scopes() -> None:
+    base_ir = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="1",
+                children=(_chapter("2", _section_with_items("8", "2")),),
+            ),
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(_chapter("2", _section_with_items("8", "2")),),
+            ),
+        ),
+    )
+    live = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="2",
+                    children=(_chapter("2", _section_with_items("8", "2")),),
+                ),
+            ),
+        )
+    )
+    op = LegalOperation(
+        op_id="replace-8-base-duplicate-parts",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("section", "8"), ("subsection", "1"), ("item", "2"))
+        ),
+    )
+
+    [scoped] = assign_chapter_scope_from_johtolause(
+        [op],
+        "",
+        live,
+        base_ir=base_ir,
+    )
+
+    assert scoped.target.path == (
+        ("section", "8"),
+        ("subsection", "1"),
+        ("item", "2"),
+    )
+    assert "chapter_scope_from_base_unique_descendant" not in scoped.provenance_tags
+
+
+def test_unscoped_item_replace_withholds_duplicate_base_scopes_same_parent() -> None:
+    base_ir = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(
+                    _chapter(
+                        "2",
+                        _section_with_items("8", "2"),
+                        _section_with_items("8", "2"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    live = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="2",
+                    children=(_chapter("2", _section_with_items("8", "2")),),
+                ),
+            ),
+        )
+    )
+    op = LegalOperation(
+        op_id="replace-8-base-duplicate-same-parent",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("section", "8"),
+                ("subsection", "1"),
+                ("item", "2"),
+            )
+        ),
+    )
+
+    [scoped] = assign_chapter_scope_from_johtolause(
+        [op],
+        "",
+        live,
+        base_ir=base_ir,
+    )
+
+    assert scoped.target.path == (
+        ("section", "8"),
+        ("subsection", "1"),
+        ("item", "2"),
+    )
+    assert "chapter_scope_from_base_unique_descendant" not in scoped.provenance_tags
+
+
+def test_unscoped_item_replace_withholds_raw_normalized_live_collision() -> None:
+    base_ir = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(_chapter("2", _section_with_items("8", "2")),),
+            ),
+        ),
+    )
+    live = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="2",
+                    children=(
+                        _chapter(
+                            "2",
+                            _section_with_items("8", "2"),
+                            _section_with_items("8.", "2"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    op = LegalOperation(
+        op_id="replace-8-live-normalized-collision",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("section", "8"),
+                ("subsection", "1"),
+                ("item", "2"),
+            )
+        ),
+    )
+
+    [scoped] = assign_chapter_scope_from_johtolause(
+        [op],
+        "",
+        live,
+        base_ir=base_ir,
+    )
+
+    assert scoped.target.path == (
+        ("section", "8"),
+        ("subsection", "1"),
+        ("item", "2"),
+    )
+    assert "chapter_scope_from_base_unique_descendant" not in scoped.provenance_tags
+
+
+def test_unscoped_item_replace_preserves_explicit_wrong_part() -> None:
+    base_ir = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(_chapter("2", _section_with_items("8", "2")),),
+            ),
+        ),
+    )
+    live = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="1",
+                    children=(_chapter("2", _section_with_items("8", "2")),),
+                ),
+            ),
+        )
+    )
+    op = LegalOperation(
+        op_id="replace-8-explicit-wrong-part",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("part", "1"),
+                ("section", "8"),
+                ("subsection", "1"),
+                ("item", "2"),
+            )
+        ),
+    )
+
+    [scoped] = assign_chapter_scope_from_johtolause(
+        [op],
+        "",
+        live,
+        base_ir=base_ir,
+    )
+
+    assert scoped.target.path == (
+        ("part", "1"),
+        ("chapter", "2"),
+        ("section", "8"),
+        ("subsection", "1"),
+        ("item", "2"),
+    )
+    assert "chapter_scope_from_base_unique_descendant" not in scoped.provenance_tags
 
 
 def test_unscoped_item_replace_stays_unresolved_when_descendant_is_ambiguous() -> None:
