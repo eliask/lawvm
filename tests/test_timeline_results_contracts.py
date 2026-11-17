@@ -2005,6 +2005,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             "_require_text",
             "_require_sha256_root",
             "_require_unresolved_constructor_field_presence",
+            "_require_constructed_frozen_output_product",
             "_require_timeline_finish_bundle_frozen_consistency",
             "_require_timeline_frozen_output_product",
             "_require_timeline_issue_semantic_detail_kind",
@@ -2161,6 +2162,10 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
     independent_verifier_semantic_helpers = frozenset(
         {
             "_compute_canonical_address_identity_token",
+            # Root of preimage bytes the verifier's own decoder accepted.
+            "_decoded_preimage_root",
+            # Exact-species structural equality owned by the verifier.
+            "_same_primitive",
             "_history_input_population_root",
             "_reconstruct_benign_no_write_terminal_root",
             "_reconstruct_proved_exclusion_terminal_root",
