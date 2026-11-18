@@ -6,12 +6,14 @@ from dataclasses import dataclass
 import pytest
 from lxml import etree
 
+from lawvm.core.compile_result import SourcePathology
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
 from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
+from lawvm.finland.apply_structure_ops import _apply_whole_section_op
 from lawvm.finland.amendment_chapter_precreate import (
     ChapterMembershipSkipReason,
     PrecreateApplyChaptersRequest,
@@ -21,7 +23,13 @@ from lawvm.finland.amendment_chapter_precreate import (
     withheld_ops_for_unresolved_transfers,
 )
 from lawvm.finland.migration_ledger import MigrationLedger
-from lawvm.finland.ops import AmendmentOp, FailedOp, OpType, ResolvedOp
+from lawvm.finland.ops import (
+    AmendmentOp,
+    FailedOp,
+    OpType,
+    ResolvedOp,
+    get_replay_profile,
+)
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.statute import StatuteContext
@@ -666,6 +674,149 @@ def test_roman_transfer_does_not_choose_an_unrelated_first_part(strict: bool) ->
     )
 
 
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize(
+    "with_failure_sink", [False, True], ids=["no_sink", "sink"]
+)
+def test_source_relative_transfer_does_not_cross_repeated_physical_part(
+    strict: bool,
+    with_failure_sink: bool,
+) -> None:
+    """A chapter-only move stays under the physical source part occurrence."""
+    state = _state(
+        _part("2", _chapter("7", _section("16", "SOURCE"))),
+        _part("2", _chapter("9", _section("8", "OTHER DESTINATION"))),
+    )
+    failures: list[FailedOp] | None = [] if with_failure_sink else None
+    applied = _apply_roman_transfer(
+        state,
+        strict=strict,
+        failed_ops_out=failures,
+    )
+
+    assert applied.state.ir == state.ir
+    assert applied.migration_events == ()
+    if with_failure_sink:
+        assert [failure.reason_code for failure in failures or ()] == [
+            "required_chapter_transfer_unresolved"
+        ]
+    else:
+        assert applied.failures == ()
+    assert any(
+        finding.kind == "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL"
+        and finding.detail.get("reason_code")
+        == ChapterMembershipSkipReason.MOVE_DESTINATION_UNAVAILABLE
+        for finding in applied.findings
+    )
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize(
+    "with_failure_sink", [False, True], ids=["no_sink", "sink"]
+)
+def test_explicit_full_destination_can_bind_other_repeated_part(
+    strict: bool,
+    with_failure_sink: bool,
+) -> None:
+    """A typed full part/chapter destination is not source-relative."""
+    transfer = _resolved(
+        "explicit_other_repeated_part",
+        "16",
+        "9",
+        part="2",
+        destination_part="2",
+        action=StructuralAction.REPLACE,
+        op_type=OpType.REPLACE,
+    )
+    source_xml = (
+        '<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        "<part><num>II osa</num><chapter><num>9 luku</num>"
+        "<section><num>16 §</num><content><p>CREATED</p></content>"
+        "</section></chapter></part></body>"
+    )
+    state = _state(
+        _part("2", _chapter("7", _section("16", "SOURCE"))),
+        _part("2", _chapter("9", _section("8", "OTHER DESTINATION"))),
+    )
+    failures: list[FailedOp] | None = [] if with_failure_sink else None
+    applied = _apply_roman_transfer(
+        state,
+        strict=strict,
+        failed_ops_out=failures,
+        operation_pair=(transfer.op, transfer),
+        source_xml_text=source_xml,
+    )
+
+    assert applied.failures == ()
+    if with_failure_sink:
+        assert failures == []
+    assert applied.state.find_section_path("16", "7", "2") is None
+    destination = applied.state.find_section_path("16", "9", "2")
+    assert destination is not None
+    destination_node = applied.state.resolve(destination)
+    assert destination_node is not None and destination_node.text == "CREATED"
+    moves = [event for event in applied.migration_events if event.kind == "move"]
+    assert [(event.from_address.path, event.to_address.path) for event in moves] == [
+        (
+            (("part", "2"), ("chapter", "7"), ("section", "16")),
+            (("part", "2"), ("chapter", "9"), ("section", "16")),
+        )
+    ]
+
+
+@pytest.mark.parametrize("explicit_full", [False, True], ids=["source_relative", "full_destination"])
+def test_late_section_move_keeps_typed_destination_scope(
+    explicit_full: bool,
+) -> None:
+    """The late section owner consumes the same physical destination binding."""
+    destination_path = (
+        (("part", "2"), ("chapter", "9"))
+        if explicit_full
+        else (("chapter", "9"),)
+    )
+    destination = LegalAddress(path=destination_path)
+    target = LegalAddress(path=(("part", "2"), ("chapter", "9"), ("section", "16")))
+    operation = AmendmentOp(
+        op_id="late_typed_destination",
+        op_type=OpType.REPLACE,
+        **fi_section_target("16", chapter="9", part="2"),
+        source_statute="1994/16",
+        source_issue_date=dt.date(1994, 1, 1),
+        lo=LegalOperation(
+            op_id="late_typed_destination",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=target,
+            payload=_section("16", "CREATED"),
+            move_destination=destination,
+        ),
+    )
+    state = _state(
+        _part("2", _section("16", "SOURCE")),
+        _part("2", _chapter("9", _section("8", "OTHER DESTINATION"))),
+    )
+    findings: list[SourcePathology] = []
+    result = _apply_whole_section_op(
+        state,
+        operation,
+        None,
+        _section("16", "CREATED"),
+        None,
+        get_replay_profile("legal_pit"),
+        "late_typed_destination",
+        source_pathologies_out=findings,
+    )
+    assert result is not None
+    if not explicit_full:
+        assert result.ir == state.ir
+        return
+    first_part, second_part = result.ir.children
+    assert first_part.children == ()
+    destination_chapter = second_part.children[0]
+    assert destination_chapter.children[-1].label == "16"
+    assert destination_chapter.children[-1].text == "CREATED"
+
+
 @pytest.mark.parametrize("wrong_part", ["1", "3"], ids=["first_part", "last_part"])
 @pytest.mark.parametrize("wrong_destination_text", [None, "WRONG"], ids=["empty", "occupied"])
 @pytest.mark.parametrize("explicit_destination", [False, True], ids=["inherited_part", "typed_part"])
@@ -990,6 +1141,220 @@ def test_single_wrong_source_part_remains_withheld(
         and finding.detail.get("required_transfer")
         for finding in applied.findings
     )
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize(
+    "with_failure_sink", [False, True], ids=["no_sink", "sink"]
+)
+@pytest.mark.parametrize(
+    "duplicate_scope", ["parts", "chapters", "unscoped_chapters"]
+)
+def test_source_insert_with_ambiguous_physical_parent_is_no_write(
+    strict: bool,
+    with_failure_sink: bool,
+    duplicate_scope: str,
+) -> None:
+    """FI-APPLY-TARGET-PARENT-02A: source fold never picks first parent."""
+    from lawvm.finland.compile_amendment import compile_amendment_ops
+    from lawvm.finland.frontend_compile import normalize_and_compile_ops
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
+    if duplicate_scope == "unscoped_chapters":
+        johto = "lisätään 9 lukuun uusi 16 § seuraavasti:"
+        source_xml = etree.fromstring(
+            b'<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+            b"<chapter><num>9 luku</num>"
+            b"<section><num>16 &#167;</num><content><p>SOURCE-PAYLOAD</p>"
+            b"</content></section></chapter></body>"
+        )
+    else:
+        johto = "lisätään II osan 9 lukuun uusi 16 § seuraavasti:"
+        source_xml = etree.fromstring(
+            b'<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+            b"<part><num>II osa</num><chapter><num>9 luku</num>"
+            b"<section><num>16 &#167;</num><content><p>SOURCE-PAYLOAD</p>"
+            b"</content></section></chapter></part></body>"
+        )
+    source_model = AmendmentSourceModel.from_tree(
+        source_xml,
+        source_ref="synthetic-parent/insert",
+        source_bytes=etree.tostring(source_xml),
+    )
+    if duplicate_scope == "parts":
+        base = _state(
+            _part("1", _chapter("9", _section("1", "OTHER-PART"))),
+            _part("2", _chapter("9", _section("1", "FIRST-PART2"))),
+            _part("2", _chapter("9", _section("1", "SECOND-PART2"))),
+        )
+    elif duplicate_scope == "unscoped_chapters":
+        base = _state(
+            _part("1", _chapter("9", _section("1", "OTHER-PART"))),
+            _part(
+                "2",
+                _chapter("9", _section("1", "FIRST-CHAPTER")),
+                _chapter("9", _section("1", "SECOND-CHAPTER")),
+            ),
+        )
+    else:
+        base = _state(
+            _part("1", _chapter("9", _section("1", "OTHER-PART"))),
+            _part(
+                "2",
+                _chapter("9", _section("1", "FIRST-CHAPTER")),
+                _chapter("9", _section("1", "SECOND-CHAPTER")),
+            ),
+        )
+
+    phase = normalize_and_compile_ops(
+        johto,
+        source_xml,
+        base,
+        amendment_id="synthetic-parent/insert",
+        source_title="Synthetic parent binding",
+        used_preamble_body_fallback=False,
+        parent_id="synthetic-parent",
+        source_model=source_model,
+    )
+    compiled = compile_amendment_ops(
+        base,
+        phase.output,
+        source_model,
+        johto,
+        "legal_pit",
+        strict_profile=None,
+        source_ref="synthetic-parent/insert",
+        source_title="Synthetic parent binding",
+        target_statute="synthetic-parent",
+    )
+    assert len(phase.output) == 1
+    assert len(compiled.output) == 1
+
+    failures = [] if with_failure_sink else None
+    receipts = []
+    audits = []
+    findings = []
+    mutation_events = []
+    source_pathologies = []
+    applied = _apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=base,
+            ctx=StatuteContext(
+                id="synthetic-parent",
+                title="Synthetic parent",
+                base_ir=base.ir,
+                base_xml_bytes=b"<body/>",
+            ),
+            resolved=list(compiled.output),
+            ops=list(phase.output),
+            source_model=source_model,
+            johto=johto,
+            amendment_id="synthetic-parent/insert",
+            source_title="Synthetic parent binding",
+            amendment_issue_date=None,
+            amendment_effective_date=None,
+            amendment_expiry_date=None,
+            replay_mode="legal_pit",
+            strict_profile=(default_finland_strict_profile() if strict else None),
+            vts_ops_enrich_done=False,
+        ),
+        ApplyOpsSinks(
+            failed_ops_out=failures,
+            findings_out=findings,
+            write_receipts_out=receipts,
+            write_audits_out=audits,
+            mutation_events_out=mutation_events,
+            migration_ledger=MigrationLedger(),
+            source_pathologies_out=source_pathologies,
+        ),
+    )
+
+    assert applied.ir == base.ir
+    assert receipts == []
+    assert audits == []
+    assert not [event for event in mutation_events if event.outcome == "applied"]
+
+
+def test_source_insert_with_one_physical_parent_lands_in_typed_part() -> None:
+    """The same source construction still writes with one physical parent."""
+    from lawvm.finland.compile_amendment import compile_amendment_ops
+    from lawvm.finland.frontend_compile import normalize_and_compile_ops
+
+    johto = "lisätään II osan 9 lukuun uusi 16 § seuraavasti:"
+    source_xml = etree.fromstring(
+        b'<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        b"<part><num>II osa</num><chapter><num>9 luku</num>"
+        b"<section><num>16 &#167;</num><content><p>SOURCE-PAYLOAD</p>"
+        b"</content></section></chapter></part></body>"
+    )
+    source_model = AmendmentSourceModel.from_tree(
+        source_xml,
+        source_ref="synthetic-parent/insert-positive",
+        source_bytes=etree.tostring(source_xml),
+    )
+    base = _state(
+        _part("1", _chapter("9", _section("1", "WRONG-PART"))),
+        _part("2", _chapter("9", _section("1", "RIGHT-PART"))),
+    )
+    phase = normalize_and_compile_ops(
+        johto,
+        source_xml,
+        base,
+        amendment_id="synthetic-parent/insert-positive",
+        source_title="Synthetic parent binding",
+        used_preamble_body_fallback=False,
+        parent_id="synthetic-parent",
+        source_model=source_model,
+    )
+    compiled = compile_amendment_ops(
+        base,
+        phase.output,
+        source_model,
+        johto,
+        "legal_pit",
+        strict_profile=None,
+        source_ref="synthetic-parent/insert-positive",
+        source_title="Synthetic parent binding",
+        target_statute="synthetic-parent",
+    )
+    receipts = []
+    mutation_events = []
+    applied = _apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=base,
+            ctx=StatuteContext(
+                id="synthetic-parent",
+                title="Synthetic parent",
+                base_ir=base.ir,
+                base_xml_bytes=b"<body/>",
+            ),
+            resolved=list(compiled.output),
+            ops=list(phase.output),
+            source_model=source_model,
+            johto=johto,
+            amendment_id="synthetic-parent/insert-positive",
+            source_title="Synthetic parent binding",
+            amendment_issue_date=None,
+            amendment_effective_date=None,
+            amendment_expiry_date=None,
+            replay_mode="legal_pit",
+            strict_profile=None,
+            vts_ops_enrich_done=False,
+        ),
+        ApplyOpsSinks(
+            failed_ops_out=[],
+            findings_out=[],
+            write_receipts_out=receipts,
+            mutation_events_out=mutation_events,
+            migration_ledger=MigrationLedger(),
+        ),
+    )
+
+    destination = applied.find_section_path("16", "9", "2")
+    assert destination is not None
+    assert applied.find_section_path("16", "9", "1") is None
+    assert len(receipts) == 1
+    assert any(event.outcome == "applied" for event in mutation_events)
 
 
 def test_typed_pseudo_destination_binds_matching_part_over_other_part() -> None:
@@ -1457,3 +1822,146 @@ def test_real_archive_transfer_reaches_native_apply_with_source_provenance(
     assert moves[0].witness.get("relation") == "source_transfer_clause"
     assert wave.state.find_section_path("76", "11a") is not None
     assert wave.state.find_section_path("76", "11") is None
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize("with_failure_sink", [False, True])
+@pytest.mark.parametrize("case", [
+    "complete_leaf", "family_ambiguous", "base_live_unique", "base_live_ambiguous",
+    "second_complete_parent", "exact_part_wins", "normalized_complete_parent",
+    "normalized_chapter", "absent_parent", "unscoped_family_ambiguous",
+])
+def test_source_section_write_keeps_complete_physical_binding(
+    case: str, strict: bool, with_failure_sink: bool,
+) -> None:
+    """02B–F: parsing through the full fold preserves binding and refusal facts."""
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.finland.compile_amendment import compile_amendment_ops
+    from lawvm.finland.frontend_compile import normalize_and_compile_ops
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
+    label = "4a" if "family_ambiguous" in case else "33"
+    action = "muutetaan" if case.startswith("base_live") else "lisätään"
+    new = "" if action == "muutetaan" else "uusi "
+    johto = f"{action} II osan 9 lukuun {new}{label} § seuraavasti:"
+    if action == "muutetaan":
+        johto = f"muutetaan II osan 9 luvun {label} § seuraavasti:"
+    if case == "unscoped_family_ambiguous":
+        johto = "lisätään uusi 4 a § seuraavasti:"
+    source_xml = etree.fromstring((
+        '<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        '<part><num>II osa</num><chapter><num>9 luku</num>'
+        f'<section><num>{label} §</num><content><p>SOURCE-PAYLOAD</p>'
+        '</content></section></chapter></part></body>'
+    ).encode())
+    if case in {"normalized_chapter", "absent_parent", "unscoped_family_ambiguous"}:
+        # The clause names the parent; the payload does not create a container.
+        source_xml = etree.fromstring((
+            '<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+            f'<section><num>{label} §</num><content><p>SOURCE-PAYLOAD</p>'
+            '</content></section></body>'
+        ).encode())
+    source_model = AmendmentSourceModel.from_tree(
+        source_xml, source_ref="synthetic-parent/binding",
+        source_bytes=etree.tostring(source_xml),
+    )
+    if case == "complete_leaf":
+        base = _state(_part("2", _chapter("9", _section("10", "FIRST"))),
+                      _part("2", _chapter("9", _section("33", "OLD"))))
+    elif case == "unscoped_family_ambiguous":
+        base = _state(_part("2", _chapter("9", _section("4", "FIRST"))),
+                      _part("3", _chapter("8", _section("4", "SECOND"))))
+    elif case == "family_ambiguous":
+        base = _state(_part("2", _chapter("9", _section("4", "FIRST"))),
+                      _part("2", _chapter("9", _section("4", "SECOND"))))
+    elif case == "base_live_ambiguous":
+        base = _state(_part("2", _chapter("9", _section("10", "FIRST"))),
+                      _part("2", _chapter("9", _section("33", "OLD"))))
+    elif case == "base_live_unique":
+        base = _state(_part("2", _chapter("5", _section("10", "FIRST"))),
+                      _part("2", _chapter("9", _section("33", "OLD"))))
+    elif case == "second_complete_parent":
+        base = _state(_part("2", _chapter("5", _section("10", "FIRST"))),
+                      _part("2", _chapter("9", _section("11", "SECOND"))))
+    elif case == "exact_part_wins":
+        base = _state(_part("II", _chapter("9", _section("10", "FIRST"))),
+                      _part("2", _chapter("9", _section("11", "SECOND"))))
+    elif case == "normalized_complete_parent":
+        base = _state(_part("2", _chapter("5", _section("10", "FIRST"))),
+                      _part("II", _chapter("9", _section("11", "SECOND"))))
+    elif case == "normalized_chapter":
+        base = _state(_part("2", _chapter("9luku", _section("10", "FIRST"))))
+    else:
+        base = _state(_part("2", _chapter("5", _section("10", "FIRST"))))
+    live = base
+    if case.startswith("base_live"):
+        second = base.ir.children[1]
+        live = _state(base.ir.children[0], _part(
+            "2", _chapter(second.children[0].label or "", _section("11", "SECOND")),
+        ))
+    phase = normalize_and_compile_ops(
+        johto, source_xml, base, amendment_id="synthetic-parent/binding",
+        source_title="Synthetic binding", used_preamble_body_fallback=False,
+        parent_id="synthetic-parent", source_model=source_model,
+    )
+    compiled = compile_amendment_ops(
+        base, phase.output, source_model, johto, "legal_pit", strict_profile=None,
+        source_ref="synthetic-parent/binding", source_title="Synthetic binding",
+        target_statute="synthetic-parent",
+    )
+    assert len(phase.output) == len(compiled.output) == 1
+    receipts = []
+    pathologies = []
+    failures = [] if with_failure_sink else None
+    applied = _apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=live,
+            ctx=StatuteContext(id="synthetic-parent", title="Synthetic", base_ir=base.ir,
+                              base_xml_bytes=b"<body/>"),
+            resolved=list(compiled.output), ops=list(phase.output), source_model=source_model,
+            johto=johto, amendment_id="synthetic-parent/binding", source_title="Synthetic binding",
+            amendment_issue_date=None, amendment_effective_date=None, amendment_expiry_date=None,
+            replay_mode="legal_pit", vts_ops_enrich_done=False,
+            strict_profile=default_finland_strict_profile() if strict else None,
+        ),
+        ApplyOpsSinks(
+            failed_ops_out=failures, write_receipts_out=receipts,
+            source_pathologies_out=pathologies, findings_out=[],
+            mutation_events_out=[], migration_ledger=MigrationLedger(),
+        ),
+    )
+    if case in {"family_ambiguous", "base_live_ambiguous", "absent_parent", "unscoped_family_ambiguous"}:
+        assert applied.ir == live.ir
+        assert receipts == []
+        if case not in {"base_live_ambiguous", "unscoped_family_ambiguous"}:
+            code = ("SECTION_INSERT_SCOPED_PARENT_ABSENT" if case == "absent_parent"
+                    else "SECTION_INSERT_SCOPED_PARENT_AMBIGUOUS")
+            assert any(p.code == code for p in pathologies)
+            p = next(p for p in pathologies if p.code == code)
+            assert p.detail["candidate_count"] == (0 if case == "absent_parent" else 2)
+            from lawvm.finland.source_pathology_proof_registry import source_pathology_proof_rule
+            rule = source_pathology_proof_rule(code)
+            assert rule.strict_disposition == "block"
+            from lawvm.finland.pathology_failed_op_projector import (
+                source_pathology_execution_authorization, source_pathology_frontier_work_item,
+            )
+            authorization = source_pathology_execution_authorization(p)
+            frontier = source_pathology_frontier_work_item(p, statute_id="synthetic-parent")
+            assert authorization.required_proofs == rule.required_proofs
+            assert not frontier.executable
+            assert not frontier.effect_execution_authorization
+            assert ("container_absence_proof" in rule.required_proofs) == (case == "absent_parent")
+            if case == "family_ambiguous":
+                assert "unique_physical_parent_binding_proof" in rule.required_proofs
+        return
+    ordinal = 0 if case == "normalized_chapter" else 1
+    if ordinal:
+        assert applied.ir.children[0] == live.ir.children[0]
+    assert "SOURCE-PAYLOAD" in irnode_to_text(applied.ir.children[ordinal])
+    assert len(receipts) == 1
+    raw_part = "II" if case == "normalized_complete_parent" else "2"
+    raw_chapter = "9luku" if case == "normalized_chapter" else "9"
+    assert receipts[0].bound_target_path == (
+        ("part", raw_part), ("chapter", raw_chapter), ("section", label),
+    )
+    assert receipts[0].divergence_explained

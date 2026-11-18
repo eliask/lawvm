@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Literal, cast
 from lawvm.core.canonical_intent import Move
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
+from lawvm.core.resolver_binding import RUNG_SCOPED_FIND
 from lawvm.core.ir_helpers import _kind_str, irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.ir import LegalOperation as _LegalOperation
@@ -30,7 +31,7 @@ from lawvm.finland.apply_ir_ops import _build_repeal_placeholder_from_label_ir
 from lawvm.finland.apply_ir_ops import _relabel_subsection_ir
 from lawvm.finland.apply_ir_ops import _shift_lettered_item_labels_after_repeal
 from lawvm.finland.apply_payload_ops import _find_amend_paragraph
-from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 from lawvm.finland.scoped_section_resolver import (
     path_matches_part_scope,
     section_candidate_paths,
@@ -47,6 +48,7 @@ from lawvm.finland.scope import (
 )
 from lawvm.finland.op_provenance import RecognizerId, has_recognizer
 from lawvm.finland.ops import (
+    ContainerPathResolution,
     AmendmentOp,
     PostRepealItemShiftEffect,
     ResolvedOp,
@@ -6692,34 +6694,32 @@ def _parent_direct_child_path_with_same_label(
 
 def _resolve_parallel_container_path(
     live_ir: IRNode,
-    base_ir: IRNode,
     container_path: Path,
-) -> Path | None:
-    """Resolve a base-XML container path against the live replay tree."""
-    if not container_path:
-        return ()
+) -> ContainerPathResolution:
+    """Bind a complete base container walk, never a first matching prefix.
 
-    current_live = live_ir
-    current_path: Path = ()
+    The historical wrapper recovery may change an hcontainer spelling, but
+    remains subject to the same complete physical occurrence census.
+    """
+    pending: list[tuple[IRNode, Path]] = [(live_ir, ())]
     for kind, label in container_path:
-        matched: IRNode | None = None
-        for child in current_live.children:
-            child_kind = _kind_str(child.kind)
-            if child_kind != kind:
-                continue
-            if not label or _same_norm_label(child.label or "", label):
-                matched = child
-                break
-        if matched is None and kind == "hcontainer":
-            for child in current_live.children:
-                if child.kind is IRNodeKind.HCONTAINER:
-                    matched = child
-                    break
-        if matched is None:
-            return None
-        current_path = current_path + ((_kind_str(matched.kind), matched.label or ""),)
-        current_live = matched
-    return _tops._as_path(current_path)
+        pending = [
+            (child, path + ((_kind_str(child.kind), child.label or ""),))
+            for node, path in pending
+            for child in node.children
+            if _kind_str(child.kind) == kind
+            and (kind == "hcontainer" or not label
+                 or canonical_structural_label(kind, normalized_label_key(child.label or ""))
+                 == canonical_structural_label(kind, normalized_label_key(label)))
+        ]
+    paths = tuple(path for _, path in pending)
+    exact = tuple(path for path in paths if path == container_path)
+    eligible = exact if exact else paths
+    return ContainerPathResolution(
+        path=eligible[0] if len(eligible) == 1 else None,
+        rung_id=RUNG_SCOPED_FIND if len(eligible) == 1 else None,
+        candidate_count=len(paths),
+    )
 
 
 def _find_insert_parent_path(

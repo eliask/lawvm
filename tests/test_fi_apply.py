@@ -10957,18 +10957,20 @@ def test_apply_whole_section_replace_records_missing_bootstrap_parent() -> None:
     op = _op(op_type=OpType.REPLACE, target_section="3a", target_chapter="2", target_part="4")
     pathologies: list[SourcePathology] = []
 
-    result = _apply_whole_section_op(
-        state,
-        op,
-        None,
-        _sec("3a", _content("part 4 chapter 2 replacement")),
-        None,
-        _LEGAL_PIT,
-        "IV osa 2 luku 3a §",
-        source_pathologies_out=pathologies,
-    )
+    from lawvm.core.tree_ops import MissingPathError
 
-    assert result is None
+    with pytest.raises(MissingPathError, match="candidate_count=0"):
+        _apply_whole_section_op(
+            state,
+            op,
+            None,
+            _sec("3a", _content("part 4 chapter 2 replacement")),
+            None,
+            _LEGAL_PIT,
+            "IV osa 2 luku 3a §",
+            source_pathologies_out=pathologies,
+        )
+
     assert len(pathologies) == 1
     assert pathologies[0].code == "SECTION_REPLACE_BOOTSTRAP_PARENT_MISSING"
     assert pathologies[0].source_statute == "2020/1"
@@ -11340,6 +11342,142 @@ def test_apply_whole_section_insert_does_not_rebind_unique_same_label_across_par
     assert untouched is not None
     assert "part 6 chapter 1 insert" in irnode_to_text(target)
     assert "part iia chapter 1 text" in irnode_to_text(untouched)
+
+
+def test_apply_whole_section_insert_keeps_complete_bound_parent_with_duplicate_chapters() -> None:
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.HCONTAINER,
+                        label="left",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.CHAPTER,
+                                label="5",
+                                children=(
+                                    IRNode(kind=IRNodeKind.NUM, text="5 luku"),
+                                    _sec("33", _content("first physical chapter")),
+                                ),
+                            ),
+                        ),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.HCONTAINER,
+                        label="right",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.CHAPTER,
+                                label="5",
+                                children=(
+                                    IRNode(kind=IRNodeKind.NUM, text="5 luku"),
+                                    _sec("33", _content("second physical chapter")),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        )
+    )
+    op = _op(
+        op_type=OpType.INSERT,
+        target_section="33",
+        target_chapter="5",
+        target_part="2",
+    )
+    target_path = (
+        ("part", "2"),
+        ("hcontainer", "left"),
+        ("chapter", "5"),
+        ("section", "33"),
+    )
+    muutos_ir = _sec("33", _content("replacement at the admitted first parent"))
+
+    result = _apply_whole_section_op(
+        state,
+        op,
+        target_path,
+        muutos_ir,
+        None,
+        _LEGAL_PIT,
+        "II osa 5 luku 33 §",
+    )
+
+    result = _modified(state, result)
+    first = result.resolve(target_path)
+    second = result.resolve(
+        (
+            ("part", "2"),
+            ("hcontainer", "right"),
+            ("chapter", "5"),
+            ("section", "33"),
+        )
+    )
+    assert first is not None
+    assert second is not None
+    assert "replacement at the admitted first parent" in irnode_to_text(first)
+    assert "second physical chapter" in irnode_to_text(second)
+
+
+def test_apply_whole_section_insert_does_not_use_family_base_from_wrong_part() -> None:
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="5",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="5 luku"),
+                            _sec("2", _content("family base in part one")),
+                        ),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="5",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="5 luku"),
+                            _sec("1", _content("part two destination")),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    op = _op(
+        op_type=OpType.INSERT,
+        target_section="2a",
+        target_chapter="5",
+        target_part="2",
+    )
+    result = _apply_whole_section_op(
+        state,
+        op,
+        None,
+        _sec("2a", _content("part two family insert")),
+        None,
+        _LEGAL_PIT,
+        "II osa 5 luku 2a §",
+    )
+
+    result = _modified(state, result)
+    in_target_part = result.find_section("2a", "5", "2")
+    in_wrong_part = result.find_section("2a", "5", "1")
+    assert in_target_part is not None
+    assert "part two family insert" in irnode_to_text(in_target_part)
+    assert in_wrong_part is None
 
 
 def test_apply_whole_section_insert_does_not_move_live_unique_section_into_target_chapter() -> None:
@@ -24196,19 +24334,21 @@ def test_apply_section_insert_missing_scoped_parent_is_witnessed() -> None:
     )
     pathologies: list[SourcePathology] = []
 
-    result = _apply_whole_section_op(
-        state,
-        op,
-        None,
-        payload,
-        None,
-        _LEGAL_PIT,
-        "145a §",
-        base_ir=_body(),
-        source_pathologies_out=pathologies,
-    )
+    from lawvm.core.tree_ops import MissingPathError
 
-    assert result is state
+    with pytest.raises(MissingPathError, match="candidate_count=0"):
+        _apply_whole_section_op(
+            state,
+            op,
+            None,
+            payload,
+            None,
+            _LEGAL_PIT,
+            "145a §",
+            base_ir=_body(),
+            source_pathologies_out=pathologies,
+        )
+
     assert [p.code for p in pathologies] == ["SECTION_INSERT_SCOPED_PARENT_ABSENT"]
     assert pathologies[0].detail["target_part"] == "3a"
     assert pathologies[0].detail["target_chapter"] == "16a"

@@ -627,9 +627,9 @@ class ContainerPathResolution:
     apply path CONSUMES its ResolverBinding instead of resolving ad hoc
     (apply contract §3 step 3). ``rung_id`` names the ladder rung in the
     lawvm.core.resolver_binding vocabulary. ``candidate_count`` is the
-    number of same-kind/same-label container nodes visible across the whole
-    work — recorded so a first-match bind over a duplicated label is visible
-    in provenance instead of silent.
+    number of physical container occurrences matching the complete declared
+    query scope (the whole work for an unscoped query). It does not collapse
+    repeated raw paths or shared subtrees into one mutation destination.
     """
 
     path: Path | None

@@ -2447,10 +2447,6 @@ def test_absent_section_insert_without_recovery_rule_stays_strict_rejectable() -
 def test_apply_absent_section_insert_ambiguous_parent_blocks_in_production() -> None:
     """The full apply seam must not authorize an order-selected chapter landing."""
 
-    from lawvm.finland.apply_replay_authorization import (
-        _receipt_boundary_authorized,
-    )
-
     bound = (("chapter", "12"), ("section", "99a"))
     existing = IRNode(kind=IRNodeKind.SECTION, label="99", text="existing")
     payload = IRNode(kind=IRNodeKind.SECTION, label="99a", text="temporary")
@@ -2488,19 +2484,18 @@ def test_apply_absent_section_insert_ambiguous_parent_blocks_in_production() -> 
         sinks,
     )
 
-    assert result.state.ir != before.ir
-    assert len(sinks.write_receipts_out) == 1
-    receipt = sinks.write_receipts_out[0]
-    assert not receipt.divergence_explained
-    assert not _receipt_boundary_authorized(receipt)
-    assert any(
-        finding.blocking
-        and finding.kind == "APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP"
-        for finding in findings
-    ), [
-        (finding.kind, finding.blocking, finding.role)
-        for finding in findings
-    ]
+    assert result.disposition == "APPLY_FAILED"
+    assert result.state.ir == before.ir
+    assert result.landed_evidence is None
+    assert sinks.write_receipts_out == sinks.write_audits_out == []
+    assert result.migration_events == ()
+    assert sinks.failed_ops_out is not None
+    assert sinks.failed_ops_out[0].reason_code == "AmbiguousLookupError"
+    assert "candidate_count=2" in sinks.failed_ops_out[0].reason
+    assert sinks.mutation_events_out is not None
+    assert all(event.outcome != "applied" for event in sinks.mutation_events_out)
+    assert any(event.outcome == "failed" and event.failure_reason
+               for event in sinks.mutation_events_out)
 
 
 def test_apply_part_scoped_duplicate_section_rejects_without_write() -> None:
@@ -2569,13 +2564,13 @@ def test_apply_part_scoped_duplicate_section_rejects_without_write() -> None:
     assert sinks.write_receipts_out == []
     assert sinks.write_audits_out == []
     assert [failure.reason_code for failure in failed_ops] == [
-        "section_not_found"
+        "resolver_binding_not_authoritative"
     ]
     assert [
         (event.outcome, event.reason_code)
         for event in mutation_events
         if event.op_id == rop.op_id
-    ] == [("failed", "section_not_found")]
+    ] == [("failed", "resolver_binding_not_authoritative")]
     assert not assess_apply_outcome_consistency(
         write_receipts=sinks.write_receipts_out,
         findings=findings,
@@ -3179,3 +3174,134 @@ def test_complete_section_replace_audit_refinement_absent_on_unsupported_branch(
     )
     assert evidence is not None
     assert evidence.complete_section_replace_audit_refinement is None
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize("with_failure_sink", [False, True])
+@pytest.mark.parametrize("base_has_snapshot_section", [False, True])
+@pytest.mark.parametrize("parents", ["raw_exact", "duplicate", "normalized_tie", "complete_second", "complete_duplicate"])
+def test_cited_parent_scaffold_keeps_complete_binding_and_failed_disposition(
+    parents: str, base_has_snapshot_section: bool, strict: bool, with_failure_sink: bool,
+) -> None:
+    """PBR-HIST-01: both cited recovery callers reach the audited apply consumer."""
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
+    def chapter(label: str, *children: IRNode) -> IRNode:
+        return IRNode(kind=IRNodeKind.CHAPTER, label=label, children=children)
+
+    def part(label: str, *children: IRNode) -> IRNode:
+        return IRNode(kind=IRNodeKind.PART, label=label, children=children)
+
+    first_label = "II" if parents in {"raw_exact", "normalized_tie"} else "2"
+    second_label = "2." if parents == "normalized_tie" else "2"
+    first_chapter = "9" if parents == "complete_duplicate" else "5"
+    second_chapter = "9" if parents in {"complete_second", "complete_duplicate"} else "6"
+    state = ReplayState(IRNode(kind=IRNodeKind.BODY, children=(
+        part(first_label, chapter(first_chapter)),
+        part(second_label, chapter(second_chapter)),
+    )))
+    snapshot = IRNode(kind=IRNodeKind.SECTION, label="131", text="OLD")
+    target = LegalAddress(path=(("part", "2"), ("chapter", "9"), ("section", "131")))
+    base = (IRNode(kind=IRNodeKind.BODY, children=(part("2", chapter("9", snapshot)),))
+            if base_has_snapshot_section else state.ir)
+    source = OperationSource(statute_id="2014/41")
+    history = (LegalOperation(
+        op_id="snapshot_section_131", sequence=0, action=StructuralAction.REPLACE,
+        target=target, payload=snapshot, source=source,
+    ),)
+    op = AmendmentOp(
+        op_id="cited_rebirth", op_type=OpType.REPLACE,
+        **fi_section_target("131", chapter="9", part="2"),
+        target_version_statute_id="2014/41", source_statute="2024/899",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op, muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="131", text="RESTORED"),
+        cross_ir=None, target_unit_kind="section", target_norm="131", target_chapter="9",
+    )
+    sinks = ApplyResolvedOpSinks(
+        failed_ops_out=[] if with_failure_sink else None,
+        source_pathologies_out=[], mutation_events_out=[], findings_out=[],
+    )
+    result = apply_resolved_op_with_audit(
+        ApplyResolvedOpRequest(
+            state=state,
+            ctx=StatuteContext(id="1999/132", title="Synthetic cited rebirth", base_ir=base,
+                              base_xml_bytes=b"<body/>"),
+            rop=rop, amendment_id="2024/899", replay_mode="legal_pit",
+            replay_history_ops=history,
+            strict_profile=default_finland_strict_profile() if strict else None,
+        ), sinks,
+    )
+    if parents in {"duplicate", "normalized_tie", "complete_duplicate"}:
+        assert result.disposition == "APPLY_FAILED"
+        assert result.state.ir == state.ir
+        assert sinks.write_receipts_out == sinks.write_audits_out == []
+        assert result.migration_events == ()
+        assert sinks.source_pathologies_out is not None
+        refusal = next(p for p in sinks.source_pathologies_out
+                       if p.code == "SECTION_PARENT_BINDING_REFUSED")
+        assert refusal.detail["candidate_count"] == 2
+        assert sinks.mutation_events_out is not None
+        assert any(e.outcome == "failed" and e.reason_code == "AmbiguousLookupError"
+                   for e in sinks.mutation_events_out)
+        if sinks.failed_ops_out is not None:
+            assert sinks.failed_ops_out[0].reason_code == "AmbiguousLookupError"
+    else:
+        assert result.disposition == "APPLIED"
+        assert result.state.ir.children[0] == state.ir.children[0]
+        assert "RESTORED" in irnode_to_text(result.state.ir.children[1])
+        assert len(sinks.write_receipts_out) == 1
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize("with_failure_sink", [False, True])
+@pytest.mark.parametrize("duplicate_parent", [False, True])
+def test_cross_heading_parent_refusal_is_failed_not_benign_noop(
+    duplicate_parent: bool, strict: bool, with_failure_sink: bool,
+) -> None:
+    """PBR-XIR-03: a unique leaf does not prove its cross-heading parent."""
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
+    def part(section: str) -> IRNode:
+        return IRNode(kind=IRNodeKind.PART, label="2", children=(IRNode(
+            kind=IRNodeKind.CHAPTER, label="9", children=(IRNode(
+                kind=IRNodeKind.SECTION, label=section, text="OLD",
+            ),),
+        ),))
+
+    children = (part("10"), part("33")) if duplicate_parent else (part("33"),)
+    state = ReplayState(IRNode(kind=IRNodeKind.BODY, children=children))
+    op = AmendmentOp(op_id="insert_cross", op_type=OpType.INSERT,
+                     **fi_section_target("33", chapter="9", part="2"))
+    rop = ResolvedOp.from_amendment_op(
+        op, muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="33", text="NEW"),
+        cross_ir=IRNode(kind=IRNodeKind.CROSS_HEADING, text="NEW CROSS HEADING"),
+        target_unit_kind="section", target_norm="33", target_chapter="9",
+    )
+    sinks = ApplyResolvedOpSinks(
+        failed_ops_out=[] if with_failure_sink else None,
+        source_pathologies_out=[], mutation_events_out=[], findings_out=[],
+    )
+    result = apply_resolved_op_with_audit(ApplyResolvedOpRequest(
+        state=state, ctx=_ctx(state), rop=rop, amendment_id="12/2015",
+        replay_mode="legal_pit",
+        strict_profile=default_finland_strict_profile() if strict else None,
+    ), sinks)
+    if duplicate_parent:
+        assert result.disposition == "APPLY_FAILED"
+        assert result.state.ir == state.ir
+        assert result.migration_events == ()
+        assert sinks.write_receipts_out == sinks.write_audits_out == []
+        assert sinks.source_pathologies_out is not None
+        refusal = next(p for p in sinks.source_pathologies_out
+                       if p.code == "SECTION_INSERT_SCOPED_PARENT_AMBIGUOUS")
+        assert refusal.detail["candidate_count"] == 2
+        assert sinks.mutation_events_out is not None
+        assert any(e.outcome == "failed" and e.failure_reason
+                   for e in sinks.mutation_events_out)
+    else:
+        assert result.disposition == "APPLIED"
+        assert "NEW CROSS HEADING" in irnode_to_text(result.state.ir)
+        assert len(sinks.write_receipts_out) == 1

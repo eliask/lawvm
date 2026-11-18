@@ -20,7 +20,10 @@ from lawvm.core.ir import IRNode
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.helpers import _norm_num_token, _roman_label_to_arabic
-from lawvm.finland.scoped_section_resolver import find_unique_part_path
+from lawvm.finland.scoped_section_resolver import (
+    chapter_candidate_paths_for_write,
+    find_unique_part_path_for_write,
+)
 
 if TYPE_CHECKING:
     from lawvm.finland.ops import ResolvedOp
@@ -864,6 +867,8 @@ def _find_scoped_chapter_path(
     state: "ReplayState",
     chapter_label: str,
     part_label: str,
+    *,
+    bound_part_path: TreePath | None = None,
 ) -> tuple[tuple[str, str], ...] | None:
     """Find a chapter without widening an explicit part scope.
 
@@ -873,7 +878,12 @@ def _find_scoped_chapter_path(
     globally unique; duplicate labels remain unresolved instead of selecting
     the first tree occurrence.
     """
-    matches = _chapter_paths_in_part(state, chapter_label, part_label)
+    matches = _chapter_paths_in_part(
+        state,
+        chapter_label,
+        part_label,
+        bound_part_path=bound_part_path,
+    )
     return tuple(matches[0]) if len(matches) == 1 else None
 
 
@@ -881,25 +891,110 @@ def _chapter_paths_in_part(
     state: "ReplayState",
     chapter_label: str,
     part_label: str,
+    *,
+    bound_part_path: TreePath | None = None,
 ) -> tuple[tuple[tuple[str, str], ...], ...]:
     """Return all normalized chapter paths in one explicit part scope."""
-    if not part_label:
-        chapter_key = ("chapter", _tops.normalized_label_key(chapter_label))
-        return tuple(state.provision_index.get(chapter_key, ()))
-    part_path = find_unique_part_path(
+    candidates = chapter_candidate_paths_for_write(
         state.ir,
-        part_label,
+        chapter_label,
+        target_part=part_label or None,
         provision_index=state.provision_index,
     )
-    if part_path is None:
-        return ()
-    chapter_key = ("chapter", _tops.normalized_label_key(chapter_label))
-    return tuple(
-        chapter_path
-        for chapter_path in state.provision_index.get(chapter_key, ())
-        if len(chapter_path) > len(part_path)
-        and chapter_path[: len(part_path)] == part_path
+    if bound_part_path is not None:
+        return tuple(
+            chapter_path
+            for chapter_path in candidates
+            if len(chapter_path) > len(bound_part_path)
+            and chapter_path[: len(bound_part_path)] == bound_part_path
+        )
+    return candidates
+
+
+def _part_path_for_section(path: TreePath) -> TreePath:
+    """Return the physical part walk already admitted by a source section."""
+    for index, (kind, _label) in enumerate(path):
+        if kind == "part":
+            return tuple(path[: index + 1])
+    return ()
+
+
+def _transfer_is_source_relative(ops: tuple["ResolvedOp", ...]) -> bool:
+    """Whether every transfer owner carries a chapter-only move destination."""
+    if not ops:
+        return False
+    for rop in ops:
+        if rop.move_clause_target_unit_kind != "chapter":
+            return False
+        move_destination = rop.op.lo.move_destination if rop.op.lo is not None else None
+        if rop.move_clause_target_part or (
+            move_destination is not None
+            and any(kind == "part" for kind, _label in move_destination.path)
+        ):
+            return False
+    return True
+
+
+def _bound_write_walk(tree: IRNode, path: TreePath) -> tuple[int, ...] | None:
+    """Bind one complete physical occurrence for a structural write."""
+    try:
+        return _tops._bind_walk(tree, _tops._as_path(path), refuse_duplicates=True)
+    except _tops.AmbiguousLookupError:
+        return None
+
+
+def _source_relative_destination_walk(
+    tree: IRNode,
+    source_walk: tuple[int, ...],
+    destination_chapter: str,
+) -> tuple[int, ...] | None:
+    """Bind a chapter below the physical part that owns the source section."""
+    bound_source_path = _tops._path_at_walk(tree, source_walk)
+    part_index = next(
+        (index for index, (kind, _label) in enumerate(bound_source_path) if kind == "part"),
+        None,
     )
+    if part_index is None:
+        return None
+    part_walk = source_walk[: part_index + 1]
+    part_node = _tops._node_at(tree, part_walk)
+    candidates = tuple(_tops.find_all(part_node, "chapter", destination_chapter))
+    exact = tuple(
+        path
+        for path in candidates
+        if next(
+            (label for kind, label in reversed(path) if kind == "chapter"),
+            None,
+        )
+        == destination_chapter
+    )
+    if len(exact) == 1:
+        relative_path = exact[0]
+    elif len(exact) > 1 or len(candidates) != 1:
+        return None
+    else:
+        relative_path = candidates[0]
+    relative_walk = _bound_write_walk(part_node, relative_path)
+    if relative_walk is None:
+        return None
+    return part_walk + relative_walk
+
+
+def _move_bound_section(
+    tree: IRNode,
+    source_walk: tuple[int, ...],
+    destination_walk: tuple[int, ...],
+    moving_node: IRNode,
+) -> IRNode:
+    """Move a section between already-bound physical chapter walks."""
+    moved, _destination_after_walk = _tops._move_content_at_bound_walks(
+        tree,
+        source_walk,
+        destination_walk,
+        moving_node,
+        sort_key_fn=_tops.default_label_sort_key,
+    )
+    return moved
 
 
 def _globally_unique_chapter_conflicts_with_part(
@@ -918,7 +1013,7 @@ def _globally_unique_chapter_conflicts_with_part(
     existing = _globally_unique_chapter_path(state, chapter_label)
     if existing is None:
         return False
-    part_path = find_unique_part_path(
+    part_path = find_unique_part_path_for_write(
         state.ir,
         part_label,
         provision_index=state.provision_index,
@@ -1763,8 +1858,8 @@ def _migrate_flat_sections_into_source_chapters(
                 )
                 continue
             migration_relation = "heading_anchor_split"
-        moving_node = _tops.resolve(state.ir, from_path)
-        if moving_node is None:
+        source_walk = _bound_write_walk(state.ir, from_path)
+        if source_walk is None:
             if move_destination is not None or matching_transfer_ops:
                 residuals.append(
                     ChapterMembershipResidual(
@@ -1778,12 +1873,26 @@ def _migrate_flat_sections_into_source_chapters(
                     )
                 )
             continue
-        chapter_path = _find_scoped_chapter_path(
-            state,
-            chapter_label,
-            part_label,
-        )
-        if chapter_path is None:
+        source_relative = _transfer_is_source_relative(matching_transfer_ops)
+        source_part_path = _part_path_for_section(from_path)
+        if source_relative and source_part_path:
+            destination_walk = _source_relative_destination_walk(
+                state.ir,
+                source_walk,
+                chapter_label,
+            )
+        else:
+            chapter_path = _find_scoped_chapter_path(
+                state,
+                chapter_label,
+                part_label,
+            )
+            destination_walk = (
+                _bound_write_walk(state.ir, chapter_path)
+                if chapter_path is not None
+                else None
+            )
+        if destination_walk is None:
             if move_destination is not None or matching_transfer_ops:
                 residuals.append(
                     ChapterMembershipResidual(
@@ -1797,7 +1906,14 @@ def _migrate_flat_sections_into_source_chapters(
                     )
                 )
             continue
-        if _chapter_has_section(state.ir, tuple(chapter_path), section_label):
+        destination_node = _tops._node_at(state.ir, destination_walk)
+        destination_occupied = any(
+            child.kind is IRNodeKind.SECTION
+            and child.label
+            and _norm_num_token(child.label) == section_label
+            for child in destination_node.children
+        )
+        if destination_occupied:
             if matching_transfer_ops:
                 residuals.append(
                     ChapterMembershipResidual(
@@ -1814,14 +1930,7 @@ def _migrate_flat_sections_into_source_chapters(
                     )
                 )
             continue
-        without_section = _tops.remove_at_required(state.ir, from_path)
-        after_remove = state.with_ir(without_section)
-        chapter_path_after_remove = _find_scoped_chapter_path(
-            after_remove,
-            chapter_label,
-            part_label,
-        )
-        if chapter_path_after_remove is None:
+        if destination_walk[: len(source_walk)] == source_walk:
             if move_destination is not None or matching_transfer_ops:
                 residuals.append(
                     ChapterMembershipResidual(
@@ -1829,16 +1938,19 @@ def _migrate_flat_sections_into_source_chapters(
                         part_label=part_label,
                         chapter_label=chapter_label,
                         reason=ChapterMembershipSkipReason.MOVE_DESTINATION_UNAVAILABLE,
-                        detail="destination chapter disappeared after source removal",
+                        detail="destination chapter is inside the source section",
                         owning_op_ids=_transfer_op_ids(matching_transfer_ops),
                         required_transfer=bool(matching_transfer_ops),
                     )
                 )
             continue
-        to_path = tuple(chapter_path_after_remove) + (("section", moving_node.label or ""),)
-        inserted = _tops.insert_sorted_required(
-            without_section,
-            chapter_path_after_remove,
+        moving_node = _tops._node_at(state.ir, source_walk)
+        destination_path = _tops._path_at_walk(state.ir, destination_walk)
+        to_path = tuple(destination_path) + (("section", moving_node.label or ""),)
+        inserted = _move_bound_section(
+            state.ir,
+            source_walk,
+            destination_walk,
             moving_node,
         )
         state = state.with_ir(inserted)
@@ -1869,7 +1981,7 @@ def _chapter_insert_parent(
     chapter_label: str,
 ) -> tuple[tuple[str, str], ...] | None:
     if part_label:
-        part_path = find_unique_part_path(
+        part_path = find_unique_part_path_for_write(
             state.ir,
             part_label,
             provision_index=state.provision_index,

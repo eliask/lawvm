@@ -2,7 +2,11 @@ import pytest
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.tree_ops import insert_relative_witnessed, move_at_witnessed
+from lawvm.core.tree_ops import (
+    _move_content_at_bound_walks,
+    insert_relative_witnessed,
+    move_at_witnessed,
+)
 
 def _tree() -> IRNode:
     return IRNode(
@@ -76,3 +80,67 @@ def test_insert_relative_witnessed_preserves_before_direction() -> None:
     )
     assert [child.label for child in outcome.tree.children[0].children] == ["x", "a"]
     assert outcome.receipt.action == "insert"
+
+
+def test_bound_move_keeps_duplicate_physical_destination_occurrence() -> None:
+    source = IRNode(kind=IRNodeKind.SECTION, label="16", text="source")
+    shared_destination = IRNode(kind=IRNodeKind.CHAPTER, label="9")
+    tree = IRNode(
+        kind=IRNodeKind.BODY,
+        label="root",
+        children=(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CHAPTER, label="7", children=(source,)), shared_destination),
+            ),
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(shared_destination,),
+            ),
+        ),
+    )
+    after, destination_after = _move_content_at_bound_walks(
+        tree,
+        (0, 0, 0),
+        (1, 0),
+        source,
+    )
+    assert destination_after == (1, 0)
+    assert after.children[0].children[1].children == ()
+    assert after.children[1].children[0].children[0] == source
+
+
+def test_bound_move_rebases_destination_after_source_sibling_removal() -> None:
+    source = IRNode(kind=IRNodeKind.SECTION, label="1", text="source")
+    destination = IRNode(kind=IRNodeKind.SECTION, label="2")
+    tree = IRNode(kind=IRNodeKind.BODY, label="root", children=(source, destination))
+    after, destination_after = _move_content_at_bound_walks(
+        tree,
+        (0,),
+        (1,),
+        IRNode(kind=IRNodeKind.SECTION, label="3", text="moved"),
+    )
+    assert destination_after == (0,)
+    assert after.children[0].children[0].label == "3"
+
+
+def test_bound_move_replaces_bound_child_after_source_shift() -> None:
+    source = IRNode(kind=IRNodeKind.SECTION, label="1", text="source")
+    destination = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        children=(IRNode(kind=IRNodeKind.SECTION, label="3", text="old"),),
+    )
+    tree = IRNode(kind=IRNodeKind.BODY, label="root", children=(source, destination))
+    content = IRNode(kind=IRNodeKind.SECTION, label="3", text="new")
+    after, destination_after = _move_content_at_bound_walks(
+        tree,
+        (0,),
+        (1,),
+        content,
+        replacement_walk=(1, 0),
+    )
+    assert destination_after == (0,)
+    assert after.children[0].children[0].text == "new"

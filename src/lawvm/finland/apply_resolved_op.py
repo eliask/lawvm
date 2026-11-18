@@ -139,6 +139,10 @@ from lawvm.finland.op_provenance import (
     has_recognizer,
     mode_for,
 )
+from lawvm.finland.scoped_section_resolver import (
+    resolve_scoped_section_insert_parent,
+    section_candidate_paths_for_write,
+)
 from lawvm.finland.ops import (
     FailedOp,
     ResolvedOp,
@@ -5376,6 +5380,30 @@ def _collect_op_write_receipt(
         if rop_address is not None and rop_address.path
         else None
     )
+    if rop.is_insert_action and raw_bound_path and raw_bound_path[-1][0] == "section":
+        labels = dict(raw_bound_path)
+        # Requalify the existing parent's raw binding against the same immutable
+        # prestate. This is receipt checking, not a target inferred from the diff.
+        # A future section slot has no live leaf from which to read this path.
+        if not section_candidate_paths_for_write(
+            prev_state.ir, target_section=labels["section"],
+            target_chapter=labels.get("chapter"), target_part=labels.get("part"),
+            provision_index=prev_state.provision_index,
+        ):
+            parent = resolve_scoped_section_insert_parent(
+                prev_state.ir, chapter_label=labels.get("chapter"),
+                part_label=labels.get("part"), provision_index=prev_state.provision_index,
+            )
+            if parent.path is not None:
+                declared_parent = _normalize_receipt_path_for_comparison(raw_bound_path[:-1])
+                admitted_parent = _normalize_receipt_path_for_comparison(parent.path)
+                declared_kinds = tuple(kind for kind, _ in declared_parent)
+                # This owner can requalify spelling at declared part/chapter
+                # levels. Completing omitted scope still needs the existing
+                # exact-payload/recovery proof below; uniqueness cannot grant it.
+                if (declared_kinds in {(), ("part",), ("chapter",), ("part", "chapter")}
+                    and declared_kinds == tuple(kind for kind, _ in admitted_parent)):
+                    raw_bound_path = parent.path + (raw_bound_path[-1],)
     normalized_bound_path = (
         _normalize_receipt_path_for_comparison(raw_bound_path)
         if raw_bound_path is not None

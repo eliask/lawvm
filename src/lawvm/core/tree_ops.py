@@ -1866,21 +1866,12 @@ def move_at_witnessed(
     if occupied is not None and destination_walk + occupied != source_walk:
         raise ValueError("move destination is occupied")
     source = _path_at_walk(tree, source_walk)
-    without = _remove_walk(tree, source_walk)
-    # Removing a preceding sibling shifts the destination's physical walk;
-    # it cannot change which already bound occurrence is the destination.
-    source_depth = len(source_walk) - 1
-    destination_after = list(destination_walk)
-    if (
-        len(destination_walk) > source_depth
-        and destination_walk[:source_depth] == source_walk[:-1]
-        and destination_walk[source_depth] > source_walk[-1]
-    ):
-        destination_after[source_depth] -= 1
-    after = _rebuild_at(
-        without,
-        tuple(destination_after),
-        lambda node: _insert_child_sorted(node, content, sort_key_fn),
+    after, _destination_after_walk = _move_content_at_bound_walks(
+        tree,
+        source_walk,
+        destination_walk,
+        content,
+        sort_key_fn=sort_key_fn,
     )
     return _witnessed_outcome(
         tree,
@@ -1890,6 +1881,70 @@ def move_at_witnessed(
         action="move",
         bound_target_path=source,
         footprint_kind="replace",
+    )
+
+
+def _move_content_at_bound_walks(
+    tree: IRNode,
+    source_walk: tuple[int, ...],
+    destination_walk: tuple[int, ...],
+    content: IRNode,
+    *,
+    replacement_walk: tuple[int, ...] | None = None,
+    sort_key_fn: Callable[[str | None], tuple[int, str, int]] = _default_sort_key,
+) -> tuple[IRNode, tuple[int, ...]]:
+    """Move supplied content through already-bound physical tree walks.
+
+    The caller owns the semantic target and any normalized-label occupancy
+    decision.  This continuation owns only the copy-on-write mutation after
+    those physical occurrences have been admitted.  ``replacement_walk`` is
+    an optional direct child of ``destination_walk`` that is replaced after
+    the source is removed; passing the source walk means the destination was
+    occupied only by the moving source and therefore becomes an insert.
+    """
+    if not source_walk:
+        raise ValueError("move source walk must be non-empty")
+    _node_at(tree, source_walk)
+    _node_at(tree, destination_walk)
+    if destination_walk[: len(source_walk)] == source_walk:
+        raise ValueError("move destination parent cannot be inside the source subtree")
+    if replacement_walk is not None:
+        if replacement_walk == source_walk:
+            replacement_walk = None
+        elif replacement_walk[:-1] != destination_walk:
+            raise ValueError("move replacement must be a direct destination child")
+        else:
+            _node_at(tree, replacement_walk)
+
+    without = _remove_walk(tree, source_walk)
+
+    def after_source_removal(walk: tuple[int, ...]) -> tuple[int, ...]:
+        """Rebase a sibling walk after removing the source occurrence."""
+        source_depth = len(source_walk) - 1
+        rebased = list(walk)
+        if (
+            len(walk) > source_depth
+            and walk[:source_depth] == source_walk[:-1]
+            and walk[source_depth] > source_walk[-1]
+        ):
+            rebased[source_depth] -= 1
+        return tuple(rebased)
+
+    destination_after = after_source_removal(destination_walk)
+    if replacement_walk is not None:
+        replacement_after = after_source_removal(replacement_walk)
+        return _rebuild_at(
+            without,
+            replacement_after,
+            lambda _node: content,
+        ), destination_after
+    return (
+        _rebuild_at(
+            without,
+            destination_after,
+            lambda node: _insert_child_sorted(node, content, sort_key_fn),
+        ),
+        destination_after,
     )
 
 
