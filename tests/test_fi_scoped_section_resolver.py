@@ -550,6 +550,37 @@ def test_insert_parent_refuses_duplicate_scoped_chapters() -> None:
         ).path is None
 
 
+def test_section_family_write_binds_the_legal_wrapper_in_either_order() -> None:
+    legal = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        attrs={"name": "statuteProvisionsWrapper"},
+        children=(_sec("3"), _sec("4")),
+    )
+    conclusions = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        attrs={"name": "conclusions"},
+    )
+    anchor = (("hcontainer", ""), ("section", "3"))
+    for children in ((legal, conclusions), (conclusions, legal)):
+        ir = _body(*children)
+        result = resolve_scoped_section_insert_parent(
+            ir, chapter_label=None, part_label=None, section_family_anchor=anchor,
+        )
+        assert result.parent_address is not None
+        assert _tops.resolve_address(ir, result.parent_address) is legal
+        updated = _tops.insert_sorted_address_required(ir, result.parent_address, _sec("3a"))
+        updated_legal = _tops.resolve_address(updated, result.parent_address)
+        assert updated_legal is not None
+        assert tuple(node.label for node in updated_legal.children) == ("3", "3a", "4")
+        assert updated.children[children.index(conclusions)] is conclusions
+
+    duplicate = _body(legal, conclusions, legal)
+    refused = resolve_scoped_section_insert_parent(
+        duplicate, chapter_label=None, part_label=None, section_family_anchor=anchor,
+    )
+    assert refused.parent_address is None and refused.path is None
+
+
 def test_replay_state_raw_label_relabel_rebuilds_index_and_forgets_old_path() -> None:
     """A raw 5. -> 5 relabel invalidates the cached path and the section index."""
     import lawvm.core.tree_ops as tree_ops

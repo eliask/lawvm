@@ -630,11 +630,14 @@ class ContainerPathResolution:
     number of physical container occurrences matching the complete declared
     query scope (the whole work for an unscoped query). It does not collapse
     repeated raw paths or shared subtrees into one mutation destination.
+    ``parent_address`` retains the physical occurrence when source roles
+    distinguish wrappers at the same raw path.
     """
 
     path: Path | None
     rung_id: str | None = None
     candidate_count: int | None = None
+    parent_address: LegalAddress | None = None
 
 
 def scope_confidence_from_tags(

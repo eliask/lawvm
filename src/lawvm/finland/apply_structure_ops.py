@@ -4220,7 +4220,27 @@ def _apply_whole_section_op(
         parent_resolution = resolve_scoped_section_insert_parent(
             state.ir, chapter_label=parent_chapter, part_label=parent_part,
             provision_index=state.provision_index,
+            section_family_anchor=(
+                family_path
+                if cross_ir is None
+                and muutos_ir.kind is IRNodeKind.SECTION
+                and normalized_label_key(muutos_ir.label) == normalized_label_key(_ts)
+                else None
+            ),
         )
+        if parent_resolution.parent_address is not None:
+            if section_candidate_paths_for_write(
+                state.ir, target_section=muutos_ir.label or "",
+                provision_index=state.provision_index,
+            ):
+                raise _tops.AmbiguousLookupError(
+                    "section family INSERT requires an absent section target"
+                )
+            return state.with_ir(
+                _tops.insert_sorted_address_required(
+                    state.ir, parent_resolution.parent_address, muutos_ir
+                )
+            )
         parent_path = parent_resolution.path
         if parent_path is None:
             scaffolded_parent = None

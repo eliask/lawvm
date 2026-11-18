@@ -995,6 +995,67 @@ def test_unscoped_tail_insert_receipt_uses_exact_apply_event_landing() -> None:
     assert sinks.write_audits_out[0].audit_status == "clean"
 
 
+@pytest.mark.parametrize("legal_first", (True, False))
+def test_unscoped_family_insert_keeps_the_named_wrapper(legal_first: bool) -> None:
+    legal = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        attrs={"name": "statuteProvisionsWrapper"},
+        children=(IRNode(kind=IRNodeKind.SECTION, label="3"),),
+    )
+    conclusions = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        attrs={"name": "conclusions"},
+    )
+    wrappers = (legal, conclusions) if legal_first else (conclusions, legal)
+    state = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=wrappers))
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="3a",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="inserted"),),
+    )
+    sinks = ApplyResolvedOpSinks(
+        failed_ops_out=[],
+        source_pathologies_out=[],
+        mutation_events_out=[],
+        findings_out=[],
+    )
+    result = apply_resolved_op_with_audit(
+        ApplyResolvedOpRequest(
+            state=state,
+            ctx=_ctx(state),
+            rop=_rop(op_type="INSERT", muutos_ir=payload, target_label="3a"),
+            amendment_id="12/2015",
+            replay_mode="official_consolidation",
+        ),
+        sinks,
+    )
+    assert result.disposition == "APPLIED"
+    written = result.state.ir.children[0 if legal_first else 1]
+    assert tuple(node.label for node in written.children) == ("3", "3a")
+    assert result.state.ir.children[1 if legal_first else 0] is conclusions
+    (receipt,) = sinks.write_receipts_out
+    assert receipt.created_paths == ((("section", "3a"),),)
+    assert sinks.write_audits_out[0].audit_status == "clean"
+
+
+def test_exact_section_insert_proof_conserves_the_other_wrapper() -> None:
+    from lawvm.finland.apply_resolved_op import _proves_exact_full_tree_transition
+
+    original = IRNode(kind=IRNodeKind.SECTION, label="3")
+    added = IRNode(kind=IRNodeKind.SECTION, label="3a")
+    legal = IRNode(kind=IRNodeKind.HCONTAINER, children=(original,))
+    conclusions = IRNode(kind=IRNodeKind.HCONTAINER, attrs={"name": "conclusions"})
+    before = IRNode(kind=IRNodeKind.BODY, children=(legal, conclusions))
+    changed_body = dc_replace(legal, children=(original, added))
+    clean_after = dc_replace(before, children=(changed_body, conclusions))
+    changed_conclusions = dc_replace(conclusions, text="unreported write")
+    adverse_after = dc_replace(before, children=(changed_body, changed_conclusions))
+    target_path = (("section", "3a"),)
+
+    assert _proves_exact_full_tree_transition(before, clean_after, target_path=target_path, action="INSERT")
+    assert not _proves_exact_full_tree_transition(before, adverse_after, target_path=target_path, action="INSERT")
+
+
 def test_unscoped_tail_insert_unproved_event_remains_strict_rejectable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

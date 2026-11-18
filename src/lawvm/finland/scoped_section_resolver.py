@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping
 import json
 
 from lawvm.core import tree_ops as _tops
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.resolver_binding import RUNG_SCOPED_FIND
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import Path, normalized_label_key
@@ -494,6 +494,7 @@ def resolve_scoped_section_insert_parent(
     chapter_label: str | None,
     part_label: str | None,
     provision_index: ProvisionIndex | None = None,
+    section_family_anchor: Path | None = None,
 ) -> ContainerPathResolution:
     """Census complete physical parents before selecting an exact/unique walk.
 
@@ -527,6 +528,43 @@ def resolve_scoped_section_insert_parent(
             )
         else:
             candidates = ((),)
+        if (
+            section_family_anchor is not None
+            and len(section_family_anchor) == 2
+            and section_family_anchor[0] == ("hcontainer", "")
+            and section_family_anchor[1][0] == "section"
+            and len(candidates) > 1
+            and all(path == section_family_anchor[:-1] for path in candidates)
+        ):
+            # A publisher's conclusions wrapper can share the raw spelling
+            # of the legal body. Source role plus the already resolved family
+            # anchor selects a physical occurrence independently of order.
+            anonymous_wrappers = tuple(
+                child for child in ir.children
+                if child.kind is IRNodeKind.HCONTAINER and not normalized_label_key(child.label)
+            )
+            roles = tuple(child.attrs.get("name") for child in anonymous_wrappers)
+            if roles.count("statuteProvisionsWrapper") == 1 and all(
+                role == "statuteProvisionsWrapper"
+                or (
+                    role == "conclusions"
+                    and not any(
+                        child.kind in {IRNodeKind.SECTION, IRNodeKind.CHAPTER, IRNodeKind.PART}
+                        for child in wrapper.children
+                    )
+                )
+                for role, wrapper in zip(roles, anonymous_wrappers, strict=True)
+            ):
+                ordinals = ((0, roles.index("statuteProvisionsWrapper") + 1),)
+                anchor = LegalAddress(path=section_family_anchor, ordinals=ordinals)
+                if _tops.resolve_address(ir, anchor) is not None:
+                    parent = LegalAddress(path=section_family_anchor[:-1], ordinals=ordinals)
+                    return ContainerPathResolution(
+                        path=parent.path,
+                        rung_id=RUNG_SCOPED_FIND,
+                        candidate_count=len(candidates),
+                        parent_address=parent,
+                    )
     path = _select_complete_walk(
         candidates, target_section=None, target_chapter=chapter_label,
         target_part=part_label,

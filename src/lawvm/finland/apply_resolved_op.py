@@ -3930,11 +3930,6 @@ def _proves_exact_full_tree_transition(
         )
     ):
         return False
-    before_root = _resolve_canonical_ir_path(before_ir, ())
-    after_root = _resolve_canonical_ir_path(after_ir, ())
-    if before_root is None or after_root is None:
-        return False
-
     def _walk(
         before_node: IRNode,
         after_node: IRNode,
@@ -4088,7 +4083,9 @@ def _proves_exact_full_tree_transition(
             return before_child != after_child
         return _walk(before_child, after_child, depth + 1)
 
-    return _walk(before_root, after_root, 0)
+    # Start from the actual roots. The optional wrapper is selected by the
+    # complete target walk below, and every other wrapper must be conserved.
+    return _walk(before_ir, after_ir, 0)
 
 
 def _proves_exact_full_tree_replace_transition(

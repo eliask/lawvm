@@ -219,6 +219,7 @@ def test_show_1988_718_legal_pit_serves_true_removal_consumer(capsys) -> None:
     full_output = _run_show(
         ["1988/718", "--as-of", "1993-01-01", "--hyperlinks", "never"]
     )
+    assert "3a § Kuntainliiton hallinnon järjestäminen" in full_output
     for label in ("5", "8", "9", "10"):
         assert f"{label} § [TOMBSTONED" in full_output
 
