@@ -992,6 +992,220 @@ def test_single_wrong_source_part_remains_withheld(
     )
 
 
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize(
+    "with_failure_sink", [False, True], ids=["no_sink", "sink"]
+)
+@pytest.mark.parametrize(
+    "duplicate_scope", ["parts", "chapters", "unscoped_chapters"]
+)
+def test_source_insert_with_ambiguous_physical_parent_is_no_write(
+    strict: bool,
+    with_failure_sink: bool,
+    duplicate_scope: str,
+) -> None:
+    """FI-APPLY-TARGET-PARENT-02A: source fold never picks first parent."""
+    from lawvm.finland.compile_amendment import compile_amendment_ops
+    from lawvm.finland.frontend_compile import normalize_and_compile_ops
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
+    if duplicate_scope == "unscoped_chapters":
+        johto = "lisätään 9 lukuun uusi 16 § seuraavasti:"
+        source_xml = etree.fromstring(
+            b'<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+            b"<chapter><num>9 luku</num>"
+            b"<section><num>16 &#167;</num><content><p>SOURCE-PAYLOAD</p>"
+            b"</content></section></chapter></body>"
+        )
+    else:
+        johto = "lisätään II osan 9 lukuun uusi 16 § seuraavasti:"
+        source_xml = etree.fromstring(
+            b'<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+            b"<part><num>II osa</num><chapter><num>9 luku</num>"
+            b"<section><num>16 &#167;</num><content><p>SOURCE-PAYLOAD</p>"
+            b"</content></section></chapter></part></body>"
+        )
+    source_model = AmendmentSourceModel.from_tree(
+        source_xml,
+        source_ref="synthetic-parent/insert",
+        source_bytes=etree.tostring(source_xml),
+    )
+    if duplicate_scope == "parts":
+        base = _state(
+            _part("1", _chapter("9", _section("1", "OTHER-PART"))),
+            _part("2", _chapter("9", _section("1", "FIRST-PART2"))),
+            _part("2", _chapter("9", _section("1", "SECOND-PART2"))),
+        )
+    elif duplicate_scope == "unscoped_chapters":
+        base = _state(
+            _part("1", _chapter("9", _section("1", "OTHER-PART"))),
+            _part(
+                "2",
+                _chapter("9", _section("1", "FIRST-CHAPTER")),
+                _chapter("9", _section("1", "SECOND-CHAPTER")),
+            ),
+        )
+    else:
+        base = _state(
+            _part("1", _chapter("9", _section("1", "OTHER-PART"))),
+            _part(
+                "2",
+                _chapter("9", _section("1", "FIRST-CHAPTER")),
+                _chapter("9", _section("1", "SECOND-CHAPTER")),
+            ),
+        )
+
+    phase = normalize_and_compile_ops(
+        johto,
+        source_xml,
+        base,
+        amendment_id="synthetic-parent/insert",
+        source_title="Synthetic parent binding",
+        used_preamble_body_fallback=False,
+        parent_id="synthetic-parent",
+        source_model=source_model,
+    )
+    compiled = compile_amendment_ops(
+        base,
+        phase.output,
+        source_model,
+        johto,
+        "legal_pit",
+        strict_profile=None,
+        source_ref="synthetic-parent/insert",
+        source_title="Synthetic parent binding",
+        target_statute="synthetic-parent",
+    )
+    assert len(phase.output) == 1
+    assert len(compiled.output) == 1
+
+    failures = [] if with_failure_sink else None
+    receipts = []
+    audits = []
+    findings = []
+    mutation_events = []
+    source_pathologies = []
+    applied = _apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=base,
+            ctx=StatuteContext(
+                id="synthetic-parent",
+                title="Synthetic parent",
+                base_ir=base.ir,
+                base_xml_bytes=b"<body/>",
+            ),
+            resolved=list(compiled.output),
+            ops=list(phase.output),
+            source_model=source_model,
+            johto=johto,
+            amendment_id="synthetic-parent/insert",
+            source_title="Synthetic parent binding",
+            amendment_issue_date=None,
+            amendment_effective_date=None,
+            amendment_expiry_date=None,
+            replay_mode="legal_pit",
+            strict_profile=(default_finland_strict_profile() if strict else None),
+            vts_ops_enrich_done=False,
+        ),
+        ApplyOpsSinks(
+            failed_ops_out=failures,
+            findings_out=findings,
+            write_receipts_out=receipts,
+            write_audits_out=audits,
+            mutation_events_out=mutation_events,
+            migration_ledger=MigrationLedger(),
+            source_pathologies_out=source_pathologies,
+        ),
+    )
+
+    assert applied.ir == base.ir
+    assert receipts == []
+    assert audits == []
+    assert not [event for event in mutation_events if event.outcome == "applied"]
+
+
+def test_source_insert_with_one_physical_parent_lands_in_typed_part() -> None:
+    """The same source construction still writes with one physical parent."""
+    from lawvm.finland.compile_amendment import compile_amendment_ops
+    from lawvm.finland.frontend_compile import normalize_and_compile_ops
+
+    johto = "lisätään II osan 9 lukuun uusi 16 § seuraavasti:"
+    source_xml = etree.fromstring(
+        b'<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        b"<part><num>II osa</num><chapter><num>9 luku</num>"
+        b"<section><num>16 &#167;</num><content><p>SOURCE-PAYLOAD</p>"
+        b"</content></section></chapter></part></body>"
+    )
+    source_model = AmendmentSourceModel.from_tree(
+        source_xml,
+        source_ref="synthetic-parent/insert-positive",
+        source_bytes=etree.tostring(source_xml),
+    )
+    base = _state(
+        _part("1", _chapter("9", _section("1", "WRONG-PART"))),
+        _part("2", _chapter("9", _section("1", "RIGHT-PART"))),
+    )
+    phase = normalize_and_compile_ops(
+        johto,
+        source_xml,
+        base,
+        amendment_id="synthetic-parent/insert-positive",
+        source_title="Synthetic parent binding",
+        used_preamble_body_fallback=False,
+        parent_id="synthetic-parent",
+        source_model=source_model,
+    )
+    compiled = compile_amendment_ops(
+        base,
+        phase.output,
+        source_model,
+        johto,
+        "legal_pit",
+        strict_profile=None,
+        source_ref="synthetic-parent/insert-positive",
+        source_title="Synthetic parent binding",
+        target_statute="synthetic-parent",
+    )
+    receipts = []
+    mutation_events = []
+    applied = _apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=base,
+            ctx=StatuteContext(
+                id="synthetic-parent",
+                title="Synthetic parent",
+                base_ir=base.ir,
+                base_xml_bytes=b"<body/>",
+            ),
+            resolved=list(compiled.output),
+            ops=list(phase.output),
+            source_model=source_model,
+            johto=johto,
+            amendment_id="synthetic-parent/insert-positive",
+            source_title="Synthetic parent binding",
+            amendment_issue_date=None,
+            amendment_effective_date=None,
+            amendment_expiry_date=None,
+            replay_mode="legal_pit",
+            strict_profile=None,
+            vts_ops_enrich_done=False,
+        ),
+        ApplyOpsSinks(
+            failed_ops_out=[],
+            findings_out=[],
+            write_receipts_out=receipts,
+            mutation_events_out=mutation_events,
+            migration_ledger=MigrationLedger(),
+        ),
+    )
+
+    destination = applied.find_section_path("16", "9", "2")
+    assert destination is not None
+    assert applied.find_section_path("16", "9", "1") is None
+    assert len(receipts) == 1
+    assert any(event.outcome == "applied" for event in mutation_events)
+
+
 def test_typed_pseudo_destination_binds_matching_part_over_other_part() -> None:
     transfer = _resolved(
         "typed_pseudo_destination_with_other_part",

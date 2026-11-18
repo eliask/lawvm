@@ -2569,13 +2569,13 @@ def test_apply_part_scoped_duplicate_section_rejects_without_write() -> None:
     assert sinks.write_receipts_out == []
     assert sinks.write_audits_out == []
     assert [failure.reason_code for failure in failed_ops] == [
-        "section_not_found"
+        "resolver_binding_not_authoritative"
     ]
     assert [
         (event.outcome, event.reason_code)
         for event in mutation_events
         if event.op_id == rop.op_id
-    ] == [("failed", "section_not_found")]
+    ] == [("failed", "resolver_binding_not_authoritative")]
     assert not assess_apply_outcome_consistency(
         write_receipts=sinks.write_receipts_out,
         findings=findings,

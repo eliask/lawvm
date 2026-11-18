@@ -42,7 +42,13 @@ from lawvm.finland.apply_policy import (
     same_wave_migration_follow_is_allowed,
 )
 from lawvm.finland.scoped_section_resolver import (
+    chapter_candidate_paths_for_write,
     find_scoped_section_insert_parent_path as _find_shared_scoped_section_insert_parent_path,
+    find_scoped_section_path_for_write,
+    find_unique_chapter_path_for_write,
+    find_unique_part_path_for_write,
+    path_matches_part_scope,
+    section_candidate_paths_for_write,
     section_paths_for_label,
     unique_root_or_only_section_path,
 )
@@ -77,7 +83,6 @@ from lawvm.finland.profile.normalize import apply_subsection_post_rules_b
 from lawvm.finland.apply_runtime_support import (
     _expired_temporary_section_merge_base,
     _expired_temporary_section_merge_base_rebase_info,
-    _find_insert_parent_path,
     _find_chapter_insert_parent_path,
     _resolve_parallel_container_path,
     _section_snapshot_identity,
@@ -769,7 +774,7 @@ def _part_scaffold_from_cross_heading_marker(
 def _move_section_payload_to_target_chapter(
     tree: IRNode,
     existing_path: Path,
-    target_chapter: str,
+    target_parent_path: Path,
     section_ir: IRNode,
     *,
     migration_ledger=None,
@@ -777,9 +782,13 @@ def _move_section_payload_to_target_chapter(
     source_statute: str = "",
     source_pathologies_out: list[SourcePathology] | None = None,
 ) -> IRNode:
-    """Move a unique section payload into the target chapter and replace it there."""
+    """Move a section using the parent admitted before the source is removed."""
     moved_ir = _tops.remove_at(tree, existing_path)
-    parent_path = _tops._as_path(_find_insert_parent_path(moved_ir, target_chapter))
+    parent_path = _tops._as_path(target_parent_path)
+    target_chapter = next(
+        (label for kind, label in reversed(parent_path) if kind == "chapter"),
+        "",
+    )
     moved_ir, replaced = _insert_or_replace_same_labeled_child(moved_ir, parent_path, section_ir)
     if replaced and source_pathologies_out is not None:
         parent_node = _tops.resolve(moved_ir, parent_path)
@@ -816,18 +825,105 @@ def _find_scoped_section_insert_parent_path(
         state.ir,
         chapter_label=target_chapter,
         part_label=target_part,
-        find_part_path=lambda label: _find_direct_body_part_path(state.ir, label) or state.find("part", label),
-        find_insert_parent_path=lambda chapter: _tops._as_path(
-            _find_insert_parent_path(
+        find_part_path=lambda label: find_unique_part_path_for_write(
+            state.ir,
+            label,
+            provision_index=state.provision_index,
+        ),
+        find_insert_parent_path=lambda chapter: (
+            find_unique_chapter_path_for_write(
                 state.ir,
                 chapter,
-                label_index=state.provision_index,
+                provision_index=state.provision_index,
             )
+            if chapter
+            else _tops._as_path(_tops.find_provisions_parent(state.ir) or ())
         ),
         missing_part_policy="not_found",
         missing_chapter_in_part_policy="not_found",
         provision_index=state.provision_index,
     )
+
+
+def _find_section_destination_parent_path(
+    state: "ReplayState",
+    *,
+    target_chapter: str,
+    target_part: str | None,
+    source_path: Path | None = None,
+) -> Path | None:
+    """Bind a move destination once, retaining an admitted source walk."""
+    if source_path is not None:
+        source_steps = _tops._as_path(source_path)
+        source_part_path: Path = ()
+        for step in source_steps:
+            source_part_path += (step,)
+            if step[0] == "part":
+                break
+        source_part_matches = target_part is None or path_matches_part_scope(
+            source_steps,
+            target_part,
+        )
+        if source_part_path and source_part_path[-1][0] == "part" and source_part_matches:
+            candidates = tuple(
+                path
+                for path in chapter_candidate_paths_for_write(
+                    state.ir,
+                    target_chapter,
+                    provision_index=state.provision_index,
+                )
+                if path[: len(source_part_path)] == source_part_path
+            )
+            exact = tuple(
+                path
+                for path in candidates
+                if next(
+                    (label for kind, label in reversed(path) if kind == "chapter"),
+                    None,
+                )
+                == target_chapter
+            )
+            if len(exact) == 1:
+                return exact[0]
+            return candidates[0] if len(candidates) == 1 else None
+    bound_part = target_part
+    if bound_part is None and source_path is not None:
+        bound_part = next(
+            (label for kind, label in _tops._as_path(source_path) if kind == "part"),
+            None,
+        )
+    return _find_scoped_section_insert_parent_path(
+        state,
+        target_chapter=target_chapter,
+        target_part=bound_part,
+    )
+
+
+def _complete_section_parent_path_for_target(
+    section_path: Path | None,
+    *,
+    target_chapter: str,
+    target_part: str | None,
+) -> Path | None:
+    """Keep an already admitted complete section walk as its write parent."""
+    if section_path is None:
+        return None
+    path = _tops._as_path(section_path)
+    if not path or path[-1][0] != "section":
+        return None
+    chapter_label = next(
+        (label for kind, label in reversed(path[:-1]) if kind == "chapter"),
+        None,
+    )
+    if chapter_label is None:
+        return None
+    chapter_norm = _norm_num_token(chapter_label).removesuffix("luku")
+    target_norm = _norm_num_token(target_chapter).removesuffix("luku")
+    if chapter_norm != target_norm:
+        return None
+    if target_part is not None and not path_matches_part_scope(path, target_part):
+        return None
+    return path[:-1]
 
 
 def _agreeing_neighbor_chapter_for_unscoped_section_insert(
@@ -1216,17 +1312,6 @@ def _consume_unscoped_root_duplicate_after_scoped_section_replace(
     return _tops.remove_at(new_ir, duplicate_path)
 
 
-def _find_direct_body_part_path(ir: IRNode, target_part: str | None) -> Path | None:
-    if not target_part:
-        return None
-    return _parent_direct_child_path_with_same_label(
-        ir,
-        (),
-        kind=IRNodeKind.PART,
-        label=target_part,
-    )
-
-
 def _insert_missing_chapter_scaffold_under_part(
     state: "ReplayState",
     *,
@@ -1234,18 +1319,30 @@ def _insert_missing_chapter_scaffold_under_part(
     target_chapter: str,
 ) -> tuple["ReplayState", Path] | None:
     """Create a chapter scaffold under an explicit existing part scope."""
-    part_path = _find_direct_body_part_path(state.ir, target_part) or state.find("part", target_part)
+    part_path = find_unique_part_path_for_write(
+        state.ir,
+        target_part,
+        provision_index=state.provision_index,
+    )
     if part_path is None:
         return None
     part_node = _tops.resolve(state.ir, part_path)
     if part_node is None:
         return None
-    existing_chapter = _parent_direct_child_path_with_same_label(
+    chapter_candidates = chapter_candidate_paths_for_write(
         state.ir,
-        _tops._as_path(part_path),
-        kind=IRNodeKind.CHAPTER,
-        label=target_chapter,
+        target_chapter,
+        target_part=target_part,
+        provision_index=state.provision_index,
     )
+    existing_chapter = find_unique_chapter_path_for_write(
+        state.ir,
+        target_chapter,
+        target_part=target_part,
+        provision_index=state.provision_index,
+    )
+    if existing_chapter is None and chapter_candidates:
+        return None
     if existing_chapter is not None:
         return state, _tops._as_path(existing_chapter)
     chapter = IRNode(
@@ -2650,10 +2747,12 @@ def _apply_whole_section_op(
             if migrated_section:
                 source_section = source_labels.get("section")
                 if source_section:
-                    source_path = state.find_section_path(
-                        source_section,
-                        source_labels.get("chapter"),
-                        source_labels.get("part"),
+                    source_path = find_scoped_section_path_for_write(
+                        state.ir,
+                        target_section=source_section,
+                        target_chapter=source_labels.get("chapter"),
+                        target_part=source_labels.get("part"),
+                        provision_index=state.provision_index,
                     )
                     if source_path is not None:
                         state = state.with_ir(_tops.remove_at(state.ir, source_path))
@@ -3057,10 +3156,11 @@ def _apply_whole_section_op(
     if _op_type == "REPLACE" and sec_path is None and muutos_ir is not None:
         if _target_chapter and _same_norm_label(muutos_ir.label, _ts):
             existing_path = unique_root_or_only_section_path(
-                section_paths_for_label(
-                    state.provision_index,
-                    _ts,
+                section_candidate_paths_for_write(
+                    state.ir,
+                    target_section=_ts,
                     target_part=_target_part,
+                    provision_index=state.provision_index,
                 )
             )
             if existing_path is not None:
@@ -3100,10 +3200,22 @@ def _apply_whole_section_op(
                                 ),
                             )
                         )
+                    destination_parent_path = _find_section_destination_parent_path(
+                        state,
+                        target_chapter=_target_chapter,
+                        target_part=_target_part,
+                        source_path=existing_path,
+                    )
+                    if destination_parent_path is None:
+                        logger.debug(
+                            "  %s → section move+replace rejected (ambiguous scoped parent)",
+                            ctx_label,
+                        )
+                        return state
                     moved_ir = _move_section_payload_to_target_chapter(
                         state.ir,
                         existing_path,
-                        _target_chapter,
+                        destination_parent_path,
                         muutos_ir,
                         source_pathologies_out=source_pathologies_out,
                     )
@@ -3135,10 +3247,22 @@ def _apply_whole_section_op(
                                 ),
                             )
                         )
+                    destination_parent_path = _find_section_destination_parent_path(
+                        state,
+                        target_chapter=_target_chapter,
+                        target_part=_target_part,
+                        source_path=existing_path,
+                    )
+                    if destination_parent_path is None:
+                        logger.debug(
+                            "  %s → section move+replace rejected (ambiguous scoped parent)",
+                            ctx_label,
+                        )
+                        return state
                     moved_ir = _move_section_payload_to_target_chapter(
                         state.ir,
                         existing_path,
-                        _target_chapter,
+                        destination_parent_path,
                         muutos_ir,
                     )
                     return state.with_ir(moved_ir)
@@ -3148,25 +3272,12 @@ def _apply_whole_section_op(
         if muutos_ir is not None and _target_unit_kind == "section":
             base_path = None
             if base_ir is not None:
-                if _target_part:
-                    part_path = _find_direct_body_part_path(base_ir, _target_part) or _tops.find(base_ir, "part", _target_part)
-                    part_node = _tops.resolve(base_ir, part_path) if part_path is not None else None
-                    if part_path is not None and part_node is not None:
-                        if _target_chapter:
-                            chapter_path = _tops.find(part_node, "chapter", _target_chapter)
-                            chapter_node = _tops.resolve(part_node, chapter_path) if chapter_path is not None else None
-                            if chapter_path is not None and chapter_node is not None:
-                                base_path = _tops.find(chapter_node, "section", _ts)
-                        else:
-                            base_path = _tops.find(part_node, "section", _ts)
-                else:
-                    base_path = _tops.find(
-                        base_ir,
-                        "section",
-                        _ts,
-                        scope_kind="chapter" if _target_chapter else None,
-                        scope_label=_target_chapter,
-                    )
+                base_path = find_scoped_section_path_for_write(
+                    base_ir,
+                    target_section=_ts,
+                    target_chapter=_target_chapter,
+                    target_part=_target_part,
+                )
             if base_path is not None and base_ir is not None:
                 base_parent_path = _tops._as_path(base_path[:-1])
                 live_parent_path = _resolve_parallel_container_path(
@@ -3357,10 +3468,11 @@ def _apply_whole_section_op(
     if _op_type == "INSERT" and muutos_ir is not None:
         if _target_chapter and _same_norm_label(muutos_ir.label, _ts):
             existing_path = unique_root_or_only_section_path(
-                section_paths_for_label(
-                    state.provision_index,
-                    _ts,
+                section_candidate_paths_for_write(
+                    state.ir,
+                    target_section=_ts,
                     target_part=_target_part,
+                    provision_index=state.provision_index,
                 )
             )
             if existing_path is not None:
@@ -3391,10 +3503,22 @@ def _apply_whole_section_op(
                                 ),
                             )
                         )
+                    destination_parent_path = _find_section_destination_parent_path(
+                        state,
+                        target_chapter=_target_chapter,
+                        target_part=_target_part,
+                        source_path=existing_path,
+                    )
+                    if destination_parent_path is None:
+                        logger.debug(
+                            "  %s → section move+insert rejected (ambiguous scoped parent)",
+                            ctx_label,
+                        )
+                        return state
                     moved_ir = _move_section_payload_to_target_chapter(
                         state.ir,
                         existing_path,
-                        _target_chapter,
+                        destination_parent_path,
                         muutos_ir,
                         migration_ledger=migration_ledger,
                         effective=_op_source_effective,
@@ -3440,10 +3564,22 @@ def _apply_whole_section_op(
                                     ),
                                 )
                             )
+                        destination_parent_path = _find_section_destination_parent_path(
+                            state,
+                            target_chapter=_target_chapter,
+                            target_part=_target_part,
+                            source_path=existing_path,
+                        )
+                        if destination_parent_path is None:
+                            logger.debug(
+                                "  %s → section move+insert rejected (ambiguous scoped parent)",
+                                ctx_label,
+                            )
+                            return state
                         moved_ir = _move_section_payload_to_target_chapter(
                             state.ir,
                             existing_path,
-                            _target_chapter,
+                            destination_parent_path,
                             muutos_ir,
                             migration_ledger=migration_ledger,
                             effective=_op_source_effective,
@@ -3452,35 +3588,25 @@ def _apply_whole_section_op(
                         )
                         return state.with_ir(moved_ir)
         if _target_chapter:
-            ch_path = None
-            if _target_part:
-                part_path = _find_direct_body_part_path(state.ir, _target_part) or state.find("part", _target_part)
-                part_node = _tops.resolve(state.ir, part_path) if part_path is not None else None
-                if part_path is not None and part_node is not None:
-                    local_ch_path = _tops.find(part_node, "chapter", _target_chapter)
-                    if local_ch_path is not None:
-                        ch_path = part_path + local_ch_path
-            else:
-                # A bare chapter-label lookup binds the first same-labeled
-                # chapter in document order, which is the wrong one in
-                # multi-part codes that reuse chapter numbers. When the
-                # resolver already bound the target section, the landing
-                # chapter must live in that section's part.
-                if sec_path is not None:
-                    part_hint = next(
-                        (label for kind, label in _tops._as_path(sec_path) if kind == "part"),
-                        None,
-                    )
-                    if part_hint:
-                        part_path = _find_direct_body_part_path(state.ir, part_hint) or state.find("part", part_hint)
-                        part_node = _tops.resolve(state.ir, part_path) if part_path is not None else None
-                        if part_path is not None and part_node is not None:
-                            local_ch_path = _tops.find(part_node, "chapter", _target_chapter)
-                            if local_ch_path is not None:
-                                ch_path = part_path + local_ch_path
-                if ch_path is None:
-                    _idx = state.provision_index
-                    ch_path = _tops.find(state.ir, "chapter", _target_chapter, label_index=_idx)
+            part_hint = (
+                next(
+                    (label for kind, label in _tops._as_path(sec_path) if kind == "part"),
+                    None,
+                )
+                if sec_path is not None
+                else None
+            )
+            ch_path = _complete_section_parent_path_for_target(
+                sec_path,
+                target_chapter=_target_chapter,
+                target_part=_target_part or part_hint,
+            )
+            if ch_path is None:
+                ch_path = _find_scoped_section_insert_parent_path(
+                    state,
+                    target_chapter=_target_chapter,
+                    target_part=_target_part or part_hint,
+                )
             if ch_path is not None:
                 ch_node = _tops.resolve(state.ir, ch_path)
                 assert ch_node is not None, f"resolve failed for chapter {_target_chapter}"
@@ -3640,15 +3766,13 @@ def _apply_whole_section_op(
         if not profile.replace_same_numbered_section_insert:
             replace_path = sec_path
             if replace_path is None and muutos_ir.label:
-                if _target_part:
-                    replace_path = state.find_section_path(muutos_ir.label, _target_chapter, _target_part)
-                else:
-                    replace_path = state.find(
-                        "section",
-                        muutos_ir.label,
-                        scope_kind=IRNodeKind.CHAPTER.value if _target_chapter else None,
-                        scope_label=_target_chapter,
-                    )
+                replace_path = find_scoped_section_path_for_write(
+                    state.ir,
+                    target_section=muutos_ir.label,
+                    target_chapter=_target_chapter,
+                    target_part=_target_part,
+                    provision_index=state.provision_index,
+                )
             if replace_path is None and sec_path is not None:
                 replace_path = sec_path
             if replace_path is not None:
@@ -3656,25 +3780,12 @@ def _apply_whole_section_op(
                 assert existing_node is not None, f"resolve failed for {replace_path}"
                 base_path = None
                 if base_ir is not None:
-                    if _target_part:
-                        part_path = _find_direct_body_part_path(base_ir, _target_part) or _tops.find(base_ir, "part", _target_part)
-                        part_node = _tops.resolve(base_ir, part_path) if part_path is not None else None
-                        if part_path is not None and part_node is not None:
-                            if _target_chapter:
-                                chapter_path = _tops.find(part_node, "chapter", _target_chapter)
-                                chapter_node = _tops.resolve(part_node, chapter_path) if chapter_path is not None else None
-                                if chapter_path is not None and chapter_node is not None:
-                                    base_path = _tops.find(chapter_node, "section", _ts)
-                            else:
-                                base_path = _tops.find(part_node, "section", _ts)
-                    else:
-                        base_path = _tops.find(
-                            base_ir,
-                            "section",
-                            _ts,
-                            scope_kind=IRNodeKind.CHAPTER.value if _target_chapter else None,
-                            scope_label=_target_chapter,
-                        )
+                    base_path = find_scoped_section_path_for_write(
+                        base_ir,
+                        target_section=_ts,
+                        target_chapter=_target_chapter,
+                        target_part=_target_part,
+                    )
                 if base_path is None:
                     logger.debug("  %s → section insert consumes non-base scaffold", ctx_label)
                     if source_pathologies_out is not None:
@@ -3698,18 +3809,16 @@ def _apply_whole_section_op(
         if profile.replace_same_numbered_section_insert:
             replace_path = sec_path
             if replace_path is None and muutos_ir.label:
-                # When the INSERT targets a specific chapter, scope the lookup
-                # to that chapter to avoid replacing a same-numbered section in
-                # a different chapter (cross-chapter misrouting prevention).
-                if _target_part:
-                    replace_path = state.find_section_path(muutos_ir.label, _target_chapter, _target_part)
-                else:
-                    replace_path = state.find(
-                        "section",
-                        muutos_ir.label,
-                        scope_kind=IRNodeKind.CHAPTER.value if _target_chapter else None,
-                        scope_label=_target_chapter,
-                    )
+                # Bind the complete raw target walk before replacement; a
+                # same-label section in another physical parent is not a
+                # traversal-order fallback.
+                replace_path = find_scoped_section_path_for_write(
+                    state.ir,
+                    target_section=muutos_ir.label,
+                    target_chapter=_target_chapter,
+                    target_part=_target_part,
+                    provision_index=state.provision_index,
+                )
             if replace_path is None and sec_path is not None:
                 replace_path = sec_path
             if replace_path is not None:
@@ -3826,6 +3935,12 @@ def _apply_whole_section_op(
             scope_label=_target_chapter,
             label_index=_idx,
         )
+        if family_path is not None and _target_part is not None:
+            # ``find_family`` predates explicit part scope and searches only by
+            # chapter.  Never let its first family base erase a declared part;
+            # the scoped parent resolver below owns that binding.
+            if not path_matches_part_scope(_tops._as_path(family_path), _target_part):
+                family_path = None
         # A scope-less INSERT into a chaptered statute must not hoist to the
         # body-level provisions wrapper when its live numeric neighbours agree on
         # an enclosing chapter. This covers both the direct fallback (no family)
@@ -4189,10 +4304,11 @@ def _apply_materialization(
                     )
                 )
             moved_parent_path = (
-                _find_scoped_section_insert_parent_path(
+                _find_section_destination_parent_path(
                     state,
                     target_chapter=_target_chapter,
                     target_part=_target_part,
+                    source_path=existing_path,
                 )
                 or ()
             )
@@ -4205,7 +4321,7 @@ def _apply_materialization(
             moved_ir = _move_section_payload_to_target_chapter(
                 state.ir,
                 existing_path,
-                _target_chapter,
+                moved_parent_path,
                 moved_section_ir,
                 source_pathologies_out=source_pathologies_out,
             )
