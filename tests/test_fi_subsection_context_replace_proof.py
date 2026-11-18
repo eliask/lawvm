@@ -1850,10 +1850,13 @@ def test_validation_live_target_mutation_rejects_transition() -> None:
     )
 
 
-def test_transition_rejects_forged_receipt_hashes_at_target() -> None:
+@pytest.mark.parametrize("physical_child", (False, True))
+def test_transition_rejects_forged_receipt_hashes_at_target(physical_child: bool) -> None:
+    from lawvm.core.recovery_kind import RecoveryKind
+
     live_s2 = _subsection("2", "carried")
     live_section = _section("6", _subsection("1", "old"), live_s2)
-    source_sub = _subsection("1", "new", attrs={"eId": "replacement"})
+    source_sub = _subsection("1", "new", attrs={} if physical_child else {"eId": "replacement"})
     source_body = _section("6", source_sub, _omission())
     expanded = _section("6", source_sub, live_s2)
     compile_tree = _wrap_chapter_section("17", live_section)
@@ -1886,15 +1889,19 @@ def test_transition_rejects_forged_receipt_hashes_at_target() -> None:
     )
     storage = (("chapter", "17"), ("section", "6"), ("subsection", "1"))
     after = tree_ops.replace_at(compile_tree, storage, source_sub)
-    receipt, audit = _accounted_subsection_replace_evidence(
-        op_id=prep.op_id,
-        bound=storage,
-        before=compile_tree,
-        after=after,
-    )
-    storage_before = receipt.bound_target_path
-    assert storage_before is not None
-    hash_key = receipt_address_string(storage_before)
+    effect_path = (*storage, ("content", "")) if physical_child else storage
+    receipt = _receipt(op_id=prep.op_id, bound=storage, before=compile_tree, after=after)
+    if physical_child:
+        receipt = replace(
+            receipt,
+            landed_primary_path=effect_path,
+            replaced_paths=(effect_path,),
+            recovery_rule_ids=(RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND.value,),
+            divergence_kind=DivergenceKind.PREFIX_OF_LANDED,
+        )
+    audit = build_observed_write_audit(compile_tree, after, receipt)
+    assert audit.audit_status == "clean"
+    hash_key = receipt_address_string(effect_path)
     forged = replace(
         receipt,
         pre_hashes={hash_key: "0" * 64},

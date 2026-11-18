@@ -29,6 +29,7 @@ from lawvm.core.mutation_events import (
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent, OperationSource
+from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -3262,24 +3263,45 @@ def check_subsection_replace_context_transition(
             ),
             prefix=prefix,
         )
+    effect_before = storage_before
+    effect_after = storage_after
+    content_path = (*target_path, ("content", ""))
+    if (
+        write_receipt.recovery_rule_ids
+        == (RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND.value,)
+        and _receipt_path_matches_storage(write_receipt.landed_primary_path, content_path)
+    ):
+        # The physical child write and legal subsection replacement have
+        # different endpoints. Recheck the receipt at the child and retain
+        # the full assigned-subsection proof below.
+        effect_before = _qualify_canonical_receipt_storage_path(before, content_path)
+        effect_after = _qualify_canonical_receipt_storage_path(after_tree, content_path)
+        if effect_before is None or effect_after is None or effect_before != effect_after:
+            return _unresolved(
+                _residual(
+                    SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED,
+                    "receipt content path absent, ambiguous, or changed across the write",
+                ),
+                prefix=prefix,
+            )
     if not (
         _receipt_path_matches_storage(write_receipt.bound_target_path, storage_before)
         and _receipt_path_matches_storage(
-            write_receipt.landed_primary_path, storage_after
+            write_receipt.landed_primary_path, effect_after
         )
     ):
         return _unresolved(
             _residual(
                 SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
-                "receipt bound/landed paths must equal the qualified target storage path",
-                expected=str(
-                    _normalize_receipt_path_for_comparison(storage_before)
-                ),
-                observed=str(
-                    _normalize_receipt_path_for_comparison(
-                        write_receipt.bound_target_path or ()
-                    )
-                ),
+                "receipt bound and landed paths must match their qualified storage endpoints",
+                expected=str((
+                    _normalize_receipt_path_for_comparison(storage_before),
+                    _normalize_receipt_path_for_comparison(effect_after),
+                )),
+                observed=str((
+                    _normalize_receipt_path_for_comparison(write_receipt.bound_target_path or ()),
+                    _normalize_receipt_path_for_comparison(write_receipt.landed_primary_path or ()),
+                )),
             ),
             prefix=prefix,
         )
@@ -3296,14 +3318,14 @@ def check_subsection_replace_context_transition(
         for path in write_receipt.replaced_paths
     )
     if replaced_canonical != (
-        _normalize_receipt_path_for_comparison(storage_before),
+        _normalize_receipt_path_for_comparison(effect_before),
     ):
         return _unresolved(
             _residual(
                 SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
                 "receipt replaced_paths must be exactly the target storage path",
                 expected=str(
-                    _normalize_receipt_path_for_comparison(storage_before)
+                    _normalize_receipt_path_for_comparison(effect_before)
                 ),
                 observed=str(replaced_canonical),
             ),
@@ -3312,8 +3334,8 @@ def check_subsection_replace_context_transition(
     hash_residual = _transition_receipt_hashes_residual(
         before=before,
         after=after_tree,
-        storage_before=storage_before,
-        storage_after=storage_after,
+        storage_before=effect_before,
+        storage_after=effect_after,
         receipt=write_receipt,
     )
     if hash_residual is not None:
