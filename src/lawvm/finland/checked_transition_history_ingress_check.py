@@ -5305,6 +5305,7 @@ def finland_parent_unassigned_sparse_subsection_member_emission_profile_supporte
 
     The host scope alone does not select a subsection. Exact assignment and
     member occurrence remain obligations of the sparse projection and ingress.
+    Base-derived scope requires the anchored descendant recognizer.
     Complete-profile semantics are deliberately independent of this predicate;
     this check never restamps a fragmentary witness as complete.
     """
@@ -5316,8 +5317,6 @@ def finland_parent_unassigned_sparse_subsection_member_emission_profile_supporte
     from lawvm.finland.ops import (
         ResolvedOp,
         ScopeConfidence,
-        ScopeResolutionConfidence,
-        ScopeResolutionSource,
         normalize_scope_confidence,
     )
     from lawvm.finland.scope import (
@@ -5358,20 +5357,26 @@ def finland_parent_unassigned_sparse_subsection_member_emission_profile_supporte
         return False
     if resolved_op._stamped_recognizers or resolved_op._from_fallback:
         return False
-    if resolved_op.provenance is not None:
-        return False
     stored_scope = resolved_op.scope_confidence
-    if stored_scope is None:
-        if resolved_op.scope_provenance_tags:
-            return False
-    elif (
-        type(stored_scope) is not ScopeConfidence
-        or stored_scope.tag != "chapter_scope_from_explicit_chunk"
-        or stored_scope.source is not ScopeResolutionSource.EXPLICIT_CHUNK
-        or stored_scope.confidence is not ScopeResolutionConfidence.EXPLICIT
-        or stored_scope.fallback_reason is not None
-        or resolved_op.scope_provenance_tags
-        not in ((), ("chapter_scope_from_explicit_chunk",))
+    if not _fi_member_scope_shape_supported(
+        resolved_op,
+        allowed_tags=frozenset(
+            {
+                "chapter_scope_from_explicit_chunk",
+                "chapter_scope_from_base_unique_descendant",
+            }
+        ),
+    ):
+        return False
+    if stored_scope is not None and (
+        (
+            stored_scope.tag == "chapter_scope_from_explicit_chunk"
+            and resolved_op.provenance is not None
+        )
+        or (
+            stored_scope.tag == "chapter_scope_from_base_unique_descendant"
+            and not resolved_op.scope_provenance_tags
+        )
     ):
         return False
 

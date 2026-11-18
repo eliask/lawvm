@@ -618,6 +618,47 @@ def _member_capture_count(
     )
 
 
+@pytest.mark.skipif(not _RUN_NATIVE_EVIDENCE, reason="requires native archive replay")
+def test_native_anchored_sparse_replacement_requires_complete_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.corpus_pin_helpers import replay_xml_for_test
+
+    checked_projection = sparse.check_finland_emission_projection
+    observations: dict[str, set[tuple[int, bool]]] = {
+        "2020/1021": set(),
+        "2018/287": set(),
+    }
+
+    def observe(process: FinlandCompositionProcessEvidence) -> tuple[sparse.FiSparseProjectionResidual, ...]:
+        residuals = checked_projection(process)
+        for member in process.applied_members:
+            operation = member.rop.op.lo
+            if operation is None or operation.source is None or operation.op_id != "op_0":
+                continue
+            source_id = operation.source.statute_id
+            if source_id not in observations:
+                continue
+            missing_original = any(
+                residual.operation is operation
+                and residual.reason.value == "absent_originals"
+                for residual in residuals
+            )
+            observations[source_id].add(
+                (_member_capture_count(process, member), missing_original)
+            )
+        return residuals
+
+    monkeypatch.setattr(ingress, "check_finland_emission_projection", observe)
+    with pytest.raises(replay_entrypoint.FinlandParentCompositionReceivingOutcomeRefusal):
+        replay_xml_for_test("2013/588", as_of="2020-01-01", mode="legal_pit", quiet=True)
+
+    assert observations == {
+        "2020/1021": {(1, False)},
+        "2018/287": {(0, True)},
+    }
+
+
 _SOURCE_BINDING_PATH_RE = re.compile(
     r"^neutral_original_copy\.source_bindings\[(\d+)\](?:\.|$)"
 )
