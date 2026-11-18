@@ -15,7 +15,7 @@ from dataclasses import replace as dc_replace
 from enum import StrEnum
 from functools import lru_cache
 from typing import TYPE_CHECKING
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 import lxml.etree as etree
 
@@ -1122,74 +1122,43 @@ def _unique_live_chapter_for_base_descendant(
     wanted_chapter = _norm_num_token(base_chapter)
     wanted_part = _norm_num_token(part_label) if part_label else None
 
-    # The sparse provision index already owns every labeled section path for
-    # this immutable replay snapshot.  Restrict the projection to a direct
-    # ``chapter -> section`` edge before applying the existing typed descendant
-    # proof: the incumbent walk deliberately ignores sections hidden below an
-    # hcontainer/other transparent wrapper when selecting the chapter host.
-    # This is a lookup-only acceleration; the descendant proof and cardinality
-    # rule remain unchanged, and the fallback walk keeps standalone structural
-    # test doubles that do not expose ReplayState indexes working.
-    indexed_matches: list[tuple[str | None, str]] = []
-    indexed_candidate_seen = False
-    for path in section_paths_for_label(
-        master.provision_index,
-        wanted_section,
-        target_part=wanted_part,
-    ):
-        if len(path) < 2 or path[-2][0] != "chapter":
-            continue
-        chapter = _norm_num_token(path[-2][1])
-        section_node = master.resolve(path)
-        if section_node is None or section_node.kind is not IRNodeKind.SECTION:
-            continue
-        indexed_candidate_seen = True
-        if _descendant_path_count(section_node, relative_path) == 1:
-            live_part = next(
-                (
-                    _norm_num_token(label)
-                    for kind, label in path
-                    if kind == "part" and label
-                ),
-                None,
-            )
-            indexed_matches.append((live_part, chapter))
-    if indexed_candidate_seen:
-        if len(indexed_matches) != 1:
+    # Use the index when each chapter -> section path denotes one physical
+    # occurrence. A repeated raw path would resolve to the first occurrence
+    # each time, so enumerate its chapter children instead.
+    paths = tuple(
+        path
+        for path in section_paths_for_label(
+            master.provision_index,
+            wanted_section,
+            target_part=wanted_part,
+        )
+        if len(path) >= 2 and path[-2][0] == "chapter"
+    )
+    candidates: Iterable[tuple[str, IRNode | None]]
+    if paths and (len(paths) == 1 or len(paths) == len(set(paths))):
+        candidates = ((path[-2][1], master.resolve(path)) for path in paths)
+    else:
+        candidates = (
+            (chapter.label or "", section)
+            for chapter in _iter_part_scoped_chapters(master, part_label=wanted_part)
+            for section in chapter.children
+            if section.kind is IRNodeKind.SECTION
+            and _norm_num_token(section.label or "") == wanted_section
+        )
+
+    matched_chapter: str | None = None
+    for chapter_label, section in candidates:
+        if section is None or section.kind is not IRNodeKind.SECTION:
             return None
-        live_part, live_chapter = indexed_matches[0]
-        if wanted_part is not None and live_part != wanted_part:
+        count = _descendant_path_count(section, relative_path)
+        if count == 0:
+            continue
+        if count > 1 or matched_chapter is not None:
             return None
-        return wanted_chapter if live_chapter == wanted_chapter else None
-
-    matches: list[tuple[str | None, str]] = []
-
-    def walk(node: IRNode, current_part: str | None) -> None:
-        next_part = current_part
-        if node.kind is IRNodeKind.PART:
-            next_part = _norm_num_token(node.label or "") or None
-        if node.kind is IRNodeKind.CHAPTER and node.label:
-            chapter = _norm_num_token(node.label)
-            if wanted_part is None or next_part == wanted_part:
-                for child in node.children:
-                    if (
-                        child.kind is IRNodeKind.SECTION
-                        and child.label
-                        and _norm_num_token(child.label) == wanted_section
-                        and _descendant_path_count(child, relative_path) == 1
-                    ):
-                        matches.append((next_part, chapter))
-                        break
-        for child in node.children:
-            walk(child, next_part)
-
-    walk(master.ir, None)
-    if len(matches) != 1:
+        matched_chapter = _norm_num_token(chapter_label)
+    if matched_chapter != wanted_chapter:
         return None
-    live_part, live_chapter = matches[0]
-    if wanted_part is not None and live_part != wanted_part:
-        return None
-    return wanted_chapter if live_chapter == wanted_chapter else None
+    return matched_chapter
 
 
 def _unique_base_live_descendant_scope(

@@ -1,5 +1,9 @@
+import pytest
+
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.finland.frontend_compile import normalize_and_compile_ops
 from lawvm.finland.ops import AmendmentOp, ScopeConfidence, ScopeResolutionSource
 from lawvm.finland.scope import (
     _descendant_path_count,
@@ -439,7 +443,12 @@ def test_unscoped_item_replace_withholds_when_live_descendant_is_in_wrong_part()
     assert "chapter_scope_from_base_unique_descendant" not in scoped.provenance_tags
 
 
-def test_unscoped_item_replace_withholds_duplicate_live_descendants_across_parts() -> None:
+@pytest.mark.parametrize("competing_items", [("1",), ("2",), ("2", "2")])
+@pytest.mark.parametrize("repeated_host", [False, True])
+def test_compiled_item_replace_requires_one_live_descendant_across_parts(
+    competing_items: tuple[str, ...],
+    repeated_host: bool,
+) -> None:
     base_ir = IRNode(
         kind=IRNodeKind.BODY,
         children=(
@@ -450,6 +459,9 @@ def test_unscoped_item_replace_withholds_duplicate_live_descendants_across_parts
             ),
         ),
     )
+    competing_sections = [_section_with_items("8", *competing_items)]
+    if repeated_host:
+        competing_sections.insert(0, _section_with_items("8", "1"))
     live = ReplayState(
         ir=IRNode(
             kind=IRNodeKind.BODY,
@@ -457,7 +469,7 @@ def test_unscoped_item_replace_withholds_duplicate_live_descendants_across_parts
                 IRNode(
                     kind=IRNodeKind.PART,
                     label="1",
-                    children=(_chapter("2", _section_with_items("8", "2")),),
+                    children=(_chapter("2", *competing_sections),),
                 ),
                 IRNode(
                     kind=IRNodeKind.PART,
@@ -467,28 +479,44 @@ def test_unscoped_item_replace_withholds_duplicate_live_descendants_across_parts
             ),
         )
     )
-    op = LegalOperation(
-        op_id="replace-8-live-part-duplicate",
-        sequence=0,
-        action=StructuralAction.REPLACE,
-        target=LegalAddress(
-            path=(("section", "8"), ("subsection", "1"), ("item", "2"))
-        ),
+    clause = "muutetaan (1/2099) 8 §:n 1 momentin 2 kohta seuraavasti:"
+    source = parse_corpus_xml(
+        f"""<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+        <act>
+          <preamble><formula><p>{clause}</p></formula></preamble>
+          <body><section eId="sec_8"><num>8 §</num>
+            <subsection eId="sec_8__subsec_1"><num>1</num>
+              <paragraph eId="sec_8__subsec_1__para_2"><num>2)</num>
+                <content><p>Muutettu kohta.</p></content>
+              </paragraph>
+            </subsection>
+          </section></body>
+        </act>
+        </akomaNtoso>""".encode()
     )
-
-    [scoped] = assign_chapter_scope_from_johtolause(
-        [op],
-        "",
+    [compiled] = normalize_and_compile_ops(
+        clause,
+        source,
         live,
+        "2099/2",
+        "Muutossäädös",
+        False,
+        parent_id="2099/1",
         base_ir=base_ir,
-    )
-
-    assert scoped.target.path == (
+    ).output
+    scoped = compiled.lo
+    assert scoped is not None
+    descendant_path = (
         ("section", "8"),
         ("subsection", "1"),
         ("item", "2"),
     )
-    assert "chapter_scope_from_base_unique_descendant" not in scoped.provenance_tags
+    if competing_items == ("1",):
+        assert scoped.target.path == (("part", "2"), ("chapter", "2"), *descendant_path)
+        assert "chapter_scope_from_base_unique_descendant" in scoped.provenance_tags
+    else:
+        assert scoped.target.path == descendant_path
+        assert "chapter_scope_from_base_unique_descendant" not in scoped.provenance_tags
 
 
 def test_unscoped_item_replace_withholds_duplicate_base_scopes() -> None:
