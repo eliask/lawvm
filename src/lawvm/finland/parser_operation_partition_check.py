@@ -876,9 +876,10 @@ def _admit_named_chapter_scope_enrichment(
     The first lowering can know a section only by label.  The scope resolver
     may later add the unique immutable-base or carry-forward chapter for that
     section.  This admission checks the complete delta: one chapter segment
-    inserted before the section, the exact tag, and the exact typed witness.
-    Any other target, tag, confidence, or payload change remains a
-    disagreement.
+    inserted before the section, or (only for the qualified immutable-base
+    descendant family) one part followed by one chapter inserted before the
+    section.  The exact tag and typed witness remain required.  Any other
+    target, tag, confidence, or payload change remains a disagreement.
     """
 
     if type(after.lo) is not LegalOperation:
@@ -892,17 +893,38 @@ def _admit_named_chapter_scope_enrichment(
     if len(section_positions) != 1:
         return None
     section_index = section_positions[0]
-    if len(after_path) != len(before_path) + 1:
-        return None
     if after_path[:section_index] != before_path[:section_index]:
         return None
-    if after_path[section_index][0] != "chapter":
+    full_scope_shape_allowed = (
+        tag == _BASE_UNIQUE_DESCENDANT_SCOPE_TAG
+        and source is ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY
+        and scope_confidence is ScopeResolutionConfidence.INFERRED
+        and not any(
+            kind in {"part", "chapter"}
+            for kind, _label in before_path
+        )
+        and bool(before_path[section_index + 1 :])
+    )
+    if (
+        len(after_path) == len(before_path) + 1
+        and after_path[section_index][0] == "chapter"
+        and bool(after_path[section_index][1])
+        and after_path[section_index + 1 :] == before_path[section_index:]
+    ):
+        chapter_index = section_index
+    elif (
+        full_scope_shape_allowed
+        and len(after_path) == len(before_path) + 2
+        and after_path[section_index][0] == "part"
+        and bool(after_path[section_index][1])
+        and after_path[section_index + 1][0] == "chapter"
+        and bool(after_path[section_index + 1][1])
+        and after_path[section_index + 2 :] == before_path[section_index:]
+    ):
+        chapter_index = section_index + 1
+    else:
         return None
-    chapter = after_path[section_index][1]
-    if not chapter:
-        return None
-    if after_path[section_index + 1 :] != before_path[section_index:]:
-        return None
+    chapter = after_path[chapter_index][1]
     expected_lo_tags = (
         (
             *expected_lo.provenance_tags,

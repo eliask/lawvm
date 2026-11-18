@@ -3153,11 +3153,246 @@ def test_mixed_selected_ordinary_partition_admits_named_scope_enrichments(
         "chapter_scope_from_cited_version_binding",
         "chapter_scope_from_cited_version_part_root",
     }
+    descendant_scopes = tuple(
+        operation
+        for operation in normalized
+        if operation.scope_confidence is not None
+        and operation.scope_confidence.tag
+        == "chapter_scope_from_base_unique_descendant"
+    )
+    assert all(
+        operation.lo is not None
+        and len(operation.lo.target.path) >= 2
+        and operation.lo.target.path[0][0] == "part"
+        and operation.lo.target.path[1][0] == "chapter"
+        for operation in descendant_scopes
+    )
+    if amendment_id in {"2006/1292", "2016/945"}:
+        assert descendant_scopes
     if expected_version_source is not None:
         assert any(
             operation.target_version_statute_id == expected_version_source
             for operation in normalized
         )
+
+
+def test_full_part_chapter_scope_partition_is_sink_independent() -> None:
+    """The typed full scope admission does not depend on an observer sink."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+    )
+
+    run = _run_process("2006/1292", "2006/395", sink_present=False)
+    [partition] = cast(Any, run.result).parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionAgreement
+    assert len(partition.selected_operations) == 1
+    assert len(partition.ordinary_operations) == 5
+
+
+def test_full_part_chapter_scope_public_checker_rejects_shape_variants() -> None:
+    """The public partition checker owns the full-shape rejection boundary."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.finland.frontend_compile import _amendment_op_value_root
+    from lawvm.finland.ops import (
+        OpType,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+    )
+    from lawvm.finland.parser_operation_partition import (
+        propose_parser_operation_partition,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+        ParserOperationPartitionCheckCode,
+        ParserOperationPartitionDisagreement,
+        check_parser_operation_partition,
+    )
+
+    run = _run_process("2006/1292", "2006/395")
+    [partition] = cast(Any, run.result).parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionAgreement
+    inputs = partition.evidence.inputs
+    stage = inputs.normalization
+    original = stage.ops[0]
+    assert original.lo is not None
+    original_path = original.lo.target.path
+    assert original_path == (
+        ("part", "2"),
+        ("chapter", "8"),
+        ("section", "120"),
+        ("subsection", "1"),
+    )
+
+    def with_target_path(path: tuple[tuple[str, str], ...]) -> Any:
+        assert original.lo is not None
+        mutated_lo = dataclasses.replace(
+            original.lo,
+            target=dataclasses.replace(original.lo.target, path=path),
+        )
+        return dataclasses.replace(original, lo=mutated_lo)
+
+    def with_scope(
+        *,
+        source: ScopeResolutionSource,
+        tag: str,
+    ) -> Any:
+        assert original.lo is not None
+        scope = original.scope_confidence
+        assert scope is not None
+        mutated_scope = dataclasses.replace(
+            scope,
+            tag=tag,
+            source=source,
+            confidence=ScopeResolutionConfidence.INFERRED,
+        )
+        mutated_lo = dataclasses.replace(
+            original.lo,
+            provenance_tags=(tag,),
+            scope_confidence=mutated_scope,
+        )
+        return dataclasses.replace(
+            original,
+            lo=mutated_lo,
+            scope_provenance_tags=(tag,),
+            scope_confidence=mutated_scope,
+        )
+
+    def check_mutation(mutated: Any) -> None:
+        operations = (mutated, *stage.ops[1:])
+        mutated_stage = dataclasses.replace(
+            stage,
+            ops=operations,
+            normalized_operation_value_roots=tuple(
+                _amendment_op_value_root(operation) for operation in operations
+            ),
+        )
+        mutated_inputs = dataclasses.replace(inputs, normalization=mutated_stage)
+        proposal = propose_parser_operation_partition(
+            parse_result=mutated_stage.parse_result,
+            original_product=mutated_stage.original_legal_operation_product,
+            normalized_operations=mutated_stage.ops,
+        )
+        result = check_parser_operation_partition(
+            inputs=mutated_inputs,
+            proposal=proposal,
+        )
+        assert type(result) is ParserOperationPartitionDisagreement
+        assert any(
+            finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+            for finding in result.findings
+        )
+
+    # The complete descendant suffix is part of the admitted delta; neither
+    # adding nor dropping a level is a local scope enrichment.
+    check_mutation(with_target_path((*original_path, ("item", "1"))))
+    check_mutation(with_target_path(original_path[:-1]))
+
+    # A full part+chapter path is not admitted under an unrelated tag/source,
+    # even when its labels and suffix otherwise have the right shape.
+    check_mutation(
+        with_scope(
+            source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+            tag="chapter_scope_from_base_unique_section",
+        )
+    )
+    check_mutation(
+        with_scope(
+            source=ScopeResolutionSource.LIVE_UNIQUE_SECTION,
+            tag="chapter_scope_from_base_unique_descendant",
+        )
+    )
+
+    # A scope-only admission cannot change operation family or payload-bearing
+    # fields.  The public checker must retain the ordinary conversion contract.
+    check_mutation(dataclasses.replace(original, op_type=OpType.INSERT))
+
+
+def test_full_part_chapter_scope_rejects_forged_whole_section_publicly() -> None:
+    """A real whole-section member cannot borrow descendant scope metadata."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.finland.frontend_compile import _amendment_op_value_root
+    from lawvm.finland.ops import TargetSelectorCodecV1, _lo_target_record
+    from lawvm.finland.parser_operation_partition import (
+        propose_parser_operation_partition,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+        ParserOperationPartitionCheckCode,
+        ParserOperationPartitionDisagreement,
+        check_parser_operation_partition,
+    )
+
+    run = _run_process("2006/1292", "2006/395")
+    [partition] = cast(Any, run.result).parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionAgreement
+    inputs = partition.evidence.inputs
+    stage = inputs.normalization
+    descendant = stage.ops[0]
+    whole_section = stage.ops[5]
+    assert descendant.lo is not None
+    assert whole_section.lo is not None
+    assert whole_section.lo.target.path == (
+        ("chapter", "12"),
+        ("section", "181"),
+    )
+    assert descendant.lo.target.path[-1][0] != "section"
+
+    forged_path = (
+        ("part", "999"),
+        ("chapter", "8"),
+        ("section", "181"),
+    )
+    forged_lo = dataclasses.replace(
+        whole_section.lo,
+        target=dataclasses.replace(whole_section.lo.target, path=forged_path),
+        provenance_tags=descendant.lo.provenance_tags,
+        scope_confidence=descendant.lo.scope_confidence,
+    )
+    forged = dataclasses.replace(
+        whole_section,
+        lo=forged_lo,
+        target_selector=TargetSelectorCodecV1.from_legacy(
+            _lo_target_record(forged_lo)
+        ),
+        scope_provenance_tags=descendant.scope_provenance_tags,
+        scope_confidence=descendant.scope_confidence,
+        _provenance=descendant._provenance,
+        witness_rule_id=descendant.witness_rule_id,
+    )
+    operations = (*stage.ops[:5], forged)
+    mutated_stage = dataclasses.replace(
+        stage,
+        ops=operations,
+        normalized_operation_value_roots=tuple(
+            _amendment_op_value_root(operation) for operation in operations
+        ),
+    )
+    mutated_inputs = dataclasses.replace(inputs, normalization=mutated_stage)
+    proposal = propose_parser_operation_partition(
+        parse_result=mutated_stage.parse_result,
+        original_product=mutated_stage.original_legal_operation_product,
+        normalized_operations=mutated_stage.ops,
+    )
+    result = check_parser_operation_partition(
+        inputs=mutated_inputs,
+        proposal=proposal,
+    )
+    assert type(result) is ParserOperationPartitionDisagreement
+    assert any(
+        finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+        and finding.subject == "normalized_operations[5]"
+        for finding in result.findings
+    )
 
 
 def _base_unique_chapter_scope_fixture() -> tuple[Any, Any, Any]:
@@ -3218,7 +3453,11 @@ def test_base_unique_chapter_scope_admission_hostiles() -> None:
     from dataclasses import replace
 
     from lawvm.core.ir import LegalAddress
-    from lawvm.finland.ops import ScopeResolutionSource
+    from lawvm.finland.ops import (
+        ScopeResolutionSource,
+        TargetSelectorCodecV1,
+        _lo_target_record,
+    )
     from lawvm.finland.parser_operation_partition_check import (
         _admit_base_unique_section_chapter_scope,
     )
@@ -3257,6 +3496,49 @@ def test_base_unique_chapter_scope_admission_hostiles() -> None:
                 ),
             ),
         )
+    )
+
+    explicit_expected_lo = replace(
+        expected_lo,
+        target=LegalAddress(
+            path=(
+                ("part", "1"),
+                ("chapter", "10"),
+                ("section", "164"),
+            )
+        ),
+    )
+    explicit_expected = replace(
+        expected,
+        lo=explicit_expected_lo,
+        target_selector=TargetSelectorCodecV1.from_legacy(
+            _lo_target_record(explicit_expected_lo)
+        ),
+    )
+    explicit_overwrite_lo = replace(
+        explicit_expected_lo,
+        target=LegalAddress(
+            path=(
+                ("part", "2"),
+                ("chapter", "11"),
+                ("section", "164"),
+            )
+        ),
+    )
+    explicit_overwrite = replace(
+        explicit_expected,
+        lo=explicit_overwrite_lo,
+        target_selector=TargetSelectorCodecV1.from_legacy(
+            _lo_target_record(explicit_overwrite_lo)
+        ),
+    )
+    assert (
+        _admit_base_unique_section_chapter_scope(
+            expected=explicit_expected,
+            expected_lo=explicit_expected_lo,
+            after=explicit_overwrite,
+        )
+        is None
     )
     assert rejected(
         replace(

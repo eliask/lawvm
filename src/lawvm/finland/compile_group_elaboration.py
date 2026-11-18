@@ -625,14 +625,48 @@ def _capture_subsection_replace_preparation(
     if target_paragraph is None:
         return None
     target_subsection = str(target_paragraph)
-    chapter = target_chapter or (_container_target_view(op).target_chapter or "")
-    if not chapter:
-        return None
-    target_path = (
-        ("chapter", chapter),
-        ("section", target_norm),
-        ("subsection", target_subsection),
+    target_view = _container_target_view(op)
+    selector_scope_path = tuple(
+        (str(segment.kind), str(segment.label))
+        for segment in op.target_selector.scope.path
     )
+    selector_relative_path = tuple(
+        (str(segment.kind), str(segment.label))
+        for segment in op.target_selector.relative_path
+    )
+    target_path = (*selector_scope_path, *selector_relative_path)
+    operation_target_path = (
+        tuple(op.lo.target.path) if op.lo is not None else ()
+    )
+    # The selector and lowered operation are the existing typed target waist.
+    # Do not rebuild a part/chapter from the surface target after scope
+    # recovery: a source section may have moved since its authored wrapper.
+    if target_path != operation_target_path:
+        return None
+    if tuple(kind for kind, _label in target_path) not in {
+        ("chapter", "section", "subsection"),
+        ("part", "chapter", "section", "subsection"),
+    }:
+        return None
+    target_section = next(
+        (label for kind, label in target_path if kind == "section"), None
+    )
+    chapter = next(
+        (label for kind, label in target_path if kind == "chapter"), None
+    )
+    if (
+        chapter is None
+        or target_section is None
+        or target_section != target_norm
+        or target_path[-1] != ("subsection", target_subsection)
+        or target_view.target_chapter not in (None, chapter)
+        or target_view.target_part
+        not in (
+            None,
+            next((label for kind, label in target_path if kind == "part"), None),
+        )
+    ):
+        return None
     live_section = request.target_ctx.live_node
     if live_section is None or type(live_section) is not IRNode:
         return None
@@ -651,7 +685,7 @@ def _capture_subsection_replace_preparation(
         source_work_id=request.subsection_context_source_work_id
         or request.source_model.source_ref,
         target_chapter=chapter,
-        target_section=target_norm,
+        target_section=target_section,
         target_subsection=target_subsection,
         payload_completeness=payload_completeness,
         process_call_token=process_token,
