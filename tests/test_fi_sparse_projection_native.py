@@ -46,8 +46,10 @@ from lawvm.finland.replay_history_emission import (
 from lawvm.finland.replay_request import ReplayXmlRequest
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.subsection_context_account import (
+    SubsectionReplaceContextResidualCode,
     check_subsection_replace_member_occurrence,
 )
+from lawvm.finland._receipt_path_norm import _qualify_canonical_receipt_storage_path
 from lawvm.finland.transparent_store import TransparentCorpusStore
 from lawvm.finland.checked_transition_history_ingress_check import (
     FinlandParentReceivingFinding,
@@ -638,7 +640,12 @@ def test_native_anchored_sparse_replacement_requires_complete_context(
         ("2025/933", "op_12"): {(1, False)},
         ("2025/933", "op_15"): {(1, False)},
     }
+    historical_key = ("2021/730", "op_3")
+    section = (("part", "2"), ("chapter", "4"), ("section", "26a"))
+    physical_target = (*section, ("subsection", "1"))
+    expected[historical_key] = {(1, False)}
     observations = {key: set[tuple[int, bool]]() for key in expected}
+    observed_history: list[FiAppliedMemberEmissionCapture] = []
 
     def observe(process: FinlandCompositionProcessEvidence) -> tuple[sparse.FiSparseProjectionResidual, ...]:
         residuals = checked_projection(process)
@@ -657,13 +664,89 @@ def test_native_anchored_sparse_replacement_requires_complete_context(
             observations[key].add(
                 (_member_capture_count(process, member), missing_original)
             )
+            if key == historical_key:
+                (capture,) = (
+                    _capture_original(candidate)
+                    for candidate in process.member_emission_captures
+                    if _capture_original(candidate).applied_member is member
+                )
+                if all(prior is not capture for prior in observed_history):
+                    observed_history.append(capture)
         return residuals
 
     monkeypatch.setattr(ingress, "check_finland_emission_projection", observe)
-    with pytest.raises(replay_entrypoint.FinlandParentCompositionReceivingOutcomeRefusal):
+    with pytest.raises(
+        replay_entrypoint.FinlandParentCompositionReceivingOutcomeRefusal
+    ) as refusal:
         replay_xml_for_test("2013/588", as_of="2020-01-01", mode="legal_pit", quiet=True)
 
     assert observations == expected
+    findings = refusal.value.finland_disagreement.findings
+    assert any(finding.path.endswith("member_emission_captures.emitted_operation") for finding in findings)
+    assert any(finding.path.endswith("complete_section_replace_audit_refinement.riders") for finding in findings)
+    assert not any(finding.path.endswith("member_emission_captures.historical_occurrence") for finding in findings)
+
+    (capture,) = observed_history
+    member = capture.applied_member
+    assert capture.projection.target_path == physical_target
+    assert capture.emitted_operation.target.path == physical_target
+    assert member.full_tree_before is not None
+    assert member.source_rop is not None and member.source_rop.target_version_statute_id == "2017/590"
+    assert not check_subsection_replace_member_occurrence(member)
+    context = member.subsection_replace_context_account
+    assert context is not None
+    preparation, validation = context.preparation, context.validation
+    assert preparation is not None and validation is not None
+    history = preparation.historical_replay_prefix
+    assert history is not None and validation.historical_replay_prefix is history
+    (insertion,) = (terminal for terminal in history.terminals if terminal.source_work_id == "2017/590")
+    (receipt,) = (receipt for receipt in insertion.write_receipts if receipt.created_paths == (section,))
+    assert insertion.process_evidence is not None
+    (insert_member,) = (step for step in insertion.process_evidence.applied_members if step.write_receipt is receipt)
+    assert insert_member.full_tree_after is not None
+    storage = _qualify_canonical_receipt_storage_path(insert_member.full_tree_after, section)
+    assert storage is not None
+    inserted = tree_ops.resolve(insert_member.full_tree_after, storage)
+    current_storage = _qualify_canonical_receipt_storage_path(member.full_tree_before, section)
+    assert inserted is not None and current_storage is not None
+    assert tree_ops.resolve(member.full_tree_before, current_storage) is inserted
+
+    def assert_refused(terminals: tuple[FinlandParentSourceProcessTerminal, ...]) -> None:
+        # Both operands share the supplied prefix so the receiver must examine
+        # the insertion and continuity, rather than just detect a custody mismatch.
+        invalid_history = replace(history, terminals=terminals)
+        invalid_account = replace(
+            context,
+            preparation=replace(preparation, historical_replay_prefix=invalid_history),
+            validation=replace(validation, historical_replay_prefix=invalid_history),
+        )
+        invalid_member = replace(member, subsection_replace_context_account=invalid_account)
+        (residual,) = check_subsection_replace_member_occurrence(invalid_member)
+        assert residual.code is SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED
+        assert "does not retain the cited insertion occurrence" in residual.message
+
+    for receipts in (
+        tuple(row for row in insertion.write_receipts if row is not receipt),
+        tuple(replace(row) if row is receipt else row for row in insertion.write_receipts),
+    ):
+        assert_refused(
+            tuple(replace(row, write_receipts=receipts) if row is insertion else row for row in history.terminals)
+        )
+
+    # A removal between the cited write and replacement breaks continuity even
+    # if the same node object is present again at the same address in the final input.
+    intervening = history.terminals[insertion.order_index + 1]
+    removal = replace(
+        receipt,
+        action="repeal",
+        created_paths=(),
+        consumed_paths=(section,),
+    )
+    assert_refused(tuple(
+        replace(row, write_receipts=(*row.write_receipts, removal, receipt))
+        if row is intervening else row
+        for row in history.terminals
+    ))
 
 
 _SOURCE_BINDING_PATH_RE = re.compile(

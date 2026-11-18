@@ -3002,6 +3002,23 @@ def execute_replay_plan(
             amendment_id=mid,
             parent_id=plan.parent_id,
         )
+        from lawvm.finland.subsection_occurrence_history import SparseReplacementReplayPrefix
+
+        def capture_sparse_replay_prefix(
+            current_slot: "FinlandParentSourcePlanSlot | None" = parent_slot,
+            input_snapshot: ImmutableIRStateSnapshot | None = parent_input_state,
+            input_tree: IRNode = state.ir,
+            input_revision: int = parent_input_revision,
+        ) -> SparseReplacementReplayPrefix:
+            assert current_slot is not None and input_snapshot is not None
+            return SparseReplacementReplayPrefix(
+                current_slot,
+                input_snapshot,
+                input_tree,
+                input_revision,
+                tuple(signals.parent_source_terminals[:current_slot.order_index]),
+            )
+
         process_request = ProcessAmendmentRequest(
                 amendment_id=mid,
                 state=state,
@@ -3020,6 +3037,11 @@ def execute_replay_plan(
                 expression_source_gap=expression_source_gap,
                 amendment_edge_kind=record_edge_kinds.get(str(mid), "oracle_amendedBy"),
                 parent_source_slot=parent_slot,
+                capture_sparse_replay_prefix=(
+                    capture_sparse_replay_prefix
+                    if parent_slot is not None and parent_input_state is not None
+                    else None
+                ),
                 source_formula_occurrence_request=(
                     parent_slot.source_formula_request
                     if parent_slot is not None

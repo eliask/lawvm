@@ -20,6 +20,7 @@ from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState
 
 if TYPE_CHECKING:
+    from lawvm.finland.subsection_occurrence_history import SparseReplacementReplayPrefix
     from lawvm.finland.scope import SourceDescendantScopeParse
 
 @dataclass(frozen=True, slots=True)
@@ -55,10 +56,10 @@ class CompileGroupRequest:
     observation_context: FinlandCompileGroupObservationContext | None = None
     # Main-fold compile anchor for the process-local carried-context account.
     # Observer/alternate compiles leave these unset.
-    subsection_context_compile_tree: object | None = None
     subsection_context_compile_revision: int | None = None
     subsection_context_process_call_token: object | None = None
     subsection_context_source_work_id: str = ""
+    sparse_replay_prefix: "SparseReplacementReplayPrefix | None" = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -30,6 +30,7 @@ from lawvm.finland.sparse_tail_claims import (
     prune_sparse_tail_claims_from_carrier,
 )
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.statute import ReplayState
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.compile_group_surface import (
     collect_recodification_omission_only_section_shell_pathologies,
@@ -45,6 +46,7 @@ from lawvm.finland.subsection_context_account import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.finland.subsection_occurrence_history import SparseReplacementReplayPrefix
     from lawvm.finland.subsection_context_account import (
         SubsectionReplacePreparationFailure,
         SubsectionReplacePreparationFrame,
@@ -581,7 +583,8 @@ def _capture_subsection_replace_preparation(
         SubsectionReplacePreparationFailure,
     )
 
-    compile_tree = request.subsection_context_compile_tree
+    master = request.subsection_context_master
+    compile_tree = master.ir if master is not None else None
     compile_rev = request.subsection_context_compile_revision
     process_token = request.subsection_context_process_call_token
     if (
@@ -672,6 +675,27 @@ def _capture_subsection_replace_preparation(
         return None
     if type(compile_tree) is not IRNode:
         return None
+    source_work_id = request.subsection_context_source_work_id or request.source_model.source_ref
+    history = request.sparse_replay_prefix
+    cited_id = op.target_version_statute_id
+    if history is not None and master is not None and cited_id and len(target_path) == 3:
+        from lawvm.finland._receipt_path_norm import _qualify_canonical_receipt_storage_path
+        from lawvm.finland.frontend_compile import _compiled_cited_section_scopes
+
+        if _qualify_canonical_receipt_storage_path(compile_tree, target_path[:-1]) is None:
+            cited_scope = _compiled_cited_section_scopes(
+                cited_id=cited_id,
+                amendment_id=source_work_id,
+                parent_id=history.current_slot.source_parent_id,
+                master=master,
+                required_sections=(target_section,),
+            ).get(target_section)
+            if cited_scope != (None, chapter):
+                history = None
+        else:
+            history = None
+    else:
+        history = None
     result = check_subsection_replace_context_preparation(
         source_body_before_expansion=raw_muutos_ir,
         live_section=live_section,
@@ -682,14 +706,15 @@ def _capture_subsection_replace_preparation(
         compile_tree=compile_tree,
         preparation_revision=compile_rev,
         lookup_snapshot_rev=request.lookups.snapshot_rev,
-        source_work_id=request.subsection_context_source_work_id
-        or request.source_model.source_ref,
+        source_work_id=source_work_id,
         target_chapter=chapter,
         target_section=target_section,
         target_subsection=target_subsection,
         payload_completeness=payload_completeness,
         process_call_token=process_token,
         captured_operation_source=compile_operation_source,
+        historical_replay_prefix=history,
+        historical_cited_work_id=cited_id if history is not None else None,
         group_op_count=1,
         action_is_replace=True,
     )
@@ -747,10 +772,11 @@ class ElaborateGroupRequest:
     foreign_scoped_replace_section_target_scopes: frozenset[StandaloneSectionTarget] = frozenset()
     sparse_omission_tail_claims: tuple[SparseOmissionTailClaim, ...] = ()
     # Main-fold compile anchor for Approach A preparation capture.
-    subsection_context_compile_tree: object | None = None
+    subsection_context_master: ReplayState | None = None
     subsection_context_compile_revision: int | None = None
     subsection_context_process_call_token: object | None = None
     subsection_context_source_work_id: str = ""
+    sparse_replay_prefix: "SparseReplacementReplayPrefix | None" = None
 
 
 def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGroup]:

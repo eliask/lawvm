@@ -3356,10 +3356,10 @@ def emit_granular_subsection_timeline_ops(
             preserve_normalized_witness = (
                 domain_candidate_for_resolved_op(evidence.rop)
                 and finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
-                    evidence.source_rop
+                    evidence.source_rop, member=evidence
                 )
                 and finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
-                    evidence.rop
+                    evidence.rop, member=evidence
                 )
             )
             normalized_lo = evidence.rop.op.lo
@@ -3592,7 +3592,9 @@ def emit_granular_subsection_timeline_ops(
                 )
                 capture_reason = "sparse_member_emission_profile_unsupported"
                 capture = None
-                if sparse_profile(evidence.source_rop) and sparse_profile(evidence.rop):
+                if sparse_profile(evidence.source_rop, member=evidence) and sparse_profile(
+                    evidence.rop, member=evidence
+                ):
                     capture_reason = "sparse_member_emission_projection_unproved"
                     exact_state = evidence.exact_target_state
                     projection = (
@@ -11093,6 +11095,10 @@ def _exact_export_evidence_failure_reason(
     if len(matching_evidence) != 1:
         return "exact_landed_write_evidence_missing_or_ambiguous"
     evidence = matching_evidence[0]
+    from lawvm.finland.subsection_context_account import checked_historical_sparse_target
+
+    historical_target = checked_historical_sparse_target(evidence)
+    historical_binding = historical_target == target_path
     boundary_reason = _mutation_boundary_failure_reason(evidence)
     if boundary_reason is not None:
         return f"exact_{boundary_reason}"
@@ -11137,7 +11143,7 @@ def _exact_export_evidence_failure_reason(
         return f"exact_{divergence_reason}"
     binding_reason = _canonical_lo_binding_failure_reason(
         rop,
-        expected_target_path=target_path,
+        expected_target_path=target_path[1:] if historical_binding else target_path,
         source=source,
         expected_amendment_id=amendment_id,
         path_hint=path_hint,
@@ -11153,6 +11159,7 @@ def _exact_export_evidence_failure_reason(
     state_hash_reason = _landed_state_hash_account_failure_reason(
         receipt,
         evidence,
+        allow_exact_target_covering_direct_write=historical_binding,
     )
     if state_hash_reason is not None:
         return f"exact_{state_hash_reason}"
@@ -11232,10 +11239,13 @@ def _exact_export_evidence_failure_reason(
             and rop.op.lo.target_version_dependency is not None
         ):
             return "exact_landed_mutation_boundary_violation"
-        if not _timeline_bound_target_matches(
-            rop,
-            bound_path=receipt.bound_target_path,
-            expected_path=target_path,
+        if not (
+            historical_binding and receipt.bound_target_path == target_path[1:]
+            or _timeline_bound_target_matches(
+                rop,
+                bound_path=receipt.bound_target_path,
+                expected_path=target_path,
+            )
         ):
             return "exact_recovery_bound_target_mismatch"
         if receipt.landed_primary_path is None or not receipt.declared_footprint:
@@ -12617,7 +12627,7 @@ def _unassigned_sparse_preserve_projection_is_proved(
         return None
     preparation = account.preparation
     validation = account.validation
-    if preparation.target_canonical_path != target_path:
+    if preparation.physical_target_path != target_path:
         return None
     before_tree = evidence.full_tree_before
     after_tree = evidence.full_tree_after

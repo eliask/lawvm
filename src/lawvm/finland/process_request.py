@@ -2,8 +2,10 @@
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
+from collections.abc import Callable
 
 if TYPE_CHECKING:
+    from lawvm.finland.subsection_occurrence_history import SparseReplacementReplayPrefix
     from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
     from lawvm.core.promotion_chain_carriers.commitments import (
         TransitionContextDescriptorV2,
@@ -123,6 +125,7 @@ class ProcessAmendmentRequest:
     retain_history_composition_process_evidence: bool = False
     # Exact frozen parent selection input; custody, not commencement authority.
     parent_source_slot: "FinlandParentSourcePlanSlot | None" = None
+    capture_sparse_replay_prefix: "Callable[[], SparseReplacementReplayPrefix] | None" = None
     # Optional selected-compiler-source handoff (W3A C1). None keeps the
     # incumbent staged corpus read. Presence selects the bound lane; a
     # CONSUMABLE outcome does not authorize parse or mutation by itself.

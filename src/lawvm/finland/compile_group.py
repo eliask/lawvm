@@ -191,12 +191,13 @@ def compile_group_typed(
             profile=profile,
             strict_profile=strict_profile,
             sparse_omission_tail_claims=sparse_omission_tail_claims,
-            subsection_context_compile_tree=request.subsection_context_compile_tree,
+            subsection_context_master=master,
             subsection_context_compile_revision=request.subsection_context_compile_revision,
             subsection_context_process_call_token=(
                 request.subsection_context_process_call_token
             ),
             subsection_context_source_work_id=request.subsection_context_source_work_id,
+            sparse_replay_prefix=request.sparse_replay_prefix,
         )
     )
     elaborated = elab_result.output

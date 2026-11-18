@@ -2875,6 +2875,7 @@ def _process_muutoslaki_resolved_body(
     # Main-fold only: process-local preparation evidence for the Approach A
     # carried-context account. Observer compiles must not populate this.
     subsection_context_compile_evidence: list[SubsectionReplaceCompileEvidenceBundle] = []
+    sparse_replay_prefix = None
     ctx = process_call.ctx
     replay_mode = process_call.replay_mode
     compiled_ops_out = process_call.compiled_ops_out
@@ -5987,6 +5988,12 @@ def _process_muutoslaki_resolved_body(
             # observer-populated capture when both sinks are armed.
             canonical_stage_sink = None
         ordinary_compile_ops = _without_eligible_exact_replaces(ops)
+        sparse_replay_prefix = (
+            process_call.capture_sparse_replay_prefix()
+            if process_call.capture_sparse_replay_prefix is not None
+            and any(op.target_version_statute_id for op in ordinary_compile_ops)
+            else None
+        )
         with muutos_node_lookup_cache_scope():
             compile_result = compile_amendment_ops(
                 state,
@@ -6004,6 +6011,7 @@ def _process_muutoslaki_resolved_body(
                 parse_result=canonical_parse_result,
                 member_effect_inputs=member_effect_inputs,
                 member_effect_populations_out=call_member_effect_populations,
+                sparse_replay_prefix=sparse_replay_prefix,
                 subsection_context_compile_evidence_out=(
                     subsection_context_compile_evidence
                 ),
@@ -7301,6 +7309,7 @@ def _process_muutoslaki_resolved_body(
                 ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
                 target_version_recovery_bindings=target_version_recovery_bindings,
                 expression_source_gap=process_call.expression_source_gap,
+                sparse_replay_prefix=sparse_replay_prefix,
                 subsection_replace_compile_evidence=(
                     subsection_context_compile_evidence[0]
                     if len(subsection_context_compile_evidence) == 1

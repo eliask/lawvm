@@ -55,6 +55,7 @@ from lawvm.finland.temporal_lowering import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.finland.subsection_occurrence_history import SparseReplacementReplayPrefix
     from lawvm.finland.subsection_context_account import (
         SubsectionReplaceCompileEvidenceBundle,
     )
@@ -372,6 +373,7 @@ def compile_amendment_ops(
     compile_group_observation: FinlandCompileGroupObservationRequest | None = None,
     member_effect_inputs: "FinlandMemberEffectCompileInputs | None" = None,
     member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None,
+    sparse_replay_prefix: "SparseReplacementReplayPrefix | None" = None,
     subsection_context_compile_evidence_out: list["SubsectionReplaceCompileEvidenceBundle"] | None = None,
 ) -> PhaseResult[list[ResolvedOp]]:
     """Compile grouped amendment ops into resolved ops ready for application.
@@ -554,11 +556,6 @@ def compile_amendment_ops(
                         if compile_group_observation is not None and len(subgroups) == 1
                         else None
                     ),
-                    subsection_context_compile_tree=(
-                        master.ir
-                        if subsection_context_process_call_token is not None
-                        else None
-                    ),
                     subsection_context_compile_revision=(
                         precomputed_lookups.snapshot_rev
                         if subsection_context_process_call_token is not None
@@ -568,6 +565,7 @@ def compile_amendment_ops(
                         subsection_context_process_call_token
                     ),
                     subsection_context_source_work_id=source_ref or source_model.source_ref,
+                    sparse_replay_prefix=sparse_replay_prefix,
                 ),
                 CompileGroupSinks(
                     compiled_ops_out=compiled_ops_out,

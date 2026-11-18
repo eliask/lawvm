@@ -46,6 +46,7 @@ from lawvm.finland.payload_normalize import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.finland.subsection_occurrence_history import SparseReplacementReplayPrefix
     from lawvm.finland.apply_loop_state import AppliedGroupMemberEvidence
 
 
@@ -215,6 +216,10 @@ class SubsectionReplacePreparationFrame:
     payload_completeness: PayloadCompletenessWitness | None = None
     captured_operation_source: OperationSource | None = None
     process_call_token: object | None = field(default=None, compare=False, repr=False)
+    historical_replay_prefix: "SparseReplacementReplayPrefix | None" = field(
+        default=None, repr=False,
+    )
+    historical_cited_work_id: str | None = None
     slot_assignment_occurrence: object | None = field(
         default=None, compare=False, repr=False
     )
@@ -246,6 +251,9 @@ class SubsectionReplacePreparationFrame:
             self.captured_operation_source
         ) is not OperationSource:
             raise TypeError("captured_operation_source must be exact OperationSource")
+    @property
+    def physical_target_path(self) -> TreePath:
+        return self.partition.target_canonical_path
 
 
 @dataclass(frozen=True, slots=True)
@@ -348,6 +356,9 @@ class SubsectionReplaceValidationFrame:
     captured_source_work_id: str
     captured_operation_source: OperationSource | None = None
     process_call_token: object | None = field(default=None, compare=False, repr=False)
+    historical_replay_prefix: "SparseReplacementReplayPrefix | None" = field(
+        default=None, repr=False,
+    )
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -1272,6 +1283,8 @@ def check_subsection_replace_context_preparation(
     normalization_witness_ids: tuple[str, ...] = (),
     process_call_token: object | None = None,
     captured_operation_source: OperationSource | None = None,
+    historical_replay_prefix: "SparseReplacementReplayPrefix | None" = None,
+    historical_cited_work_id: str | None = None,
     group_op_count: int = 1,
     action_is_replace: bool = True,
 ) -> SubsectionReplacePreparationFrame | tuple[SubsectionReplaceContextResidual, ...]:
@@ -1325,7 +1338,23 @@ def check_subsection_replace_context_preparation(
     if container_err is not None:
         return (container_err,)
     # Independently resolve L in compile tree scope.
-    section_path = _section_path_from_target(target_canonical_path)
+    authored_target = target_canonical_path
+    section_path = _section_path_from_target(authored_target)
+    if historical_replay_prefix is not None and historical_cited_work_id is not None:
+        historical_path = historical_replay_prefix.inserted_section_path(
+            source_work_id=source_work_id,
+            cited_work_id=historical_cited_work_id,
+            cited_section_path=section_path,
+            live_tree=historical_replay_prefix.input_tree,
+        )
+        if historical_path is None:
+            return (_residual(
+                SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED,
+                "cited insertion does not bind a surviving section occurrence",
+                offending_unit=str(section_path),
+            ),)
+        section_path = historical_path
+        target_canonical_path = (*historical_path, authored_target[-1])
     storage_section = _qualify_canonical_receipt_storage_path(compile_tree, section_path)
     if storage_section is None:
         return (
@@ -1683,7 +1712,9 @@ def check_subsection_replace_context_preparation(
         target_chapter=target_chapter,
         target_section=target_section,
         target_subsection=target_subsection,
-        target_canonical_path=target_canonical_path,
+        target_canonical_path=authored_target,
+        historical_replay_prefix=historical_replay_prefix,
+        historical_cited_work_id=historical_cited_work_id,
         source_body_before_expansion=detached_source_body,
         live_section=detached_live,
         expanded_payload=detached_expanded,
@@ -2245,14 +2276,44 @@ def check_subsection_replace_member_occurrence(
             "context preparation source occurrence does not join this member",
         ),)
     exact = member.exact_target_state
-    if exact is None or preparation.target_canonical_path != exact.path:
+    if exact is None or preparation.physical_target_path != exact.path:
         return (_residual(
             SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
             "context preparation target does not join this member",
         ),)
+    if preparation.historical_replay_prefix is not None and (
+        account.after_tree is None
+        or exact.before_node is None
+        or exact.after_node != preparation.assigned_replacement
+        or exact.before_node is not _resolve_canonical_receipt_path(
+            validation.before_tree, exact.path
+        )
+        or exact.after_node is not _resolve_canonical_receipt_path(
+            account.after_tree, exact.path
+        )
+    ):
+        return (_residual(
+            SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,
+            "historical target endpoints do not join the member's physical write",
+        ),)
     return check_fresh_preparation_transport(
         preparation, validation, account.prefix, source_rop=source
     )
+
+
+def checked_historical_sparse_target(
+    member: "AppliedGroupMemberEvidence",
+) -> TreePath | None:
+    """Return the historical physical target at the checked member boundary."""
+    account = member.subsection_replace_context_account
+    if (
+        account is None
+        or account.preparation is None
+        or account.preparation.historical_replay_prefix is None
+        or check_subsection_replace_member_occurrence(member)
+    ):
+        return None
+    return account.preparation.physical_target_path
 
 
 def check_fresh_preparation_transport(
@@ -2411,13 +2472,37 @@ def check_fresh_preparation_transport(
                 ),
             )
 
+    historical = preparation.historical_replay_prefix
+    if preparation.physical_target_path != preparation.target_canonical_path:
+        cited_id = source_rop.target_version_statute_id
+        historical_path = (
+            historical.inserted_section_path(
+                source_work_id=validation.captured_source_work_id,
+                cited_work_id=cited_id,
+                cited_section_path=_section_path_from_target(validation.target_canonical_path),
+                live_tree=validation.before_tree,
+            )
+            if historical is not None
+            and historical is validation.historical_replay_prefix
+            and cited_id is not None and cited_id == preparation.historical_cited_work_id
+            else None
+        )
+        if historical_path is None or (
+            *historical_path, validation.target_canonical_path[-1]
+        ) != preparation.physical_target_path:
+            return (_residual(
+                SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED,
+                "validation before tree does not retain the cited insertion occurrence",
+                offending_unit=str(preparation.target_canonical_path),
+            ),)
     # 3. No relevant intervening touch
-    section_path = _section_path_from_target(preparation.target_canonical_path)
+    physical_target = preparation.physical_target_path
+    section_path = _section_path_from_target(physical_target)
     anchor_storage = _qualify_canonical_receipt_storage_path(
         preparation.compile_tree, section_path
     )
     target_storage = _qualify_canonical_receipt_storage_path(
-        preparation.compile_tree, preparation.target_canonical_path
+        preparation.compile_tree, physical_target
     )
     if anchor_storage is None or target_storage is None:
         return (
@@ -2440,7 +2525,7 @@ def check_fresh_preparation_transport(
 
     for root in check_roots:
         sp = _qualify_canonical_receipt_storage_path(root, section_path)
-        tp = _qualify_canonical_receipt_storage_path(root, preparation.target_canonical_path)
+        tp = _qualify_canonical_receipt_storage_path(root, physical_target)
         if sp is None or tp is None:
             return (
                 _residual(
@@ -2993,6 +3078,8 @@ def check_fresh_preparation_transport(
         payload_completeness=preparation.payload_completeness,
         normalization_witness_ids=preparation.normalization_witness_ids,
         process_call_token=preparation.process_call_token,
+        historical_replay_prefix=preparation.historical_replay_prefix,
+        historical_cited_work_id=preparation.historical_cited_work_id,
         group_op_count=1,
         action_is_replace=True,
     )
@@ -3263,7 +3350,7 @@ def check_subsection_replace_context_transition(
         )
 
     before = validation.before_tree
-    target_path = preparation.target_canonical_path
+    target_path = preparation.physical_target_path
     storage_before = _qualify_canonical_receipt_storage_path(before, target_path)
     storage_after = _qualify_canonical_receipt_storage_path(after_tree, target_path)
     if storage_before is None or storage_after is None or storage_before != storage_after:
@@ -3296,7 +3383,13 @@ def check_subsection_replace_context_transition(
                 prefix=prefix,
             )
     if not (
-        _receipt_path_matches_storage(write_receipt.bound_target_path, storage_before)
+        (
+            _receipt_path_matches_storage(write_receipt.bound_target_path, storage_before)
+            or (
+                preparation.historical_replay_prefix is not None
+                and write_receipt.bound_target_path == preparation.target_canonical_path
+            )
+        )
         and _receipt_path_matches_storage(
             write_receipt.landed_primary_path, effect_after
         )
@@ -3646,6 +3739,7 @@ def build_validation_frame(
     validation_revision: int,
     source_rop: ResolvedOp,
     process_call_token: object | None,
+    historical_replay_prefix: "SparseReplacementReplayPrefix | None" = None,
 ) -> SubsectionReplaceValidationFrame | None:
     """Capture V beside the apply fold's before-state snapshot."""
     if source_rop.slot_assignment is None:
@@ -3662,4 +3756,5 @@ def build_validation_frame(
         captured_source_work_id=source_rop.resolved_source_statute or "",
         captured_operation_source=source_rop.resolved_op_source,
         process_call_token=process_call_token,
+        historical_replay_prefix=historical_replay_prefix,
     )

@@ -3787,6 +3787,7 @@ def check_finland_parent_outside_composition_receiving(
 
 
 if TYPE_CHECKING:
+    from lawvm.finland.apply_loop_state import AppliedGroupMemberEvidence
     from lawvm.finland.amendment_source_unit.selected_unit_partition import (
         FinlandSourcePartitionResult,
     )
@@ -5300,6 +5301,8 @@ def finland_parent_original_section_repeal_member_emission_profile_supported(
 
 def finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
     resolved_op: "ResolvedOp | None",  # pep649-forward-ref: runtime-name
+    *,
+    member: "AppliedGroupMemberEvidence | None" = None,
 ) -> bool:
     """Exact sparse subsection claim under an authenticated MATCHED host.
 
@@ -5395,7 +5398,14 @@ def finland_parent_unassigned_sparse_subsection_member_emission_profile_supporte
         and any(kind == "chapter" for kind, _label in resolved_target.path)
         and stored_scope is None
     ):
-        return False
+        from lawvm.finland.subsection_context_account import checked_historical_sparse_target
+
+        if (
+            member is None
+            or (resolved_op is not member.source_rop and resolved_op is not member.rop)
+            or checked_historical_sparse_target(member) is None
+        ):
+            return False
     if stored_scope is not None:
         intent = resolved_op.intent
         if type(intent) is not Replace or type(intent.target) is not NodeTarget:
@@ -6247,7 +6257,6 @@ def adapt_finland_parent_receiving_to_core_input(
             from lawvm.finland.promotion_apply_occurrence import FiLandedPathState
 
             applied_members: list[TimelineParentAppliedMemberEvidence] = []
-            from lawvm.finland.apply_loop_state import AppliedGroupMemberEvidence
 
             fi_member_to_neutral: list[
                 tuple[AppliedGroupMemberEvidence, TimelineParentAppliedMemberEvidence]
@@ -7492,6 +7501,7 @@ def check_finland_parent_neutral_original_copy(
         TimelineCandidateIdentityRejection,
     )
     from lawvm.finland.promotion_apply_occurrence import FiLandedPathState
+    from lawvm.finland.subsection_context_account import checked_historical_sparse_target
     from lawvm.finland.amendment_source_unit.selected_unit_partition import (
         FinlandSelectedUnitPartitionAgreement,
         check_finland_selected_unit_partition,
@@ -8807,6 +8817,30 @@ def check_finland_parent_neutral_original_copy(
                     )
                     continue
                 captured_member = capture.applied_member
+                context = captured_member.subsection_replace_context_account
+                preparation = context.preparation if context is not None else None
+                if preparation is not None and (
+                    preparation.physical_target_path != preparation.target_canonical_path
+                ):
+                    history = preparation.historical_replay_prefix
+                    position = original_terminal.order_index
+                    if (
+                        history is None
+                        or not 0 <= position < len(expected_population.source_slots)
+                        or history.current_slot is not expected_population.source_slots[position]
+                        or history.input_snapshot is not original_terminal.input_state
+                        or history.input_revision != original_terminal.input_revision
+                        or not _same_typed_occurrence_refs(
+                            history.terminals, candidate.source_terminals[:position]
+                        )
+                        or checked_historical_sparse_target(captured_member)
+                        != capture.projection.target_path
+                    ):
+                        refuse(
+                            "source_terminals.member_emission_captures.historical_occurrence",
+                            "sparse capture does not bind the cited insertion in this replay prefix",
+                        )
+                        continue
                 if (
                     captured_member.source_rop is None
                     or (

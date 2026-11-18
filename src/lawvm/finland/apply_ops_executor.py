@@ -60,6 +60,7 @@ from lawvm.finland.relabel_identity import (
     stabilize_same_parent_relabel_order as _stabilize_same_parent_relabel_order,
 )
 from lawvm.finland.promotion_apply_occurrence import (
+    FiLandedPathState,
     FiMutationBoundaryAccount,
     FiMutationBoundaryDisposition,
 )
@@ -530,6 +531,11 @@ def _maybe_check_subsection_replace_context_account(
         validation_revision=process_before_revision,
         source_rop=source_rop,
         process_call_token=sealed_token,
+        historical_replay_prefix=(
+            request.sparse_replay_prefix
+            if preparation is not None and preparation.historical_replay_prefix is not None
+            else None
+        ),
     )
     boundary_clear = False
     receipt = None
@@ -1680,6 +1686,30 @@ def _apply_ops_to_tree_typed(
                 findings_out=findings_out,
             )
         )
+        exact_target_state = (
+            _landed_evidence.exact_target_state if _landed_evidence is not None else None
+        )
+        if (
+            _landed_evidence is not None
+            and _landed_evidence.full_tree_before is not None
+            and _landed_evidence.full_tree_after is not None
+            and subsection_replace_context_account is not None
+            and subsection_replace_context_account.accounted
+            and (preparation := subsection_replace_context_account.preparation) is not None
+            and preparation.historical_replay_prefix is not None
+        ):
+            from lawvm.finland._receipt_path_norm import _resolve_canonical_receipt_path
+
+            physical_target = preparation.physical_target_path
+            exact_target_state = FiLandedPathState(
+                path=physical_target,
+                before_node=_resolve_canonical_receipt_path(
+                    _landed_evidence.full_tree_before, physical_target
+                ),
+                after_node=_resolve_canonical_receipt_path(
+                    _landed_evidence.full_tree_after, physical_target
+                ),
+            )
         grp.append_rop(
             rop,
             disposition=_disposition,
@@ -1705,11 +1735,7 @@ def _apply_ops_to_tree_typed(
                 if _landed_evidence is not None
                 else ()
             ),
-            exact_target_state=(
-                _landed_evidence.exact_target_state
-                if _landed_evidence is not None
-                else None
-            ),
+            exact_target_state=exact_target_state,
             migration_events=bound_migration_events,
             mutation_events=(
                 tuple(mutation_events_out[_mutation_cursor:])

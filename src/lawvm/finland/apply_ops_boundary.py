@@ -28,6 +28,7 @@ from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.target_version_recovery import TargetVersionRecoveryBindingSet
 
 if TYPE_CHECKING:
+    from lawvm.finland.subsection_occurrence_history import SparseReplacementReplayPrefix
     from lawvm.core.promotion_chain_carriers.transition_account_validation import (
         TransitionSelectionCoordinates,
     )
@@ -126,6 +127,7 @@ class ApplyOpsRequest:
     subsection_replace_sealed_process_call_token: object | None = None
     subsection_replace_sealed_compile_tree: object | None = None
     subsection_replace_sealed_compile_revision: int | None = None
+    sparse_replay_prefix: "SparseReplacementReplayPrefix | None" = None
 
 
 @dataclass(frozen=True, slots=True)

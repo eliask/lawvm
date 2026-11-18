@@ -381,6 +381,8 @@ def transport_sparse_source_lo(
         payload_completeness=witness,
         process_call_token=preparation.process_call_token,
         captured_operation_source=source,
+        historical_replay_prefix=preparation.historical_replay_prefix,
+        historical_cited_work_id=preparation.historical_cited_work_id,
     )
     if not isinstance(checked, SubsectionReplacePreparationFrame):
         return _unresolved(
@@ -815,6 +817,8 @@ def recheck_sparse_source_lo_transport(
         payload_completeness=preparation.payload_completeness,
         process_call_token=preparation.process_call_token,
         captured_operation_source=lo.source,
+        historical_replay_prefix=preparation.historical_replay_prefix,
+        historical_cited_work_id=preparation.historical_cited_work_id,
     )
     if not isinstance(checked, SubsectionReplacePreparationFrame):
         return dc_replace(
