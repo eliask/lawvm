@@ -3314,6 +3314,87 @@ def test_full_part_chapter_scope_public_checker_rejects_shape_variants() -> None
     check_mutation(dataclasses.replace(original, op_type=OpType.INSERT))
 
 
+def test_full_part_chapter_scope_rejects_forged_whole_section_publicly() -> None:
+    """A real whole-section member cannot borrow descendant scope metadata."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.finland.frontend_compile import _amendment_op_value_root
+    from lawvm.finland.ops import TargetSelectorCodecV1, _lo_target_record
+    from lawvm.finland.parser_operation_partition import (
+        propose_parser_operation_partition,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+        ParserOperationPartitionCheckCode,
+        ParserOperationPartitionDisagreement,
+        check_parser_operation_partition,
+    )
+
+    run = _run_process("2006/1292", "2006/395")
+    [partition] = cast(Any, run.result).parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionAgreement
+    inputs = partition.evidence.inputs
+    stage = inputs.normalization
+    descendant = stage.ops[0]
+    whole_section = stage.ops[5]
+    assert descendant.lo is not None
+    assert whole_section.lo is not None
+    assert whole_section.lo.target.path == (
+        ("chapter", "12"),
+        ("section", "181"),
+    )
+    assert descendant.lo.target.path[-1][0] != "section"
+
+    forged_path = (
+        ("part", "999"),
+        ("chapter", "8"),
+        ("section", "181"),
+    )
+    forged_lo = dataclasses.replace(
+        whole_section.lo,
+        target=dataclasses.replace(whole_section.lo.target, path=forged_path),
+        provenance_tags=descendant.lo.provenance_tags,
+        scope_confidence=descendant.lo.scope_confidence,
+    )
+    forged = dataclasses.replace(
+        whole_section,
+        lo=forged_lo,
+        target_selector=TargetSelectorCodecV1.from_legacy(
+            _lo_target_record(forged_lo)
+        ),
+        scope_provenance_tags=descendant.scope_provenance_tags,
+        scope_confidence=descendant.scope_confidence,
+        _provenance=descendant._provenance,
+        witness_rule_id=descendant.witness_rule_id,
+    )
+    operations = (*stage.ops[:5], forged)
+    mutated_stage = dataclasses.replace(
+        stage,
+        ops=operations,
+        normalized_operation_value_roots=tuple(
+            _amendment_op_value_root(operation) for operation in operations
+        ),
+    )
+    mutated_inputs = dataclasses.replace(inputs, normalization=mutated_stage)
+    proposal = propose_parser_operation_partition(
+        parse_result=mutated_stage.parse_result,
+        original_product=mutated_stage.original_legal_operation_product,
+        normalized_operations=mutated_stage.ops,
+    )
+    result = check_parser_operation_partition(
+        inputs=mutated_inputs,
+        proposal=proposal,
+    )
+    assert type(result) is ParserOperationPartitionDisagreement
+    assert any(
+        finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+        and finding.subject == "normalized_operations[5]"
+        for finding in result.findings
+    )
+
+
 def _base_unique_chapter_scope_fixture() -> tuple[Any, Any, Any]:
     from dataclasses import replace
 

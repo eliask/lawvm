@@ -903,6 +903,7 @@ def _admit_named_chapter_scope_enrichment(
             kind in {"part", "chapter"}
             for kind, _label in before_path
         )
+        and bool(before_path[section_index + 1 :])
     )
     if (
         len(after_path) == len(before_path) + 1
