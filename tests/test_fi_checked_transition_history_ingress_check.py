@@ -1360,7 +1360,10 @@ def _build_synthetic_intro_facet_profile_rop() -> ResolvedOp:
     return resolved_op
 
 
-def _build_synthetic_sparse_subsection_insert_profile_rop() -> ResolvedOp:
+def _build_synthetic_sparse_subsection_insert_profile_rop(
+    *,
+    scoped_base_section: bool = False,
+) -> ResolvedOp:
     """Build one sparse-certified whole-subsection INSERT original."""
 
     from lawvm.core.canonical_intent import (
@@ -1375,28 +1378,74 @@ def _build_synthetic_sparse_subsection_insert_profile_rop() -> ResolvedOp:
     from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
     from lawvm.core.payload_elaboration import PayloadCompletenessWitness
     from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-    from lawvm.finland.ops import AmendmentOp, OpType
+    from lawvm.finland.op_provenance import (
+        ConfidenceTier,
+        RecognitionCoverage,
+        RecognizerId,
+        Recovered,
+        RecoverySurface,
+    )
+    from lawvm.finland.ops import (
+        AmendmentOp,
+        OpType,
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+    )
 
-    target_path = (("section", "1"), ("subsection", "2"))
+    if scoped_base_section:
+        target_path = (
+            ("part", "3"),
+            ("chapter", "10"),
+            ("section", "71"),
+            ("subsection", "3"),
+        )
+        target_section = "71"
+        target_chapter = "10"
+        scope = ScopeConfidence(
+            tag="chapter_scope_from_base_unique_section",
+            source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter=target_chapter,
+        )
+        scope_provenance = Recovered(
+            surface=RecoverySurface.SCOPE,
+            recognizer_ids=frozenset(
+                {RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_SECTION}
+            ),
+            tier=ConfidenceTier.ANCHORED,
+            coverage=RecognitionCoverage(),
+        )
+        raw_text = "lisätään 10 luvun 71 §:ään uusi 3 momentti"
+    else:
+        target_path = (("section", "1"), ("subsection", "2"))
+        target_section = "1"
+        target_chapter = None
+        scope = None
+        scope_provenance = None
+        raw_text = "lisätään 1 §:ään uusi 2 momentti"
     target = LegalAddress(path=target_path)
     payload = IRNode(
         kind=IRNodeKind.SUBSECTION,
-        label="2",
+        label=target_path[-1][1],
         children=(IRNode(kind=IRNodeKind.INTRO, text="Uusi momentti"),),
     )
     source = OperationSource(
         statute_id="2099/4",
         effective="2099-01-01",
-        raw_text="lisätään 1 §:ään uusi 2 momentti",
+        raw_text=raw_text,
     )
     amendment = AmendmentOp(
         op_id="synthetic-sparse-subsection-insert",
         op_type=OpType.INSERT,
-        target_section="1",
-        target_chapter=None,
+        target_section=target_section,
+        target_chapter=target_chapter,
         target_unit_kind="section",
         source_statute=source.statute_id,
     )
+    if scope is not None:
+        amendment.scope_confidence = scope
+        amendment.scope_provenance_tags = (scope.tag,)
     amendment.lo = LegalOperation(
         op_id=amendment.op_id,
         sequence=0,
@@ -1405,15 +1454,15 @@ def _build_synthetic_sparse_subsection_insert_profile_rop() -> ResolvedOp:
         payload=None,
         source=source,
         snapshot_ownership="complete_subtree",
-        scope_confidence=None,
+        scope_confidence=scope,
     )
     resolved_op = ResolvedOp.from_amendment_op(
         amendment,
         muutos_ir=payload,
         cross_ir=None,
         target_unit_kind="section",
-        target_norm="1",
-        target_chapter=None,
+        target_norm=target_section,
+        target_chapter=target_chapter,
         target_address=target,
         payload_completeness=PayloadCompletenessWitness(
             kind="sparse_certified",
@@ -1422,6 +1471,13 @@ def _build_synthetic_sparse_subsection_insert_profile_rop() -> ResolvedOp:
         ),
         op_source=source,
     )
+    if scope is not None:
+        resolved_op = dataclasses.replace(
+            resolved_op,
+            scope_confidence=scope,
+            scope_provenance_tags=(scope.tag,),
+            _provenance=scope_provenance,
+        )
     resolved_op.intent = Insert(
         kind=IntentKind.INSERT,
         target=NodeTarget(target),
@@ -1447,7 +1503,7 @@ def _build_synthetic_sparse_subsection_insert_profile_rop() -> ResolvedOp:
     object.__setattr__(
         descendant_scope,
         "_target_address",
-        LegalAddress(path=(("section", "1"),)),
+        LegalAddress(path=target_path[:-1]),
     )
     return resolved_op
 
@@ -19778,6 +19834,28 @@ def test_subsection_sparse_insert_profile_supported_with_section_witnesses() -> 
     insert_completeness = insert_rop.payload_completeness
     assert insert_completeness is not None
 
+    # A base-identity section host is a proved scope owner for INSERT.  The
+    # full part/chapter/section/subsection path remains bound across the
+    # operation, LO, resolved target, and descendant host.
+    scoped_insert = _build_synthetic_sparse_subsection_insert_profile_rop(
+        scoped_base_section=True,
+    )
+    assert predicate(scoped_insert) is True
+    assert predicate(
+        dataclasses.replace(
+            scoped_insert,
+            scope_provenance_tags=("chapter_scope_from_base_unique_descendant",),
+        )
+    ) is False
+    scoped_descendant = scoped_insert._source_descendant_scope_result
+    assert scoped_descendant is not None
+    source_text_hash = scoped_descendant.source_text_hash
+    object.__setattr__(scoped_descendant, "_source_text_hash", "wrong-source-hash")
+    try:
+        assert predicate(scoped_insert) is False
+    finally:
+        object.__setattr__(scoped_descendant, "_source_text_hash", source_text_hash)
+
     # A complete witness is the REPLACE family, not this sparse INSERT.
     assert predicate(
         dataclasses.replace(
@@ -19938,6 +20016,16 @@ def test_member_profiles_admit_exact_base_identity_scope_shapes() -> None:
         ingress_check.finland_parent_original_subsection_member_emission_profile_supported
     )
     assert subsection_predicate(scoped_subsection) is True
+    # The section-host proof is intentionally scoped to the newly admitted
+    # INSERT branch; the existing REPLACE relation remains closed to it.
+    assert subsection_predicate(
+        with_scope(
+            subsection_rop,
+            base_section,
+            "chapter_scope_from_base_unique_section",
+            base_section_provenance,
+        )
+    ) is False
 
     carry_forward = scope(
         "chapter_scope_carry_forward",

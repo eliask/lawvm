@@ -4461,7 +4461,7 @@ def finland_parent_uncovered_section_replace_member_emission_profile_supported(
 def finland_parent_original_subsection_member_emission_profile_supported(
     resolved_op: "ResolvedOp | None",  # pep649-forward-ref: runtime-name
 ) -> bool:
-    """Sibling closure for whole-subsection REPLACE member emission.
+    """Sibling closure for whole-subsection REPLACE/INSERT member emission.
 
     Same discipline as ``finland_parent_original_member_emission_profile_supported``,
     but requires a chapter/section/subsection target path and
@@ -4498,14 +4498,18 @@ def finland_parent_original_subsection_member_emission_profile_supported(
         return False
     if resolved_op._stamped_recognizers or resolved_op._from_fallback:
         return False
+    allowed_scope_tags = {
+        "chapter_scope_from_explicit_chunk",
+        "chapter_scope_from_base_unique_descendant",
+    }
+    # A section-host proof is the existing scope owner's admission for a new
+    # subsection. Keep it narrow to INSERT until a separate subsection
+    # REPLACE source witness qualifies that variation.
+    if type(resolved_op.intent) is Insert:
+        allowed_scope_tags.add("chapter_scope_from_base_unique_section")
     if not _fi_member_scope_shape_supported(
         resolved_op,
-        allowed_tags=frozenset(
-            {
-                "chapter_scope_from_explicit_chunk",
-                "chapter_scope_from_base_unique_descendant",
-            }
-        ),
+        allowed_tags=frozenset(allowed_scope_tags),
     ):
         return False
     stored_scope = resolved_op.scope_confidence
@@ -4528,7 +4532,10 @@ def finland_parent_original_subsection_member_emission_profile_supported(
         return False
     if stored_scope is not None:
         intent = resolved_op.intent
-        if type(intent) is not Replace or type(intent.target) is not NodeTarget:
+        if (
+            type(intent) is not Replace
+            and type(intent) is not Insert
+        ) or type(intent.target) is not NodeTarget:
             return False
         if resolved_target is None:
             return False
