@@ -1286,6 +1286,11 @@ class TestFrozenCarrierDispositionDebtRatchet:
                 "object.__setattr__",
                 "dataclasses.replace",
             ),
+            "lawvm.core.timeline_results:VerifiedParentReceivingSubject": (
+                "mutable original",
+                "exact parent attempt custody",
+                "materialize_verified_parent_pit_ex",
+            ),
         }
         assert set(reviewed) == set(required_reason_fragments)
         debt_keys = baseline.get("debt_keys")

@@ -4339,8 +4339,14 @@ def _parent_receiving_input(
         write_receipts_before=(),
         write_receipts_after=(),
     )
+    base = IRStatute(
+        statute_id=_AFFECTED,
+        title="",
+        body=body.to_ir_node(),
+    )
     return TimelineParentCompositionReceivingInput(
         expected_population=population,
+        base=base,
         source_terminals=terminals,
         pre_process_state=body,
         pre_process_revision=0,

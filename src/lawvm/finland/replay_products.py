@@ -106,6 +106,7 @@ from lawvm.core.timeline_results import (
     TimelineParentMigrationInputOccurrence,
     TimelineIssue,
     TimelineRequiredEffectInfluenceAccount,
+    VerifiedParentReceivingSubject,
     Timelines,
     TombstoneRecord,
 )
@@ -840,6 +841,9 @@ class ReplayProducts:
     # diagnostic or public read seam re-materializes these timelines.
     # Not a durable/public product field and never grants replay authority.
     required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None
+    # Internal receiving custody for the modern parent route.  Selected-state
+    # consumers must use this exact subject; it is not a wire field or permit.
+    verified_parent_receiving_subject: VerifiedParentReceivingSubject | None = None
     # Evidence-only denominator emitted by the materialization owner before
     # any finite-selection adapter runs.  ``None`` is retained for legacy
     # manually assembled products; production builders emit an available or
@@ -1003,6 +1007,15 @@ class ReplayProducts:
             raise TypeError(
                 "ReplayProducts.required_effect_influence_account must contain "
                 "an exact TimelineRequiredEffectInfluenceAccount or None"
+            )
+        if (
+            self.verified_parent_receiving_subject is not None
+            and type(self.verified_parent_receiving_subject)
+            is not VerifiedParentReceivingSubject
+        ):
+            raise TypeError(
+                "ReplayProducts.verified_parent_receiving_subject must contain "
+                "an exact VerifiedParentReceivingSubject or None"
             )
         if self.fi_sv_effect_terminal_coverage is not None and type(
             self.fi_sv_effect_terminal_coverage
@@ -4970,6 +4983,7 @@ def build_replay_products(
     *,
     ctx: "StatuteContext",
     statute_id: str,
+    base: IRStatute | None = None,
     replay_fold_state: "ReplayState",
     lo_ops_out: list[LegalOperation] | None,
     source_adjudication: SourceAdjudication | None = None,
@@ -5085,11 +5099,37 @@ def build_replay_products(
         migration_events
     )
 
-    base_ir = IRStatute(
+    constructed_base = IRStatute(
         statute_id=statute_id,
         title=ctx.title,
         body=ctx.base_ir,
     )
+    retained_bases = tuple(
+        value
+        for value in (
+            base,
+            parent_composition_receiving_input.base
+            if parent_composition_receiving_input is not None
+            else None,
+            finland_parent_candidate.base if finland_parent_candidate is not None else None,
+        )
+        if value is not None
+    )
+    for retained_base in retained_bases:
+        if type(retained_base) is not IRStatute:
+            raise TypeError("replay products base custody requires the exact IRStatute")
+        if retained_base != constructed_base:
+            raise ValueError(
+                "replay products base custody differs from the prepared plan base"
+            )
+    if retained_bases:
+        base_ir = retained_bases[0]
+        if any(retained_base is not base_ir for retained_base in retained_bases[1:]):
+            raise ValueError(
+                "replay products lost the exact full base custody across its inputs"
+            )
+    else:
+        base_ir = constructed_base
     original_lo_ops = lo_ops_out or []
     static_prepared: tuple[
         tuple[LegalOperation, ...],
@@ -5637,12 +5677,32 @@ def build_replay_products(
             )
         if compiled_absence.absence_admission_context is None:
             raise RuntimeError("FI timeline compile did not emit absence admission context")
+        receiving_subject = None
+        if type(compiled_absence) is VerifiedTimelineCompilation:
+            if parent_composition_receiving_input is None:
+                raise RuntimeError(
+                    "FI verified parent compile lost separately retained original custody"
+                )
+            # Reduced products still serve the selected-state route.  Run the
+            # same owning receiver once so that route receives the checked
+            # full-base/map subject rather than falling back to a fold preview.
+            reduced_materialization = materialize_verified_parent_pit_ex(
+                compiled_absence,
+                parent_composition_receiving_input,
+                as_of,
+                base=base_ir,
+                query_type=query_type,
+                label_norm=fi_label_norm,
+                expires_as_of=expires_as_of,
+            )
+            receiving_subject = reduced_materialization.receiving_subject
         products = ReplayProducts(
             replay_fold_state=replay_fold_state,
             materialized_state=replay_fold_state,
             timelines=None,
             absence_admission_context=compiled_absence.absence_admission_context,
             required_effect_influence_account=compiled_absence.required_effect_influence_account,
+            verified_parent_receiving_subject=receiving_subject,
             materialized_timeline_population=(
                 _build_fi_materialized_timeline_population_projection(
                     statute_id=statute_id,
@@ -5828,6 +5888,25 @@ def build_replay_products(
             lineage_plan=lineage_decision.lineage_plan,
             timelines=materialize_timelines,
         )
+    receiving_subject = (
+        materialization_result.receiving_subject
+        if type(compiled_absence) is VerifiedTimelineCompilation
+        else None
+    )
+    if type(compiled_absence) is VerifiedTimelineCompilation:
+        if receiving_subject is None:
+            # A compatibility/guard probe may deliberately return an
+            # unchecked materialization without this custody.  Keep its PIT
+            # stage as diagnostic evidence, but do not expose the compiler or
+            # lineage map as a serving product; the selected-state receiver
+            # gate also refuses this modern parent.
+            timelines = None
+            materialization_spec = None
+        else:
+            # The modern parent product is served from the receiver-owned
+            # immutable snapshot.  Do not replace it with a fold/lineage map
+            # at this downstream boundary.
+            timelines = dict(receiving_subject.serving_timelines)
     # StageResult-endgame: surface the materialization coverage account as the
     # canonical typed carrier so the certificate dossier can ROUTE it (instead of
     # the plain path discarding everything but the statute). Built from the SAME
@@ -5916,6 +5995,7 @@ def build_replay_products(
         required_effect_influence_account=(
             compiled_absence.required_effect_influence_account
         ),
+        verified_parent_receiving_subject=receiving_subject,
         materialized_timeline_population=materialized_timeline_population,
         temporal_events=resolved_temporal_events,
         migration_events=migration_events,
