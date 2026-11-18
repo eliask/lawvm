@@ -13,7 +13,7 @@ dependencies = [
   "rapidfuzz",
   "zstandard>=0.21",
   "ortools>=9.15.6755",
-  "farchive == 3.1.1",
+  "farchive == 3.1.2",
   "pyarrow>=24.0.0",
   # Native PDF page accounts read pdfplumber's page count. Same exact pins as
   # the pdf extra, so a default `uv sync` cannot drop the producer or let
@@ -100,6 +100,9 @@ build-backend = "setuptools.build_meta"
 # entering uv.lock hashes, and 0.13.2 (#22685) stopped a cached newer wheel bypassing it.
 required-version = ">=0.13.2"
 exclude-newer = "1 day"
+# farchive is first-party (released by Elias); exempt it from the cooldown. Every other
+# package keeps the 1-day delay. (orchestrator, 2026-11-18, on Elias's instruction)
+exclude-newer-package = { farchive = false }
 constraint-dependencies = [
   "certifi>=2026.10.23",
 ]

@@ -12,6 +12,9 @@ resolution-markers = [
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
 exclude-newer-span = "P1D"
 
+[options.exclude-newer-package]
+farchive = false
+
 [manifest]
 constraints = [{ name = "certifi", specifier = ">=2026.10.23" }]
 
@@ -745,14 +748,14 @@ wheels = [
 
 [[package]]
 name = "farchive"
-version = "3.1.1"
+version = "3.1.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "zstandard" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e6/16/d53cce79e7a76d2ef9740df6cb84b6452a938c6a9adb1752be5d93837a37/farchive-3.1.1.tar.gz", hash = "sha256:4f2ca0648421550d3abf20b38a45d1f0fc0b7f04633f4b92de701a7047fb700b", size = 89551, upload-time = "2026-04-15T05:08:30.018Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/be/03/82537da35f1e1e11077062227b7b0612bbd2aa78204ab1475c3a92c82a2b/farchive-3.1.2.tar.gz", hash = "sha256:882523d6fa2c1af83470b148205d2cc7d2ec701e921cb7de2e6cff2f68227330", size = 97800, upload-time = "2026-11-18T08:10:40.112Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c9/ec/7696bbfd40a104ada477420293f7e1b6a1e70a0fe1234699ad078214c757/farchive-3.1.1-py3-none-any.whl", hash = "sha256:be0e479f32d86c13451b4e5ec4b06765542af60973e5a4ce7ad3786fbf741946", size = 48218, upload-time = "2026-04-15T05:08:28.671Z" },
+    { url = "https://files.pythonhosted.org/packages/18/84/6472cda66c01001499a1b3479f8aab24cda979e3d4964beaca00a8e77606/farchive-3.1.2-py3-none-any.whl", hash = "sha256:efd2d7fee974b77151fd753ce30da9d97892a9b7668fccbef8260317e9b17eac", size = 50555, upload-time = "2026-11-18T08:10:38.685Z" },
 ]
 
 [[package]]
@@ -1141,7 +1144,7 @@ requires-dist = [
     { name = "cryptography", marker = "extra == 'test'", specifier = "==49.0.0" },
     { name = "docling", marker = "extra == 'docling'", specifier = "==2.108.0" },
     { name = "duckdb", marker = "extra == 'analytics'", specifier = ">=1.0" },
-    { name = "farchive", specifier = "==3.1.1" },
+    { name = "farchive", specifier = "==3.1.2" },
     { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.115" },
     { name = "hypothesis", marker = "extra == 'test'", specifier = ">=6.100" },
     { name = "lxml", specifier = ">=6.0.0" },
