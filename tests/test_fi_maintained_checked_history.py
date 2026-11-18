@@ -31,9 +31,12 @@ from farchive import Farchive
 
 import lawvm.core.timeline as timeline_module
 import lawvm.finland.replay_entrypoint as replay_entrypoint_module
+from lawvm.finland import structural_replace_transition
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.core.ir import CommittedContributionWriteOrigin, IRStatute, ProvisionWriteOrigin
+from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+from lawvm.core.source_read_result import SourceReadProduced
 from lawvm.core.timeline import materialize_compiled_pit_ex
 from lawvm.core.timeline_occurrence import TimelineFrozenOutputProduct
 from lawvm.core.timeline_output_verification import (
@@ -70,8 +73,12 @@ from lawvm.finland.process_result_builder import (
     FinlandProcessPhaseResult,
 )
 from lawvm.finland.replay_pipeline import ReplayPlan
-from lawvm.finland.replay_request import ReplayXmlRequest
+from lawvm.finland.replay_product_assembly import ReplayProductAssemblyRequest
+from lawvm.finland.replay_products import _InstalledCheckedReplaceDisagreement
+from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+from lawvm.finland.selected_legal_state_projection import selected_legal_state_projection
 from lawvm.finland.statute import FiReplayRunAccount, ReplayResult, ReplayState
+from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.transparent_store import TransparentCorpusStore
 from lawvm.finland.parser_operation_partition_check import (
     ParserOperationOutsideFamilyAgreement,
@@ -960,6 +967,142 @@ def test_ordinary_entrypoint_checked_history_activation_witness(
         again_pits = _assert_freeze_and_pit(case=case, capture=ordinary_again)
         for first_pit, second_pit in zip(ordinary_pits, again_pits, strict=True):
             _assert_pit_observable_parity(first_pit, second_pit)
+
+
+_PRE_REPLACE_ROOT = "sha256:3a2025f04704b884f76c8007ed4a4780705b5b117aa431f351ee0534313a43e1"
+_POST_REPLACE_ROOT = "sha256:5ef0075a0d940111db501da0e6fc508bb917cc3d1587b1eb1bb9a7c768e1718c"
+_SOURCE_2026_87_DIGEST = "5945a7a544d7a9db67c4099a4712539d13c034eda8a5a1e23abefe8c2e3a23ae"
+_SECTION_3_MEMBER = "sha256:1c00dd9870efd311982732ea546eeb5dc1e799d447289cf6d98d73c7fbc0ac5a"
+_SECTION_4_MEMBER = "sha256:fd4f0ed6bb114f893656d0b7fb83305abb8503a892eca38005cc7c2946559fe1"
+
+
+def _strict_replay_2023_127(
+    monkeypatch: pytest.MonkeyPatch, *, cut: str, stop_before: str = "",
+) -> ReplayResult:
+    with _cache_only_corpus(monkeypatch) as corpus:
+        return replay_entrypoint_module.replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2023/127",
+                mode="legal_pit",
+                as_of=cut,
+                stop_before=stop_before,
+                strict_profile=default_finland_strict_profile(),
+                quiet=True,
+                corpus=corpus,
+                build_full_products=not stop_before,
+            ),
+            sinks=ReplayXmlSinks(),
+        )
+
+
+def _selected_value_root(result: ReplayResult) -> object:
+    selected = result.products.selected_legal_state
+    assert selected is not None
+    return selected_legal_state_projection(selected.value)["value_root"]
+
+
+@pytest.mark.parametrize(
+    "cut, selected_root",
+    (("2026-01-25", _PRE_REPLACE_ROOT), ("9999-12-31", _POST_REPLACE_ROOT)),
+    ids=("pre-effective-cut", "full-horizon"),
+)
+def test_strict_replay_returns_original_checked_writes_for_installed_versions(
+    monkeypatch: pytest.MonkeyPatch, cut: str, selected_root: str,
+) -> None:
+    real_write = structural_replace_transition.replace_at_witnessed
+    writes = {}
+
+    def observe_write(*args, **kwargs):
+        write = real_write(*args, **kwargs)
+        assert write.receipt.op_id not in writes
+        writes[write.receipt.op_id] = write
+        return write
+
+    monkeypatch.setattr(structural_replace_transition, "replace_at_witnessed", observe_write)
+    result = _strict_replay_2023_127(monkeypatch, cut=cut)
+    assert _selected_value_root(result) == selected_root
+    assert result.write_receipts == ()
+    evidence = result.products._installed_checked_replace_writes
+    assert isinstance(evidence, tuple) and len(evidence) == len(writes) == 2
+    assert result.timelines is not None
+    receiving = result.products.verified_parent_receiving_subject
+    assert receiving is not None
+    finish = receiving.compiled.finish_bundle
+    source_read, = result.source_read_results
+    assert source_read.claim.locator == "finlex://sd/2026/87/fin/main.xml"
+    assert type(source_read.value) is SourceReadProduced
+    assert hashlib.sha256(source_read.value.data).hexdigest() == _SOURCE_2026_87_DIGEST
+
+    for row, label, member_ref, section_hash in zip(
+        evidence, ("3", "4"), (_SECTION_3_MEMBER, _SECTION_4_MEMBER),
+        (
+            "b58fd627fdaf7ff3c6ef3613a51f0fcb3b3f9ce4102181f84b54024239bf4c04",
+            "8aa7cc24ebc9ce94dccc08eda7283d746fb65028c5ff1c1ad8e66dc65baa1fc9",
+        ),
+        strict=True,
+    ):
+        terminal = row.terminal
+        original = writes[row.receipt.op_id]
+        assert row.receipt is original.receipt and row.audit is original.audit
+        assert row.source_read is source_read
+        assert row.source_occurrence.source_revision_id == f"sha256:{_SOURCE_2026_87_DIGEST}"
+        assert terminal.plan_member_ref == member_ref
+        assert terminal.resolved_target_path == (("section", label),)
+        assert row.receipt.replaced_paths == (
+            (("hcontainer", ""), ("section", label), ("subsection", "1"), ("content", "")),
+        )
+        assert row.audit.audit_status == "clean"
+        assert row.audit.observed_changed_paths == row.receipt.replaced_paths
+        assert any(output is row.output for output in finish.produced_version_population.rows)
+        reconciliation, = (
+            receipt for receipt in finish.join_populations.reconciliation_receipts
+            if receipt.map_occurrence.output_key == row.output.output_key
+        )
+        assert reconciliation.produced_row_root == row.output.row_root
+        version = row.output.final_version
+        assert version == result.timelines[row.output.address].versions[-1]
+        assert version.effective == terminal.transition_instant == "2026-01-26"
+        origin = version.replay_origin
+        assert type(origin) is CommittedContributionWriteOrigin and origin.plan_member_ref == member_ref
+        assert version.content == terminal.landed_section.to_ir_node()
+        assert version.content is not None and structural_subtree_hash(version.content) == section_hash
+
+
+def test_strict_replay_withholds_installed_write_evidence_if_a_member_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assemble = replay_entrypoint_module.assemble_replay_products
+
+    def omit_one_computation(request: ReplayProductAssemblyRequest):
+        products = assemble(request)
+        assert products.verified_parent_receiving_subject is not None
+        wave, = request.signals.checked_transition_history_evidence
+        bodies = wave.ingress.transition_bodies
+        assert bodies is not None
+        population = bodies.checked_population.population
+        first, omitted = population.computations
+        assert omitted.subject.plan_member.member_ref == _SECTION_4_MEMBER
+        # Fault injection after successful Core history, before the replay
+        # evidence receiver sees the original Finnish population.
+        object.__setattr__(population, "computations", (first,))
+        return products
+
+    monkeypatch.setattr(replay_entrypoint_module, "assemble_replay_products", omit_one_computation)
+    result = _strict_replay_2023_127(monkeypatch, cut="9999-12-31")
+    assert _selected_value_root(result) == _POST_REPLACE_ROOT
+    assert result.products._installed_checked_replace_writes == _InstalledCheckedReplaceDisagreement(
+        detail="Installed member lacks its checked write computation", member_ref=_SECTION_4_MEMBER,
+    )
+
+
+def test_strict_replay_stopped_before_amendment_has_no_installed_write_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _strict_replay_2023_127(monkeypatch, cut="2026-01-25", stop_before="2026/87")
+    assert _selected_value_root(result) == _PRE_REPLACE_ROOT
+    assert result.source_read_results == ()
+    assert result.write_receipts == ()
+    assert result.products._installed_checked_replace_writes is None
 
 
 def test_ordinary_entrypoint_omits_private_control_kwargs() -> None:

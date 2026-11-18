@@ -3,7 +3,7 @@
 from collections import Counter
 from collections.abc import Mapping
 import hashlib
-from dataclasses import dataclass, replace as dc_replace
+from dataclasses import dataclass, field, replace as dc_replace
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 from collections.abc import Callable, Sequence
@@ -160,6 +160,9 @@ from lawvm.finland.tree_invariant_allowances import (
 
 if TYPE_CHECKING:
     from lawvm.core.address_closed_legal_state import AddressClosedLegalStateValue
+    from lawvm.core.observed_write_audit import ObservedWriteAudit
+    from lawvm.core.source_read_result import SourceReadResult
+    from lawvm.core.timeline_occurrence import TimelineProducedVersionRow
     from lawvm.core.address_occupancy_legal_state import AddressOccupancyLegalStateValueV1
     from lawvm.core.address_occupancy_materialization import (
         AddressOccupancyMaterializationCompleted,
@@ -168,8 +171,10 @@ if TYPE_CHECKING:
     from lawvm.core.selected_legal_state_cut import MaterializationCompleted
     from lawvm.core.timeline_results import (
         TimelineCompilationResult,
+        TimelineCommittedVersionInput,
         VerifiedTimelineCompilation,
     )
+    from lawvm.finland.source_revision_physical_occurrence import FinlandSourceRevisionPhysicalOccurrence
     from lawvm.finland.enactment_genesis.account import (
         InterpretationResidualWitnessRow,
     )
@@ -826,6 +831,24 @@ def _build_fi_materialized_timeline_population_projection(
     )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _InstalledCheckedReplaceWrite:
+    """Original write evidence joined to the checked section and installed version."""
+
+    source_read: "SourceReadResult"
+    source_occurrence: "FinlandSourceRevisionPhysicalOccurrence"
+    receipt: "WriteReceipt"
+    audit: "ObservedWriteAudit"
+    terminal: "TimelineCommittedVersionInput"
+    output: "TimelineProducedVersionRow"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _InstalledCheckedReplaceDisagreement:
+    detail: str
+    member_ref: str | None = None
+
+
 @dataclass
 class ReplayProducts:
     """Replay artifacts after folding and PIT materialization."""
@@ -971,6 +994,11 @@ class ReplayProducts:
     genesis_base_seed_projection_receipt: (
         "GenesisBaseSeedProjectionReceipt | None"
     ) = None
+    # Internal replay evidence. An empty tuple records a verified population
+    # of zero writes, and None is the absence of a checked parent history.
+    _installed_checked_replace_writes: (
+        tuple[_InstalledCheckedReplaceWrite, ...] | _InstalledCheckedReplaceDisagreement | None
+    ) = field(default=None, init=False, repr=False, compare=False)
 
     def __setattr__(self, name: str, value: Any) -> None:
         # AUTHORITY CONTAINMENT (S0-03): the apply-outcome consistency carrier is
@@ -1095,6 +1123,184 @@ class ReplayProducts:
     def identity_ledger(self) -> IdentityLedger:
         """Frozen read-only lineage snapshot over replay migration events."""
         return IdentityLedger.from_events(self.migration_events)
+
+
+def _receive_installed_checked_replace_writes(
+    receiving: VerifiedParentReceivingSubject | None,
+    parent_check: "FinlandParentCompositionReceivingCheckResult | None",
+    source_reads: tuple["SourceReadResult", ...],
+) -> tuple[_InstalledCheckedReplaceWrite, ...] | _InstalledCheckedReplaceDisagreement | None:
+    """Join the checked Finnish bodies to the same replay's Core finish."""
+    from lawvm.core.source_read_result import SourceReadProduced
+    from lawvm.core.timeline_occurrence import (
+        CommittedContributionVersionProducer,
+        TimelineProducedVersionOutputRole,
+    )
+    from lawvm.core.timeline_results import (
+        TimelineCommittedVersionInput,
+        TimelineCompositionConsumerDisposition,
+        TimelineParentCheckedCompositionRelation,
+    )
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentSourceTerminalKind,
+    )
+    from lawvm.finland.checked_transition_history_ingress_check import (
+        FinlandParentCompositionReceivingAgreement,
+    )
+    from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+        SelectedSourceCompilationOutcome,
+    )
+    from lawvm.finland.compiler_source_selection.universe import reviewed_farchive_revision_id
+    from lawvm.finland.source_compilation_plan.handoff_bundle import (
+        staged_admission_from_selected_family_handoff,
+    )
+    from lawvm.finland.structural_replace_transition import (
+        FinlandStructuralReplaceTransitionComputation,
+        TransitionApplied,
+        structural_replace_audit_root,
+        structural_replace_receipt_root,
+    )
+    from lawvm.finland.transparent_store import fi_source_bundle_admission
+
+    if receiving is None:
+        return None
+    history = receiving.compiled.history_input
+    if type(history) is not TimelineParentCheckedCompositionRelation:
+        return None
+    if (
+        type(parent_check) is not FinlandParentCompositionReceivingAgreement
+        or parent_check.prepared_input_relation is not receiving.original.prepared_input_relation
+    ):
+        return _InstalledCheckedReplaceDisagreement(detail="Finland and Core did not receive the same parent input")
+
+    checked_sources = tuple(
+        source for source in parent_check.candidate.source_terminals
+        if source.checked_wave_evidence is not None
+    )
+    waves = history.composition.waves
+    if len(checked_sources) != len(waves):
+        return _InstalledCheckedReplaceDisagreement(detail="Finland and Core checked wave populations differ")
+
+    outputs: dict[str, TimelineProducedVersionRow] = {}
+    for row in receiving.compiled.finish_bundle.produced_version_population.rows:
+        producer = row.producer
+        if type(producer) is not CommittedContributionVersionProducer:
+            continue
+        occurrence_root = producer.contribution_occurrence_root
+        if (
+            occurrence_root in outputs
+            or row.output_role is not TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
+        ):
+            return _InstalledCheckedReplaceDisagreement(detail="Core finish does not have one primary row per checked contribution")
+        outputs[occurrence_root] = row
+
+    source_read_ids = {id(read) for read in source_reads}
+    installed: list[_InstalledCheckedReplaceWrite] = []
+    for source, wave in zip(checked_sources, waves, strict=True):
+        process = source.checked_wave_evidence
+        if process is None or process.wave_evidence is not wave:
+            return _InstalledCheckedReplaceDisagreement(detail="Core history replaced the original Finnish checked wave")
+        if (
+            wave.consumer_disposition is not TimelineCompositionConsumerDisposition.INSTALLED_CHANGED
+            or source.terminal_kind is not FinlandParentSourceTerminalKind.CHECKED
+            or (source.process_evidence is not None and source.process_evidence.rollback is not None)
+        ):
+            continue
+
+        bodies = process.ingress.transition_bodies
+        original = source.original_process_result
+        invocation = source.invocation_subject
+        if (
+            bodies is None
+            or original is None
+            or invocation is None
+            or not any(evidence is process for evidence in original.checked_transition_history_evidence)
+        ):
+            return _InstalledCheckedReplaceDisagreement(detail="Installed wave lacks its original process or transition bodies")
+        accounts = original.selected_compiler_source_compilation_accounts
+        handoff = invocation.compiler_source_handoff
+        if len(accounts) != 1 or handoff is None:
+            return _InstalledCheckedReplaceDisagreement(detail="Installed wave lacks a unique selected archive read")
+        account = accounts[0]
+        staged = staged_admission_from_selected_family_handoff(handoff)
+        read = staged.staged_result
+        read_account = staged.input_computation.read_account
+        digest = read_account.semantic_digest
+        if (
+            account.outcome is not SelectedSourceCompilationOutcome.CONSUMED
+            or account.staged_result is not read
+            or account.read_account is not read_account
+            or id(read) not in source_read_ids
+            or type(read.value) is not SourceReadProduced
+            or read.account.authority.source_admission != fi_source_bundle_admission(source.source_work_id)
+            or digest is None
+            or read_account.request.selected_use.selected_revision_id != reviewed_farchive_revision_id(digest)
+        ):
+            return _InstalledCheckedReplaceDisagreement(detail="Installed wave does not join its consumed archived revision")
+
+        applied: dict[str, FinlandStructuralReplaceTransitionComputation] = {}
+        for computation in bodies.checked_population.population.computations:
+            if type(computation.result) is not TransitionApplied:
+                continue
+            member_ref = computation.subject.plan_member.member_ref
+            if member_ref in applied:
+                return _InstalledCheckedReplaceDisagreement(
+                    detail="Installed member has multiple checked writes", member_ref=member_ref,
+                )
+            applied[member_ref] = computation
+        for terminal in wave.account.member_terminals:
+            if type(terminal) is not TimelineCommittedVersionInput:
+                continue
+            member_ref = terminal.plan_member_ref
+            computation = applied.pop(member_ref, None)
+            if computation is None or computation.live_witness is None:
+                return _InstalledCheckedReplaceDisagreement(
+                    detail="Installed member lacks its checked write computation", member_ref=member_ref,
+                )
+            subject = computation.subject
+            witness = computation.live_witness
+            outcome = computation.result.outcome
+            compiled_source = subject.compiled_occurrence.source
+            occurrence = compiled_source.formula_account.occurrence
+            if (
+                occurrence is None
+                or occurrence.source_revision_id != f"sha256:{digest}"
+                or subject.compiled_occurrence.occurrence_id != terminal.compiled_occurrence_root
+                or subject.transition_instant != terminal.transition_instant
+                or outcome.outcome_root != terminal.checked_transition_outcome_root
+                or witness.attempt is not computation.attempt
+                or witness.subject is not subject
+                or structural_replace_receipt_root(witness.receipt) != outcome.receipt_root
+                or structural_replace_audit_root(witness.audit) != outcome.audit_root
+            ):
+                return _InstalledCheckedReplaceDisagreement(
+                    detail="Checked write does not join the installed member, source revision, or outcome",
+                    member_ref=member_ref,
+                )
+            output = outputs.pop(terminal.contribution_occurrence_root, None)
+            if (
+                output is None
+                or output.address != subject.target.address
+                or output.final_version.effective != terminal.transition_instant
+            ):
+                return _InstalledCheckedReplaceDisagreement(
+                    detail="Installed member lacks its exact Core output", member_ref=member_ref,
+                )
+            installed.append(
+                _InstalledCheckedReplaceWrite(
+                    source_read=read,
+                    source_occurrence=occurrence,
+                    receipt=witness.receipt,
+                    audit=witness.audit,
+                    terminal=terminal,
+                    output=output,
+                )
+            )
+        if applied:
+            return _InstalledCheckedReplaceDisagreement(detail="Checked write has no installed member")
+    if outputs:
+        return _InstalledCheckedReplaceDisagreement(detail="Core finish has unmatched checked contributions")
+    return tuple(installed)
 
 
 def aggregate_structural_stage(

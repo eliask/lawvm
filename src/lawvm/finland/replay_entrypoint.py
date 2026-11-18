@@ -108,6 +108,7 @@ from lawvm.finland.fi_substitutions_occurrence import (
     FI_DRAFT_TARGET_WORK_ID,
 )
 from lawvm.finland.replay_products import (
+    _receive_installed_checked_replace_writes,
     aggregate_canonical_op_stage,
     aggregate_structural_stage,
     FiSourceCompilationProduct,
@@ -794,6 +795,11 @@ def replay_xml(
             stages=tuple(signals.source_compilation_stages),
         )
         source_read_results = tuple(signals.source_read_results)
+        products._installed_checked_replace_writes = _receive_installed_checked_replace_writes(
+            products.verified_parent_receiving_subject,
+            signals.parent_receiving_check_result,
+            source_read_results,
+        )
         result = ReplayResult(
             ctx=plan.ctx,
             products=products,
