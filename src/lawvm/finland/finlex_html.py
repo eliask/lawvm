@@ -703,9 +703,7 @@ def fetch_html_oracle(
     """
     from lawvm.corpus_store import open_corpus_archive
     if cache_path is not None:
-        # Explicit override path: caller owns the archive lifecycle. The HTML
-        # cache writes into the corpus, so it must already be populated; open
-        # writable through the guard rather than creating a stub.
+        # An explicitly selected cache also needs to be an existing corpus.
         from lawvm.corpus_store import _archive_is_populated
         from farchive import Farchive
         from lawvm.corpus_store import CorpusArchiveMissingError
@@ -717,25 +715,24 @@ def fetch_html_oracle(
                 f"missing or an empty/stub archive; the HTML cache writes into the "
                 f"populated finlex corpus and will not create a stub."
             )
-        archive = Farchive(db_path, readonly=False)
+        archive = Farchive(db_path, readonly=not force_refresh)
     else:
-        archive, _path, _rule = open_corpus_archive("finlex.farchive", writable=True)
-    locator = _html_locator(year, num)
-    url = _finlex_html_url(year, num)
+        archive, _path, _rule = open_corpus_archive(
+            "finlex.farchive", writable=force_refresh
+        )
+    with archive:
+        locator = _html_locator(year, num)
+        cached = archive.get(locator)
+        if not force_refresh:
+            return cached
 
-    cached = archive.get(locator)
-    if not force_refresh:
-        return cached
+        _rate_limit()
+        html = _curl_fetch(_finlex_html_url(year, num))
+        if html is None:
+            return cached
 
-    # Live fetch — enforce rate limit
-    _rate_limit()
-    html = _curl_fetch(url)
-    if html is None:
-        return cached
-
-    # Store in archive and return
-    archive.store(locator, html, storage_class="html")
-    return html
+        archive.store(locator, html, storage_class="html")
+        return html
 
 
 def html_section_count(

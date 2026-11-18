@@ -1134,7 +1134,7 @@ def main(args: "argparse.Namespace") -> None:
         print(f"error: archive DB not found at {db_path}", file=sys.stderr)
         sys.exit(1)
 
-    with Farchive(db_path) as archive:
+    with Farchive(db_path, readonly=True) as archive:
         effect_feed_parse_rejections: list[dict[str, Any]] = []
         effects = load_effects_for_statute_from_archive(
             statute_id,

@@ -17,6 +17,7 @@ Usage (from LawVM/):
 import argparse
 import csv
 from collections import Counter
+from contextlib import closing
 import json
 import sys
 from pathlib import Path
@@ -112,8 +113,6 @@ def main() -> None:
     from farchive import Farchive
     from lawvm.uk_legislation.uk_prefetch import fetch_missing_for_statute
 
-    archive = Farchive(db_path)
-
     # Build list of statute IDs to process
     if args.statute:
         sids = [args.statute]
@@ -127,7 +126,6 @@ def main() -> None:
 
     if not sids:
         print("No statutes to process.", file=sys.stderr)
-        archive.close()
         sys.exit(0)
 
     if args.dry_run:
@@ -142,38 +140,39 @@ def main() -> None:
     blocking_event_rule_counts: Counter[str] = Counter()
     n_statute = len(sids)
 
-    for i, sid in enumerate(sids):
-        report = fetch_missing_for_statute(
-            sid,
-            archive,
-            delay=delay,
-            dry_run=args.dry_run,
-            verbose=args.verbose,
-            include_enacted=args.include_enacted_affecting,
-        )
-        fetched, cached, errors = report
-        total_fetched += fetched
-        total_cached += cached
-        total_errors += errors
-        events = list(getattr(report, "events", ()) or ())
-        total_events += len(events)
-        for event in events:
-            rule_id = str(event.get("rule_id") or "unknown")
-            event_rule_counts[rule_id] += 1
-            if bool(event.get("blocking", True)):
-                blocking_event_rule_counts[rule_id] += 1
-        if events_path and events:
-            with events_path.open("a", encoding="utf-8") as f:
-                for event in events:
-                    f.write(json.dumps(event, ensure_ascii=False) + "\n")
-
-        # Progress every 10 statutes
-        if args.verbose or (i + 1) % 10 == 0 or (i + 1) == n_statute:
-            print(
-                f"[{i+1}/{n_statute}] {sid}  "
-                f"fetched={fetched} cached={cached} errors={errors}  "
-                f"(total: fetched={total_fetched} cached={total_cached} errors={total_errors})"
+    with closing(Farchive(db_path, readonly=args.dry_run)) as archive:
+        for i, sid in enumerate(sids):
+            report = fetch_missing_for_statute(
+                sid,
+                archive,
+                delay=delay,
+                dry_run=args.dry_run,
+                verbose=args.verbose,
+                include_enacted=args.include_enacted_affecting,
             )
+            fetched, cached, errors = report
+            total_fetched += fetched
+            total_cached += cached
+            total_errors += errors
+            events = list(getattr(report, "events", ()) or ())
+            total_events += len(events)
+            for event in events:
+                rule_id = str(event.get("rule_id") or "unknown")
+                event_rule_counts[rule_id] += 1
+                if bool(event.get("blocking", True)):
+                    blocking_event_rule_counts[rule_id] += 1
+            if events_path and events:
+                with events_path.open("a", encoding="utf-8") as f:
+                    for event in events:
+                        f.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+            # Progress every 10 statutes
+            if args.verbose or (i + 1) % 10 == 0 or (i + 1) == n_statute:
+                print(
+                    f"[{i+1}/{n_statute}] {sid}  "
+                    f"fetched={fetched} cached={cached} errors={errors}  "
+                    f"(total: fetched={total_fetched} cached={total_cached} errors={total_errors})"
+                )
 
     print()
     print("=== Done ===")
@@ -196,8 +195,6 @@ def main() -> None:
     if events_path:
         print(f"Acquisition events:  {total_events}")
         print(f"Events JSONL:        {events_path}")
-
-    archive.close()
 
     if total_errors > 0:
         sys.exit(1)

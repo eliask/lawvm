@@ -8,10 +8,15 @@ CorpusArchiveMissingError and must never create a file on disk.
 """
 
 import ast
+import hashlib
 import os
+import shutil
 import sqlite3
+import subprocess
+import sys
+import zipfile
+from contextlib import closing
 from pathlib import Path
-from unittest.mock import Mock
 
 import pytest
 
@@ -112,22 +117,117 @@ def test_read_open_never_creates_file(tmp_path, monkeypatch):
 
 def test_schema_read_access_error_is_not_reported_as_version_zero(tmp_path, monkeypatch):
     path = tmp_path / "populated.farchive"
-    _make_populated_archive(path)
+    path.write_bytes(b"not an archive" * 100_000)
     monkeypatch.setenv("LAWVM_FARCHIVE_DB", str(path))
-    denied = sqlite3.OperationalError("unable to open database file")
-    connection = Mock(spec=sqlite3.Connection)
-    connection.execute.side_effect = denied
-    connect = Mock(return_value=connection)
-    monkeypatch.setattr(sqlite3, "connect", connect)
 
-    with pytest.raises(sqlite3.OperationalError) as caught:
+    with pytest.raises(sqlite3.DatabaseError) as caught:
         get_corpus_store()
 
-    assert caught.value is denied
-    assert "SCHEMA_VERSION" not in str(caught.value)
-    assert any(str(path.resolve()) in note for note in caught.value.__notes__)
-    connect.assert_called_once_with(path.resolve().as_uri() + "?mode=ro", uri=True)
-    connection.close.assert_called_once_with()
+    assert caught.value.sqlite_errorcode == sqlite3.SQLITE_NOTADB
+
+
+def _legacy_wal_archive(path: Path) -> None:
+    _make_populated_archive(path)
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+    assert not path.with_name(path.name + "-wal").exists()
+    assert not path.with_name(path.name + "-shm").exists()
+
+
+def test_open_sidecar_free_legacy_wal_on_read_only_storage(tmp_path, monkeypatch):
+    from lawvm.finland.finlex_html import fetch_html_oracle
+
+    directory = tmp_path / "read-only"
+    directory.mkdir()
+    path = directory / "finlex.farchive"
+    _legacy_wal_archive(path)
+    monkeypatch.setenv("LAWVM_FARCHIVE_DB", str(path))
+    before = set(directory.iterdir())
+    path.chmod(0o444)
+    directory.chmod(0o555)
+    try:
+        probe = directory / "probe"
+        try:
+            probe.touch()
+        except PermissionError:
+            pass
+        else:
+            probe.unlink()
+            pytest.skip("process can write to a directory with write permissions removed")
+        with pytest.raises(PermissionError), path.open("r+b"):
+            pass
+        # Verify this environment actually exposes the duplicate-open failure.
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as connection:
+            with pytest.raises(sqlite3.OperationalError):
+                connection.execute("SELECT name FROM sqlite_schema LIMIT 1").fetchone()
+
+        archive, resolved, rule = open_corpus_archive("finlex.farchive")
+        with archive:
+            assert resolved == path
+            assert "LAWVM_FARCHIVE_DB" in rule
+            payload = archive.get("finlex://sd/2002/738/fin/main.xml")
+            assert payload is not None
+            assert len(payload) == 2_000_000
+        assert fetch_html_oracle("2002", "738") is None
+        assert set(directory.iterdir()) == before
+    finally:
+        directory.chmod(0o755)
+        path.chmod(0o644)
+
+
+def test_completed_statute_zip_import_is_readable_from_main_file_after_exit(tmp_path, monkeypatch):
+    path = tmp_path / "legacy.farchive"
+    _legacy_wal_archive(path)
+    monkeypatch.setenv("LAWVM_FARCHIVE_DB", str(path))
+    source = tmp_path / "statute.zip"
+    entry = "akn/fi/act/statute/2099/1/fin@/main.xml"
+    payload = b"<akomaNtoso><act/></akomaNtoso>"
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr(zipfile.ZipInfo(entry, (2026, 11, 18, 12, 30, 0)), payload)
+
+    child = subprocess.run(
+        [
+            sys.executable, "-c",
+            """
+import os
+import sys
+from lawvm.corpus_store import open_corpus_archive
+from lawvm.tools.import_zip import import_statute_zip
+
+archive, _, _ = open_corpus_archive("finlex.farchive", writable=True)
+report = import_statute_zip(sys.argv[1], archive)
+assert report.total_imported == 1
+print("Import returned", flush=True)
+os._exit(0)
+""",
+            str(source),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert child.returncode == 0, child.stderr
+    assert child.stdout.splitlines() == ["Import returned"]
+
+    copy_dir = tmp_path / "independent"
+    copy_dir.mkdir()
+    copy = copy_dir / path.name
+    shutil.copyfile(path, copy)
+    monkeypatch.setenv("LAWVM_FARCHIVE_DB", str(copy))
+    archive, _, _ = open_corpus_archive("finlex.farchive")
+    locator = "finlex://sd/2099/1/fin/main.xml"
+    with archive:
+        assert archive.locators("finlex://sd/2099/%") == [locator]
+        span = archive.resolve(locator)
+        assert span is not None
+        assert span.digest == hashlib.sha256(payload).hexdigest()
+        assert archive.get(locator) == payload
+        assert span.last_metadata == {
+            "source_url": str(source),
+            "source_surface": "statute-zip",
+            "entry_name": entry,
+            "zip_entry_mtime": "2026-11-18T12:30:00+00:00",
+        }
 
 
 def test_readable_incompatible_schema_keeps_farchive_version_refusal(tmp_path, monkeypatch):
@@ -143,7 +243,7 @@ def test_readable_incompatible_schema_keeps_farchive_version_refusal(tmp_path, m
         connection.close()
     monkeypatch.setenv("LAWVM_FARCHIVE_DB", str(path))
 
-    with pytest.raises(RuntimeError, match="version 99 is incompatible"):
+    with pytest.raises(RuntimeError, match="schema version 99 is newer than supported version"):
         get_corpus_store()
 
 
@@ -151,7 +251,7 @@ def test_readable_incompatible_schema_keeps_farchive_version_refusal(tmp_path, m
 def test_pure_source_reader_never_creates_missing_archive(tmp_path, reader):
     missing = str(tmp_path / "missing.farchive")
 
-    with pytest.raises(sqlite3.OperationalError, match="unable to open database file"):
+    with pytest.raises(FileNotFoundError, match="missing[.]farchive"):
         if reader == "slice":
             from lawvm.finland.statute_ir_equivalence_slice import enumerate_slice_from_farchive
 

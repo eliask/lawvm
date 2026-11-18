@@ -229,7 +229,8 @@ def test_uk_effect_main_projects_table_carrier_witness_without_replay_authority(
     source_bytes = b"<source>" + (b"x" * 128) + b"</source>"
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -9123,7 +9124,8 @@ def test_uk_effects_json_records_available_source_parse_failures(
     malformed_xml = b"<Legislation>" + (b"x" * 128)
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self._db_path = str(path)
 
         def __enter__(self):
@@ -9377,7 +9379,8 @@ def test_uk_effects_main_limit_zero_json_summary_preserves_matched_count(
     ]
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -9461,7 +9464,8 @@ def test_uk_effects_text_splits_feed_observations_from_rejections(
     db_path.write_bytes(b"placeholder")
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -9583,7 +9587,8 @@ def test_uk_effects_main_candidate_only_classifies_before_limit(
     summarized: list[str] = []
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -9700,7 +9705,8 @@ def test_uk_effects_main_lowering_rule_filter_classifies_before_limit(
     summarized: list[str] = []
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -9817,7 +9823,8 @@ def test_uk_effects_main_fast_limit_stops_after_matching_diagnostic_rows(
     summarized: list[str] = []
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -10040,7 +10047,8 @@ def test_uk_effects_text_rows_expose_replay_applicability(monkeypatch, tmp_path,
     )
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -10541,7 +10549,8 @@ def test_uk_effects_evidence_jsonl_threads_applicability_regime(
     )
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -10671,7 +10680,8 @@ def test_uk_effects_evidence_jsonl_accepts_manual_compile_rule_filter(
     )
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -10801,7 +10811,8 @@ def test_uk_effects_evidence_jsonl_manual_rule_limit_stops_after_filtered_rows(
     summarized: list[str] = []
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -11337,7 +11348,8 @@ def test_uk_effect_main_json_threads_feed_and_source_rejections(
     )
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -11514,7 +11526,8 @@ def test_uk_effect_json_missing_effect_id_emits_typed_error_bundle(
     )
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -11634,7 +11647,8 @@ def test_uk_effect_json_records_available_source_parse_failures(
     )
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):

@@ -253,7 +253,7 @@ def main(args: "argparse.Namespace") -> None:
     sides = ["base", "oracle"] if side == "both" else [side]
 
     reports: list[dict[str, Any]] = []
-    with Farchive(db_path) as archive:
+    with Farchive(db_path, readonly=True) as archive:
         for which in sides:
             enacted = which == "base"
             url = _archive_url_for_statute(statute_id, pit_date=None, enacted=enacted)

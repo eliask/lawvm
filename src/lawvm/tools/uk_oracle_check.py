@@ -131,7 +131,7 @@ def oracle_check_uk_statute(
     lowering_rejections: list[dict[str, Any]] = []
     authority_rejections: list[dict[str, Any]] = []
 
-    with Farchive(resolved_db) as archive:
+    with Farchive(resolved_db, readonly=True) as archive:
         enacted_url = _archive_url_for_statute(statute_id, pit_date=None, enacted=True)
         base_bytes = archive.get(enacted_url)
         if base_bytes is None:

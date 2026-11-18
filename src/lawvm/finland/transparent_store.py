@@ -28,7 +28,7 @@ Usage:
     from lawvm.finland.transparent_store import TransparentCorpusStore
     from farchive import Farchive
 
-    archive = Farchive("data/finlex.farchive")
+    archive = Farchive("data/finlex.farchive", readonly=True)
     store = TransparentCorpusStore(archive)
     xml = store.read_oracle("2002/738")
 

@@ -1874,7 +1874,8 @@ def test_fetch_uk_affecting_acts_main_uses_farchive(monkeypatch, tmp_path) -> No
 
     calls: dict[str, object] = {}
 
-    def fake_farchive(path: Path) -> DummyArchive:
+    def fake_farchive(path: Path, *, readonly: bool) -> DummyArchive:
+        assert not readonly
         archive = DummyArchive(path)
         calls["archive_path"] = Path(path)
         calls["archive_obj"] = archive
@@ -1933,7 +1934,8 @@ def test_fetch_uk_affecting_acts_writes_acquisition_events_jsonl(monkeypatch, tm
         def close(self) -> None:
             self.closed = True
 
-    def fake_farchive(path: Path) -> DummyArchive:
+    def fake_farchive(path: Path, *, readonly: bool) -> DummyArchive:
+        assert not readonly
         return DummyArchive(path)
 
     fake_farchive_module = types.ModuleType("farchive")
@@ -2009,7 +2011,8 @@ def test_uk_fetch_affecting_text_prints_acquisition_event_rules(monkeypatch, tmp
         def close(self) -> None:
             self.closed = True
 
-    def fake_farchive(path: Path) -> DummyArchive:
+    def fake_farchive(path: Path, *, readonly: bool) -> DummyArchive:
+        assert not readonly
         return DummyArchive(path)
 
     fake_farchive_module = types.ModuleType("farchive")

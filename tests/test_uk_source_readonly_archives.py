@@ -2,7 +2,6 @@
 
 import argparse
 import cProfile
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -17,7 +16,7 @@ def test_uk_source_reader_does_not_create_missing_archive(
     path = tmp_path / "missing.farchive"
     monkeypatch.setattr(uk_anchor_manifest, "_default_db", lambda: path)
     monkeypatch.setenv("LAWVM_UK_LEGISLATION_FARCHIVE_DB", str(path))
-    with pytest.raises(sqlite3.OperationalError, match="unable to open database file"):
+    with pytest.raises(FileNotFoundError, match="missing[.]farchive"):
         if reader == "profile":
             from lawvm.tools.profile import _run_profiled_uk_statute_replay
 

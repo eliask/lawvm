@@ -2997,8 +2997,8 @@ def test_uk_candidates_full_text_reports_saved_bench_rejection_rules(
     )
 
     class FakeArchive:
-        def __init__(self, _path: str) -> None:
-            pass
+        def __init__(self, _path: str, *, readonly: bool) -> None:
+            assert readonly
 
         def __enter__(self) -> "FakeArchive":
             return self
@@ -3112,8 +3112,8 @@ def test_uk_candidates_full_mode_exports_manual_compile_evidence_jsonl(
     )
 
     class FakeArchive:
-        def __init__(self, _path: str) -> None:
-            pass
+        def __init__(self, _path: str, *, readonly: bool) -> None:
+            assert readonly
 
         def __enter__(self) -> "FakeArchive":
             return self
@@ -3315,8 +3315,8 @@ def test_uk_candidates_manual_compile_evidence_jsonl_can_export_frontend_candida
     )
 
     class FakeArchive:
-        def __init__(self, _path: str) -> None:
-            pass
+        def __init__(self, _path: str, *, readonly: bool) -> None:
+            assert readonly
 
         def __enter__(self) -> "FakeArchive":
             return self
@@ -3589,8 +3589,8 @@ def test_uk_candidates_fast_residual_only_keeps_source_unavailable_rows(
     )
 
     class FakeArchive:
-        def __init__(self, _path: str) -> None:
-            pass
+        def __init__(self, _path: str, *, readonly: bool) -> None:
+            assert readonly
 
         def __enter__(self) -> "FakeArchive":
             return self
@@ -3706,8 +3706,8 @@ def test_uk_candidates_fast_residual_only_keeps_source_unavailable_without_candi
     )
 
     class FakeArchive:
-        def __init__(self, _path: str) -> None:
-            pass
+        def __init__(self, _path: str, *, readonly: bool) -> None:
+            assert readonly
 
         def __enter__(self) -> "FakeArchive":
             return self
@@ -3814,8 +3814,8 @@ def test_uk_candidates_fast_residual_only_keeps_budget_skipped_rows_without_cand
     )
 
     class FakeArchive:
-        def __init__(self, _path: str) -> None:
-            pass
+        def __init__(self, _path: str, *, readonly: bool) -> None:
+            assert readonly
 
         def __enter__(self) -> "FakeArchive":
             return self
@@ -3933,8 +3933,8 @@ def test_uk_candidates_residual_analysis_uses_saved_replay_regime(
     effect_modes: list[str] = []
 
     class FakeArchive:
-        def __init__(self, _path: str) -> None:
-            pass
+        def __init__(self, _path: str, *, readonly: bool) -> None:
+            assert readonly
 
         def __enter__(self) -> "FakeArchive":
             return self
@@ -4122,8 +4122,8 @@ def test_uk_candidates_residual_analysis_exceptions_are_row_local(
     )
 
     class FakeArchive:
-        def __init__(self, _path: str) -> None:
-            pass
+        def __init__(self, _path: str, *, readonly: bool) -> None:
+            assert readonly
 
         def __enter__(self) -> "FakeArchive":
             return self

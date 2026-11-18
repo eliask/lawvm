@@ -109,13 +109,14 @@ def sync_fi_proposals(
         )
         result["ingest_run"] = run
 
+        status = "complete" if run.completed else "incomplete"
         print(
-            f"  Acquisition complete: added={run.added:,} skipped={run.skipped:,} "
+            f"  Acquisition {status}: added={run.added:,} skipped={run.skipped:,} "
             f"failed={run.failed:,}",
             file=sys.stderr,
         )
 
-        if strict and run.failures and run.failed > 0:
+        if not run.completed:
             print("STRICT MODE: aborting after acquisition failure.", file=sys.stderr)
             sys.exit(1)
 

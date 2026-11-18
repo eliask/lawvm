@@ -4270,7 +4270,7 @@ def main(args: "argparse.Namespace") -> None:
 
             report_rows: list[dict[str, Any]] = []
             residual_rows_analyzed = 0
-            with Farchive(db_path) as archive:
+            with Farchive(db_path, readonly=True) as archive:
                 for r in frontier:
                     parse_rejections: list[dict[str, Any]] = []
                     effect_selection_observations: list[dict[str, Any]] = []
@@ -4993,7 +4993,7 @@ def main(args: "argparse.Namespace") -> None:
     report_rows: list[dict[str, Any]] = []
     manual_compile_evidence_rows: list[dict[str, Any]] = []
     residual_rows_analyzed = 0
-    with Farchive(db_path) as archive:
+    with Farchive(db_path, readonly=True) as archive:
         for r in frontier:
             parse_rejections = []
             effect_selection_observations: list[dict[str, Any]] = []

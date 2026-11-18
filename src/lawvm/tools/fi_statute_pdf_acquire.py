@@ -447,10 +447,11 @@ def run_acquisition(
     )
 
     Path(acquired_path).parent.mkdir(parents=True, exist_ok=True)
-    finlex_fa = Farchive(finlex_path, readonly=True)
-    acquired_fa = Farchive(acquired_path)
     timer: list[float] = [0.0]
-    try:
+    with (
+        Farchive(finlex_path, readonly=True) as finlex_fa,
+        Farchive(acquired_path, readonly=False) as acquired_fa,
+    ):
         for idx, (year, number) in enumerate(sample, start=1):
             manifest.items.append(
                 acquire_one(
@@ -465,9 +466,6 @@ def run_acquisition(
                     f"unavailable={c[OUTCOME_UNAVAILABLE]} error={c[OUTCOME_ERROR]}",
                     flush=True,
                 )
-    finally:
-        finlex_fa.close()
-        acquired_fa.close()
     return manifest
 
 

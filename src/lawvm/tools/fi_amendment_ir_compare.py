@@ -1256,7 +1256,7 @@ def compare_statute(
         xml_ast = _xml_ast_from_bytes(xml_data, loc.sid)
     except XmlIncompleteError as exc:
         return CompareResult(loc.sid, loc.lang, "xml_frame_only", (), 0, 0, str(exc))
-    except (AmendmentIrCompareError, sqlite3.Error) as exc:
+    except (AmendmentIrCompareError, FileNotFoundError, sqlite3.Error) as exc:
         return CompareResult(loc.sid, loc.lang, "error", (), 0, 0, str(exc))
 
     xml_flat = flatten_clause_ast(xml_ast)

@@ -175,7 +175,7 @@ def project_he_branch_ops(
         print(f"ERROR: farchive not found: {farchive_path}", file=sys.stderr)
         sys.exit(1)
 
-    farchive = Farchive(str(fa_path))
+    farchive = Farchive(str(fa_path), readonly=True)
 
     # Collect all fin@ main.xml locators
     locators: list[str] = []

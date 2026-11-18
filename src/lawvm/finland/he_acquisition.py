@@ -49,7 +49,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, UTC
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from lxml import etree
 
@@ -57,6 +57,9 @@ from lawvm.core.archive_safety import ArchiveMemberTooLarge, safe_zip_read
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.pdf_blob_guard import classify_pdf_blob
+
+if TYPE_CHECKING:
+    from farchive import Farchive
 
 # ---------------------------------------------------------------------------
 # AKN / Finlex namespace constants
@@ -188,6 +191,7 @@ class HEIngestRun:
     failed: int = 0
     failures: list[HEAcquisitionFailure] | None = None
     disagreements: list[HEMetadataDisagreement] | None = None
+    completed: bool = False
 
     def __post_init__(self) -> None:
         if self.failures is None:
@@ -1091,33 +1095,26 @@ def _read_he_group(
 def _store_he_group(
     *,
     read_result: _HEReadResult,
-    farchive: Any,
-    ingest_timestamp: datetime,
+    farchive: Farchive | None,
+    run: HEIngestRun,
     incremental: bool,
-    dry_run: bool,
-) -> tuple[int, int]:
-    """Phase 2: write blobs to farchive (main thread only).
-
-    Returns (added, skipped).
-    """
-    added = 0
-    skipped = 0
+) -> None:
+    """Account for each blob as its write or skip succeeds."""
     for blob in read_result.blobs:
         if incremental and farchive is not None:
             span = farchive.resolve(blob.locator)
             if span is not None:
-                skipped += 1
+                run.skipped += 1
                 continue
-        if not dry_run and farchive is not None:
+        if farchive is not None:
             farchive.store(
                 blob.locator,
                 blob.data,
                 storage_class=blob.storage_class,
                 metadata=blob.meta_dict,
-                observed_at=ingest_timestamp,
+                observed_at=run.ingest_timestamp,
             )
-        added += 1
-    return added, skipped
+        run.added += 1
 
 
 # ---------------------------------------------------------------------------
@@ -1125,7 +1122,7 @@ def _store_he_group(
 # ---------------------------------------------------------------------------
 
 
-def _store_ingest_run(farchive: Any, run: HEIngestRun) -> None:
+def _store_ingest_run(farchive: Farchive, run: HEIngestRun) -> None:
     """Store ingest run provenance as a JSON blob in the farchive."""
     assert run.failures is not None
     assert run.disagreements is not None
@@ -1136,6 +1133,7 @@ def _store_ingest_run(farchive: Any, run: HEIngestRun) -> None:
         "ingest_timestamp": run.ingest_timestamp.isoformat(),
         "worker_count": run.worker_count,
         "stream_mode": run.stream_mode,
+        "completed": run.completed,
         "added": run.added,
         "updated": run.updated,
         "skipped": run.skipped,
@@ -1237,7 +1235,6 @@ def acquire_fi_proposals(
     -------
     HEIngestRun with provenance, counts, failures, and disagreements.
     """
-    import os
     from farchive import Farchive
 
     if source is None:
@@ -1285,8 +1282,6 @@ def acquire_fi_proposals(
         validate_farchive_create_path(
             Path(dest), explicit_env=dest_explicit_env
         )
-    farchive: Any = None if dry_run else Farchive(dest)
-
     run = HEIngestRun(
         source_uri=source,
         source_zip_sha256=source_sha256,
@@ -1305,6 +1300,8 @@ def acquire_fi_proposals(
     # present to enable future optimization once we have a thread-safe zip
     # reader or per-HE file caching. Current throughput is zip I/O bound.
     zip_lock = threading.Lock()
+    abort_requested = False
+    farchive = None if dry_run else Farchive(dest, readonly=False)
 
     try:
         with _open_zip_for_ingest(
@@ -1354,41 +1351,38 @@ def acquire_fi_proposals(
                     )
 
             done = 0
-            abort_requested = False
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 futures = {pool.submit(_phase1_read, g): g for g in groups}
                 for future in as_completed(futures):
                     group = futures[future]
                     read_result = future.result()
 
-                    # Phase 2: farchive I/O in main thread
-                    n_added, n_skipped = _store_he_group(
-                        read_result=read_result,
-                        farchive=farchive,
-                        ingest_timestamp=ingest_timestamp,
-                        incremental=incremental,
-                        dry_run=dry_run,
-                    )
-
                     assert run.failures is not None
                     assert run.disagreements is not None
-                    run.added += n_added
-                    run.skipped += n_skipped
                     run.failures.extend(read_result.failures)
                     run.disagreements.extend(read_result.disagreements)
                     if read_result.failures:
                         run.failed += 1
 
+                    added_before, skipped_before = run.added, run.skipped
+                    _store_he_group(
+                        read_result=read_result,
+                        farchive=farchive,
+                        run=run,
+                        incremental=incremental,
+                    )
+
                     done += 1
                     if verbose or (done % _PROGRESS_INTERVAL == 0):
                         print(
                             f"  [{done}/{total}] HE {group.year}/{group.number} "
-                            f"added={n_added} skipped={n_skipped} "
+                            f"added={run.added - added_before} "
+                            f"skipped={run.skipped - skipped_before} "
                             f"failures={len(read_result.failures)}",
                             file=sys.stderr,
                         )
 
-                    if strict and read_result.failures and not abort_requested:
+                    if strict and read_result.failures:
                         abort_requested = True
                         pool.shutdown(wait=False, cancel_futures=True)
                         print(
@@ -1398,10 +1392,23 @@ def acquire_fi_proposals(
                         )
                         break
 
+    except BaseException as acquisition_error:
+        # Record partial progress on interruption as well as ordinary errors.
+        # If progress cannot be stored, retain the acquisition error and its traceback.
+        if farchive is not None:
+            try:
+                _store_ingest_run(farchive, run)
+            except BaseException as progress_error:
+                acquisition_error.add_note(
+                    f"Could not store incomplete HE ingest progress: {progress_error!r}"
+                )
+        raise
+    else:
+        run.completed = not abort_requested
+        if farchive is not None:
+            _store_ingest_run(farchive, run)
     finally:
         if farchive is not None:
-            if not dry_run:
-                _store_ingest_run(farchive, run)
             farchive.close()
 
     return run
@@ -1459,7 +1466,7 @@ def main(args: argparse.Namespace) -> None:
     assert run.failures is not None
     assert run.disagreements is not None
 
-    print("\nIngest complete:", file=sys.stderr)
+    print("\nIngest complete:" if run.completed else "\nIngest incomplete:", file=sys.stderr)
     print(f"  Source:        {run.source_uri}", file=sys.stderr)
     print(f"  SHA256:        {run.source_zip_sha256}", file=sys.stderr)
     print(f"  Added:         {run.added:,}", file=sys.stderr)
@@ -1493,5 +1500,5 @@ def main(args: argparse.Namespace) -> None:
         if len(run.disagreements) > 10:
             print(f"  ... and {len(run.disagreements) - 10} more", file=sys.stderr)
 
-    if strict and run.failures:
+    if not run.completed:
         sys.exit(1)

@@ -8,7 +8,8 @@ import sys
 import threading
 import time
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
@@ -130,61 +131,58 @@ class Phase2FetchResult:
 def phase1_discover(db_path: Path, parts: list[str], delay: float) -> dict[str, list[str]]:
     """Discover all aktViide ids by crawling RT publication feeds."""
     from farchive import Farchive
-    archive = Farchive(db_path)
     print("\n=== Phase 1: Discover acts from publication feeds ===")
     print(f"  Parts: {', '.join(_RT_PART_NAMES.get(p, f'rtOsaId={p}') for p in parts)}")
 
-    master_xml = archive.get(_MASTER_FEED)
-    if master_xml is None or len(master_xml) < 1000:
-        print("  Fetching master feed...", end=" ", flush=True)
-        master_xml = _farchive_get_or_fetch(archive, _MASTER_FEED, max_age_hours=24)
-        print(f"{len(master_xml):,} bytes" if master_xml else "FAILED")
+    with Farchive(db_path, readonly=False) as archive:
+        master_xml = archive.get(_MASTER_FEED)
+        if master_xml is None or len(master_xml) < 1000:
+            print("  Fetching master feed...", end=" ", flush=True)
+            master_xml = _farchive_get_or_fetch(archive, _MASTER_FEED, max_age_hours=24)
+            print(f"{len(master_xml):,} bytes" if master_xml else "FAILED")
 
-    if not master_xml:
-        print("  ERROR: Could not fetch master feed", file=sys.stderr)
-        archive.close()
-        return {}
+        if not master_xml:
+            print("  ERROR: Could not fetch master feed", file=sys.stderr)
+            return {}
 
-    master_text = master_xml.decode("utf-8", errors="replace")
-    daily_feeds: list[tuple[str, str]] = []
-    for match in re.finditer(
-        r"ilmumised_tulemus\.html\?kpv=([^&]+)&amp;rtOsaId=(\d+)",
-        master_text,
-    ):
-        date_str, osa_id = match.group(1), match.group(2)
-        if osa_id in parts:
-            daily_feeds.append((date_str, osa_id))
+        master_text = master_xml.decode("utf-8", errors="replace")
+        daily_feeds: list[tuple[str, str]] = []
+        for match in re.finditer(
+            r"ilmumised_tulemus\.html\?kpv=([^&]+)&amp;rtOsaId=(\d+)",
+            master_text,
+        ):
+            date_str, osa_id = match.group(1), match.group(2)
+            if osa_id in parts:
+                daily_feeds.append((date_str, osa_id))
 
-    print(f"  Daily feeds to process: {len(daily_feeds)}")
+        print(f"  Daily feeds to process: {len(daily_feeds)}")
 
-    acts_by_part: dict[str, list[str]] = {part: [] for part in parts}
-    cached = 0
-    fetched = 0
-    for idx, (date_str, osa_id) in enumerate(daily_feeds):
-        feed_url = f"{_DAILY_FEED}?kpv={date_str}&rtOsaId={osa_id}"
-        feed_xml = archive.get(feed_url)
-        if feed_xml is None:
-            feed_xml = _farchive_get_or_fetch(archive, feed_url, max_age_hours=float("inf"))
-            fetched += 1
-            if delay and fetched % 10 == 0:
-                time.sleep(delay)
-        else:
-            cached += 1
+        acts_by_part: dict[str, list[str]] = {part: [] for part in parts}
+        cached = 0
+        fetched = 0
+        for idx, (date_str, osa_id) in enumerate(daily_feeds):
+            feed_url = f"{_DAILY_FEED}?kpv={date_str}&rtOsaId={osa_id}"
+            feed_xml = archive.get(feed_url)
+            if feed_xml is None:
+                feed_xml = _farchive_get_or_fetch(archive, feed_url, max_age_hours=float("inf"))
+                fetched += 1
+                if delay and fetched % 10 == 0:
+                    time.sleep(delay)
+            else:
+                cached += 1
 
-        if feed_xml:
-            text = feed_xml.decode("utf-8", errors="replace")
-            for aid in re.findall(r"riigiteataja\.ee/akt/(\d+)", text):
-                acts_by_part[osa_id].append(aid)
+            if feed_xml:
+                text = feed_xml.decode("utf-8", errors="replace")
+                for aid in re.findall(r"riigiteataja\.ee/akt/(\d+)", text):
+                    acts_by_part[osa_id].append(aid)
 
-        if (idx + 1) % 500 == 0:
-            total_acts = sum(len(values) for values in acts_by_part.values())
-            print(
-                f"  {idx + 1}/{len(daily_feeds)} feeds ({cached} cached, {fetched} fetched, "
-                f"{total_acts:,} acts found)...",
-                file=sys.stderr,
-            )
-
-    archive.close()
+            if (idx + 1) % 500 == 0:
+                total_acts = sum(len(values) for values in acts_by_part.values())
+                print(
+                    f"  {idx + 1}/{len(daily_feeds)} feeds ({cached} cached, {fetched} fetched, "
+                    f"{total_acts:,} acts found)...",
+                    file=sys.stderr,
+                )
 
     total = sum(len(values) for values in acts_by_part.values())
     for part in acts_by_part:
@@ -208,90 +206,93 @@ def phase2_fetch(
     print(f"\n=== Phase 2: Fetch {len(acts):,} act XMLs ===")
     print(f"    workers={workers}  delay={delay}s  db={db_path}")
 
-    archive = Farchive(db_path)
     uncached: list[str] = []
     cached = 0
-    for aid in acts:
-        url = f"{_BASE_URL}/akt/{aid}.xml"
-        if archive.get(url) is not None:
-            cached += 1
-        else:
-            uncached.append(aid)
-    archive.close()
+    with closing(Farchive(db_path, readonly=db_path.exists())) as archive:
+        for aid in acts:
+            url = f"{_BASE_URL}/akt/{aid}.xml"
+            if archive.get(url) is not None:
+                cached += 1
+            else:
+                uncached.append(aid)
 
     print(f"  Already cached: {cached:,}, need to fetch: {len(uncached):,}")
     if not uncached:
         print("  Nothing to fetch.")
         return Phase2FetchResult(cached=cached, fetched=0, failed=0)
 
-    local = threading.local()
     lock = threading.Lock()
-    stats = {"fetched": 0, "failed": 0}
+    remaining = iter(uncached)
+    fetched = 0
     failures: list[EECorpusFailure] = []
 
-    def _fetch_one(aid: str) -> tuple[str, bool, EECorpusFailure | None]:
-        if not hasattr(local, "archive"):
-            from farchive import Farchive as _Farchive
-            local.archive = _Farchive(db_path)
+    def _fetch_one(archive: Farchive, aid: str) -> EECorpusFailure | None:
         url = f"{_BASE_URL}/akt/{aid}.xml"
         try:
-            data = _farchive_get_or_fetch(local.archive, url, max_age_hours=float("inf"))
+            data = _farchive_get_or_fetch(archive, url, max_age_hours=float("inf"))
             if data and len(data) > 100:
-                with lock:
-                    stats["fetched"] += 1
                 if delay:
                     time.sleep(delay)
-                return aid, True, None
-            failure = EECorpusFailure(
+                return None
+            return EECorpusFailure(
                 item_id=aid,
                 stage="fetch_empty_response",
                 detail="archive fetch returned no usable XML payload",
                 rule_id="lawvm_ee_corpus_fetch_empty",
             )
-            with lock:
-                stats["failed"] += 1
-            return aid, False, failure
         except Exception as exc:
-            failure = EECorpusFailure(
+            return EECorpusFailure(
                 item_id=aid,
                 stage="fetch_worker",
                 detail=f"{type(exc).__name__}: {exc}",
                 rule_id="lawvm_ee_corpus_fetch_failed",
             )
-            with lock:
-                stats["failed"] += 1
-            return aid, False, failure
+
+    def _fetch_remaining() -> None:
+        nonlocal fetched
+        # SQLite connections must be closed in the thread that opened them.
+        with closing(Farchive(db_path, readonly=False)) as archive:
+            while True:
+                with lock:
+                    aid = next(remaining, None)
+                if aid is None:
+                    return
+                failure = _fetch_one(archive, aid)
+                with lock:
+                    if failure is None:
+                        fetched += 1
+                    else:
+                        failures.append(failure)
+                    done = fetched + len(failures)
+                    if done % 200 == 0:
+                        print(
+                            f"  {done}/{len(uncached)}: {fetched} fetched, "
+                            f"{len(failures)} failed",
+                            file=sys.stderr,
+                        )
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {pool.submit(_fetch_one, aid): aid for aid in uncached}
-        for idx, future in enumerate(as_completed(futures)):
-            _aid, _ok, failure = future.result()
-            if failure is not None:
-                failures.append(failure)
-            if (idx + 1) % 200 == 0:
-                with lock:
-                    fetched = stats["fetched"]
-                    failed = stats["failed"]
-                print(f"  {idx + 1}/{len(uncached)}: {fetched} fetched, {failed} failed", file=sys.stderr)
+        futures = [pool.submit(_fetch_remaining) for _ in range(min(workers, len(uncached)))]
+        for future in futures:
+            future.result()
 
-    print(f"\n  Phase 2 complete: {cached:,} cached, {stats['fetched']:,} fetched, {stats['failed']:,} failed")
-    archive = Farchive(db_path)
-    archive_stats = archive.stats()
+    print(f"\n  Phase 2 complete: {cached:,} cached, {fetched:,} fetched, {len(failures):,} failed")
+    with closing(Farchive(db_path, readonly=True)) as archive:
+        archive_stats = archive.stats()
     raw_mb = archive_stats.total_raw_bytes / 1e6
     stored_mb = archive_stats.total_stored_bytes / 1e6
     print(
         f"  Archive: {archive_stats.locator_count:,} URLs, {archive_stats.blob_count:,} blobs, "
         f"{raw_mb:.1f} MB raw, {stored_mb:.1f} MB stored"
     )
-    archive.close()
     if failures:
         print(f"  Fetch failures retained: {len(failures)}", file=sys.stderr)
         for failure in failures:
             print(json.dumps(failure.to_dict(), ensure_ascii=False), file=sys.stderr)
     return Phase2FetchResult(
         cached=cached,
-        fetched=stats["fetched"],
-        failed=stats["failed"],
+        fetched=fetched,
+        failed=len(failures),
         failures=tuple(failures),
     )
 
@@ -769,7 +770,7 @@ def run_curate(args: "argparse.Namespace") -> None:
     notes_path = Path(getattr(args, "output_notes", "") or _OUT_NOTES)
     include_decrees = not getattr(args, "laws_only", False)
 
-    archive = open_rt_archive(db_path)
+    archive = open_rt_archive(db_path, readonly=True)
     try:
         groups = build_index(archive)
         print(f"\nSelecting pairs (include_decrees={include_decrees})...")
@@ -817,7 +818,7 @@ def run_replayable(args: "argparse.Namespace") -> None:
     notes_path = Path(getattr(args, "output_notes", "") or _REPLAYABLE_NOTES)
     include_decrees = not getattr(args, "laws_only", False)
 
-    archive = open_rt_archive(db_path)
+    archive = open_rt_archive(db_path, readonly=True)
     try:
         groups = build_index(archive)
         print(f"\nSelecting all consecutive replayable pairs (include_decrees={include_decrees})...")
@@ -880,7 +881,7 @@ def run_current(args: "argparse.Namespace") -> None:
     notes_path = Path(getattr(args, "output_notes", "") or _CURRENT_NOTES)
     include_decrees = not getattr(args, "laws_only", False)
 
-    archive = open_rt_archive(db_path)
+    archive = open_rt_archive(db_path, readonly=True)
     try:
         groups = build_index(archive)
         print(f"\nSelecting current replayable amended pairs (include_decrees={include_decrees})...")
@@ -943,7 +944,7 @@ def run_stats(args: "argparse.Namespace") -> None:
         raise SystemExit(1)
 
     from farchive import Farchive
-    archive = Farchive(db_path)
+    archive = Farchive(db_path, readonly=True)
     failures: list[EECorpusFailure] = []
     try:
         conn = archive._conn

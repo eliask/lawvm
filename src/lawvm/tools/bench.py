@@ -18,7 +18,7 @@ Per-run per-statute results saved to LawVM/data/bench_runs/.
 """
 
 from collections import Counter
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
 from datetime import date, datetime, UTC
 import csv
@@ -7122,62 +7122,61 @@ def _warm_oracle(sids: list[str], *, force: bool = False) -> int:
     """
     from lawvm.corpus_store import get_corpus_store
 
-    cs = get_corpus_store()
-
-    try:
-        from lawvm.finland.transparent_store import TransparentCorpusStore
-    except ImportError:
-        print("  --warm-oracle: TransparentCorpusStore module not available — skipped.")
-        return 0
-
-    if not isinstance(cs, TransparentCorpusStore):
-        print(
-            "  --warm-oracle requires TransparentCorpusStore "
-            "(ensure data/finlex.farchive exists)"
-        )
-        return 0
-
-    # Use the oracle path index for a fast existence check instead of
-    # reading each oracle XML individually (which is extremely slow for
-    # large corpora — each read_oracle() parses the full XML).
-    try:
-        oracle_index = cs.oracle_path_index()
-        missing = [s for s in sids if s not in oracle_index]
-    except Exception as exc:
-        # Fallback: check each statute individually (slow path)
-        failure = BenchBoundaryFailure(
-            stage="warm_oracle_index",
-            detail=f"{type(exc).__name__}: {exc}",
-            rule_id="lawvm_bench_warm_oracle_index_failed",
-        )
-        print(f"  {json.dumps(failure.to_dict(), ensure_ascii=False)}", file=sys.stderr)
-        missing = [s for s in sids if cs.read_oracle(s) is None]
-
-    if not missing:
-        print(f"  All {len(sids)} statutes already have cached oracle entries.")
-        return 0
-
-    print(f"  Warming {len(missing)} statutes with missing oracle cache entries...")
-    fetched = 0
-    for i, sid in enumerate(missing, 1):
+    with closing(get_corpus_store()) as cs:
         try:
-            data = cs.refresh(sid, force=force)
-            if data is not None:
-                fetched += 1
-        except (NameError, TypeError, AttributeError):
-            raise  # programming bugs — fail loud
+            from lawvm.finland.transparent_store import TransparentCorpusStore
+        except ImportError:
+            print("  --warm-oracle: TransparentCorpusStore module not available — skipped.")
+            return 0
+
+        if not isinstance(cs, TransparentCorpusStore):
+            print(
+                "  --warm-oracle requires TransparentCorpusStore "
+                "(ensure data/finlex.farchive exists)"
+            )
+            return 0
+
+        # Use the oracle path index for a fast existence check instead of
+        # reading each oracle XML individually (which is extremely slow for
+        # large corpora — each read_oracle() parses the full XML).
+        try:
+            oracle_index = cs.oracle_path_index()
+            missing = [s for s in sids if s not in oracle_index]
         except Exception as exc:
+            # Fallback: check each statute individually (slow path)
             failure = BenchBoundaryFailure(
-                stage="warm_oracle_refresh",
-                statute_id=sid,
+                stage="warm_oracle_index",
                 detail=f"{type(exc).__name__}: {exc}",
-                rule_id="lawvm_bench_warm_oracle_refresh_failed",
+                rule_id="lawvm_bench_warm_oracle_index_failed",
             )
             print(f"  {json.dumps(failure.to_dict(), ensure_ascii=False)}", file=sys.stderr)
-        if i % 20 == 0 or i == len(missing):
-            print(f"    [{i}/{len(missing)}] {fetched} fetched")
+            missing = [s for s in sids if cs.read_oracle(s) is None]
 
-    return fetched
+        if not missing:
+            print(f"  All {len(sids)} statutes already have cached oracle entries.")
+            return 0
+
+        print(f"  Warming {len(missing)} statutes with missing oracle cache entries...")
+        fetched = 0
+        for i, sid in enumerate(missing, 1):
+            try:
+                data = cs.refresh(sid, force=force)
+                if data is not None:
+                    fetched += 1
+            except (NameError, TypeError, AttributeError):
+                raise  # programming bugs — fail loud
+            except Exception as exc:
+                failure = BenchBoundaryFailure(
+                    stage="warm_oracle_refresh",
+                    statute_id=sid,
+                    detail=f"{type(exc).__name__}: {exc}",
+                    rule_id="lawvm_bench_warm_oracle_refresh_failed",
+                )
+                print(f"  {json.dumps(failure.to_dict(), ensure_ascii=False)}", file=sys.stderr)
+            if i % 20 == 0 or i == len(missing):
+                print(f"    [{i}/{len(missing)}] {fetched} fetched")
+
+        return fetched
 
 
 def _warm_sources(sids: list[str]) -> int:
@@ -7192,56 +7191,55 @@ def _warm_sources(sids: list[str]) -> int:
     from lawvm.corpus_store import statute_url
     from lawvm.finland.amendment_selection import amendment_children_by_parent as _amendment_children_by_parent
 
-    cs = get_corpus_store()
-
-    try:
-        from lawvm.finland.transparent_store import TransparentCorpusStore
-    except ImportError:
-        print("  source preflight: TransparentCorpusStore module not available — skipped.")
-        return 0
-
-    if not isinstance(cs, TransparentCorpusStore):
-        return 0
-
-    children = _amendment_children_by_parent()
-    required_ids = set(sids)
-    for sid in sids:
-        required_ids.update(children.get(sid, ()))
-
-    missing: list[str] = []
-    for sid in sorted(required_ids):
-        url = statute_url(sid)
-        # Check primary archive (source/amendment XMLs live under finlex://sd/... locators)
-        _get = getattr(cs._archive, "get", None) or getattr(cs._archive, "get_latest", None)
-        if _get is not None and _get(url) is not None:
-            continue
-        missing.append(sid)
-
-    if not missing:
-        print(f"  All {len(required_ids)} source/amendment XMLs already exist in cache.")
-        return 0
-
-    print(f"  Warming {len(missing)} missing source/amendment XMLs...")
-    fetched = 0
-    for i, sid in enumerate(missing, 1):
+    with closing(get_corpus_store()) as cs:
         try:
-            data = cs.refresh_source(sid)
-            if data is not None:
-                fetched += 1
-        except (NameError, TypeError, AttributeError):
-            raise  # programming bugs — fail loud
-        except Exception as exc:
-            failure = BenchBoundaryFailure(
-                stage="warm_source_refresh",
-                statute_id=sid,
-                detail=f"{type(exc).__name__}: {exc}",
-                rule_id="lawvm_bench_warm_source_refresh_failed",
-            )
-            print(f"  {json.dumps(failure.to_dict(), ensure_ascii=False)}", file=sys.stderr)
-        if i % 20 == 0 or i == len(missing):
-            print(f"    [{i}/{len(missing)}] {fetched} fetched")
+            from lawvm.finland.transparent_store import TransparentCorpusStore
+        except ImportError:
+            print("  source preflight: TransparentCorpusStore module not available — skipped.")
+            return 0
 
-    return fetched
+        if not isinstance(cs, TransparentCorpusStore):
+            return 0
+
+        children = _amendment_children_by_parent()
+        required_ids = set(sids)
+        for sid in sids:
+            required_ids.update(children.get(sid, ()))
+
+        missing: list[str] = []
+        for sid in sorted(required_ids):
+            url = statute_url(sid)
+            # Check primary archive (source/amendment XMLs live under finlex://sd/... locators)
+            _get = getattr(cs._archive, "get", None) or getattr(cs._archive, "get_latest", None)
+            if _get is not None and _get(url) is not None:
+                continue
+            missing.append(sid)
+
+        if not missing:
+            print(f"  All {len(required_ids)} source/amendment XMLs already exist in cache.")
+            return 0
+
+        print(f"  Warming {len(missing)} missing source/amendment XMLs...")
+        fetched = 0
+        for i, sid in enumerate(missing, 1):
+            try:
+                data = cs.refresh_source(sid)
+                if data is not None:
+                    fetched += 1
+            except (NameError, TypeError, AttributeError):
+                raise  # programming bugs — fail loud
+            except Exception as exc:
+                failure = BenchBoundaryFailure(
+                    stage="warm_source_refresh",
+                    statute_id=sid,
+                    detail=f"{type(exc).__name__}: {exc}",
+                    rule_id="lawvm_bench_warm_source_refresh_failed",
+                )
+                print(f"  {json.dumps(failure.to_dict(), ensure_ascii=False)}", file=sys.stderr)
+            if i % 20 == 0 or i == len(missing):
+                print(f"    [{i}/{len(missing)}] {fetched} fetched")
+
+        return fetched
 
 
 def _fi_bench_worker_count(args: Any) -> int:

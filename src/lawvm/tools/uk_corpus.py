@@ -2142,7 +2142,10 @@ def run_pdf(
 def main(args: Any) -> None:
     command = getattr(args, "uk_corpus_command", None) or "stats"
     db_path = Path(getattr(args, "db", _DEFAULT_ARCHIVE))
-    archive = _open_archive(db_path, readonly=command == "stats")
+    worklist_only = bool(getattr(args, "worklist_only", False))
+    archive = _open_archive(
+        db_path, readonly=command == "stats" or (command == "pdf" and worklist_only)
+    )
     try:
         if command == "stats":
             do_stats(archive)
@@ -2163,7 +2166,7 @@ def main(args: Any) -> None:
                 limit=int(getattr(args, "limit", 0) or 0),
                 pdf_only=not bool(getattr(args, "all_pdf_named", False)),
                 delay=float(getattr(args, "delay", 1.0)),
-                worklist_only=bool(getattr(args, "worklist_only", False)),
+                worklist_only=worklist_only,
             )
             st = archive.stats()
             print(f"\nDone. {st.locator_count:,} locators, {st.total_stored_bytes / 1e6:.1f} MB stored")

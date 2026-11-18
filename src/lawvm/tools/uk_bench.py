@@ -8565,7 +8565,7 @@ def main(args) -> None:
         print("Run: uv run lawvm uk-corpus all", file=sys.stderr)
         sys.exit(1)
 
-    archive = Farchive(db_path)
+    archive = Farchive(db_path, readonly=True)
 
     # Determine type filter
     types_arg = getattr(args, "types", None)

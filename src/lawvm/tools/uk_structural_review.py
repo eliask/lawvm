@@ -931,7 +931,7 @@ def dump_uk_statute(
         divergence_account_out is not None or accepted_subset_audit_out is not None
     )
 
-    with Farchive(resolved_db) as archive:
+    with Farchive(resolved_db, readonly=True) as archive:
         replay_pit_date = _coordinate_pit_date(replay_coordinate)
         oracle_pit_date = _keeper_pit_date(oracle_coordinate)
         if (

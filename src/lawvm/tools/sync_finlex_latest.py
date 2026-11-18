@@ -84,7 +84,7 @@ def main(args) -> None:
     if not db_path.exists():
         validate_farchive_create_path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    archive = Farchive(db_path)
+    archive = Farchive(db_path, readonly=False)
     diagnostics: list[dict[str, object]] = []
     try:
         if sid_args:

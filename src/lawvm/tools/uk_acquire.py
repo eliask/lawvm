@@ -188,7 +188,7 @@ def main(args: argparse.Namespace) -> None:
         else:
             from farchive import Farchive
 
-            archive = Farchive(db_path)
+            archive = Farchive(db_path, readonly=True)
             try:
                 plan = build_acquire_plan(statute_id, archive)
             finally:
@@ -226,7 +226,7 @@ def main(args: argparse.Namespace) -> None:
 
     from farchive import Farchive
 
-    archive = Farchive(db_path)
+    archive = Farchive(db_path, readonly=False)
     try:
         report = acquire_statute(
             statute_id,

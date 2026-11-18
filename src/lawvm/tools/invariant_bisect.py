@@ -336,7 +336,7 @@ def build_uk_invariant_bisect_bundle(
     lowering_rejections: list[dict[str, Any]] = []
     authority_rejections: list[dict[str, Any]] = []
 
-    with Farchive(resolved_db) as archive:
+    with Farchive(resolved_db, readonly=True) as archive:
         # 1. Load enacted base IR
         enacted_url = _archive_url_for_statute(statute_id, pit_date=None, enacted=True)
         base_bytes = archive.get(enacted_url)

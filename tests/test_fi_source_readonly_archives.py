@@ -1,6 +1,5 @@
 """Source inspection must not create a missing corpus as an empty archive."""
 
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -18,7 +17,7 @@ def test_source_inspection_refuses_missing_archive_without_creating_it(
     tmp_path: Path, reader: str,
 ) -> None:
     path = str(tmp_path / "missing.farchive")
-    with pytest.raises(sqlite3.OperationalError, match="unable to open database file"):
+    with pytest.raises(FileNotFoundError, match="missing[.]farchive"):
         if reader == "he_slice":
             from lawvm.finland.he_op_equivalence_slice import enumerate_slice_from_farchive
 

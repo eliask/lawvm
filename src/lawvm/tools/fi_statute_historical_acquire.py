@@ -643,7 +643,7 @@ def run_acquisition(
         farchive=farchive_path,
         fetched_at=fetched_at.astimezone(UTC).isoformat(),
     )
-    fa = Farchive(farchive_path)
+    fa = Farchive(farchive_path, readonly=False)
     timer: list[float] = [0.0]
     try:
         for binding_id, expected in bindings.items():

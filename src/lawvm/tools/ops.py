@@ -371,7 +371,7 @@ def _ops_uk_sync(
     lowering_rejections: list[dict[str, Any]] = []
     authority_rejections: list[dict[str, Any]] = []
 
-    with Farchive(db_path) as archive:
+    with Farchive(db_path, readonly=True) as archive:
         pipeline = uk_replay_module.UKReplayPipeline(_repo_root)
         ops = pipeline.compile_ops_for_statute(
             sid,

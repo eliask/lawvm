@@ -631,7 +631,7 @@ def main(args: "argparse.Namespace") -> None:
         print(f"error: archive DB not found at {db_path}", file=sys.stderr)
         sys.exit(1)
 
-    with Farchive(db_path) as archive:
+    with Farchive(db_path, readonly=True) as archive:
         base_statute_ids = _collect_base_statute_ids(archive)
         all_edges: list[CrossStatuteEdge] = []
         parse_rejections: list[dict[str, Any]] = []

@@ -17759,12 +17759,13 @@ def _main_impl() -> None:
         if not db_path.exists():
             print(f"error: archive DB not found: {db_path}", file=sys.stderr)
             sys.exit(1)
-        archive = Farchive(db_path)
+        dry_run = getattr(args, "dry_run", False)
+        archive = Farchive(db_path, readonly=dry_run)
         try:
             report = fetch_missing_for_statute(
                 args.statute_id,
                 archive,
-                dry_run=getattr(args, "dry_run", False),
+                dry_run=dry_run,
                 verbose=getattr(args, "verbose", False),
                 include_enacted=getattr(args, "include_enacted_affecting", False),
             )

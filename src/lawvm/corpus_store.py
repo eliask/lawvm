@@ -11,9 +11,7 @@ names for backward compatibility so existing import sites remain unchanged
 
 import hashlib
 import os
-import sqlite3
 from abc import ABC, abstractmethod
-from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypedDict, Unpack
 
@@ -531,8 +529,8 @@ def open_corpus_archive(
 ) -> "tuple[Farchive, Path, str]":
     """Open a corpus archive through the resolver, fail-loud on missing/stub.
 
-    The corpus is always required to already exist and be populated: a missing
-    or stub (below the populated floor) archive raises
+    Unless creation is allowed, a missing or stub (below the populated floor)
+    archive raises
     :class:`CorpusArchiveMissingError` *before* touching Farchive (whose
     writable constructor would otherwise mkdir + init an empty stub and mask
     the failure as "statute not found").
@@ -545,7 +543,8 @@ def open_corpus_archive(
     (ingest/import tools). It bypasses the populated-floor guard and opens
     writable.
 
-    Returns ``(archive, resolved_path, precedence_rule)``.
+    Returns ``(archive, resolved_path, precedence_rule)``. The caller closes the
+    archive.
     """
     from farchive import Farchive
 
@@ -557,25 +556,6 @@ def open_corpus_archive(
 
     if not _archive_is_populated(path):
         raise CorpusArchiveMissingError(_missing_corpus_message(name, path, rule))
-
-    if not writable:
-        # The pinned Farchive schema detector turns every OperationalError
-        # into version 0, including denied WAL/SHM access. Check readability
-        # without interpreting its schema so an access failure stays an access
-        # failure. mode=ro never creates the main database; immutable=1 would
-        # hide a live WAL and is not an interchangeable read mode.
-        try:
-            with closing(
-                sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
-            ) as connection:
-                connection.execute("SELECT name FROM sqlite_schema LIMIT 1").fetchone()
-        except sqlite3.Error as exc:
-            exc.add_note(
-                f"FARCHIVE_READ_FAILED: {name}; resolved path: {path.resolve()}; "
-                f"precedence: {rule}. SQLite read-only access may require WAL/SHM "
-                "sidecars in the archive directory."
-            )
-            raise
 
     return Farchive(path, readonly=not writable), path, rule
 
@@ -609,7 +589,7 @@ def get_corpus_store(*, readonly: bool = False) -> CorpusStore:
     refresh path (``LAWVM_TRANSPARENT_CACHE_ONLY=0`` with ``readonly=False``)
     opens the existing populated corpus writable so refreshed fetches persist —
     but, like every path here, it fails loud on a missing/stub corpus rather
-    than creating one.
+    than creating one. The caller owns the returned store and closes it.
     """
     from lawvm.finland.transparent_store import TransparentCorpusStore
 

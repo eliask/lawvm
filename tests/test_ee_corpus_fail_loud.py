@@ -12,9 +12,14 @@ from lawvm.tools import ee_corpus
 
 
 def test_phase2_fetch_retains_worker_failure(monkeypatch, tmp_path, capsys) -> None:
+    opened: list[FakeArchive] = []
+
     class FakeArchive:
-        def __init__(self, _path) -> None:
+        def __init__(self, _path, *, readonly: bool) -> None:
             self._conn = sqlite3.connect(":memory:")
+            self.readonly = readonly
+            self.closed = False
+            opened.append(self)
 
         def get(self, _url):
             return None
@@ -32,6 +37,7 @@ def test_phase2_fetch_retains_worker_failure(monkeypatch, tmp_path, capsys) -> N
 
         def close(self):
             self._conn.close()
+            self.closed = True
 
     monkeypatch.setattr(cast(Any, farchive), "Farchive", FakeArchive)
     monkeypatch.setattr(
@@ -50,6 +56,8 @@ def test_phase2_fetch_retains_worker_failure(monkeypatch, tmp_path, capsys) -> N
     assert failure.rule_id == "lawvm_ee_corpus_fetch_failed"
     assert failure.stage == "fetch_worker"
     assert "HTTP unavailable" in failure.detail
+    assert [archive.readonly for archive in opened] == [False, False, True]
+    assert all(archive.closed for archive in opened)
     assert "Fetch failures retained: 1" in capsys.readouterr().err
 
 
@@ -64,7 +72,8 @@ def test_run_stats_persists_archive_stats_failure(monkeypatch, tmp_path, capsys)
     conn.close()
 
     class FakeArchive:
-        def __init__(self, path) -> None:
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self._conn = sqlite3.connect(path)
 
         def stats(self):

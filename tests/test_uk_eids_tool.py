@@ -255,7 +255,8 @@ def test_uk_eids_json_provenance_preserves_limit_zero_matches(monkeypatch, tmp_p
     db_path.write_bytes(b"placeholder")
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -335,7 +336,8 @@ def test_uk_eids_json_records_available_source_parse_failure(monkeypatch, tmp_pa
     db_path.write_bytes(b"placeholder")
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -408,7 +410,8 @@ def test_uk_eids_json_marks_too_small_source_separately(monkeypatch, tmp_path, c
     db_path.write_bytes(b"placeholder")
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -462,7 +465,8 @@ def test_uk_eids_text_output_includes_archive_and_source_urls(monkeypatch, tmp_p
     db_path.write_bytes(b"placeholder")
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):
@@ -521,7 +525,8 @@ def test_uk_eids_text_reports_available_source_parse_failure(monkeypatch, tmp_pa
     db_path.write_bytes(b"placeholder")
 
     class FakeArchive:
-        def __init__(self, path):
+        def __init__(self, path, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def __enter__(self):

@@ -15,15 +15,21 @@ No synthetic internal markers appear in non-test farchive locators.
 
 import hashlib
 import io
+import json
 import os
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, cast
 import zipfile
 
 import pytest
+from farchive import Farchive
 from lxml import etree
 
+from lawvm.finland import he_acquisition
 from lawvm.finland.he_acquisition import (
     HEAcquisitionFailure,
     HEAcquisitionMetadata,
@@ -454,6 +460,9 @@ def test_strict_mode_aborts_on_first_failure(tmp_path: Path) -> None:
     # Failure must have the right rule_id
     rule_ids = {f.rule_id for f in run.failures}
     assert "HE_ACQ.XML_PARSE_ERROR" in rule_ids
+    assert not run.completed
+    with Farchive(farchive_path, readonly=True) as archive:
+        assert _stored_ingest_run(archive)["completed"] is False
 
 
 def test_non_strict_continues_after_failure(tmp_path: Path) -> None:
@@ -481,6 +490,152 @@ def test_non_strict_continues_after_failure(tmp_path: Path) -> None:
     # Should have processed at least one HE successfully and recorded at least one failure
     assert len(run.failures) >= 1
     assert run.added >= 1  # good HE has at least main.xml stored
+    assert run.completed
+    with Farchive(farchive_path, readonly=True) as archive:
+        progress = _stored_ingest_run(archive)
+        assert progress["completed"] is True
+        assert progress["added"] == 1
+        assert progress["failed"] == 1
+
+
+def _stored_ingest_run(archive: Farchive) -> dict[str, Any]:
+    locator, = archive.locators("_ingest_runs/fi_government_proposal/%")
+    payload = archive.get(locator)
+    assert payload is not None
+    return json.loads(payload)
+
+
+@pytest.fixture
+def opened_he_archives(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Farchive]]:
+    opened: list[Farchive] = []
+
+    class TrackedArchive(Farchive):
+        def __init__(self, path: str, *, readonly: bool = False) -> None:
+            super().__init__(path, readonly=readonly)
+            opened.append(self)
+
+    monkeypatch.setattr("farchive.Farchive", TrackedArchive)
+    try:
+        yield opened
+    finally:
+        for archive in opened:
+            archive.close()
+
+
+def test_busy_on_second_he_write_preserves_first_commit_and_incomplete_progress(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened_he_archives: list[Farchive],
+) -> None:
+    # Two writes within one proposal group: progress must include the first
+    # commit even though the group did not finish.
+    first_locator = he_locator(2020, 1, "fin", "main.xml")
+    second_locator = he_locator(2020, 1, "fin", "main_pdf-wrapper.xml")
+    first_bytes = _make_he_xml(year=2020, number=1)
+    source = tmp_path / "he.zip"
+    source.write_bytes(_make_zip_with_entries({
+        first_locator: first_bytes,
+        second_locator: _make_he_xml(year=2020, number=1, title_text="Wrapper"),
+    }))
+    dest = tmp_path / "he.farchive"
+    store = Farchive.store
+
+    def store_with_competing_reader(
+        archive: Farchive, locator: str, data: bytes, **kwargs: Any
+    ) -> str:
+        if locator != second_locator:
+            return store(archive, locator, data, **kwargs)
+        archive._conn.execute("PRAGMA busy_timeout=0")
+        statements: list[str] = []
+        with closing(sqlite3.connect(dest.as_uri() + "?mode=ro", uri=True)) as holder:
+            holder.execute("BEGIN")
+            holder.execute("SELECT count(*) FROM locator_span").fetchone()
+            archive._conn.set_trace_callback(statements.append)
+            try:
+                return store(archive, locator, data, **kwargs)
+            finally:
+                archive._conn.set_trace_callback(None)
+                assert "COMMIT" in statements
+                assert "ROLLBACK" in statements
+
+    monkeypatch.setattr(Farchive, "store", store_with_competing_reader)
+    with pytest.raises(sqlite3.OperationalError, match="database is locked") as caught:
+        acquire_fi_proposals(source=str(source), dest=str(dest), workers=1)
+    assert caught.value.sqlite_errorcode == sqlite3.SQLITE_BUSY
+    writer, = opened_he_archives
+    with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+        writer.resolve(first_locator)
+
+    with Farchive(dest, readonly=True) as archive:
+        assert archive.get(first_locator) == first_bytes
+        assert archive.resolve(second_locator) is None
+        progress = _stored_ingest_run(archive)
+        assert progress["added"] == 1
+        assert progress["completed"] is False
+
+
+def test_he_keyboard_interrupt_records_incomplete_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "he.zip"
+    source.write_bytes(_make_zip_with_entries({
+        he_locator(2020, 1, "fin", "main.xml"): _make_he_xml(year=2020, number=1),
+    }))
+    dest = tmp_path / "he.farchive"
+
+    def interrupt(*_args: object, **_kwargs: object) -> None:
+        raise KeyboardInterrupt("acquisition interrupted")
+
+    monkeypatch.setattr(he_acquisition, "_read_he_group", interrupt)
+    with pytest.raises(KeyboardInterrupt, match="acquisition interrupted"):
+        acquire_fi_proposals(source=str(source), dest=str(dest), workers=1)
+    with Farchive(dest, readonly=True) as archive:
+        progress = _stored_ingest_run(archive)
+        assert progress["added"] == 0
+        assert progress["completed"] is False
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_he_closes_when_progress_cannot_be_stored(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened_he_archives: list[Farchive],
+    *,
+    interrupted: bool,
+) -> None:
+    source = tmp_path / "he.zip"
+    locator = he_locator(2020, 1, "fin", "main.xml")
+    source.write_bytes(_make_zip_with_entries({
+        locator: _make_he_xml(year=2020, number=1),
+    }))
+    dest = tmp_path / "he.farchive"
+    cancellation = KeyboardInterrupt("acquisition interrupted")
+    progress_error = OSError("cannot store progress")
+
+    if interrupted:
+        def interrupt(*_args: object, **_kwargs: object) -> None:
+            raise cancellation
+
+        monkeypatch.setattr(he_acquisition, "_read_he_group", interrupt)
+
+    def fail_to_store_progress(_archive: Farchive, run: he_acquisition.HEIngestRun) -> None:
+        assert run.completed is not interrupted
+        raise progress_error
+
+    monkeypatch.setattr(he_acquisition, "_store_ingest_run", fail_to_store_progress)
+    if interrupted:
+        with pytest.raises(KeyboardInterrupt) as caught:
+            acquire_fi_proposals(source=str(source), dest=str(dest), workers=1)
+        assert caught.value is cancellation
+        assert any("cannot store progress" in note for note in caught.value.__notes__)
+    else:
+        with pytest.raises(OSError) as caught:
+            acquire_fi_proposals(source=str(source), dest=str(dest), workers=1)
+        assert caught.value is progress_error
+
+    writer, = opened_he_archives
+    with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+        writer.resolve(locator)
 
 
 def test_acquire_fi_proposals_rejects_extensionless_dest(tmp_path: Path) -> None:

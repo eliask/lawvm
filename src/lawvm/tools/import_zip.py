@@ -101,7 +101,7 @@ def _open_import_archive(
     # explicit_env="LAWVM_FARCHIVE_DB" so the data-root check fires with the
     # explicit-env override channel honoured (Security M2 §4).
     validate_farchive_create_path(dest, explicit_env=explicit_env)
-    return Farchive(dest)
+    return Farchive(dest, readonly=False)
 
 
 @dataclass
