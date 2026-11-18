@@ -97,6 +97,7 @@ class CapturedOriginalRead:
 class CapturedOriginalQuery:
     query_id: str
     pattern: str
+    locators: tuple[str, ...]
     reads: tuple[CapturedOriginalRead, ...]
 
 
@@ -104,7 +105,8 @@ class CapturedOriginalQuery:
 class CapturedOriginalPopulation:
     """Original acquisition operands, not a source-regime adequacy certificate.
 
-    The archive adapter captures queries and reads in one read transaction.
+    The archive adapter captures locator enumerations and their read outcomes
+    in one read transaction.
     A receiver gets this original independently of the candidate assessment.
     Neither these fields nor an empty assessment prove all original law exists
     in a cache. The full-scope owner retains that separate frontier.
@@ -442,6 +444,8 @@ def _captured_shape(capture: CapturedOriginalPopulation) -> bool:
                 type(query) is not CapturedOriginalQuery
                 or type(query.query_id) is not str
                 or type(query.pattern) is not str
+                or type(query.locators) is not tuple
+                or any(type(locator) is not str for locator in query.locators)
                 or type(query.reads) is not tuple
             ):
                 return False
@@ -500,7 +504,7 @@ def _assess_captured_original_absence(
     CapturedOriginalAbsenceAssessment,
     tuple[tuple[CapturedReadCompartmentAssessment, dict[str, FinlandFrozenSyntaxUnit] | None], ...],
 ]:
-    """Modern absence over ALL original returned XML reads, not readability.
+    """Modern absence over the snapshot locator census and its original reads.
 
     Historical J4 functions above retain their exact proposition/wire. This
     entry takes no locator source and cannot reopen acquisition. Every XML
@@ -532,25 +536,34 @@ def _assess_captured_original_absence(
     hits: list[AbsenceHit] = []
     if tuple((query.query_id, query.pattern) for query in population.queries) != required:
         unresolved.append("captured_query_population_mismatch")
-    seen: set[str] = set()
     main = f"finlex://sd/{work_id}/fin/main.xml"
     main_count = 0
     main_read: CapturedReadCompartmentAssessment | None = None
     if selected_main_bytes is None:
         unresolved.append("selected_main_bytes_unavailable")
     for query in population.queries:
-        readable: list[str] = []
+        prior_obligations = len(unresolved)
         unreadable: list[str] = []
         prefix = query.pattern[:-1]
-        in_pattern = query.pattern.endswith("%")
+        enumerated = Counter(query.locators)
+        returned = Counter(read.locator for read in query.reads)
+        for locator, count in enumerated.items():
+            if count != 1:
+                unresolved.append(f"duplicate_enumerated_locator:{locator}")
+            if locator not in returned:
+                unresolved.append(f"missing_locator_read:{locator}")
+            if not locator.startswith(prefix):
+                unresolved.append(f"out_of_pattern:{locator}")
+        for locator, count in returned.items():
+            if count != 1:
+                unresolved.append(f"duplicate_locator:{locator}")
+            if locator not in enumerated:
+                unresolved.append(f"unexpected_locator_read:{locator}")
+                if not locator.startswith(prefix):
+                    unresolved.append(f"out_of_pattern:{locator}")
+        census_closed = query.pattern.endswith("%") and len(unresolved) == prior_obligations
         for read in query.reads:
             locator = read.locator
-            if locator in seen:
-                unresolved.append(f"duplicate_locator:{locator}")
-            seen.add(locator)
-            if not locator.startswith(prefix):
-                in_pattern = False
-                unresolved.append(f"out_of_pattern:{locator}")
             if locator == main:
                 main_count += 1
             # Retain every original value before dispatch, including None,
@@ -576,7 +589,6 @@ def _assess_captured_original_absence(
                 unreadable.append(locator)
                 unresolved.append(f"unreadable:{locator}")
                 continue
-            readable.append(locator)
             kind = _classify_locator(locator, work_id)
             if kind not in {"main_fi", "main_sv"}:
                 hits.append(AbsenceHit("attachment" if kind == "media" else "both",
@@ -590,8 +602,8 @@ def _assess_captured_original_absence(
                                               language="fin" if kind == "main_fi" else "swe"):
                     unresolved.append(f"source_expression_context_unqualified:{locator}")
         queries.append(AbsenceQueryRecord(query.query_id, query.pattern,
-                                         in_pattern and not unreadable,
-                                         tuple(readable), tuple(unreadable)))
+                                         census_closed and not unreadable,
+                                         query.locators, tuple(unreadable)))
     if main_count != 1:
         unresolved.append("selected_main_population_mismatch")
     checked_correction = None

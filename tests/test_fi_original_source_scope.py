@@ -3,12 +3,13 @@
 from dataclasses import replace
 import hashlib
 import re
+from typing import cast
 
 import pytest
 from farchive import Farchive
 from lxml import etree
 
-from lawvm.corpus_store import get_corpus_store
+from lawvm.corpus_store import ArchiveLike, get_corpus_store
 from lawvm.finland.archive_store import ArchiveCorpusStore
 from lawvm.finland.transparent_store import TransparentCorpusStore
 from lawvm.finland.enactment_genesis import original_source_scope as scope
@@ -134,8 +135,8 @@ def test_unfiltered_capture_failures_are_not_absence(native, capture, mutation):
         "wrong_selected": _replace_read(capture, FI, _read(capture, FI) + b"\n"),
         "foreign_work": _replace_read(capture, SV, _read(capture, SV).replace(b"2023/127", b"2023/128")),
         "wrong_language": _replace_read(capture, SV, _read(capture, FI)),
-        "media": replace(capture, queries=(replace(first, reads=(*first.reads, absence.CapturedOriginalRead(FI.replace("main.xml", "media/a.pdf"), b"pdf"))), second)),
-        "out_of_pattern": replace(capture, queries=(replace(first, reads=(*first.reads, absence.CapturedOriginalRead("foreign", b"xml"))), second)),
+        "media": _append_read(capture, FI.replace("main.xml", "media/a.pdf"), b"pdf"),
+        "out_of_pattern": _append_read(capture, "foreign", b"xml"),
     }[mutation]
     result = absence.assess_captured_original_absence(changed, selected_main_bytes=native.payload)
     assert result.assessment.unresolved_obligations
@@ -162,7 +163,51 @@ def test_actual_original_receiver_rechecks_captured_swedish_read_and_blockers(na
 
 def _append_read(capture, locator, payload):
     first, *rest = capture.queries
-    return replace(capture, queries=(replace(first, reads=(*first.reads, absence.CapturedOriginalRead(locator, payload))), *rest))
+    augmented = replace(
+        first, locators=(*first.locators, locator),
+        reads=(*first.reads, absence.CapturedOriginalRead(locator, payload)),
+    )
+    return replace(capture, queries=(augmented, *rest))
+
+
+@pytest.mark.parametrize(("fault", "obligation"), (
+    ("missing", "missing_locator_read"),
+    ("duplicate", "duplicate_locator"),
+    ("unexpected", "unexpected_locator_read"),
+    ("unreadable", "unreadable"),
+    ("duplicate_enumeration", "duplicate_enumerated_locator"),
+))
+def test_actual_original_receiver_checks_locator_correspondence(native, capture, fault, obligation):
+    fin, swe = capture.queries
+    (read,) = swe.reads
+    assert swe.locators == (SV,)
+    changes = {
+        "missing": replace(swe, reads=()),
+        "duplicate": replace(swe, reads=(read, read)),
+        "unexpected": replace(swe, locators=()),
+        "unreadable": replace(swe, reads=(replace(read, owned_bytes=None),)),
+        "duplicate_enumeration": replace(swe, locators=(SV, SV)),
+    }
+    changed = changes[fault]
+    request = scope.OriginalSourceScopeRequest(native.request, capture)
+    genuine = scope.produce_original_source_scope(request, native.composition)
+    request = replace(request, capture=replace(capture, queries=(fin, changed)))
+    candidate = scope.produce_original_source_scope(request, native.composition)
+
+    received = original.consume_full_scope_whole_work_original(request, native.composition, candidate)
+    assert received.withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
+    assert scope.OriginalSourceScopeBlocker.COMPARTMENT_ABSENCE_UNQUALIFIED in candidate.blockers
+    assert scope.OriginalSourceScopeBlocker.SOURCE_CAPTURE_CONTRADICTED in candidate.blockers
+    assert candidate.absence is not None
+    account = candidate.absence.assessment
+    assert account.unresolved_obligations == (f"{obligation}:{SV}",)
+    assert not account.queries[1].enumeration_closed
+    assert account.queries[1].locators == changed.locators
+    assert account.attachment_status is absence.AbsenceCompartmentStatus.NOT_PROVED
+    assert account.supplement_status is absence.AbsenceCompartmentStatus.NOT_PROVED
+    assert tuple(row.read for row in candidate.absence.reads) == (*fin.reads, *changed.reads)
+    stale = original.consume_full_scope_whole_work_original(request, native.composition, genuine)
+    assert stale.withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
 
 
 @pytest.mark.parametrize("locator,before,after", (
@@ -445,29 +490,59 @@ def _archive(tmp_path):
 
 
 def test_acquisition_captures_both_queries_in_one_snapshot(tmp_path, monkeypatch):
-    archive = _archive(tmp_path)
-    writer = Farchive(tmp_path / "original.farchive")
-    store = ArchiveCorpusStore(archive)
+    writer = _archive(tmp_path)
+    archive = Farchive(tmp_path / "original.farchive", readonly=True)
+    # Farchive 3.1.2 supplies the archive read API, which has no fetch call.
+    store = ArchiveCorpusStore(cast(ArchiveLike, archive))
     locate = archive.locators
     calls = []
+    new_locator = SV.replace("main.xml", "media/new.pdf")
 
     def locators(pattern):
         rows = locate(pattern)
         calls.append(pattern)
         if len(calls) == 1:
             writer.store(SV, b"new-sv")
+            writer.store(new_locator, b"new attachment")
         return rows
 
     monkeypatch.setattr(archive, "locators", locators)
     try:
         captured = store.capture_original_source_population(WORK)
+        assert tuple(query.locators for query in captured.queries) == ((FI,), (SV,))
         assert _read(captured, SV) == b"old-sv"
         assert archive.get(SV) == b"new-sv"
+        assert locate(captured.queries[1].pattern) == [SV, new_locator]
         assert not archive._conn.in_transaction
         assert len(calls) == 2
     finally:
-        writer.close()
         store.close()
+        writer.close()
+
+
+def test_actual_original_receiver_accepts_a_genuinely_empty_sibling_query(native, tmp_path):
+    archive = Farchive(tmp_path / "finnish-only.farchive")
+    store = ArchiveCorpusStore(cast(ArchiveLike, archive))
+    try:
+        archive.store(FI, native.payload)
+        capture = store.capture_original_source_population(WORK)
+    finally:
+        store.close()
+    fin, swe = capture.queries
+    assert fin.locators == (FI,)
+    assert swe.pattern == f"finlex://sd/{WORK}/swe/%"
+    assert swe.locators == swe.reads == ()
+
+    request = scope.OriginalSourceScopeRequest(native.request, capture)
+    candidate = scope.produce_original_source_scope(request, native.composition)
+    received = original.consume_full_scope_whole_work_original(request, native.composition, candidate)
+    assert received.withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
+    assert candidate.absence is not None
+    account = candidate.absence.assessment
+    assert account.queries[1].enumeration_closed
+    assert account.unresolved_obligations == ()
+    assert account.attachment_status is absence.AbsenceCompartmentStatus.CHECKED
+    assert account.supplement_status is absence.AbsenceCompartmentStatus.CHECKED
 
 
 def test_capture_preserves_caller_transaction_and_cleans_interrupt(tmp_path, monkeypatch):

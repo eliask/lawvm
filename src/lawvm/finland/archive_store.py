@@ -202,7 +202,7 @@ def corrigendum_media_url(sid: str, filename: str, lang: str = "fin", version: s
 # ---------------------------------------------------------------------------
 
 def capture_original_source_population(archive: ArchiveLike, work_id: str) -> CapturedOriginalPopulation:
-    """Capture original fin/swe locator reads in one backend read snapshot.
+    """Capture original fin/swe locator enumerations and reads in one snapshot.
 
     This backend owns Farchive interoperability; semantic consumers receive
     owned bytes, not its connection. A caller transaction remains owned by
@@ -226,15 +226,12 @@ def capture_original_source_population(archive: ArchiveLike, work_id: str) -> Ca
     try:
         if not inherited_transaction:
             connection.execute("BEGIN")
-        queries = tuple(
-            CapturedOriginalQuery(
-                query_id, pattern,
-                tuple(CapturedOriginalRead(locator, archive.get(locator))
-                      for locator in archive.locators(pattern)),
-            )
-            for query_id, pattern in patterns
-        )
-        return CapturedOriginalPopulation(work_id, queries)
+        queries: list[CapturedOriginalQuery] = []
+        for query_id, pattern in patterns:
+            locators = tuple(archive.locators(pattern))
+            reads = tuple(CapturedOriginalRead(locator, archive.get(locator)) for locator in locators)
+            queries.append(CapturedOriginalQuery(query_id, pattern, locators, reads))
+        return CapturedOriginalPopulation(work_id, tuple(queries))
     finally:
         if not inherited_transaction and connection.in_transaction:
             connection.rollback()

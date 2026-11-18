@@ -34,6 +34,7 @@ from lawvm.finland.archive_store import ArchiveCorpusStore
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.ops import get_replay_profile
 from lawvm.finland.original_enactment_source_completeness.absence import (
+    AbsenceCompartmentStatus,
     CapturedOriginalPopulation,
     ReplayOriginalSourceCapture,
 )
@@ -354,6 +355,39 @@ def test_replay_correction_keeps_capture_checks(monkeypatch, fault, obligation) 
         assert absence is not None
         assert absence.base_source_correction is None
         assert obligation in absence.assessment.unresolved_obligations
+
+
+@pytest.mark.parametrize("build_full_products", [False, True], ids=["reduced", "full"])
+@pytest.mark.parametrize("work_id", ["2020/125", "2023/127"])
+def test_replay_withholds_when_an_enumerated_swedish_read_is_lost(
+    monkeypatch: pytest.MonkeyPatch, build_full_products: bool, work_id: str,
+) -> None:
+    from lawvm.finland import replay_product_assembly
+
+    capture_source = replay_product_assembly._farchive_original_source_capture
+    locator = f"finlex://sd/{work_id}/swe/main.xml"
+
+    def omit_read(*args, **kwargs):
+        capture = capture_source(*args, **kwargs)
+        assert capture is not None
+        fin, swe = capture.queries
+        assert swe.locators == (locator,)
+        assert tuple(read.locator for read in swe.reads) == (locator,)
+        return replace(capture, queries=(fin, replace(swe, reads=())))
+
+    monkeypatch.setattr(replay_product_assembly, "_farchive_original_source_capture", omit_read)
+    raw, absence = _replay_corrected_base(work_id, build_full_products=build_full_products)
+
+    assert absence is not None
+    assert absence.base_source_correction is None
+    (finnish,) = absence.reads
+    assert finnish.owned_bytes == raw
+    account = absence.assessment
+    assert account.queries[1].locators == (locator,)
+    assert not account.queries[1].enumeration_closed
+    assert f"missing_locator_read:{locator}" in account.unresolved_obligations
+    assert account.attachment_status is AbsenceCompartmentStatus.NOT_PROVED
+    assert account.supplement_status is AbsenceCompartmentStatus.NOT_PROVED
 
 
 def test_2024_33_base_scope_excludes_the_operative_clause_operation() -> None:
