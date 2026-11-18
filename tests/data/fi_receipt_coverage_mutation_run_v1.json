@@ -15,7 +15,7 @@
     "survived": 0
   },
   "kernel": "src/lawvm/finland/apply_resolved_op.py",
-  "kernel_source_sha256": "0f0ec2519ccee28f9ab6cb5b81a237e5af26e03f6b0fdab1f99ab446ad54a053",
+  "kernel_source_sha256": "d334fa4e842c1ee93a37aaf9434d5b0d04723bdff08daf55f96898d5f051214c",
   "manual_frontier_rows": [],
   "mutant_count": 2,
   "mutants": [
@@ -27,7 +27,7 @@
       ],
       "meaning": "omit the conservation receipt for a landed FI apply write",
       "mutant_id": "fi_he_missing_receipt",
-      "source_sha256": "99a9ed8e1190c711c8c7f5b92adc13332bace7381156b165eb1fa634b9c12d92",
+      "source_sha256": "8d0e003f7f7927c411eeb9668d7fce7a793075fde1b45a4cfe39d26ce3c69261",
       "uniquely_killed": true,
       "witnesses": [
         {
@@ -35,7 +35,7 @@
           "selector": "tests/test_fi_receipt_coverage_mutation_witness.py::test_staged_apply_receipt_and_coverage_are_both_total",
           "status": "killed",
           "stderr_tail": "",
-          "stdout_tail": "F                                                                                                                                                                                     [100%]\n========================================================================================= FAILURES ==========================================================================================\nE   lawvm.finland.apply_resolved_op.WriteReceiptTotalityError: op 'fi_receipt_coverage_witness' landed a write but produced 0 receipts (expected 1)\n<mutation-copy>/src/lawvm/finland/apply_resolved_op.py:6784: lawvm.finland.apply_resolved_op.WriteReceiptTotalityError: op 'fi_receipt_coverage_witness' landed a write but produced 0 receipts (expected 1)\n================================================================================== short test summary info ==================================================================================\nFAILED tests/test_fi_receipt_coverage_mutation_witness.py::test_staged_apply_receipt_and_coverage_are_both_total - lawvm.finland.apply_resolved_op.WriteReceiptTotalityError: op 'fi_recei...\n1 failed in <duration>s\n"
+          "stdout_tail": "F                                                                                                                                                                                     [100%]\n========================================================================================= FAILURES ==========================================================================================\nE   lawvm.finland.apply_resolved_op.WriteReceiptTotalityError: op 'fi_receipt_coverage_witness' landed a write but produced 0 receipts (expected 1)\n<mutation-copy>/src/lawvm/finland/apply_resolved_op.py:6833: lawvm.finland.apply_resolved_op.WriteReceiptTotalityError: op 'fi_receipt_coverage_witness' landed a write but produced 0 receipts (expected 1)\n================================================================================== short test summary info ==================================================================================\nFAILED tests/test_fi_receipt_coverage_mutation_witness.py::test_staged_apply_receipt_and_coverage_are_both_total - lawvm.finland.apply_resolved_op.WriteReceiptTotalityError: op 'fi_recei...\n1 failed in <duration>s\n"
         },
         {
           "exit_code": 0,
@@ -68,7 +68,7 @@
       ],
       "meaning": "omit the staged declared-footprint coverage partition",
       "mutant_id": "fi_he_missing_coverage",
-      "source_sha256": "08d4aade7a17c742b23d7b40cb27ca75c555a86eec41c67e0b6ad4b5175ab895",
+      "source_sha256": "438c5d76c30e0ade65442fd35afa6c130120ee0c59219cc678364ea28de20832",
       "uniquely_killed": true,
       "witnesses": [
         {
