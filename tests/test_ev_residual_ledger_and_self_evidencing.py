@@ -211,7 +211,12 @@ def bundle_482(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
     root = tmp_path_factory.mktemp("ev_evledger")
     out = root / "482_2024"
-    build_certificate_bundle("482/2024", out, graph_store_root=root / "provenance_graph")
+    build_certificate_bundle(
+        "482/2024",
+        out,
+        granularity="section",
+        graph_store_root=root / "provenance_graph",
+    )
     return out
 
 

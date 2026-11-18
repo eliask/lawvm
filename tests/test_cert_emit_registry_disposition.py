@@ -179,7 +179,10 @@ def test_production_path_refuses_unregistered_residual_code(
     out = tmp_path / "bundle"
     with pytest.raises(CertEmitDispositionRefusal) as exc:
         build_certificate_bundle(
-            _LIVENESS_STATUTE, out, graph_store_root=tmp_path / "graph"
+            _LIVENESS_STATUTE,
+            out,
+            granularity="section",
+            graph_store_root=tmp_path / "graph",
         )
 
     # The refusal names the gate, the emitted code, and the unregistered reason.
@@ -210,7 +213,10 @@ def test_production_path_builds_legitimate_bundle_without_false_refuse(
     """
     out = tmp_path / "bundle_ok"
     result = build_certificate_bundle(
-        _LIVENESS_STATUTE, out, graph_store_root=tmp_path / "graph_ok"
+        _LIVENESS_STATUTE,
+        out,
+        granularity="section",
+        graph_store_root=tmp_path / "graph_ok",
     )
     # The ledger roots were committed (the emit gate did not refuse).
     assert (out / "residue" / "residuals.jsonl").is_file()

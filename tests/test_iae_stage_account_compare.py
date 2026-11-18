@@ -225,7 +225,10 @@ def test_real_certificate_bundle_rows_use_owner_comparator(
 
     destination = tmp_path / "bundle"
     build_certificate_bundle(
-        "482/2024", destination, graph_store_root=tmp_path / "graph"
+        "482/2024",
+        destination,
+        granularity="section",
+        graph_store_root=tmp_path / "graph",
     )
     rows = [
         json.loads(line)
