@@ -2913,7 +2913,7 @@ def test_fresh_rejects_prefix_unresolved_foreign_mutation() -> None:
     )
 
 
-def _foreign_prefix_fresh_scaffold() -> tuple[
+def _foreign_prefix_fresh_scaffold(*, same_chapter: bool = False) -> tuple[
     SubsectionReplacePreparationFrame,
     SubsectionReplaceValidationFrame,
     SubsectionReplacePrefixMemberSlice,
@@ -2926,13 +2926,15 @@ def _foreign_prefix_fresh_scaffold() -> tuple[
     source_body = _section("6", source_sub, _omission())
     expanded = _section("6", source_sub, live_s2)
     unrelated = _section("38", _subsection("1", "other"))
-    compile_tree = IRNode(
-        kind=IRNodeKind.HCONTAINER,
-        children=(
+    chapters = (
+        (IRNode(kind=IRNodeKind.CHAPTER, label="17", children=(live_section, unrelated)),)
+        if same_chapter
+        else (
             IRNode(kind=IRNodeKind.CHAPTER, label="5", children=(unrelated,)),
             IRNode(kind=IRNodeKind.CHAPTER, label="17", children=(live_section,)),
-        ),
+        )
     )
+    compile_tree = IRNode(kind=IRNodeKind.HCONTAINER, children=chapters)
     token = object()
     prep = _make_preparation(
         compile_tree=compile_tree,
@@ -2944,9 +2946,14 @@ def _foreign_prefix_fresh_scaffold() -> tuple[
         process_token=token,
     )
     assert isinstance(prep, SubsectionReplacePreparationFrame)
-    other_path = (("chapter", "5"), ("section", "38"), ("subsection", "1"))
+    other_path = (
+        (("chapter", "17"), ("section", "38"))
+        if same_chapter
+        else (("chapter", "5"), ("section", "38"), ("subsection", "1"))
+    )
+    replacement = _subsection("1", "new other")
     after_first = tree_ops.replace_at(
-        compile_tree, other_path, _subsection("1", "new other")
+        compile_tree, other_path, _section("38", replacement) if same_chapter else replacement
     )
     step = _prefix_slice(
         op_id="prior",
@@ -3797,6 +3804,39 @@ def test_fresh_rejects_prefix_unknown_parent_path() -> None:
     _assert_preparation_dependency_unaccounted(
         residuals, missing_evidence="mutation_event.parent_path"
     )
+
+
+def test_fresh_distinguishes_sibling_replacement_parent_from_effect() -> None:
+    prep, validation, step, other_path, rop = _foreign_prefix_fresh_scaffold(
+        same_chapter=True,
+    )
+    event = _honest_foreign_applied_event(
+        step, other_path, parent_path=other_path[:-1]
+    )
+    step = replace(
+        step,
+        mutation_events=(event,),
+        mutation_evidence_status=PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY,
+    )
+    assert not check_fresh_preparation_transport(
+        prep, validation, (step,), source_rop=rop
+    )
+
+    protected = (("chapter", "17"), ("section", "6"))
+    for contradictory in (
+        replace(event, parent_path=protected),
+        replace(event, replaced_paths=(other_path, protected)),
+    ):
+        residuals = check_fresh_preparation_transport(
+            prep,
+            validation,
+            (replace(step, mutation_events=(contradictory,)),),
+            source_rop=rop,
+        )
+        assert any(
+            residual.code is SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_TOUCHED
+            for residual in residuals
+        )
 
 
 def test_fresh_rejects_prefix_unknown_declared_allowance() -> None:

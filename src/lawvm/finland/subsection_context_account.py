@@ -1765,7 +1765,18 @@ def _mutation_events_touch_section(
         if event.parent_path is not None and _receipt_paths_related(
             event.parent_path, section_path
         ):
-            return True
+            # A replacement's immediate parent locates the replaced child.
+            # It is not a second effect on every sibling under that parent.
+            # Keep ambiguous parent-only evidence blocking. The prefix
+            # checker independently verifies the observed write and endpoints.
+            target = event.resolved_target_path
+            if not (
+                event.action == "replace"
+                and target is not None
+                and target in event.replaced_paths
+                and event.parent_path == target[:-1]
+            ):
+                return True
         # Do not drop empty allowance paths: ``()`` is the body root and
         # overlaps every protected section under receipt comparison.
         for allowance in event.declared_allowances:
