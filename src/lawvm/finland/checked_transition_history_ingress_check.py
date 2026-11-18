@@ -3938,6 +3938,7 @@ def finland_parent_original_member_emission_profile_supported(
             {
                 "chapter_scope_from_explicit_chunk",
                 "chapter_scope_from_base_unique_section",
+                "chapter_scope_from_base_unique_descendant",
             }
         ),
     ):
@@ -3969,13 +3970,13 @@ def finland_parent_original_member_emission_profile_supported(
         if resolved_target is None:
             return False
         stored_target_path = tuple(resolved_target.path)
-        if (
-            len(stored_target_path) != 2
-            or stored_target_path[0][0] != "chapter"
-            or stored_target_path[1][0] != "section"
-        ):
+        scope_target_path = _fi_member_target_path_without_part(
+            stored_target_path,
+            ("chapter", "section"),
+        )
+        if scope_target_path is None:
             return False
-        chapter_label = stored_target_path[0][1]
+        chapter_label = scope_target_path[0][1]
         if (
             stored_scope.resolved_chapter != chapter_label
             or tuple(intent.target.address.path) != stored_target_path
@@ -4225,10 +4226,40 @@ def _fi_member_scope_shape_supported(
         return False
     if not resolved_op.scope_provenance_tags:
         return resolved_op.provenance is None
-    return _fi_exact_scope_recovery_provenance(
-        resolved_op.provenance,
-        recognizer_id,
-    )
+    if resolved_op.scope_provenance_tags != (stored_scope.tag,):
+        return False
+    if resolved_op.provenance is None:
+        # Existing explicit-scope synthetic/source carriers may retain the
+        # typed tag without a Recovered wrapper.  Base-derived scope still
+        # requires its anchored recognizer proof.
+        return stored_scope.tag == "chapter_scope_from_explicit_chunk"
+    return _fi_exact_scope_recovery_provenance(resolved_op.provenance, recognizer_id)
+
+
+def _fi_member_target_path_without_part(
+    path: tuple[tuple[str, str], ...],
+    expected_kinds: tuple[str, ...],
+) -> tuple[tuple[str, str], ...] | None:
+    """Validate one member target with an optional leading FI part.
+
+    The part is accepted only as the already-bound first address segment.  The
+    caller still compares the complete path on the intent, normalized LO, and
+    resolved operation; this helper only removes the optional segment for the
+    existing chapter-leading profile checks.
+    """
+
+    if len(path) == len(expected_kinds) and tuple(
+        kind for kind, _label in path
+    ) == expected_kinds:
+        return path
+    if (
+        len(path) == len(expected_kinds) + 1
+        and path[0][0] == "part"
+        and path[0][1]
+        and tuple(kind for kind, _label in path[1:]) == expected_kinds
+    ):
+        return path[1:]
+    return None
 
 
 def finland_parent_uncovered_section_replace_member_emission_profile_supported(
@@ -4315,13 +4346,13 @@ def finland_parent_uncovered_section_replace_member_emission_profile_supported(
     if resolved_target is None:
         return False
     target_path = tuple(resolved_target.path)
-    if (
-        len(target_path) != 2
-        or target_path[0][0] != "chapter"
-        or target_path[1][0] != "section"
-    ):
+    scope_target_path = _fi_member_target_path_without_part(
+        target_path,
+        ("chapter", "section"),
+    )
+    if scope_target_path is None:
         return False
-    chapter_label = target_path[0][1]
+    chapter_label = scope_target_path[0][1]
     if (
         stored_scope.resolved_chapter != chapter_label
         or tuple(intent.target.address.path) != target_path
@@ -4502,14 +4533,13 @@ def finland_parent_original_subsection_member_emission_profile_supported(
         if resolved_target is None:
             return False
         stored_target_path = tuple(resolved_target.path)
-        if (
-            len(stored_target_path) != 3
-            or stored_target_path[0][0] != "chapter"
-            or stored_target_path[1][0] != "section"
-            or stored_target_path[2][0] != "subsection"
-        ):
+        scope_target_path = _fi_member_target_path_without_part(
+            stored_target_path,
+            ("chapter", "section", "subsection"),
+        )
+        if scope_target_path is None:
             return False
-        chapter_label = stored_target_path[0][1]
+        chapter_label = scope_target_path[0][1]
         if (
             stored_scope.resolved_chapter != chapter_label
             or tuple(intent.target.address.path) != stored_target_path
@@ -4748,17 +4778,25 @@ def finland_parent_original_intro_facet_member_emission_profile_supported(
     if intent.target.facet is not FacetKind.INTRO:
         return False
     host_path = tuple(intent.target.host.path)
-    if (
-        len(host_path) not in (2, 3)
-        or host_path[-2][0] != "section"
-        or host_path[-1][0] != "subsection"
-        or (len(host_path) == 3 and host_path[0][0] != "chapter")
-    ):
+    if len(host_path) == 2 and tuple(
+        kind for kind, _label in host_path
+    ) == ("section", "subsection"):
+        scope_host_path = host_path
+        chapter_label = ""
+    else:
+        scope_host_path = _fi_member_target_path_without_part(
+            host_path,
+            ("chapter", "section", "subsection"),
+        )
+        if scope_host_path is None:
+            return False
+        chapter_label = scope_host_path[0][1]
+    if host_path[-2][0] != "section" or host_path[-1][0] != "subsection":
         return False
     if stored_scope is not None:
         if (
             stored_scope.resolved_chapter
-            != (host_path[0][1] if len(host_path) == 3 else "")
+            != chapter_label
             or tuple(legal_operation.target.path) != host_path
             or legal_operation.target.special is not FacetKind.INTRO
         ):
@@ -5120,6 +5158,7 @@ def finland_parent_original_section_repeal_member_emission_profile_supported(
             {
                 "chapter_scope_from_explicit_chunk",
                 "chapter_scope_from_base_unique_section",
+                "chapter_scope_from_base_unique_descendant",
             }
         ),
     ):
@@ -5352,14 +5391,13 @@ def finland_parent_unassigned_sparse_subsection_member_emission_profile_supporte
         if resolved_target is None:
             return False
         stored_target_path = tuple(resolved_target.path)
-        if (
-            len(stored_target_path) != 3
-            or stored_target_path[0][0] != "chapter"
-            or stored_target_path[1][0] != "section"
-            or stored_target_path[2][0] != "subsection"
-        ):
+        scope_target_path = _fi_member_target_path_without_part(
+            stored_target_path,
+            ("chapter", "section", "subsection"),
+        )
+        if scope_target_path is None:
             return False
-        chapter_label = stored_target_path[0][1]
+        chapter_label = scope_target_path[0][1]
         if (
             stored_scope.resolved_chapter != chapter_label
             or tuple(intent.target.address.path) != stored_target_path
