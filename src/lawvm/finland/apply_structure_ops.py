@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import logging
 import re
 from dataclasses import replace as dc_replace
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Never, Protocol, cast
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.phase_result import Finding
@@ -66,6 +66,7 @@ from lawvm.finland.source_pathology import (
     build_destructive_shape_loss_risk_pathology,
     build_partial_whole_section_payload_pathology,
     build_section_insert_scoped_parent_unresolved_pathology,
+    build_section_parent_binding_refused_pathology,
     build_section_replace_bootstrap_parent_missing_pathology,
     build_unhandled_structure_op_pathology,
     build_unscoped_root_duplicate_consumed_pathology,
@@ -815,6 +816,53 @@ def _move_section_payload_to_target_chapter(
     return moved_ir
 
 
+def _refuse_section_parent_binding(
+    resolution: ContainerPathResolution,
+    *,
+    action: StructuralAction,
+    required_parent_path: Path,
+    source_statute: str,
+    target_section: str,
+    source_pathologies_out: list[SourcePathology] | None,
+) -> Never:
+    """Refuse before writing, independently of optional diagnostic sinks.
+
+    The existing audited apply boundary catches tree-resolution errors as
+    APPLY_FAILED. An uninstalled candidate is never a benign no-write pass.
+    """
+    count = resolution.candidate_count
+    if resolution.path is not None or count is None or count == 1 or count < 0:
+        raise ValueError("parent refusal requires a complete unresolved census")
+    if source_pathologies_out is not None:
+        if action is StructuralAction.INSERT:
+            labels = dict(required_parent_path)
+            pathology = build_section_insert_scoped_parent_unresolved_pathology(
+                source_statute=source_statute, target_unit_kind="section",
+                target_section=target_section, target_part=labels.get("part", ""),
+                target_chapter=labels.get("chapter", ""), candidate_count=count,
+            )
+        elif action is StructuralAction.REPLACE and count == 0:
+            labels = dict(required_parent_path)
+            pathology = build_section_replace_bootstrap_parent_missing_pathology(
+                source_statute=source_statute, target_unit_kind="section",
+                target_section=target_section, target_part=labels.get("part", ""),
+                target_chapter=labels.get("chapter", ""),
+            )
+        else:
+            pathology = build_section_parent_binding_refused_pathology(
+                source_statute=source_statute, target_section=target_section,
+                required_parent_path=required_parent_path, candidate_count=count,
+            )
+        source_pathologies_out.append(pathology)
+    diagnostic = (
+        f"section parent binding refused: {receipt_address_string(required_parent_path)}; "
+        f"candidate_count={count}"
+    )
+    if count:
+        raise _tops.AmbiguousLookupError(diagnostic)
+    raise _tops.MissingPathError(diagnostic)
+
+
 def _find_scoped_section_insert_parent_path(
     state: "ReplayState",
     *,
@@ -1386,46 +1434,57 @@ def _unique_exact_cited_section_snapshot_path(
 def _scaffold_historical_parent_path(
     state: "ReplayState",
     historical_parent_path: Path,
+    *,
+    source_statute: str,
+    target_section: str,
+    source_pathologies_out: list[SourcePathology] | None,
 ) -> tuple["ReplayState", Path] | None:
-    """Recreate an exact historical part/chapter parent path when a cited section rebirth proves it."""
-    if not historical_parent_path:
+    """Restore a cited parent only from a complete binding or unique prefix."""
+    if not historical_parent_path or any(
+        kind not in {"part", "chapter"} for kind, _ in historical_parent_path
+    ):
         return None
-    current_state = state
-    # Legal structural parents live under the provisions wrapper when the
-    # source tree has one.  The old empty-root fallback created a second,
-    # sibling ``part``/``chapter`` hierarchy beside that wrapper, which later
-    # materialization quite correctly reported as mixed hierarchy.  The
-    # provisions parent is a source-structure fact discovered by the shared
-    # FI tree index, not a Swedish-specific address convention.
-    current_parent: Path = _tops.find_provisions_parent(current_state.ir) or ()
-    for kind, label in historical_parent_path:
-        if kind not in {"part", "chapter"}:
-            return None
-        node_kind = IRNodeKind.PART if kind == "part" else IRNodeKind.CHAPTER
-        existing = _parent_direct_child_path_with_same_label(
-            current_state.ir,
-            current_parent,
-            kind=node_kind,
-            label=label,
+    provisions = resolve_scoped_section_insert_parent(
+        state.ir, chapter_label=None, part_label=None,
+        provision_index=state.provision_index,
+    )
+    if provisions.path is None:
+        _refuse_section_parent_binding(
+            provisions, action=StructuralAction.REPLACE, required_parent_path=(), source_statute=source_statute,
+            target_section=target_section, source_pathologies_out=source_pathologies_out,
         )
-        if existing is not None:
-            current_parent = _tops._as_path(existing)
-            continue
-        if kind == "part":
-            node = IRNode(
-                kind=IRNodeKind.PART,
-                label=label,
-                children=(IRNode(kind=IRNodeKind.NUM, text=f"{label} osa"),),
+    root_path = provisions.path
+    # Try the complete target before any prefix. A suffix may distinguish
+    # repeated ancestors, so prefix ambiguity alone must not reject it.
+    for length in range(len(historical_parent_path), -1, -1):
+        required_path = root_path + historical_parent_path[:length]
+        resolution = _resolve_parallel_container_path(state.ir, required_path)
+        if resolution.path is not None:
+            parent_path = resolution.path
+            missing = historical_parent_path[length:]
+            if not missing:
+                return state, parent_path
+            child: IRNode | None = None
+            for kind, label in reversed(missing):
+                node_kind = IRNodeKind.PART if kind == "part" else IRNodeKind.CHAPTER
+                marker = "osa" if kind == "part" else "luku"
+                num = IRNode(kind=IRNodeKind.NUM, text=f"{label} {marker}")
+                child = IRNode(
+                    kind=node_kind, label=label,
+                    children=(num, child) if child is not None else (num,),
+                )
+            assert child is not None
+            return (
+                state.with_ir(_tops.insert_sorted(state.ir, parent_path, child)),
+                parent_path + missing,
             )
-        else:
-            node = IRNode(
-                kind=IRNodeKind.CHAPTER,
-                label=label,
-                children=(IRNode(kind=IRNodeKind.NUM, text=f"{label} luku"),),
+        if resolution.candidate_count:
+            _refuse_section_parent_binding(
+                resolution, action=StructuralAction.REPLACE, required_parent_path=required_path,
+                source_statute=source_statute, target_section=target_section,
+                source_pathologies_out=source_pathologies_out,
             )
-        current_state = current_state.with_ir(_tops.insert_sorted_required(current_state.ir, current_parent, node))
-        current_parent = current_parent + ((kind, label),)
-    return current_state, current_parent
+    raise RuntimeError("historical parent scaffold has no admitted provisions root")
 
 
 @dataclass(frozen=True)
@@ -3295,7 +3354,12 @@ def _apply_whole_section_op(
                     logger.debug("  %s → section replace-as-insert (base prior parent)", ctx_label)
                     return state.with_ir(_tops.insert_sorted(state.ir, live_parent_path, muutos_ir))
                 if parent_resolution.candidate_count:
-                    return state
+                    _refuse_section_parent_binding(
+                        parent_resolution, action=StructuralAction.REPLACE,
+                        required_parent_path=base_parent_path,
+                        source_statute=_source_statute or "", target_section=_ts,
+                        source_pathologies_out=source_pathologies_out,
+                    )
                 cited_statute_id = (
                     str(op.target_version_statute_id or "")
                     if isinstance(op, (AmendmentOp, ResolvedOp))
@@ -3306,7 +3370,10 @@ def _apply_whole_section_op(
                     section_path=_tops._as_path(base_path),
                     cited_statute_id=cited_statute_id,
                 ):
-                    scaffolded = _scaffold_historical_parent_path(state, base_parent_path)
+                    scaffolded = _scaffold_historical_parent_path(
+                        state, base_parent_path, source_statute=_source_statute or "",
+                        target_section=_ts, source_pathologies_out=source_pathologies_out,
+                    )
                     if scaffolded is not None:
                         scaffold_state, scaffold_parent_path = scaffolded
                         if source_pathologies_out is not None:
@@ -3342,7 +3409,10 @@ def _apply_whole_section_op(
             )
             if cited_snapshot_path is not None:
                 cited_parent_path = _tops._as_path(cited_snapshot_path[:-1])
-                scaffolded = _scaffold_historical_parent_path(state, cited_parent_path)
+                scaffolded = _scaffold_historical_parent_path(
+                    state, cited_parent_path, source_statute=_source_statute or "",
+                    target_section=_ts, source_pathologies_out=source_pathologies_out,
+                )
                 if scaffolded is not None:
                     scaffold_state, scaffold_parent_path = scaffolded
                     if source_pathologies_out is not None:
@@ -3367,27 +3437,23 @@ def _apply_whole_section_op(
                     )
 
             if base_path is None:
-                parent_path = _find_scoped_section_insert_parent_path(
-                    state,
-                    target_chapter=_target_chapter,
-                    target_part=_target_part,
+                parent_resolution = resolve_scoped_section_insert_parent(
+                    state.ir, chapter_label=_target_chapter, part_label=_target_part,
+                    provision_index=state.provision_index,
                 )
+                parent_path = parent_resolution.path
                 if parent_path is None:
-                    if source_pathologies_out is not None:
-                        source_pathologies_out.append(
-                            build_section_replace_bootstrap_parent_missing_pathology(
-                                source_statute=_source_statute or "",
-                                target_unit_kind=view.target_unit_kind,
-                                target_section=_ts,
-                                target_chapter=_target_chapter or "",
-                                target_part=_target_part or "",
-                            )
-                        )
-                    logger.debug(
-                        "  %s → section replace bootstrap gap rejected (missing scoped parent)",
-                        ctx_label,
+                    required_parent = tuple(
+                        (kind, label) for kind, label in (
+                            ("part", _target_part), ("chapter", _target_chapter),
+                        ) if label is not None
                     )
-                    return None
+                    _refuse_section_parent_binding(
+                        parent_resolution, action=StructuralAction.REPLACE,
+                        required_parent_path=required_parent,
+                        source_statute=_source_statute or "", target_section=_ts,
+                        source_pathologies_out=source_pathologies_out,
+                    )
                 parent_supports_root_section_bootstrap = not _is_unscoped_root_section_parent_in_containered_tree(
                     state,
                     parent_path,
@@ -3584,14 +3650,25 @@ def _apply_whole_section_op(
                 sec_path, target_chapter=_target_chapter,
                 target_part=_target_part or part_hint,
             )
-            ch_path = _find_scoped_section_insert_parent_path(
-                state, target_chapter=_target_chapter,
-                target_part=_target_part or part_hint,
+            chapter_resolution = resolve_scoped_section_insert_parent(
+                state.ir, chapter_label=_target_chapter,
+                part_label=_target_part or part_hint, provision_index=state.provision_index,
             )
+            ch_path = chapter_resolution.path
             # A complete leaf may distinguish repeated parents. Its prefix is
             # not a new binding; write the complete leaf without re-resolving it.
             if bound_sec_path is not None and ch_path is None and cross_ir is not None:
-                return state
+                required_parent = tuple(
+                    (kind, label) for kind, label in (
+                        ("part", _target_part or part_hint), ("chapter", _target_chapter),
+                    ) if label is not None
+                )
+                _refuse_section_parent_binding(
+                    chapter_resolution, action=StructuralAction.INSERT,
+                    required_parent_path=required_parent,
+                    source_statute=_source_statute or "", target_section=_ts,
+                    source_pathologies_out=source_pathologies_out,
+                )
             if ch_path is not None or bound_sec_path is not None:
                 ch_node = _tops.resolve(state.ir, ch_path) if ch_path is not None else None
                 prepared_muutos_ir = muutos_ir
@@ -3933,7 +4010,14 @@ def _apply_whole_section_op(
                     provision_index=state.provision_index,
                 )
                 if family_path is None:
-                    return state
+                    family_count = len(section_candidate_paths_for_write(
+                        state.ir, target_section=normalized_label_key(family_hint[-1][1]),
+                        provision_index=state.provision_index,
+                    ))
+                    raise _tops.AmbiguousLookupError(
+                        "section family base has no unique physical binding: "
+                        f"family_base_candidate_count={family_count}"
+                    )
         # A scope-less INSERT into a chaptered statute must not hoist to the
         # body-level provisions wrapper when its live numeric neighbours agree on
         # an enclosing chapter. This covers both the direct fallback (no family)
@@ -3992,16 +4076,17 @@ def _apply_whole_section_op(
                         live_sibling_count=0, payload_sibling_count=1,
                     ))
             else:
-                assert parent_resolution.candidate_count is not None
-                if source_pathologies_out is not None:
-                    source_pathologies_out.append(build_section_insert_scoped_parent_unresolved_pathology(
-                        source_statute=_source_statute or "", target_unit_kind="section",
-                        target_section=_ts or "", target_chapter=parent_chapter or "",
-                        target_part=parent_part or "",
-                        candidate_count=parent_resolution.candidate_count,
-                    ))
-                logger.debug("  %s → section insert rejected (unresolved scoped parent)", ctx_label)
-                return state
+                required_parent = tuple(
+                    (kind, label) for kind, label in (
+                        ("part", parent_part), ("chapter", parent_chapter),
+                    ) if label is not None
+                )
+                _refuse_section_parent_binding(
+                    parent_resolution, action=StructuralAction.INSERT,
+                    required_parent_path=required_parent,
+                    source_statute=_source_statute or "", target_section=_ts,
+                    source_pathologies_out=source_pathologies_out,
+                )
         new_ir = state.ir
         if cross_ir is not None:
             cross_same_path = _parent_direct_child_path_with_same_label(

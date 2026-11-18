@@ -10957,18 +10957,20 @@ def test_apply_whole_section_replace_records_missing_bootstrap_parent() -> None:
     op = _op(op_type=OpType.REPLACE, target_section="3a", target_chapter="2", target_part="4")
     pathologies: list[SourcePathology] = []
 
-    result = _apply_whole_section_op(
-        state,
-        op,
-        None,
-        _sec("3a", _content("part 4 chapter 2 replacement")),
-        None,
-        _LEGAL_PIT,
-        "IV osa 2 luku 3a §",
-        source_pathologies_out=pathologies,
-    )
+    from lawvm.core.tree_ops import MissingPathError
 
-    assert result is None
+    with pytest.raises(MissingPathError, match="candidate_count=0"):
+        _apply_whole_section_op(
+            state,
+            op,
+            None,
+            _sec("3a", _content("part 4 chapter 2 replacement")),
+            None,
+            _LEGAL_PIT,
+            "IV osa 2 luku 3a §",
+            source_pathologies_out=pathologies,
+        )
+
     assert len(pathologies) == 1
     assert pathologies[0].code == "SECTION_REPLACE_BOOTSTRAP_PARENT_MISSING"
     assert pathologies[0].source_statute == "2020/1"
@@ -24332,19 +24334,21 @@ def test_apply_section_insert_missing_scoped_parent_is_witnessed() -> None:
     )
     pathologies: list[SourcePathology] = []
 
-    result = _apply_whole_section_op(
-        state,
-        op,
-        None,
-        payload,
-        None,
-        _LEGAL_PIT,
-        "145a §",
-        base_ir=_body(),
-        source_pathologies_out=pathologies,
-    )
+    from lawvm.core.tree_ops import MissingPathError
 
-    assert result is state
+    with pytest.raises(MissingPathError, match="candidate_count=0"):
+        _apply_whole_section_op(
+            state,
+            op,
+            None,
+            payload,
+            None,
+            _LEGAL_PIT,
+            "145a §",
+            base_ir=_body(),
+            source_pathologies_out=pathologies,
+        )
+
     assert [p.code for p in pathologies] == ["SECTION_INSERT_SCOPED_PARENT_ABSENT"]
     assert pathologies[0].detail["target_part"] == "3a"
     assert pathologies[0].detail["target_chapter"] == "16a"

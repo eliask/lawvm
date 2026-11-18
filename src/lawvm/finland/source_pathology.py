@@ -432,6 +432,7 @@ __all__ = [
     "build_container_op_target_absent_pathology",
     "build_container_otsikko_payload_absent_pathology",
     "build_section_insert_scoped_parent_unresolved_pathology",
+    "build_section_parent_binding_refused_pathology",
     "build_unhandled_structure_op_pathology",
     "build_container_membership_mismatch_pathology",
     "build_recodification_source_chain_gap_pathology",
@@ -945,6 +946,34 @@ def build_section_insert_scoped_parent_unresolved_pathology(
         detail={
             "target_part": target_part, "target_chapter": target_chapter,
             "target_section": target_section, "candidate_count": candidate_count,
+        },
+    )
+
+
+def build_section_parent_binding_refused_pathology(
+    *,
+    source_statute: str,
+    target_section: str,
+    required_parent_path: tuple[tuple[str, str], ...],
+    candidate_count: int,
+) -> SourcePathology:
+    """Record the actual unresolved parent query, including a scaffold prefix."""
+    if candidate_count < 0 or candidate_count == 1:
+        raise ValueError("refused parent binding needs zero or multiple candidates")
+    return SourcePathology.from_scope(
+        code="SECTION_PARENT_BINDING_REFUSED",
+        message=(
+            "The section operation requires a uniquely bound physical parent; "
+            f"the required parent query has {candidate_count} candidates. "
+            "No section write was installed."
+        ),
+        source_statute=source_statute,
+        target_unit_kind="section",
+        target_label=f"{target_section} §",
+        detail={
+            "target_section": target_section,
+            "required_parent_path": [list(step) for step in required_parent_path],
+            "candidate_count": candidate_count,
         },
     )
 

@@ -5395,7 +5395,15 @@ def _collect_op_write_receipt(
                 part_label=labels.get("part"), provision_index=prev_state.provision_index,
             )
             if parent.path is not None:
-                raw_bound_path = parent.path + (raw_bound_path[-1],)
+                declared_parent = _normalize_receipt_path_for_comparison(raw_bound_path[:-1])
+                admitted_parent = _normalize_receipt_path_for_comparison(parent.path)
+                declared_kinds = tuple(kind for kind, _ in declared_parent)
+                # This owner can requalify spelling at declared part/chapter
+                # levels. Completing omitted scope still needs the existing
+                # exact-payload/recovery proof below; uniqueness cannot grant it.
+                if (declared_kinds in {(), ("part",), ("chapter",), ("part", "chapter")}
+                    and declared_kinds == tuple(kind for kind, _ in admitted_parent)):
+                    raw_bound_path = parent.path + (raw_bound_path[-1],)
     normalized_bound_path = (
         _normalize_receipt_path_for_comparison(raw_bound_path)
         if raw_bound_path is not None
