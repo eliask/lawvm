@@ -21,7 +21,7 @@ show one clean view; when they disagree we show BOTH and classify the cause:
                  consolidated snapshot cutoff and did not materialize it.
   - editorial  — they differ with no temporal straddle (parse / dedup / prior-
                  wording drift).
-  - presence   — one side has no provision at this selector.
+  - presence   — at least one side has no comparable text at this selector.
 
 This is the generalized antidote to the in-force-vs-superseded ambiguity that a
 flat L0 read invites.
@@ -538,8 +538,18 @@ def _render_human(r: ReconcileResult) -> str:
     lines.extend(scope_lines)
     lines.append("")
     if r.divergence_class == "presence":
-        which = "replay" if not r.replay_available else "oracle"
-        lines.append(f"  → {which} has no provision in force at this selector.")
+        if not r.replay_available:
+            if r.replay_status == "absent":
+                lines.append("  → Replay reports the provision absent at this selector.")
+            elif r.replay_status == "expired":
+                lines.append("  → Replay reports an expired version at this selector.")
+            elif r.replay_status == "selected":
+                lines.append("  → The selected replay version has no available text.")
+            else:
+                status = f" ({r.replay_status})" if r.replay_status else ""
+                lines.append(f"  → No verified replay result is available for this selector{status}.")
+        if not r.oracle.available:
+            lines.append("  → The Finlex oracle has no available text at this selector.")
         lines.append("")
     lines.append(f"  replay-L1 (effective {eff}, src {_src_of(r)}):")
     lines.append(f"    {r.replay_text or '[no text]'}")

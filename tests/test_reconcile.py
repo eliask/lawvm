@@ -76,11 +76,12 @@ class TestBuildOracleL1:
 
 class TestReconcileClassification:
     def _patch_replay(self, monkeypatch, rendered: str, available: bool = True,
-                      effective: str = "2026-04-14", src: str = "2026/222"):
+                      effective: str = "2026-04-14", src: str = "2026/222",
+                      status: str | None = None):
         def fake_resolve(**kwargs):
             return {
                 "statute_id": kwargs["statute_id"],
-                "provision_status": "selected" if available else "absent",
+                "provision_status": status or ("selected" if available else "absent"),
                 "query": {"provision": kwargs["provision"], "as_of": kwargs["as_of"],
                           "query_type": kwargs["query_type"]},
                 "version": {"effective": effective, "content_state": "live"},
@@ -289,10 +290,18 @@ class TestRenderAndJson:
         assert "query in_force" in out
         assert "governing @" not in out
 
-    def test_refused_presence_governing_caption(self, monkeypatch):
+    @pytest.mark.parametrize(("status", "message"), [
+        ("absent", "Replay reports the provision absent"),
+        ("expired", "Replay reports an expired version"),
+        ("selected", "The selected replay version has no available text."),
+        ("invalid_address", "No verified replay result is available for this selector (invalid_address)."),
+        ("materialization_unverified",
+         "No verified replay result is available for this selector (materialization_unverified)."),
+    ])
+    def test_presence_governing_caption(self, monkeypatch, status, message):
         _patch_oracle(monkeypatch)
         TestReconcileClassification()._patch_replay(
-            monkeypatch, rendered="", available=False
+            monkeypatch, rendered="", available=False, status=status
         )
         r = rec.reconcile_provision(
             statute_id="2011/805",
@@ -305,7 +314,8 @@ class TestRenderAndJson:
         out = rec._render_human(r)
         assert "(governing @ 2026-06-09)" in out
         assert "in force @" not in out
-        assert "no provision in force at this selector" in out
+        assert message in out
+        assert "no provision in force at this selector" not in out
 
     def test_no_date_omits_typed_caption(self, monkeypatch):
         def boom(*_a: Any, **_k: Any) -> None:
