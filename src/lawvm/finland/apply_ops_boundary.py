@@ -28,7 +28,7 @@ from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.target_version_recovery import TargetVersionRecoveryBindingSet
 
 if TYPE_CHECKING:
-    from lawvm.finland.subsection_occurrence_history import SparseReplacementReplayPrefix
+    from lawvm.finland.subsection_context_account import SparseReplacementReplayPrefix
     from lawvm.core.promotion_chain_carriers.transition_account_validation import (
         TransitionSelectionCoordinates,
     )

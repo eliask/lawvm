@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Literal
 from collections.abc import Callable, Iterable
 
 if TYPE_CHECKING:
-    from lawvm.finland.subsection_occurrence_history import SparseReplacementReplayPrefix
+    from lawvm.finland.subsection_context_account import SparseReplacementReplayPrefix
     from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
     from lawvm.core.source_read_result import SourceReadResult
     from lawvm.core.promotion_chain_carriers.commitments import (

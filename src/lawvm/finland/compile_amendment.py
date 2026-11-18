@@ -55,8 +55,8 @@ from lawvm.finland.temporal_lowering import (
 )
 
 if TYPE_CHECKING:
-    from lawvm.finland.subsection_occurrence_history import SparseReplacementReplayPrefix
     from lawvm.finland.subsection_context_account import (
+        SparseReplacementReplayPrefix,
         SubsectionReplaceCompileEvidenceBundle,
     )
     from lawvm.finland.amendment_member_effect import (

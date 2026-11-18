@@ -46,8 +46,8 @@ from lawvm.finland.subsection_context_account import (
 )
 
 if TYPE_CHECKING:
-    from lawvm.finland.subsection_occurrence_history import SparseReplacementReplayPrefix
     from lawvm.finland.subsection_context_account import (
+        SparseReplacementReplayPrefix,
         SubsectionReplacePreparationFailure,
         SubsectionReplacePreparationFrame,
     )

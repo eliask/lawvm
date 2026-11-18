@@ -20,7 +20,7 @@ from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState
 
 if TYPE_CHECKING:
-    from lawvm.finland.subsection_occurrence_history import SparseReplacementReplayPrefix
+    from lawvm.finland.subsection_context_account import SparseReplacementReplayPrefix
     from lawvm.finland.scope import SourceDescendantScopeParse
 
 @dataclass(frozen=True, slots=True)

@@ -3002,7 +3002,7 @@ def execute_replay_plan(
             amendment_id=mid,
             parent_id=plan.parent_id,
         )
-        from lawvm.finland.subsection_occurrence_history import SparseReplacementReplayPrefix
+        from lawvm.finland.subsection_context_account import SparseReplacementReplayPrefix
 
         def capture_sparse_replay_prefix(
             current_slot: "FinlandParentSourcePlanSlot | None" = parent_slot,
