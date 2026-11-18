@@ -291,8 +291,16 @@ The reviewer answers, with evidence:
 
 For a trivial mechanical change, reviewer sign-off in the normal merge record is
 enough. For a semantic cutover, public schema/identity change, reliance-sensitive
-change, or multi-lane integration wave, retain a compact review account in the
-commit body or `<date>_<slug>.md`:
+change, or multi-lane integration wave, record the compact review disposition
+and material reliance facts in the implementation or merge commit body. Keep
+the working review report and gate output in gitignored `.tmp/reports/`.
+Independent review is still required; its outcome alone does not warrant a
+tracked report or a separate documentation commit. Track a record only for a
+controlling decision, STOP, adjudication, active design, or otherwise
+unrecoverable evidence required by a live claim or supported historical root;
+name that dependency, following root `AGENTS.md` §2.11.
+
+The review account covers:
 
 ```text
 Base / head:

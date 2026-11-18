@@ -313,13 +313,18 @@ Commit subjects state one semantic proposition. Procedure:
 `notes/SEMANTIC_RELEASE_HYGIENE.md`. LLM review is evidence, never a permit;
 `scripts/release_hygiene.sh` is mechanical only.
 
-substantive accepting/rejecting reviews, and evidence required by live claims
-or reviewed roots, including supported historical profiles (§2.6b): these
-records preserve the basis for reliance. Keep open designs while current
-work uses them. Do not write a note that only restates its commit. Delete a
-superseded, uncited note with the change that supersedes it only when it is
-outside those retained categories; git keeps other history. Disposable
-worklogs: `.tmp/reports/`.
+Routine reviews, gate accounts and worklogs stay in gitignored `.tmp/reports/`,
+because their immediate readers do not need a permanent repository artifact.
+Independent review remains required; record its disposition, exact candidate
+and material limitations in the implementation or merge commit when needed.
+Do not make a separate documentation commit just to copy a report or gate log.
+
+decision, STOP, adjudication, active design, or evidence that a live claim or
+supported historical root needs and cannot recover from source, tests and the
+commit record (§2.6b). Name that dependency when retaining it; acceptance or
+rejection alone is not a retention reason. Do not write a note that only
+restates its commit. Delete superseded, uncited notes outside these retained
+categories with the change that supersedes them; git keeps other history.
 
 ---
 
@@ -371,6 +376,8 @@ Known clean-tree reds: `notes/ARCHITECTURE_LEAK_LEDGER.md`.
 
 ### 3.7 Repair report
 Read by the integrator and reviewer who decide whether to rely on the change.
+Default destination: gitignored `.tmp/reports/`; permanent retention follows
+§2.11, not the existence or outcome of a review.
 Always: gate; files; tests collected, executed, and skipped; residual risk.
 For a repair that changes legal state or a relation a consumer reads, also:
 relation and exact subject; invariant/phase/family; witness; old→new;
