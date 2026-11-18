@@ -779,21 +779,62 @@ def _move_section_payload_to_target_chapter(
     target_parent_path: Path,
     section_ir: IRNode,
     *,
+    destination_binding: "_SectionDestinationBinding | None" = None,
     migration_ledger=None,
     effective: str = "",
     source_statute: str = "",
     source_pathologies_out: list[SourcePathology] | None = None,
 ) -> IRNode:
     """Move a section using the parent admitted before the source is removed."""
-    moved_ir = _tops.remove_at(tree, existing_path)
-    parent_path = _tops._as_path(target_parent_path)
+    source_walk = _bound_section_walk(tree, _tops._as_path(existing_path))
+    if source_walk is None:
+        raise _tops.AmbiguousLookupError(
+            f"Ambiguous section source write path: {existing_path!r}"
+        )
+    parent_path = _tops._as_path(
+        destination_binding.path if destination_binding is not None else target_parent_path
+    )
+    destination_walk = (
+        destination_binding.walk
+        if destination_binding is not None
+        else _bound_section_walk(tree, parent_path)
+    )
+    if destination_walk is None:
+        raise _tops.AmbiguousLookupError(
+            f"Ambiguous section destination write path: {parent_path!r}"
+        )
+    destination_node = _tops._node_at(tree, destination_walk)
+    replacement_walk: tuple[int, ...] | None = None
+    if not (section_ir.kind is IRNodeKind.CROSS_HEADING and not section_ir.label):
+        matches = tuple(
+            index
+            for index, existing in enumerate(destination_node.children)
+            if existing.kind is section_ir.kind
+            and normalized_label_key(existing.label or "")
+            == normalized_label_key(section_ir.label or "")
+        )
+        if len(matches) > 1:
+            raise _tops.AmbiguousLookupError(
+                f"Ambiguous direct child write under physical walk {destination_walk!r}: "
+                f"{section_ir.kind!r}/{section_ir.label!r}"
+            )
+        if matches:
+            replacement_walk = destination_walk + (matches[0],)
+    replaced = replacement_walk is not None and replacement_walk != source_walk
+    moved_ir, destination_after_walk = _tops._move_content_at_bound_walks(
+        tree,
+        source_walk,
+        destination_walk,
+        section_ir,
+        replacement_walk=replacement_walk,
+        sort_key_fn=_tops.default_label_sort_key,
+    )
     target_chapter = next(
         (label for kind, label in reversed(parent_path) if kind == "chapter"),
         "",
     )
-    moved_ir, replaced = _insert_or_replace_same_labeled_child(moved_ir, parent_path, section_ir)
     if replaced and source_pathologies_out is not None:
-        parent_node = _tops.resolve(moved_ir, parent_path)
+        parent_node = _tops._node_at(moved_ir, destination_after_walk)
         source_pathologies_out.append(
             build_destructive_shape_loss_risk_pathology(
                 source_statute=source_statute,
@@ -876,14 +917,91 @@ def _find_scoped_section_insert_parent_path(
     ).path
 
 
-def _find_section_destination_parent_path(
+def _move_destination_address_for_op(
+    op: "_StructureApplyView | AmendmentOp | ResolvedOp",
+) -> LegalAddress | None:
+    """Project the existing typed move destination for section rebinds."""
+    if isinstance(op, ResolvedOp):
+        return op.op.lo.move_destination if op.op.lo is not None else None
+    if isinstance(op, AmendmentOp):
+        return op.lo.move_destination if op.lo is not None else None
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class _SectionDestinationBinding:
+    """One physical destination parent plus its legal-path projection."""
+
+    path: Path
+    walk: tuple[int, ...]
+
+
+def _bound_section_walk(tree: IRNode, path: Path) -> tuple[int, ...] | None:
+    try:
+        return _tops._bind_walk(tree, _tops._as_path(path), refuse_duplicates=True)
+    except _tops.AmbiguousLookupError:
+        return None
+
+
+def _source_relative_destination_binding(
+    state: "ReplayState",
+    source_walk: tuple[int, ...],
+    target_chapter: str,
+) -> _SectionDestinationBinding | None:
+    bound_source_path = _tops._path_at_walk(state.ir, source_walk)
+    part_index = next(
+        (index for index, (kind, _label) in enumerate(bound_source_path) if kind == "part"),
+        None,
+    )
+    if part_index is None:
+        return None
+    part_walk = source_walk[: part_index + 1]
+    part_node = _tops._node_at(state.ir, part_walk)
+    candidates = tuple(_tops.find_all(part_node, "chapter", target_chapter))
+    exact = tuple(
+        path
+        for path in candidates
+        if next(
+            (label for kind, label in reversed(path) if kind == "chapter"),
+            None,
+        )
+        == target_chapter
+    )
+    if len(exact) == 1:
+        relative_path = exact[0]
+    elif len(exact) > 1 or len(candidates) != 1:
+        return None
+    else:
+        relative_path = candidates[0]
+    relative_walk = _bound_section_walk(part_node, _tops._as_path(relative_path))
+    if relative_walk is None:
+        return None
+    walk = part_walk + relative_walk
+    return _SectionDestinationBinding(
+        path=_tops._path_at_walk(state.ir, walk),
+        walk=walk,
+    )
+
+
+def _find_section_destination_parent_binding(
     state: "ReplayState",
     *,
     target_chapter: str,
     target_part: str | None,
     source_path: Path | None = None,
-) -> Path | None:
+    move_destination: LegalAddress | None = None,
+) -> _SectionDestinationBinding | None:
     """Bind a move destination once, retaining an admitted source walk."""
+    explicit_destination_part = (
+        next(
+            (label for kind, label in move_destination.path if kind == "part"),
+            None,
+        )
+        if move_destination is not None
+        else None
+    )
+    explicit_full_destination = explicit_destination_part is not None
+    typed_source_relative = move_destination is not None and not explicit_full_destination
     if source_path is not None:
         source_steps = _tops._as_path(source_path)
         source_part_path: Path = ()
@@ -895,7 +1013,21 @@ def _find_section_destination_parent_path(
             source_steps,
             target_part,
         )
-        if source_part_path and source_part_path[-1][0] == "part" and source_part_matches:
+        source_walk = _bound_section_walk(state.ir, source_steps)
+        if typed_source_relative and source_part_path:
+            if not source_part_matches or source_walk is None:
+                return None
+            return _source_relative_destination_binding(
+                state,
+                source_walk,
+                target_chapter,
+            )
+        if (
+            not explicit_full_destination
+            and source_part_path
+            and source_part_path[-1][0] == "part"
+            and source_part_matches
+        ):
             candidates = tuple(
                 path
                 for path in chapter_candidate_paths_for_write(
@@ -915,19 +1047,32 @@ def _find_section_destination_parent_path(
                 == target_chapter
             )
             if len(exact) == 1:
-                return exact[0]
-            return candidates[0] if len(candidates) == 1 else None
-    bound_part = target_part
+                path = exact[0]
+            elif len(candidates) == 1:
+                path = candidates[0]
+            else:
+                return None
+            walk = _bound_section_walk(state.ir, path)
+            return (
+                _SectionDestinationBinding(path=path, walk=walk)
+                if walk is not None
+                else None
+            )
+    bound_part = explicit_destination_part or target_part
     if bound_part is None and source_path is not None:
         bound_part = next(
             (label for kind, label in _tops._as_path(source_path) if kind == "part"),
             None,
         )
-    return _find_scoped_section_insert_parent_path(
+    path = _find_scoped_section_insert_parent_path(
         state,
         target_chapter=target_chapter,
         target_part=bound_part,
     )
+    if path is None:
+        return None
+    walk = _bound_section_walk(state.ir, path)
+    return _SectionDestinationBinding(path=path, walk=walk) if walk is not None else None
 
 
 def _complete_section_path_for_target(
@@ -3242,11 +3387,15 @@ def _apply_whole_section_op(
                                 ),
                             )
                         )
-                    destination_parent_path = _find_section_destination_parent_path(
+                    destination_binding = _find_section_destination_parent_binding(
                         state,
                         target_chapter=_target_chapter,
                         target_part=_target_part,
                         source_path=existing_path,
+                        move_destination=_move_destination_address_for_op(op),
+                    )
+                    destination_parent_path = (
+                        destination_binding.path if destination_binding is not None else None
                     )
                     if destination_parent_path is None:
                         logger.debug(
@@ -3259,6 +3408,7 @@ def _apply_whole_section_op(
                         existing_path,
                         destination_parent_path,
                         muutos_ir,
+                        destination_binding=destination_binding,
                         source_pathologies_out=source_pathologies_out,
                     )
                     return state.with_ir(moved_ir)
@@ -3289,11 +3439,15 @@ def _apply_whole_section_op(
                                 ),
                             )
                         )
-                    destination_parent_path = _find_section_destination_parent_path(
+                    destination_binding = _find_section_destination_parent_binding(
                         state,
                         target_chapter=_target_chapter,
                         target_part=_target_part,
                         source_path=existing_path,
+                        move_destination=_move_destination_address_for_op(op),
+                    )
+                    destination_parent_path = (
+                        destination_binding.path if destination_binding is not None else None
                     )
                     if destination_parent_path is None:
                         logger.debug(
@@ -3306,6 +3460,7 @@ def _apply_whole_section_op(
                         existing_path,
                         destination_parent_path,
                         muutos_ir,
+                        destination_binding=destination_binding,
                     )
                     return state.with_ir(moved_ir)
         # Fall through to scoped materialization recovery. A bare root-level
@@ -3553,11 +3708,15 @@ def _apply_whole_section_op(
                                 ),
                             )
                         )
-                    destination_parent_path = _find_section_destination_parent_path(
+                    destination_binding = _find_section_destination_parent_binding(
                         state,
                         target_chapter=_target_chapter,
                         target_part=_target_part,
                         source_path=existing_path,
+                        move_destination=_move_destination_address_for_op(op),
+                    )
+                    destination_parent_path = (
+                        destination_binding.path if destination_binding is not None else None
                     )
                     if destination_parent_path is None:
                         logger.debug(
@@ -3570,6 +3729,7 @@ def _apply_whole_section_op(
                         existing_path,
                         destination_parent_path,
                         muutos_ir,
+                        destination_binding=destination_binding,
                         migration_ledger=migration_ledger,
                         effective=_op_source_effective,
                         source_statute=_source_statute or "",
@@ -3614,11 +3774,15 @@ def _apply_whole_section_op(
                                     ),
                                 )
                             )
-                        destination_parent_path = _find_section_destination_parent_path(
+                        destination_binding = _find_section_destination_parent_binding(
                             state,
                             target_chapter=_target_chapter,
                             target_part=_target_part,
                             source_path=existing_path,
+                            move_destination=_move_destination_address_for_op(op),
+                        )
+                        destination_parent_path = (
+                            destination_binding.path if destination_binding is not None else None
                         )
                         if destination_parent_path is None:
                             logger.debug(
@@ -3631,6 +3795,7 @@ def _apply_whole_section_op(
                             existing_path,
                             destination_parent_path,
                             muutos_ir,
+                            destination_binding=destination_binding,
                             migration_ledger=migration_ledger,
                             effective=_op_source_effective,
                             source_statute=_source_statute or "",
@@ -4334,14 +4499,17 @@ def _apply_materialization(
                         ),
                     )
                 )
+            moved_destination_binding = _find_section_destination_parent_binding(
+                state,
+                target_chapter=_target_chapter,
+                target_part=_target_part,
+                source_path=existing_path,
+                move_destination=_move_destination_address_for_op(op),
+            )
             moved_parent_path = (
-                _find_section_destination_parent_path(
-                    state,
-                    target_chapter=_target_chapter,
-                    target_part=_target_part,
-                    source_path=existing_path,
-                )
-                or ()
+                moved_destination_binding.path
+                if moved_destination_binding is not None
+                else ()
             )
             if not moved_parent_path:
                 logger.debug(
@@ -4354,6 +4522,7 @@ def _apply_materialization(
                 existing_path,
                 moved_parent_path,
                 moved_section_ir,
+                destination_binding=moved_destination_binding,
                 source_pathologies_out=source_pathologies_out,
             )
             if migration_ledger is not None:

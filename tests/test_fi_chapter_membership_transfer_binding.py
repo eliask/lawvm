@@ -6,12 +6,14 @@ from dataclasses import dataclass
 import pytest
 from lxml import etree
 
+from lawvm.core.compile_result import SourcePathology
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
 from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
+from lawvm.finland.apply_structure_ops import _apply_whole_section_op
 from lawvm.finland.amendment_chapter_precreate import (
     ChapterMembershipSkipReason,
     PrecreateApplyChaptersRequest,
@@ -21,7 +23,13 @@ from lawvm.finland.amendment_chapter_precreate import (
     withheld_ops_for_unresolved_transfers,
 )
 from lawvm.finland.migration_ledger import MigrationLedger
-from lawvm.finland.ops import AmendmentOp, FailedOp, OpType, ResolvedOp
+from lawvm.finland.ops import (
+    AmendmentOp,
+    FailedOp,
+    OpType,
+    ResolvedOp,
+    get_replay_profile,
+)
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.statute import StatuteContext
@@ -664,6 +672,149 @@ def test_roman_transfer_does_not_choose_an_unrelated_first_part(strict: bool) ->
         finding.kind == "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED"
         for finding in applied.findings
     )
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize(
+    "with_failure_sink", [False, True], ids=["no_sink", "sink"]
+)
+def test_source_relative_transfer_does_not_cross_repeated_physical_part(
+    strict: bool,
+    with_failure_sink: bool,
+) -> None:
+    """A chapter-only move stays under the physical source part occurrence."""
+    state = _state(
+        _part("2", _chapter("7", _section("16", "SOURCE"))),
+        _part("2", _chapter("9", _section("8", "OTHER DESTINATION"))),
+    )
+    failures: list[FailedOp] | None = [] if with_failure_sink else None
+    applied = _apply_roman_transfer(
+        state,
+        strict=strict,
+        failed_ops_out=failures,
+    )
+
+    assert applied.state.ir == state.ir
+    assert applied.migration_events == ()
+    if with_failure_sink:
+        assert [failure.reason_code for failure in failures or ()] == [
+            "required_chapter_transfer_unresolved"
+        ]
+    else:
+        assert applied.failures == ()
+    assert any(
+        finding.kind == "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL"
+        and finding.detail.get("reason_code")
+        == ChapterMembershipSkipReason.MOVE_DESTINATION_UNAVAILABLE
+        for finding in applied.findings
+    )
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize(
+    "with_failure_sink", [False, True], ids=["no_sink", "sink"]
+)
+def test_explicit_full_destination_can_bind_other_repeated_part(
+    strict: bool,
+    with_failure_sink: bool,
+) -> None:
+    """A typed full part/chapter destination is not source-relative."""
+    transfer = _resolved(
+        "explicit_other_repeated_part",
+        "16",
+        "9",
+        part="2",
+        destination_part="2",
+        action=StructuralAction.REPLACE,
+        op_type=OpType.REPLACE,
+    )
+    source_xml = (
+        '<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        "<part><num>II osa</num><chapter><num>9 luku</num>"
+        "<section><num>16 §</num><content><p>CREATED</p></content>"
+        "</section></chapter></part></body>"
+    )
+    state = _state(
+        _part("2", _chapter("7", _section("16", "SOURCE"))),
+        _part("2", _chapter("9", _section("8", "OTHER DESTINATION"))),
+    )
+    failures: list[FailedOp] | None = [] if with_failure_sink else None
+    applied = _apply_roman_transfer(
+        state,
+        strict=strict,
+        failed_ops_out=failures,
+        operation_pair=(transfer.op, transfer),
+        source_xml_text=source_xml,
+    )
+
+    assert applied.failures == ()
+    if with_failure_sink:
+        assert failures == []
+    assert applied.state.find_section_path("16", "7", "2") is None
+    destination = applied.state.find_section_path("16", "9", "2")
+    assert destination is not None
+    destination_node = applied.state.resolve(destination)
+    assert destination_node is not None and destination_node.text == "CREATED"
+    moves = [event for event in applied.migration_events if event.kind == "move"]
+    assert [(event.from_address.path, event.to_address.path) for event in moves] == [
+        (
+            (("part", "2"), ("chapter", "7"), ("section", "16")),
+            (("part", "2"), ("chapter", "9"), ("section", "16")),
+        )
+    ]
+
+
+@pytest.mark.parametrize("explicit_full", [False, True], ids=["source_relative", "full_destination"])
+def test_late_section_move_keeps_typed_destination_scope(
+    explicit_full: bool,
+) -> None:
+    """The late section owner consumes the same physical destination binding."""
+    destination_path = (
+        (("part", "2"), ("chapter", "9"))
+        if explicit_full
+        else (("chapter", "9"),)
+    )
+    destination = LegalAddress(path=destination_path)
+    target = LegalAddress(path=(("part", "2"), ("chapter", "9"), ("section", "16")))
+    operation = AmendmentOp(
+        op_id="late_typed_destination",
+        op_type=OpType.REPLACE,
+        **fi_section_target("16", chapter="9", part="2"),
+        source_statute="1994/16",
+        source_issue_date=dt.date(1994, 1, 1),
+        lo=LegalOperation(
+            op_id="late_typed_destination",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=target,
+            payload=_section("16", "CREATED"),
+            move_destination=destination,
+        ),
+    )
+    state = _state(
+        _part("2", _section("16", "SOURCE")),
+        _part("2", _chapter("9", _section("8", "OTHER DESTINATION"))),
+    )
+    findings: list[SourcePathology] = []
+    result = _apply_whole_section_op(
+        state,
+        operation,
+        None,
+        _section("16", "CREATED"),
+        None,
+        get_replay_profile("legal_pit"),
+        "late_typed_destination",
+        source_pathologies_out=findings,
+    )
+    assert result is not None
+    if not explicit_full:
+        assert result.ir == state.ir
+        return
+    first_part, second_part = result.ir.children
+    assert first_part.children == ()
+    destination_chapter = second_part.children[0]
+    assert destination_chapter.children[-1].label == "16"
+    assert destination_chapter.children[-1].text == "CREATED"
 
 
 @pytest.mark.parametrize("wrong_part", ["1", "3"], ids=["first_part", "last_part"])
