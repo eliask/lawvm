@@ -625,26 +625,31 @@ def test_native_anchored_sparse_replacement_requires_complete_context(
     from tests.corpus_pin_helpers import replay_xml_for_test
 
     checked_projection = sparse.check_finland_emission_projection
-    observations: dict[str, set[tuple[int, bool]]] = {
-        "2020/1021": set(),
-        "2018/287": set(),
+    expected = {
+        ("2020/1021", "op_0"): {(1, False)},
+        ("2018/287", "op_0"): {(0, True)},
+        ("2025/201", "op_15"): {(1, False)},
+        ("2025/933", "op_9"): {(1, False)},
+        ("2025/933", "op_11"): {(1, False)},
+        ("2025/933", "op_15"): {(0, True)},
     }
+    observations = {key: set[tuple[int, bool]]() for key in expected}
 
     def observe(process: FinlandCompositionProcessEvidence) -> tuple[sparse.FiSparseProjectionResidual, ...]:
         residuals = checked_projection(process)
         for member in process.applied_members:
             operation = member.rop.op.lo
-            if operation is None or operation.source is None or operation.op_id != "op_0":
+            if operation is None or operation.source is None:
                 continue
-            source_id = operation.source.statute_id
-            if source_id not in observations:
+            key = (operation.source.statute_id, operation.op_id)
+            if key not in observations:
                 continue
             missing_original = any(
                 residual.operation is operation
                 and residual.reason.value == "absent_originals"
                 for residual in residuals
             )
-            observations[source_id].add(
+            observations[key].add(
                 (_member_capture_count(process, member), missing_original)
             )
         return residuals
@@ -653,10 +658,7 @@ def test_native_anchored_sparse_replacement_requires_complete_context(
     with pytest.raises(replay_entrypoint.FinlandParentCompositionReceivingOutcomeRefusal):
         replay_xml_for_test("2013/588", as_of="2020-01-01", mode="legal_pit", quiet=True)
 
-    assert observations == {
-        "2020/1021": {(1, False)},
-        "2018/287": {(0, True)},
-    }
+    assert observations == expected
 
 
 _SOURCE_BINDING_PATH_RE = re.compile(

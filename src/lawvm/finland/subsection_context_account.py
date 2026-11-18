@@ -2842,6 +2842,46 @@ def check_fresh_preparation_transport(
             step.write_receipt,
             strip_root_prefix=wrapper,
         )
+        receipt = step.write_receipt
+        inserted = receipt.landed_primary_path
+        if (
+            rebuilt.audit_status == "violation"
+            and receipt.action == "insert"
+            and inserted
+            and inserted[-1][0] in {"subsection", "paragraph"}
+            and receipt.bound_target_path == inserted
+            and receipt.created_paths == (inserted,)
+            and not (
+                receipt.replaced_paths
+                or receipt.removed_paths
+                or receipt.consumed_paths
+                or receipt.renumbered_paths
+                or receipt.placeholder_created_paths
+                or receipt.placeholder_consumed_paths
+            )
+            and rebuilt.observed_changed_paths
+            and all(
+                path == inserted[: len(path)] or inserted == path[: len(inserted)]
+                for path in rebuilt.observed_changed_paths
+            )
+        ):
+            from lawvm.finland.apply_resolved_op import _proves_exact_full_tree_transition
+
+            # The raw diff may name the changed child sequence or new subtree.
+            # Reproduce the apply-time exact footprint from the trees before
+            # comparing with the retained audit.
+            if _proves_exact_full_tree_transition(
+                step.full_tree_before,
+                step.full_tree_after,
+                target_path=inserted,
+                action="INSERT",
+            ):
+                rebuilt = build_observed_write_audit(
+                    step.full_tree_before,
+                    step.full_tree_after,
+                    receipt,
+                    observed_paths=(inserted,),
+                )
         if rebuilt != step.write_audit:
             return (
                 _residual(

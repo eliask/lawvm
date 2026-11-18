@@ -3355,6 +3355,56 @@ def test_fresh_rejects_prefix_non_replace_action() -> None:
     _assert_preparation_dependency_unaccounted(residuals)
 
 
+@pytest.mark.parametrize("extra_sibling_change", (False, True))
+def test_fresh_checks_the_complete_prefix_insertion(extra_sibling_change: bool) -> None:
+    prep, _, step, prior_path, rop = _foreign_prefix_fresh_scaffold()
+    before = step.full_tree_before
+    section_path = prior_path[:-1]
+    section = tree_ops.resolve(before, section_path)
+    assert section is not None
+    inserted_path = (*section_path, ("subsection", "2"))
+    after = tree_ops.replace_at(
+        before,
+        section_path,
+        replace(section, children=(*section.children, _subsection("2", "inserted"))),
+    )
+    if extra_sibling_change:
+        existing = tree_ops.resolve(after, prior_path)
+        assert existing is not None
+        after = tree_ops.replace_at(
+            after, prior_path, replace(existing, text="unreported change")
+        )
+    receipt = WriteReceipt(
+        op_id=step.op_id,
+        helper="test",
+        action="insert",
+        bound_target_path=inserted_path,
+        landed_primary_path=inserted_path,
+        created_paths=(inserted_path,),
+    )
+    audit = build_observed_write_audit(before, after, receipt, observed_paths=(inserted_path,))
+    step = replace(
+        step,
+        full_tree_after=after,
+        member_action="insert",
+        write_receipt=receipt,
+        write_audit=audit,
+    )
+    validation = _capture_validation(
+        before_tree=after,
+        validation_revision=1,
+        rop=rop,
+        process_token=prep.process_call_token,
+    )
+    residuals = check_fresh_preparation_transport(prep, validation, (step,), source_rop=rop)
+    if extra_sibling_change:
+        assert tuple(row.code for row in residuals) == (
+            SubsectionReplaceContextResidualCode.PREPARATION_TRANSPORT_INCOMPLETE,
+        )
+    else:
+        assert residuals == ()
+
+
 def test_executor_rejects_foreign_source_when_preparation_omits_provenance() -> None:
     """Helper-entry foreign OperationSource cannot self-echo when P has no source."""
     from types import SimpleNamespace
