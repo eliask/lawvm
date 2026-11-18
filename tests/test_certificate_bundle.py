@@ -1568,7 +1568,12 @@ def test_two_runs_byte_identical(bundle_482: Path, tmp_path: Path) -> None:
     from lawvm.tools.certificate_bundle import build_certificate_bundle
 
     second = tmp_path / "second"
-    build_certificate_bundle("482/2024", second, graph_store_root=tmp_path / "graph")
+    build_certificate_bundle(
+        "482/2024",
+        second,
+        granularity="section",
+        graph_store_root=tmp_path / "graph",
+    )
     first_files = sorted(p.relative_to(bundle_482) for p in bundle_482.rglob("*") if p.is_file())
     second_files = sorted(p.relative_to(second) for p in second.rglob("*") if p.is_file())
     assert first_files == second_files

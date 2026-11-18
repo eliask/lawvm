@@ -33,10 +33,11 @@ Source: Finlex Akoma Ntoso consolidated XML in the corpus store.
 Core primitive: lawvm.core.preparatory_reference.PreparatoryReference.
 """
 import re
-import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date
-from typing import cast
+
+from lxml import etree
 
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.preparatory_reference import (
@@ -743,14 +744,14 @@ _PREPARATORY_BLOCK_NAMES = frozenset({
 })
 
 
-def _is_preparatory_block(hc: ET.Element[str]) -> bool:
+def _is_preparatory_block(hc: etree._Element) -> bool:
     """True if this hcontainer is a preparatory-citation block."""
     name = hc.get("name", "")
     outline = hc.get(f"{_FINLEX}outline", "")
     return name in _PREPARATORY_BLOCK_NAMES or outline in ("Esityöt", "Esiöt")
 
 
-def _iter_preliminary_work_blocks(root: ET.Element[str]):
+def _iter_preliminary_work_blocks(root: etree._Element) -> Iterator[etree._Element]:
     """Yield each TOP-LEVEL hcontainer that may hold preparatory citations.
 
     Matches by @name in :data:`_PREPARATORY_BLOCK_NAMES` (the base
@@ -766,34 +767,15 @@ def _iter_preliminary_work_blocks(root: ET.Element[str]):
     matching block (the outermost wins; its recursive content walk covers the
     descendants).  An element matching by both name and outline is yielded once.
     """
-    # Parent map for ancestor lookup (ElementTree has no parent pointers).
-    parents: dict[int, ET.Element[str]] = {
-        id(child): parent
-        for parent in root.iter("*")
-        for child in parent
-        if isinstance(child.tag, str)
-    }
-    seen_ids: set[int] = set()
+    # lxml can release and reuse element proxies between traversals.
     for hc in root.iter(f"{_AKN}hcontainer"):
-        if not _is_preparatory_block(hc):
-            continue
-        # Skip if an ancestor is also a preparatory block (avoid double-visit).
-        ancestor = parents.get(id(hc))
-        nested = False
-        while ancestor is not None:
-            if _is_preparatory_block(ancestor):
-                nested = True
-                break
-            ancestor = parents.get(id(ancestor))
-        if nested:
-            continue
-        hc_id = id(hc)
-        if hc_id not in seen_ids:
-            seen_ids.add(hc_id)
+        if _is_preparatory_block(hc) and not any(
+            _is_preparatory_block(ancestor) for ancestor in hc.iterancestors()
+        ):
             yield hc
 
 
-def _get_element_text(elem: ET.Element[str]) -> str:
+def _get_element_text(elem: etree._Element) -> str:
     """Get all text content from an element (including tail text of children)."""
     parts = []
     if elem.text:
@@ -811,7 +793,7 @@ def _get_element_text(elem: ET.Element[str]) -> str:
 
 
 def _extract_he_ref_from_element(
-    p_elem: ET.Element[str],
+    p_elem: etree._Element,
     statute_id: str,
     valid_at: tuple[date | None, date | None],
 ) -> PreparatoryReference | None:
@@ -859,7 +841,7 @@ def _extract_he_ref_from_element(
     return None
 
 
-def _p_contains_he_ref(p_elem: ET.Element[str]) -> bool:
+def _p_contains_he_ref(p_elem: etree._Element) -> bool:
     """Fast check: does this <p> contain an AKN <ref> to a government-proposal?"""
     for ref_el in p_elem.iter(f"{_AKN}ref"):
         href = ref_el.get("href", "")
@@ -904,7 +886,7 @@ def extract_preparatory_refs(
     """
     result = PrepRefExtractionResult()
 
-    root = cast(ET.Element, parse_corpus_xml(xml_bytes))
+    root = parse_corpus_xml(xml_bytes)
 
     for hc_block in _iter_preliminary_work_blocks(root):
         # Walk <content> children, then <p> elements within

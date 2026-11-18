@@ -946,6 +946,55 @@ class TestPreparatoryLaneDefectRegressions:
         assert len(cr) == 1
         assert len(ev) == 1
 
+    @pytest.mark.parametrize("reuse_proxy_id", [False, True])
+    def test_footer_ancestry_survives_reused_proxy_id(
+        self, monkeypatch: pytest.MonkeyPatch, reuse_proxy_id: bool
+    ) -> None:
+        from lxml import etree
+
+        from lawvm.core.xml_parse import parse_corpus_xml
+        from lawvm.finland.references import preparatory_reference_extractor as extractor
+
+        xml = b"""
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act><body>
+            <section><content><p>EV 1/2024</p></content></section>
+            <hcontainer name="conclusions">
+              <hcontainer name="preliminaryWork">
+                <content><p>HaVM 2/2024</p></content>
+              </hcontainer>
+            </hcontainer>
+            <hcontainer name="amendmentEntryIntoForceAndApplianceProvisions">
+              <heading>Amendments</heading>
+              <hcontainer name="entryIntoForce">
+                <heading>2025</heading>
+                <content><p>EV 3/2025</p><p>Unclassified footer text.</p></content>
+              </hcontainer>
+            </hcontainer>
+          </body></act>
+        </akomaNtoso>
+        """
+        proxies = tuple(parse_corpus_xml(xml).iter())
+        monkeypatch.setattr(extractor, "parse_corpus_xml", lambda _xml: proxies[0])
+        if reuse_proxy_id:
+            # Hold the real proxies and reproduce one collision without depending
+            # on the allocator. A later child can take the earlier footer's ID.
+            base_footer = next(node for node in proxies if node.get("name") == "preliminaryWork")
+            heading = next(node for node in proxies if node.text == "Amendments")
+
+            def proxy_id(node: etree._Element) -> int:
+                return id(base_footer) if node is heading else id(node)
+
+            monkeypatch.setattr(extractor, "id", proxy_id, raising=False)
+        result = extract_preparatory_refs(xml, "2024/100", strict=True)
+        assert [ref.canonical_id for ref in result.refs] == [
+            "fi.committee.havm.2.2024",
+            "fi.ev.3.2025",
+        ]
+        assert [(row.raw_text, row.blocking) for row in result.rejected] == [
+            ("Unclassified footer text.", True),
+        ]
+
     # --- F2: packed-paragraph enumeration ----------------------------------
 
     def test_f2_packed_paragraph_all_tokens(self) -> None:
