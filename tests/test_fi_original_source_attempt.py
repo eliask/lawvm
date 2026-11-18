@@ -35,6 +35,7 @@ from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.ops import get_replay_profile
 from lawvm.finland.original_enactment_source_completeness.absence import (
     CapturedOriginalPopulation,
+    ReplayOriginalSourceCapture,
 )
 from lawvm.finland.replay_capture import ReplayCaptureSinks
 from lawvm.finland.replay_entrypoint import replay_xml
@@ -74,6 +75,14 @@ def _capture_original(corpus: object, work_id: str) -> CapturedOriginalPopulatio
     ).capture_original_source_population(work_id)
 
 
+def _replay_source(capture: CapturedOriginalPopulation, raw: bytes) -> ReplayOriginalSourceCapture:
+    return ReplayOriginalSourceCapture(
+        population=capture,
+        allow_corrections=True,
+        application=apply_base_source_corrections(raw, capture.work_id, allow_corrections=True),
+    )
+
+
 def _request(plan: ReplayPlan, corpus: object) -> ReplayProductAssemblyRequest:
     return ReplayProductAssemblyRequest(
         parent_id=plan.parent_id,
@@ -93,11 +102,13 @@ def _request(plan: ReplayPlan, corpus: object) -> ReplayProductAssemblyRequest:
         debug_enabled=False,
         debug_log=lambda _label, _value: None,
         quiet=True,
+        allow_base_source_corrections=True,
     )
 
 
 def _plan(work_id: str, owned: bytes) -> ReplayPlan:
-    ctx = StatuteContext.from_xml(owned, _fi_label_postprocessor)
+    application = apply_base_source_corrections(owned, work_id, allow_corrections=True)
+    ctx = StatuteContext.from_xml(application.source_bytes, _fi_label_postprocessor)
     body = ctx.base_ir
     profile = get_replay_profile("legal_pit")
     return ReplayPlan(
@@ -111,6 +122,7 @@ def _plan(work_id: str, owned: bytes) -> ReplayPlan:
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
+        base_source_correction=application,
     )
 
 
@@ -122,7 +134,9 @@ def _refuse(plan: ReplayPlan, corpus: object):
     return evaluation
 
 
-def _replay_corrected_base(work_id: str, *, allow_corrections: bool = True):
+def _replay_corrected_base(
+    work_id: str, *, allow_corrections: bool = True, build_full_products: bool = False,
+):
     corpus = get_corpus()
     raw = corpus.read_source(work_id)
     if raw is None:
@@ -139,8 +153,8 @@ def _replay_corrected_base(work_id: str, *, allow_corrections: bool = True):
             quiet=True,
             strict_profile=profile,
             corpus=corpus,
-            build_full_products=False,
-            include_attachment_supplements=False,
+            build_full_products=build_full_products,
+            include_attachment_supplements=build_full_products,
         ))
     evaluation = caught.value.evaluation
     assert type(evaluation.checked_base_premise) is BaseOriginUnavailable
@@ -149,6 +163,38 @@ def _replay_corrected_base(work_id: str, *, allow_corrections: bool = True):
     assert evaluation.selected_legal_state_present is False
     assert "missing_checked_base_origin,history_not_compiled" in evaluation.reason_code
     return raw, evaluation.original_source_absence
+
+
+@pytest.mark.parametrize("build_full_products", [False, True], ids=["reduced", "full"])
+@pytest.mark.parametrize("omitted", ["policy", "application", "both"])
+def test_replay_requires_correction_operands_at_assembly(
+    monkeypatch: pytest.MonkeyPatch, build_full_products: bool, omitted: str,
+) -> None:
+    from lawvm.finland import replay_entrypoint
+
+    assemble = replay_entrypoint.assemble_replay_products
+
+    def omit_operands(request: ReplayProductAssemblyRequest):
+        assert request.build_full_products is build_full_products
+        assert request.allow_base_source_corrections is False
+        application = request.plan.base_source_correction
+        assert application is not None
+        assert application.disposition is BaseSourceCorrectionDisposition.REJECTED
+        assert application.source_bytes == request.plan.ctx.operative_body_xml_bytes
+        if omitted in {"policy", "both"}:
+            request = replace(request, allow_base_source_corrections=None)
+        if omitted in {"application", "both"}:
+            request = replace(request, plan=replace(request.plan, base_source_correction=None))
+        return assemble(request)
+
+    monkeypatch.setattr(replay_entrypoint, "assemble_replay_products", omit_operands)
+    raw, absence = _replay_corrected_base(
+        "2020/125", allow_corrections=False, build_full_products=build_full_products,
+    )
+    assert absence is not None
+    assert absence.reads[0].owned_bytes == raw
+    assert absence.base_source_correction is None
+    assert absence.assessment.unresolved_obligations == ("base_source_correction_binding_mismatch",)
 
 
 @pytest.mark.parametrize(
@@ -452,7 +498,7 @@ def test_forged_genesis_seed_population_refuses_verified_binding() -> None:
         work_id="2022/368",
         owned_bytes=owned,
         replay_base=base,
-        source_capture=_capture_original(corpus, "2022/368"),
+        replay_source=_replay_source(_capture_original(corpus, "2022/368"), owned),
         genesis_branch_id="actual",
     )
     genesis = evaluation.genesis_initial_history
@@ -685,7 +731,7 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
             title=result.ctx.title,
             body=result.ctx.base_ir,
         ),
-        source_capture=capture,
+        replay_source=_replay_source(capture, owned),
         genesis_branch_id="actual",
     )
     assert (
@@ -694,6 +740,13 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
     )
     assert evaluation.genesis_check_violations == ()
     assert evaluation.composition_check_violations == ()
+    absence = evaluation.original_source_absence
+    assert absence is not None
+    correction = absence.base_source_correction
+    assert correction is not None
+    assert correction.disposition is BaseSourceCorrectionDisposition.UNCHANGED
+    assert correction.source_bytes == owned
+    assert correction.evidence is None
     assert evaluation.checked_commencement == "2023-01-31"
     assert evaluation.checked_origin is not None
     assert evaluation.planned_genesis_origin is not None
@@ -1086,7 +1139,7 @@ def test_real_fi_public_parent_rejects_forged_base_and_subject(
         work_id="2023/127",
         owned_bytes=owned,
         replay_base=subject.base,
-        source_capture=_capture_original(corpus, "2023/127"),
+        replay_source=_replay_source(_capture_original(corpus, "2023/127"), owned),
         genesis_branch_id="actual",
     )
     checked = evaluation.checked_base_premise
@@ -1398,7 +1451,7 @@ def test_private_gate_refuses_an_unresolved_outside_residual() -> None:
             title=ctx.title,
             body=ctx.base_ir,
         ),
-        source_capture=capture,
+        replay_source=_replay_source(capture, owned),
     )
     assert protected_family_may_compile_private_history(evaluation) is True
     assert evaluation.outside_fragment_residuals
@@ -1444,7 +1497,7 @@ def test_refused_checked_base_does_not_leak_commencement() -> None:
             title=ctx.title,
             body=IRNode(kind=IRNodeKind.BODY),
         ),
-        source_capture=capture,
+        replay_source=_replay_source(capture, owned),
     )
 
     assert type(evaluation.checked_base_premise) is BaseOriginUnavailable
@@ -1636,7 +1689,7 @@ def test_contradicted_family_evaluation_cannot_mint_a_private_positive(
             title=ctx.title,
             body=ctx.base_ir,
         ),
-        source_capture=_capture_original(corpus, "2023/127"),
+        replay_source=_replay_source(_capture_original(corpus, "2023/127"), owned),
     )
     contradicted = replace(
         evaluation,
@@ -1746,7 +1799,7 @@ def test_private_history_expected_refusals_surface_as_typed_protected_refusal(
             title=plan.ctx.title,
             body=plan.ctx.base_ir,
         ),
-        source_capture=capture,
+        replay_source=_replay_source(capture, owned),
         genesis_branch_id="actual",
     )
     assert protected_family_may_compile_private_history(evaluation) is True
@@ -1851,6 +1904,5 @@ def test_farchive_capture_clears_the_missing_base_premise(monkeypatch) -> None:
             title=ctx.title,
             body=ctx.base_ir,
         ),
-        source_capture=None,
     )
     assert "missing_checked_base_origin" in without.reason_code

@@ -22,10 +22,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Protocol, TypeIs
 
 from lawvm.finland.base_source_set.request import BaseSourceHorizon
-from lawvm.finland.corrigendum import (
-    BaseSourceCorrectionApplication,
-    BaseSourceCorrectionDisposition,
-)
+from lawvm.finland.corrigendum import BaseSourceCorrectionDisposition
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
     ContributionConstructionOutcome,
     FragmentElaborationOutcome,
@@ -76,6 +73,7 @@ from lawvm.finland.original_enactment_source_completeness.absence import (
     CapturedOriginalAbsenceAssessment,
     CapturedOriginalPopulation,
     CapturedReadCompartmentAssessment,
+    ReplayOriginalSourceCapture,
     _assess_captured_original_absence,
     captured_absence_species_holds,
 )
@@ -243,16 +241,14 @@ class OriginalSourceScopeRequest:
     ``fin/swe main.xml`` reads are one backend snapshot; the Swedish XML is a
     parallel expression and never legal contribution.
 
-    A replay correction is checked against the captured Finnish main read
-    under the attempt's correction policy. The result accounts for the
-    selected source representation and carries no as-published regime.
+    A replay capture requires both correction operands, even when the
+    selected and captured main bytes match. A checked applied or rejected
+    correction does not qualify the as-published regime.
     """
 
     original: FinlandEnactmentGenesisRequest
-    capture: CapturedOriginalPopulation | None
+    capture: CapturedOriginalPopulation | ReplayOriginalSourceCapture | None
     claimed_product: SourceRegimeProductKind | None = None
-    base_source_correction: BaseSourceCorrectionApplication | None = None
-    allow_base_source_corrections: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -753,9 +749,10 @@ def _source_scope_from_original(
     """
     original = request.original
     claimed = request.claimed_product
+    capture = request.capture
     if claimed is not None and (
         not any(claimed is member for member in SourceRegimeProductKind)
-        or type(request.capture) is not CapturedOriginalPopulation
+        or type(capture) not in (CapturedOriginalPopulation, ReplayOriginalSourceCapture)
     ):
         raise TypeError("a claimed product requires a supported source route")
     # Receiving values are proposals only. Exact source row identity is still
@@ -780,17 +777,15 @@ def _source_scope_from_original(
     # Set only once the declared product's exact-source regime has held for
     # this attempt; until then every member is judged as a whole-source member.
     outside_ref: str | None = None
-    if request.capture is None:
+    if capture is None or (type(capture) is ReplayOriginalSourceCapture and capture.population is None):
         blockers.append(OriginalSourceScopeBlocker.SOURCE_CAPTURE_UNAVAILABLE)
     else:
         if len(owned) != 1:
             blockers.append(OriginalSourceScopeBlocker.SOURCE_CAPTURE_CONTRADICTED)
-        assert isinstance(request.capture, CapturedOriginalPopulation)
+        assert type(capture) in (CapturedOriginalPopulation, ReplayOriginalSourceCapture)
         absence, contexts = _assess_captured_original_absence(
-            request.capture, selected_main_bytes=owned[0].owned_bytes if len(owned) == 1 else None,
+            capture, selected_main_bytes=owned[0].owned_bytes if len(owned) == 1 else None,
             selected_work_id=original.work_id,
-            base_source_correction=request.base_source_correction,
-            allow_base_source_corrections=request.allow_base_source_corrections,
         )
         assessment = absence.assessment
         if assessment.unresolved_obligations or assessment.work_id != original.work_id:
@@ -1265,12 +1260,12 @@ def check_original_source_scope(
     except AttributeError:
         return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
     if type(original) is not FinlandEnactmentGenesisRequest or (
-        capture is not None and type(capture) is not CapturedOriginalPopulation
+        capture is not None and type(capture) not in (CapturedOriginalPopulation, ReplayOriginalSourceCapture)
     ) or type(received_original) is not FinlandEnactmentGenesisRequest or received_original != original:
         return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
     if claimed is not None and (
         not any(claimed is member for member in SourceRegimeProductKind)
-        or type(capture) is not CapturedOriginalPopulation
+        or capture is None
     ):
         return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
     if check_finland_body_fragment_composition(original, composition):

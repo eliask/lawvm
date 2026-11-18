@@ -118,10 +118,9 @@ if TYPE_CHECKING:
     )
     from lawvm.core.timeline_plan import PlannedGenesisOrigin
     from lawvm.core.timeline_results import GenesisInitialHistory
-    from lawvm.finland.corrigendum import BaseSourceCorrectionApplication
     from lawvm.finland.original_enactment_source_completeness.absence import (
         CapturedOriginalAbsenceAssessment,
-        CapturedOriginalPopulation,
+        ReplayOriginalSourceCapture,
     )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         CheckedFinlandBaseOrigin,
@@ -492,9 +491,7 @@ def evaluate_transparent_direct_section_family_assembly(
     replay_base: IRStatute | None = None,
     scope_request: OriginalSourceScopeRequest | None = None,
     source_scope: OriginalSourceScopeComputation | None = None,
-    source_capture: "CapturedOriginalPopulation | None" = None,
-    base_source_correction: "BaseSourceCorrectionApplication | None" = None,
-    allow_base_source_corrections: bool | None = None,
+    replay_source: "ReplayOriginalSourceCapture | None" = None,
     genesis_branch_id: str | None = None,
 ) -> TransparentFamilyAssemblyEvaluation:
     """Bind revision/profiles and decide route + non-positive admission.
@@ -506,12 +503,11 @@ def evaluate_transparent_direct_section_family_assembly(
     cut owner's premise answer for this pre-compilation boundary.
 
     ``scope_request`` and ``source_scope`` are the checked original-source
-    operands for this attempt. They are forwarded to the cut premise. When
-    both are absent, a captured farchive ``fin/main.xml`` census population
-    is the Finnish main-XML scope attempt. An empty composition slot with
-    those operands is recomputed by the checked-base owner. Absent operands
-    leave that slot unavailable. ``replay_base`` is the history base; history
-    itself stays uncompiled.
+    operands for this assessment. A ``replay_source`` supplies the archive
+    population and correction operands for a fresh scope assessment.
+    The two input forms are exclusive. Absent operands leave the base
+    premise unavailable. ``replay_base`` is the history base; history itself
+    stays uncompiled.
 
     ``genesis_branch_id`` is the explicit branch operand for the planned
     genesis origin. When supplied with a checked original, the evaluation
@@ -522,10 +518,18 @@ def evaluate_transparent_direct_section_family_assembly(
     terminals. Continuation requires positive, scoped structural
     non-membership from the typed outside-family residual owner.
     """
+    from lawvm.finland.original_enactment_source_completeness.absence import ReplayOriginalSourceCapture
+
     if type(work_id) is not str or not work_id:
         raise TypeError("transparent-family assembly requires a work_id witness string")
     if type(owned_bytes) is not bytes:
         raise TypeError("transparent-family assembly requires owned source bytes")
+    if replay_source is not None and (
+        type(replay_source) is not ReplayOriginalSourceCapture
+        or scope_request is not None
+        or source_scope is not None
+    ):
+        raise TypeError("replay source capture requires its own original-source assessment")
 
     binding = _declared_binding(work_id=work_id, payload=owned_bytes)
     if require_profiles is not None:
@@ -848,11 +852,7 @@ def evaluate_transparent_direct_section_family_assembly(
     attempt_request = scope_request
     attempt_scope = source_scope
     captured_absence = None
-    if (
-        attempt_request is None
-        and attempt_scope is None
-        and source_capture is not None
-    ):
+    if replay_source is not None and replay_source.population is not None:
         from lawvm.finland.enactment_genesis.original_source_scope import (
             OriginalSourceScopeRequest,
             SourceRegimeProductKind,
@@ -861,12 +861,10 @@ def evaluate_transparent_direct_section_family_assembly(
 
         attempt_request = OriginalSourceScopeRequest(
             genesis_request,
-            source_capture,
+            replay_source,
             claimed_product=(
                 SourceRegimeProductKind.FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED
             ),
-            base_source_correction=base_source_correction,
-            allow_base_source_corrections=allow_base_source_corrections,
         )
         attempt_scope = _source_scope_from_original(
             attempt_request,

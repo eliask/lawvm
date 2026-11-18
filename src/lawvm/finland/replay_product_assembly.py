@@ -100,6 +100,7 @@ from lawvm.finland.source_adjudication import (
 )
 from lawvm.finland.post_process import _consolidate_kumottu_range
 from lawvm.finland.temporal_rewrites import _base_chapter_expiry_temporal_events
+from lawvm.finland.original_enactment_source_completeness.absence import ReplayOriginalSourceCapture
 
 _FI_MATERIALIZED_ATTACHMENTS_WRAPPER_SPLIT_RULE = "fi_materialized_attachments_wrapper_split_v1"
 _FI_MATERIALIZED_PROVISIONS_WRAPPER_PROJECTION_RULE = (
@@ -411,12 +412,14 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         # The base ``build_replay_products`` compiles history against.
         # Not a second parse: ``plan.ctx.base_ir`` is already that base.
         replay_base=base_ir,
-        source_capture=_farchive_original_source_capture(
-            corpus=request.corpus,
-            work_id=plan.parent_id,
+        replay_source=ReplayOriginalSourceCapture(
+            population=_farchive_original_source_capture(
+                corpus=request.corpus,
+                work_id=plan.parent_id,
+            ),
+            allow_corrections=request.allow_base_source_corrections,
+            application=plan.base_source_correction,
         ),
-        base_source_correction=plan.base_source_correction,
-        allow_base_source_corrections=request.allow_base_source_corrections,
         genesis_branch_id=_FI_PLANNED_GENESIS_BRANCH_ID,
     )
     parent_expected_population = request.signals.parent_source_population

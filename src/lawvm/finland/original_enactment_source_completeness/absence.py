@@ -115,6 +115,15 @@ class CapturedOriginalPopulation:
 
 
 @dataclass(frozen=True, slots=True)
+class ReplayOriginalSourceCapture:
+    """Replay's archive capture, independent correction policy, and planner claim."""
+
+    population: CapturedOriginalPopulation | None
+    allow_corrections: bool | None
+    application: BaseSourceCorrectionApplication | None
+
+
+@dataclass(frozen=True, slots=True)
 class CapturedReadCompartmentAssessment:
     read: CapturedOriginalRead | SourceReadResult
     declared_language: str | None
@@ -483,12 +492,10 @@ def _original_read_context(
 
 
 def _assess_captured_original_absence(
-    capture: CapturedOriginalPopulation,
+    capture: CapturedOriginalPopulation | ReplayOriginalSourceCapture,
     *,
     selected_main_bytes: bytes | None,
     selected_work_id: str | None = None,
-    base_source_correction: BaseSourceCorrectionApplication | None = None,
-    allow_base_source_corrections: bool | None = None,
 ) -> tuple[
     CapturedOriginalAbsenceAssessment,
     tuple[tuple[CapturedReadCompartmentAssessment, dict[str, FinlandFrozenSyntaxUnit] | None], ...],
@@ -501,14 +508,18 @@ def _assess_captured_original_absence(
     A checked correction relates the raw main read to the selected bytes;
     the absence search still accounts for the independently captured reads.
     """
-    if not _captured_shape(capture) or (selected_main_bytes is not None and type(selected_main_bytes) is not bytes):
+    replay_source = capture if type(capture) is ReplayOriginalSourceCapture else None
+    population = replay_source.population if replay_source is not None else capture
+    if type(population) is not CapturedOriginalPopulation or not _captured_shape(population) or (
+        selected_main_bytes is not None and type(selected_main_bytes) is not bytes
+    ):
         return CapturedOriginalAbsenceAssessment(
             AbsenceAssessment(ABSENCE_SEARCH_RULE_ID, "", False, (), (),
                               ("captured_population_shape_invalid",),
                               AbsenceCompartmentStatus.NOT_PROVED,
                               AbsenceCompartmentStatus.NOT_PROVED), (),
         ), ()
-    work_id = capture.work_id
+    work_id = population.work_id
     unresolved: list[str] = []
     try:
         required = required_absence_patterns(work_id)
@@ -519,7 +530,7 @@ def _assess_captured_original_absence(
     reads: list[CapturedReadCompartmentAssessment] = []
     contexts: list[tuple[CapturedReadCompartmentAssessment, dict[str, FinlandFrozenSyntaxUnit] | None]] = []
     hits: list[AbsenceHit] = []
-    if tuple((query.query_id, query.pattern) for query in capture.queries) != required:
+    if tuple((query.query_id, query.pattern) for query in population.queries) != required:
         unresolved.append("captured_query_population_mismatch")
     seen: set[str] = set()
     main = f"finlex://sd/{work_id}/fin/main.xml"
@@ -527,7 +538,7 @@ def _assess_captured_original_absence(
     main_read: CapturedReadCompartmentAssessment | None = None
     if selected_main_bytes is None:
         unresolved.append("selected_main_bytes_unavailable")
-    for query in capture.queries:
+    for query in population.queries:
         readable: list[str] = []
         unreadable: list[str] = []
         prefix = query.pattern[:-1]
@@ -584,21 +595,19 @@ def _assess_captured_original_absence(
     if main_count != 1:
         unresolved.append("selected_main_population_mismatch")
     checked_correction = None
-    if not unresolved and (
-        allow_base_source_corrections is not None or base_source_correction is not None
-    ):
+    if not unresolved and replay_source is not None:
         if (
             work_id == selected_work_id
             and main_read is not None
             and main_read.declared_language == "fin"
             and main_read.owned_bytes is not None
-            and type(allow_base_source_corrections) is bool
-            and base_source_correction_species_holds(base_source_correction)
+            and type(replay_source.allow_corrections) is bool
+            and base_source_correction_species_holds(replay_source.application)
         ):
             expected = apply_base_source_corrections(
-                main_read.owned_bytes, work_id, allow_corrections=allow_base_source_corrections,
+                main_read.owned_bytes, work_id, allow_corrections=replay_source.allow_corrections,
             )
-            if expected == base_source_correction and expected.source_bytes == selected_main_bytes:
+            if expected == replay_source.application and expected.source_bytes == selected_main_bytes:
                 checked_correction = expected
         if checked_correction is None:
             unresolved.append("base_source_correction_binding_mismatch")
