@@ -507,6 +507,77 @@ def test_transport_momentti_normalizations_do_not_widen(text: str) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("clause", "chapter", "section"),
+    [
+        ("muutetaan II osan ja 5 luvun otsikko, 15 luvun 2 §", "15", "2"),
+        ("muutetaan II osan ja 5 a luvun otsikko, 10 §", "5a", "10"),
+    ],
+)
+def test_totality_keeps_coordinated_heading_part_local(
+    clause: str, chapter: str, section: str
+) -> None:
+    from lawvm.finland.johtolause.totality import PARSE_TOTALITY_FULL
+
+    result = parse_clause(clause, totality_policy=PARSE_TOTALITY_FULL)
+    assert not result.parse_totality_residuals
+    [section_op] = [op for op in result.parsed_ops if op.kind == "P"]
+    assert (section_op.part, section_op.chapter, section_op.number) == ("", chapter, section)
+
+
+def test_totality_preserves_prior_part_past_coordinated_heading() -> None:
+    from dataclasses import replace
+
+    from lawvm.finland.johtolause.totality import (
+        PARSE_TOTALITY_FULL,
+        evaluate_parse_totality,
+    )
+
+    clause = "muutetaan III osan 4 luvun 2 §, II osan ja 5 luvun otsikko, 15 luvun 9 §"
+    result = parse_clause(clause, totality_policy=PARSE_TOTALITY_FULL)
+    [section] = [op for op in result.parsed_ops if op.kind == "P" and op.number == "9"]
+    assert (section.part, section.chapter) == ("III", "15")
+    assert not result.parse_totality_residuals
+
+    stripped = evaluate_parse_totality(
+        clause,
+        policy=PARSE_TOTALITY_FULL,
+        parsed_ops=[
+            replace(op, part="") if op is section else op for op in result.parsed_ops
+        ],
+    )
+    assert [row.unmatched_labels for row in stripped.residuals] == [("9|PYKALA",)]
+
+
+def test_totality_accounts_2023_497_after_coordinated_part_and_chapter_heading() -> None:
+    from lawvm.core.xml_parse import parse_corpus_xml
+    from lawvm.finland.corpus import get_corpus
+    from lawvm.finland.johtolause.totality import (
+        PARSE_TOTALITY_FULL,
+        evaluate_parse_totality,
+    )
+    from lawvm.finland.metadata import get_johtolause_from_tree
+
+    source = get_corpus().read_source("2023/497")
+    assert source is not None
+    clause = get_johtolause_from_tree(parse_corpus_xml(source))
+    result = parse_clause(
+        clause, statute_id="2013/588", totality_policy=PARSE_TOTALITY_FULL
+    )
+    assert len(result.parsed_ops) == 74
+    assert not result.parse_totality_residuals
+    [section_86] = [op for op in result.parsed_ops if op.kind == "P" and op.number == "86"]
+    assert (section_86.part, section_86.chapter) == ("", "7")
+
+    # A real omitted operation remains visible to the independent raw account.
+    missing = evaluate_parse_totality(
+        clause,
+        policy=PARSE_TOTALITY_FULL,
+        parsed_ops=[op for op in result.parsed_ops if op is not section_86],
+    )
+    assert [row.unmatched_labels for row in missing.residuals] == [("86|PYKALA",)]
+
+
 def test_parse_clause_transport_glued_section_suffix_conjunction_restores_1993_1307_list() -> None:
     from lawvm.finland.johtolause import extract_legal_ops_from_parse_result
     from lawvm.finland.johtolause.totality import PARSE_TOTALITY_FULL

@@ -644,6 +644,67 @@ def _governing_section_host(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _CoordinatedHeadingScope:
+    part: str
+    chapter: str
+    start: int
+
+
+def _coordinated_heading_scope(
+    tokens: list[Token], chapter_idx: int
+) -> _CoordinatedHeadingScope | None:
+    """Read part and chapter in a raw ``N osan ja M luvun otsikko`` pair."""
+
+    if (
+        chapter_idx < 4
+        or chapter_idx + 1 >= len(tokens)
+        or tokens[chapter_idx].cat != "LUKU"
+        or tokens[chapter_idx].case != "GEN"
+        or tokens[chapter_idx + 1].cat != "OTSIKKO"
+    ):
+        return None
+    label_idx = chapter_idx - 1
+    suffix = ""
+    if tokens[label_idx].cat == "LETTER":
+        suffix = tokens[label_idx].text
+        label_idx -= 1
+    if tokens[label_idx].cat != "NUM":
+        return None
+
+    sep_idx = label_idx - 1
+    while sep_idx >= 0 and tokens[sep_idx].cat == "CONJ":
+        sep_idx -= 1
+    if sep_idx >= 0 and tokens[sep_idx].cat == "COMMA":
+        sep_idx -= 1
+    if (
+        sep_idx == label_idx - 1
+        or sep_idx < 1
+        or tokens[sep_idx].cat != "OSA"
+        or tokens[sep_idx].case != "GEN"
+        or tokens[sep_idx - 1].cat != "NUM"
+    ):
+        return None
+    return _CoordinatedHeadingScope(
+        part=_normalize(tokens[sep_idx - 1].text),
+        chapter=_normalize(tokens[label_idx].text + suffix),
+        start=sep_idx - 1,
+    )
+
+
+def _earlier_section_part(tokens: list[Token], cursor: int) -> str:
+    """Look past local heading targets for an earlier part context."""
+    while cursor >= 1 and tokens[cursor].cat not in ("VERB", "END"):
+        heading = _coordinated_heading_scope(tokens, cursor)
+        if heading is not None:
+            cursor = heading.start - 1
+            continue
+        if _raw_container_kind(tokens[cursor]) == "part" and tokens[cursor - 1].cat == "NUM":
+            return _normalize(tokens[cursor - 1].text)
+        cursor -= 1
+    return ""
+
+
 def _section_host_from_num_index(
     *,
     section_num_idx: int,
@@ -656,6 +717,7 @@ def _section_host_from_num_index(
     chapter = ""
     part = ""
     explicit_part = False
+    chapter_from_coordinated_heading = False
     if prefix_idx >= 1 and _raw_container_kind(tokens[prefix_idx]) == "part":
         part = _normalize(tokens[prefix_idx - 1].text)
         prefix_idx -= 2
@@ -690,34 +752,30 @@ def _section_host_from_num_index(
         # A coordinated later section inherits an earlier explicit container:
         # ``II osan 10 luvun 1 § ... ja 2 §``. Require an intervening prior §
         # before accepting the nearest earlier LUKU so a chapter-like phrase in
-        # a statute title cannot become target scope by proximity alone.
+        # a statute title cannot become target scope by proximity alone. A
+        # coordinated heading already identifies a chapter without a prior §.
         saw_prior_section = False
         cursor = prefix_idx
         while cursor >= 0 and tokens[cursor].cat not in ("VERB", "END"):
             if tokens[cursor].cat == "PYKALA":
                 saw_prior_section = True
-            elif (
-                saw_prior_section
-                and _raw_container_kind(tokens[cursor]) == "chapter"
-                and cursor >= 1
-                and tokens[cursor - 1].cat == "NUM"
-            ):
-                chapter = _normalize(tokens[cursor - 1].text)
-                prefix_idx = cursor - 2
-                break
+            elif _raw_container_kind(tokens[cursor]) == "chapter":
+                heading_scope = _coordinated_heading_scope(tokens, cursor)
+                if heading_scope is not None and not _earlier_section_part(
+                    tokens, heading_scope.start - 1
+                ):
+                    chapter = heading_scope.chapter
+                    chapter_from_coordinated_heading = True
+                    break
+                if saw_prior_section and cursor >= 1 and tokens[cursor - 1].cat == "NUM":
+                    chapter = _normalize(tokens[cursor - 1].text)
+                    prefix_idx = cursor - 2
+                    break
             cursor -= 1
     if prefix_idx >= 1 and _raw_container_kind(tokens[prefix_idx]) == "part":
         part = _normalize(tokens[prefix_idx - 1].text)
-    elif chapter:
-        cursor = prefix_idx
-        while cursor >= 1 and tokens[cursor].cat not in ("VERB", "END"):
-            if (
-                _raw_container_kind(tokens[cursor]) == "part"
-                and tokens[cursor - 1].cat == "NUM"
-            ):
-                part = _normalize(tokens[cursor - 1].text)
-                break
-            cursor -= 1
+    elif chapter and not chapter_from_coordinated_heading:
+        part = _earlier_section_part(tokens, prefix_idx)
     return SectionHostKey(part=part, chapter=chapter, section=section)
 
 
@@ -801,9 +859,10 @@ def _primary_target_keys(
             )
         return frozenset(candidates)
     if label.struct_cat == "LUKU":
-        part = ""
+        heading_scope = _coordinated_heading_scope(tokens, label.struct_idx)
+        part = heading_scope.part if heading_scope is not None else ""
         cursor = label.num_idx - 1
-        while cursor >= 1 and tokens[cursor].cat not in (
+        while not part and cursor >= 1 and tokens[cursor].cat not in (
             "VERB",
             "END",
             "COMMA",

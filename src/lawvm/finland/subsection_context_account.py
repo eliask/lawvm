@@ -1754,7 +1754,8 @@ def _mutation_events_touch_section(
     section_path: TreePath,
 ) -> bool:
     for event in mutation_events:
-        for path in mutation_event_touched_paths(event):
+        touched_paths = mutation_event_touched_paths(event)
+        for path in touched_paths:
             if _receipt_paths_related(path, section_path):
                 return True
         # replaced_coordinates are additive evidence not yet in
@@ -1765,15 +1766,14 @@ def _mutation_events_touch_section(
         if event.parent_path is not None and _receipt_paths_related(
             event.parent_path, section_path
         ):
-            # A replacement's immediate parent locates the replaced child.
+            # The immediate parent locates the explicitly touched child.
             # It is not a second effect on every sibling under that parent.
             # Keep ambiguous parent-only evidence blocking. The prefix
             # checker independently verifies the observed write and endpoints.
             target = event.resolved_target_path
             if not (
-                event.action == "replace"
-                and target is not None
-                and target in event.replaced_paths
+                target is not None
+                and target in touched_paths
                 and event.parent_path == target[:-1]
             ):
                 return True
