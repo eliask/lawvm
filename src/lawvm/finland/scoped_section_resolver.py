@@ -6,20 +6,17 @@ Finland frontend because Roman/Arabic part-label equivalence is a Finnish source
 normalization rule, not a core tree-ops rule.
 """
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 import json
-from typing import Literal
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode
+from lawvm.core.resolver_binding import RUNG_SCOPED_FIND
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import Path, normalized_label_key
 from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
+from lawvm.finland.ops import ContainerPathResolution
 
-FindPartPath = Callable[[str], Path | None]
-FindInsertParentPath = Callable[[str | None], Path | None]
-MissingPartPolicy = Literal["fallback", "not_found"]
-MissingChapterInPartPolicy = Literal["part", "not_found"]
 ProvisionIndex = Mapping[tuple[str, str], Iterable[Path]]
 
 def _kind_name(kind: IRNodeKind) -> str:
@@ -88,7 +85,7 @@ def find_scoped_section_path(
 def _select_complete_walk(
     candidates: tuple[Path, ...],
     *,
-    target_section: str,
+    target_section: str | None,
     target_chapter: str | None,
     target_part: str | None,
 ) -> Path | None:
@@ -122,12 +119,12 @@ def _select_complete_walk(
 def _path_is_raw_exact(
     path: Path,
     *,
-    target_section: str,
+    target_section: str | None,
     target_chapter: str | None,
     target_part: str | None,
 ) -> bool:
     labels = {kind: label for kind, label in path}
-    if labels.get("section") != target_section:
+    if target_section is not None and labels.get("section") != target_section:
         return False
     if target_chapter is not None and labels.get("chapter") != target_chapter:
         return False
@@ -318,20 +315,9 @@ def find_unique_part_path_for_write(
             )
         )
     )
-    exact = tuple(
-        path
-        for path in candidates
-        if next(
-            (label for kind, label in reversed(path) if kind == "part"),
-            None,
-        )
-        == target_part
+    return _select_complete_walk(
+        candidates, target_section=None, target_chapter=None, target_part=target_part,
     )
-    if len(exact) == 1:
-        return exact[0]
-    if len(exact) > 1:
-        return None
-    return candidates[0] if len(candidates) == 1 else None
 
 
 def _part_candidate_paths(
@@ -496,125 +482,59 @@ def find_unique_chapter_path_for_write(
         target_part=target_part,
         provision_index=provision_index,
     )
-    exact = tuple(
-        path
-        for path in candidates
-        if next(
-            (label for kind, label in reversed(path) if kind == "chapter"),
-            None,
-        )
-        == target_chapter
+    return _select_complete_walk(
+        candidates, target_section=None, target_chapter=target_chapter,
+        target_part=target_part,
     )
-    if len(exact) == 1:
-        return exact[0]
-    if len(exact) > 1:
-        return None
-    return candidates[0] if len(candidates) == 1 else None
 
 
-def find_scoped_section_insert_parent_path(
+def resolve_scoped_section_insert_parent(
     ir: IRNode,
     *,
     chapter_label: str | None,
     part_label: str | None,
-    find_part_path: FindPartPath,
-    find_insert_parent_path: FindInsertParentPath,
-    missing_part_policy: MissingPartPolicy,
-    missing_chapter_in_part_policy: MissingChapterInPartPolicy,
     provision_index: ProvisionIndex | None = None,
-) -> Path | None:
-    """Resolve the parent path for inserting a section under optional scope.
+) -> ContainerPathResolution:
+    """Census complete physical parents before selecting an exact/unique walk.
 
-    Existing FI call sites disagree intentionally on two recovery policies.
-    Typed relabel dispatch may fall back when a part scope cannot be found and
-    may insert directly under the part if the requested chapter is absent.
-    Structure bootstrap paths are stricter: a declared part/chapter scope must
-    exist. The policies are explicit here so future resolver adoption does not
-    smuggle either behavior through copy-pasted branches.
+    A matching prefix does not select a parent. Repeated raw paths remain
+    separate occurrences, including empty containers and shared subtrees.
     """
-
-    if part_label:
-        part_path = find_part_path(part_label)
-        if part_path is None:
-            if missing_part_policy == "not_found":
-                return None
+    if chapter_label:
+        candidates = chapter_candidate_paths_for_write(
+            ir, chapter_label, target_part=part_label, provision_index=provision_index,
+        )
+    elif part_label:
+        candidates = tuple(_part_candidate_paths(
+            ir, part_label, provision_index=provision_index,
+        ))
+    else:
+        # Match the provisions-wrapper convention, without letting the first
+        # eligible wrapper choose a physical occurrence at a repeated raw path.
+        wrappers = tuple(
+            (("hcontainer", child.label or ""),)
+            for child in ir.children
+            if child.kind is IRNodeKind.HCONTAINER
+            and any(c.kind in {IRNodeKind.SECTION, IRNodeKind.CHAPTER, IRNodeKind.PART}
+                    for c in child.children)
+        )
+        if wrappers:
+            candidates = tuple(
+                (("hcontainer", child.label or ""),)
+                for child in ir.children
+                if child.kind is IRNodeKind.HCONTAINER
+                and (("hcontainer", child.label or ""),) in wrappers
+            )
         else:
-            part_node = _tops.resolve(ir, part_path)
-            if part_node is None:
-                if missing_part_policy == "not_found":
-                    return None
-            elif chapter_label:
-                chapter_candidates: list[Path] = []
-                if provision_index is not None:
-                    expected_chapter = _norm_num_token(chapter_label).removesuffix(
-                        "luku"
-                    )
-                    for (kind, _indexed_label), raw_paths in provision_index.items():
-                        if kind != "chapter":
-                            continue
-                        for candidate in raw_paths:
-                            chapter_path = _tops._as_path(candidate)
-                            candidate_label = next(
-                                (
-                                    label
-                                    for kind, label in reversed(chapter_path)
-                                    if kind == "chapter"
-                                ),
-                                "",
-                            )
-                            if (
-                                _norm_num_token(candidate_label).removesuffix("luku")
-                                != expected_chapter
-                            ):
-                                continue
-                            if (
-                                len(chapter_path) > len(part_path)
-                                and chapter_path[: len(part_path)] == part_path
-                            ):
-                                chapter_candidates.append(chapter_path)
-                else:
-                    expected = normalized_label_key(chapter_label)
-                    for child in part_node.children:
-                        if (
-                            child.kind is IRNodeKind.CHAPTER
-                            and child.label
-                            and normalized_label_key(child.label) == expected
-                        ):
-                            chapter_candidates.append(
-                                _tops._as_path(
-                                    part_path
-                                    + (("chapter", child.label),)
-                                )
-                            )
-                exact_chapters = tuple(
-                    path
-                    for path in chapter_candidates
-                    if next(
-                        (
-                            label
-                            for kind, label in reversed(path)
-                            if kind == "chapter"
-                        ),
-                        None,
-                    )
-                    == chapter_label
-                )
-                if len(exact_chapters) == 1:
-                    return exact_chapters[0]
-                if len(exact_chapters) > 1:
-                    # Two live chapters at one scoped address are ambiguous.
-                    # Traversal order is not a legal precedence rule.
-                    return None
-                if len(chapter_candidates) == 1:
-                    return chapter_candidates[0]
-                if len(chapter_candidates) > 1:
-                    return None
-                if missing_chapter_in_part_policy == "not_found":
-                    return None
-            if part_node is not None:
-                return _tops._as_path(part_path)
-
-    return find_insert_parent_path(chapter_label)
+            candidates = ((),)
+    path = _select_complete_walk(
+        candidates, target_section=None, target_chapter=chapter_label,
+        target_part=part_label,
+    )
+    return ContainerPathResolution(
+        path=path, rung_id=RUNG_SCOPED_FIND if path is not None else None,
+        candidate_count=len(candidates),
+    )
 
 
 def path_matches_part_scope(path: Path, target_part: str | None) -> bool:

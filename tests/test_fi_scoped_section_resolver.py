@@ -1,11 +1,10 @@
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.tree_ops import Path
 from lawvm.finland.scoped_section_resolver import (
     chapter_candidate_paths,
     chapter_candidate_paths_for_write,
-    find_scoped_section_insert_parent_path,
+    resolve_scoped_section_insert_parent,
     find_scoped_section_path,
     find_scoped_section_path_for_write,
     find_unique_chapter_path,
@@ -543,16 +542,12 @@ def test_insert_parent_refuses_duplicate_scoped_chapters() -> None:
     )
 
     for use_index in (False, True):
-        assert find_scoped_section_insert_parent_path(
+        assert resolve_scoped_section_insert_parent(
             ir,
             chapter_label="1",
             part_label="2",
-            find_part_path=lambda label: (("part", "2"),),
-            find_insert_parent_path=lambda label: (("chapter", "1"),),
-            missing_part_policy="not_found",
-            missing_chapter_in_part_policy="not_found",
             provision_index=_tops.build_label_index(ir) if use_index else None,
-        ) is None
+        ).path is None
 
 
 def test_replay_state_raw_label_relabel_rebuilds_index_and_forgets_old_path() -> None:
@@ -587,79 +582,34 @@ def test_replay_state_raw_label_relabel_rebuilds_index_and_forgets_old_path() ->
     )
 
 
-def test_scoped_section_insert_parent_path_keeps_missing_scope_policies_explicit() -> None:
-    ir = _body(
-        _part("1", _chapter("1", _sec("8"))),
-        _part("2", _sec("root")),
+def test_insert_parent_complete_walk_preserves_part_exactness() -> None:
+    cases = (
+        (_body(_part("2", _chapter("5")), _part("2", _chapter("9"))), "2", 1),
+        (_body(_part("2", _chapter("9")), _part("2", _chapter("9"))), None, 2),
+        (_body(_part("2", _chapter("9")), _part("II", _chapter("9"))), "2", 2),
+        (_body(_part("2", _chapter("5")), _part("II", _chapter("9"))), "II", 1),
+        (_body(_part("2", _chapter("9luku"))), "2", 1),
     )
-
-    def find_part_path(label: str) -> Path | None:
-        return _tops.find(ir, "part", label)
-
-    def fallback_parent(_chapter_label: str | None) -> Path:
-        return (("chapter", "fallback"),)
-
-    assert find_scoped_section_insert_parent_path(
-        ir,
-        chapter_label="9",
-        part_label="2",
-        find_part_path=find_part_path,
-        find_insert_parent_path=fallback_parent,
-        missing_part_policy="fallback",
-        missing_chapter_in_part_policy="part",
-    ) == (("part", "2"),)
-
-    assert find_scoped_section_insert_parent_path(
-        ir,
-        chapter_label="9",
-        part_label="2",
-        find_part_path=find_part_path,
-        find_insert_parent_path=fallback_parent,
-        missing_part_policy="not_found",
-        missing_chapter_in_part_policy="not_found",
-    ) is None
-
-    assert find_scoped_section_insert_parent_path(
-        ir,
-        chapter_label="1",
-        part_label="3",
-        find_part_path=find_part_path,
-        find_insert_parent_path=fallback_parent,
-        missing_part_policy="fallback",
-        missing_chapter_in_part_policy="part",
-    ) == (("chapter", "fallback"),)
-
-    assert find_scoped_section_insert_parent_path(
-        ir,
-        chapter_label="1",
-        part_label="3",
-        find_part_path=find_part_path,
-        find_insert_parent_path=fallback_parent,
-        missing_part_policy="not_found",
-        missing_chapter_in_part_policy="not_found",
-    ) is None
+    for ir, part, count in cases:
+        for indexed in (False, True):
+            result = resolve_scoped_section_insert_parent(
+                ir, chapter_label="9", part_label="2",
+                provision_index=_tops.build_provision_label_index(ir) if indexed else None,
+            )
+            assert result.candidate_count == count
+            if part is None:
+                assert result.path is None
+            else:
+                assert result.path is not None
+                assert result.path[0] == ("part", part)
 
 
-def test_scoped_section_insert_parent_path_uses_provision_index_for_part_chapter() -> None:
-    ir = _body(
-        _part("1", _chapter("1", _sec("8"))),
-        _part("2", _chapter("1", _sec("9"))),
+def test_insert_parent_absence_is_not_ambiguity() -> None:
+    result = resolve_scoped_section_insert_parent(
+        _body(_part("2", _chapter("5"))), chapter_label="9", part_label="2",
     )
-    provision_index = _tops.build_provision_label_index(ir)
-
-    def fail_find_insert_parent(_chapter_label: str | None) -> Path:
-        raise AssertionError("fallback parent lookup should not be used")
-
-    assert find_scoped_section_insert_parent_path(
-        ir,
-        chapter_label="1",
-        part_label="2",
-        find_part_path=lambda label: _tops.find(ir, "part", label, label_index=provision_index),
-        find_insert_parent_path=fail_find_insert_parent,
-        missing_part_policy="not_found",
-        missing_chapter_in_part_policy="not_found",
-        provision_index=provision_index,
-    ) == (("part", "2"), ("chapter", "1"))
+    assert result.path is None
+    assert result.candidate_count == 0
 
 
 def test_section_candidate_selectors_keep_part_and_chapter_boundaries() -> None:

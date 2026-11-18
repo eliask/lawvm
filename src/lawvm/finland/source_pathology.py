@@ -431,7 +431,7 @@ __all__ = [
     "build_container_replace_target_absent_pathology",
     "build_container_op_target_absent_pathology",
     "build_container_otsikko_payload_absent_pathology",
-    "build_section_insert_scoped_parent_absent_pathology",
+    "build_section_insert_scoped_parent_unresolved_pathology",
     "build_unhandled_structure_op_pathology",
     "build_container_membership_mismatch_pathology",
     "build_recodification_source_chain_gap_pathology",
@@ -915,37 +915,36 @@ def build_container_otsikko_payload_absent_pathology(
     )
 
 
-def build_section_insert_scoped_parent_absent_pathology(
+def build_section_insert_scoped_parent_unresolved_pathology(
     *,
     source_statute: str,
     target_unit_kind: TargetUnitKind,
     target_section: str,
     target_chapter: str = "",
     target_part: str = "",
+    candidate_count: int,
 ) -> SourcePathology:
-    """Build a typed record for a scoped section INSERT refused for a missing parent.
-
-    A section INSERT named an explicit scoped parent (part/chapter) that is absent
-    from the live state, and no proven scaffold could be seeded for it. Replay
-    refuses to insert at an unproven parent (mirroring the whole-section bootstrap
-    refusal) rather than guess a destination, but the refusal must be witnessed:
-    the authored insert applies nothing. (LAWVM_PIPELINE_CONTRACT §1.1 no silent
-    drop.)
-    """
+    """Distinguish absent scoped parents from ambiguous physical occurrences."""
+    if candidate_count == 1 or candidate_count < 0:
+        raise ValueError("unresolved scoped parent must have zero or multiple candidates")
+    absent = candidate_count == 0
     return SourcePathology.from_scope(
-        code="SECTION_INSERT_SCOPED_PARENT_ABSENT",
+        code=("SECTION_INSERT_SCOPED_PARENT_ABSENT" if absent
+              else "SECTION_INSERT_SCOPED_PARENT_AMBIGUOUS"),
         message=(
             "Scoped section INSERT could not be applied because its explicit scoped "
             "parent container was absent and no proven scaffold could be seeded; "
             "replay refused to insert at an unproven parent."
+            if absent else
+            "Scoped section INSERT could not be applied because multiple physical "
+            "parent containers match its complete scope; replay refused to choose one."
         ),
         source_statute=source_statute,
         target_unit_kind=target_unit_kind,
         target_label=_target_label(target_section, target_chapter),
         detail={
-            "target_part": target_part,
-            "target_chapter": target_chapter,
-            "target_section": target_section,
+            "target_part": target_part, "target_chapter": target_chapter,
+            "target_section": target_section, "candidate_count": candidate_count,
         },
     )
 
