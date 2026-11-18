@@ -3405,6 +3405,50 @@ def test_fresh_checks_the_complete_prefix_insertion(extra_sibling_change: bool) 
         assert residuals == ()
 
 
+@pytest.mark.parametrize("event_names_removal", (True, False))
+def test_fresh_binds_a_repealed_prefix_target_to_the_prestate(event_names_removal: bool) -> None:
+    prep, _, step, prior_path, rop = _foreign_prefix_fresh_scaffold()
+    before = step.full_tree_before
+    after = tree_ops.remove_at(before, prior_path)
+    receipt = WriteReceipt(
+        op_id=step.op_id,
+        helper="test",
+        action="repeal",
+        bound_target_path=prior_path,
+        landed_primary_path=prior_path,
+        consumed_paths=(prior_path,),
+    )
+    event = _honest_foreign_applied_event(
+        step,
+        prior_path,
+        action="repeal",
+        replaced_paths=(),
+        removed_paths=(prior_path,) if event_names_removal else (),
+    )
+    step = replace(
+        step,
+        full_tree_after=after,
+        member_action="repeal",
+        write_receipt=receipt,
+        write_audit=build_observed_write_audit(before, after, receipt),
+        mutation_events=(event,),
+        mutation_evidence_status=PrefixMigrationEvidenceStatus.RETAINED_NONEMPTY,
+    )
+    validation = _capture_validation(
+        before_tree=after,
+        validation_revision=1,
+        rop=rop,
+        process_token=prep.process_call_token,
+    )
+    residuals = check_fresh_preparation_transport(prep, validation, (step,), source_rop=rop)
+    if event_names_removal:
+        assert residuals == ()
+    else:
+        _assert_preparation_dependency_unaccounted(
+            residuals, missing_evidence="mutation_event.resolved_target_path"
+        )
+
+
 def test_executor_rejects_foreign_source_when_preparation_omits_provenance() -> None:
     """Helper-entry foreign OperationSource cannot self-echo when P has no source."""
     from types import SimpleNamespace

@@ -2251,6 +2251,8 @@ def check_fresh_preparation_transport(
     source_rop: ResolvedOp,
 ) -> tuple[SubsectionReplaceContextResidual, ...]:
     """Fresh(P, V, H): owned occurrence, complete prefix, no touch, current recheck."""
+    from lawvm.finland.apply_resolved_op import _proves_exact_full_tree_transition
+
     residuals: list[SubsectionReplaceContextResidual] = []
 
     live_validation = _validation_live_occurrence_residual(
@@ -2782,15 +2784,37 @@ def check_fresh_preparation_transport(
                 if not _mutation_event_path_resolves(
                     step.full_tree_after, resolved_target
                 ):
-                    return (
-                        _residual(
-                            SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
-                            "prefix mutation event resolved target is unresolved in the member after tree",
-                            member_ref=step.op_id,
-                            missing_evidence="mutation_event.resolved_target_path",
-                            observed=str(resolved_target),
-                        ),
-                    )
+                    # An exact repeal target belongs to the before tree. Both
+                    # retained effects must name it and the full transition
+                    # must independently prove its removal.
+                    canonical = _normalize_receipt_path_for_comparison(resolved_target)
+                    receipt = step.write_receipt
+                    if (
+                        receipt_action != "repeal"
+                        or not any(
+                            _receipt_path_matches_storage(path, canonical)
+                            for path in (*event.removed_paths, *event.consumed_paths)
+                        )
+                        or not any(
+                            _receipt_path_matches_storage(path, canonical)
+                            for path in (*receipt.removed_paths, *receipt.consumed_paths)
+                        )
+                        or not _proves_exact_full_tree_transition(
+                            step.full_tree_before,
+                            step.full_tree_after,
+                            target_path=canonical,
+                            action="REPEAL",
+                        )
+                    ):
+                        return (
+                            _residual(
+                                SubsectionReplaceContextResidualCode.PREPARATION_DEPENDENCY_UNACCOUNTED,
+                                "prefix mutation event target does not resolve after the write or prove exact removal",
+                                member_ref=step.op_id,
+                                missing_evidence="mutation_event.resolved_target_path",
+                                observed=str(resolved_target),
+                            ),
+                        )
                 if _receipt_paths_related(resolved_target, section_path):
                     return (
                         _residual(
@@ -2865,8 +2889,6 @@ def check_fresh_preparation_transport(
                 for path in rebuilt.observed_changed_paths
             )
         ):
-            from lawvm.finland.apply_resolved_op import _proves_exact_full_tree_transition
-
             # The raw diff may name the changed child sequence or new subtree.
             # Reproduce the apply-time exact footprint from the trees before
             # comparing with the retained audit.

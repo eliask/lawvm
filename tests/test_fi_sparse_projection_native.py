@@ -628,6 +628,7 @@ def test_native_anchored_sparse_replacement_requires_complete_context(
     expected = {
         ("2020/1021", "op_0"): {(1, False)},
         ("2018/287", "op_0"): {(0, True)},
+        ("2025/133", "op_2"): {(1, False)},
         ("2025/201", "op_15"): {(1, False)},
         ("2025/933", "op_9"): {(1, False)},
         ("2025/933", "op_11"): {(1, False)},
