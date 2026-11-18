@@ -1287,7 +1287,7 @@ class TestFrozenCarrierDispositionDebtRatchet:
                 "dataclasses.replace",
             ),
             "lawvm.core.timeline_results:VerifiedParentReceivingSubject": (
-                "mutable original",
+                "frozen original",
                 "exact parent attempt custody",
                 "materialize_verified_parent_pit_ex",
             ),
