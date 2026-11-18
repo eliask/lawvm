@@ -16,6 +16,11 @@ from typing import Literal, Protocol
 
 from lawvm.core.source_read_result import SourceReadProduced, SourceReadResult
 
+from lawvm.finland.corrigendum import (
+    BaseSourceCorrectionApplication,
+    apply_base_source_corrections,
+    base_source_correction_species_holds,
+)
 from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
     index_syntax_units,
 )
@@ -132,6 +137,7 @@ class CapturedReadCompartmentAssessment:
 class CapturedOriginalAbsenceAssessment:
     assessment: AbsenceAssessment
     reads: tuple[CapturedReadCompartmentAssessment, ...]
+    base_source_correction: BaseSourceCorrectionApplication | None = None
 
 
 def closed_work_key(work_id: str) -> str:
@@ -480,6 +486,9 @@ def _assess_captured_original_absence(
     capture: CapturedOriginalPopulation,
     *,
     selected_main_bytes: bytes | None,
+    selected_work_id: str | None = None,
+    base_source_correction: BaseSourceCorrectionApplication | None = None,
+    allow_base_source_corrections: bool | None = None,
 ) -> tuple[
     CapturedOriginalAbsenceAssessment,
     tuple[tuple[CapturedReadCompartmentAssessment, dict[str, FinlandFrozenSyntaxUnit] | None], ...],
@@ -489,6 +498,8 @@ def _assess_captured_original_absence(
     Historical J4 functions above retain their exact proposition/wire. This
     entry takes no locator source and cannot reopen acquisition. Every XML
     read is frozen once and its hit provenance stays beside that exact read.
+    A checked correction relates the raw main read to the selected bytes;
+    the absence search still accounts for the independently captured reads.
     """
     if not _captured_shape(capture) or (selected_main_bytes is not None and type(selected_main_bytes) is not bytes):
         return CapturedOriginalAbsenceAssessment(
@@ -513,6 +524,7 @@ def _assess_captured_original_absence(
     seen: set[str] = set()
     main = f"finlex://sd/{work_id}/fin/main.xml"
     main_count = 0
+    main_read: CapturedReadCompartmentAssessment | None = None
     if selected_main_bytes is None:
         unresolved.append("selected_main_bytes_unavailable")
     for query in capture.queries:
@@ -530,8 +542,6 @@ def _assess_captured_original_absence(
                 unresolved.append(f"out_of_pattern:{locator}")
             if locator == main:
                 main_count += 1
-                if read.owned_bytes != selected_main_bytes:
-                    unresolved.append("selected_main_bytes_mismatch")
             # Retain every original value before dispatch, including None,
             # empty bytes and unsupported/media values. A non-XML value can
             # have no XML occurrences without losing its exact byte binding.
@@ -544,6 +554,8 @@ def _assess_captured_original_absence(
                 None if admission is None else admission.owned_bytes_digest,
                 None if syntax is None else syntax.syntax_root, own_hits,
             )
+            if locator == main:
+                main_read = observed
             reads.append(observed)
             contexts.append((observed, units))
             hits.extend(AbsenceHit(hit.compartment, hit.kind,
@@ -571,6 +583,27 @@ def _assess_captured_original_absence(
                                          tuple(readable), tuple(unreadable)))
     if main_count != 1:
         unresolved.append("selected_main_population_mismatch")
+    checked_correction = None
+    if not unresolved and (
+        allow_base_source_corrections is not None or base_source_correction is not None
+    ):
+        if (
+            work_id == selected_work_id
+            and main_read is not None
+            and main_read.declared_language == "fin"
+            and main_read.owned_bytes is not None
+            and type(allow_base_source_corrections) is bool
+            and base_source_correction_species_holds(base_source_correction)
+        ):
+            expected = apply_base_source_corrections(
+                main_read.owned_bytes, work_id, allow_corrections=allow_base_source_corrections,
+            )
+            if expected == base_source_correction and expected.source_bytes == selected_main_bytes:
+                checked_correction = expected
+        if checked_correction is None:
+            unresolved.append("base_source_correction_binding_mismatch")
+    if main_read is not None and main_read.owned_bytes != selected_main_bytes and checked_correction is None:
+        unresolved.append("selected_main_bytes_mismatch")
     closed = not unresolved and _queries_support_closed_absence(work_id, tuple(queries))
     attachment_blocked = any(hit.compartment in {"attachment", "both"} for hit in hits)
     supplement_blocked = any(hit.compartment in {"supplement", "both"} for hit in hits)
@@ -580,7 +613,7 @@ def _assess_captured_original_absence(
             tuple(unresolved),
             AbsenceCompartmentStatus.CHECKED if closed and not attachment_blocked else AbsenceCompartmentStatus.NOT_PROVED,
             AbsenceCompartmentStatus.CHECKED if closed and not supplement_blocked else AbsenceCompartmentStatus.NOT_PROVED,
-        ), tuple(reads),
+        ), tuple(reads), checked_correction,
     ), tuple(contexts)
 
 
@@ -645,6 +678,8 @@ def captured_absence_species_holds(candidate: CapturedOriginalAbsenceAssessment)
             or not any(account.attachment_status is member for member in AbsenceCompartmentStatus)
             or not any(account.supplement_status is member for member in AbsenceCompartmentStatus)
             or type(candidate.reads) is not tuple
+            or (candidate.base_source_correction is not None
+                and not base_source_correction_species_holds(candidate.base_source_correction))
         ):
             return False
         for query in account.queries:

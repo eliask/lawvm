@@ -118,7 +118,9 @@ if TYPE_CHECKING:
     )
     from lawvm.core.timeline_plan import PlannedGenesisOrigin
     from lawvm.core.timeline_results import GenesisInitialHistory
+    from lawvm.finland.corrigendum import BaseSourceCorrectionApplication
     from lawvm.finland.original_enactment_source_completeness.absence import (
+        CapturedOriginalAbsenceAssessment,
         CapturedOriginalPopulation,
     )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
@@ -339,6 +341,7 @@ class TransparentFamilyAssemblyEvaluation:
     ) = None
     selected_legal_state_occupancy_check_violations: tuple[str, ...] = ()
     private_history_refusal: PrivateHistoryAttemptRefusal | None = None
+    original_source_absence: "CapturedOriginalAbsenceAssessment | None" = None
 
 
 class TransparentDirectSectionFamilyAssemblyRefusal(ValueError):
@@ -490,6 +493,8 @@ def evaluate_transparent_direct_section_family_assembly(
     scope_request: OriginalSourceScopeRequest | None = None,
     source_scope: OriginalSourceScopeComputation | None = None,
     source_capture: "CapturedOriginalPopulation | None" = None,
+    base_source_correction: "BaseSourceCorrectionApplication | None" = None,
+    allow_base_source_corrections: bool | None = None,
     genesis_branch_id: str | None = None,
 ) -> TransparentFamilyAssemblyEvaluation:
     """Bind revision/profiles and decide route + non-positive admission.
@@ -842,6 +847,7 @@ def evaluate_transparent_direct_section_family_assembly(
     # evidence never fills the full-work base slot.
     attempt_request = scope_request
     attempt_scope = source_scope
+    captured_absence = None
     if (
         attempt_request is None
         and attempt_scope is None
@@ -859,11 +865,14 @@ def evaluate_transparent_direct_section_family_assembly(
             claimed_product=(
                 SourceRegimeProductKind.FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED
             ),
+            base_source_correction=base_source_correction,
+            allow_base_source_corrections=allow_base_source_corrections,
         )
         attempt_scope = _source_scope_from_original(
             attempt_request,
             composition,
         )
+        captured_absence = attempt_scope.absence
     checked_base_premise, checked_origin = _checked_base_premise(
         composition,
         scope_request=attempt_request,
@@ -995,6 +1004,7 @@ def evaluate_transparent_direct_section_family_assembly(
         planned_genesis_origin=planned_genesis_origin,
         genesis_base_seed_crosswalk=genesis_base_seed_crosswalk,
         genesis_initial_history=genesis_initial_history,
+        original_source_absence=captured_absence,
     )
 
 

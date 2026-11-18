@@ -229,6 +229,7 @@ class ReplayProductAssemblyRequest:
     # One process-owned full base object is forwarded through the parent
     # receiving cut.  It is not a wire/root field or a serving permit.
     base: IRStatute | None = None
+    allow_base_source_corrections: bool | None = None
 
 
 def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayProducts:
@@ -414,6 +415,8 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             corpus=request.corpus,
             work_id=plan.parent_id,
         ),
+        base_source_correction=plan.base_source_correction,
+        allow_base_source_corrections=request.allow_base_source_corrections,
         genesis_branch_id=_FI_PLANNED_GENESIS_BRANCH_ID,
     )
     parent_expected_population = request.signals.parent_source_population

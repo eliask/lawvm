@@ -76,8 +76,9 @@ import hashlib
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
-from typing import Any, Literal, TypedDict, cast
+from typing import Any, Literal, TypedDict, TypeIs, cast
 from collections.abc import Iterable, Iterator
 
 import Levenshtein
@@ -653,6 +654,7 @@ class AmendmentSourceCorrectionResult:
     body_patch_op_ids: tuple[str, ...]
     pre_correction_digest: DigestWitness
     corrected_digest: DigestWitness
+    excluded_operative_clause_op_ids: tuple[str, ...] = ()
 
     @property
     def correction_op_ids(self) -> tuple[str, ...]:
@@ -820,18 +822,104 @@ def apply_amendment_source_corrections(
     xml_bytes: bytes,
     amendment_id: str,
 ) -> AmendmentSourceCorrectionResult:
-    """Build the correction-owned source waist shared by selection and replay."""
+    """Apply the amendment-source correction families."""
+    return _apply_source_corrections(
+        xml_bytes, amendment_id, _SourceCorrectionScope.AMENDMENT,
+    )
 
-    inline_operations, corrected = extract_inline_corrections(
-        xml_bytes, amendment_id
+
+class _SourceCorrectionScope(Enum):
+    AMENDMENT = "amendment"
+    REPLAY_BASE = "replay_base"
+
+
+class BaseSourceCorrectionDisposition(Enum):
+    UNCHANGED = "unchanged"
+    APPLIED = "applied"
+    REJECTED = "rejected"
+
+
+@dataclass(frozen=True, slots=True)
+class BaseSourceCorrectionApplication:
+    """Replay base source selection and its correction disposition."""
+
+    work_id: str
+    source_bytes: bytes
+    disposition: BaseSourceCorrectionDisposition
+    evidence: AmendmentSourceCorrectionEvidence | None
+    excluded_operative_clause_op_ids: tuple[str, ...]
+
+
+def base_source_correction_species_holds(value: object) -> TypeIs[BaseSourceCorrectionApplication]:
+    if type(value) is not BaseSourceCorrectionApplication:
+        return False
+    try:
+        evidence = value.evidence
+        return (
+            type(value.work_id) is str
+            and type(value.source_bytes) is bytes
+            and type(value.disposition) is BaseSourceCorrectionDisposition
+            and type(value.excluded_operative_clause_op_ids) is tuple
+            and all(type(op_id) is str for op_id in value.excluded_operative_clause_op_ids)
+            and (evidence is None or (
+                type(evidence) is AmendmentSourceCorrectionEvidence
+                and type(evidence.correction_op_ids) is tuple
+                and all(type(op_id) is str for op_id in evidence.correction_op_ids)
+                and all(
+                    type(digest) is DigestWitness
+                    and type(digest.digest_algorithm) is str
+                    and type(digest.digest) is str
+                    for digest in (evidence.pre_correction_digest, evidence.corrected_digest)
+                )
+            ))
+        )
+    except AttributeError:
+        return False
+
+
+def apply_base_source_corrections(
+    xml_bytes: bytes,
+    work_id: str,
+    *,
+    allow_corrections: bool,
+) -> BaseSourceCorrectionApplication:
+    """Use the replay base's historical inline-plus-body correction scope."""
+    result = _apply_source_corrections(
+        xml_bytes, work_id, _SourceCorrectionScope.REPLAY_BASE,
     )
+    evidence = result.evidence
+    disposition = BaseSourceCorrectionDisposition.UNCHANGED
+    if evidence is not None:
+        disposition = (
+            BaseSourceCorrectionDisposition.APPLIED if allow_corrections
+            else BaseSourceCorrectionDisposition.REJECTED
+        )
+    return BaseSourceCorrectionApplication(
+        work_id=work_id,
+        source_bytes=result.source_bytes if allow_corrections else xml_bytes,
+        disposition=disposition,
+        evidence=evidence,
+        excluded_operative_clause_op_ids=result.excluded_operative_clause_op_ids,
+    )
+
+
+def _apply_source_corrections(
+    xml_bytes: bytes,
+    work_id: str,
+    scope: _SourceCorrectionScope,
+) -> AmendmentSourceCorrectionResult:
+    inline_operations, corrected = extract_inline_corrections(xml_bytes, work_id)
     patch_table = get_patch_table()
-    corrected, johtolause_patch_op_ids = patch_table.patch_source_xml(
-        corrected, amendment_id
-    )
-    corrected, body_patch_op_ids = patch_table.patch_source_body_xml(
-        corrected, amendment_id
-    )
+    johtolause_patch_op_ids: list[str] = []
+    excluded_operative_clause_op_ids: tuple[str, ...] = ()
+    if scope is _SourceCorrectionScope.AMENDMENT:
+        corrected, johtolause_patch_op_ids = patch_table.patch_source_xml(corrected, work_id)
+    else:
+        excluded_operative_clause_op_ids = tuple(
+            op.op_id for op in patch_table._patches.get(work_id, ())
+        )
+    corrected, body_patch_op_ids = patch_table.patch_source_body_xml(corrected, work_id)
+
     return AmendmentSourceCorrectionResult(
         source_bytes=corrected,
         inline_operations=tuple(inline_operations),
@@ -839,6 +927,7 @@ def apply_amendment_source_corrections(
         body_patch_op_ids=tuple(body_patch_op_ids),
         pre_correction_digest=_digest_witness(xml_bytes),
         corrected_digest=_digest_witness(corrected),
+        excluded_operative_clause_op_ids=excluded_operative_clause_op_ids,
     )
 
 

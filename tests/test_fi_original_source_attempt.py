@@ -7,6 +7,7 @@ withholds. ``1920/26`` is not a positive answer.
 """
 
 from dataclasses import replace
+from hashlib import sha256
 import json
 import sys
 from typing import Any, cast
@@ -24,6 +25,11 @@ from lawvm.core.address_closed_legal_state import LegalStateScope
 from lawvm.finland.enactment_genesis import FragmentCompositionCheckViolation
 from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.corpus import get_corpus
+from lawvm.finland.corrigendum import (
+    BaseSourceCorrectionDisposition,
+    apply_amendment_source_corrections,
+    apply_base_source_corrections,
+)
 from lawvm.finland.archive_store import ArchiveCorpusStore
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.ops import get_replay_profile
@@ -31,8 +37,10 @@ from lawvm.finland.original_enactment_source_completeness.absence import (
     CapturedOriginalPopulation,
 )
 from lawvm.finland.replay_capture import ReplayCaptureSinks
+from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_pipeline import ReplayPlan, ReplaySignalBuffers
 from lawvm.finland.replay_product_assembly import assemble_replay_products, ReplayProductAssemblyRequest
+from lawvm.finland.replay_request import ReplayXmlRequest
 from lawvm.finland.replay_products import (
     FI_SELECTED_LEGAL_STATE_PIT_INPUT_SOURCE_POLICY_ID,
     FiMaterializedTimelinePopulationProjection,
@@ -112,6 +120,209 @@ def _refuse(plan: ReplayPlan, corpus: object):
     evaluation = caught.value.evaluation
     assert evaluation.selected_legal_state_present is False
     return evaluation
+
+
+def _replay_corrected_base(work_id: str, *, allow_corrections: bool = True):
+    corpus = get_corpus()
+    raw = corpus.read_source(work_id)
+    if raw is None:
+        pytest.skip(f"Finlex archive source unavailable for {work_id}")
+    profile = replace(
+        default_finland_strict_profile(),
+        allows_source_correction_rules=allow_corrections,
+    )
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as caught:
+        replay_xml(request=ReplayXmlRequest(
+            parent_id=work_id,
+            mode="legal_pit",
+            as_of="2020-03-19" if work_id == "2020/125" else "2100-01-01",
+            quiet=True,
+            strict_profile=profile,
+            corpus=corpus,
+            build_full_products=False,
+            include_attachment_supplements=False,
+        ))
+    evaluation = caught.value.evaluation
+    assert type(evaluation.checked_base_premise) is BaseOriginUnavailable
+    assert evaluation.checked_origin is None
+    assert evaluation.planned_genesis_origin is None
+    assert evaluation.selected_legal_state_present is False
+    assert "missing_checked_base_origin,history_not_compiled" in evaluation.reason_code
+    return raw, evaluation.original_source_absence
+
+
+@pytest.mark.parametrize(
+    ("work_id", "op_id", "raw_digest", "derived_digest", "allow_corrections"),
+    [
+        ("2020/125", "body_patch/2020/125/0",
+         "9035a13c28e24c0c975c05e4639f311af5790d7a7d11b1cb009d2a8e4619c775",
+         "d6b986c6394461f724c8cdcc1292f703724046eb7fab7844f6c40cb1f711e629", True),
+        ("2020/125", "body_patch/2020/125/0",
+         "9035a13c28e24c0c975c05e4639f311af5790d7a7d11b1cb009d2a8e4619c775",
+         "d6b986c6394461f724c8cdcc1292f703724046eb7fab7844f6c40cb1f711e629", False),
+        ("1996/497", "corr/inline/1996/497/1",
+         "ec29968da419a75dab4a13bf83a2ae738269b87a7bb0c1ef6da9ec6f8b1ad1bc",
+         "771991f66ec59ac98af68327f5b77e2a1fa08d30f4dbaa4f5e94d88613377afa", True),
+    ],
+)
+def test_replay_receives_corrected_base_provenance_without_legal_origin(
+    monkeypatch, work_id, op_id, raw_digest, derived_digest, allow_corrections,
+) -> None:
+    from lawvm.finland.enactment_genesis import whole_work_original_consumption
+    from lawvm.finland.enactment_genesis.original_source_scope import OriginalSourceScopeBlocker
+
+    receive = whole_work_original_consumption.checked_base_legal_state_and_origin
+    received = []
+
+    def observe_scope(request, composition, source_scope, **kwargs):
+        received.append(source_scope)
+        return receive(request, composition, source_scope, **kwargs)
+
+    monkeypatch.setattr(
+        whole_work_original_consumption, "checked_base_legal_state_and_origin", observe_scope,
+    )
+    raw, absence = _replay_corrected_base(work_id, allow_corrections=allow_corrections)
+    (scope,) = received
+    assert scope.qualified_regime is None
+    assert OriginalSourceScopeBlocker.SOURCE_REGIME_ADEQUACY_UNQUALIFIED in scope.blockers
+    assert absence is not None
+    assert absence.assessment.unresolved_obligations == ()
+    main, swedish = absence.reads
+    assert main.locator == f"finlex://sd/{work_id}/fin/main.xml"
+    assert main.declared_language == "fin"
+    assert main.owned_bytes == raw
+    assert main.content_digest == raw_digest
+    assert swedish.locator == f"finlex://sd/{work_id}/swe/main.xml"
+    assert swedish.declared_language == "swe"
+    correction = absence.base_source_correction
+    assert correction is not None
+    assert correction.work_id == work_id
+    assert correction.evidence is not None
+    assert correction.evidence.correction_op_ids == (op_id,)
+    assert correction.evidence.pre_correction_digest.digest == raw_digest
+    assert correction.evidence.corrected_digest.digest == derived_digest
+    if allow_corrections:
+        assert correction.disposition is BaseSourceCorrectionDisposition.APPLIED
+        assert sha256(correction.source_bytes).hexdigest() == derived_digest
+    else:
+        assert correction.disposition is BaseSourceCorrectionDisposition.REJECTED
+        assert correction.source_bytes == raw
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["missing_claim", "missing_rejected_claim", "missing_evidence", "work", "operation", "pre_digest",
+     "post_digest", "disposition", "application_bytes", "selected_bytes"],
+)
+def test_replay_refuses_unbound_base_correction_claim(monkeypatch, fault) -> None:
+    from lawvm.finland import replay_entrypoint
+
+    prepare = replay_entrypoint.prepare_replay_plan
+
+    def alter_plan(*args, **kwargs):
+        plan = prepare(*args, **kwargs)
+        correction = plan.base_source_correction
+        assert correction is not None and correction.evidence is not None
+        evidence = correction.evidence
+        if fault in {"missing_claim", "missing_rejected_claim"}:
+            return replace(plan, base_source_correction=None)
+        if fault == "selected_bytes":
+            ctx = replace(plan.ctx, base_body_xml_bytes=correction.source_bytes + b"\n")
+            return replace(plan, ctx=ctx)
+        if fault == "missing_evidence":
+            correction = replace(correction, evidence=None)
+        elif fault == "work":
+            correction = replace(correction, work_id="2020/130")
+        elif fault == "operation":
+            correction = replace(correction, evidence=replace(evidence, correction_op_ids=("body_patch/2020/125/1",)))
+        elif fault == "pre_digest":
+            correction = replace(correction, evidence=replace(
+                evidence, pre_correction_digest=replace(evidence.pre_correction_digest, digest="1" * 64),
+            ))
+        elif fault == "post_digest":
+            correction = replace(correction, evidence=replace(
+                evidence, corrected_digest=replace(evidence.corrected_digest, digest="2" * 64),
+            ))
+        elif fault == "disposition":
+            correction = replace(correction, disposition=BaseSourceCorrectionDisposition.REJECTED)
+        elif fault == "application_bytes":
+            correction = replace(correction, source_bytes=correction.source_bytes + b"\n")
+        return replace(plan, base_source_correction=correction)
+
+    monkeypatch.setattr(replay_entrypoint, "prepare_replay_plan", alter_plan)
+    allow_corrections = fault != "missing_rejected_claim"
+    _, absence = _replay_corrected_base("2020/125", allow_corrections=allow_corrections)
+    assert absence is not None
+    assert absence.base_source_correction is None
+    assert "base_source_correction_binding_mismatch" in absence.assessment.unresolved_obligations
+    assert ("selected_main_bytes_mismatch" in absence.assessment.unresolved_obligations) == allow_corrections
+
+
+@pytest.mark.parametrize(
+    ("fault", "obligation"),
+    [
+        ("missing_capture", None),
+        ("missing_main", "selected_main_population_mismatch"),
+        ("duplicate_main", "selected_main_population_mismatch"),
+        ("wrong_locator", "selected_main_population_mismatch"),
+        ("wrong_language", "source_expression_context_unqualified:finlex://sd/2020/125/fin/main.xml"),
+        ("missing_sibling_query", "captured_query_population_mismatch"),
+        ("corrected_capture", "base_source_correction_binding_mismatch"),
+    ],
+)
+def test_replay_correction_keeps_capture_checks(monkeypatch, fault, obligation) -> None:
+    from lawvm.finland import replay_product_assembly
+
+    capture_source = replay_product_assembly._farchive_original_source_capture
+
+    def alter_capture(*args, **kwargs):
+        capture = capture_source(*args, **kwargs)
+        assert capture is not None
+        fin, swe = capture.queries
+        (main,) = fin.reads
+        if fault == "missing_capture":
+            return None
+        if fault == "missing_sibling_query":
+            return replace(capture, queries=(fin,))
+        if fault == "missing_main":
+            reads = ()
+        elif fault == "duplicate_main":
+            reads = (main, main)
+        elif fault == "wrong_locator":
+            reads = (replace(main, locator=main.locator.replace("main.xml", "elsewhere.xml")),)
+        elif fault == "corrected_capture":
+            assert main.owned_bytes is not None
+            corrected = apply_base_source_corrections(
+                main.owned_bytes, "2020/125", allow_corrections=True,
+            )
+            reads = (replace(main, owned_bytes=corrected.source_bytes),)
+        else:
+            reads = (replace(main, owned_bytes=swe.reads[0].owned_bytes),)
+        return replace(capture, queries=(replace(fin, reads=reads), swe))
+
+    monkeypatch.setattr(replay_product_assembly, "_farchive_original_source_capture", alter_capture)
+    _, absence = _replay_corrected_base("2020/125")
+    if obligation is None:
+        assert absence is None
+    else:
+        assert absence is not None
+        assert absence.base_source_correction is None
+        assert obligation in absence.assessment.unresolved_obligations
+
+
+def test_2024_33_base_scope_excludes_the_operative_clause_operation() -> None:
+    raw = get_corpus().read_source("2024/33")
+    if raw is None:
+        pytest.skip("Finlex archive source unavailable for 2024/33")
+    base = apply_base_source_corrections(raw, "2024/33", allow_corrections=True)
+    amendment = apply_amendment_source_corrections(raw, "2024/33")
+    assert base.evidence is not None
+    assert base.evidence.correction_op_ids == ("body_patch/2024/33/0",)
+    assert base.excluded_operative_clause_op_ids == ("corr/2024/33/0",)
+    assert amendment.correction_op_ids == ("corr/2024/33/0", "body_patch/2024/33/0")
+    assert sha256(base.source_bytes).hexdigest() == (
+        "bf283a3718a8a90fe63d80247814a8d186ecadd149118d0462fa23f5ee2e76bd"
+    )
 
 
 def test_base_only_2022_368_reaches_planner_owned_initial_history() -> None:

@@ -9,7 +9,6 @@ from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.ops import get_replay_profile
 from lawvm.finland.replay_entrypoint import prepare_replay_plan
 from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
-from lawvm.finland.corrigendum import extract_inline_corrections
 from lawvm.finland.corpus import get_consolidated_oracle_inspection
 from lawvm.tools.oracle_context import _selector_from_args
 
@@ -65,7 +64,6 @@ def build_replay_plan_inspection(args: Any) -> dict[str, Any]:
                 selector=selector,
             )
         ),
-        extract_inline_corrections=extract_inline_corrections,
     )
     return {
         "statute_id": args.statute_id,

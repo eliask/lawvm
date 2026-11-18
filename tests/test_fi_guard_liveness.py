@@ -2289,12 +2289,18 @@ def drill_source_corrected_by_patch_execute_replay_lane() -> None:
     """APPLY.SOURCE_CORRECTED_BY_PATCH reaches the replay finding ledger.
 
     Production lane: ``execute_replay_plan`` extends the finding ledger with
-    base-source correction obligations for each ``base_source_correction_op_id``
+    base-source correction obligations for each operation in the correction evidence
     on the plan (witness:
     ``test_fi_replay_pipeline::test_execute_replay_plan_emits_base_source_correction_finding``).
     """
+    from lawvm.finland.corrigendum import (
+        AmendmentSourceCorrectionEvidence,
+        BaseSourceCorrectionApplication,
+        BaseSourceCorrectionDisposition,
+    )
     from lawvm.finland.process_request import ProcessAmendmentRequest
     from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+    from lawvm.finland.source_model import content_digest_witness
 
     plan = ReplayPlan(
         parent_id="1989/354",
@@ -2318,7 +2324,15 @@ def drill_source_corrected_by_patch_execute_replay_lane() -> None:
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
-        base_source_correction_op_ids=("body_patch/1989/354/0",),
+        base_source_correction=BaseSourceCorrectionApplication(
+            "1989/354", b"<body/>", BaseSourceCorrectionDisposition.APPLIED,
+            AmendmentSourceCorrectionEvidence(
+                ("body_patch/1989/354/0",),
+                content_digest_witness(b"<body><p>old</p></body>"),
+                content_digest_witness(b"<body/>"),
+            ),
+            (),
+        ),
     )
     findings: list[Finding] = []
 

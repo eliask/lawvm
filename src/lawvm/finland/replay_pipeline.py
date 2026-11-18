@@ -147,6 +147,9 @@ from lawvm.finland.effective_date_authority import (
     restore_fixed_entry_into_force_qualification,
 )
 from lawvm.finland.corrigendum import (
+    BaseSourceCorrectionApplication,
+    BaseSourceCorrectionDisposition,
+    apply_base_source_corrections,
     restore_amendment_source_correction_evidence,
 )
 from lawvm.finland.vts import VtsSkippedTarget, VtsSourceDiagnostic
@@ -187,7 +190,7 @@ class ReplayPlan:
     cutoff_date: Any
     oracle_version_amendment_id: str
     oracle_suspect: str
-    base_source_correction_op_ids: tuple[str, ...] = ()
+    base_source_correction: BaseSourceCorrectionApplication | None = None
     amendment_selection_residuals: tuple[AmendmentSourcePathology, ...] = ()
     # Observations about OPTIONAL data inputs the plan was built without.
     data_input_findings: tuple[Finding, ...] = ()
@@ -1024,7 +1027,6 @@ def prepare_replay_plan(
     get_replay_profile: Callable[..., Any],
     resolve_applicable_amendment_records: Callable[..., AmendmentSelectionResolutionLike],
     get_consolidated_oracle_suspect: Callable[..., str | None],
-    extract_inline_corrections: Callable[[bytes, str], tuple[list[Any], bytes]],
     include_attachment_supplements: bool = True,
     expression_lane: FinlandExpressionLane | None = None,
 ) -> ReplayPlan:
@@ -1064,19 +1066,10 @@ def prepare_replay_plan(
     parent_id = normalized_id
 
     corr_gate = strict_profile is None or strict_profile.allows_source_correction_rules
-    if corr_gate:
-        _, orig_bytes = extract_inline_corrections(orig_bytes, parent_id)
-        # Apply Population-B body patches (prose/footnote corrigenda keyed by the
-        # statute's own ID) to the base-statute XML.  These are the same patches that
-        # patch_source_body_xml applies to amendment bodies, but the base statute is
-        # never processed by process_muutoslaki, so we must apply them here.
-        from lawvm.finland.corrigendum import get_patch_table as _get_corr_patch_table
-        orig_bytes, base_source_correction_op_ids = _get_corr_patch_table().patch_source_body_xml(
-            orig_bytes,
-            parent_id,
-        )
-    else:
-        base_source_correction_op_ids = []
+    base_source_correction = apply_base_source_corrections(
+        orig_bytes, parent_id, allow_corrections=corr_gate,
+    )
+    orig_bytes = base_source_correction.source_bytes
 
     base_expression_source_pair: FinlandExpressionSourcePair | None = None
     base_expression_payload_source_ir: IRNode | None = None
@@ -1247,7 +1240,7 @@ def prepare_replay_plan(
         cutoff_date=cutoff_date,
         oracle_version_amendment_id=oracle_version_amendment_id or "",
         oracle_suspect=oracle_suspect or "",
-        base_source_correction_op_ids=tuple(base_source_correction_op_ids),
+        base_source_correction=base_source_correction,
         amendment_selection_residuals=tuple(amendment_selection_residuals),
         data_input_findings=tuple(data_input_findings),
         expression_lane=expression_lane,
@@ -2206,21 +2199,29 @@ def execute_replay_plan(
         ):
             raise ValueError("parent receiving buffers already contain another run")
         signals.parent_source_population = initial_population
-    signals.findings.extend(
-        Finding(
-            kind="APPLY.SOURCE_CORRECTED_BY_PATCH",
-            role=OBLIGATION_ROLE,
-            stage="base_source_acquisition",
-            blocking=False,
-            source_statute=plan.parent_id,
-            detail={
-                "op_id": op_id,
-                "corrected_by": "corrigendum_patch_table",
-                "source_role": "base_statute_xml",
-            },
+    correction = plan.base_source_correction
+    if correction is not None and correction.evidence is not None:
+        applied = correction.disposition is BaseSourceCorrectionDisposition.APPLIED
+        evidence = correction.evidence.as_jsonable()
+        signals.findings.extend(
+            Finding(
+                kind=(
+                    "APPLY.SOURCE_CORRECTED_BY_PATCH" if applied
+                    else "APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH"
+                ),
+                role=OBLIGATION_ROLE,
+                stage="base_source_acquisition",
+                blocking=False,
+                source_statute=plan.parent_id,
+                detail={
+                    "op_id": op_id,
+                    "source_role": "base_statute_xml",
+                    "correction_disposition": correction.disposition.value,
+                    "source_correction_evidence": evidence,
+                },
+            )
+            for op_id in correction.evidence.correction_op_ids
         )
-        for op_id in plan.base_source_correction_op_ids
-    )
     if plan.base_expression_source_pair is not None:
         pair_kind = (
             "SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION"

@@ -288,7 +288,6 @@ def test_replay_plan_cutoff_uses_corrected_date_and_conserves_strict_rejection(
                 sel.resolve_applicable_amendment_records
             ),
             get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
-            extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
         )
 
     corrected_plan = build_plan(None)
@@ -673,7 +672,6 @@ def test_prepare_replay_plan_carries_amendment_selection_residuals() -> None:
         get_replay_profile=get_replay_profile,
         resolve_applicable_amendment_records=resolver,
         get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
-        extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
     )
 
     # Residual reached the plan (the production-visible carrier the entrypoint
@@ -736,7 +734,6 @@ def test_prepare_replay_plan_blocks_unresolved_ordering_authority() -> None:
             get_replay_profile=get_replay_profile,
             resolve_applicable_amendment_records=resolver,
             get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
-            extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
         )
     assert exc_info.value.residuals == (residual,)
 
@@ -783,7 +780,6 @@ def test_actual_exact_embedded_selector_prepares_plan_with_conserved_selection(
     Pins current cache-only selection facts for these parents. Does not claim
     replay/PIT authority, public cutover, or corpus-wide completeness.
     """
-    from lawvm.finland.corrigendum import extract_inline_corrections
     from lawvm.finland.helpers import _fi_label_postprocessor
     from lawvm.finland.ops import get_replay_profile
     from lawvm.finland.replay_pipeline import prepare_replay_plan
@@ -969,7 +965,6 @@ def test_actual_exact_embedded_selector_prepares_plan_with_conserved_selection(
             get_replay_profile=get_replay_profile,
             resolve_applicable_amendment_records=production_resolver,
             get_consolidated_oracle_suspect=production_oracle_suspect,
-            extract_inline_corrections=extract_inline_corrections,
             include_attachment_supplements=False,
         )
 
@@ -1117,7 +1112,6 @@ def test_evidence_receipt_reaches_source_adjudication_via_real_plan(
     unchanged; the receipt is retained evidence, not digest-bound fact.
     """
     from lawvm.finland.corpus import get_consolidated_oracle_suspect
-    from lawvm.finland.corrigendum import extract_inline_corrections
     from lawvm.finland.helpers import _fi_label_postprocessor
     from lawvm.finland.ops import get_replay_profile
     from lawvm.finland.replay_pipeline import prepare_replay_plan
@@ -1137,7 +1131,6 @@ def test_evidence_receipt_reaches_source_adjudication_via_real_plan(
             sel.resolve_applicable_amendment_records
         ),
         get_consolidated_oracle_suspect=get_consolidated_oracle_suspect,
-        extract_inline_corrections=extract_inline_corrections,
     )
     adjudication = build_source_adjudication(
         "1992/1535",

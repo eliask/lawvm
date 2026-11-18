@@ -149,7 +149,6 @@ def _build_plan(parent_id: str, *, resolver):
         get_replay_profile=get_replay_profile,
         resolve_applicable_amendment_records=resolver,
         get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
-        extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
     )
 
 

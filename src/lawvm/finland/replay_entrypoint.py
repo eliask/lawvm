@@ -394,7 +394,6 @@ def replay_xml(
     )
     fi_creation_observation_capture: list[FiCreationApplyObservation] | None = None
     try:
-        from lawvm.finland.corrigendum import extract_inline_corrections as _extract_inline_corr
         from lawvm.finland.process_pipeline import process_muutoslaki
 
         profile = get_replay_profile(mode)
@@ -425,7 +424,6 @@ def replay_xml(
                     effective_date_language=effective_date_language,
                 )
             ),
-            extract_inline_corrections=_extract_inline_corr,
             include_attachment_supplements=include_attachment_supplements,
             expression_lane=expression_lane,
         )
@@ -666,6 +664,9 @@ def replay_xml(
                         replay_call.checked_transition_history_input
                     ),
                     base=parent_base,
+                    allow_base_source_corrections=(
+                        strict_profile is None or strict_profile.allows_source_correction_rules
+                    ),
                     parent_composition_receiving_input=(
                         signals.parent_receiving_input
                     ),

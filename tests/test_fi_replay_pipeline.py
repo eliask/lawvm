@@ -16,6 +16,12 @@ from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.tree_ops import check_invariants
 from lawvm.finland.chapter_seed import ChapterSeedDiagnostic
 from lawvm.finland.apply_events import ApplyMutationEvent
+from lawvm.finland.corrigendum import (
+    AmendmentSourceCorrectionEvidence,
+    BaseSourceCorrectionApplication,
+    BaseSourceCorrectionDisposition,
+    CorrigendumPatchTable,
+)
 from lawvm.finland.fi_fi_checkpoints import (
     FiFiReplayTransitionArtifactResidual,
     FiFiTransitionAccountRootResolution,
@@ -40,6 +46,7 @@ from lawvm.finland.replay_pipeline import (
 )
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+from lawvm.finland.source_model import content_digest_witness
 from lawvm.finland.expression_lane import FinlandExpressionLane
 from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.corpus_store import CorpusStore
@@ -242,15 +249,15 @@ def test_stop_before_uses_source_issue_boundary_for_delayed_commencement() -> No
     ]
 
 
-def test_prepare_replay_plan_carries_base_source_body_patch_ids(monkeypatch) -> None:
-    class PatchTable:
-        def patch_source_body_xml(self, xml_bytes: bytes, amendment_mid: str) -> tuple[bytes, list[str]]:
-            assert amendment_mid == "1989/354"
-            return xml_bytes, ["body_patch/1989/354/0"]
-
+def test_prepare_replay_plan_carries_base_source_body_patch_evidence(monkeypatch) -> None:
+    raw = _base_source_xml("1989/354").replace(b"<body/>", b"<body><p>old</p></body>")
+    correct = raw.replace(
+        b"<body><p>old</p>", b'<body xmlns:finlex="http://data.finlex.fi/schema/finlex"><p>new</p>',
+    )
+    table = CorrigendumPatchTable()
+    table._body_patches["1989/354"] = [("old", "new", "test body")]
     monkeypatch.setattr(
-        "lawvm.finland.corrigendum.get_patch_table",
-        lambda: PatchTable(),
+        "lawvm.finland.corrigendum.get_patch_table", lambda: table,
     )
 
     plan = prepare_replay_plan(
@@ -260,7 +267,7 @@ def test_prepare_replay_plan_carries_base_source_body_patch_ids(monkeypatch) -> 
         corpus=cast(
             CorpusStore,
             SimpleNamespace(
-                read_source=lambda _sid: _base_source_xml("1989/354"),
+                read_source=lambda _sid: raw,
                 load_spine_base_ir=lambda _sid, _base_ir, _xml_bytes: None,
             ),
         ),
@@ -269,10 +276,18 @@ def test_prepare_replay_plan_carries_base_source_body_patch_ids(monkeypatch) -> 
         get_replay_profile=lambda _mode: _replay_profile(),
         resolve_applicable_amendment_records=lambda _sid, _mode, corpus=None, residuals_out=None, apply_source_corrections=True: ([], None, ""),
         get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
-        extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
     )
 
-    assert plan.base_source_correction_op_ids == ("body_patch/1989/354/0",)
+    assert plan.ctx.operative_body_xml_bytes == correct
+    assert plan.base_source_correction == BaseSourceCorrectionApplication(
+        "1989/354", correct, BaseSourceCorrectionDisposition.APPLIED,
+        AmendmentSourceCorrectionEvidence(
+            ("body_patch/1989/354/0",),
+            content_digest_witness(raw),
+            content_digest_witness(correct),
+        ),
+        (),
+    )
 
 
 def test_assemble_replay_products_requires_exact_replay_profile() -> None:
@@ -330,7 +345,6 @@ def test_prepare_replay_plan_requires_exact_replay_profile() -> None:
             ),
             resolve_applicable_amendment_records=lambda _sid, _mode, corpus=None, residuals_out=None, apply_source_corrections=True: ([], None, ""),
             get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
-            extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
         )
 
 
@@ -375,7 +389,6 @@ def test_prepare_replay_plan_keeps_paired_base_sources_separate(monkeypatch) -> 
         get_replay_profile=lambda _mode: _replay_profile(),
         resolve_applicable_amendment_records=lambda _sid, _mode, corpus=None, residuals_out=None, apply_source_corrections=True: ([], None, ""),
         get_consolidated_oracle_suspect=lambda *_args, **_kwargs: None,
-        extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
     )
 
     assert plan.ctx.base_xml_bytes == fi
@@ -414,7 +427,6 @@ def test_prepare_replay_plan_can_exclude_non_loadbearing_attachment_projection(
             "",
         ),
         get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
-        extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
         include_attachment_supplements=False,
     )
 
@@ -450,7 +462,6 @@ def test_prepare_replay_plan_uses_same_source_correction_lane_for_selection() ->
         get_replay_profile=lambda _mode: _replay_profile(),
         resolve_applicable_amendment_records=resolve_records,
         get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
-        extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
     )
 
     assert observed == [False]
@@ -473,7 +484,15 @@ def test_execute_replay_plan_emits_base_source_correction_finding() -> None:
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
-        base_source_correction_op_ids=("body_patch/1989/354/0",),
+        base_source_correction=BaseSourceCorrectionApplication(
+            "1989/354", b"<body/>", BaseSourceCorrectionDisposition.APPLIED,
+            AmendmentSourceCorrectionEvidence(
+                ("body_patch/1989/354/0",),
+                content_digest_witness(b"<body><p>old</p></body>"),
+                content_digest_witness(b"<body/>"),
+            ),
+            (),
+        ),
     )
     findings: list[Finding] = []
 
@@ -500,6 +519,17 @@ def test_execute_replay_plan_emits_base_source_correction_finding() -> None:
     ]
     assert findings[0].detail["op_id"] == "body_patch/1989/354/0"
     assert findings[0].detail["source_role"] == "base_statute_xml"
+    assert findings[0].detail["source_correction_evidence"] == {
+        "correction_op_ids": ("body_patch/1989/354/0",),
+        "pre_correction_digest": {
+            "digest_algorithm": "sha256",
+            "digest": content_digest_witness(b"<body><p>old</p></body>").digest,
+        },
+        "corrected_digest": {
+            "digest_algorithm": "sha256",
+            "digest": content_digest_witness(b"<body/>").digest,
+        },
+    }
 
 
 def test_execute_replay_plan_records_post_amendment_tree_invariant_findings() -> None:
@@ -1138,7 +1168,6 @@ def test_prepare_replay_plan_dedupes_consecutive_identical_amendment_records() -
         get_replay_profile=lambda _mode: _replay_profile(),
         resolve_applicable_amendment_records=lambda _sid, _mode, corpus=None, residuals_out=None, apply_source_corrections=True: (records, None, ""),
         get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
-        extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
     )
 
     assert [record["statute_id"] for record in plan.amendment_records] == ["2003/741", "2005/29"]

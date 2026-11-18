@@ -805,7 +805,6 @@ def _plan_2019_1497(*, strict: bool):
         get_replay_profile=get_replay_profile,
         resolve_applicable_amendment_records=resolve_applicable_amendment_records,
         get_consolidated_oracle_suspect=get_consolidated_oracle_suspect,
-        extract_inline_corrections=corrigendum.extract_inline_corrections,
     )
 
 

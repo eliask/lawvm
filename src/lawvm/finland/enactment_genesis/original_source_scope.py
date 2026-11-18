@@ -22,6 +22,10 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Protocol, TypeIs
 
 from lawvm.finland.base_source_set.request import BaseSourceHorizon
+from lawvm.finland.corrigendum import (
+    BaseSourceCorrectionApplication,
+    BaseSourceCorrectionDisposition,
+)
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
     ContributionConstructionOutcome,
     FragmentElaborationOutcome,
@@ -238,11 +242,17 @@ class OriginalSourceScopeRequest:
     The farchive ``fin/main.xml`` census is the only capture species. Its
     ``fin/swe main.xml`` reads are one backend snapshot; the Swedish XML is a
     parallel expression and never legal contribution.
+
+    A replay correction is checked against the captured Finnish main read
+    under the attempt's correction policy. The result accounts for the
+    selected source representation and carries no as-published regime.
     """
 
     original: FinlandEnactmentGenesisRequest
     capture: CapturedOriginalPopulation | None
     claimed_product: SourceRegimeProductKind | None = None
+    base_source_correction: BaseSourceCorrectionApplication | None = None
+    allow_base_source_corrections: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -778,6 +788,9 @@ def _source_scope_from_original(
         assert isinstance(request.capture, CapturedOriginalPopulation)
         absence, contexts = _assess_captured_original_absence(
             request.capture, selected_main_bytes=owned[0].owned_bytes if len(owned) == 1 else None,
+            selected_work_id=original.work_id,
+            base_source_correction=request.base_source_correction,
+            allow_base_source_corrections=request.allow_base_source_corrections,
         )
         assessment = absence.assessment
         if assessment.unresolved_obligations or assessment.work_id != original.work_id:
@@ -1130,6 +1143,11 @@ def _source_scope_from_original(
     selected_fin_binding: tuple[CapturedReadCompartmentAssessment, str] | None = None
     main_locator = f"finlex://sd/{original.work_id}/fin/main.xml"
     main_context_count = sum(source.locator == main_locator for source, _units in contexts)
+    correction = None if absence is None else absence.base_source_correction
+    applied_evidence = (
+        correction.evidence if correction is not None
+        and correction.disposition is BaseSourceCorrectionDisposition.APPLIED else None
+    )
     for binding in original.revision_syntax_bindings:
         syntax = binding.syntax
         if syntax is None or syntax.document_element is None:
@@ -1143,7 +1161,15 @@ def _source_scope_from_original(
             and source.content_digest == binding.owned_bytes_digest
             and source.syntax_root == syntax.syntax_root and units is not None
         ]
-        if len(matches) == 1:
+        if (
+            applied_evidence is not None
+            and applied_evidence.corrected_digest.digest == binding.owned_bytes_digest
+        ):
+            # The topology owns the derived syntax. The archive locator and
+            # the raw syntax remain on the separately accounted capture read.
+            append_units(locator=None, language="fin", digest=binding.owned_bytes_digest,
+                         revision_id=binding.revision_id, units=index_syntax_units(syntax))
+        elif len(matches) == 1:
             index = matches[0]
             selected_contexts.add(index)
             source, units = contexts[index]
@@ -1170,6 +1196,7 @@ def _source_scope_from_original(
         if (
             claimed is SourceRegimeProductKind.FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED
             and selected_fin_binding is not None
+            and (correction is None or correction.disposition is BaseSourceCorrectionDisposition.UNCHANGED)
             and original.source_horizon is BaseSourceHorizon.ORIGINAL_ENACTMENT
             and assessment.unresolved_obligations == ()
             and assessment.attachment_status is AbsenceCompartmentStatus.CHECKED
