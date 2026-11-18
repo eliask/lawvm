@@ -53,6 +53,7 @@ from lawvm.core.selected_legal_state_cut import (
     _relation_root,
     _select_locus,
     _subject,
+    _selected_legal_state_prerequisites_bound,
     assembled_snapshot_loci,
     selected_legal_state_cut,
     selected_legal_state_prerequisites,
@@ -108,7 +109,7 @@ AddressOccupancyMaterializationOutcome = (
 )
 
 
-def compute_address_occupancy_legal_state(
+def _compute_address_occupancy_legal_state_admitted(
     request: SelectedLegalStateRequest,
 ) -> AddressOccupancyMaterializationOutcome:
     """Compute the V2 value from one checked base and verified history."""
@@ -116,7 +117,7 @@ def compute_address_occupancy_legal_state(
         raise TypeError(
             "occupancy materialization requires a SelectedLegalStateRequest"
         )
-    missing = selected_legal_state_prerequisites(request)
+    missing = _selected_legal_state_prerequisites_bound(request)
     base, history = request.base, request.history
     if (
         missing
@@ -183,7 +184,32 @@ def compute_address_occupancy_legal_state(
     )
 
 
-def check_address_occupancy_legal_state(
+def compute_address_occupancy_legal_state(
+    request: SelectedLegalStateRequest,
+) -> AddressOccupancyMaterializationOutcome:
+    """Compute occupancy only from a non-parent or already non-serving request.
+
+    A caller-held parent receiving subject is not an admission.  The frontend
+    assembly owns the base-origin and timeline admission, then invokes the
+    private same-attempt occupancy computation.
+    """
+
+    if type(request) is not SelectedLegalStateRequest:
+        raise TypeError(
+            "occupancy materialization requires a SelectedLegalStateRequest"
+        )
+    if type(request.history) is VerifiedTimelineCompilation and request.history.parent_output_binding is not None:
+        missing = selected_legal_state_prerequisites(request)
+        return AddressOccupancyMaterializationUnavailable(
+            prerequisites=missing or (
+                SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,
+            ),
+            cut=None,
+        )
+    return _compute_address_occupancy_legal_state_admitted(request)
+
+
+def _check_address_occupancy_legal_state_admitted(
     request: SelectedLegalStateRequest,
     outcome: AddressOccupancyMaterializationOutcome,
 ) -> tuple[str, ...]:
@@ -200,7 +226,7 @@ def check_address_occupancy_legal_state(
         or type(outcome.value.vacant) is not tuple
     ):
         return ("outcome_shape",)
-    missing = selected_legal_state_prerequisites(request)
+    missing = _selected_legal_state_prerequisites_bound(request)
     base, history = request.base, request.history
     if (
         missing
@@ -259,6 +285,29 @@ def check_address_occupancy_legal_state(
     if check_address_occupancy_legal_state_value(outcome.value):
         errors.append("value")
     return tuple(errors)
+
+
+def check_address_occupancy_legal_state(
+    request: SelectedLegalStateRequest,
+    outcome: AddressOccupancyMaterializationOutcome,
+) -> tuple[str, ...]:
+    """Check a non-parent occupancy request; parent carriers need admission."""
+
+    if type(request) is not SelectedLegalStateRequest:
+        return ("request",)
+    if type(request.history) is VerifiedTimelineCompilation and request.history.parent_output_binding is not None:
+        missing = selected_legal_state_prerequisites(request)
+        expected = missing or (
+            SelectedLegalStatePrerequisite.RECEIVING_SUBJECT_MISMATCH,
+        )
+        if (
+            type(outcome) is not AddressOccupancyMaterializationUnavailable
+            or outcome.prerequisites != expected
+            or outcome.cut is not None
+        ):
+            return ("prerequisite",)
+        return ()
+    return _check_address_occupancy_legal_state_admitted(request, outcome)
 
 
 def _checked_relations(

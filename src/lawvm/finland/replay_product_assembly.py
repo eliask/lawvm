@@ -24,6 +24,7 @@ from lawvm.core.timeline_results import (
 )
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.metadata import _chapter_expiry_from_base
+from lawvm.finland.helpers import fi_label_norm
 from lawvm.finland.effect_lifecycle_projection import (
     build_finland_effect_lifecycle,
     check_cross_act_commencement_candidate,
@@ -83,8 +84,8 @@ from lawvm.finland.replay_products import (
 )
 from lawvm.finland.transparent_direct_section_family_assembly import (
     TransparentFamilyAssemblyBinding,
+    _evaluate_transparent_family_selected_state_admitted,
     evaluate_transparent_direct_section_family_assembly,
-    evaluate_transparent_family_selected_state,
     protected_family_may_compile_private_history,
     refuse_protected_transparent_family_assembly,
 )
@@ -225,6 +226,9 @@ class ReplayProductAssemblyRequest:
     # Absence means compare against the declared binding from owned bytes only.
     # Mismatch refuses protectively; it never becomes outside-family.
     transparent_family_expected_binding: TransparentFamilyAssemblyBinding | None = None
+    # One process-owned full base object is forwarded through the parent
+    # receiving cut.  It is not a wire/root field or a serving permit.
+    base: IRStatute | None = None
 
 
 def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayProducts:
@@ -243,6 +247,32 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
     if type(request.profile) is not ReplayProfile:
         raise TypeError("parent population requires the exact maintained ReplayProfile")
     plan = request.plan
+    constructed_base = IRStatute(
+        statute_id=plan.parent_id,
+        title=plan.ctx.title,
+        body=plan.ctx.base_ir,
+    )
+    retained_candidate = request.signals.parent_receiving_candidate
+    if request.base is not None:
+        if type(request.base) is not IRStatute:
+            raise TypeError("replay assembly base custody requires the exact IRStatute")
+        if request.base != constructed_base:
+            raise ValueError(
+                "replay assembly base custody differs from the prepared plan base"
+            )
+        base_ir = request.base
+    elif retained_candidate is not None:
+        if retained_candidate.base != constructed_base:
+            raise ValueError(
+                "parent receiving candidate base differs from the prepared plan base"
+            )
+        base_ir = retained_candidate.base
+    else:
+        base_ir = constructed_base
+    if retained_candidate is not None and retained_candidate.base is not base_ir:
+        raise ValueError(
+            "parent receiving candidate lost the exact replay base custody"
+        )
     expression_language = (
         plan.expression_lane.payload_language.value
         if plan.expression_lane is not None
@@ -379,11 +409,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         require_profiles=expected_binding,
         # The base ``build_replay_products`` compiles history against.
         # Not a second parse: ``plan.ctx.base_ir`` is already that base.
-        replay_base=IRStatute(
-            statute_id=plan.parent_id,
-            title=plan.ctx.title,
-            body=plan.ctx.base_ir,
-        ),
+        replay_base=base_ir,
         source_capture=_farchive_original_source_capture(
             corpus=request.corpus,
             work_id=plan.parent_id,
@@ -466,6 +492,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         return build_replay_products(
             ctx=plan.ctx,
             statute_id=request.parent_id,
+            base=base_ir,
             replay_fold_state=request.replay_fold_state,
             lo_ops_out=request.capture_sinks.legal_operations,
             source_adjudication=source_adjudication,
@@ -584,11 +611,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                         "planned genesis origin has no base-seed crosswalk"
                     )
                 receipt = _planned_genesis_base_seed_projection_receipt(
-                    base=IRStatute(
-                        statute_id=plan.parent_id,
-                        title=plan.ctx.title,
-                        body=plan.ctx.base_ir,
-                    ),
+                    base=base_ir,
                     ctx=plan.ctx,
                     statute_id=plan.parent_id,
                     base_date=base_date,
@@ -604,10 +627,57 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                         private_products,
                         genesis_base_seed_projection_receipt=receipt,
                     )
-            evaluation = evaluate_transparent_family_selected_state(
+            receiving_input = (
+                private_parent_receiving_inputs[0]
+                if len(private_parent_receiving_inputs) == 1
+                else None
+            )
+            receiving_subject = (
+                private_products.verified_parent_receiving_subject
+                if private_products is not None
+                else None
+            )
+            if (
+                receiving_subject is None
+                and len(private_history) == 1
+                and len(private_parent_receiving_inputs) == 1
+            ):
+                # Official-consolidation reduced products retain the verified
+                # history in the private sink but intentionally do not build
+                # the PIT product.  Complete that same owner attempt here so
+                # every downstream consumer receives one subject; this is not
+                # a second public re-admission route.
+                from lawvm.core.timeline import materialize_verified_parent_pit_ex
+
+                reduced_materialization = materialize_verified_parent_pit_ex(
+                    private_history[0],
+                    private_parent_receiving_inputs[0],
+                    horizon.materialize_as_of,
+                    base=base_ir,
+                    label_norm=fi_label_norm,
+                    expires_as_of=horizon.expires_as_of,
+                )
+                receiving_subject = reduced_materialization.receiving_subject
+                if receiving_subject is None:
+                    raise RuntimeError(
+                        "verified parent materialization lost its receiving subject"
+                    )
+                if private_products is None:
+                    raise RuntimeError(
+                        "verified parent materialization lost its reduced products"
+                    )
+                private_products = replace(
+                    private_products,
+                    verified_parent_receiving_subject=receiving_subject,
+                )
+            evaluation = _evaluate_transparent_family_selected_state_admitted(
                 evaluation,
                 history=private_history[0],
                 instant=horizon.materialize_as_of,
+                receiving_input=receiving_input,
+                receiving_base=base_ir if receiving_input is not None else None,
+                receiving_subject=receiving_subject,
+                label_norm=fi_label_norm,
             )
         if (
             private_products is not None
@@ -618,7 +688,6 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             )
         ):
             served = evaluation.selected_legal_state_outcome
-            history = private_history[0]
             if len(private_parent_check_results) == 1:
                 request.signals.parent_receiving_check_result = (
                     private_parent_check_results[0]
@@ -642,15 +711,39 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             # materializer. History was compiled once above. A full-products
             # request still keeps that compile's timelines.
             served_timelines = private_products.timelines
+            population_timelines = served_timelines or {}
             served_spec = private_products.materialization_spec
             if request.build_full_products:
                 from lawvm.finland.replay_products import MaterializationSpec
 
-                served_timelines = dict(history.timelines)
+                selected_request = evaluation.selected_legal_state_request
+                receiving_subject = (
+                    selected_request.receiving_subject
+                    if selected_request is not None
+                    else None
+                )
+                if receiving_subject is None:
+                    raise RuntimeError(
+                        "selected-state full products lost verified parent receiving custody"
+                    )
+                # Keep the public/API timeline projection on the same
+                # immutable receiving snapshot used by PIT and selection;
+                # never reread the mutable compiler map at this consumer.
+                served_timelines = dict(receiving_subject.serving_timelines)
+                population_timelines = served_timelines
                 if served_spec is None:
                     served_spec = MaterializationSpec(
                         as_of=horizon.materialize_as_of,
                     )
+            elif evaluation.selected_legal_state_request is not None:
+                selected_request = evaluation.selected_legal_state_request
+                receiving_subject = selected_request.receiving_subject
+                if receiving_subject is not None:
+                    # The selected-state population is evidence for the
+                    # completed value even when the public full-PIT facade is
+                    # intentionally unbuilt. Keep it on the same owner
+                    # snapshot without exposing those timelines as products.
+                    population_timelines = dict(receiving_subject.serving_timelines)
             occupancy_outcome = (
                 evaluation.selected_legal_state_occupancy_outcome
                 if not evaluation.selected_legal_state_occupancy_check_violations
@@ -666,7 +759,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 materialized_timeline_population=(
                     selected_legal_state_timeline_population_projection(
                         work_id=request.parent_id,
-                        timelines=history.timelines,
+                        timelines=population_timelines,
                         as_of=horizon.materialize_as_of,
                     )
                 ),
