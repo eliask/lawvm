@@ -26394,11 +26394,13 @@ def _item_insert_request(
     )
 
 
-def _receive_item_insert(request: ApplyResolvedOpRequest) -> tuple[ApplyResolvedOpResult, ApplyResolvedOpSinks]:
+def _receive_item_insert(
+    request: ApplyResolvedOpRequest, *, diagnostics: bool = True,
+) -> tuple[ApplyResolvedOpResult, ApplyResolvedOpSinks]:
     sinks = ApplyResolvedOpSinks(
         failed_ops_out=[], mutation_events_out=[], findings_out=[],
         source_pathologies_out=[], lo_ops_out=[],
-    )
+    ) if diagnostics else ApplyResolvedOpSinks()
     return apply_resolved_op_with_audit(request, sinks), sinks
 
 
@@ -26421,6 +26423,137 @@ def _assert_item_insert_refusal(
     assert event.outcome == "failed" and event.reason_code == reason
     assert not mutation_event_touched_paths(event)
     assert not event.replaced_coordinates and not event.declared_allowances
+
+
+def _item_insert_suffix_fixture(*, wrapped: bool = False) -> ApplyResolvedOpRequest:
+    # Synthetic prestate and payload for the production resolved receiver.
+    section = _sec(
+        "1",
+        _sub(
+            "1",
+            _intro("list introduction"),
+            _para("1", "unchanged first"),
+            _para("2", "old second"),
+            _para("3", "old third"),
+            IRNode(kind=IRNodeKind.WRAP_UP, text="unchanged conclusion"),
+        ),
+        _sub("2", _content("untouched subsection")),
+    )
+    payload = _sec("1", _sub("1", _para("2", "incoming second")))
+    request = _item_insert_request(section, payload)
+    if wrapped:
+        ir = _body(IRNode(kind=IRNodeKind.HCONTAINER, children=(section,)))
+        return dc_replace(request, state=_make_state(ir), ctx=_ctx(ir))
+    return request
+
+
+@pytest.mark.parametrize(("diagnostics", "wrapped"), [(True, False), (False, False), (True, True)])
+def test_item_insert_suffix_receiver_observes_complete_write(
+    diagnostics: bool, wrapped: bool,
+) -> None:
+    request = dc_replace(_item_insert_suffix_fixture(wrapped=wrapped), strict_profile=None)
+    result, sinks = _receive_item_insert(request, diagnostics=diagnostics)
+    assert result.disposition == "APPLIED"
+    assert result.rejected_landed_write is None
+    (before_section,) = request.state.ir.children
+    (after_section,) = result.state.ir.children
+    if wrapped:
+        (before_section,) = before_section.children
+        (after_section,) = after_section.children
+    before_parent, before_sibling = before_section.children
+    after_parent, after_sibling = after_section.children
+    assert after_sibling is before_sibling
+    intro, first, inserted, moved_second, moved_third, conclusion = after_parent.children
+    assert intro is before_parent.children[0]
+    assert first is before_parent.children[1]
+    assert conclusion is before_parent.children[-1]
+    assert [
+        (node.label, irnode_to_text(node))
+        for node in (first, inserted, moved_second, moved_third)
+    ] == [
+        ("1", "unchanged first"),
+        ("2", "2) incoming second"),
+        ("3", "3) old second"),
+        ("4", "4) old third"),
+    ]
+    parent = (("section", "1"), ("subsection", "1"))
+    second, third, fourth = tuple(parent + (("paragraph", label),) for label in ("2", "3", "4"))
+    migrations = ((second, third), (third, fourth))
+    (receipt,) = sinks.write_receipts_out
+    (audit,) = sinks.write_audits_out
+    assert result.landed_evidence is not None
+    assert (result.landed_evidence.receipt, result.landed_evidence.audit) == (receipt, audit)
+    assert receipt.created_paths == (second,)
+    assert receipt.renumbered_paths == migrations
+    assert audit.audit_status == "clean"
+    assert audit.observed_changed_paths == audit.receipt_declared_paths == (second, third, fourth)
+    assert tuple(
+        (event.from_address.path, event.to_address.path)
+        for event in result.migration_events
+    ) == migrations
+
+
+def test_item_insert_suffix_receiver_strict_refuses_before_write() -> None:
+    request = _item_insert_suffix_fixture()
+    _assert_item_insert_refusal(request, *_receive_item_insert(request), "item_target_exists_apply_failed")
+    result, sinks = _receive_item_insert(request, diagnostics=False)
+    assert result.disposition == "APPLY_FAILED"
+    assert result.state is request.state
+    assert result.landed_evidence is None and result.rejected_landed_write is None
+    assert not result.migration_events
+    assert request.migration_ledger is not None and not request.migration_ledger.events
+    assert not sinks.write_receipts_out and not sinks.write_audits_out
+
+
+@pytest.mark.parametrize("drift", ["wrap_up", "moved_content", "sibling"])
+@pytest.mark.parametrize("diagnostics", [True, False])
+def test_item_insert_suffix_receiver_rejects_extra_write(
+    monkeypatch: pytest.MonkeyPatch, drift: str, diagnostics: bool,
+) -> None:
+    from lawvm.core import tree_ops
+    from lawvm.finland import apply_resolved_op
+
+    request = dc_replace(_item_insert_suffix_fixture(), strict_profile=None)
+    apply_candidate = apply_resolved_op._apply_op_with_attempt_recorder
+    parent = (("section", "1"), ("subsection", "1"))
+    second, third, fourth = tuple(parent + (("paragraph", label),) for label in ("2", "3", "4"))
+    drift_path = {
+        "wrap_up": parent + (("wrapUp", ""),),
+        "moved_content": third + (("content", ""),),
+        "sibling": (("section", "1"), ("subsection", "2"), ("content", "")),
+    }[drift]
+
+    def apply_with_drift(*args, **kwargs):
+        candidate = apply_candidate(*args, **kwargs)
+        node = tree_ops.resolve_required(candidate.ir, drift_path)
+        changed = tree_ops.replace_at_required(candidate.ir, drift_path, dc_replace(node, text="extra change"))
+        return dc_replace(candidate, ir=changed)
+
+    monkeypatch.setattr(apply_resolved_op, "_apply_op_with_attempt_recorder", apply_with_drift)
+    result, sinks = _receive_item_insert(request, diagnostics=diagnostics)
+    assert result.disposition == "APPLY_FAILED"
+    assert result.state is request.state
+    rejected = result.rejected_landed_write
+    assert rejected is not None
+    assert tree_ops.resolve_required(rejected.failed_candidate.ir, drift_path).text == "extra change"
+    (receipt,) = sinks.write_receipts_out
+    (audit,) = sinks.write_audits_out
+    assert rejected.receipt is receipt
+    assert receipt.created_paths == (second,)
+    assert receipt.renumbered_paths == ((second, third), (third, fourth))
+    assert audit.audit_status == "violation"
+    assert parent in audit.undeclared_paths
+    assert not result.migration_events
+    assert request.migration_ledger is not None and not request.migration_ledger.events
+    assert tuple(
+        (event.from_address.path, event.to_address.path) for event in rejected.migration_events
+    ) == receipt.renumbered_paths
+    if sinks.findings_out is not None:
+        assert any(
+            finding.blocking
+            and finding.detail.get("undeclared_touch_code") == "FI_ITEM_INSERT_SUFFIX_RENUMBER_AUDIT_UNPROVED"
+            for finding in sinks.findings_out
+        )
 
 
 @pytest.mark.parametrize("reverse", [False, True])

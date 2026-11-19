@@ -76,6 +76,7 @@ from lawvm.core.tree_ops import (
     receipt_from_diff,
     remove_at,
     replace_at,
+    replace_at_required,
     resolve,
 )
 from lawvm.core.write_receipt import (
@@ -520,6 +521,7 @@ class ApplyResolvedOpRequest:
 
 
 FI_APPLY_OP_WRITE_HELPER = "fi.apply.resolved_op_write"
+_ITEM_INSERT_SUFFIX_RENUMBER_AUDIT_UNPROVED = "FI_ITEM_INSERT_SUFFIX_RENUMBER_AUDIT_UNPROVED"
 # Strict-mode blocking code for a landed write whose conservation receipt does
 # not cover the observed mutation footprint (ObservedWriteAudit.audit_status ==
 # "violation") or whose bound→landed divergence is unexplained. This reuses the
@@ -1989,16 +1991,17 @@ def _apply_required_resolved_op(
         else []
     )
     event_cursor = len(mutation_events)
-    failed_cursor = (
-        len(sinks.failed_ops_out)
-        if sinks.failed_ops_out is not None
-        else 0
-    )
-    pathology_cursor = (
-        len(sinks.source_pathologies_out)
-        if sinks.source_pathologies_out is not None
-        else 0
-    )
+    failed_ops = sinks.failed_ops_out
+    pathologies = sinks.source_pathologies_out
+    if rop.is_insert_action and rop.resolved_target_item_label is not None:
+        # The suffix writer and receiver consume these witnesses even when
+        # the caller does not retain the diagnostic lists.
+        if failed_ops is None:
+            failed_ops = []
+        if pathologies is None:
+            pathologies = []
+    failed_cursor = len(failed_ops) if failed_ops is not None else 0
+    pathology_cursor = len(pathologies) if pathologies is not None else 0
     finding_cursor = len(sinks.findings_out) if sinks.findings_out is not None else 0
     section_attempt_cursor = len(sinks.section_attempts_out)
 
@@ -2126,8 +2129,8 @@ def _apply_required_resolved_op(
                 None,
                 recorder=sinks.section_attempt_recorder,
                 replay_mode=request.replay_mode,
-                failed_ops_out=sinks.failed_ops_out,
-                source_pathologies_out=sinks.source_pathologies_out,
+                failed_ops_out=failed_ops,
+                source_pathologies_out=pathologies,
                 mutation_events_out=mutation_events,
                 findings_out=sinks.findings_out,
                 path_hint=request.path_hint,
@@ -2324,10 +2327,7 @@ def _apply_required_resolved_op(
             rejected_landed_write=rejected_landed_write,
         )
     try:
-        if (
-            sinks.failed_ops_out is not None
-            and len(sinks.failed_ops_out) > failed_cursor
-        ):
+        if failed_ops is not None and len(failed_ops) > failed_cursor:
             disposition = "APPLY_FAILED"
             _emit_landed_non_applied_write_finding(
                 rop=rop,
@@ -2382,10 +2382,8 @@ def _apply_required_resolved_op(
                 dict.fromkeys(
                     (
                         *_recovery_rule_ids_from_pathologies(
-                            sinks.source_pathologies_out[
-                                pathology_cursor:
-                            ]
-                            if sinks.source_pathologies_out is not None
+                            pathologies[pathology_cursor:]
+                            if pathologies is not None
                             else []
                         ),
                         *_recovery_rule_ids_from_mutation_events(
@@ -2462,6 +2460,17 @@ def _apply_required_resolved_op(
         # No landed candidate, so this failure must not return before the
         # authority check. The check below still runs.
         receipt_account_error = error
+    if (
+        landed_evidence is not None
+        and landed_evidence.boundary_account.diagnostic_code
+        == _ITEM_INSERT_SUFFIX_RENUMBER_AUDIT_UNPROVED
+    ):
+        error = RuntimeError(_ITEM_INSERT_SUFFIX_RENUMBER_AUDIT_UNPROVED)
+        if request.promotion_preapply_occupancy_input is not None:
+            raise _PromotionPostWriteError(error, state, landed_evidence) from error
+        disposition = "APPLY_FAILED"
+        _remember_post_write_rejection(error)
+        return _terminal()
     try:
         if pre_receipt_error is not None:
             raise pre_receipt_error
@@ -5313,6 +5322,77 @@ def _placeholder_shadow_exact_target_path(
     return target_path
 
 
+def _observe_item_insert_suffix_paths(
+    before_ir: IRNode,
+    after_ir: IRNode,
+    target: TreePath,
+    declared_moves: tuple[tuple[TreePath, TreePath], ...],
+) -> TreePaths | None:
+    """Refine a coarse host diff by checking the complete ordered write."""
+    host = target[:-1]
+    if not host or host[-1][0] != "subsection" or target[-1][0] != "paragraph":
+        return None
+    storage_host = _qualify_canonical_receipt_storage_path(before_ir, host)
+    if (
+        storage_host is None
+        or _qualify_canonical_receipt_storage_path(after_ir, host) != storage_host
+    ):
+        return None
+    before_host = resolve(before_ir, storage_host)
+    after_host = resolve(after_ir, storage_host)
+    if (
+        before_host is None
+        or after_host is None
+        or before_host.label != after_host.label
+        or before_host.attrs != after_host.attrs
+        or before_host.text != after_host.text
+        or len(after_host.children) != len(before_host.children) + 1
+        or replace_at_required(before_ir, storage_host, after_host) != after_ir
+    ):
+        return None
+    inserted = [
+        (index, child)
+        for index, child in enumerate(after_host.children)
+        if child.kind is IRNodeKind.PARAGRAPH
+        and normalized_label_key(child.label) == target[-1][1]
+    ]
+    if len(inserted) != 1:
+        return None
+    ((inserted_index, inserted_node),) = inserted
+    carried = after_host.children[:inserted_index] + after_host.children[inserted_index + 1:]
+    moves: list[tuple[TreePath, TreePath]] = []
+    next_source = target[-1][1]
+    for index, (before, after) in enumerate(zip(before_host.children, carried, strict=True)):
+        if before == after:
+            continue
+        if (
+            index < inserted_index
+            or before.kind is not IRNodeKind.PARAGRAPH
+            or after.kind is not IRNodeKind.PARAGRAPH
+        ):
+            return None
+        source = normalized_label_key(before.label)
+        destination = normalized_label_key(after.label)
+        if (
+            source != next_source
+            or not source.isdecimal()
+            or destination != str(int(source) + 1)
+            or (
+                after != _relabel_paragraph_ir(before, destination)
+                and after != _relabel_paragraph_ir(
+                    before, destination, preserve_implicit_numbering=True,
+                )
+            )
+        ):
+            return None
+        moves.append((host + (("paragraph", source),), host + (("paragraph", destination),)))
+        next_source = destination
+    if tuple(moves) != declared_moves:
+        return None
+    inserted_path = host + (("paragraph", normalized_label_key(inserted_node.label)),)
+    return tuple(dict.fromkeys((inserted_path, *(path for move in moves for path in move))))
+
+
 def _collect_op_write_receipt(
     prev_state: ReplayState,
     new_state: ReplayState,
@@ -5338,18 +5418,10 @@ def _collect_op_write_receipt(
     and exactly one independent audit. The totality assertion enforces that the
     receipt/audit counts move in lockstep with landed writes.
 
-    Boundary blocking is driven by the genuine production signal: the op-level
-    observed-vs-declared cross-check (``undeclared_touch``). When that cross-check
-    sees a changed tree path the op's declared mutation events do not explain, it
-    is promoted to a BLOCKING finding instead of the legacy logger.warning /
-    serialize-only passive disposition — REGARDLESS of the caller's strict
-    profile, so a permissive or absent profile cannot silently authorize a write
-    that landed outside its declared target. The op-level receipt itself is built
-    from landed reality and therefore covers its own observed footprint by
-    construction, so its audit is clean — the receipt/audit are the conservation
-    account; ``undeclared_touch`` is the boundary violation. ``strict_profile`` is
-    retained on the signature for the receipt-binding context but no longer gates
-    surfacing the boundary finding.
+    The event cross-check (``undeclared_touch``) and an unproved Item Insert
+    suffix write raise blocking findings under either replay profile. The
+    suffix observation must explain the entire write before the receiver
+    can install the candidate.
     """
     if prev_state.ir is new_state.ir or (
         observed_paths is not None and not observed_paths
@@ -6445,6 +6517,7 @@ def _collect_op_write_receipt(
     suffix_renumber_rule = (
         RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER.value
     )
+    suffix_observed_paths: TreePaths | None = None
     if suffix_renumber_rule in recovery_rule_ids:
         matching_suffix_events = tuple(
             event
@@ -6519,13 +6592,11 @@ def _collect_op_write_receipt(
             raise RuntimeError(
                 "FI_ITEM_INSERT_SUFFIX_RENUMBER_EVENT_ACCOUNT_INVALID"
             )
-        suffix_declared_paths = tuple(
-            dict.fromkeys(
-                (
-                    suffix_target_path,
-                    *suffix_migration_paths,
-                )
-            )
+        suffix_observed_paths = _observe_item_insert_suffix_paths(
+            prev_state.ir,
+            new_state.ir,
+            suffix_target_path,
+            suffix_renumbered_paths,
         )
         receipt = dc_replace(
             receipt,
@@ -6539,18 +6610,6 @@ def _collect_op_write_receipt(
             placeholder_created_paths=(),
             placeholder_consumed_paths=(),
             migration_rule_ids=(suffix_renumber_rule,),
-            pre_hashes={
-                receipt_address_string(path): structural_subtree_hash(
-                    _resolve_canonical_ir_path(prev_state.ir, path)
-                )
-                for path in suffix_declared_paths
-            },
-            post_hashes={
-                receipt_address_string(path): structural_subtree_hash(
-                    _resolve_canonical_ir_path(new_state.ir, path)
-                )
-                for path in suffix_declared_paths
-            },
         )
     numeric_replace_insert_rule = (
         RecoveryKind.NUMERIC_ITEM_REPLACE_AS_INSERT.value
@@ -6772,6 +6831,8 @@ def _collect_op_write_receipt(
             for path in observed_paths
         )
     )
+    if suffix_observed_paths is not None:
+        audit_observed_paths = suffix_observed_paths
     audit_strip_root_prefix: tuple[tuple[str, str], ...] = ()
     if (
         exact_target_path is not None
@@ -6845,18 +6906,21 @@ def _collect_op_write_receipt(
             f"{len(sinks.write_audits_out) - audits_before} observed-write audits (expected 1)"
         )
 
-    # The blocking signal is the genuine production undeclared-tree-touch
-    # cross-check, not a self-clean receipt: when ``undeclared_touch`` is set the
-    # op's landed write touched tree paths its declared mutation events do not
-    # explain, which is a real boundary violation regardless of the caller's
-    # strict profile. Emitting the finding is DECOUPLED from strict mode — a
-    # permissive (or absent) ``strict_profile`` must not silently authorize a
-    # write that landed outside its declared target. The downstream gate
-    # (``assess_apply_outcome_consistency``'s ``no_blocking_apply_finding`` conjunct) then
-    # trips on this blocking finding for ANY caller profile. (Strictness on
-    # StrictProfile is the absence of permissive allowances; the firewall does not
-    # depend on it here, so a None profile no longer bypasses the arm.)
-    if sinks.findings_out is not None and undeclared_touch is not None:
+    suffix_unproved = suffix_renumber_rule in recovery_rule_ids and (
+        suffix_observed_paths is None
+        or audit.audit_status == "violation"
+        or undeclared_touch is not None
+    )
+    if suffix_unproved:
+        boundary_code = _ITEM_INSERT_SUFFIX_RENUMBER_AUDIT_UNPROVED
+        boundary_paths = audit.undeclared_paths or audit.observed_changed_paths
+    elif undeclared_touch is not None:
+        boundary_code = undeclared_touch.code
+        boundary_paths = tuple(undeclared_touch.out_of_scope_paths)
+    else:
+        boundary_code = ""
+        boundary_paths = ()
+    if sinks.findings_out is not None and boundary_code:
         sinks.findings_out.append(
             Finding(
                 kind=WRITE_RECEIPT_VIOLATION_FINDING_CODE,
@@ -6866,16 +6930,19 @@ def _collect_op_write_receipt(
                 source_statute=source_statute,
                 detail={
                     "message": (
-                        "Apply landed a write that touched tree paths its declared "
-                        "mutation events do not explain."
+                        "The Item Insert and its suffix migrations do not explain the complete tree change."
+                        if suffix_unproved
+                        else "Apply landed a write that touched tree paths its declared mutation events do not explain."
                     ),
                     "barrier_code": WRITE_RECEIPT_VIOLATION_FINDING_CODE,
                     "op_id": rop.op_id or "",
-                    "helper": undeclared_touch.helper or FI_APPLY_OP_WRITE_HELPER,
+                    "helper": (
+                        undeclared_touch.helper if undeclared_touch is not None else ""
+                    ) or FI_APPLY_OP_WRITE_HELPER,
                     "observed_write_status": audit.audit_status,
-                    "undeclared_touch_code": undeclared_touch.code,
+                    "undeclared_touch_code": boundary_code,
                     "undeclared_paths": [
-                        list(path) for path in undeclared_touch.out_of_scope_paths
+                        list(path) for path in boundary_paths
                     ],
                 },
             )
@@ -6969,17 +7036,11 @@ def _collect_op_write_receipt(
         boundary_account=FiMutationBoundaryAccount(
             disposition=(
                 FiMutationBoundaryDisposition.CLEAR
-                if undeclared_touch is None
+                if not boundary_code
                 else FiMutationBoundaryDisposition.VIOLATION
             ),
-            diagnostic_code=(
-                "" if undeclared_touch is None else undeclared_touch.code
-            ),
-            out_of_scope_paths=(
-                ()
-                if undeclared_touch is None
-                else tuple(undeclared_touch.out_of_scope_paths)
-            ),
+            diagnostic_code=boundary_code,
+            out_of_scope_paths=boundary_paths,
         ),
         path_states=path_states,
         exact_target_state=exact_target_state,
