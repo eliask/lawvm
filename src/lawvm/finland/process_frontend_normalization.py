@@ -6,7 +6,8 @@ rows, and blocking findings are split once in a named phase object.
 """
 
 from dataclasses import dataclass
-from typing import Any
+from functools import partial
+from typing import TYPE_CHECKING, Any
 from collections.abc import Callable
 
 from lawvm.core.effect_lifecycle import (
@@ -18,7 +19,7 @@ from lawvm.core.effect_lifecycle import (
     append_unique_effect_relations,
 )
 from lawvm.core.compile_result import StrictProfile
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.temporal import TemporalEvent
@@ -27,8 +28,14 @@ from lawvm.finland.johtolause import (
 )
 from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.frontend_compile import _LegalOperationProduct, _amendment_op_value_root
+from lawvm.finland.amendment_payload_lookup import InlineAttachmentPayloadResult
+from lawvm.finland.metadata import FinlandOperativeClauseSelection
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.temporal_rewrites import _normalize_frontend_temporal_events
+
+if TYPE_CHECKING:
+    from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
+    from lawvm.finland.parser_denominator_receiving_check import FinlandParserDenominatorReceivingAgreement
 
 @dataclass(frozen=True, slots=True)
 class FrontendNormalizationResult:
@@ -43,6 +50,7 @@ class FrontendNormalizationResult:
     elaboration_observations: tuple[dict[str, object], ...]
     process_findings: tuple[Finding, ...]
     canonical_stage_findings: tuple[Finding, ...]
+    inline_attachment_payloads: tuple[InlineAttachmentPayloadResult, ...] = ()
 
 
 @dataclass(slots=True)
@@ -60,11 +68,28 @@ class ProcessFrontendNormalizationContext:
     regex_recognition_coverage_out: list[RegexRecognitionCoverage] | None
     normalize_and_compile_ops: Callable[..., Any]
     amendment_metadata: Any = None
+    source_revision: SourceWitnessRecord | None = None
+    checked_clause: FinlandParserDenominatorReceivingAgreement | None = None
 
     def run(self) -> FrontendNormalizationResult:
         original_legal_operation_products: list[_LegalOperationProduct] = []
+        inline_attachment_payloads: tuple[InlineAttachmentPayloadResult, ...] = ()
+        compile_ops = self.normalize_and_compile_ops
+        checked_clause = self.checked_clause
+        if (
+            checked_clause is not None
+            and isinstance(checked_clause.relation.selection, FinlandOperativeClauseSelection)
+            and checked_clause.relation.selection.composed_blocks
+        ):
+            def check_first_lowered_payloads(operations: tuple[LegalOperation, ...]) -> None:
+                nonlocal inline_attachment_payloads
+                inline_attachment_payloads = self.source_model.receive_inline_attachment_payloads(
+                    source_revision=self.source_revision, clause=checked_clause, operations=operations,
+                )
+
+            compile_ops = partial(compile_ops, check_first_lowered_payloads=check_first_lowered_payloads)
         phase_result = self.source_model.normalize_and_compile_ops(
-            compile_ops=self.normalize_and_compile_ops,
+            compile_ops=compile_ops,
             johto=self.johto,
             master=self.state,
             base_ir=self.base_ir,
@@ -146,4 +171,5 @@ class ProcessFrontendNormalizationContext:
                 if finding.kind
                 == "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED"
             ),
+            inline_attachment_payloads=inline_attachment_payloads,
         )

@@ -12008,6 +12008,7 @@ def normalize_and_compile_ops(
     | None = None,
     precomputed_legal_operation_product: _LegalOperationProduct | None = None,
     legal_operation_product_out: list[_LegalOperationProduct] | None = None,
+    check_first_lowered_payloads: Callable[[tuple[LegalOperation, ...]], None] | None = None,
     temporary_event_coalescence_out: list[TemporaryEventCoalescenceResult]
     | None = None,
 ) -> "PhaseResult[list[AmendmentOp]]":
@@ -12277,8 +12278,10 @@ def normalize_and_compile_ops(
             legal_ops = extract_johtolause_legal_ops_from_parse_result(
                 parse_result_local, diagnostics_out=_ingress_lowering_diagnostics
             )
-    if legal_operation_product_out is not None:
-        if type(legal_operation_product_out) is not list or legal_operation_product_out:
+    if legal_operation_product_out is not None or check_first_lowered_payloads is not None:
+        if legal_operation_product_out is not None and (
+            type(legal_operation_product_out) is not list or legal_operation_product_out
+        ):
             raise ValueError("original legal operation product sink must be an empty exact list")
         if parse_result_local is None:
             raise ValueError("original legal operation capture requires ClauseParseResult")
@@ -12302,7 +12305,10 @@ def normalize_and_compile_ops(
                 or original_product.operation_value_roots != recaptured_product.operation_value_roots
             ):
                 raise ValueError("precomputed original legal operation snapshot is absent or changed")
-        legal_operation_product_out.append(original_product)
+        if check_first_lowered_payloads is not None:
+            check_first_lowered_payloads(original_product.operations)
+        if legal_operation_product_out is not None:
+            legal_operation_product_out.append(original_product)
     for _ld in _ingress_lowering_diagnostics:
         frontend_findings_out.append(
             Finding(

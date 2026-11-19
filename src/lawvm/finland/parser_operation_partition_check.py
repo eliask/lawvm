@@ -34,6 +34,10 @@ from lawvm.finland.frontend_compile import (
     explicit_payload_fixed_term_expiry_date_from_source,
 )
 from lawvm.finland.helpers import _norm_num_token, canonical_fi_clause_label
+from lawvm.finland.amendment_payload_lookup import (
+    INLINE_ATTACHMENT_PAYLOAD_RULE_ID,
+    InlineAttachmentPayloadRefusal,
+)
 from lawvm.finland.op_provenance import (
     ConfidenceTier,
     RecognitionCoverage,
@@ -473,6 +477,7 @@ class ParserOperationPartitionCheckCode(Enum):
     NORMALIZED_OPERATION = "normalized_operation"
     VALUE_UNCOMMITTABLE = "value_uncommittable"
     NORMALIZED_CAPTURE = "normalized_capture"
+    INLINE_ATTACHMENT_PAYLOAD = "inline_attachment_payload"
 
 
 @final
@@ -1337,6 +1342,20 @@ def check_parser_operation_partition(
         reject(
             ParserOperationPartitionCheckCode.POPULATION, "normalized_operations", "exact AmendmentOp tuple required"
         )
+    for payload in stage.inline_attachment_payloads:
+        if isinstance(payload, InlineAttachmentPayloadRefusal):
+            instruction = payload.instruction
+            subject = f"{instruction.action.value} {instruction.target}" if instruction is not None else "inline annex payloads"
+            excerpt = ""
+            witness = instruction.parse_witness if instruction is not None else None
+            if witness is not None and witness.source_span is not None and type(parser_evidence) is ClauseParserEvidenceTape:
+                start, end = witness.source_span
+                excerpt = " ".join(token.text for token in parser_evidence.parser_tokens[start:end])[:400]
+            reject(
+                ParserOperationPartitionCheckCode.INLINE_ATTACHMENT_PAYLOAD,
+                subject,
+                f"{INLINE_ATTACHMENT_PAYLOAD_RULE_ID}: {payload.code.value}: {payload.detail}. {excerpt}".rstrip(),
+            )
     captured_roots = stage.normalized_operation_value_roots
     if (
         type(captured_roots) is not tuple

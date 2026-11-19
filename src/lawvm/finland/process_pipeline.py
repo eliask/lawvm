@@ -5462,6 +5462,13 @@ def _process_muutoslaki_resolved_body(
                     regex_recognition_coverage_out=regex_recognition_coverage_out,
                     normalize_and_compile_ops=normalize_and_compile_ops,
                     amendment_metadata=amendment_tree_metadata,
+                    source_revision=acquired.source_witness_projection.record,
+                    checked_clause=(
+                        parser_denominator_receiving_result
+                        if type(parser_denominator_receiving_result)
+                        is FinlandParserDenominatorReceivingAgreement
+                        else None
+                    ),
                 ).run(),
                 process_findings=process_findings,
                 parent_id=parent_id,

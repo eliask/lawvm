@@ -1,35 +1,61 @@
-"""Locate Finland amendment-body payloads and convert them to IR.
+"""Locate Finnish amendment payloads in the source expression.
 
 This module owns the XML-to-IR boundary for selecting the amendment body
 surface used by compile-group elaboration. It is deliberately separate from
 ``grafter.py`` so compile-group code can depend on payload lookup without
 depending on the replay driver.
+The composed clause also supplies typed instructions for inline attachments.
 """
 
 import copy
 import re
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
+from enum import StrEnum
+from hashlib import sha256
 from typing import cast
 
 import lxml.etree as etree
 
 from lawvm.core import tree_ops as _tops
-from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.akn_projection import AKN_NS
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, StructuralAction
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.payload_surface import TargetUnitKind
+from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.apply_ir_ops import _relabel_subsection_ir
 from lawvm.finland.constraints import _find_muutos_node
 from lawvm.finland.johtolause.dotted_coordinate import DottedProvisionCoordinate
+from lawvm.finland.johtolause.lexer import normalize_tokenizer_text
 from lawvm.finland.helpers import (
     _fi_label_postprocessor,
     _is_omission_ir,
     _norm_num_token,
     _roman_label_to_arabic,
 )
+from lawvm.finland.metadata import (
+    FinlandEnactingBlockBinding,
+    FinlandEnactingBlockRole,
+    FinlandOperativeClauseSelection,
+    _metadata_source_xml_path,
+    _normalize_johtolause_verbs,
+)
+from lawvm.finland.parser_denominator_receiving import FinlandParserDenominatorParseFacts
+from lawvm.finland.parser_denominator_receiving_check import (
+    FinlandParserDenominatorReceivingAgreement,
+    _resolve_path,
+)
+from lawvm.finland.source_language import TargetVersionLanguage, source_expression_language
 from lawvm.finland.source_pathology import (
     SECTIONLESS_BODY_ROOT_PAYLOAD_ATTR,
+)
+from lawvm.finland.source_revision_physical_occurrence import (
+    FinlandSourceOccurrenceError,
+    FinlandSourceXmlPhysicalSpan,
+    extract_xml_physical_spans,
 )
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
 
@@ -60,7 +86,7 @@ class _FlatDottedBodyRow:
     text: str = ""
 
 
-def _flat_body_text(element: etree._Element) -> str:
+def _payload_element_text(element: etree._Element) -> str:
     return " ".join("".join(str(fragment) for fragment in element.itertext()).split())
 
 
@@ -119,7 +145,7 @@ def _flat_dotted_rows(wrapper: etree._Element) -> tuple[_FlatDottedBodyRow, ...]
         if child.get("class") == "omission":
             rows.append(_FlatDottedBodyRow(kind="omission"))
             continue
-        text = _flat_body_text(child)
+        text = _payload_element_text(child)
         if not text:
             continue
         heading = _flat_heading_label(text)
@@ -827,3 +853,353 @@ def _flat_dotted_body_payload_ir(
             *subsections,
         ),
     )
+
+
+INLINE_ATTACHMENT_PAYLOAD_RULE_ID = "fi.payload_binding.composed_inline_attachment.v1"
+_AKN = f"{{{AKN_NS}}}"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InlineAttachmentPayloadBinding:
+    source_revision: SourceWitnessRecord
+    clause_block: FinlandEnactingBlockBinding
+    instruction: LegalOperation
+    attachment: FinlandSourceXmlPhysicalSpan
+    payload: FinlandSourceXmlPhysicalSpan
+    payload_sha256: str
+    omissions: tuple[FinlandSourceXmlPhysicalSpan, ...] = ()
+
+
+class InlineAttachmentPayloadCode(StrEnum):
+    SOURCE_MISMATCH = "source_mismatch"
+    INSTRUCTION_MISMATCH = "instruction_mismatch"
+    DUPLICATE_INSTRUCTION = "duplicate_instruction"
+    MISSING_ATTACHMENT = "missing_attachment"
+    DUPLICATE_ATTACHMENT = "duplicate_attachment"
+    ATTACHMENT_SHAPE = "attachment_shape"
+    MISSING_ROW = "missing_row"
+    DUPLICATE_ROW = "duplicate_row"
+    MISSING_CANDIDATE = "missing_candidate"
+    DUPLICATE_CANDIDATE = "duplicate_candidate"
+    CANDIDATE_MISMATCH = "candidate_mismatch"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InlineAttachmentPayloadRefusal:
+    instruction: LegalOperation | None
+    code: InlineAttachmentPayloadCode
+    detail: str
+    candidates: tuple[InlineAttachmentPayloadBinding, ...] = ()
+
+
+type InlineAttachmentPayloadResult = InlineAttachmentPayloadBinding | InlineAttachmentPayloadRefusal
+type _XmlPath = tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _AttachmentPaths:
+    instruction: LegalOperation
+    clause_block: FinlandEnactingBlockBinding
+    attachment: _XmlPath
+    payload: _XmlPath
+    omissions: tuple[_XmlPath, ...]
+
+
+class _Withhold(Exception):
+    def __init__(self, code: InlineAttachmentPayloadCode, detail: str) -> None:
+        super().__init__(detail)
+        self.code = code
+
+
+def _children(node: etree._Element) -> tuple[str, ...]:
+    return tuple(child.tag for child in node)
+
+
+def _structural_children(node: etree._Element, *names: str) -> bool:
+    return (
+        _children(node) == tuple(_AKN + name for name in names)
+        and not (node.text or "").strip()
+        and all(not (child.tail or "").strip() for child in node)
+    )
+
+
+def _label_or_heading(node: etree._Element) -> bool:
+    return not len(node) or (
+        _structural_children(node, "i") and not len(node[0])
+    )
+
+
+def _attachments(root: etree._Element) -> dict[str, list[etree._Element]]:
+    acts = root.findall(f"{_AKN}act")
+    bodies = acts[0].findall(f"{_AKN}body") if len(acts) == 1 else []
+    containers = bodies[0].findall(f"{_AKN}hcontainer[@name='attachments']") if len(bodies) == 1 else []
+    if root.tag != f"{_AKN}akomaNtoso" or len(acts) != 1 or len(bodies) != 1:
+        raise _Withhold(InlineAttachmentPayloadCode.ATTACHMENT_SHAPE, "inline attachments require one selected act and body")
+    if not containers:
+        raise _Withhold(InlineAttachmentPayloadCode.MISSING_ATTACHMENT, "the body has no inline attachments container")
+    if len(containers) != 1:
+        raise _Withhold(InlineAttachmentPayloadCode.DUPLICATE_ATTACHMENT, "the body has multiple inline attachments containers")
+
+    container = containers[0]
+    if (container.text or "").strip() or any((child.tail or "").strip() for child in container):
+        raise _Withhold(InlineAttachmentPayloadCode.ATTACHMENT_SHAPE, "inline attachments contain unwrapped text")
+    by_label: dict[str, list[etree._Element]] = {}
+    for wrapper in container:
+        if (
+            wrapper.tag != f"{_AKN}hcontainer"
+            or wrapper.get("name") != "attachment"
+            or not _structural_children(wrapper, "content")
+        ):
+            raise _Withhold(InlineAttachmentPayloadCode.ATTACHMENT_SHAPE, "inline attachments contain an unrecognized wrapper")
+        content = wrapper[0]
+        labels = [
+            paragraph for paragraph in content.findall(f"{_AKN}p")
+            if _payload_element_text(paragraph).split()[:1] == ["Liite"]
+        ]
+        if len(labels) != 1 or labels[0] is not content[0] or not _label_or_heading(labels[0]):
+            raise _Withhold(InlineAttachmentPayloadCode.ATTACHMENT_SHAPE, "each attachment must start with one annex label")
+        label = _payload_element_text(labels[0]).split()
+        if len(label) != 2:
+            raise _Withhold(InlineAttachmentPayloadCode.ATTACHMENT_SHAPE, "invalid inline annex label")
+        by_label.setdefault(label[1], []).append(wrapper)
+    return by_label
+
+
+def _row_label(row: etree._Element) -> str:
+    if (
+        row.tag != f"{_AKN}tr" or not _structural_children(row, "td")
+        or not _structural_children(row[0], "p") or len(row[0][0])
+    ):
+        raise _Withhold(InlineAttachmentPayloadCode.ATTACHMENT_SHAPE, "expected a numbered row with one cell and paragraph")
+    label, separator, content = _payload_element_text(row[0][0]).partition(")")
+    if not separator or not content.strip() or not label.isascii() or not label.isdecimal() or label.startswith("0"):
+        raise _Withhold(InlineAttachmentPayloadCode.ATTACHMENT_SHAPE, "the row lacks a leading positive number and text")
+    return label
+
+
+def _omission(node: etree._Element) -> bool:
+    return not len(node) and set(_payload_element_text(node).split()) == {"–"}
+
+
+def _payload_nodes(
+    instruction: LegalOperation, wrapper: etree._Element,
+) -> tuple[etree._Element, tuple[etree._Element, ...]]:
+    insertion = instruction.action is StructuralAction.INSERT
+    content = wrapper[0]
+    layout = ("p", "p", "table") if insertion else ("p", "p", "p", "table", "p")
+    if (
+        not _structural_children(content, *layout)
+        or not _label_or_heading(content[1])
+        or not _payload_element_text(content[1])
+        or _omission(content[1])
+    ):
+        raise _Withhold(InlineAttachmentPayloadCode.ATTACHMENT_SHAPE, "expected annex label, heading and table with the instruction's omission layout")
+    omissions = () if insertion else (content[2], content[4])
+    if any(not _omission(node) for node in omissions):
+        raise _Withhold(InlineAttachmentPayloadCode.ATTACHMENT_SHAPE, "expected omission paragraphs on both sides of the replacement table")
+    table = content[2] if insertion else content[3]
+    if (table.text or "").strip() or any((row.tail or "").strip() for row in table):
+        raise _Withhold(InlineAttachmentPayloadCode.ATTACHMENT_SHAPE, "table contains text outside its rows")
+    labels = tuple(_row_label(row) for row in table)
+    if len(set(labels)) != len(labels):
+        raise _Withhold(InlineAttachmentPayloadCode.DUPLICATE_ROW, "the named annex table repeats a row number")
+    if insertion:
+        if not labels or labels != tuple(str(index) for index in range(1, len(table) + 1)):
+            raise _Withhold(InlineAttachmentPayloadCode.ATTACHMENT_SHAPE, "insertion table rows must be numbered consecutively from 1 in source order")
+        return wrapper, omissions
+    item = instruction.target.path[1][1]
+    if item not in labels:
+        raise _Withhold(InlineAttachmentPayloadCode.MISSING_ROW, f"the named annex has no row {item})")
+    return table[labels.index(item)], omissions
+
+
+def _governing_block(
+    instruction: LegalOperation,
+    parse_facts: FinlandParserDenominatorParseFacts,
+    blocks: tuple[FinlandEnactingBlockBinding, ...],
+    texts: tuple[str, ...],
+) -> FinlandEnactingBlockBinding:
+    target = instruction.target
+    kinds = tuple(kind for kind, _ in target.path)
+    if target.special is not None or target.root is not None or target.ordinals:
+        raise _Withhold(InlineAttachmentPayloadCode.INSTRUCTION_MISMATCH, "unsupported annex target compartment, facet or ordinal")
+    if instruction.action is StructuralAction.REPLACE and kinds == ("appendix", "item"):
+        role = FinlandEnactingBlockRole.SUBSTITUTIONS
+    elif instruction.action is StructuralAction.INSERT and kinds == ("appendix",):
+        role = FinlandEnactingBlockRole.INSERTIONS
+    else:
+        raise _Withhold(InlineAttachmentPayloadCode.INSTRUCTION_MISMATCH, "expected an annex row replacement or whole annex insertion")
+    witness = instruction.parse_witness
+    if witness is not None and witness.source_span is not None:
+        start, end = witness.source_span
+        tokens = parse_facts.parser_tokens[start:end]
+        offset = 0
+        for block, text in zip(blocks, texts, strict=True):
+            if (
+                block.role is role
+                and len(tokens) == end - start
+                and all(offset <= token.char_start < token.char_end <= offset + len(text) for token in tokens)
+            ):
+                return block
+            offset += len(text) + 1
+    raise _Withhold(InlineAttachmentPayloadCode.INSTRUCTION_MISMATCH, "parser occurrence is absent or outside its governing clause block")
+
+
+def observe_inline_attachment_payloads(
+    *,
+    raw: bytes | None,
+    source_revision: SourceWitnessRecord | None,
+    clause: FinlandParserDenominatorReceivingAgreement,
+    operations: tuple[LegalOperation, ...],
+) -> tuple[InlineAttachmentPayloadResult, ...]:
+    """Join the first lowering to the physical XML without replacing its operations."""
+    relation = clause.relation
+    selection = relation.selection
+    if not isinstance(selection, FinlandOperativeClauseSelection) or not selection.composed_blocks:
+        return ()
+    instructions = tuple(op for op in operations if op.target.path and op.target.path[0][0] == "appendix")
+    if not instructions:
+        return ()
+    parse_facts = relation.parse_facts
+    try:
+        if (
+            raw is None or source_revision is None or source_revision.residuals
+            or source_revision.source_record.logical_key != relation.affecting_work_id
+            or sha256(raw).hexdigest() != relation.source_xml_hash
+            or source_revision.manifestation.raw_witness_hash != f"sha256:{relation.source_xml_hash}"
+        ):
+            raise _Withhold(InlineAttachmentPayloadCode.SOURCE_MISMATCH, "selected Finnish revision and checked clause must share the same XML bytes")
+        root = parse_corpus_xml(raw)
+        if source_expression_language(root) is not TargetVersionLanguage.FINNISH:
+            raise _Withhold(InlineAttachmentPayloadCode.SOURCE_MISMATCH, "selected XML does not identify a Finnish expression")
+        blocks = selection.composed_blocks
+        texts = tuple(
+            normalize_tokenizer_text(_normalize_johtolause_verbs(
+                etree.tostring(_resolve_path(root, block.xml_path), method="text", encoding="unicode", with_tail=False)
+            ))
+            for block in blocks
+        )
+        if (
+            not isinstance(parse_facts, FinlandParserDenominatorParseFacts)
+            or " ".join(texts) != parse_facts.normalized_parser_text
+        ):
+            raise _Withhold(InlineAttachmentPayloadCode.INSTRUCTION_MISMATCH, "checked clause blocks do not tile the parser's character coordinates")
+        attachments = _attachments(root)
+    except _Withhold as error:
+        return tuple(
+            InlineAttachmentPayloadRefusal(instruction=op, code=error.code, detail=str(error))
+            for op in instructions
+        )
+
+    occurrences = Counter(
+        op.parse_witness.source_span for op in operations if op.parse_witness is not None
+    )
+    observations: list[_AttachmentPaths | InlineAttachmentPayloadRefusal] = []
+    for op in instructions:
+        try:
+            block = _governing_block(op, parse_facts, blocks, texts)
+            assert op.parse_witness is not None
+            if occurrences[op.parse_witness.source_span] != 1:
+                raise _Withhold(InlineAttachmentPayloadCode.DUPLICATE_INSTRUCTION, "the parser occurrence has multiple first-lowered instructions")
+            label = op.target.path[0][1]
+            wrappers = attachments.get(label, [])
+            if not wrappers:
+                raise _Withhold(InlineAttachmentPayloadCode.MISSING_ATTACHMENT, f"no inline annex labeled {label}")
+            if len(wrappers) != 1:
+                raise _Withhold(InlineAttachmentPayloadCode.DUPLICATE_ATTACHMENT, f"multiple inline annexes labeled {label}")
+            wrapper = wrappers[0]
+            payload, omissions = _payload_nodes(op, wrapper)
+            observations.append(_AttachmentPaths(
+                instruction=op,
+                clause_block=block,
+                attachment=_metadata_source_xml_path(wrapper),
+                payload=_metadata_source_xml_path(payload),
+                omissions=tuple(map(_metadata_source_xml_path, omissions)),
+            ))
+        except _Withhold as error:
+            observations.append(InlineAttachmentPayloadRefusal(
+                instruction=op, code=error.code, detail=str(error),
+            ))
+
+    paths = frozenset(
+        path for observation in observations if isinstance(observation, _AttachmentPaths)
+        for path in (observation.attachment, observation.payload, *observation.omissions)
+    )
+    if not paths:
+        return tuple(observation for observation in observations if isinstance(observation, InlineAttachmentPayloadRefusal))
+    try:
+        spans = {span.xml_path: span for span in extract_xml_physical_spans(raw, xml_paths=paths)}
+    except FinlandSourceOccurrenceError as error:
+        return tuple(
+            observation if isinstance(observation, InlineAttachmentPayloadRefusal) else
+            InlineAttachmentPayloadRefusal(
+                instruction=observation.instruction,
+                code=InlineAttachmentPayloadCode.ATTACHMENT_SHAPE,
+                detail=str(error),
+            )
+            for observation in observations
+        )
+
+    results: list[InlineAttachmentPayloadResult] = []
+    for observation in observations:
+        if isinstance(observation, InlineAttachmentPayloadRefusal):
+            results.append(observation)
+            continue
+        if any(path not in spans for path in (observation.attachment, observation.payload, *observation.omissions)):
+            results.append(InlineAttachmentPayloadRefusal(
+                instruction=observation.instruction,
+                code=InlineAttachmentPayloadCode.ATTACHMENT_SHAPE,
+                detail="one or more selected XML paths lack a physical span",
+            ))
+            continue
+        span = spans[observation.payload]
+        results.append(InlineAttachmentPayloadBinding(
+            source_revision=source_revision,
+            clause_block=observation.clause_block,
+            instruction=observation.instruction,
+            attachment=spans[observation.attachment],
+            payload=span,
+            payload_sha256=sha256(raw[span.byte_offset:span.byte_offset + span.byte_len]).hexdigest(),
+            omissions=tuple(spans[path] for path in observation.omissions),
+        ))
+    return tuple(results)
+
+
+def receive_inline_attachment_payloads(
+    *,
+    raw: bytes | None,
+    source_revision: SourceWitnessRecord | None,
+    clause: FinlandParserDenominatorReceivingAgreement,
+    operations: tuple[LegalOperation, ...],
+    candidates: tuple[InlineAttachmentPayloadBinding, ...],
+) -> tuple[InlineAttachmentPayloadResult, ...]:
+    """Rebuild membership and exact bytes from the selected source and first lowering."""
+    expected = observe_inline_attachment_payloads(
+        raw=raw, source_revision=source_revision, clause=clause, operations=operations,
+    )
+    results: list[InlineAttachmentPayloadResult] = []
+    for result in expected:
+        supplied = tuple(candidate for candidate in candidates if candidate.instruction is result.instruction)
+        if isinstance(result, InlineAttachmentPayloadRefusal):
+            results.append(replace(result, candidates=supplied))
+        elif len(supplied) == 1 and supplied[0] == result:
+            results.append(result)
+        else:
+            code = (
+                InlineAttachmentPayloadCode.MISSING_CANDIDATE if not supplied
+                else InlineAttachmentPayloadCode.DUPLICATE_CANDIDATE if len(supplied) > 1
+                else InlineAttachmentPayloadCode.CANDIDATE_MISMATCH
+            )
+            results.append(InlineAttachmentPayloadRefusal(
+                instruction=result.instruction, code=code,
+                detail="expected one exact payload binding for the instruction's revision, clause occurrence and XML extent",
+                candidates=supplied,
+            ))
+    foreign = tuple(candidate for candidate in candidates if all(candidate.instruction is not result.instruction for result in expected))
+    if foreign:
+        results.append(InlineAttachmentPayloadRefusal(
+            instruction=None, code=InlineAttachmentPayloadCode.CANDIDATE_MISMATCH,
+            detail="payload candidate names an instruction outside the first-lowered annex population",
+            candidates=foreign,
+        ))
+    return tuple(results)

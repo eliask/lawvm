@@ -7,6 +7,7 @@ import datetime as dt
 import hashlib
 import sys
 from typing import Any, cast
+from xml.etree import ElementTree
 
 import pytest
 from lxml import etree
@@ -15,6 +16,7 @@ from lawvm.core.compile_result import StrictProfile, strict_fail_reasons_from_fi
 from lawvm.core.clause_ast import LabelAction, LabelAmend, RefAmend
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.phase_result import Finding, PhaseResult
+from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.finland.process_result_builder import (
     FinlandProcessPhaseResult,
@@ -23,7 +25,7 @@ from lawvm.finland.process_result_builder import (
     ProcessResultBuilder,
     ProcessSignalBuffers,
 )
-from lawvm.core.source_read_result import SourceReadProduced
+from lawvm.core.source_read_result import SourceReadProduced, SourceReadResult
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.stage_result import StageResult
 from lawvm.finland import process_acquisition, process_pipeline
@@ -51,6 +53,11 @@ from lawvm.finland.frontend_compile import (
 )
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.finland.amendment_payload_lookup import (
+    InlineAttachmentPayloadBinding,
+    InlineAttachmentPayloadCode,
+    InlineAttachmentPayloadRefusal,
+)
 from lawvm.finland.johtolause import extract_law_level_text_patch_los
 from lawvm.finland.johtolause.api import (
     ClauseParserEvidenceTape,
@@ -93,7 +100,11 @@ from lawvm.finland.parser_denominator_eligibility import EligibleExactWholeSecti
 from lawvm.finland.parser_denominator_eligibility_check import (
     FinlandParserDenominatorEligibilityAgreement,
 )
-from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionDisagreement
+from lawvm.finland.parser_operation_partition_check import (
+    OriginalLegalOperationCheckAgreement,
+    ParserOperationPartitionCheckCode,
+    ParserOperationPartitionDisagreement,
+)
 from lawvm.finland.process_call import resolve_process_amendment_call
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.strict_profile import default_finland_strict_profile
@@ -108,6 +119,7 @@ from lawvm.finland.source_formula_carriage import (
     FinlandSourceFormulaOccurrenceResult,
 )
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.source_revision_physical_occurrence import FinlandSourceXmlPhysicalSpan
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.temporal_rewrites import _normalize_frontend_temporal_events
 
@@ -548,6 +560,28 @@ def test_request_free_real_process_joins_selected_clause_account_and_work_pair(
     assert selection.formula_xml_path
     assert selection.block_container_xml_path
     assert selection.block_xml_path
+    assert not selection.composed_blocks
+
+
+def _payload_span(span: FinlandSourceXmlPhysicalSpan) -> tuple[int, int]:
+    return span.byte_offset, span.byte_offset + span.byte_len
+
+
+def _with_staged_source_bytes(staged: SourceReadResult, data: bytes) -> SourceReadResult:
+    assert type(staged.value) is SourceReadProduced
+    (witness,) = staged.evidence.witnesses
+    assert type(witness) is SourceWitness
+    assert type(witness.digest) is DigestWitness
+    changed_witness = dataclasses.replace(
+        witness, digest=dataclasses.replace(witness.digest, digest=hashlib.sha256(data).hexdigest()),
+    )
+    return dataclasses.replace(
+        staged,
+        value=SourceReadProduced(data=data),
+        account=dataclasses.replace(
+            staged.account, evidence=dataclasses.replace(staged.evidence, witnesses=(changed_witness,)),
+        ),
+    )
 
 
 def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupported_effects() -> None:
@@ -621,17 +655,59 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
         if type(terminal) is EligibleExactWholeSectionReplace
     ] == [("116",), ("171",)]
 
-    assert type(evidence.original_check.operations) is tuple
-    assert len(evidence.original_check.operations) == 30
+    original_check = evidence.original_check
+    assert type(original_check) is OriginalLegalOperationCheckAgreement
+    assert len(original_check.operations) == 30
     assert len(inputs.normalization.ops) == 28
-    assert [
-        (op.action, op.target.path)
-        for op in evidence.original_check.operations
+    annex_operations = tuple(
+        op
+        for op in original_check.operations
         if op.target.path and op.target.path[0][0] == "appendix"
-    ] == [
+    )
+    assert [(op.action, op.target.path) for op in annex_operations] == [
         (StructuralAction.REPLACE, (("appendix", "E"), ("item", "2"))),
         (StructuralAction.INSERT, (("appendix", "F"),)),
     ]
+    e_row, f_wrapper = inputs.normalization.inline_attachment_payloads
+    assert isinstance(e_row, InlineAttachmentPayloadBinding)
+    assert isinstance(f_wrapper, InlineAttachmentPayloadBinding)
+    for binding, operation, block, token_span, byte_span, digest in (
+        (e_row, annex_operations[0], selection.composed_blocks[0], (106, 110),
+         (31884, 32826), "cd44bb70e9bbbcdcfe7afa43e2dff4df627aba7cbaad9d5db7fc73483b930b73"),
+        (f_wrapper, annex_operations[1], selection.composed_blocks[2], (147, 151),
+         (33088, 41449), "f40da823d057b7983904ed056a2536d93dae2bb57aaefb8f545a81fe7eb6fc40"),
+    ):
+        assert binding.source_revision.source_record.logical_key == "2021/499"
+        assert binding.source_revision.manifestation.raw_witness_hash == f"sha256:{joined.relation.source_xml_hash}"
+        assert binding.source_revision.manifestation.locator.value == "finlex://sd/2021/499/fin/main.xml"
+        assert binding.instruction is operation
+        assert operation.parse_witness is not None and operation.parse_witness.source_span == token_span
+        assert binding.clause_block == block
+        assert _payload_span(binding.payload) == byte_span
+        start, end = byte_span
+        assert binding.payload_sha256 == hashlib.sha256(raw[start:end]).hexdigest() == digest
+    namespace = "{http://docs.oasis-open.org/legaldocml/ns/akn/3.0}"
+    container_path = tuple((namespace + tag, ordinal) for tag, ordinal in (
+        ("akomaNtoso", "0"), ("act", "0"), ("body", "0"), ("hcontainer", "4"),
+    ))
+    assert e_row.payload.xml_path == (*container_path, (namespace + "hcontainer", "0"),
+                                      (namespace + "content", "0"), (namespace + "table", "0"),
+                                      (namespace + "tr", "0"))
+    assert [_payload_span(omission) for omission in e_row.omissions] == [(31679, 31805), (32884, 33010)]
+    assert all(set((etree.fromstring(raw[start:end]).text or "").split()) == {"–"}
+               for start, end in map(_payload_span, e_row.omissions))
+    assert f_wrapper.payload == f_wrapper.attachment
+    assert f_wrapper.payload.xml_path == (*container_path, (namespace + "hcontainer", "1"))
+    assert not f_wrapper.omissions
+    f_content = ElementTree.fromstring(raw[33088:41449])[0]
+    assert "".join(f_content[0].itertext()).strip() == "Liite F"
+    assert "Lain 116 §:ssä tarkoitetut" in "".join(f_content[1].itertext())
+    assert ["".join(row.itertext()).strip().partition(")")[0] for row in f_content[2]] == [
+        str(index) for index in range(1, 16)
+    ]
+
+    ordinary = AmendmentSourceModel.from_tree(etree.fromstring(raw), source_ref="2021/499").lookup_payload_ir("section", "116")
+    assert ordinary.lookup_status == "unique" and ordinary.payload_ir is not None
     findings = result.findings()
     assert {
         finding.detail["target_path"] for finding in findings
@@ -641,6 +717,7 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
         strict, compiled_ops=(), canonical_ops=(), failures=(), findings=findings,
     )
     assert not run.surface.mutation_events
+    assert not run.surface.legal_operations
 
     # The detached source adds a block omitted by the compatibility text extractor.
     # Rebind the revision and enclosing span so the structural population is decisive.
@@ -673,6 +750,150 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
         affected_work_id="2016/1397",
     )
     assert _codes(refusal) == (FinlandParserDenominatorReceivingDisagreementCode.SELECTION,)
+
+
+@pytest.mark.parametrize(
+    ("alteration", "expected_code", "target"),
+    (
+        ("crossed_row", InlineAttachmentPayloadCode.CANDIDATE_MISMATCH, "appendix:E/item:2"),
+        ("truncated_wrapper", InlineAttachmentPayloadCode.CANDIDATE_MISMATCH, "appendix:F"),
+        ("missing", InlineAttachmentPayloadCode.MISSING_CANDIDATE, "appendix:E/item:2"),
+        ("duplicate", InlineAttachmentPayloadCode.DUPLICATE_CANDIDATE, "appendix:E/item:2"),
+        ("foreign_role", InlineAttachmentPayloadCode.CANDIDATE_MISMATCH, "appendix:E/item:2"),
+        ("foreign_revision", InlineAttachmentPayloadCode.CANDIDATE_MISMATCH, "appendix:E/item:2"),
+    ),
+)
+def test_archived_inline_attachment_receiver_withholds_mismatched_payload(
+    monkeypatch: pytest.MonkeyPatch,
+    alteration: str,
+    expected_code: InlineAttachmentPayloadCode,
+    target: str,
+) -> None:
+    propose = AmendmentSourceModel.select_inline_attachment_payloads
+
+    def tamper(
+        model: AmendmentSourceModel,
+        *,
+        source_revision: SourceWitnessRecord | None,
+        clause: FinlandParserDenominatorReceivingAgreement,
+        operations: tuple[LegalOperation, ...],
+    ) -> tuple[InlineAttachmentPayloadBinding, ...]:
+        e_row, f_wrapper = propose(
+            model, source_revision=source_revision, clause=clause, operations=operations,
+        )
+        raw = model.source_bytes
+        assert raw is not None
+        if alteration == "crossed_row":
+            start, end = 34399, 35376
+            namespace = f_wrapper.attachment.xml_path[-1][0].removesuffix("hcontainer")
+            cross = dataclasses.replace(
+                e_row.payload,
+                xml_path=(*f_wrapper.payload.xml_path, (namespace + "content", "0"),
+                          (namespace + "table", "0"), (namespace + "tr", "1")),
+                byte_offset=start,
+                byte_len=end - start,
+            )
+            digest = hashlib.sha256(raw[start:end]).hexdigest()
+            assert digest == "7150140fdbbf1515521dd281e187ce59e7e7513438b455560521f9ed2660476a"
+            e_row = dataclasses.replace(
+                e_row, attachment=f_wrapper.attachment, payload=cross, payload_sha256=digest,
+            )
+        elif alteration == "truncated_wrapper":
+            start, end = 33088, 35376
+            fragment = dataclasses.replace(f_wrapper.payload, byte_len=end - start)
+            f_wrapper = dataclasses.replace(
+                f_wrapper, payload=fragment, attachment=fragment,
+                payload_sha256=hashlib.sha256(raw[start:end]).hexdigest(),
+            )
+        elif alteration == "missing":
+            return (f_wrapper,)
+        elif alteration == "duplicate":
+            return e_row, e_row, f_wrapper
+        elif alteration == "foreign_role":
+            e_row = dataclasses.replace(e_row, clause_block=f_wrapper.clause_block)
+        elif alteration == "foreign_revision":
+            revision = e_row.source_revision
+            e_row = dataclasses.replace(e_row, source_revision=dataclasses.replace(
+                revision, manifestation=dataclasses.replace(revision.manifestation, fetched_at="other observation"),
+            ))
+        return e_row, f_wrapper
+
+    monkeypatch.setattr(AmendmentSourceModel, "select_inline_attachment_payloads", tamper)
+    run = _run_process("2021/499", "2016/1397", strict_profile=StrictProfile(name="strict"))
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert isinstance(partition, ParserOperationPartitionDisagreement)
+    checked = partition.evidence.inputs.normalization.inline_attachment_payloads
+    (refusal,) = [entry for entry in checked if isinstance(entry, InlineAttachmentPayloadRefusal)]
+    (honest,) = [entry for entry in checked if isinstance(entry, InlineAttachmentPayloadBinding)]
+    assert str(honest.instruction.target) != target
+    assert refusal.instruction is not None and str(refusal.instruction.target) == target
+    assert refusal.code is expected_code
+    (finding,) = partition.findings
+    assert finding.code is ParserOperationPartitionCheckCode.INLINE_ATTACHMENT_PAYLOAD
+    assert expected_code.value in finding.detail
+    assert finding.detail.endswith(" liitteen E 2 kohta" if target == "appendix:E/item:2" else " lakiin uusi liite F")
+    assert any(
+        finding_row.blocking and finding_row.detail.get("details") == (finding.detail,)
+        for finding_row in result.findings()
+    )
+    assert not run.surface.mutation_events
+    assert not run.surface.legal_operations
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "replacement", "expected_code", "target"),
+    (
+        (31313, 33071, b"", InlineAttachmentPayloadCode.MISSING_ATTACHMENT, "appendix:E/item:2"),
+        (31313, 31313, (31313, 33071), InlineAttachmentPayloadCode.DUPLICATE_ATTACHMENT, "appendix:E/item:2"),
+        (31884, 32826, b"", InlineAttachmentPayloadCode.MISSING_ROW, "appendix:E/item:2"),
+        (31884, 31884, (31884, 32826), InlineAttachmentPayloadCode.DUPLICATE_ROW, "appendix:E/item:2"),
+        (32884, 33010, b"", InlineAttachmentPayloadCode.ATTACHMENT_SHAPE, "appendix:E/item:2"),
+        (34399, 35376, b"", InlineAttachmentPayloadCode.ATTACHMENT_SHAPE, "appendix:F"),
+        (34399, 34399, (34399, 35376), InlineAttachmentPayloadCode.DUPLICATE_ROW, "appendix:F"),
+        (33273, 33428, b"", InlineAttachmentPayloadCode.ATTACHMENT_SHAPE, "appendix:F"),
+    ),
+)
+def test_inline_attachment_selection_accounts_for_changed_source_population(
+    monkeypatch: pytest.MonkeyPatch,
+    start: int,
+    end: int,
+    replacement: bytes | tuple[int, int],
+    expected_code: InlineAttachmentPayloadCode,
+    target: str,
+) -> None:
+    corpus = get_corpus()
+    read_staged = corpus.read_source_staged
+
+    def read_changed(source_id: str) -> SourceReadResult:
+        staged = read_staged(source_id)
+        if source_id != "2021/499":
+            return staged
+        assert type(staged.value) is SourceReadProduced
+        raw = staged.value.data
+        fragment = raw[replacement[0]:replacement[1]] if isinstance(replacement, tuple) else replacement
+        return _with_staged_source_bytes(staged, raw[:start] + fragment + raw[end:])
+
+    monkeypatch.setattr(corpus, "read_source_staged", read_changed)
+    run = _run_process("2021/499", "2016/1397", strict_profile=StrictProfile(name="strict"))
+    (received,) = run.receiving
+    assert type(received) is FinlandParserDenominatorReceivingAgreement
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    (refusal,) = [
+        row for row in partition.evidence.inputs.normalization.inline_attachment_payloads
+        if type(row) is InlineAttachmentPayloadRefusal
+    ]
+    assert refusal.instruction is not None and str(refusal.instruction.target) == target
+    assert refusal.code is expected_code
+    assert not refusal.candidates
+    (finding,) = partition.findings
+    assert finding.code is ParserOperationPartitionCheckCode.INLINE_ATTACHMENT_PAYLOAD
+    assert expected_code.value in finding.detail
+    assert not run.surface.mutation_events and not run.surface.legal_operations
 
 
 def test_parse_snapshot_preserves_input_at_the_previous_text_boundary() -> None:
@@ -714,29 +935,7 @@ def test_long_parser_input_preserves_ordinary_process_and_total_receiving(
         staged = original_read(source_id)
         if source_id != amendment_id:
             return staged
-        assert type(staged.value) is SourceReadProduced
-        assert len(staged.evidence.witnesses) == 1
-        witness = staged.evidence.witnesses[0]
-        assert type(witness) is SourceWitness
-        assert type(witness.digest) is DigestWitness
-        changed_witness = dataclasses.replace(
-            witness,
-            digest=dataclasses.replace(
-                witness.digest,
-                digest=hashlib.sha256(changed_bytes).hexdigest(),
-            ),
-        )
-        return dataclasses.replace(
-            staged,
-            value=SourceReadProduced(data=changed_bytes),
-            account=dataclasses.replace(
-                staged.account,
-                evidence=dataclasses.replace(
-                    staged.evidence,
-                    witnesses=(changed_witness,),
-                ),
-            ),
-        )
+        return _with_staged_source_bytes(staged, changed_bytes)
 
     monkeypatch.setattr(
         corpus,

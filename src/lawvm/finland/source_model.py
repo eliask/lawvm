@@ -267,8 +267,10 @@ def _strip_expression_payload_projection_markers(
 
 if TYPE_CHECKING:
     from lawvm.core.compile_result import StrictProfile
+    from lawvm.core.ir import LegalOperation
     from lawvm.core.phase_result import PhaseResult
     from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
+    from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
     from lawvm.finland.metadata import (
         CommencementExpiryOverride,
         SeparateCommencementLawWitness,
@@ -281,7 +283,9 @@ if TYPE_CHECKING:
         SourcePseudoChapter,
     )
     from lawvm.finland.frontend_compile import _AmendmentTreeMetadata, _LegalOperationProduct
+    from lawvm.finland.amendment_payload_lookup import InlineAttachmentPayloadBinding, InlineAttachmentPayloadResult
     from lawvm.finland.ops import AmendmentOp, ResolvedOp
+    from lawvm.finland.parser_denominator_receiving_check import FinlandParserDenominatorReceivingAgreement
     from lawvm.finland.statute import ReplayState
     from lawvm.finland.uncovered_recovery_context import UncoveredRecoveryContext
     from lawvm.finland.vts import VtsSkippedTarget
@@ -8043,6 +8047,42 @@ class AmendmentSourceModel:
                 f"{child.kind.value}:{child.label or ''}"
                 for child in projected.children
             ),
+        )
+
+    def select_inline_attachment_payloads(
+        self,
+        *,
+        source_revision: SourceWitnessRecord | None,
+        clause: FinlandParserDenominatorReceivingAgreement,
+        operations: tuple[LegalOperation, ...],
+    ) -> tuple[InlineAttachmentPayloadBinding, ...]:
+        from lawvm.finland.amendment_payload_lookup import (
+            InlineAttachmentPayloadBinding,
+            observe_inline_attachment_payloads,
+        )
+
+        return tuple(
+            selection for selection in observe_inline_attachment_payloads(
+                raw=self.source_bytes, source_revision=source_revision, clause=clause, operations=operations,
+            )
+            if isinstance(selection, InlineAttachmentPayloadBinding)
+        )
+
+    def receive_inline_attachment_payloads(
+        self,
+        *,
+        source_revision: SourceWitnessRecord | None,
+        clause: FinlandParserDenominatorReceivingAgreement,
+        operations: tuple[LegalOperation, ...],
+    ) -> tuple[InlineAttachmentPayloadResult, ...]:
+        from lawvm.finland.amendment_payload_lookup import receive_inline_attachment_payloads
+
+        candidates = self.select_inline_attachment_payloads(
+            source_revision=source_revision, clause=clause, operations=operations,
+        )
+        return receive_inline_attachment_payloads(
+            raw=self.source_bytes, source_revision=source_revision, clause=clause,
+            operations=operations, candidates=candidates,
         )
 
     def lookup_payload_ir_for_binding(
