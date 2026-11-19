@@ -135,12 +135,14 @@ def _first_operation_replacement(
     return replace(product, operations=(operation, *product.operations[1:]))
 
 
-def test_outside_normalized_capture_guard_is_live_before_ordinary_apply(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("alteration", ("stale_capture", "annex_selector"))
+def test_outside_normalized_guards_are_live_before_ordinary_apply(
+    monkeypatch: pytest.MonkeyPatch, alteration: str,
 ) -> None:
-    """A stale private field on the actual Insert must never reach ordinary apply."""
+    """Refuse stale normalized values and annex selectors before Outside dispatch."""
     import os
     from pathlib import Path
+    from lawvm.core.target_selector import AddressSegment, ScopeStatus, TargetScope, TargetSelector
     from lawvm.finland.ops import AmendmentOp
     from lawvm.finland.parser_operation_partition_check import (
         PARSER_OPERATION_PARTITION_RULE_ID, ParserOperationPartitionCheckCode,
@@ -161,8 +163,26 @@ def test_outside_normalized_capture_guard_is_live_before_ordinary_apply(
     def corrupt(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
         result = real_normalize(self)
         assert result.ops
-        result.ops[0]._from_fallback = not result.ops[0]._from_fallback
-        return result
+        if alteration == "stale_capture":
+            result.ops[0]._from_fallback = not result.ops[0]._from_fallback
+            return result
+        annex = AmendmentOp(
+            op_type=result.ops[0].op_type,
+            target_selector=TargetSelector(
+                relative_path=(AddressSegment(kind="item", label="2"),),
+                scope=TargetScope(
+                    scope_status=ScopeStatus.EXPLICIT_SCOPE,
+                    path=(AddressSegment(kind="appendix", label="E"),),
+                ),
+            ),
+        )
+        return replace(
+            result, ops=(annex, *result.ops[1:]),
+            normalized_operation_value_roots=(
+                frontend_compile._amendment_op_value_root(annex),
+                *result.normalized_operation_value_roots[1:],
+            ),
+        )
 
     def capture_prepare(self: ProcessStructuralPrepareContext) -> list[AmendmentOp]:
         prepared.append(tuple(self.ops))
@@ -181,7 +201,11 @@ def test_outside_normalized_capture_guard_is_live_before_ordinary_apply(
     assert len(blockers) == 1
     assert blockers[0].blocking is True
     assert blockers[0].detail["clause_text"]
-    assert ParserOperationPartitionCheckCode.NORMALIZED_CAPTURE.value in blockers[0].detail["codes"]
+    expected = (
+        ParserOperationPartitionCheckCode.NORMALIZED_CAPTURE if alteration == "stale_capture"
+        else ParserOperationPartitionCheckCode.WITHHELD_ANNEX_CORRESPONDENCE
+    )
+    assert blockers[0].detail["codes"] == (expected.value,)
     section = run.result.output.find_section("4")
     assert section is not None
     assert any(child.kind is IRNodeKind.SUBSECTION and child.label == "1" for child in section.children)
@@ -616,7 +640,7 @@ def _synthetic_partition_inputs(text: str, *, withhold_selection: bool = False):
         received_denominator=denominator, emitted_account_check=emitted,
         receiving_relation=relation, receiving_result=receiving,
         eligibility_account=account, eligibility_result=eligibility,
-        raw_source_bytes=raw, acquired_clause_text=text,
+        raw_source_bytes=raw, source_revision=None, acquired_clause_text=text,
         acquisition_raw_clause_text=text, acquisition_preamble_text=text,
         acquisition_selected_lane="preamble", selection=selection,
         affecting_work_id="2099/27", affected_work_id="2023/127", metadata=metadata,

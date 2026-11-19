@@ -5578,6 +5578,7 @@ def _process_muutoslaki_resolved_body(
                 eligibility_account=parser_denominator_eligibility_account,
                 eligibility_result=parser_denominator_eligibility_result,
                 raw_source_bytes=acquired_source_bytes,
+                source_revision=acquired.source_witness_projection.record,
                 acquired_clause_text=johto,
                 acquisition_raw_clause_text=acquisition.decision.chosen_operative_text,
                 acquisition_preamble_text=acquisition.preamble_text,
@@ -5655,6 +5656,15 @@ def _process_muutoslaki_resolved_body(
             elif type(parser_operation_partition_result) is ParserOperationPartitionDisagreement:
                 ops = []
                 member_effect_inputs = None
+                partition_findings = parser_operation_partition_result.findings
+                checked_withheld = parser_operation_partition_result.checked_withheld_annex_effects
+                reason = "source-to-normalized operation partition did not reconstruct"
+                if checked_withheld:
+                    reason = (
+                        "checked annex effects are withheld from replay"
+                        if len(checked_withheld) == len(partition_findings)
+                        else "checked annex effects are withheld and other partition checks failed"
+                    )
                 process_findings.append(Finding(
                     kind="ELAB.STRICT_REJECTED_OPERATION",
                     role="obligation",
@@ -5664,10 +5674,10 @@ def _process_muutoslaki_resolved_body(
                     detail={
                         "rule_id": PARSER_OPERATION_PARTITION_RULE_ID,
                         "clause_text": johto[:400],
-                        "reason": "source-to-normalized operation partition did not reconstruct",
-                        "codes": [finding.code.value for finding in parser_operation_partition_result.findings],
-                        "subjects": [finding.subject for finding in parser_operation_partition_result.findings],
-                        "details": [finding.detail for finding in parser_operation_partition_result.findings],
+                        "reason": reason,
+                        "codes": [finding.code.value for finding in partition_findings],
+                        "subjects": [finding.subject for finding in partition_findings],
+                        "details": [finding.detail for finding in partition_findings],
                         "original_operation_count": len(phase2_result.original_legal_operation_product.operations),
                         "normalized_operation_count": len(phase2_result.ops),
                         "strict_disposition": "block",

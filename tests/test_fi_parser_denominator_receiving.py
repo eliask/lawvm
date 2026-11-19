@@ -56,7 +56,6 @@ from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.amendment_payload_lookup import (
     InlineAttachmentPayloadBinding,
     InlineAttachmentPayloadCode,
-    InlineAttachmentPayloadRefusal,
 )
 from lawvm.finland.johtolause import extract_law_level_text_patch_los
 from lawvm.finland.johtolause.api import (
@@ -106,6 +105,10 @@ from lawvm.finland.parser_operation_partition_check import (
     ParserOperationPartitionDisagreement,
 )
 from lawvm.finland.process_call import resolve_process_amendment_call
+from lawvm.finland.process_frontend_normalization import (
+    FrontendNormalizationResult,
+    ProcessFrontendNormalizationContext,
+)
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
@@ -668,9 +671,14 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
         (StructuralAction.REPLACE, (("appendix", "E"), ("item", "2"))),
         (StructuralAction.INSERT, (("appendix", "F"),)),
     ]
-    e_row, f_wrapper = inputs.normalization.inline_attachment_payloads
-    assert isinstance(e_row, InlineAttachmentPayloadBinding)
-    assert isinstance(f_wrapper, InlineAttachmentPayloadBinding)
+    e_row, f_wrapper = partition.checked_withheld_annex_effects
+    assert partition.checked_withheld_annex_effects is inputs.normalization.withheld_annex_effects
+    assert [finding.subject for finding in partition.findings
+            if finding.code is ParserOperationPartitionCheckCode.WITHHELD_ANNEX_EFFECT] == [
+        "replace appendix:E/item:2", "insert appendix:F",
+    ]
+    assert any(finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+               and finding.subject == "normalized_operations[12]" for finding in partition.findings)
     for binding, operation, block, token_span, byte_span, digest in (
         (e_row, annex_operations[0], selection.composed_blocks[0], (106, 110),
          (31884, 32826), "cd44bb70e9bbbcdcfe7afa43e2dff4df627aba7cbaad9d5db7fc73483b930b73"),
@@ -678,6 +686,7 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
          (33088, 41449), "f40da823d057b7983904ed056a2536d93dae2bb57aaefb8f545a81fe7eb6fc40"),
     ):
         assert binding.source_revision.source_record.logical_key == "2021/499"
+        assert binding.source_revision is inputs.source_revision
         assert binding.source_revision.manifestation.raw_witness_hash == f"sha256:{joined.relation.source_xml_hash}"
         assert binding.source_revision.manifestation.locator.value == "finlex://sd/2021/499/fin/main.xml"
         assert binding.instruction is operation
@@ -709,6 +718,10 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
     ordinary = AmendmentSourceModel.from_tree(etree.fromstring(raw), source_ref="2021/499").lookup_payload_ir("section", "116")
     assert ordinary.lookup_status == "unique" and ordinary.payload_ir is not None
     findings = result.findings()
+    assert any(
+        finding.blocking and finding.detail.get("reason") == "checked annex effects are withheld and other partition checks failed"
+        for finding in findings
+    )
     assert {
         finding.detail["target_path"] for finding in findings
         if finding.blocking and finding.detail.get("reason_code") == "ELAB.UNSUPPORTED_TOP_LEVEL_TARGET"
@@ -750,6 +763,59 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
         affected_work_id="2016/1397",
     )
     assert _codes(refusal) == (FinlandParserDenominatorReceivingDisagreementCode.SELECTION,)
+
+
+@pytest.mark.parametrize("alteration", ("crossed", "missing", "duplicate", "reordered", "scope_erased"))
+def test_partition_checks_withheld_annexes_against_fixed_originals(
+    monkeypatch: pytest.MonkeyPatch, alteration: str,
+) -> None:
+    normalize = ProcessFrontendNormalizationContext.run
+    honest_results: list[FrontendNormalizationResult] = []
+
+    def alter_withholding(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+        result = normalize(self)
+        honest_results.append(result)
+        row, annex = result.withheld_annex_effects
+        match alteration:
+            case "crossed":
+                offered = (dataclasses.replace(annex, instruction=row.instruction),
+                           dataclasses.replace(row, instruction=annex.instruction))
+            case "missing":
+                offered = (annex,)
+            case "duplicate":
+                offered = (row, row)
+            case "reordered":
+                offered = (annex, row)
+            case "scope_erased":
+                offered = (dataclasses.replace(row, instruction=dataclasses.replace(
+                    row.instruction, target=LegalAddress(path=(("item", "2"),)),
+                )), annex)
+            case _:
+                raise AssertionError(alteration)
+        return dataclasses.replace(result, withheld_annex_effects=offered)
+
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", alter_withholding)
+    run = _run_process("2021/499", "2016/1397", strict_profile=StrictProfile(name="strict"))
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    original_check = partition.evidence.original_check
+    assert type(original_check) is OriginalLegalOperationCheckAgreement
+    (honest,) = honest_results
+    assert original_check.operations is honest.original_legal_operation_product.operations
+    assert partition.evidence.inputs.normalization.ops is honest.ops
+    assert (len(original_check.operations), len(honest.ops)) == (30, 28)
+    assert not partition.checked_withheld_annex_effects
+    (finding,) = partition.findings
+    assert finding.code is ParserOperationPartitionCheckCode.WITHHELD_ANNEX_CORRESPONDENCE
+    assert ("differ from the checked inline payloads" if alteration == "crossed"
+            else "per original annex instruction in source order") in finding.detail
+    assert any(
+        found.blocking and found.detail.get("codes") == (finding.code.value,)
+        for found in result.findings()
+    )
+    assert not run.surface.legal_operations and not run.surface.mutation_events
 
 
 @pytest.mark.parametrize(
@@ -824,9 +890,10 @@ def test_archived_inline_attachment_receiver_withholds_mismatched_payload(
     assert type(result) is FinlandProcessPhaseResult
     (partition,) = result.parser_operation_partition_results
     assert isinstance(partition, ParserOperationPartitionDisagreement)
-    checked = partition.evidence.inputs.normalization.inline_attachment_payloads
-    (refusal,) = [entry for entry in checked if isinstance(entry, InlineAttachmentPayloadRefusal)]
-    (honest,) = [entry for entry in checked if isinstance(entry, InlineAttachmentPayloadBinding)]
+    assert not partition.checked_withheld_annex_effects
+    normalization = partition.evidence.inputs.normalization
+    (refusal,) = normalization.inline_attachment_payload_refusals
+    (honest,) = normalization.withheld_annex_effects
     assert str(honest.instruction.target) != target
     assert refusal.instruction is not None and str(refusal.instruction.target) == target
     assert refusal.code is expected_code
@@ -883,10 +950,8 @@ def test_inline_attachment_selection_accounts_for_changed_source_population(
     assert type(result) is FinlandProcessPhaseResult
     (partition,) = result.parser_operation_partition_results
     assert type(partition) is ParserOperationPartitionDisagreement
-    (refusal,) = [
-        row for row in partition.evidence.inputs.normalization.inline_attachment_payloads
-        if type(row) is InlineAttachmentPayloadRefusal
-    ]
+    assert not partition.checked_withheld_annex_effects
+    (refusal,) = partition.evidence.inputs.normalization.inline_attachment_payload_refusals
     assert refusal.instruction is not None and str(refusal.instruction.target) == target
     assert refusal.code is expected_code
     assert not refusal.candidates

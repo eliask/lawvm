@@ -7,7 +7,7 @@ neither parse nor lower ClauseAST again and grant no replay authority.
 import hashlib
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import ClassVar, cast, final
+from typing import TYPE_CHECKING, ClassVar, cast, final
 
 from lawvm.core.clause_ast import ClauseAstLoweringDiagnostic
 from lawvm.core.ir import (
@@ -36,7 +36,8 @@ from lawvm.finland.frontend_compile import (
 from lawvm.finland.helpers import _norm_num_token, canonical_fi_clause_label
 from lawvm.finland.amendment_payload_lookup import (
     INLINE_ATTACHMENT_PAYLOAD_RULE_ID,
-    InlineAttachmentPayloadRefusal,
+    InlineAttachmentPayloadBinding,
+    observe_inline_attachment_payloads,
 )
 from lawvm.finland.op_provenance import (
     ConfidenceTier,
@@ -107,6 +108,9 @@ from lawvm.finland.parser_operation_partition import (
 )
 from lawvm.finland.process_frontend_normalization import FrontendNormalizationResult
 from lawvm.finland.source_verb import SourceVerb
+
+if TYPE_CHECKING:
+    from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 
 _ORDINARY_OUTSIDE_PARTITION_REASONS = frozenset({
     FinlandExactWholeSectionReplaceOutsideReason.SCOPED_SECTION,
@@ -453,6 +457,7 @@ class ParserOperationPartitionInputs:
     eligibility_account: FinlandExactWholeSectionReplaceEligibilityAccount | None
     eligibility_result: FinlandParserDenominatorEligibilityResult | None
     raw_source_bytes: bytes
+    source_revision: SourceWitnessRecord | None
     acquired_clause_text: str
     acquisition_raw_clause_text: str
     acquisition_preamble_text: str
@@ -478,6 +483,8 @@ class ParserOperationPartitionCheckCode(Enum):
     VALUE_UNCOMMITTABLE = "value_uncommittable"
     NORMALIZED_CAPTURE = "normalized_capture"
     INLINE_ATTACHMENT_PAYLOAD = "inline_attachment_payload"
+    WITHHELD_ANNEX_CORRESPONDENCE = "withheld_annex_correspondence"
+    WITHHELD_ANNEX_EFFECT = "withheld_annex_effect"
 
 
 @final
@@ -514,6 +521,7 @@ class ParserOperationPartitionAgreement:
 class ParserOperationPartitionDisagreement:
     evidence: ParserOperationPartitionCheckEvidence
     findings: tuple[ParserOperationPartitionCheckFinding, ...]
+    checked_withheld_annex_effects: tuple[InlineAttachmentPayloadBinding, ...] = ()
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -585,6 +593,18 @@ def _partition_witness_matches(
         and witness.rule_id == expression.draft.witness_rule_id
         and witness.source_span == expression.draft.span
     )
+
+
+def _has_annex_target(operation: LegalOperation) -> bool:
+    return any(kind == "appendix" for kind, _ in operation.target.path)
+
+
+def _instruction_excerpt(instruction: LegalOperation | None, parser_evidence: ClauseParserEvidenceTape) -> str:
+    witness = instruction.parse_witness if instruction is not None else None
+    if witness is None or witness.source_span is None:
+        return ""
+    start, end = witness.source_span
+    return " ".join(token.text for token in parser_evidence.parser_tokens[start:end])[:400]
 
 
 def _complete_all_outside_population(
@@ -1234,6 +1254,7 @@ def check_parser_operation_partition(
     if type(proposal) is not ParserOperationPartitionProposal:
         raise TypeError("partition proposal must be exactly typed")
     findings: list[ParserOperationPartitionCheckFinding] = []
+    checked_withheld: tuple[InlineAttachmentPayloadBinding, ...] = ()
 
     def reject(code: ParserOperationPartitionCheckCode, subject: str, detail: str) -> None:
         findings.append(ParserOperationPartitionCheckFinding(code=code, subject=subject, detail=detail))
@@ -1289,7 +1310,18 @@ def check_parser_operation_partition(
     )
 
     def disagreement() -> ParserOperationPartitionDisagreement:
-        return ParserOperationPartitionDisagreement(evidence=evidence, findings=tuple(findings))
+        for effect in checked_withheld:
+            instruction = effect.instruction
+            start = effect.payload.byte_offset
+            excerpt = _instruction_excerpt(instruction, parser_evidence) if type(parser_evidence) is ClauseParserEvidenceTape else ""
+            reject(
+                ParserOperationPartitionCheckCode.WITHHELD_ANNEX_EFFECT,
+                f"{instruction.action.value} {instruction.target}",
+                f"Checked inline payload bytes [{start}, {start + effect.payload.byte_len}) in the selected revision. {excerpt}",
+            )
+        return ParserOperationPartitionDisagreement(
+            evidence=evidence, findings=tuple(findings), checked_withheld_annex_effects=checked_withheld,
+        )
 
     if (
         stage.parse_result is not parsed
@@ -1342,20 +1374,15 @@ def check_parser_operation_partition(
         reject(
             ParserOperationPartitionCheckCode.POPULATION, "normalized_operations", "exact AmendmentOp tuple required"
         )
-    for payload in stage.inline_attachment_payloads:
-        if isinstance(payload, InlineAttachmentPayloadRefusal):
-            instruction = payload.instruction
-            subject = f"{instruction.action.value} {instruction.target}" if instruction is not None else "inline annex payloads"
-            excerpt = ""
-            witness = instruction.parse_witness if instruction is not None else None
-            if witness is not None and witness.source_span is not None and type(parser_evidence) is ClauseParserEvidenceTape:
-                start, end = witness.source_span
-                excerpt = " ".join(token.text for token in parser_evidence.parser_tokens[start:end])[:400]
-            reject(
-                ParserOperationPartitionCheckCode.INLINE_ATTACHMENT_PAYLOAD,
-                subject,
-                f"{INLINE_ATTACHMENT_PAYLOAD_RULE_ID}: {payload.code.value}: {payload.detail}. {excerpt}".rstrip(),
-            )
+    for payload in stage.inline_attachment_payload_refusals:
+        instruction = payload.instruction
+        subject = f"{instruction.action.value} {instruction.target}" if instruction is not None else "inline annex payloads"
+        excerpt = _instruction_excerpt(instruction, parser_evidence) if type(parser_evidence) is ClauseParserEvidenceTape else ""
+        reject(
+            ParserOperationPartitionCheckCode.INLINE_ATTACHMENT_PAYLOAD,
+            subject,
+            f"{INLINE_ATTACHMENT_PAYLOAD_RULE_ID}: {payload.code.value}: {payload.detail}. {excerpt}".rstrip(),
+        )
     captured_roots = stage.normalized_operation_value_roots
     if (
         type(captured_roots) is not tuple
@@ -1387,35 +1414,66 @@ def check_parser_operation_partition(
     ):
         raise TypeError("partition guards did not establish exact input species")
     original = original_check.operations
+    annex_originals = tuple(op for op in original if _has_annex_target(op))
+    withheld = stage.withheld_annex_effects
+    # Check before any whole-source Outside forwarding, including sources
+    # without a selected whole-section member.
+    if type(withheld) is not tuple or any(type(effect) is not InlineAttachmentPayloadBinding for effect in withheld):
+        reject(
+            ParserOperationPartitionCheckCode.WITHHELD_ANNEX_CORRESPONDENCE,
+            "withheld_annex_effects",
+            "exact inline payload binding tuple required",
+        )
+    elif not _same_references(tuple(effect.instruction for effect in withheld), annex_originals):
+        reject(
+            ParserOperationPartitionCheckCode.WITHHELD_ANNEX_CORRESPONDENCE,
+            "withheld_annex_effects",
+            "expected one withheld binding per original annex instruction in source order",
+        )
+    elif withheld:
+        expected_payloads = observe_inline_attachment_payloads(
+            raw=inputs.raw_source_bytes,
+            source_revision=inputs.source_revision,
+            clause=receiving_check,
+            operations=original,
+        )
+        # The payload owner resolves the typed action, full scope and exact
+        # XML extent from the same clause and acquired revision.
+        if withheld != expected_payloads or any(effect.source_revision is not inputs.source_revision for effect in withheld):
+            reject(
+                ParserOperationPartitionCheckCode.WITHHELD_ANNEX_CORRESPONDENCE,
+                "withheld_annex_effects",
+                "withheld bindings differ from the checked inline payloads of the acquired revision",
+            )
+    for index, operation in enumerate(normalized):
+        selector = operation.target_selector
+        if (
+            (operation.lo is not None and _has_annex_target(operation.lo))
+            or any(segment.kind == "appendix" for segment in (*selector.scope.path, *selector.relative_path))
+        ):
+            reject(
+                ParserOperationPartitionCheckCode.WITHHELD_ANNEX_CORRESPONDENCE,
+                f"normalized_operations[{index}]",
+                "an annex target cannot enter the executable operation tuple",
+            )
+    if findings:
+        return disagreement()
+    checked_withheld = withheld
     if denominator.unit_count == 0:
         reject(ParserOperationPartitionCheckCode.UNSUPPORTED_TERMINAL, "denominator", "a present source with no units requires an owned benign disposition")
         return disagreement()
-    if _complete_all_outside_population(
-        denominator=denominator, receiving=receiving_check, eligibility=eligibility_check, inputs=inputs,
-    ):
-        # Complete nonempty all-Outside populations, including every
-        # SCOPED_SECTION/EXPRESSION Outside terminal, use the distinct Outside
-        # handoff. Selected/mixed populations keep the narrow partition owner
-        # below; empty selected_operations alone never proves Outside.
-        return ParserOperationOutsideFamilyAgreement(
-            evidence=evidence, original_operations=original, normalized_operations=normalized,
-            normalized_operation_value_roots=captured_roots,
+    # Each Outside predicate forwards the whole ordinary stream. A withheld
+    # source must stay on the blocking path through occurrence checks below.
+    if not checked_withheld and (
+        _complete_all_outside_population(
+            denominator=denominator, receiving=receiving_check, eligibility=eligibility_check, inputs=inputs,
         )
-    if _outside_only_forward_without_selected_family(
-        denominator=denominator,
-        eligibility=eligibility_check,
-        normalized=normalized,
-    ):
-        return ParserOperationOutsideFamilyAgreement(
-            evidence=evidence,
-            original_operations=original,
-            normalized_operations=normalized,
-            normalized_operation_value_roots=captured_roots,
+        or _outside_only_forward_without_selected_family(
+            denominator=denominator, eligibility=eligibility_check, normalized=normalized,
         )
-    if _outside_forward_with_accounted_expression_overflow(
-        denominator=denominator,
-        eligibility=eligibility_check,
-        normalized=normalized,
+        or _outside_forward_with_accounted_expression_overflow(
+            denominator=denominator, eligibility=eligibility_check, normalized=normalized,
+        )
     ):
         return ParserOperationOutsideFamilyAgreement(
             evidence=evidence,
@@ -1427,14 +1485,14 @@ def check_parser_operation_partition(
         reject(ParserOperationPartitionCheckCode.ORIGINAL_PRODUCT, "original_product.lowering_diagnostics", "diagnostics require owned correspondence before selected-unit exclusion")
         return disagreement()
     if (
-        len(original) != len(normalized)
+        len(original) != len(normalized) + len(withheld)
         or any(sum(member is op for member in original) != 1 for op in original)
         or any(sum(member is op for member in normalized) != 1 for op in normalized)
     ):
         reject(
             ParserOperationPartitionCheckCode.POPULATION,
             "operations",
-            "one distinct normalized occurrence required per original",
+            "one distinct normalized operation or withheld annex effect required per original",
         )
     rebuilt: list[ParserOperationExpressionCandidates] = []
     selected: list[AmendmentOp] = []
@@ -1597,9 +1655,10 @@ def check_parser_operation_partition(
         )
     if findings:
         return disagreement()
-    for index, (before, after) in enumerate(zip(original, normalized, strict=True)):
+    body_originals = ((index, op) for index, op in enumerate(original) if not _has_annex_target(op))
+    for index, ((original_index, before), after) in enumerate(zip(body_originals, normalized, strict=True)):
         # Existing transient conversion codec, never stored source identity.
-        converted_id = before.op_id or f"op_{index}"
+        converted_id = before.op_id or f"op_{original_index}"
         expected_lo = replace(before, op_id=converted_id, source=_partition_source(inputs, before, parser_evidence))
         expected = AmendmentOp(
             op_id=converted_id,
@@ -1698,7 +1757,7 @@ def check_parser_operation_partition(
                     f"normalized_operations[{index}]",
                     "closed LO/body/source commitment differs",
                 )
-    if findings:
+    if findings or checked_withheld:
         return disagreement()
     return ParserOperationPartitionAgreement(
         evidence=evidence,

@@ -28,7 +28,11 @@ from lawvm.finland.johtolause import (
 )
 from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.frontend_compile import _LegalOperationProduct, _amendment_op_value_root
-from lawvm.finland.amendment_payload_lookup import InlineAttachmentPayloadResult
+from lawvm.finland.amendment_payload_lookup import (
+    InlineAttachmentPayloadBinding,
+    InlineAttachmentPayloadRefusal,
+    InlineAttachmentPayloadResult,
+)
 from lawvm.finland.metadata import FinlandOperativeClauseSelection
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.temporal_rewrites import _normalize_frontend_temporal_events
@@ -50,7 +54,8 @@ class FrontendNormalizationResult:
     elaboration_observations: tuple[dict[str, object], ...]
     process_findings: tuple[Finding, ...]
     canonical_stage_findings: tuple[Finding, ...]
-    inline_attachment_payloads: tuple[InlineAttachmentPayloadResult, ...] = ()
+    withheld_annex_effects: tuple[InlineAttachmentPayloadBinding, ...] = ()
+    inline_attachment_payload_refusals: tuple[InlineAttachmentPayloadRefusal, ...] = ()
 
 
 @dataclass(slots=True)
@@ -171,5 +176,12 @@ class ProcessFrontendNormalizationContext:
                 if finding.kind
                 == "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED"
             ),
-            inline_attachment_payloads=inline_attachment_payloads,
+            withheld_annex_effects=tuple(
+                payload for payload in inline_attachment_payloads
+                if isinstance(payload, InlineAttachmentPayloadBinding)
+            ),
+            inline_attachment_payload_refusals=tuple(
+                payload for payload in inline_attachment_payloads
+                if isinstance(payload, InlineAttachmentPayloadRefusal)
+            ),
         )
