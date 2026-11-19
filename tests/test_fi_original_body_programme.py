@@ -13,6 +13,7 @@ from lawvm.finland.enactment_genesis import original_source_scope as regime
 from lawvm.finland.enactment_genesis import whole_work_original_consumption as original
 from lawvm.finland.enactment_genesis import fragment_programme_claims as claims
 from lawvm.finland.enactment_genesis import fragment_programme_checked_reference as citation
+from lawvm.finland.enactment_genesis.check import _check_enactment_genesis_given_topology_check, _recompute_topology_check
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
 
@@ -54,6 +55,13 @@ def native() -> OriginalBodyNative:
 
 def _inputs(native: OriginalBodyNative):
     return original._construct_modern_original_inputs(native.composition.observation_genesis)
+
+
+@pytest.fixture(scope="module")
+def native_genesis_check(native: OriginalBodyNative):
+    return _check_enactment_genesis_given_topology_check(
+        native.request, native.composition.observation_genesis, _recompute_topology_check(native.request),
+    )
 
 
 def _reseal(account: body.FragmentElaborationAccount):
@@ -148,7 +156,7 @@ def _public_cut4(value):
     )
 
 
-def test_default_owned_original_has_nine_received_programme_members(native: OriginalBodyNative):
+def test_default_owned_original_has_nine_received_programme_members(native: OriginalBodyNative, native_genesis_check):
     value = native.composition
     assert value.cut4.commitment is not None
     assert value.fpcp is not None
@@ -162,6 +170,7 @@ def test_default_owned_original_has_nine_received_programme_members(native: Orig
     reference = value.whole_work_original.checked_programme
     assert reference is not None and len(reference.temporal_projections) == 9
     assert reference.calendar_dates == ("2023-01-31",)
+    assert body._check_body_fragment_composition_given_genesis_check(native.request, value, native_genesis_check) == ()
     assert citation.check_fragment_programme_checked_reference(value.request, reference, value.observation_genesis, value) == ()
     assert value.account.checked_finland_base_origin is value.account.legal_state_value is value.account.base_history_origin is None
 
@@ -566,10 +575,11 @@ def test_body_programme_shares_local_value_work_and_freshly_receives_each_bounda
 
 @pytest.mark.parametrize("slot", (
     "observation_genesis", "whole_work_original", "fpcp", "claim_root", "request",
+    "cut2.outcome", "cut3.outcome", "cut4.outcome",
     "cut4.commitment", "cut4.closure_root", "fpcp.profile_id", "fpcp.account",
     "fpcp.account.account_root", "foreign_original", "foreign_composition",
 ))
-def test_actual_receivers_refuse_malformed_composition_without_projecting_it(native: OriginalBodyNative, slot):
+def test_actual_receivers_refuse_malformed_composition_without_projecting_it(native: OriginalBodyNative, native_genesis_check, slot):
     value = native.composition
     supplied: FinlandBaseBodyFragmentComputation = replace(value)
     if slot == "foreign_composition":
@@ -580,10 +590,11 @@ def test_actual_receivers_refuse_malformed_composition_without_projecting_it(nat
                 raise AssertionError("foreign original protocol entered before species refusal")
 
         object.__setattr__(supplied, "whole_work_original", Foreign())
-    elif slot.startswith("cut4."):
-        child = replace(value.cut4)
-        object.__delattr__(child, slot.split(".")[1])
-        supplied = replace(supplied, cut4=child)
+    elif slot.startswith("cut"):
+        cut, name = slot.split(".")
+        child = replace(getattr(value, cut))
+        object.__delattr__(child, name)
+        supplied = replace(supplied, **{cut: child})
     elif slot.startswith("fpcp."):
         assert value.fpcp is not None
         child = replace(value.fpcp)
@@ -597,7 +608,11 @@ def test_actual_receivers_refuse_malformed_composition_without_projecting_it(nat
         supplied = replace(supplied, fpcp=child)
     else:
         object.__delattr__(supplied, slot)
-    assert body.check_finland_body_fragment_composition(native.request, supplied)
+    violations = body.check_finland_body_fragment_composition(native.request, supplied)
+    assert violations
+    if slot in ("observation_genesis", "foreign_composition"):
+        assert violations == (body.FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH,)
+    assert body._check_body_fragment_composition_given_genesis_check(native.request, supplied, native_genesis_check) == violations
     subject = citation.fragment_programme_citation_subject(native.request, value.observation_genesis, supplied)
     assert subject.outcome is citation.FragmentProgrammeCitationOutcome.WITHHELD
     assert citation.FragmentProgrammeCitationBlocker.COMPOSITION_CHECK_NONEMPTY in subject.blockers
@@ -605,6 +620,7 @@ def test_actual_receivers_refuse_malformed_composition_without_projecting_it(nat
     assert subject.temporal_projections == subject.calendar_dates == ()
     assert subject.composition_root is subject.composition_claim_root is subject.cut4_closure_root is None
     assert subject.fpcp_profile_id is subject.fpcp_account_root is None
+    assert subject.grouping_dependency_disposition is subject.grouping_dependency_evidence_root is None
     assert value.whole_work_original.checked_programme is not None
     assert citation.FragmentProgrammeReferenceCheckViolation.REFERENCE_MISMATCH in citation.check_fragment_programme_checked_reference(
         native.request, value.whole_work_original.checked_programme, value.observation_genesis, supplied,

@@ -4501,9 +4501,12 @@ def _check_body_fragment_composition_given_genesis_check(
 ) -> tuple[FragmentCompositionCheckViolation, ...]:
     """Composition join check consuming the genesis check of its observation.
 
-    ``genesis_check`` must have checked exactly ``request`` and
-    ``computation.observation_genesis``; any other value raises here.
+    Malformed composition headers are refused before binding. For an admitted
+    header, ``genesis_check`` must have checked exactly ``request`` and
+    ``computation.observation_genesis``; any other check raises here.
     """
+    if not _original_body_header_species_holds(computation):
+        return (FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH,)
     _require_bound_genesis_check(genesis_check, request, computation.observation_genesis)
     return _enter_body_fragment_composition_check(
         request,
@@ -4615,15 +4618,20 @@ def _check_finland_body_fragment_composition(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
     )
-    expected_profile = _plain_section_claim_profile(
-        _expected_programme_profile(request, checked_account_profile_id, nested=reentered),
-        computation.cut2,
-        computation.cut3,
-        nested=reentered,
-        genesis=computation.observation_genesis,
-        allow_rich_successor=checked_account_profile_id is None,
-    )
+    expected_profile = _expected_programme_profile(request, checked_account_profile_id, nested=reentered)
     body9 = expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
+    if body9:
+        if not _original_body_header_species_holds(computation):
+            return (FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH,)
+    else:
+        expected_profile = _plain_section_claim_profile(
+            expected_profile,
+            computation.cut2,
+            computation.cut3,
+            nested=reentered,
+            genesis=computation.observation_genesis,
+            allow_rich_successor=checked_account_profile_id is None,
+        )
     modern = expected_profile in (FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5)
     plain_scope_profile = expected_profile in (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_PLAIN_SECTION_SOURCE_SCOPE,
@@ -4635,8 +4643,6 @@ def _check_finland_body_fragment_composition(
         if body9
         else _plain_section_profile_pairing(request)
     )
-    if body9 and not _original_body_header_species_holds(computation):
-        return (FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH,)
     genesis = computation.observation_genesis
 
     if computation.request != request:
@@ -4676,6 +4682,15 @@ def _check_finland_body_fragment_composition(
         violations.append(FragmentCompositionCheckViolation.UPSTREAM_CHECK_FAILED)
         if computation.outcome is FragmentCompositionOutcome.PRODUCED:
             violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
+    if body9:
+        if not _original_body_cut2_species_holds(computation.cut2):
+            violations.extend((FragmentCompositionCheckViolation.CUT2_CHECK_FAILED, FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH))
+            violations.extend(_nonmint_composition_violations(computation.account))
+            return tuple(dict.fromkeys(violations))
+        if not _original_body_cut3_species_holds(computation.cut3) or not _original_body_cut4_species_holds(computation.cut4):
+            violations.append(FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH)
+            violations.extend(_nonmint_composition_violations(computation.account))
+            return tuple(dict.fromkeys(violations))
     if (
         genesis.outcome is EnactmentGenesisOutcome.PRODUCED
         and not genesis_violations
@@ -4717,14 +4732,6 @@ def _check_finland_body_fragment_composition(
         original_inputs = _receive_original_body_inputs(genesis, computation.whole_work_original)
         if original_inputs is None:
             violations.append(FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH)
-            violations.extend(_nonmint_composition_violations(computation.account))
-            return tuple(dict.fromkeys(violations))
-        if not _original_body_cut2_species_holds(computation.cut2):
-            violations.extend((FragmentCompositionCheckViolation.CUT2_CHECK_FAILED, FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH))
-            violations.extend(_nonmint_composition_violations(computation.account))
-            return tuple(dict.fromkeys(violations))
-        if not _original_body_cut3_species_holds(computation.cut3) or not _original_body_cut4_species_holds(computation.cut4):
-            violations.append(FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH)
             violations.extend(_nonmint_composition_violations(computation.account))
             return tuple(dict.fromkeys(violations))
 
