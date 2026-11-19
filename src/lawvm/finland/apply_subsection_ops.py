@@ -1441,6 +1441,10 @@ def _apply_subsection_replace(
         return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
     if not view.target_paragraph:
         return None
+    if strict_profile is not None and sum(
+        normalized_label_key(sub.label) == str(view.target_paragraph) for sub in subsecs
+    ) > 1:
+        return None
     n, stale_fragment_idx, rebound_kind, exact_idx_found = _resolve_subsection_index_with_rebound_kind(
         subsecs, view.target_paragraph
     )

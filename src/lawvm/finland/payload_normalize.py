@@ -93,6 +93,7 @@ _SPARSE_PLAIN_SUBSECTION_SHELL_CONTINUATION_MERGE_RULE = (
 _EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE_RULE = (
     "ELAB.EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE"
 )
+_SECTION_OMISSION_SUBSECTION_COMPLETE_RULE = "fi.payload.section_omission_subsection_complete.v1"
 _ORIGINAL_SPARSE_LABEL_BINDING_RULE = (
     "fi.payload.original_sparse_subsection_label_binding.v1"
 )
@@ -1101,6 +1102,107 @@ def _contains_omission_node(node: IRNode) -> bool:
     )
 
 
+def _section_omission_subsection_completeness(
+    source_section: IRNode,
+    elaborated_section: IRNode,
+    op: AmendmentOp,
+    assignment: SubsectionSlotAssignmentResult,
+) -> PayloadCompletenessWitness | None:
+    """Prove the omission is outside the entire subsection named by the clause."""
+    target = _payload_target_view(op)
+    lo = op.lo
+    selector_address = op.target_selector.to_legal_address_if_complete()
+    if (
+        op.op_type != OpType.REPLACE
+        or lo is None
+        or lo.action is not StructuralAction.REPLACE
+        or lo.source is None
+        or lo.source.source_anchor is None
+        or lo.parse_witness is None
+        or lo.target.special is not None
+        or lo.target.root is not None
+        or lo.target.ordinals
+        or (selector_address is not None and selector_address != lo.target)
+        or target.target_paragraph is None
+        or target.target_item
+        or target.target_special
+        or lo.target.path[-2:] != (
+            ("section", target.target_section), ("subsection", str(target.target_paragraph)),
+        )
+        or assignment.fallback_order_mismatches
+    ):
+        return None
+    binding = assignment.checked_source_lo_binding(op)
+    if binding is None:
+        return None
+    payload = binding.payload
+    if (
+        payload.kind is not IRNodeKind.SUBSECTION
+        or normalized_label_key(payload.label) != str(target.target_paragraph)
+        or (lo.payload is not None and lo.payload != payload)
+        or _contains_omission_node(payload)
+    ):
+        return None
+
+    if (
+        source_section.kind is not IRNodeKind.SECTION
+        or elaborated_section.kind is not IRNodeKind.SECTION
+        or normalized_label_key(source_section.label) != target.target_section
+        or normalized_label_key(elaborated_section.label) != target.target_section
+    ):
+        return None
+    # Compare the substantive children before and after elaboration. The
+    # source-local subsection label can differ from the bound target label.
+    context_kinds = {IRNodeKind.NUM, IRNodeKind.HEADING}
+    source_body = tuple(child for child in source_section.children if child.kind not in context_kinds)
+    elaborated_body = tuple(child for child in elaborated_section.children if child.kind not in context_kinds)
+    source_kinds = tuple(child.kind for child in source_body)
+    if source_kinds not in (
+        (IRNodeKind.SUBSECTION, IRNodeKind.OMISSION),
+        (IRNodeKind.OMISSION, IRNodeKind.SUBSECTION),
+    ):
+        return None
+    subsection_index = int(source_body[0].kind is IRNodeKind.OMISSION)
+    if (
+        len(elaborated_body) != 2
+        or elaborated_body[subsection_index] is not payload
+        or dc_replace(source_body[subsection_index], label=payload.label) != payload
+        or source_body[1 - subsection_index] != elaborated_body[1 - subsection_index]
+    ):
+        return None
+
+    children = payload.children
+    prose = (
+        len(children) == 1 and children[0].kind is IRNodeKind.CONTENT
+        and bool(irnode_to_text(children[0]).strip())
+    )
+    numbered = (
+        len(children) > 1 and children[0].kind is IRNodeKind.INTRO
+        and bool(irnode_to_text(children[0]).strip())
+        and all(
+            child.kind is IRNodeKind.PARAGRAPH and normalized_label_key(child.label) == str(index)
+            and any(
+                part.kind is IRNodeKind.CONTENT and irnode_to_text(part).strip()
+                for part in child.children
+            )
+            for index, child in enumerate(children[1:], 1)
+        )
+    )
+    if not (prose or numbered):
+        return None
+    return PayloadCompletenessWitness(
+        kind="complete",
+        reasons=(_SECTION_OMISSION_SUBSECTION_COMPLETE_RULE,),
+        tail_policy="replace_if_target_scope_requires",
+        detail={
+            "op_id": op.op_id,
+            "target_subsection_label": payload.label,
+            "source_section_hash": structural_subtree_hash(source_section),
+            "payload_hash": structural_subtree_hash(payload),
+        },
+    )
+
+
 def _normalize_exact_subsection_terminal_omission(
     *,
     target_unit_kind: TargetUnitKind,
@@ -1228,6 +1330,7 @@ def _classify_payload_completeness(
     assignment: SubsectionSlotAssignmentResult | None,
     source_pathologies: list[SourcePathology],
     observations: list[ElaborationObservation],
+    source_section: IRNode | None = None,
     exact_trailing_omission_proof: (
         ExactSubsectionTrailingOmissionProof | None
     ) = None,
@@ -1367,6 +1470,19 @@ def _classify_payload_completeness(
         or mapped_tail_omission
         or observation_kinds & _SPARSE_COMPLETENESS_OBSERVATION_KINDS
     ):
+        if (
+            source_section is not None
+            and assignment is not None
+            and len(group_ops) == 1
+            and all(pathology.code == "SUBSECTION_SHELL_REPLACE_KEPT" for pathology in source_pathologies)
+            and not mapped_tail_omission
+            and not observation_kinds & _SPARSE_COMPLETENESS_OBSERVATION_KINDS
+        ):
+            complete_subsection = _section_omission_subsection_completeness(
+                source_section, muutos_ir, group_ops[0], assignment,
+            )
+            if complete_subsection is not None:
+                return complete_subsection
         if has_omission:
             reasons.append("omission_marked_sparse_payload")
         if mapped_tail_omission:
@@ -8020,6 +8136,8 @@ def _elaborate_sparse_subsection_payload(
     source_pathologies: list[SourcePathology],
     surface: PayloadSurface | None = None,
     prior_observations_for_completeness: tuple[ElaborationObservation, ...] = (),
+    *,
+    source_section: IRNode | None = None,
 ) -> SparseSubsectionElaborationResult:
     """Run the sparse subsection elaboration tail as one typed phase.
 
@@ -8312,6 +8430,7 @@ def _elaborate_sparse_subsection_payload(
         assignment=assignment,
         source_pathologies=source_pathologies,
         observations=[*prior_observations_for_completeness, *observations],
+        source_section=source_section,
         exact_trailing_omission_proof=(
             terminal_omission_normalization.proof
         ),
@@ -9690,6 +9809,7 @@ def elaborate_payload_against_live(
     recodification_transfer_context: bool = False,
     sparse_omission_tail_claims: tuple[SparseOmissionTailClaim, ...] = (),
     surface: PayloadSurface | None = None,
+    source_section: IRNode | None = None,
 ) -> GroupPayloadNormalizationResult:
     """Normalize one group's payload and target ops against live state.
 
@@ -10168,6 +10288,7 @@ def elaborate_payload_against_live(
                 _FOLD_MULTI_TARGET_SUBSECTION_LIST_WRAPUPS_RULE,
             }
         ),
+        source_section=source_section,
     )
     muutos_ir = sparse_elab.muutos_ir
     group_ops = list(sparse_elab.group_ops)

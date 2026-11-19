@@ -16,12 +16,13 @@ from lawvm.core import tree_ops
 from lawvm.core.compile_result import SourcePathology, StrictProfile, strict_fail_reasons_from_finding_ledger
 from lawvm.core.clause_ast import LabelAction, LabelAmend, RefAmend
 from lawvm.core.ir import IRNode, IRNodeKind, LegalAddress, LegalOperation, OperationSource, StructuralAction
-from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.ir_helpers import irnode_to_text, structural_subtree_hash
 from lawvm.core.mutation_events import mutation_event_touched_paths
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.temporal import TemporalEvent, TemporalScope
+from lawvm.core.write_receipt import receipt_address_string
 from lawvm.finland.process_result_builder import (
     FinlandProcessPhaseResult,
     ProcessAmendmentSinks,
@@ -1117,6 +1118,64 @@ def test_partition_reproves_insert_section_host_from_base_and_live_input() -> No
         assert host_finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
         assert host_finding.subject == "normalized_operations[22]"
         assert "no unique section host in the immutable base and live input" in host_finding.detail
+
+
+def test_archived_whole_subsection_replace_with_section_omission(monkeypatch: pytest.MonkeyPatch) -> None:
+    parent = "2002/672"
+    state = _run_process("2005/985", parent).surface.result.output
+    for predecessor in ("2005/1206", "2005/1164"):
+        state = _run_process(predecessor, parent, state=state).surface.result.output
+    writes: list[ApplyResolvedOpResult] = []
+
+    def apply(request: ApplyResolvedOpRequest, sinks: ApplyResolvedOpSinks) -> ApplyResolvedOpResult:
+        result = apply_resolved_op_with_audit(request, sinks)
+        writes.append(result)
+        return result
+
+    monkeypatch.setattr(apply_ops_executor, "apply_resolved_op_with_audit", apply)
+    for amendment, chapter, section in (("2005/772", "3", "37"), ("2006/248", "1", "1")):
+        target_path = (("chapter", chapter), ("section", section), ("subsection", "1"))
+        host_path = state.find_section_path(section, chapter)
+        assert host_path is not None
+        actual_path = (*host_path, ("subsection", "1"))
+        before = tree_ops.resolve_required(state.ir, actual_path)
+        run = _run_process(amendment, parent, state=state)
+        assert not run.surface.failed_operations
+        (event,) = run.surface.mutation_events
+        assert event.outcome == "applied" and event.resolved_target_path == actual_path
+        (result,) = writes
+        writes.clear()
+        assert result.disposition == "APPLIED" and result.landed_evidence is not None
+        after_state = run.surface.result.output
+        after = tree_ops.resolve_required(after_state.ir, actual_path)
+        assert after != before
+        assert tree_ops.replace_at_required(after_state.ir, actual_path, before) == state.ir
+        receipt = result.landed_evidence.receipt
+        assert receipt.bound_target_path == target_path
+        assert receipt.landed_primary_path == target_path or receipt.landed_primary_path == (*target_path, ("content", ""))
+        assert receipt.replaced_paths == (receipt.landed_primary_path,)
+        assert not receipt.recovery_rule_ids and not receipt.migration_rule_ids
+        assert result.landed_evidence.audit.audit_status == "clean"
+        landed = receipt.landed_primary_path
+        assert landed is not None
+        key = receipt_address_string(landed)
+        actual_landed = (*actual_path, *landed[len(target_path):])
+        assert receipt.pre_hashes[key] == structural_subtree_hash(tree_ops.resolve_required(state.ir, actual_landed))
+        assert receipt.post_hashes[key] == structural_subtree_hash(tree_ops.resolve_required(after_state.ir, actual_landed))
+
+        if amendment == "2005/772":
+            assert "Sama tiedusteluvelvollisuus on poliisimiehellä" in irnode_to_text(before)
+            raw = get_corpus().read_source(amendment)
+            assert raw is not None
+            (source_text,) = etree.fromstring(raw).xpath(
+                "//*[local-name()='section']/*[local-name()='subsection']/*[local-name()='content']/*[local-name()='p']"
+            )
+            assert irnode_to_text(after) == " ".join("".join(source_text.itertext()).split())
+        else:
+            assert [child.label for child in after.children if child.kind is IRNodeKind.PARAGRAPH] == [
+                str(index) for index in range(1, 9)
+            ]
+        state = after_state
 
 
 @pytest.fixture

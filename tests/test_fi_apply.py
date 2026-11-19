@@ -22796,6 +22796,85 @@ def test_exact_bound_subsection_replace_keeps_successor_prune_in_recovery() -> N
     ] == ["subsection_replace_standalone_tail_sibling_prune"]
 
 
+@pytest.mark.parametrize("case", [
+    "complete", "absent", "ambiguous", "missing", "inner omission", "different source", "number without text",
+])
+def test_strict_whole_subsection_replace_requires_exact_target_and_source(case: str) -> None:
+    from hashlib import sha256
+
+    from lawvm.core import tree_ops
+    from lawvm.core.elaboration_context import (
+        build_payload_elaboration_context,
+        snapshot_replay_lookups,
+        snapshot_target_context,
+    )
+    from lawvm.core.provenance import SourceAnchor
+    from lawvm.finland.payload_normalize import elaborate_payload_against_live
+
+    before = _sub("1", _content("Old first sentence. Old second sentence."))
+    sibling = _sub("2", _content("Unchanged sibling."))
+    occupants = {
+        "absent": (sibling,),
+        "ambiguous": (before, dc_replace(before, label="1."), sibling),
+    }.get(case, (before, sibling))
+    state = _make_state(_body(_sec("1", before, sibling)))
+    omission = IRNode(kind=IRNodeKind.OMISSION)
+    incoming = _sub("1", _content("New complete subsection."))
+    if case == "inner omission":
+        incoming = tree_ops.with_children(incoming, (*incoming.children, omission))
+    if case == "number without text":
+        empty_item = IRNode(kind=IRNodeKind.PARAGRAPH, label="1", children=(IRNode(kind=IRNodeKind.NUM, text="1)"),))
+        incoming = _sub("1", _intro("Incomplete list:"), empty_item)
+    shell = None if case == "missing" else _sec(
+        "1", IRNode(kind=IRNodeKind.HEADING, text="Context heading"), incoming, omission,
+    )
+    source = _sec("1", _sub("1", _content("Different text.")), omission) if case == "different source" else shell
+    target = LegalAddress(path=(("section", "1"), ("subsection", "1")))
+    op = _op(target_paragraph=1)
+    clause = "1 §:n 1 momentti"
+    op.lo = LegalOperation(
+        op_id=op.op_id, sequence=0, action=StructuralAction.REPLACE, target=target,
+        source=OperationSource(
+            statute_id="2020/1", effective="2020-01-01", raw_text=clause,
+            source_anchor=SourceAnchor(
+                "2020/1", 0, len(clause.encode()), "sha256:" + sha256(clause.encode()).hexdigest(),
+            ),
+        ),
+        parse_witness=ParseWitness(rule_id="fi.section_ref", source_span=(0, 5)),
+    )
+    lookups = snapshot_replay_lookups(state)
+    ctx = build_payload_elaboration_context(snapshot_target_context(state, "section", "1", None, lookups), lookups)
+    elaborated = elaborate_payload_against_live(ctx, [op], shell, set(), source_section=source)
+    assert elaborated.payload_completeness is not None
+    assert (elaborated.payload_completeness.kind == "complete") == (case in {"complete", "absent", "ambiguous"})
+    rop = ResolvedOp.from_amendment_op(
+        op, muutos_ir=elaborated.muutos_ir, cross_ir=None, target_unit_kind="section", target_norm="1",
+        target_chapter=None, slot_assignment=elaborated.slot_assignment, payload_completeness=elaborated.payload_completeness,
+    )
+    state = _make_state(_body(_sec("1", *occupants)))
+    sinks = ApplyResolvedOpSinks(failed_ops_out=[], mutation_events_out=[], source_pathologies_out=[], findings_out=[])
+    result = apply_resolved_op_with_audit(
+        ApplyResolvedOpRequest(
+            state=state, ctx=_ctx(state.ir), amendment_id="2020/1", replay_mode="legal_pit",
+            rop=rop, strict_profile=default_finland_strict_profile(), migration_ledger=MigrationLedger(),
+        ),
+        sinks,
+    )
+    if case == "complete":
+        assert result.disposition == "APPLIED" and result.landed_evidence is not None
+        assert result.state.ir == _body(_sec("1", incoming, sibling))
+        assert result.landed_evidence.receipt.bound_target_path == target.path
+        assert result.landed_evidence.audit.audit_status == "clean"
+    else:
+        assert result.disposition == ("NO_APPLY_PASS" if case == "missing" else "APPLY_FAILED")
+        assert result.state.ir is state.ir
+        assert result.landed_evidence is None and result.rejected_landed_write is None
+        assert not sinks.write_receipts_out and not sinks.write_audits_out
+        if case != "missing":
+            assert sinks.failed_ops_out and sinks.mutation_events_out
+            assert not mutation_event_touched_paths(sinks.mutation_events_out[0])
+
+
 def test_subsection_replace_strict_blocks_standalone_tail_append() -> None:
     sec = _sec("30", _sub("1", _content("Kalastusluvat myontaa elinvoimakeskus.")))
     body = _body(sec)

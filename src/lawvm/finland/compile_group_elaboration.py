@@ -995,6 +995,7 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
         ),
         sparse_omission_tail_claims=request.sparse_omission_tail_claims,
         surface=surface,
+        source_section=raw_muutos_ir if len(request.group_ops) == 1 else None,
     )
     muutos_ir = payload_norm.muutos_ir
     group_ops = list(payload_norm.group_ops)
