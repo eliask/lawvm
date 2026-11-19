@@ -65,6 +65,38 @@ class _SubsectionApplyView:
     has_exact_bound_payload: bool
     resolved_op: ResolvedOp | None = None
 
+    @property
+    def insert_target_label(self) -> str | None:
+        if self.op_type != "INSERT" or self.target_item:
+            return None
+        if self.target_subsection_label:
+            return self.target_subsection_label
+        return str(self.target_paragraph) if self.target_paragraph else None
+
+
+class AmbiguousSubsectionInsertTarget(ValueError):
+    """The subsection Insert has no unique occupant at the requested label."""
+
+    reason_code = "subsection_insert_target_ambiguous"
+
+
+def _resolve_subsection_insert_occupant_index(
+    subsecs: list[IRNode],
+    target_label: str,
+) -> int | None:
+    target_key = normalized_label_key(target_label)
+    matches = [
+        idx
+        for idx, sub in enumerate(subsecs)
+        if sub.label and normalized_label_key(sub.label) == target_key
+    ]
+    if len(matches) > 1:
+        raise AmbiguousSubsectionInsertTarget(
+            f"subsection Insert target {target_key!r} matches "
+            f"{len(matches)} direct subsection occurrences"
+        )
+    return matches[0] if matches else None
+
 
 @dataclass(frozen=True)
 class _SparseSubsectionItemMergeResult:
@@ -2081,18 +2113,11 @@ def _apply_subsection_insert(
 ) -> "ReplayState | None":
     """INSERT a new subsection (momentti). Returns updated state or None if not applicable."""
     view = _coerce_subsection_apply_view(view)
-    if view.op_type != "INSERT" or not (view.target_subsection_label or view.target_paragraph) or view.target_item:
+    target_label = view.insert_target_label
+    if target_label is None:
         return None
+    existing_idx = _resolve_subsection_insert_occupant_index(subsecs, target_label)
     if amend_sub is not None:
-        target_label = view.target_subsection_label or str(view.target_paragraph)
-        existing_idx = next(
-            (
-                idx
-                for idx, sub in enumerate(subsecs)
-                if sub.label and normalized_label_key(sub.label) == target_label
-            ),
-            None,
-        )
         # In-place merge: the subsection payload was produced by merging new
         # items into the existing subsection content (e.g., item INSERT
         # accumulated via _merge_section_inner_subsection_omission_ir with

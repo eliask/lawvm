@@ -13,9 +13,11 @@ import pytest
 from lxml import etree
 
 from lawvm.core import tree_ops
-from lawvm.core.compile_result import StrictProfile, strict_fail_reasons_from_finding_ledger
+from lawvm.core.compile_result import SourcePathology, StrictProfile, strict_fail_reasons_from_finding_ledger
 from lawvm.core.clause_ast import LabelAction, LabelAmend, RefAmend
 from lawvm.core.ir import IRNode, IRNodeKind, LegalAddress, LegalOperation, OperationSource, StructuralAction
+from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.mutation_events import mutation_event_touched_paths
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.semantic_types import FacetKind
@@ -30,8 +32,14 @@ from lawvm.finland.process_result_builder import (
 from lawvm.core.source_read_result import SourceReadProduced, SourceReadResult
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.stage_result import StageResult
-from lawvm.finland import process_acquisition, process_pipeline
+from lawvm.finland import apply_ops_executor, apply_subsection_dispatch, process_acquisition, process_pipeline
 from lawvm.finland.apply_events import ApplyMutationEvent
+from lawvm.finland.apply_resolved_op import (
+    ApplyResolvedOpRequest,
+    ApplyResolvedOpResult,
+    ApplyResolvedOpSinks,
+    apply_resolved_op_with_audit,
+)
 from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.effect_lowering import UNSUPPORTED_META_CLAUSE_RULE_ID
@@ -1134,6 +1142,125 @@ def part_chapter_insert_host(monkeypatch: pytest.MonkeyPatch) -> None:
         ))
 
     monkeypatch.setattr(StatuteContext, "from_xml", classmethod(with_part_chapter))
+
+
+@pytest.mark.usefixtures("part_chapter_insert_host")
+def test_strict_subsection_insert_refuses_ambiguous_live_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    strict = StrictProfile(name="strict")
+    requests: list[ApplyResolvedOpRequest] = []
+
+    def record_apply(request: ApplyResolvedOpRequest, sinks: ApplyResolvedOpSinks) -> ApplyResolvedOpResult:
+        requests.append(request)
+        return apply_resolved_op_with_audit(request, sinks)
+
+    monkeypatch.setattr(apply_ops_executor, "apply_resolved_op_with_audit", record_apply)
+    _run_process("2020/326", "2020/87", strict_profile=strict)
+    (request,) = requests
+    target = LegalAddress(path=(("part", "1"), ("chapter", "1"), ("section", "4"), ("subsection", "2")))
+    assert request.rop.resolved_target_address == target
+    assert request.rop.resolved_action_type == "INSERT"
+    archived_payload = request.rop.resolved_amend_sub_ir()
+    assert archived_payload is not None
+    archived_text = irnode_to_text(archived_payload)
+    assert archived_text.startswith("Koekohtaista osallistumismaksua ei kuitenkaan peritä")
+    (host_path,) = section_paths_for_label(request.state.provision_index, "4")
+    host = tree_ops.resolve_required(request.state.ir, host_path)
+    assert [child.label for child in host.children if child.kind is IRNodeKind.SUBSECTION] == ["1"]
+
+    def with_occupants(*occupants: IRNode) -> ReplayState:
+        section = tree_ops.with_children(host, (*host.children, *occupants))
+        return request.state.with_ir(tree_ops.replace_at_required(request.state.ir, host_path, section))
+
+    first = IRNode(
+        kind=IRNodeKind.SUBSECTION, label="2",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="first competing fixture moment"),),
+    )
+    placeholder = IRNode(kind=IRNodeKind.SUBSECTION, label="2", attrs={"lawvm_repeal_placeholder": "1"})
+    reason = "subsection_insert_target_ambiguous"
+
+    def assert_failed_event(event: ApplyMutationEvent, reason_code: str) -> None:
+        assert event.outcome == "failed" and event.reason_code == reason_code
+        assert event.resolved_target_path == target.path
+        assert not mutation_event_touched_paths(event)
+        assert not event.replaced_coordinates and not event.declared_allowances
+
+    for state, labels, recovery in (
+        (request.state, ["1", "2"], None),
+        (with_occupants(first), ["1", "2", "3"], "subsection_insert_renumber"),
+        (with_occupants(placeholder), ["1", "2"], "subsection_insert_repeal_placeholder_replace"),
+    ):
+        events: list[ApplyMutationEvent] = []
+        findings: list[Finding] = []
+        pathologies: list[SourcePathology] = []
+        sinks = ApplyResolvedOpSinks(
+            failed_ops_out=[], findings_out=findings, mutation_events_out=events, source_pathologies_out=pathologies,
+        )
+        result = apply_resolved_op_with_audit(dataclasses.replace(request, state=state), sinks)
+        written_host = tree_ops.resolve_required(result.state.ir, host_path)
+        subsections = [child for child in written_host.children if child.kind is IRNodeKind.SUBSECTION]
+        assert [child.label for child in subsections] == labels
+        assert [p.detail["recovery_kind"] for p in pathologies] == ([recovery] if recovery else [])
+        assert not result.migration_events
+        (event,) = events
+        if recovery == "subsection_insert_repeal_placeholder_replace":
+            assert result.disposition == "APPLY_FAILED" and result.state.ir is state.ir
+            assert result.landed_evidence is None
+            assert not sinks.write_receipts_out and not sinks.write_audits_out
+            assert_failed_event(event, "subsection_target_exists_apply_failed")
+        else:
+            assert result.disposition == "APPLIED" and result.landed_evidence is not None
+            assert irnode_to_text(subsections[1]) == archived_text
+            if recovery == "subsection_insert_renumber":
+                assert irnode_to_text(subsections[2]) == irnode_to_text(first)
+            assert len(sinks.write_receipts_out) == len(sinks.write_audits_out) == 1
+            assert event.outcome == "applied"
+            assert {f.kind for f in findings if f.blocking} >= {
+                "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED", "APPLY.RECOVERED_OP_REJECTED_IN_STRICT",
+            }
+
+    for raw_label in ("2", "2)"):
+        second = IRNode(
+            kind=IRNodeKind.SUBSECTION, label=raw_label,
+            children=(IRNode(kind=IRNodeKind.CONTENT, text="second competing fixture moment"),),
+        )
+        state = with_occupants(first, second)
+        attempt = dataclasses.replace(request, state=state)
+        failures: list[FailedOp] = []
+        events = []
+        findings = []
+        pathologies = []
+        sinks = ApplyResolvedOpSinks(
+            failed_ops_out=failures, findings_out=findings, mutation_events_out=events, source_pathologies_out=pathologies,
+        )
+        for outputs in (sinks, ApplyResolvedOpSinks()):
+            result = apply_resolved_op_with_audit(attempt, outputs)
+            assert result.disposition == "APPLY_FAILED" and result.state.ir is state.ir
+            assert result.landed_evidence is None and result.rejected_landed_write is None
+            assert not outputs.write_receipts_out and not outputs.write_audits_out and not result.migration_events
+        (failed,) = failures
+        assert failed.reason_code == reason and "2 direct subsection occurrences" in failed.reason
+        (event,) = events
+        assert_failed_event(event, reason)
+        assert not pathologies and not findings
+
+        run = _run_process("2020/326", "2020/87", strict_profile=strict, state=state)
+        assert requests[-1].rop.resolved_target_address == target
+        assert requests[-1].rop.resolved_amend_sub_ir() == archived_payload
+        assert run.surface.result.output.ir is state.ir
+        assert not run.surface.legal_operations and not run.surface.result.migration_events
+        (failed,) = run.surface.failed_operations
+        assert failed.reason_code == reason
+        (event,) = run.surface.mutation_events
+        assert_failed_event(event, reason)
+        (finding,) = (f for f in run.surface.result.findings() if f.kind == "APPLY.FAILED_OPERATION")
+        assert finding.blocking and finding.detail["reason_code"] == reason
+
+    # Exercise a historical merge base with an empty target slot. The live
+    # input, not that replacement base, still owns the occupancy decision.
+    monkeypatch.setattr(apply_subsection_dispatch, "_expired_temporary_section_merge_base", lambda **_: host)
+    rebased = apply_resolved_op_with_audit(attempt, ApplyResolvedOpSinks())
+    assert rebased.disposition == "APPLY_FAILED" and rebased.state.ir is state.ir
+    assert rebased.landed_evidence is None and not rebased.migration_events
 
 
 @pytest.mark.usefixtures("part_chapter_insert_host")

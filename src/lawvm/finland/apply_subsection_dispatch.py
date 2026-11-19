@@ -26,6 +26,7 @@ from lawvm.finland.apply_subsection_ops import (
     _apply_subsection_insert,
     _apply_subsection_repeal,
     _apply_subsection_replace,
+    _resolve_subsection_insert_occupant_index,
     _subsection_apply_view_for_op,
 )
 from lawvm.finland.apply_item_ops import (
@@ -799,6 +800,12 @@ def _apply_deterministic_subsection_op(
             source_pathologies_out=source_pathologies_out,
         )
     if rebase_sec is not None:
+        if rebase_sec is not sec and (insert_label := subsection_view.insert_target_label) is not None:
+            # An older merge base cannot settle competing live occurrences.
+            _resolve_subsection_insert_occupant_index(
+                [child for child in sec.children if child.kind is IRNodeKind.SUBSECTION],
+                insert_label,
+            )
         logger.debug("  %s → subsection dispatch rebased to non-temporary section snapshot", ctx_label)
         rebase_kind, latest_snapshot_expires = _expired_temporary_section_merge_base_rebase_info(
             op=rop or dispatch_shell,
