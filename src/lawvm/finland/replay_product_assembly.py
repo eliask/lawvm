@@ -423,6 +423,11 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         genesis_branch_id=_FI_PLANNED_GENESIS_BRANCH_ID,
     )
     parent_expected_population = request.signals.parent_source_population
+    if parent_expected_population is not None:
+        parent_expected_population = replace(
+            parent_expected_population,
+            normalization_captures=tuple(request.signals.parent_normalization_captures),
+        )
     planned_genesis_origin = evaluation.planned_genesis_origin
     if evaluation.checked_origin is not None and planned_genesis_origin is None:
         raise RuntimeError(

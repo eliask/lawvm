@@ -27,6 +27,7 @@ from lawvm.finland.source_revision_physical_occurrence import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.finland.process_frontend_normalization import FrontendNormalizationCapture
     from lawvm.core.timeline_results import (
         TimelineCheckedTransitionHistoryInputAccount,
         TimelineHistoryCompositionExpectedWave,
@@ -1157,6 +1158,8 @@ class ProcessAmendmentSinks:
     # The private process sink appends exactly one row when explicitly requested.
     source_formula_occurrence_results_out: list["FinlandSourceFormulaOccurrenceResult"] | None = None
     parser_operation_partition_results_out: list["FinlandSourcePartitionResult"] | None = None
+    # Private per-invocation sink written by the normalizer itself.
+    normalization_capture_out: list[FrontendNormalizationCapture] | None = None
     member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
     # Evidence-only exact-prestate + phase-local admission attempt accounts for
     # closed Replace members. Replay never consumes this sink; it grants no

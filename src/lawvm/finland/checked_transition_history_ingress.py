@@ -134,6 +134,7 @@ from lawvm.finland.structural_replace_transition_consumer import (
 from lawvm.substrate.roots import leaf_hash
 
 if TYPE_CHECKING:
+    from lawvm.finland.process_frontend_normalization import FrontendNormalizationCapture
     from lawvm.finland.amendment_source_unit.selected_unit_partition import (
         FinlandSourcePartitionResult,
     )
@@ -1725,11 +1726,27 @@ class FinlandParentSourcePopulation:
     selection_residuals: tuple[AmendmentSourcePathology, ...]
     initial_state: ImmutableIRStateSnapshot
     initial_revision: int
+    # Filled from the replay-owned invocation sinks after the source loop.
+    # Positions are those of the predeclared slots, independent of terminals.
+    normalization_captures: tuple[FrontendNormalizationCapture | None, ...] = ()
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
     executes_operations: ClassVar[bool] = False
+
+    def normalization_capture_for(
+        self, slot: FinlandParentSourcePlanSlot,
+    ) -> FrontendNormalizationCapture | None:
+        index = slot.order_index
+        if (
+            type(self.normalization_captures) is not tuple
+            or len(self.normalization_captures) != len(self.source_slots)
+            or not 0 <= index < len(self.source_slots)
+            or self.source_slots[index] is not slot
+        ):
+            return None
+        return self.normalization_captures[index]
 
     def __post_init__(self) -> None:
         if type(self.parent_id) is not str or not self.parent_id:

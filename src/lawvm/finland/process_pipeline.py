@@ -210,7 +210,6 @@ from lawvm.finland.parser_operation_partition_check import (
     ParserOperationOutsideFamilyAgreement,
     ParserOperationPartitionDisagreement,
     ParserOperationPartitionInputs,
-    ParserPartitionDescendantContext,
     check_parser_operation_partition,
 )
 from lawvm.finland.parser_denominator_eligibility_check import (
@@ -247,8 +246,8 @@ from lawvm.finland.process_compile_signals import (
 )
 from lawvm.finland.process_failed_op_governance import ProcessFailedOpGovernance
 from lawvm.finland.process_frontend_normalization import (
-    FrontendNormalizationCapture,
     FrontendNormalizationResult,
+    ParserPartitionDescendantContext,
     ProcessFrontendNormalizationContext,
 )
 from lawvm.finland.process_precompile_selection import ProcessPrecompileSelectionContext
@@ -2886,6 +2885,12 @@ def _process_muutoslaki_resolved_body(
     source_formula_request = process_call.source_formula_occurrence_request
     source_formula_sink = process_call.source_formula_occurrence_sink
     parser_operation_partition_results_out = process_call.parser_operation_partition_results_out
+    normalization_capture_out = process_call.normalization_capture_out
+    if normalization_capture_out is not None:
+        if type(normalization_capture_out) is not list:
+            raise TypeError("normalization capture sink must be exactly list")
+        if normalization_capture_out or normalization_capture_out is parser_operation_partition_results_out:
+            raise ValueError("normalization capture requires a separate empty sink")
     if parser_operation_partition_results_out is not None:
         if type(parser_operation_partition_results_out) is not list:
             raise TypeError("parser operation partition result sink must be exactly list")
@@ -5448,7 +5453,7 @@ def _process_muutoslaki_resolved_body(
         observer_selected_resolved = None
         original_operation_capture_refusal_active = False
     elif not vts_ops_enrich_done:
-        normalization_captures: list[FrontendNormalizationCapture] = []
+        normalization_captures = normalization_capture_out if normalization_capture_out is not None else []
         normalization_base = ctx.base_ir
         descendant_context = ParserPartitionDescendantContext(
             affected_work_id=(
@@ -5479,6 +5484,8 @@ def _process_muutoslaki_resolved_body(
                     amendment_metadata=amendment_tree_metadata,
                     source_revision=acquired.source_witness_projection.record,
                     normalization_capture_out=normalization_captures,
+                    partition_context=descendant_context,
+                    source_slot=process_call.parent_source_slot,
                     checked_clause=(
                         parser_denominator_receiving_result
                         if type(parser_denominator_receiving_result)
@@ -5584,6 +5591,7 @@ def _process_muutoslaki_resolved_body(
                     "frontend normalization success requires "
                     "FrontendNormalizationResult"
                 )
+            producer_capture = normalization_captures[0] if len(normalization_captures) == 1 else None
             parser_operation_partition_inputs = ParserOperationPartitionInputs(
                 parse_result=canonical_parse_result,
                 normalization=phase2_result,
@@ -5604,7 +5612,7 @@ def _process_muutoslaki_resolved_body(
                 affected_work_id=parent_id,
                 metadata=amendment_tree_metadata,
                 descendant_context=descendant_context,
-                normalization_capture=normalization_captures[0] if len(normalization_captures) == 1 else None,
+                normalization_capture=producer_capture,
             )
             parser_operation_partition_proposal = propose_parser_operation_partition(
                 parse_result=canonical_parse_result,
@@ -5614,6 +5622,7 @@ def _process_muutoslaki_resolved_body(
             parser_operation_partition_result = check_parser_operation_partition(
                 inputs=parser_operation_partition_inputs,
                 proposal=parser_operation_partition_proposal,
+                producer_capture=producer_capture,
             )
             # Anchor the original returned-body partition result once, before
             # structural prep mutates the working op list. Optional sink receives

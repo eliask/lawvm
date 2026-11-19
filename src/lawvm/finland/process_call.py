@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Literal
 from collections.abc import Callable, Iterable
 
 if TYPE_CHECKING:
+    from lawvm.finland.process_frontend_normalization import FrontendNormalizationCapture
     from lawvm.finland.subsection_context_account import SparseReplacementReplayPrefix
     from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
     from lawvm.core.source_read_result import SourceReadResult
@@ -202,6 +203,7 @@ class ResolvedProcessAmendmentCall:
     source_formula_occurrence_request: FinlandSourceFormulaOccurrenceRequest | None = None
     source_formula_occurrence_sink: _FinlandSourceFormulaOccurrenceSink | None = None
     parser_operation_partition_results_out: list["FinlandSourcePartitionResult"] | None = None
+    normalization_capture_out: list[FrontendNormalizationCapture] | None = None
     member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
     replace_attempt_populations_out: list["FinlandReplaceAttemptPopulation"] | None = None
     structural_replace_transition_populations_out: (
@@ -266,6 +268,7 @@ def resolve_process_amendment_call(
         ("temporal_events_out", sinks.temporal_events_out),
         ("restructure_plans_out", sinks.restructure_plans_out),
         ("parser_operation_partition_results_out", sinks.parser_operation_partition_results_out),
+        ("normalization_capture_out", sinks.normalization_capture_out),
         ("canonical_op_stages", sinks.canonical_op_stages),
         (
             "source_group_binding_results_out",
@@ -503,6 +506,7 @@ def resolve_process_amendment_call(
         source_formula_occurrence_request=source_formula_request,
         source_formula_occurrence_sink=source_formula_sink,
         parser_operation_partition_results_out=sinks.parser_operation_partition_results_out,
+        normalization_capture_out=sinks.normalization_capture_out,
         member_effect_populations_out=sinks.member_effect_populations_out,
         replace_attempt_populations_out=sinks.replace_attempt_populations_out,
         structural_replace_transition_populations_out=(

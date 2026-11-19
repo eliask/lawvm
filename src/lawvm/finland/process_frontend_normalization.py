@@ -5,9 +5,9 @@ orchestrator: normalized AmendmentOps, non-commence temporal events, observation
 rows, and blocking findings are split once in a named phase object.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, final
 from collections.abc import Callable
 
 from lawvm.core.effect_lifecycle import (
@@ -35,10 +35,12 @@ from lawvm.finland.amendment_payload_lookup import (
 )
 from lawvm.finland.metadata import FinlandOperativeClauseSelection
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.statute import ReplayState
 from lawvm.finland.temporal_rewrites import _normalize_frontend_temporal_events
 
 if TYPE_CHECKING:
     from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
+    from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
     from lawvm.finland.parser_denominator_receiving_check import FinlandParserDenominatorReceivingAgreement
 
 @dataclass(frozen=True, slots=True)
@@ -58,13 +60,27 @@ class FrontendNormalizationResult:
     inline_attachment_payload_refusals: tuple[InlineAttachmentPayloadRefusal, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ParserPartitionDescendantContext:
+    affected_work_id: str
+    base_ir: IRNode = field(repr=False)
+    live_ir: IRNode = field(repr=False)
+    live_revision: int
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FrontendNormalizationCapture:
     """The normalizer's own ordered commitments, retained separately from an offer."""
 
     original_product: _LegalOperationProduct
     operation_occurrences: tuple[LegalOperation | AmendmentOp, ...]
     operation_value_roots: tuple[str, ...]
+    source_slot: FinlandParentSourcePlanSlot | None
+    source_revision: SourceWitnessRecord | None
+    affecting_work_id: str
+    context: ParserPartitionDescendantContext
 
 
 @dataclass(slots=True)
@@ -85,8 +101,20 @@ class ProcessFrontendNormalizationContext:
     source_revision: SourceWitnessRecord | None = None
     checked_clause: FinlandParserDenominatorReceivingAgreement | None = None
     normalization_capture_out: list[FrontendNormalizationCapture] | None = None
+    partition_context: ParserPartitionDescendantContext | None = None
+    source_slot: FinlandParentSourcePlanSlot | None = None
 
     def run(self) -> FrontendNormalizationResult:
+        capture_out = self.normalization_capture_out
+        context = self.partition_context
+        if capture_out is not None and (
+            type(context) is not ParserPartitionDescendantContext
+            or type(self.state) is not ReplayState
+            or context.base_ir is not self.base_ir
+            or context.live_ir is not self.state.ir
+            or context.live_revision != self.state.revision
+        ):
+            raise TypeError("normalization capture requires the actual input context")
         original_legal_operation_products: list[_LegalOperationProduct] = []
         inline_attachment_payloads: tuple[InlineAttachmentPayloadResult, ...] = ()
         compile_ops = self.normalize_and_compile_ops
@@ -156,12 +184,16 @@ class ProcessFrontendNormalizationContext:
         normalized_ops = tuple(phase_result.output)
         original_product = original_legal_operation_products[0]
         operation_value_roots = tuple(_amendment_op_value_root(op) for op in normalized_ops)
-        if self.normalization_capture_out is not None:
-            self.normalization_capture_out.append(
+        if capture_out is not None and context is not None:
+            capture_out.append(
                 FrontendNormalizationCapture(
                     original_product=original_product,
                     operation_occurrences=tuple(op.lo if op.lo is not None else op for op in normalized_ops),
                     operation_value_roots=operation_value_roots,
+                    source_slot=self.source_slot,
+                    source_revision=self.source_revision,
+                    affecting_work_id=self.amendment_id,
+                    context=context,
                 )
             )
         return FrontendNormalizationResult(

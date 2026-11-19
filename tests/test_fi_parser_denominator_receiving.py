@@ -31,6 +31,7 @@ from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.stage_result import StageResult
 from lawvm.finland import process_acquisition, process_pipeline
 from lawvm.finland.apply_events import ApplyMutationEvent
+from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.effect_lowering import UNSUPPORTED_META_CLAUSE_RULE_ID
 from lawvm.finland.fi_candidate_account import FiCandidateAccountRejection
@@ -110,6 +111,7 @@ from lawvm.finland.parser_operation_partition_check import (
 )
 from lawvm.finland.process_call import resolve_process_amendment_call
 from lawvm.finland.process_frontend_normalization import (
+    FrontendNormalizationCapture,
     FrontendNormalizationResult,
     ProcessFrontendNormalizationContext,
 )
@@ -328,6 +330,8 @@ def _run_process(
     draft_authorization_assessments_out: list[Any] | None = None,
     draft_repeated_shadows_out: list[Any] | None = None,
     state: ReplayState | None = None,
+    parent_source_slot: FinlandParentSourcePlanSlot | None = None,
+    normalization_capture_out: list[FrontendNormalizationCapture] | None = None,
 ) -> _ProcessRun:
     corpus = get_corpus()
     parent_xml = corpus.read_source(parent_id)
@@ -365,6 +369,7 @@ def _run_process(
             draft_authorization_assessments_out
         ),
         draft_repeated_shadows_out=draft_repeated_shadows_out,
+        normalization_capture_out=normalization_capture_out,
     )
     from lawvm.finland.compiler_source_selection.construct_process_handoff import (
         construct_selected_compiler_source_process_handoff,
@@ -391,6 +396,8 @@ def _run_process(
             ),
             compiler_source_handoff=handoff,
             explicit_outside_selected_family_compatibility=handoff is None,
+            parent_source_slot=parent_source_slot,
+            retain_history_composition_process_evidence=parent_source_slot is not None,
         ),
         sinks,
     )
@@ -928,7 +935,7 @@ def test_partition_refuses_coherent_wrong_descendant_scope(
     assert not run.surface.legal_operations and not run.surface.mutation_events
 
 
-@pytest.mark.parametrize("offer", ("marked", "metadata_free", "selector_only"))
+@pytest.mark.parametrize("offer", ("marked", "metadata_free", "selector_only", "replacement_capture"))
 def test_outside_forwarding_refuses_wrong_chapter_only_descendant_scope(
     monkeypatch: pytest.MonkeyPatch, offer: str,
 ) -> None:
@@ -977,6 +984,36 @@ def test_outside_forwarding_refuses_wrong_chapter_only_descendant_scope(
         pytest.fail("process invoked apply after receiving the wrong chapter offer")
 
     monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", alter_scope)
+    if offer == "replacement_capture":
+        from lawvm.finland.parser_operation_partition import ParserOperationPartitionProposal
+        from lawvm.finland.parser_operation_partition_check import (
+            ParserOperationPartitionInputs,
+            ParserOperationPartitionResult,
+        )
+
+        check = process_pipeline.check_parser_operation_partition
+
+        def substitute_capture(
+            *,
+            inputs: ParserOperationPartitionInputs,
+            proposal: ParserOperationPartitionProposal,
+            producer_capture: FrontendNormalizationCapture | None,
+        ) -> ParserOperationPartitionResult:
+            assert producer_capture is not None and inputs.normalization_capture is producer_capture
+            (op,) = inputs.normalization.ops
+            assert op.lo is not None
+            offered_capture = dataclasses.replace(
+                producer_capture,
+                operation_occurrences=(op.lo,),
+                operation_value_roots=inputs.normalization.normalized_operation_value_roots,
+            )
+            return check(
+                inputs=dataclasses.replace(inputs, normalization_capture=offered_capture),
+                proposal=proposal,
+                producer_capture=producer_capture,
+            )
+
+        monkeypatch.setattr(process_pipeline, "check_parser_operation_partition", substitute_capture)
     monkeypatch.setattr(process_pipeline, "_apply_ops_to_tree_typed", forbidden_apply)
     run = _run_process("2022/1313", "2004/1287", strict_profile=strict)
     result = run.surface.result
@@ -1037,6 +1074,104 @@ def test_outside_scope_witness_does_not_transfer_to_equal_occurrence(
     assert finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
     assert finding.subject == "normalized_operations[0]"
     assert not run.surface.legal_operations and not run.surface.mutation_events
+
+
+def test_outside_ordinary_scope_recheck_needs_this_attempts_normalizer_capture() -> None:
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+
+    slot = FinlandParentSourcePlanSlot(
+        source_work_id="2018/1359",
+        order_index=0,
+        source_parent_id="2004/1287",
+        effective_date="2019-01-01",
+        edge_kind="oracle_amendedBy",
+        source_formula_request=None,
+    )
+    captures: list[FrontendNormalizationCapture] = []
+    run = _run_process(
+        slot.source_work_id, slot.source_parent_id,
+        parent_source_slot=slot, normalization_capture_out=captures,
+    )
+    (capture,) = captures
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (agreement,) = result.parser_operation_partition_results
+    assert type(agreement) is ParserOperationOutsideFamilyAgreement
+    evidence = agreement.evidence
+    assert evidence.inputs.normalization_capture is capture
+    assert agreement.original_operations[0].target == LegalAddress(path=(("section", "21"),))
+    operation = agreement.normalized_operations[0].lo
+    assert operation is not None
+    assert operation.target == LegalAddress(path=(("chapter", "3"), ("section", "21")))
+    assert BASE_UNIQUE_DESCENDANT_SCOPE_TAG not in operation.provenance_tags
+
+    other_captures: list[FrontendNormalizationCapture] = []
+    _run_process(
+        slot.source_work_id, slot.source_parent_id,
+        parent_source_slot=slot, normalization_capture_out=other_captures,
+    )
+    (wrong_attempt,) = other_captures
+    assert wrong_attempt.source_slot is slot
+    assert wrong_attempt.source_revision == capture.source_revision
+    assert wrong_attempt.operation_value_roots == capture.operation_value_roots
+    assert wrong_attempt.original_product is not capture.original_product
+
+    context = capture.context
+    base = ImmutableIRStateSnapshot(exclusively_owned_root=context.base_ir)
+    live = ImmutableIRStateSnapshot(exclusively_owned_root=context.live_ir)
+    for expected in (capture, None, wrong_attempt):
+        fresh = recheck_parser_operation_partition(
+            evidence, base_state=base, input_state=live, input_revision=context.live_revision,
+            source_slot=slot, producer_capture=expected,
+        )
+        if expected is capture:
+            assert type(fresh) is ParserOperationOutsideFamilyAgreement
+        else:
+            assert type(fresh) is ParserOperationPartitionDisagreement
+            assert (fresh.findings[0].code, fresh.findings[0].subject) == (
+                ParserOperationPartitionCheckCode.NORMALIZED_OPERATION, "normalized_operations[0]",
+            )
+
+
+def test_outside_unscoped_output_without_original_occurrence_needs_capture() -> None:
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+
+    captures: list[FrontendNormalizationCapture] = []
+    run = _run_process("2020/326", "2020/87", normalization_capture_out=captures)
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (agreement,) = result.parser_operation_partition_results
+    assert type(agreement) is ParserOperationOutsideFamilyAgreement
+    (honest,) = agreement.normalized_operations
+    assert honest.lo is not None
+    assert honest.lo.target == LegalAddress(path=(("section", "4"), ("subsection", "2")))
+    offered = copy.copy(honest)
+    offered.lo = dataclasses.replace(honest.lo, sequence=honest.lo.sequence + 1)
+    assert all(op.sequence != offered.lo.sequence for op in agreement.original_operations)
+
+    evidence = agreement.evidence
+    stage = dataclasses.replace(
+        evidence.inputs.normalization,
+        ops=(offered,), normalized_operation_value_roots=(_amendment_op_value_root(offered),),
+    )
+    offered_evidence = dataclasses.replace(
+        evidence,
+        inputs=dataclasses.replace(evidence.inputs, normalization=stage, normalization_capture=None),
+        proposal=dataclasses.replace(evidence.proposal, normalized_operations=stage.ops),
+    )
+    (capture,) = captures
+    context = capture.context
+    refused = recheck_parser_operation_partition(
+        offered_evidence,
+        base_state=ImmutableIRStateSnapshot(exclusively_owned_root=context.base_ir),
+        input_state=ImmutableIRStateSnapshot(exclusively_owned_root=context.live_ir),
+        input_revision=context.live_revision,
+    )
+    assert type(refused) is ParserOperationPartitionDisagreement
+    (finding,) = refused.findings
+    assert (finding.code, finding.subject) == (
+        ParserOperationPartitionCheckCode.NORMALIZED_OPERATION, "normalized_operations[0]",
+    )
 
 
 def test_partition_refuses_changed_selector_on_cited_scope(

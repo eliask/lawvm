@@ -6,7 +6,7 @@ neither parse nor lower ClauseAST again and grant no replay authority.
 
 import hashlib
 from copy import copy
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import TYPE_CHECKING, ClassVar, cast, final
 
@@ -116,6 +116,7 @@ from lawvm.finland.parser_operation_partition import (
 from lawvm.finland.process_frontend_normalization import (
     FrontendNormalizationCapture,
     FrontendNormalizationResult,
+    ParserPartitionDescendantContext,
 )
 from lawvm.finland.scope import BASE_UNIQUE_DESCENDANT_SCOPE_TAG, base_live_descendant_scope_steps
 from lawvm.finland.source_verb import SourceVerb
@@ -123,6 +124,7 @@ from lawvm.finland.statute import ReplayState
 
 if TYPE_CHECKING:
     from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
+    from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
 
 _ORDINARY_OUTSIDE_PARTITION_REASONS = frozenset({
     FinlandExactWholeSectionReplaceOutsideReason.SCOPED_SECTION,
@@ -459,15 +461,6 @@ PARSER_OPERATION_PARTITION_RULE_ID = "fi.parser_operation_partition.v1"
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class ParserPartitionDescendantContext:
-    affected_work_id: str
-    base_ir: IRNode = field(repr=False)
-    live_ir: IRNode = field(repr=False)
-    live_revision: int
-
-
-@final
-@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ParserOperationPartitionInputs:
     parse_result: ClauseParseResult
     normalization: FrontendNormalizationResult
@@ -624,8 +617,10 @@ def recheck_parser_operation_partition(
     base_state: ImmutableIRStateSnapshot,
     input_state: ImmutableIRStateSnapshot,
     input_revision: int,
+    source_slot: FinlandParentSourcePlanSlot | None = None,
+    producer_capture: FrontendNormalizationCapture | None = None,
 ) -> ParserOperationPartitionResult | None:
-    """Reconstruct with scope operands joined to the parent's own state witnesses."""
+    """Reconstruct using caller-held state and, when needed, producer custody."""
     inputs = evidence.inputs
     context = inputs.descendant_context
     if context is not None:
@@ -641,7 +636,16 @@ def recheck_parser_operation_partition(
                 return None
         except (TypeError, IRStateSnapshotError):
             return None
-    return check_parser_operation_partition(inputs=inputs, proposal=evidence.proposal)
+    if type(producer_capture) is FrontendNormalizationCapture and (
+        source_slot is None
+        or producer_capture.source_slot is not source_slot
+        or source_slot.source_work_id != inputs.affecting_work_id
+        or source_slot.source_parent_id != inputs.affected_work_id
+    ):
+        producer_capture = None
+    return check_parser_operation_partition(
+        inputs=inputs, proposal=evidence.proposal, producer_capture=producer_capture,
+    )
 
 
 def _same_references[T](left: tuple[T, ...], right: tuple[T, ...]) -> bool:
@@ -1322,6 +1326,7 @@ def check_parser_operation_partition(
     *,
     inputs: ParserOperationPartitionInputs,
     proposal: ParserOperationPartitionProposal,
+    producer_capture: FrontendNormalizationCapture | None = None,
 ) -> ParserOperationPartitionResult:
     """Admit only source-accounted correspondence, not mutation authority."""
     if type(inputs) is not ParserOperationPartitionInputs:
@@ -1593,17 +1598,23 @@ def check_parser_operation_partition(
         has_scoped_original = any(
             kind in _PART_CHAPTER_KINDS for op in original for kind, _ in op.target.path
         )
-        capture = inputs.normalization_capture
         witness = (
-            capture
-            if type(capture) is FrontendNormalizationCapture
-            and capture.original_product is original_check.product
-            and type(capture.operation_occurrences) is tuple
-            and type(capture.operation_value_roots) is tuple
-            and len(capture.operation_occurrences) == len(normalized)
-            and len(capture.operation_value_roots) == len(normalized)
+            producer_capture
+            if type(producer_capture) is FrontendNormalizationCapture
+            and producer_capture is inputs.normalization_capture
+            and producer_capture.original_product is original_check.product
+            and producer_capture.source_revision is not None
+            and producer_capture.source_revision is inputs.source_revision
+            and producer_capture.affecting_work_id == inputs.affecting_work_id
+            and producer_capture.context is context
+            and scope_state is not None
+            and type(producer_capture.operation_occurrences) is tuple
+            and type(producer_capture.operation_value_roots) is tuple
+            and len(producer_capture.operation_occurrences) == len(normalized)
+            and len(producer_capture.operation_value_roots) == len(normalized)
             else None
         )
+        normalization_witness_used = False
         for index, after in enumerate(normalized):
             lo = after.lo
             offered_target = lo.target if lo is not None else None
@@ -1629,19 +1640,16 @@ def check_parser_operation_partition(
                         and after.target_selector == TargetSelectorCodecV1.from_legacy(_lo_target_record(before))
                     ):
                         continue
-                elif not scoped and capture is None:
-                    continue
                 # Existing ordinary normalization rules can add or remove
                 # scope and can produce output without a one-to-one LO join.
                 # Their own exact output occurrence must account for the delta.
                 if (
                     witness is not None
                     and witness.operation_occurrences[index] is (lo if lo is not None else after)
-                    and type(witness.operation_value_roots[index]) is str
                     and witness.operation_value_roots[index] == captured_roots[index]
-                    and (not scoped or scope_state is not None)
                 ):
-                    scope_context_used |= scoped
+                    normalization_witness_used = True
+                    scope_context_used = True
                     continue
             steps = descendant_steps(before) if before is not None else None
             if before is not None and steps is not None and lo is not None:
@@ -1665,7 +1673,7 @@ def check_parser_operation_partition(
             elif before is not None:
                 expected = f"original target {before.target} has no checked explanation for the offered scope"
             else:
-                expected = "the offered scope has no exact original occurrence or checked normalization witness"
+                expected = "the offer has no exact original occurrence or checked normalization witness"
             offered_path = "/".join(
                 f"{step.kind}:{step.label}"
                 for step in (*after.target_selector.scope.path, *after.target_selector.relative_path)
@@ -1674,6 +1682,18 @@ def check_parser_operation_partition(
                 ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
                 f"normalized_operations[{index}]",
                 f"{expected}. Offered target {offered_target}, selector {offered_path}",
+            )
+        if not findings and normalization_witness_used and witness is not None and (
+            not _same_references(
+                witness.operation_occurrences,
+                tuple(op.lo if op.lo is not None else op for op in normalized),
+            )
+            or witness.operation_value_roots != captured_roots
+        ):
+            reject(
+                ParserOperationPartitionCheckCode.NORMALIZED_CAPTURE,
+                "normalized_operations",
+                "ordered occurrences or value roots differ from the producer's normalization capture",
             )
         if findings:
             return disagreement()

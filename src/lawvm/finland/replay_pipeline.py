@@ -9,6 +9,7 @@ from collections.abc import Callable
 from lxml import etree
 
 if TYPE_CHECKING:
+    from lawvm.finland.process_frontend_normalization import FrontendNormalizationCapture
     from lawvm.finland.source_revision_physical_occurrence import (
         FinlandSourceFormulaOccurrenceAccount,
     )
@@ -453,6 +454,7 @@ class ReplaySignalBuffers:
     fi_creation_canonical_members: list["FiCreationCanonicalMember"]
     fi_creation_capture_enabled: bool
     parent_source_population: "FinlandParentSourcePopulation | None"
+    parent_normalization_captures: list[FrontendNormalizationCapture | None]
     parent_source_terminals: list["FinlandParentSourceProcessTerminal"]
     parent_pre_process_state: "ImmutableIRStateSnapshot | None"
     parent_pre_process_revision: int | None
@@ -508,6 +510,7 @@ class ReplaySignalBuffers:
             fi_creation_canonical_members=[],
             fi_creation_capture_enabled=False,
             parent_source_population=None,
+            parent_normalization_captures=[],
             parent_source_terminals=[],
             parent_pre_process_state=None,
             parent_pre_process_revision=None,
@@ -591,6 +594,7 @@ class ReplaySignalBuffers:
             fi_creation_observations=[],
             fi_creation_canonical_members=[],
             parent_source_population=None,
+            parent_normalization_captures=[],
             parent_source_terminals=[],
             parent_pre_process_state=None,
             parent_pre_process_revision=None,
@@ -659,6 +663,7 @@ class ReplaySignalBuffers:
             "FinlandSourceFormulaOccurrenceResult"
         ] | None = None,
         parser_operation_partition_results_out: list["FinlandSourcePartitionResult"] | None = None,
+        normalization_capture_out: list[FrontendNormalizationCapture] | None = None,
         fi_creation_observations_out: list["FiCreationApplyObservation"] | None = None,
         fi_creation_canonical_members_out: list["FiCreationCanonicalMember"] | None = None,
     ) -> ProcessAmendmentSinks:
@@ -759,6 +764,7 @@ class ReplaySignalBuffers:
                 else None
             ),
             parser_operation_partition_results_out=parser_operation_partition_results_out,
+            normalization_capture_out=normalization_capture_out,
         )
 
 
@@ -1670,6 +1676,7 @@ def _influence_only_original_custody_populations_join(
     base_state: ImmutableIRStateSnapshot,
     input_state: ImmutableIRStateSnapshot,
     input_revision: int,
+    producer_capture: FrontendNormalizationCapture | None = None,
     source_compilation_history_account: (
         "TimelineCheckedTransitionHistoryInputAccount | None"
     ) = None,
@@ -1864,6 +1871,7 @@ def _influence_only_original_custody_populations_join(
     if type(retained) is ParserOperationOutsideFamilyAgreement:
         fresh = recheck_parser_operation_partition(
             retained.evidence, base_state=base_state, input_state=input_state, input_revision=input_revision,
+            source_slot=parent_slot, producer_capture=producer_capture,
         )
         if type(fresh) is not ParserOperationOutsideFamilyAgreement:
             return False
@@ -1932,6 +1940,7 @@ def _original_process_custody_admits_influence_only_absence(
     ],
     original_process_result: "FinlandProcessPhaseResult | None",
     parent_slot: "FinlandParentSourcePlanSlot",
+    producer_capture: FrontendNormalizationCapture | None,
     source_compilation_history_account: (
         "TimelineCheckedTransitionHistoryInputAccount | None"
     ),
@@ -1965,6 +1974,7 @@ def _original_process_custody_admits_influence_only_absence(
         source_formula_occurrence_results=source_formula_occurrence_results,
         original_process_result=original_process_result,
         parent_slot=parent_slot,
+        producer_capture=producer_capture,
         base_state=base_state,
         input_state=input_state,
         input_revision=input_revision,
@@ -2199,11 +2209,13 @@ def execute_replay_plan(
     if initial_population is not None:
         if (
             signals.parent_source_population is not None
+            or signals.parent_normalization_captures
             or signals.parent_source_terminals
             or signals.parent_finalization_observation is not None
         ):
             raise ValueError("parent receiving buffers already contain another run")
         signals.parent_source_population = initial_population
+        signals.parent_normalization_captures.extend([None] * len(initial_population.source_slots))
     correction = plan.base_source_correction
     if correction is not None and correction.evidence is not None:
         applied = correction.disposition is BaseSourceCorrectionDisposition.APPLIED
@@ -2797,6 +2809,7 @@ def execute_replay_plan(
                 source_formula_occurrence_results=source_formula_results,
                 original_process_result=original_process_result,
                 parent_slot=slot,
+                producer_capture=signals.parent_normalization_captures[slot.order_index],
                 source_compilation_history_account=source_compilation_account,
                 input_state=input_state,
                 input_revision=input_revision,
@@ -2873,6 +2886,9 @@ def execute_replay_plan(
         ) = [] if parent_slot is not None else None
         parent_source_formula_results_transferred = False
         parent_source_parser_partition_sink: list["FinlandSourcePartitionResult"] | None = (
+            [] if parent_slot is not None else None
+        )
+        normalization_captures: list[FrontendNormalizationCapture] | None = (
             [] if parent_slot is not None else None
         )
 
@@ -3138,6 +3154,7 @@ def execute_replay_plan(
                     parent_source_formula_result_sink
                 ),
                 parser_operation_partition_results_out=parent_source_parser_partition_sink,
+                normalization_capture_out=normalization_captures,
             )
 
         # Every actual process call on a planned slot is captured here before
@@ -3193,6 +3210,8 @@ def execute_replay_plan(
             return result
 
         _pm_result = invoke_amendment_process()
+        if parent_slot is not None and normalization_captures is not None and len(normalization_captures) == 1:
+            signals.parent_normalization_captures[parent_slot.order_index] = normalization_captures[0]
         if type(_pm_result) is FinlandProcessPhaseResult:
             signals.checked_transition_history_expectations.extend(
                 _pm_result.expected_source_waves

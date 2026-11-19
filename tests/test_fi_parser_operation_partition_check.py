@@ -27,6 +27,7 @@ from lawvm.finland.parser_operation_partition_check import (
     _admit_known_chapter_scope_enrichment,
     check_original_legal_operation_product,
 )
+from lawvm.finland.process_frontend_normalization import FrontendNormalizationCapture
 
 _TEXT = "muutetaan asetuksen (127/2023) 3 ja 4 § seuraavasti:"
 
@@ -166,8 +167,11 @@ def test_real_non_section_outside_residual_preserves_ordinary_insert(
     results: list[ParserOperationPartitionResult] = []
     real_check = process_pipeline.check_parser_operation_partition
 
-    def capture(*, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal) -> ParserOperationPartitionResult:
-        result = real_check(inputs=inputs, proposal=proposal)
+    def capture(
+        *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal,
+        producer_capture: FrontendNormalizationCapture | None,
+    ) -> ParserOperationPartitionResult:
+        result = real_check(inputs=inputs, proposal=proposal, producer_capture=producer_capture)
         results.append(result)
         return result
 
@@ -466,9 +470,10 @@ def test_partition_runs_on_actual_ordinary_process(
     real_check = process_pipeline.check_parser_operation_partition
 
     def capture_partition(
-        *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal
+        *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal,
+        producer_capture: FrontendNormalizationCapture | None,
     ) -> ParserOperationPartitionResult:
-        result = real_check(inputs=inputs, proposal=proposal)
+        result = real_check(inputs=inputs, proposal=proposal, producer_capture=producer_capture)
         results.append(result)
         return result
 
@@ -509,11 +514,16 @@ def test_partition_rechecks_coherently_regrouped_normalized_mutations(
 
     inputs_seen: list[ParserOperationPartitionInputs] = []
 
-    def capture(*, inputs: ParserOperationPartitionInputs, proposal: object) -> ParserOperationPartitionResult:
+    def capture(
+        *, inputs: ParserOperationPartitionInputs, proposal: object,
+        producer_capture: FrontendNormalizationCapture | None,
+    ) -> ParserOperationPartitionResult:
         from lawvm.finland.parser_operation_partition import ParserOperationPartitionProposal
 
         assert type(proposal) is ParserOperationPartitionProposal
-        result = check_parser_operation_partition(inputs=inputs, proposal=proposal)
+        result = check_parser_operation_partition(
+            inputs=inputs, proposal=proposal, producer_capture=producer_capture,
+        )
         assert type(result) in (
             ParserOperationPartitionAgreement,
             ParserOperationOutsideFamilyAgreement,
@@ -1054,9 +1064,10 @@ def test_real_outside_continuation_consumed_population_uses_outside_handoff(
     real_check = process_pipeline.check_parser_operation_partition
 
     def capture(
-        *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal
+        *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal,
+        producer_capture: FrontendNormalizationCapture | None,
     ) -> ParserOperationPartitionResult:
-        result = real_check(inputs=inputs, proposal=proposal)
+        result = real_check(inputs=inputs, proposal=proposal, producer_capture=producer_capture)
         results.append(result)
         return result
 
@@ -1193,9 +1204,10 @@ def test_real_outside_selection_withheld_population_uses_outside_handoff(
     real_check = process_pipeline.check_parser_operation_partition
 
     def capture(
-        *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal
+        *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal,
+        producer_capture: FrontendNormalizationCapture | None,
     ) -> ParserOperationPartitionResult:
-        result = real_check(inputs=inputs, proposal=proposal)
+        result = real_check(inputs=inputs, proposal=proposal, producer_capture=producer_capture)
         results.append(result)
         return result
 

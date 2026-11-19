@@ -1997,9 +1997,8 @@ def parent_candidate_outside_ordinary_composition_eligible(
         if terminal.terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED:
             if not _finland_parent_influence_only_source_negative_is_proven(
                 terminal,
-                parent_id=expected_population.parent_id,
+                expected_population=expected_population,
                 parent_slot=slot,
-                base_state=expected_population.initial_state,
             ):
                 return False
             if not has_positive_account:
@@ -2045,9 +2044,8 @@ def _parent_outside_ordinary_per_source_outside_proofs_hold(
         elif terminal.terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED:
             if not _finland_parent_influence_only_source_negative_is_proven(
                 terminal,
-                parent_id=expected_population.parent_id,
+                expected_population=expected_population,
                 parent_slot=slot,
-                base_state=expected_population.initial_state,
             ):
                 return False
     return not findings
@@ -2067,9 +2065,8 @@ def _check_parent_outside_ordinary_retained_accounts(
         if terminal.terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED:
             if not _finland_parent_influence_only_source_negative_is_proven(
                 terminal,
-                parent_id=expected_population.parent_id,
+                expected_population=expected_population,
                 parent_slot=slot,
-                base_state=expected_population.initial_state,
             ):
                 _append_parent_receiving_finding(
                     findings,
@@ -2118,9 +2115,8 @@ def _check_parent_outside_ordinary_retained_accounts(
             )
         if _finland_parent_influence_only_source_negative_is_proven(
             terminal,
-            parent_id=expected_population.parent_id,
+            expected_population=expected_population,
             parent_slot=slot,
-            base_state=expected_population.initial_state,
         ):
             influence_only_unresolved += 1
     if influence_only_unresolved > 1:
@@ -2307,9 +2303,8 @@ def _check_parent_population_and_initial_state(
 def _finland_parent_influence_only_source_negative_is_proven(
     terminal: FinlandParentSourceProcessTerminal,
     *,
-    parent_id: str,
+    expected_population: FinlandParentSourcePopulation,
     parent_slot: FinlandParentSourcePlanSlot,
-    base_state: ImmutableIRStateSnapshot,
 ) -> bool:
     """Prove FI influence-only source-negative custody without a checked wave.
 
@@ -2328,7 +2323,7 @@ def _finland_parent_influence_only_source_negative_is_proven(
         return False
     if parent_slot.source_work_id != terminal.source_work_id:
         return False
-    if parent_slot.source_parent_id != parent_id:
+    if parent_slot.source_parent_id != expected_population.parent_id:
         return False
     if terminal.terminal_kind is not FinlandParentSourceTerminalKind.UNRESOLVED:
         return False
@@ -2338,7 +2333,7 @@ def _finland_parent_influence_only_source_negative_is_proven(
         or type(account) is not TimelineCheckedTransitionHistoryInputAccount
         or account.influence_count < 1
         or account.source_compilation_provenance is None
-        or account.affected_work_id != parent_id
+        or account.affected_work_id != expected_population.parent_id
         or account.affecting_work_id != terminal.source_work_id
     ):
         return False
@@ -2382,9 +2377,10 @@ def _finland_parent_influence_only_source_negative_is_proven(
         source_formula_occurrence_results=terminal.source_formula_occurrence_results,
         original_process_result=terminal.original_process_result,
         parent_slot=parent_slot,
-        base_state=base_state,
+        base_state=expected_population.initial_state,
         input_state=terminal.input_state,
         input_revision=terminal.input_revision,
+        producer_capture=expected_population.normalization_capture_for(parent_slot),
         source_compilation_history_account=account,
     )
 
@@ -2432,9 +2428,8 @@ def _check_parent_source_input_chain(
         )
     influence_only = _finland_parent_influence_only_source_negative_is_proven(
         terminal,
-        parent_id=expected_population.parent_id,
+        expected_population=expected_population,
         parent_slot=slot,
-        base_state=expected_population.initial_state,
     )
     if terminal.terminal_kind in {
         FinlandParentSourceTerminalKind.UNAVAILABLE,
@@ -3349,6 +3344,8 @@ def _check_parent_outside_source_proofs(
         base_state=expected_population.initial_state,
         input_state=terminal.input_state,
         input_revision=terminal.input_revision,
+        source_slot=slot,
+        producer_capture=expected_population.normalization_capture_for(slot),
     )
     if type(fresh) is ParserOperationPartitionAgreement:
         _append_parent_receiving_finding(
@@ -7914,6 +7911,10 @@ def check_finland_parent_neutral_original_copy(
                 else:
                     retained = rows[0]
                     inputs = retained.evidence.inputs
+                    slot = (
+                        expected_population.source_slots[index]
+                        if index < len(expected_population.source_slots) else None
+                    )
                     if (
                         inputs.affected_work_id != expected_population.parent_id
                         or inputs.affecting_work_id != original.source_work_id
@@ -7924,6 +7925,11 @@ def check_finland_parent_neutral_original_copy(
                         base_state=expected_population.initial_state,
                         input_state=original.input_state,
                         input_revision=original.input_revision,
+                        source_slot=slot,
+                        producer_capture=(
+                            expected_population.normalization_capture_for(slot)
+                            if slot is not None else None
+                        ),
                     )
                     if type(fresh) is ParserOperationOutsideFamilyAgreement and type(retained) is ParserOperationOutsideFamilyAgreement:
                         if original.terminal_kind is FinlandParentSourceTerminalKind.CHECKED:
