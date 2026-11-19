@@ -134,6 +134,7 @@ from lawvm.finland.process_frontend_normalization import (
 from lawvm.finland.scope import (
     BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
     _master_has_section_in_chapter,
+    _unique_base_live_descendant_scope,
     _unique_base_section_scope,
     base_live_descendant_scope_steps,
 )
@@ -937,6 +938,32 @@ def _partition_source(
     )
 
 
+def _partition_conversion(
+    inputs: ParserOperationPartitionInputs,
+    before: LegalOperation,
+    parser_evidence: ClauseParserEvidenceTape,
+    original_index: int,
+) -> AmendmentOp | None:
+    if not before.target.path:
+        return None
+    converted = AmendmentOp.from_lo(replace(
+        before, source=_partition_source(inputs, before, parser_evidence),
+    ), original_index)
+    if len(converted) != 1:
+        return None
+    (expected,) = converted
+    lo = expected.lo
+    if lo is None or lo.target != before.target:
+        return None
+    return replace(
+        expected,
+        source_statute=inputs.affecting_work_id,
+        source_issue_date=inputs.metadata.source_issue_date,
+        source_title=inputs.metadata.source_title,
+        is_temporary=(lo.source is not None and bool(lo.source.expires)),
+    )
+
+
 _BASE_UNIQUE_SECTION_SCOPE_TAG = "chapter_scope_from_base_unique_section"
 _CARRY_FORWARD_SCOPE_TAG = "chapter_scope_carry_forward"
 _LETTER_SUFFIX_STEM_HOST_SCOPE_TAG = "chapter_scope_from_letter_suffix_stem_host"
@@ -993,6 +1020,15 @@ def _has_part_chapter_scope(target: LegalAddress | None, selector: TargetSelecto
     )
 
 
+def _is_unscoped_child_insert(operation: LegalOperation) -> bool:
+    path = operation.target.path
+    return (
+        operation.action is StructuralAction.INSERT
+        and len(path) > 1 and path[0][0] == "section"
+        and not any(kind in _PART_CHAPTER_KINDS for kind, _ in path)
+    )
+
+
 def _admit_named_chapter_scope_enrichment(
     *,
     expected: AmendmentOp,
@@ -1000,7 +1036,7 @@ def _admit_named_chapter_scope_enrichment(
     after: AmendmentOp,
     tag: str,
     source: ScopeResolutionSource,
-    descendant_scope: tuple[tuple[str, str], ...] | None = None,
+    proven_scope: tuple[tuple[str, str], ...] | None = None,
     require_lo_scope_confidence: bool = True,
     require_op_scope: bool = True,
     require_lo_provenance_tag: bool = True,
@@ -1014,9 +1050,8 @@ def _admit_named_chapter_scope_enrichment(
     The first lowering can know a section only by label.  The scope resolver
     may later add the unique immutable-base or carry-forward chapter for that
     section.  This admission checks the complete delta: one chapter segment
-    inserted before the section, or (only for the qualified immutable-base
-    descendant family) one part followed by one chapter inserted before the
-    section.  The exact tag and typed witness remain required.  Any other
+    inserted before the section, or scope steps supplied by the caller's
+    base/live proof. The exact tag and typed witness remain required. Any other
     target, tag, confidence, or payload change remains a disagreement.
     """
 
@@ -1034,10 +1069,10 @@ def _admit_named_chapter_scope_enrichment(
     section_index = section_positions[0]
     if after_path[:section_index] != before_path[:section_index]:
         return None
-    if tag == BASE_UNIQUE_DESCENDANT_SCOPE_TAG:
-        if descendant_scope is None:
-            return None
-        inserted_steps = descendant_scope
+    if proven_scope is not None:
+        inserted_steps = proven_scope
+    elif tag == BASE_UNIQUE_DESCENDANT_SCOPE_TAG:
+        return None
     elif (
         len(after_path) == len(before_path) + 1
         and after_path[section_index][0] == "chapter"
@@ -1249,6 +1284,18 @@ def _claims_heading_replace(before: LegalOperation | None, after: AmendmentOp) -
     )
 
 
+def _binds_checked_source_revision(
+    inputs: ParserOperationPartitionInputs, receiving: FinlandParserDenominatorReceivingAgreement,
+) -> bool:
+    revision = inputs.source_revision
+    return (
+        type(revision) is SourceWitnessRecord
+        and not revision.residuals
+        and revision.source_record.logical_key == inputs.affecting_work_id
+        and revision.manifestation.raw_witness_hash == f"sha256:{receiving.relation.source_xml_hash}"
+    )
+
+
 def _heading_normalization_disagreement(
     *,
     before: LegalOperation,
@@ -1282,13 +1329,9 @@ def _heading_normalization_disagreement(
         return "the heading offer does not retain the original occurrence and payload"
     selection = receiving.relation.selection
     parse_facts = receiving.relation.parse_facts
-    revision = inputs.source_revision
     if (
         type(parse_facts) is not FinlandParserDenominatorParseFacts
-        or type(revision) is not SourceWitnessRecord
-        or revision.residuals
-        or revision.source_record.logical_key != inputs.affecting_work_id
-        or revision.manifestation.raw_witness_hash != f"sha256:{receiving.relation.source_xml_hash}"
+        or not _binds_checked_source_revision(inputs, receiving)
     ):
         return "the heading evidence does not bind the checked clause and acquired revision"
     citation_text = parse_facts.normalized_parser_text
@@ -1335,24 +1378,13 @@ def _heading_normalization_disagreement(
     if after.target_version_statute_id != cited_id or lo.target_version_dependency is not None:
         return "the offered predecessor citation differs from the checked heading citation"
 
-    converted = AmendmentOp.from_lo(replace(
-        before,
-        source=_partition_source(inputs, before, parser_evidence),
-    ), original_index)
-    if len(converted) != 1 or converted[0].lo is None or converted[0].lo.target != target:
+    expected = _partition_conversion(inputs, before, parser_evidence, original_index)
+    if expected is None:
         return "the original heading does not have a single address-preserving conversion"
-    expected = converted[0]
     _preserve_explicit_heading_replace(expected)
     expected_lo = expected.lo
     assert expected_lo is not None
-    expected = replace(
-        expected,
-        source_statute=inputs.affecting_work_id,
-        source_issue_date=inputs.metadata.source_issue_date,
-        source_title=inputs.metadata.source_title,
-        is_temporary=(expected_lo.source is not None and bool(expected_lo.source.expires)),
-        target_version_statute_id=cited_id,
-    )
+    expected.target_version_statute_id = cited_id
     if lo.target != target:
         context = inputs.descendant_context
         base_scope = (
@@ -1399,7 +1431,7 @@ def _admit_known_chapter_scope_enrichment(
             after=after,
             tag=BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
             source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
-            descendant_scope=descendant_scope,
+            proven_scope=descendant_scope,
             require_lo_scope_confidence=False,
         )
     known = (
@@ -1806,6 +1838,95 @@ def check_parser_operation_partition(
             f"{detail}. {_instruction_excerpt(before, parser_evidence)}".rstrip(),
         )
 
+    def claims_insert_host(index: int, before: LegalOperation | None, after: AmendmentOp) -> bool:
+        captured = witness.operation_occurrences[index] if witness is not None else None
+        part_scoped = tuple(
+            lo for lo in (after.lo, captured)
+            if type(lo) is LegalOperation and any(kind == "part" for kind, _ in lo.target.path)
+        )
+        if before is None:
+            return any(
+                lo.action is StructuralAction.INSERT and _BASE_UNIQUE_SECTION_SCOPE_TAG in lo.provenance_tags
+                for lo in part_scoped
+            )
+        return (
+            bool(part_scoped)
+            or any(step.kind == "part" for step in (*after.target_selector.scope.path, *after.target_selector.relative_path))
+        )
+
+    def insert_host_disagreement(
+        original_index: int, before: LegalOperation, after: AmendmentOp,
+        proven_scope: tuple[tuple[str, str], ...] | None,
+    ) -> str | None:
+        lo = after.lo
+        if (
+            type(lo) is not LegalOperation or lo.sequence != before.sequence
+            or type(before.parse_witness) is not ParseWitness
+            or lo.parse_witness is not before.parse_witness
+            or lo.producer_occurrence_derivation is not before.producer_occurrence_derivation
+            or lo.payload is not before.payload
+        ):
+            return "the Insert offer does not retain the original occurrence and payload"
+        expected = _partition_conversion(inputs, before, parser_evidence, original_index)
+        if (
+            expected is None or expected.lo is None
+            or after.op_type is not expected.op_type or lo.action is not expected.lo.action
+        ):
+            return "the offered action differs from the first-lowered Insert"
+        if not _binds_checked_source_revision(inputs, receiving_check):
+            return "the Insert evidence does not bind the checked clause and acquired revision"
+        if proven_scope is None:
+            return "the original Insert has no unique section host in the immutable base and live input"
+        admitted = _admit_named_chapter_scope_enrichment(
+            expected=expected,
+            expected_lo=expected.lo,
+            after=after,
+            tag=_BASE_UNIQUE_SECTION_SCOPE_TAG,
+            source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+            proven_scope=proven_scope,
+        )
+        if admitted is None or _operation_value_root(lo) != _operation_value_root(admitted[1]):
+            return "the Insert offer differs from the checked section host, target, selector or operation"
+        if (
+            after._stamped_recognizers != expected._stamped_recognizers
+            or after._from_fallback is not expected._from_fallback
+        ):
+            return "the Insert offer changes the original operation's recovery provenance"
+        return None
+
+    def check_insert_host(index: int, match: tuple[int, LegalOperation] | None, after: AmendmentOp) -> bool:
+        """Handle full section-host scope before either ordinary forwarding route."""
+        nonlocal scope_context_used
+        before = match[1] if match is not None else None
+        if before is not None and not _is_unscoped_child_insert(before):
+            return False
+        host = (
+            _unique_base_live_descendant_scope(scope_state, context.base_ir, before.target.path[0][1], ())
+            if before is not None and scope_state is not None and context is not None
+            and before.target.root is None and not before.target.ordinals else None
+        )
+        steps = (
+            (("part", host.part), ("chapter", host.chapter))
+            if host is not None and host.part is not None else None
+        )
+        if steps is None and not claims_insert_host(index, before, after):
+            return False
+        detail = (
+            insert_host_disagreement(*match, after, steps)
+            if match is not None else "the Insert offer has no exact first-lowered occurrence"
+        )
+        if detail is None:
+            if has_captured_operation(index, after):
+                scope_context_used = True
+                return True
+            detail = "the Insert offer lacks the caller's exact normalization occurrence and value"
+        reject(
+            ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+            f"normalized_operations[{index}]",
+            f"{detail}. {_instruction_excerpt(before, parser_evidence)}".rstrip(),
+        )
+        return True
+
     if denominator.unit_count == 0:
         reject(ParserOperationPartitionCheckCode.UNSUPPORTED_TERMINAL, "denominator", "a present source with no units requires an owned benign disposition")
         return disagreement()
@@ -1859,6 +1980,9 @@ def check_parser_operation_partition(
                 else:
                     remaining_headings.remove(match[0])
                     check_heading(index, *match, after)
+                continue
+            if check_insert_host(index, match, after):
+                normalization_witness_used = True
                 continue
             original_scoped = (
                 any(kind in _PART_CHAPTER_KINDS for kind, _ in before.target.path)
@@ -2116,33 +2240,38 @@ def check_parser_operation_partition(
         if _claims_heading_replace(before, after):
             check_heading(index, original_index, before, after)
             continue
+        if check_insert_host(index, (original_index, before), after):
+            continue
         if needs_citation_capture(before, after):
             if not has_captured_operation(index, after):
                 reject_citation_capture(index)
                 continue
             scope_context_used = True
-        # Existing transient conversion codec, never stored source identity.
-        converted_id = before.op_id or f"op_{original_index}"
-        expected_lo = replace(before, op_id=converted_id, source=_partition_source(inputs, before, parser_evidence))
-        expected = AmendmentOp(
-            op_id=converted_id,
-            op_type=OpType.REPLACE,
-            lo=expected_lo,
-            witness_rule_id=before.witness_rule_id,
-            scope_confidence=cast(ScopeConfidence | None, before.scope_confidence),
-            source_statute=inputs.affecting_work_id,
-            source_issue_date=inputs.metadata.source_issue_date,
-            source_title=inputs.metadata.source_title,
-            is_temporary=(
-                expected_lo.source is not None
-                and bool(expected_lo.source.expires)
-            ),
-        )
+        expected = _partition_conversion(inputs, before, parser_evidence, original_index)
+        if expected is None or expected.lo is None:
+            reject(
+                ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+                f"normalized_operations[{index}]",
+                "the original operation does not have a single address-preserving conversion",
+            )
+            continue
+        # This partition has correspondence for Replace and Insert. Other
+        # converted families still require their own selected-source checks.
+        if expected.op_type not in (OpType.REPLACE, OpType.INSERT):
+            reject(
+                ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+                f"normalized_operations[{index}]",
+                f"no selected-source normalization correspondence for {before.action.value}. "
+                f"{_instruction_excerpt(before, parser_evidence)}".rstrip(),
+            )
+            continue
+        expected_lo = expected.lo
         base_provenance = expected._provenance
         base_stamped_recognizers = expected._stamped_recognizers
         base_from_fallback = expected._from_fallback
         if (
             type(after.lo) is not LegalOperation
+            or after.lo.sequence != before.sequence
             or after.lo.payload is not before.payload
             or after.lo.parse_witness is not before.parse_witness
             or after.lo.producer_occurrence_derivation is not before.producer_occurrence_derivation

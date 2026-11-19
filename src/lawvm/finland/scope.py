@@ -165,7 +165,7 @@ class _BaseSectionChapterIndex:
 
     chapters_by_section: dict[str, tuple[str, ...]]
     chapters_by_section_part: dict[tuple[str, str], tuple[str, ...]]
-    scopes_by_section: dict[str, tuple[_BaseSectionScope, ...]]
+    scopes_by_section: dict[str, tuple[_BaseSectionScope | None, ...]]
 
 
 _CHAPTER_SECTION_INDEX_CACHE: dict[tuple[int, int], tuple[IRNode, _ChapterSectionIndex]] = {}
@@ -914,7 +914,7 @@ def _build_base_section_chapter_index(base_ir: IRNode) -> _BaseSectionChapterInd
 
     chapters_by_section: dict[str, list[str]] = defaultdict(list)
     chapters_by_section_part: dict[tuple[str, str], list[str]] = defaultdict(list)
-    scopes_by_section: dict[str, list[_BaseSectionScope]] = defaultdict(list)
+    scopes_by_section: dict[str, list[_BaseSectionScope | None]] = defaultdict(list)
 
     def walk(
         node: IRNode,
@@ -927,21 +927,17 @@ def _build_base_section_chapter_index(base_ir: IRNode) -> _BaseSectionChapterInd
             next_part = _norm_num_token(node.label or "") or None
         elif node.kind is IRNodeKind.CHAPTER:
             next_chapter = _norm_num_token(node.label or "") or None
-        elif (
-            node.kind is IRNodeKind.SECTION
-            and node.label
-            and next_chapter is not None
-        ):
+        elif node.kind is IRNodeKind.SECTION and node.label:
             section_norm = _norm_num_token(node.label)
             if section_norm:
-                chapters_by_section[section_norm].append(next_chapter)
+                # An unchaptered occurrence also prevents a unique full scope.
                 scopes_by_section[section_norm].append(
-                    _BaseSectionScope(part=next_part, chapter=next_chapter)
+                    None if next_chapter is None else _BaseSectionScope(part=next_part, chapter=next_chapter)
                 )
-                if next_part is not None:
-                    chapters_by_section_part[(section_norm, next_part)].append(
-                        next_chapter
-                    )
+                if next_chapter is not None:
+                    chapters_by_section[section_norm].append(next_chapter)
+                    if next_part is not None:
+                        chapters_by_section_part[(section_norm, next_part)].append(next_chapter)
         for child in node.children:
             walk(child, next_part, next_chapter)
 
@@ -1180,6 +1176,14 @@ def _unique_base_live_descendant_scope(
     base_scope = _unique_base_section_scope(base_ir, section_label)
     if base_scope is None or base_scope.part is None:
         return None
+    if not relative_path:
+        # A new descendant supplies no live path to distinguish homonyms.
+        # Count every section occurrence, including an unchaptered one.
+        paths = section_paths_for_label(master.provision_index, section_label)
+        if len(paths) != 1:
+            return None
+        expected = (base_scope.part, base_scope.chapter, _norm_num_token(section_label))
+        return base_scope if _chapter_section_scope_for_path(paths[0]) == expected else None
     global_live_chapter = _unique_live_chapter_for_base_descendant(
         master,
         section_label,

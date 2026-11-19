@@ -12,9 +12,10 @@ from xml.etree import ElementTree
 import pytest
 from lxml import etree
 
+from lawvm.core import tree_ops
 from lawvm.core.compile_result import StrictProfile, strict_fail_reasons_from_finding_ledger
 from lawvm.core.clause_ast import LabelAction, LabelAmend, RefAmend
-from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction
+from lawvm.core.ir import IRNode, IRNodeKind, LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.semantic_types import FacetKind
@@ -118,6 +119,7 @@ from lawvm.finland.process_frontend_normalization import (
 )
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.scope import BASE_UNIQUE_DESCENDANT_SCOPE_TAG
+from lawvm.finland.scoped_section_resolver import section_paths_for_label
 from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
     SelectedCompilerSourceCompilationFailure,
@@ -715,11 +717,30 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
             if finding.code is ParserOperationPartitionCheckCode.WITHHELD_ANNEX_EFFECT] == [
         "replace appendix:E/item:2", "insert appendix:F",
     ]
-    assert [finding.subject for finding in partition.findings
-            if finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION] == [
-        "normalized_operations[22]", "normalized_operations[23]", "normalized_operations[24]",
-        "normalized_operations[25]", "normalized_operations[26]", "normalized_operations[27]",
-    ]
+    assert all(finding.code is ParserOperationPartitionCheckCode.WITHHELD_ANNEX_EFFECT for finding in partition.findings)
+    assert inputs.normalization_capture is not None
+    capture = inputs.normalization_capture
+    assert capture.context is inputs.descendant_context and capture.source_revision is inputs.source_revision
+    for index, (part, chapter, path, span) in enumerate((
+        ("2", "5", (("section", "49"), ("subsection", "3")), (113, 118)),
+        ("2", "7", (("section", "60"), ("subsection", "1"), ("item", "8")), (119, 126)),
+        ("2", "10", (("section", "81"), ("subsection", "5")), (127, 132)),
+        ("3", "11", (("section", "101"), ("subsection", "3")), (133, 138)),
+        ("4", "15", (("section", "143"), ("subsection", "1"), ("item", "15")), (139, 146)),
+        ("4", "15", (("section", "143"), ("subsection", "1"), ("item", "16")), (139, 146)),
+    ), start=22):
+        before, after = original_check.operations[index + 1], operations[index]
+        assert before.target == LegalAddress(path=path)
+        lo = after.lo
+        assert lo is not None and lo is capture.operation_occurrences[index]
+        assert lo.sequence == before.sequence == index + 1
+        assert lo.action is before.action is StructuralAction.INSERT and after.op_type is OpType.INSERT
+        assert lo.target == LegalAddress(path=(("part", part), ("chapter", chapter), *path))
+        selector = after.target_selector
+        assert tuple((step.kind, step.label) for step in (*selector.scope.path, *selector.relative_path)) == lo.target.path
+        assert lo.payload is before.payload and lo.parse_witness is before.parse_witness
+        assert lo.producer_occurrence_derivation is before.producer_occurrence_derivation
+        assert lo.parse_witness is not None and lo.parse_witness.source_span == span
     for binding, operation, block, token_span, byte_span, digest in (
         (e_row, annex_operations[0], selection.composed_blocks[0], (106, 110),
          (31884, 32826), "cd44bb70e9bbbcdcfe7afa43e2dff4df627aba7cbaad9d5db7fc73483b930b73"),
@@ -762,7 +783,7 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
     assert any(
         finding.blocking
         and finding.detail.get("strict_disposition") == "block"
-        and finding.detail.get("reason") == "checked annex effects are withheld and other partition checks failed"
+        and finding.detail.get("reason") == "checked annex effects are withheld from replay"
         for finding in findings
     )
     assert {
@@ -846,8 +867,6 @@ def test_partition_refuses_changed_intro_facet_on_fixed_original(
     assert [finding.subject for finding in partition.findings
             if finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION] == [
         "normalized_operations[12]",
-        "normalized_operations[22]", "normalized_operations[23]", "normalized_operations[24]",
-        "normalized_operations[25]", "normalized_operations[26]", "normalized_operations[27]",
     ]
     assert len(partition.checked_withheld_annex_effects) == 2
     assert any(
@@ -944,9 +963,7 @@ def test_partition_refuses_changed_heading_offer_on_fixed_original(
     findings = tuple(
         finding for finding in partition.findings if finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
     )
-    assert [finding.subject for finding in findings] == [
-        f"normalized_operations[{index}]" for index in (row, 22, 23, 24, 25, 26, 27)
-    ]
+    assert [finding.subject for finding in findings] == [f"normalized_operations[{row}]"]
     assert diagnostic in findings[0].detail
     assert [effect.instruction.sequence for effect in partition.checked_withheld_annex_effects] == [22, 29]
     (block,) = (finding for finding in result.findings() if finding.stage == "parser_operation_partition")
@@ -970,11 +987,191 @@ def test_heading_partition_requires_the_callers_exact_normalization_capture() ->
             inputs=evidence.inputs, proposal=evidence.proposal, producer_capture=wrong_capture,
         )
         assert type(refused) is ParserOperationPartitionDisagreement
-        assert refused.findings[1:] == partition.findings
-        added = refused.findings[0]
-        assert added.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
-        assert added.subject == "normalized_operations[20]"
-        assert "caller's exact normalization" in added.detail
+        assert refused.findings[7:] == partition.findings
+        assert [finding.subject for finding in refused.findings[:7]] == [
+            f"normalized_operations[{index}]" for index in (20, 22, 23, 24, 25, 26, 27)
+        ]
+        assert all(
+            finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+            and "caller's exact normalization" in finding.detail
+            for finding in refused.findings[:7]
+        )
+
+
+@pytest.mark.parametrize(("alteration", "rows", "diagnostic"), (
+    ("replace", (22,), "offered action differs from the first-lowered Insert"),
+    ("crossed-items", (26, 27), "does not retain the original occurrence and payload"),
+    ("wrong-part", (22,), "differs from the checked section host"),
+    ("wrong-selector", (22,), "differs from the checked section host"),
+    ("copied-lo", (22,), "lacks the caller's exact normalization occurrence and value"),
+))
+def test_partition_refuses_changed_insert_offer_on_fixed_original(
+    monkeypatch: pytest.MonkeyPatch, alteration: str, rows: tuple[int, ...], diagnostic: str,
+) -> None:
+    normalize = ProcessFrontendNormalizationContext.run
+    honest: list[FrontendNormalizationResult] = []
+
+    def alter(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+        stage = normalize(self)
+        honest.append(stage)
+        operations = list(stage.ops)
+        if alteration == "crossed-items":
+            originals = stage.original_legal_operation_product.operations
+            assert originals[27].parse_witness is not None and originals[28].parse_witness is not None
+            assert originals[27].parse_witness.source_span == originals[28].parse_witness.source_span == (139, 146)
+            operations[26], operations[27] = operations[27], operations[26]
+        else:
+            offered = copy.copy(operations[22])
+            lo = offered.lo
+            assert lo is not None
+            if alteration == "replace":
+                offered.op_type = OpType.REPLACE
+                offered.lo = dataclasses.replace(lo, action=StructuralAction.REPLACE)
+            elif alteration in ("wrong-part", "wrong-selector"):
+                if alteration == "wrong-part":
+                    offered.lo = dataclasses.replace(lo, target=dataclasses.replace(
+                        lo.target, path=(("part", "3"), *lo.target.path[1:]),
+                    ))
+                selector = offered.target_selector
+                offered.target_selector = dataclasses.replace(selector, scope=dataclasses.replace(
+                    selector.scope, path=(dataclasses.replace(selector.scope.path[0], label="3"), *selector.scope.path[1:]),
+                ))
+            else:
+                offered.lo = dataclasses.replace(lo)
+            operations[22] = offered
+        return dataclasses.replace(
+            stage, ops=tuple(operations),
+            normalized_operation_value_roots=tuple(_amendment_op_value_root(op) for op in operations),
+        )
+
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", alter)
+    run = _run_process("2021/499", "2016/1397", strict_profile=StrictProfile(name="strict"))
+    (receiving,) = run.receiving
+    assert type(receiving) is FinlandParserDenominatorReceivingAgreement
+    assert type(run.surface.result) is FinlandProcessPhaseResult
+    (partition,) = run.surface.result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    (stage,) = honest
+    inputs = partition.evidence.inputs
+    capture = inputs.normalization_capture
+    assert capture is not None and capture.context is inputs.descendant_context
+    assert capture.source_revision is inputs.source_revision
+    assert inputs.normalization.original_legal_operation_product is stage.original_legal_operation_product
+    assert all(capture.operation_occurrences[row] is stage.ops[row].lo for row in rows)
+    assert [(finding.code, finding.subject) for finding in partition.findings[:-2]] == [
+        (ParserOperationPartitionCheckCode.NORMALIZED_OPERATION, f"normalized_operations[{row}]") for row in rows
+    ]
+    assert all(diagnostic in finding.detail for finding in partition.findings[:-2])
+    assert [effect.instruction.sequence for effect in partition.checked_withheld_annex_effects] == [22, 29]
+    (block,) = (f for f in run.surface.result.findings() if f.stage == "parser_operation_partition")
+    assert block.blocking and block.detail["strict_disposition"] == "block"
+    assert not run.surface.legal_operations and not run.surface.mutation_events
+
+
+def test_partition_reproves_insert_section_host_from_base_and_live_input() -> None:
+    run = _run_process("2021/499", "2016/1397", strict_profile=StrictProfile(name="strict"))
+    assert type(run.surface.result) is FinlandProcessPhaseResult
+    (partition,) = run.surface.result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    evidence = partition.evidence
+    inputs = evidence.inputs
+    context = inputs.descendant_context
+    capture = inputs.normalization_capture
+    assert context is not None and capture is not None
+    state = ReplayState(ir=context.live_ir)
+    (host_path,) = section_paths_for_label(state.provision_index, "49")
+    host = state.resolve(host_path)
+    assert host is not None and host.kind is IRNodeKind.SECTION
+    (chapter_6,) = state.provision_index["chapter", "6"]
+    (part_3,) = state.provision_index["part", "3"]
+    chapter_5 = IRNode(kind=IRNodeKind.CHAPTER, label="5", children=(host,))
+    without_host = tree_ops.remove_at_required(context.live_ir, host_path)
+    for base, live in (
+        (context.base_ir, tree_ops.insert_sorted_required(context.live_ir, host_path[:-1], host)),
+        (context.base_ir, tree_ops.insert_sorted_required(without_host, chapter_6, host)),
+        (context.base_ir, tree_ops.insert_sorted_required(without_host, part_3, chapter_5)),
+        (context.base_ir, tree_ops.insert_sorted_required(context.live_ir, (), host)),
+        (tree_ops.insert_sorted_required(context.base_ir, (), host), context.live_ir),
+    ):
+        altered_context = dataclasses.replace(context, base_ir=base, live_ir=live)
+        # Supply coherent caller custody for each topology so that the host
+        # proof itself must identify the defect.
+        caller_capture = dataclasses.replace(capture, context=altered_context)
+        refused = check_parser_operation_partition(
+            inputs=dataclasses.replace(inputs, descendant_context=altered_context, normalization_capture=caller_capture),
+            proposal=evidence.proposal, producer_capture=caller_capture,
+        )
+        assert type(refused) is ParserOperationPartitionDisagreement
+        assert refused.checked_withheld_annex_effects == partition.checked_withheld_annex_effects
+        host_finding, *annex_findings = refused.findings
+        assert tuple(annex_findings) == partition.findings
+        assert host_finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+        assert host_finding.subject == "normalized_operations[22]"
+        assert "no unique section host in the immutable base and live input" in host_finding.detail
+
+
+def test_outside_forwarding_checks_full_insert_host_with_caller_capture(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Keep the archived Insert source and exercise the Outside route with an
+    # explicitly synthetic parent topology carrying its §4 under part/chapter.
+    from_xml = StatuteContext.from_xml
+    parent_xml = get_corpus().read_source("2020/87")
+    assert parent_xml is not None
+
+    def with_part_chapter(cls: type[StatuteContext], xml_bytes: bytes, *args: Any, **kwargs: Any) -> StatuteContext:
+        context = from_xml(xml_bytes, *args, **kwargs)
+        if xml_bytes != parent_xml:
+            return context
+        state = ReplayState(ir=context.base_ir)
+        (host_path,) = section_paths_for_label(state.provision_index, "4")
+        host = state.resolve(host_path)
+        assert host is not None
+        chapter = IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(host,))
+        part = IRNode(kind=IRNodeKind.PART, label="1", children=(chapter,))
+        return dataclasses.replace(context, base_ir=tree_ops.insert_sorted_required(
+            tree_ops.remove_at_required(context.base_ir, host_path), (), part,
+        ))
+
+    monkeypatch.setattr(StatuteContext, "from_xml", classmethod(with_part_chapter))
+    strict = StrictProfile(name="strict")
+    honest = _run_process("2020/326", "2020/87", strict_profile=strict)
+    assert type(honest.surface.result) is FinlandProcessPhaseResult
+    (agreement,) = honest.surface.result.parser_operation_partition_results
+    assert type(agreement) is ParserOperationOutsideFamilyAgreement
+    (operation,) = agreement.normalized_operations
+    assert operation.lo is not None
+    assert operation.lo.target == LegalAddress(path=(("part", "1"), ("chapter", "1"), ("section", "4"), ("subsection", "2")))
+
+    normalize = ProcessFrontendNormalizationContext.run
+
+    def erase_scope(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+        stage = normalize(self)
+        (offered,) = stage.ops
+        lo = offered.lo
+        assert lo is not None
+        unscoped = dataclasses.replace(
+            offered, lo=dataclasses.replace(lo, target=LegalAddress(path=(("section", "4"), ("subsection", "2"))),
+                                           scope_confidence=None, provenance_tags=()),
+            scope_confidence=None, scope_provenance_tags=(),
+        )
+        return dataclasses.replace(stage, ops=(unscoped,), normalized_operation_value_roots=(_amendment_op_value_root(unscoped),))
+
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", erase_scope)
+    refused = _run_process("2020/326", "2020/87", strict_profile=strict)
+    assert type(refused.surface.result) is FinlandProcessPhaseResult
+    (partition,) = refused.surface.result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    (finding,) = partition.findings
+    assert finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+    assert finding.subject == "normalized_operations[0]"
+    assert "differs from the checked section host" in finding.detail
+    assert not refused.surface.legal_operations and not refused.surface.mutation_events
+    evidence = partition.evidence
+    rechecked = check_parser_operation_partition(
+        inputs=dataclasses.replace(evidence.inputs, normalization_capture=None),
+        proposal=evidence.proposal,
+    )
+    assert type(rechecked) is ParserOperationPartitionDisagreement
+    assert rechecked.findings == partition.findings
 
 
 def test_predecessor_citation_subject_distinguishes_heading_section_and_intro() -> None:
@@ -1072,8 +1269,7 @@ def test_partition_refuses_coherent_wrong_descendant_scope(
     assert offered.lo.parse_witness is original.parse_witness
     assert offered.lo.producer_occurrence_derivation is original.producer_occurrence_derivation
     assert [(finding.code, finding.subject) for finding in partition.findings] == [
-        *((ParserOperationPartitionCheckCode.NORMALIZED_OPERATION, f"normalized_operations[{n}]")
-          for n in (12, 22, 23, 24, 25, 26, 27)),
+        (ParserOperationPartitionCheckCode.NORMALIZED_OPERATION, "normalized_operations[12]"),
         (ParserOperationPartitionCheckCode.WITHHELD_ANNEX_EFFECT, "replace appendix:E/item:2"),
         (ParserOperationPartitionCheckCode.WITHHELD_ANNEX_EFFECT, "insert appendix:F"),
     ]
