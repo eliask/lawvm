@@ -1783,14 +1783,14 @@ def check_parser_operation_partition(
         and scope_state is not None
         and type(producer_capture.operation_occurrences) is tuple
         and type(producer_capture.operation_value_roots) is tuple
-        and len(producer_capture.operation_occurrences) == len(normalized)
-        and len(producer_capture.operation_value_roots) == len(normalized)
+        and len(producer_capture.operation_occurrences) == len(producer_capture.operation_value_roots)
         else None
     )
 
     def has_captured_operation(index: int, operation: AmendmentOp) -> bool:
         return (
             witness is not None
+            and len(witness.operation_occurrences) == len(normalized)
             and witness.operation_occurrences[index] is (operation.lo if operation.lo is not None else operation)
             and witness.operation_value_roots[index] == captured_roots[index]
         )
@@ -1839,7 +1839,10 @@ def check_parser_operation_partition(
         )
 
     def claims_insert_host(index: int, before: LegalOperation | None, after: AmendmentOp) -> bool:
-        captured = witness.operation_occurrences[index] if witness is not None else None
+        captured = (
+            witness.operation_occurrences[index]
+            if witness is not None and index < len(witness.operation_occurrences) else None
+        )
         part_scoped = tuple(
             lo for lo in (after.lo, captured)
             if type(lo) is LegalOperation and any(kind == "part" for kind, _ in lo.target.path)
@@ -1894,21 +1897,27 @@ def check_parser_operation_partition(
             return "the Insert offer changes the original operation's recovery provenance"
         return None
 
-    def check_insert_host(index: int, match: tuple[int, LegalOperation] | None, after: AmendmentOp) -> bool:
+    def insert_host_steps(before: LegalOperation) -> tuple[tuple[str, str], ...] | None:
+        if (
+            not _is_unscoped_child_insert(before) or before.target.root is not None or before.target.ordinals
+            or scope_state is None or context is None
+        ):
+            return None
+        host = _unique_base_live_descendant_scope(scope_state, context.base_ir, before.target.path[0][1], ())
+        return (
+            (("part", host.part), ("chapter", host.chapter))
+            if host is not None and host.part is not None else None
+        )
+
+    def check_insert_host(
+        index: int, match: tuple[int, LegalOperation] | None, after: AmendmentOp,
+        steps: tuple[tuple[str, str], ...] | None,
+    ) -> bool:
         """Handle full section-host scope before either ordinary forwarding route."""
         nonlocal scope_context_used
         before = match[1] if match is not None else None
         if before is not None and not _is_unscoped_child_insert(before):
             return False
-        host = (
-            _unique_base_live_descendant_scope(scope_state, context.base_ir, before.target.path[0][1], ())
-            if before is not None and scope_state is not None and context is not None
-            and before.target.root is None and not before.target.ordinals else None
-        )
-        steps = (
-            (("part", host.part), ("chapter", host.chapter))
-            if host is not None and host.part is not None else None
-        )
         if steps is None and not claims_insert_host(index, before, after):
             return False
         detail = (
@@ -1945,6 +1954,7 @@ def check_parser_operation_partition(
     ):
         original_by_sequence: dict[int, list[tuple[int, LegalOperation]]] = {}
         remaining_headings: set[int] = set()
+        insert_hosts: dict[int, tuple[tuple[str, str], ...]] = {}
         for original_index, before in enumerate(original):
             original_by_sequence.setdefault(before.sequence, []).append((original_index, before))
             if (
@@ -1952,6 +1962,10 @@ def check_parser_operation_partition(
                 and before.target.path and before.target.path[-1][0] == "section"
             ):
                 remaining_headings.add(original_index)
+            steps = insert_host_steps(before)
+            if steps is not None:
+                insert_hosts[original_index] = steps
+        remaining_inserts = set(insert_hosts)
         has_scoped_original = any(
             kind in _PART_CHAPTER_KINDS for op in original for kind, _ in op.target.path
         )
@@ -1981,7 +1995,18 @@ def check_parser_operation_partition(
                     remaining_headings.remove(match[0])
                     check_heading(index, *match, after)
                 continue
-            if check_insert_host(index, match, after):
+            steps = insert_hosts.get(match[0]) if match is not None else None
+            if match is not None and steps is not None:
+                if match[0] not in remaining_inserts:
+                    reject(
+                        ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+                        f"normalized_operations[{index}]",
+                        f"the Insert offer repeats original occurrence {match[0]}. "
+                        f"{_instruction_excerpt(match[1], parser_evidence)}".rstrip(),
+                    )
+                    continue
+                remaining_inserts.remove(match[0])
+            if check_insert_host(index, match, after, steps):
                 normalization_witness_used = True
                 continue
             original_scoped = (
@@ -2040,6 +2065,14 @@ def check_parser_operation_partition(
                 ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
                 f"original_operations[{original_index}]",
                 "the section heading replacement has no corresponding normalized occurrence",
+            )
+        for original_index in sorted(remaining_inserts):
+            before = original[original_index]
+            reject(
+                ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+                f"original_operations[{original_index}]",
+                f"the Insert at {before.target} has no corresponding normalized occurrence for its checked section host. "
+                f"{_instruction_excerpt(before, parser_evidence)}".rstrip(),
             )
         if not findings and normalization_witness_used and witness is not None and (
             not _same_references(
@@ -2240,7 +2273,7 @@ def check_parser_operation_partition(
         if _claims_heading_replace(before, after):
             check_heading(index, original_index, before, after)
             continue
-        if check_insert_host(index, (original_index, before), after):
+        if check_insert_host(index, (original_index, before), after, insert_host_steps(before)):
             continue
         if needs_citation_capture(before, after):
             if not has_captured_operation(index, after):

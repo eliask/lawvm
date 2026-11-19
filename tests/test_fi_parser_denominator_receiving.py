@@ -83,7 +83,7 @@ from lawvm.finland.metadata import (
     _commencement_expiry_override,
     get_johtolause_source_selection,
 )
-from lawvm.finland.ops import FailedOp, OpType, ResolvedOp, ScopeConfidence
+from lawvm.finland.ops import FailedOp, OpType, ResolvedOp, ScopeConfidence, TargetSelectorCodecV1, _lo_target_record
 from lawvm.finland.parser_denominator_receiving import (
     FinlandParserDenominatorAccountCheckUnavailable,
     FinlandParserDenominatorParseFacts,
@@ -103,6 +103,7 @@ from lawvm.finland.parser_denominator_eligibility import EligibleExactWholeSecti
 from lawvm.finland.parser_denominator_eligibility_check import (
     FinlandParserDenominatorEligibilityAgreement,
 )
+from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
 from lawvm.finland.parser_operation_partition_check import (
     OriginalLegalOperationCheckAgreement,
     ParserOperationOutsideFamilyAgreement,
@@ -1110,7 +1111,8 @@ def test_partition_reproves_insert_section_host_from_base_and_live_input() -> No
         assert "no unique section host in the immutable base and live input" in host_finding.detail
 
 
-def test_outside_forwarding_checks_full_insert_host_with_caller_capture(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture
+def part_chapter_insert_host(monkeypatch: pytest.MonkeyPatch) -> None:
     # Keep the archived Insert source and exercise the Outside route with an
     # explicitly synthetic parent topology carrying its §4 under part/chapter.
     from_xml = StatuteContext.from_xml
@@ -1132,6 +1134,10 @@ def test_outside_forwarding_checks_full_insert_host_with_caller_capture(monkeypa
         ))
 
     monkeypatch.setattr(StatuteContext, "from_xml", classmethod(with_part_chapter))
+
+
+@pytest.mark.usefixtures("part_chapter_insert_host")
+def test_outside_forwarding_checks_full_insert_host_with_caller_capture(monkeypatch: pytest.MonkeyPatch) -> None:
     strict = StrictProfile(name="strict")
     honest = _run_process("2020/326", "2020/87", strict_profile=strict)
     assert type(honest.surface.result) is FinlandProcessPhaseResult
@@ -1140,6 +1146,40 @@ def test_outside_forwarding_checks_full_insert_host_with_caller_capture(monkeypa
     (operation,) = agreement.normalized_operations
     assert operation.lo is not None
     assert operation.lo.target == LegalAddress(path=(("part", "1"), ("chapter", "1"), ("section", "4"), ("subsection", "2")))
+    (emitted,) = honest.surface.legal_operations
+    assert emitted.action is StructuralAction.INSERT and emitted.target == operation.lo.target
+    assert len(honest.surface.mutation_events) == 1
+
+    inputs = agreement.evidence.inputs
+    capture = inputs.normalization_capture
+    assert capture is not None and capture.operation_occurrences[0] is operation.lo
+    stage = inputs.normalization
+    for ops, subject, detail in (
+        ((), "original_operations[0]", "has no corresponding normalized occurrence"),
+        ((operation, operation), "normalized_operations[1]", "repeats original occurrence 0"),
+    ):
+        offered = dataclasses.replace(
+            stage, ops=ops, normalized_operation_value_roots=tuple(_amendment_op_value_root(op) for op in ops),
+        )
+        checked = check_parser_operation_partition(
+            inputs=dataclasses.replace(inputs, normalization=offered),
+            proposal=propose_parser_operation_partition(
+                parse_result=inputs.parse_result, original_product=stage.original_legal_operation_product,
+                normalized_operations=ops,
+            ),
+            producer_capture=capture,
+        )
+        assert type(checked) is ParserOperationPartitionDisagreement
+        assert checked.evidence.original_check == agreement.evidence.original_check
+        assert checked.evidence.receiving_check == agreement.evidence.receiving_check
+        assert checked.evidence.eligibility_check == agreement.evidence.eligibility_check
+        assert checked.evidence.inputs.descendant_context is inputs.descendant_context
+        assert checked.evidence.inputs.normalization_capture is capture
+        assert any(
+            finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+            and finding.subject == subject and detail in finding.detail
+            for finding in checked.findings
+        )
 
     normalize = ProcessFrontendNormalizationContext.run
 
@@ -1148,9 +1188,12 @@ def test_outside_forwarding_checks_full_insert_host_with_caller_capture(monkeypa
         (offered,) = stage.ops
         lo = offered.lo
         assert lo is not None
+        unscoped_lo = dataclasses.replace(
+            lo, target=LegalAddress(path=(("section", "4"), ("subsection", "2"))),
+            scope_confidence=None, provenance_tags=(),
+        )
         unscoped = dataclasses.replace(
-            offered, lo=dataclasses.replace(lo, target=LegalAddress(path=(("section", "4"), ("subsection", "2"))),
-                                           scope_confidence=None, provenance_tags=()),
+            offered, lo=unscoped_lo, target_selector=TargetSelectorCodecV1.from_legacy(_lo_target_record(unscoped_lo)),
             scope_confidence=None, scope_provenance_tags=(),
         )
         return dataclasses.replace(stage, ops=(unscoped,), normalized_operation_value_roots=(_amendment_op_value_root(unscoped),))
@@ -1172,6 +1215,51 @@ def test_outside_forwarding_checks_full_insert_host_with_caller_capture(monkeypa
     )
     assert type(rechecked) is ParserOperationPartitionDisagreement
     assert rechecked.findings == partition.findings
+
+
+@pytest.mark.usefixtures("part_chapter_insert_host")
+def test_strict_outside_dispatch_blocks_missing_insert_after_normalization_capture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    normalize = ProcessFrontendNormalizationContext.run
+    honest: list[FrontendNormalizationResult] = []
+    captures: list[FrontendNormalizationCapture] = []
+
+    def omit_insert(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+        stage = normalize(self)
+        assert len(stage.ops) == len(stage.normalized_operation_value_roots) == 1
+        honest.append(stage)
+        return dataclasses.replace(stage, ops=(), normalized_operation_value_roots=())
+
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", omit_insert)
+    run = _run_process(
+        "2020/326", "2020/87", strict_profile=StrictProfile(name="strict"), normalization_capture_out=captures,
+    )
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    assert type(partition.evidence.original_check) is OriginalLegalOperationCheckAgreement
+    assert type(partition.evidence.receiving_check) is FinlandParserDenominatorReceivingAgreement
+    assert type(partition.evidence.eligibility_check) is FinlandParserDenominatorEligibilityAgreement
+    (stage,) = honest
+    (capture,) = captures
+    inputs = partition.evidence.inputs
+    assert inputs.normalization.original_legal_operation_product is stage.original_legal_operation_product
+    assert inputs.normalization_capture is capture
+    assert capture.source_revision is inputs.source_revision and capture.context is inputs.descendant_context
+    assert capture.operation_occurrences[0] is stage.ops[0].lo
+    assert capture.operation_value_roots == stage.normalized_operation_value_roots
+    assert inputs.normalization.ops == inputs.normalization.normalized_operation_value_roots == ()
+    (missing,) = partition.findings
+    assert (missing.code, missing.subject) == (
+        ParserOperationPartitionCheckCode.NORMALIZED_OPERATION, "original_operations[0]",
+    )
+    assert "has no corresponding normalized occurrence for its checked section host" in missing.detail
+    (block,) = (finding for finding in result.findings() if finding.stage == "parser_operation_partition")
+    assert block.blocking and block.detail["strict_disposition"] == "block"
+    assert "has no corresponding normalized occurrence" in block.detail["details"][0]
+    assert not run.surface.legal_operations and not run.surface.mutation_events
 
 
 def test_predecessor_citation_subject_distinguishes_heading_section_and_intro() -> None:
