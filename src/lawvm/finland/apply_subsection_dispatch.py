@@ -36,6 +36,7 @@ from lawvm.finland.apply_item_ops import (
     _apply_item_replace,
     _apply_special_targets,
     _item_apply_view_for_op,
+    _resolve_item_insert_rebase_parent,
 )
 from lawvm.finland.apply_runtime_support import (
     _expired_temporary_section_merge_base,
@@ -789,7 +790,7 @@ def _apply_deterministic_subsection_op(
 
     sec = _tops.resolve(state.ir, sec_path)
     assert sec is not None, f"resolve failed for {sec_path}"
-    live_subsecs = None
+    live_item_parent = None
     rebase_sec = None
     if subsection_view.op_type != "REPEAL" and subsection_view.target_special != "otsikko":
         rebase_sec = _expired_temporary_section_merge_base(
@@ -807,8 +808,6 @@ def _apply_deterministic_subsection_op(
                 [child for child in sec.children if child.kind is IRNodeKind.SUBSECTION],
                 insert_label,
             )
-        if rebase_sec is not sec and item_view.op_type == "INSERT" and item_view.target_item:
-            live_subsecs = [child for child in sec.children if child.kind is IRNodeKind.SUBSECTION]
         logger.debug("  %s → subsection dispatch rebased to non-temporary section snapshot", ctx_label)
         rebase_kind, latest_snapshot_expires = _expired_temporary_section_merge_base_rebase_info(
             op=rop or dispatch_shell,
@@ -833,6 +832,13 @@ def _apply_deterministic_subsection_op(
                     latest_snapshot_expires=latest_snapshot_expires or "",
                 )
             )
+        if (
+            rebase_sec is not sec
+            and item_view.op_type == "INSERT"
+            and item_view.target_item
+            and item_view.target_paragraph
+        ):
+            live_item_parent = _resolve_item_insert_rebase_parent(sec, item_view.target_paragraph)
         sec = rebase_sec
     subsecs = [c for c in sec.children if c.kind == IRNodeKind.SUBSECTION]
 
@@ -972,7 +978,7 @@ def _apply_deterministic_subsection_op(
         ctx_label,
         source_pathologies_out,
         strict_profile=strict_profile,
-        live_subsecs=live_subsecs,
+        live_parent=live_item_parent,
     )
     if result is not None:
         return _maybe_update_section_heading(

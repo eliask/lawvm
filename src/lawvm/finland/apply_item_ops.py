@@ -70,6 +70,7 @@ from lawvm.finland.merge import (
     _merge_sparse_alakohta_replace_ir,
     _merge_letter_item_into_content_only_subsection_ir,
     _merge_letter_item_from_content_subsection_ir,
+    _sparse_alakohta_insert_payload,
 )
 from lawvm.core.regex_safety import compile_classifier_regex
 
@@ -1893,42 +1894,44 @@ def _resolve_item_insert_subsection_index(subsecs: list[IRNode], target: int) ->
     return exact_idx if exact_idx is not None else target - 1
 
 
-def _resolve_item_insert_live_parent(
-    subsecs: list[IRNode],
-    index: int,
-    requested_subsection: int,
-    live_subsecs: list[IRNode] | None,
-) -> IRNode:
-    """Check the actual parent selected by exact, positional or recovery routing."""
-    parent = subsecs[index]
-    label = parent.label or ""
-    key = normalized_label_key(label)
+def _check_item_insert_subsection(subsecs: list[IRNode], parent: IRNode) -> None:
+    """Check the occurrence actually selected for the write."""
+    key = normalized_label_key(parent.label)
     if key:
-        # The requested label was checked when resolving the preferred index.
-        if key != str(requested_subsection):
-            _resolve_insert_occupant_index(
-                subsecs, IRNodeKind.SUBSECTION, key,
-                reason_code="item_insert_parent_ambiguous",
-            )
-        if live_subsecs is not None:
-            live_idx = _resolve_insert_occupant_index(
-                live_subsecs, IRNodeKind.SUBSECTION, key,
-                reason_code="item_insert_parent_ambiguous",
-            )
-            if live_idx is not None:
-                return live_subsecs[live_idx]
-    elif (
-        live_subsecs is not None
-        and index < len(live_subsecs)
-        and not normalized_label_key(live_subsecs[index].label)
-    ):
-        return live_subsecs[index]
-    if live_subsecs is not None:
+        _resolve_insert_occupant_index(
+            subsecs, IRNodeKind.SUBSECTION, key,
+            reason_code="item_insert_parent_ambiguous",
+        )
+    elif sum(candidate is parent for candidate in subsecs) > 1:
+        raise InsertTargetResolutionError(
+            "item_insert_parent_ambiguous",
+            "Item Insert selected an unlabeled subsection shared by multiple occurrences",
+        )
+
+
+def _resolve_item_insert_rebase_parent(section: IRNode, target: int) -> IRNode:
+    subsecs = [child for child in section.children if child.kind is IRNodeKind.SUBSECTION]
+    index = _resolve_item_insert_subsection_index(subsecs, target)
+    if not 0 <= index < len(subsecs):
         raise InsertTargetResolutionError(
             "item_insert_live_parent_not_found",
-            f"Item Insert merge base subsection {label!r} has no corresponding live parent",
+            f"Item Insert has no live parent for requested subsection {target}",
         )
+    parent = subsecs[index]
+    _check_item_insert_subsection(subsecs, parent)
     return parent
+
+
+def _require_item_insert_rebase_parent(parent: IRNode, live_parent: IRNode | None) -> None:
+    # The write must consume the admitted occurrence. An immutable subsection
+    # shared by the two trees preserves that binding; labels and positions can
+    # be reused by different occurrences in the two revisions.
+    if live_parent is not None and parent is not live_parent:
+        raise InsertTargetResolutionError(
+            "item_insert_live_parent_not_found",
+            f"Item Insert merge base subsection {parent.label!r} does not preserve "
+            f"the admitted live subsection {live_parent.label!r}",
+        )
 
 
 def _apply_item_insert(
@@ -1943,7 +1946,7 @@ def _apply_item_insert(
     source_pathologies_out: list[SourcePathology] | None = None,
     strict_profile: StrictProfile | None = None,
     *,
-    live_subsecs: list[IRNode] | None = None,
+    live_parent: IRNode | None = None,
 ) -> "ReplayState | None":
     """INSERT an item (kohta) — standard and compound variants."""
     sec_path = _tops._as_path(sec_path)
@@ -1953,16 +1956,14 @@ def _apply_item_insert(
         return None
     n = _resolve_item_insert_subsection_index(subsecs, target_subsection)
     item_norm = normalized_label_key(view.target_item)
-    if live_subsecs is not None:
-        # The historical base cannot settle ambiguity in the live request.
-        live_n = _resolve_item_insert_subsection_index(live_subsecs, target_subsection)
-        if 0 <= live_n < len(live_subsecs):
-            live_parent = _resolve_item_insert_live_parent(live_subsecs, live_n, target_subsection, None)
-            _resolve_insert_occupant_index(
-                live_parent.children, IRNodeKind.PARAGRAPH, item_norm,
-                reason_code="item_insert_target_ambiguous",
-            )
+    if live_parent is not None:
+        _resolve_insert_occupant_index(
+            live_parent.children, IRNodeKind.PARAGRAPH, item_norm,
+            reason_code="item_insert_target_ambiguous",
+        )
     amend_para = _find_amend_paragraph(item_norm, amend_sub, muutos_ir)
+    # lawvm-regex: owning_parser static shape split of an already-normalized label token (item_norm), not source text
+    m_ci = _COMPOUND_LABEL_SPLIT_RE.match(item_norm)
     numeric_anchor_missing = False
     if amend_para is not None:
         if view.target_special != "johd":
@@ -1988,6 +1989,8 @@ def _apply_item_insert(
                 return None
         compound_slot_collision_label: str | None = None
         compound_slot_collision_reported = False
+        sparse_letters = _sparse_alakohta_insert_payload(amend_sub, item_norm)
+        prev_tok = _previous_item_token(item_norm)
         candidates = []
         if 0 <= n < len(subsecs):
             candidates.append((n, subsecs[n]))
@@ -1995,13 +1998,27 @@ def _apply_item_insert(
             if alt_i != n and any(c.kind == IRNodeKind.PARAGRAPH for c in alt_sub.children):
                 candidates.append((alt_i, alt_sub))
         for sub_i, sub in candidates:
-            live_parent = _resolve_item_insert_live_parent(subsecs, sub_i, target_subsection, live_subsecs)
-            if live_subsecs is not None:
-                _resolve_insert_occupant_index(
-                    live_parent.children, IRNodeKind.PARAGRAPH, item_norm,
-                    reason_code="item_insert_target_ambiguous",
-                )
             paras = [c for c in sub.children if c.kind == IRNodeKind.PARAGRAPH]
+            anchor_idx = None
+            if prev_tok is not None:
+                anchor_idx = next(
+                    (i for i, p in enumerate(paras) if p.label and normalized_label_key(p.label) == prev_tok),
+                    None,
+                )
+            if sub_i != n:
+                # Alternates can upsert a repeal placeholder, merge a sparse
+                # payload, or insert at a predecessor. Occupied compound
+                # slots decline predecessor-based insertion.
+                occupants = [p for p in paras if p.label and normalized_label_key(p.label) == item_norm]
+                can_upsert = bool(occupants) and (
+                    bool(sparse_letters) or any(p.attrs.get("lawvm_repeal_placeholder") == "1" for p in occupants)
+                )
+                occupied_compound = m_ci is not None and bool(occupants)
+                if not can_upsert and (anchor_idx is None or occupied_compound):
+                    if prev_tok is not None and anchor_idx is None and not occupied_compound:
+                        numeric_anchor_missing = True
+                    continue
+            _check_item_insert_subsection(subsecs, sub)
             existing_idx = _resolve_insert_occupant_index(
                 paras, IRNodeKind.PARAGRAPH, item_norm,
                 reason_code="item_insert_target_ambiguous",
@@ -2015,6 +2032,7 @@ def _apply_item_insert(
                 # forward and trigger a cascade renumber.
                 # (PRO_RESPONSE_5_1 §8 follow-up; bug: 2008/878 insert 16 after
                 # repeal of 16 cascades 17→18, 18→19 … shifting all later kohdas)
+                _require_item_insert_rebase_parent(sub, live_parent)
                 relabelled = _relabel_paragraph_ir(amend_para, item_norm)
                 new_sub = _tops.replace_nth(sub, "paragraph", existing_idx, relabelled)
                 new_sec = _tops.replace_nth(sec, "subsection", sub_i, new_sub)
@@ -2032,6 +2050,7 @@ def _apply_item_insert(
                 # the occupied-slot pathology as proof; permissive replay may
                 # account for the operation as a typed no-write, while strict
                 # mode still rejects the source pathology.
+                _require_item_insert_rebase_parent(sub, live_parent)
                 if source_pathologies_out is not None:
                     occupied_target_address_path = _occupied_item_target_address_path(
                         sec_path,
@@ -2067,44 +2086,40 @@ def _apply_item_insert(
                     sub_i + 1,
                 )
                 return state
-            if existing_idx is not None and amend_sub is not None:
-                merged_para = _merge_sparse_alakohta_insert_ir(paras[existing_idx], amend_sub, item_norm)
-                if merged_para is not None:
-                    if source_pathologies_out is not None:
-                        source_pathologies_out.append(
-                            build_destructive_shape_loss_risk_pathology(
-                                source_statute=view.source_statute,
-                                target_unit_kind=view.target_unit_kind,
-                                target_label=f"{view.target_section} § {view.target_paragraph} mom {view.target_item} kohta",
-                                recovery_kind=RecoveryKind.SPARSE_ALAKOHTA_INSERT_MERGE,
-                                live_sibling_count=len(
-                                    [c for c in paras[existing_idx].children if c.kind == IRNodeKind.SUBPARAGRAPH]
-                                ),
-                                payload_sibling_count=len(
-                                    [
-                                        c
-                                        for c in amend_sub.children
-                                        if c.kind == IRNodeKind.PARAGRAPH
-                                        and c.label
-                                        and re.fullmatch(r"[a-z]", normalized_label_key(c.label))
-                                    ]
-                                ),
-                            )
-                        )
-                    if strict_profile is not None:
-                        return None
-                    new_sub = _tops.replace_nth(sub, "paragraph", existing_idx, merged_para)
-                    new_sec = _tops.replace_nth(sec, "subsection", sub_i, new_sub)
-                    new_sec = _prune_duplicate_tail_subsection_after_sparse_item_merge(
-                        new_sec,
-                        sub_i,
-                        merged_para,
-                        source_statute=view.source_statute,
-                        source_pathologies_out=source_pathologies_out,
+            if existing_idx is not None and sparse_letters:
+                _require_item_insert_rebase_parent(sub, live_parent)
+                master_para = paras[existing_idx]
+                for letter in sparse_letters:
+                    _resolve_insert_occupant_index(
+                        master_para.children, IRNodeKind.SUBPARAGRAPH, normalized_label_key(letter.label),
+                        reason_code="item_insert_target_ambiguous",
                     )
-                    logger.debug("  %s → sparse alakohta insert (sub %s)", ctx_label, sub_i + 1)
-                    return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
-            if existing_idx is not None and re.fullmatch(r"\d+[a-z]", item_norm):
+                if source_pathologies_out is not None:
+                    source_pathologies_out.append(
+                        build_destructive_shape_loss_risk_pathology(
+                            source_statute=view.source_statute,
+                            target_unit_kind=view.target_unit_kind,
+                            target_label=f"{view.target_section} § {view.target_paragraph} mom {view.target_item} kohta",
+                            recovery_kind=RecoveryKind.SPARSE_ALAKOHTA_INSERT_MERGE,
+                            live_sibling_count=sum(c.kind is IRNodeKind.SUBPARAGRAPH for c in master_para.children),
+                            payload_sibling_count=len(sparse_letters),
+                        )
+                    )
+                if strict_profile is not None:
+                    return None
+                merged_para = _merge_sparse_alakohta_insert_ir(master_para, sparse_letters)
+                new_sub = _tops.replace_nth(sub, "paragraph", existing_idx, merged_para)
+                new_sec = _tops.replace_nth(sec, "subsection", sub_i, new_sub)
+                new_sec = _prune_duplicate_tail_subsection_after_sparse_item_merge(
+                    new_sec,
+                    sub_i,
+                    merged_para,
+                    source_statute=view.source_statute,
+                    source_pathologies_out=source_pathologies_out,
+                )
+                logger.debug("  %s → sparse alakohta insert (sub %s)", ctx_label, sub_i + 1)
+                return state.with_ir(_tops.replace_at(state.ir, sec_path, new_sec))
+            if existing_idx is not None and m_ci is not None:
                 compound_slot_collision_label = paras[existing_idx].label or item_norm
                 if source_pathologies_out is not None and not compound_slot_collision_reported:
                     occupied_target_address_path = _occupied_item_target_address_path(
@@ -2134,13 +2149,8 @@ def _apply_item_insert(
                     )
                     compound_slot_collision_reported = True
                 continue
-            prev_tok = _previous_item_token(item_norm)
-            anchor_idx = None
-            if prev_tok is not None:
-                anchor_idx = next(
-                    (i for i, p in enumerate(paras) if p.label and normalized_label_key(p.label) == prev_tok), None
-                )
             if anchor_idx is not None or sub_i == n:
+                _require_item_insert_rebase_parent(sub, live_parent)
                 pathology_count_before = len(source_pathologies_out) if source_pathologies_out is not None else 0
                 new_sub = _insert_item_with_suffix_renumber_ir(
                     sub,
@@ -2186,11 +2196,7 @@ def _apply_item_insert(
                 final_sec = collapsed_sec if collapsed_sec is not None else new_sec
                 new_ir = _tops.replace_at(state.ir, sec_path, final_sec)
                 return state.with_ir(new_ir)
-            if prev_tok is not None and anchor_idx is None and item_norm != "1":
-                numeric_anchor_missing = True
 
-    # lawvm-regex: owning_parser static shape split of an already-normalized label token (item_norm), not source text
-    m_ci = _COMPOUND_LABEL_SPLIT_RE.match(item_norm)
     compound_recovery_attempted = False
     compound_slot_collision_label: str | None = None
     compound_slot_collision_reported = False
@@ -2200,12 +2206,22 @@ def _apply_item_insert(
         if 0 <= n < len(subsecs):
             compound_recovery_attempted = True
             sub = subsecs[n]
-            live_parent = _resolve_item_insert_live_parent(subsecs, n, target_subsection, live_subsecs)
-            paras = [c for c in sub.children if c.kind == IRNodeKind.PARAGRAPH]
+            _check_item_insert_subsection(subsecs, sub)
+            # Resolve the descendant against the admitted live occurrence. A
+            # shared subsection also shares the item and its slot coordinates.
+            admitted_parent = live_parent if live_parent is not None else sub
+            paras = [c for c in admitted_parent.children if c.kind == IRNodeKind.PARAGRAPH]
             master_para_idx_ci = _resolve_insert_occupant_index(
                 paras, IRNodeKind.PARAGRAPH, para_digit_ci,
                 reason_code="item_insert_parent_ambiguous",
             )
+            occupied_sp_idx = None
+            if master_para_idx_ci is not None:
+                occupied_sp_idx = _resolve_insert_occupant_index(
+                    paras[master_para_idx_ci].children, IRNodeKind.SUBPARAGRAPH, sub_letter_ci,
+                    reason_code="item_insert_target_ambiguous",
+                )
+            _require_item_insert_rebase_parent(sub, live_parent)
             amend_para_ci = _find_amend_paragraph(para_digit_ci, amend_sub, muutos_ir)
             if master_para_idx_ci is not None and amend_para_ci is not None:
                 master_para_ci = paras[master_para_idx_ci]
@@ -2227,21 +2243,6 @@ def _apply_item_insert(
                     if flat_sp is not None:
                         new_sp = _paragraph_to_subparagraph_ir(flat_sp, sub_letter_ci)
                 if new_sp is not None:
-                    if live_subsecs is not None:
-                        live_item_idx = _resolve_insert_occupant_index(
-                            live_parent.children, IRNodeKind.PARAGRAPH, para_digit_ci,
-                            reason_code="item_insert_parent_ambiguous",
-                        )
-                        if live_item_idx is None:
-                            raise InsertTargetResolutionError(
-                                "item_insert_live_parent_not_found",
-                                f"Item Insert merge base item {para_digit_ci!r} has no corresponding live parent",
-                            )
-                        _resolve_insert_occupant_index(
-                            live_parent.children[live_item_idx].children,
-                            IRNodeKind.SUBPARAGRAPH, sub_letter_ci,
-                            reason_code="item_insert_target_ambiguous",
-                        )
                     existing_sps = [c for c in master_para_ci.children if c.kind == IRNodeKind.SUBPARAGRAPH]
                     # Idempotent compound INSERT: when an earlier op in the same
                     # amendment already carried this alakohta into the master
@@ -2252,10 +2253,6 @@ def _apply_item_insert(
                     # duplicate_label invariant violation in later PIT snapshots.
                     # Replace the already-present sub-item in place instead, which is
                     # loss-free (INSERT content is authoritative) and label-stable.
-                    occupied_sp_idx = _resolve_insert_occupant_index(
-                        master_para_ci.children, IRNodeKind.SUBPARAGRAPH, sub_letter_ci,
-                        reason_code="item_insert_target_ambiguous",
-                    )
                     prev_letter = _previous_item_token(sub_letter_ci)
                     anchor_sp_idx = None
                     if prev_letter is not None:

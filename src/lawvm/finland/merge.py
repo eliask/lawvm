@@ -30,6 +30,7 @@ Typed merge operator architecture (PRO_RESPONSE05 §6, PRO_RESPONSE4_1 Query 2):
 
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal, TYPE_CHECKING, cast
@@ -2386,12 +2387,11 @@ def _paragraph_to_subparagraph_ir(paragraph: IRNode, new_label: str | None = Non
     )
 
 
-def _merge_sparse_alakohta_insert_ir(
-    master_para: IRNode,
-    amend_sub: IRNode,
+def _sparse_alakohta_insert_payload(
+    amend_sub: IRNode | None,
     item_norm: str,
-) -> IRNode | None:
-    """Merge sparse ``b alakohta`` style amendment payloads into an existing item paragraph.
+) -> list[IRNode]:
+    """Find the lettered payload for a sparse insert into an existing item.
 
     Some amendments target ``N kohtaan`` but encode only the changed alakohta in the
     body as a sparse subsection:
@@ -2405,14 +2405,14 @@ def _merge_sparse_alakohta_insert_ir(
     and splice the letter-labelled sibling paragraphs in as subparagraphs under the
     existing master paragraph instead.
     """
-    if not any(_is_omission_ir(c) for c in amend_sub.children):
-        return None
+    if amend_sub is None or not any(_is_omission_ir(c) for c in amend_sub.children):
+        return []
     anchor = next(
         (c for c in amend_sub.children if c.kind is IRNodeKind.PARAGRAPH and c.label and normalized_label_key(c.label) == item_norm),
         None,
     )
     if anchor is None:
-        return None
+        return []
     sparse_letters: list[IRNode] = [
         c
         for c in anchor.children
@@ -2424,9 +2424,13 @@ def _merge_sparse_alakohta_insert_ir(
             for c in amend_sub.children
             if c.kind is IRNodeKind.PARAGRAPH and c.label and re.fullmatch(r"[a-z]", normalized_label_key(c.label))
         ]
-    if not sparse_letters:
-        return None
+    return sparse_letters
 
+
+def _merge_sparse_alakohta_insert_ir(
+    master_para: IRNode,
+    sparse_letters: Sequence[IRNode],
+) -> IRNode:
     new_children = list(master_para.children)
     existing_sps = [c for c in new_children if c.kind is IRNodeKind.SUBPARAGRAPH]
     for sparse_para in sparse_letters:

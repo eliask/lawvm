@@ -26546,3 +26546,138 @@ def test_compound_item_insert_receiver_checks_nested_parent_and_slot(
     assert changed_item.children == (anchor, incoming)
     assert len(sinks.write_receipts_out) == len(sinks.write_audits_out) == 1
     assert not sinks.failed_ops_out and not result.migration_events
+
+
+@pytest.mark.parametrize("case", ["labeled", "unlabeled", "reordered", "equal-copy", "shared-twice", "shared"])
+def test_compound_item_insert_receiver_native_temporary_rebase(case: str) -> None:
+    anchor = IRNode(kind=IRNodeKind.SUBPARAGRAPH, label="a", children=(_content("anchor"),))
+    incoming = dc_replace(anchor, label="b", children=(_content("new subitem"),))
+    item = IRNode(kind=IRNodeKind.PARAGRAPH, label="4", children=(anchor,))
+    disputed = dc_replace(
+        item, children=(anchor, dc_replace(anchor, label="b"), dc_replace(anchor, label="b)")),
+    )
+    preferred = _sub("1", disputed)
+    other = _sub("2", item)
+    reason = "item_insert_target_ambiguous"
+    if case == "labeled":
+        live, historical = _sec("1", preferred, other), _sec("1", other)
+    elif case == "unlabeled":
+        other = dc_replace(other, label=None)
+        live, historical = _sec("1", other, preferred), _sec("1", other)
+    elif case == "reordered":
+        preferred = dc_replace(preferred, label=None)
+        other = dc_replace(other, label=None)
+        live = _sec("1", preferred, other)
+        historical = _sec("1", other, preferred)
+    elif case == "shared-twice":
+        shared = dc_replace(_sub("1", item), label=None)
+        live = _sec("1", shared, _sub("2", _para("1", "temporary only")))
+        historical = _sec("1", shared, shared)
+        reason = "item_insert_parent_ambiguous"
+    else:
+        shared = _sub("1", item)
+        live = _sec("1", shared, _sub("2", _para("1", "temporary only")))
+        historical = _sec("1", shared if case == "shared" else dc_replace(shared))
+        reason = "item_insert_live_parent_not_found"
+
+    payload = _sec("1", _sub("1", dc_replace(item, children=(incoming,))))
+    request = _item_insert_request(live, payload)
+    # The native selector rebases a flattened compound target to the last
+    # permanent section when the presented temporary section has expired.
+    op = _op(OpType.INSERT, target_section="1", target_paragraph=1, target_item="4b")
+    source_op = LegalOperation(
+        op_id=op.op_id, sequence=2, action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "1"), ("subsection", "1"), ("item", "4b"))),
+        source=OperationSource(statute_id="2020/1", effective="2020-01-01", enacted="2020-01-01"),
+    )
+    permanent_snapshot = LegalOperation(
+        op_id="2018/1", sequence=0, action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)), payload=historical,
+        source=OperationSource(statute_id="2018/1", effective="2018-01-01", enacted="2018-01-01"),
+    )
+    temporary_snapshot = dc_replace(
+        permanent_snapshot, op_id="2019/1", payload=live,
+        source=OperationSource(
+            statute_id="2019/1", effective="2019-01-01", enacted="2019-01-01", expires="2019-12-31",
+        ),
+    )
+    request = dc_replace(
+        request, strict_profile=None, ctx=_ctx(_body(historical)),
+        rop=_typed_rop_for_op(dc_replace(op, lo=source_op), muutos_ir=payload, amend_sub=payload.children[0]),
+        replay_history_ops=(permanent_snapshot, temporary_snapshot),
+    )
+    result, sinks = _receive_item_insert(request)
+    assert sinks.source_pathologies_out is not None
+    assert any(
+        p.code == "TEMPORARY_SECTION_REBASE"
+        and p.detail["rebase_kind"] == "expired_latest_snapshot_prior_non_temporary_snapshot"
+        for p in sinks.source_pathologies_out
+    )
+    if case != "shared":
+        _assert_item_insert_refusal(request, result, sinks, reason)
+        return
+    assert result.disposition == "APPLIED" and result.landed_evidence is not None
+    (applied_section,) = result.state.ir.children
+    (applied_subsection,) = applied_section.children
+    (applied_item,) = applied_subsection.children
+    assert applied_subsection.label == "1"
+    assert applied_item.children == (anchor, incoming)
+    assert applied_item.children[0] is anchor
+    assert len(sinks.write_receipts_out) == len(sinks.write_audits_out) == 1
+    assert sinks.write_audits_out[0].audit_status == "clean"
+    assert not sinks.failed_ops_out and not result.migration_events
+
+
+@pytest.mark.parametrize("alternates", [0, 1, 2])
+def test_compound_item_insert_receiver_ignores_ineligible_alternates(alternates: int) -> None:
+    anchor = IRNode(kind=IRNodeKind.SUBPARAGRAPH, label="a", children=(_content("anchor"),))
+    incoming = dc_replace(anchor, label="b", children=(_content("new subitem"),))
+    item = IRNode(kind=IRNodeKind.PARAGRAPH, label="4", children=(anchor,))
+    flat = _para("4b", "occupied flat")
+    unrelated = (_sub("2", _para("1", "unrelated")), _sub("2)", _para("1", "also unrelated")))[:alternates]
+    live = _sec("1", _sub("1", flat, item), *unrelated)
+    payload = _sec("1", _sub("1", _para("4b", "flat offer"), dc_replace(item, children=(incoming,))))
+    request = dc_replace(_item_insert_request(live, payload, compound=True), strict_profile=None)
+    result, sinks = _receive_item_insert(request)
+    assert result.disposition == "APPLIED" and result.landed_evidence is not None
+    (applied_section,) = result.state.ir.children
+    preferred, *untouched = applied_section.children
+    assert all(after is before for after, before in zip(untouched, unrelated, strict=True))
+    flat_after, nested_after = preferred.children
+    assert flat_after is flat
+    assert nested_after.children == (anchor, incoming)
+    assert len(sinks.write_receipts_out) == len(sinks.write_audits_out) == 1
+    assert sinks.write_audits_out[0].audit_status == "clean"
+    assert not sinks.failed_ops_out and not result.migration_events
+
+
+@pytest.mark.parametrize("collision", ["parent", "slot"])
+def test_item_insert_receiver_checks_eligible_alternate(collision: str) -> None:
+    # Subsection 1 is vacant but the bound subsection 3 is absent. The
+    # predecessor makes subsection 2 eligible for numeric insertion.
+    first = _para("1", "predecessor")
+    if collision == "parent":
+        alternates = (_sub("2", first), _sub("2)", _para("3", "other item")))
+        reason = "item_insert_parent_ambiguous"
+    else:
+        alternates = (_sub("2", first, _para("2", "first occupant"), _para("2)", "second occupant")),)
+        reason = "item_insert_target_ambiguous"
+    payload = _sec("1", _sub("3", _para("2", "incoming")))
+    request = _item_insert_request(_sec("1", _sub("1"), *alternates), payload)
+    op = _op(OpType.INSERT, target_section="1", target_paragraph=3, target_item="2")
+    request = dc_replace(
+        request, strict_profile=None,
+        rop=_typed_rop_for_op(op, muutos_ir=payload, amend_sub=payload.children[0]),
+    )
+    _assert_item_insert_refusal(request, *_receive_item_insert(request), reason)
+
+
+def test_item_insert_receiver_refuses_ambiguous_sparse_subitem() -> None:
+    first = IRNode(kind=IRNodeKind.SUBPARAGRAPH, label="b", children=(_content("first b"),))
+    item = IRNode(kind=IRNodeKind.PARAGRAPH, label="2", children=(first, dc_replace(first, label="b)")))
+    payload = _sec("1", _sub("1", _para("2", "item"), IRNode(kind=IRNodeKind.OMISSION), _para("b", "incoming")))
+    request = dc_replace(
+        _item_insert_request(_sec("1", _sub("1", _para("1", "predecessor"), item)), payload),
+        strict_profile=None,
+    )
+    _assert_item_insert_refusal(request, *_receive_item_insert(request), "item_insert_target_ambiguous")

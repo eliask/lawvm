@@ -150,6 +150,7 @@ from lawvm.finland.merge import (
     _merge_section_with_omission_ir,
     _merge_sparse_alakohta_insert_ir,
     _merge_sparse_alakohta_replace_ir,
+    _sparse_alakohta_insert_payload,
 )
 from lawvm.finland.metadata import get_johtolause
 from lawvm.finland.migration_ledger import MigrationLedger
@@ -6575,9 +6576,8 @@ def test_merge_sparse_alakohta_insert_ir_splices_letter_subitem_under_existing_i
         ),
     )
 
-    got = _merge_sparse_alakohta_insert_ir(master_para, amend_sub, "1")
+    got = _merge_sparse_alakohta_insert_ir(master_para, _sparse_alakohta_insert_payload(amend_sub, "1"))
 
-    assert got is not None
     subps = [c for c in got.children if c.kind is IRNodeKind.SUBPARAGRAPH]
     assert [c.label for c in subps] == ["a", "b"]
     assert any("dieselpolttoaine" in (c.text or "") for sp in subps for c in sp.children if c.kind is IRNodeKind.CONTENT)
