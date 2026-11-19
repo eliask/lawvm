@@ -9,10 +9,12 @@ The current fixture set was extracted from two MeVM fact-packs (read-only):
   ../mevm/research/state_map/TRACK2_GROUNDING_FACTPACK_2026-06-10.md
   ../mevm/research/state_map/E1_LAWVM_ROUTE_GROUNDING_HANKINTALAKI.md
 
-Each pin re-runs the exact (statute, address, as-of, query-type) query the
-consumer used and asserts the `derived_state_hash` reproduces. The fact-pack
-queries used `--as-of 2026-06-10 --query-type in_force -j fi`. The 482/2024 §4
-query also anchors the local draft 0.4 regression for checked commencement.
+Each citation-backed pin re-runs the exact (statute, address, as-of,
+query-type) query and requires a selected state, canonical XML locator with
+a byte span, and matching `derived_state_hash`. The fact-pack queries used
+`--as-of 2026-06-10 --query-type in_force -j fi`. Local draft 0.4 checks
+cover checked commencement and the selected temporary overlay whose locator
+is unavailable.
 
 A divergence here is NOT a test bug to paper over: it is either a real
 consolidation update (oracle text moved) or replay instability (same text,
@@ -47,15 +49,13 @@ pytestmark = [
 _AS_OF = "2026-06-10"
 _QT = "in_force"
 
-# Pins that reproduce on the current build (CONFIRMED / status==selected at mint).
+# Citation-backed CONFIRMED pins from the consumer fact-packs.
 _PINS: list[tuple[str, str, str, str, str]] = [
     # --- TRACK2_GROUNDING_FACTPACK_2026-06-10.md ---
     ("2011/805", "chapter:3/section:1", _AS_OF, _QT,
      "59fd111c2d37efd4b81b5c797a61c0d5cab494eb84db045f2ed00e524ef55550"),  # R1 esitutkintalaki 3 luku 1 §; current-head PIT materialization is source-owned by the latest compatible 2026/269 subsection overlay while retaining the parent temporal identity.
     ("2009/273", "section:6a", _AS_OF, _QT,
      "f0aae8ddd0a36fd69a53b2b7da5a9bfb2ae5ca8d20a4f2604d5192bff86538a7"),  # R4 vaalirahoituslaki 6 a § (survival witness)
-    ("2024/482", "section:7", _AS_OF, _QT,
-     "cc1f011f72de7fb270c4630893d09417be4a160386595d9ae439ff5a5db5b956"),  # R7 laki 482/2024 7 §; re-pinned after payload-local fixed-term validity became typed temporal metadata (text/content hash stable; expires 2027-01-01 from "voimassa 31 päivään joulukuuta 2026").
     # --- E1_LAWVM_ROUTE_GROUNDING_HANKINTALAKI.md (hankintalaki 1397/2016 + kilpailulaki 948/2011) ---
     ("2011/948", "section:30a", _AS_OF, _QT,
      "c39a4feccbb8bb530ef6f7d70e09f55d5353614ddd3617138d1e0cf9dd8a587d"),  # kilpailulaki 30a §; re-pinned after 2021/546 chapter-start migration evidence was corrected from five bogus moves to one owned move; text/content hash and selected version stayed stable.
@@ -288,9 +288,8 @@ def test_provision_state_consumer_pin_reproduces(
     hashes = payload["hashes"]
     status = payload["provision_status"]
     derived_hash = hashes["derived_state_hash"]
-    # The consumer only mints CONFIRMED from a resolved/selected state.
     assert status == "selected", (
-        f"{statute_id} {provision}: expected status 'selected' (CONFIRMED-eligible), got {status!r}"
+        f"{statute_id} {provision}: expected status 'selected' for CONFIRMED, got {status!r}"
     )
     # A selected row that attempted whole-statute materialization pins a
     # CLEAN value-bearing projection; the hash pin alone does not say so.
@@ -404,3 +403,32 @@ def test_checked_base_is_in_force_from_commencement(provision_state_runtime_for_
     assert on_commencement["version"]["effective"] == "2024-07-22"
     assert on_commencement["version"]["enacted"] == "2024-07-16"
     assert on_commencement["text"]["available"] is True
+
+
+def test_draft_0_4_checked_temporary_overlay_withholds_locator(
+    provision_state_runtime_for_statute,
+) -> None:
+    payload = provision_state_runtime_for_statute("2024/482").resolve(
+        provision="section:7",
+        as_of=_AS_OF,
+        query_type=_QT,
+        jurisdiction="fi",
+    )
+    assert payload["spec_version"] == "0.4"
+    assert payload["provision_status"] == "selected"
+    assert payload["selection"]["certificate"]["selected_rail"] == "overlay"
+    assert payload["text"]["available"] is True
+    version = payload["version"]
+    assert version["variant_kind"] == "temporary"
+    assert version["effective"] == "2025-07-01"
+    assert version["enacted"] == ""
+    assert version["expires"] == "2027-01-01"
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "clean"
+    assert account["value_disposition"] == "equal_no_substitution"
+    assert payload["source"] is None
+    assert payload["source_locator"] is None
+    assert payload["source_locator_status"] == "unavailable_no_source"
+    assert payload["hashes"]["derived_state_hash"] == (
+        "383ad7f1cf1a4d1c264cb49049b26fc375b04dc0a07cfd7b768a2c549217c601"
+    )
