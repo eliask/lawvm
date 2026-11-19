@@ -10,9 +10,9 @@ The current fixture set was extracted from two MeVM fact-packs (read-only):
   ../mevm/research/state_map/E1_LAWVM_ROUTE_GROUNDING_HANKINTALAKI.md
 
 Each pin re-runs the exact (statute, address, as-of, query-type) query the
-consumer used and asserts the `derived_state_hash` reproduces. All pins were
-minted with `--as-of 2026-06-10 --query-type in_force -j fi` against the default
-(latest cached editorial) oracle selector — the same path the seam exposes.
+consumer used and asserts the `derived_state_hash` reproduces. The fact-pack
+queries used `--as-of 2026-06-10 --query-type in_force -j fi`. The 482/2024 §4
+query also anchors the local draft 0.4 regression for checked commencement.
 
 A divergence here is NOT a test bug to paper over: it is either a real
 consolidation update (oracle text moved) or replay instability (same text,
@@ -64,8 +64,7 @@ _PINS: list[tuple[str, str, str, str, str]] = [
     ("2011/948", "section:30c", _AS_OF, _QT,
      "f8eee6d46493ca284b74c090464b2165a42976032849e313eecb81c9d608e819"),  # kilpailulaki 30c §; same 2011/948 lineage-count re-pin, no text-state drift.
     # --- RE-CONVERGED original-enactment-base pins (see history note below) ---
-    # These were a single instability class: every pin whose governing version is
-    # the ORIGINAL-ENACTMENT BASE. The build briefly seeded base-provision
+    # The build briefly seeded compatibility base-provision
     # `enacted` from the 0000-00-00 effective date instead of the statute's
     # enactment (FRBR signature) date, so `enacted` reported 0000-00-00 and the
     # `enacted`-derived hash diverged even though no text/consolidation changed
@@ -74,7 +73,6 @@ _PINS: list[tuple[str, str, str, str, str]] = [
     # its mint value, so these are back in the reproduce set.
     #   - hankintalaki 1397/2016 §§75/124/132/133/134/139/146/154: enacted 2016-12-29
     #   - asiakastietolaki 703/2023 §17: enacted 2023-04-14
-    #   - laki 482/2024 §4: enacted 2024-07-16
     #   - hallintoprosessilaki 808/2019 §7: enacted 2019-07-05
     ("2023/703", "section:17", _AS_OF, _QT,
      "322471b0175c767b22157e7b0229935464e9dd566903185dbf50975369f19a64"),  # base, enacted 2023-04-14; current corpus snapshot reproducibly yields this selected base state at canonical part:1/chapter:4/section:17.
@@ -96,8 +94,6 @@ _PINS: list[tuple[str, str, str, str, str]] = [
      "7d255ffda812786844d0a9cfa812461202e41b117d711fea7bec56c1951a32d1"),  # base, enacted 2016-12-29; re-converged on the current corpus.
     ("2016/1397", "section:163", _AS_OF, _QT,
      "5bfe2d811d82ba0c96ddeb166953c753d7accac5846566da05158b01d70f9ee7"),  # base, enacted 2016-12-29; re-converged on the current corpus.
-    ("2024/482", "section:4", _AS_OF, _QT,
-     "f2d6c3608cfc7d1701481bc9850c84886ecc9cadc14f64b85fbdc955c8d9d577"),  # base, enacted 2024-07-16
     ("2019/808", "section:7", _AS_OF, _QT,
      "37c477024692bdd63dfb2cc6952edd5666185106e7a888217b6e54e754ff092e"),  # base, enacted 2019-07-05; current-head source snapshot reproducibly yields the canonical chapter:2/section:7 state.
 ]
@@ -334,54 +330,77 @@ def test_provision_state_consumer_pin_known_divergent(
     assert derived_hash == pinned_hash, f"{reason}: pinned={pinned_hash} current={derived_hash}"
 
 
-# --- base-version enacted-date regression -------------------------------------
-# Direct guard for the root cause behind the re-converged pins above: an
-# un-amended provision (governing version == ORIGINAL-ENACTMENT BASE) must report
-# a populated `enacted` equal to the statute's enactment (FRBR signature) date,
-# not the 0000-00-00 effective sentinel. `enacted` feeds derived_state_hash, so a
-# regression here silently breaks every downstream grounding pin for un-amended
-# provisions. `effective` intentionally stays 0000-00-00 on the base version
-# (the governing rail checks effective only and must be unaffected).
-_BASE_ENACTED_CASES: list[tuple[str, str, str]] = [
-    ("2016/1397", "section:75", "2016-12-29"),   # hankintalaki, un-amended base
-    ("2024/482", "section:4", "2024-07-16"),     # laki 482/2024, un-amended base
-    ("2019/808", "section:7", "2019-07-05"),     # hallintoprosessilaki, un-amended base
+# Compatibility seeds keep their effective sentinel and report the statute's
+# FRBR signature date as enacted. Both fields enter derived_state_hash.
+_COMPATIBILITY_BASE_DATE_CASES: list[tuple[str, str, str, str]] = [
+    ("2016/1397", "section:75", "0000-00-00", "2016-12-29"),
+    ("2019/808", "section:7", "0000-00-00", "2019-07-05"),
 ]
 
 
 @pytest.mark.parametrize(
-    "statute_id,provision,expected_enacted",
-    _BASE_ENACTED_CASES,
-    ids=[f"{c[0]}:{c[1]}" for c in _BASE_ENACTED_CASES],
+    "statute_id,provision,expected_effective,expected_enacted",
+    _COMPATIBILITY_BASE_DATE_CASES,
+    ids=[f"{c[0]}:{c[1]}" for c in _COMPATIBILITY_BASE_DATE_CASES],
 )
 def test_base_version_reports_populated_enacted_date(
     provision_state_runtime_for_statute,
     statute_id: str,
     provision: str,
+    expected_effective: str,
     expected_enacted: str,
 ) -> None:
-    """Un-amended provisions must report the statute enactment date as `enacted`."""
+    """Compatibility base versions retain their effective and enacted dates."""
     payload = provision_state_runtime_for_statute(statute_id).resolve(
         provision=provision,
         as_of=_AS_OF,
         query_type=_QT,
         jurisdiction="fi",
     )
-    assert payload["provision_status"] == "selected", (
-        f"{statute_id} {provision}: expected status 'selected', got {payload['status']!r}"
+    assert payload["provision_status"] == "selected"
+    assert payload["version"]["enacted"] == expected_enacted
+    assert payload["version"]["effective"] == expected_effective
+
+
+def test_draft_0_4_checked_base_june_pin(provision_state_runtime_for_statute) -> None:
+    payload = provision_state_runtime_for_statute("2024/482").resolve(
+        provision="section:4",
+        as_of=_AS_OF,
+        query_type=_QT,
+        jurisdiction="fi",
     )
-    version = payload.get("version") or {}
-    enacted = version.get("enacted")
-    assert enacted == expected_enacted, (
-        f"{statute_id} {provision}: base-version enacted date regressed.\n"
-        f"  expected: {expected_enacted}\n"
-        f"  observed: {enacted!r}\n"
-        f"A 0000-00-00 enacted on an un-amended base version silently changes "
-        f"derived_state_hash for every downstream grounding pin."
+    assert payload["spec_version"] == "0.4"
+    assert payload["provision_status"] == "selected"
+    assert payload["version"]["effective"] == "2024-07-22"
+    assert payload["version"]["enacted"] == "2024-07-16"
+    account = payload["materialization_integrity"]
+    assert account["blocking_status"] == "clean"
+    assert account["value_disposition"] == "equal_no_substitution"
+    _assert_source_locator_span(payload)
+    assert payload["hashes"]["derived_state_hash"] == (
+        "3fc60739fc9449c1e39e34118b0481cb5d6f99776cb8e2f326e20b3296dcbd1c"
     )
-    # effective stays the 0000-00-00 sentinel on the base version by design:
-    # the governing rail keys on effective only and must remain unaffected.
-    assert version.get("effective") == "0000-00-00", (
-        f"{statute_id} {provision}: base-version effective unexpectedly changed to "
-        f"{version.get('effective')!r}; the enacted fix must not touch effective."
+
+
+def test_checked_base_is_in_force_from_commencement(provision_state_runtime_for_statute) -> None:
+    runtime = provision_state_runtime_for_statute("2024/482")
+    before = runtime.resolve(
+        provision="section:4",
+        as_of="2024-07-21",
+        query_type="in_force",
+        jurisdiction="fi",
     )
+    assert before["provision_status"] == "absent"
+    assert before["version"] is None
+    assert before["text"]["available"] is False
+
+    on_commencement = runtime.resolve(
+        provision="section:4",
+        as_of="2024-07-22",
+        query_type="in_force",
+        jurisdiction="fi",
+    )
+    assert on_commencement["provision_status"] == "selected"
+    assert on_commencement["version"]["effective"] == "2024-07-22"
+    assert on_commencement["version"]["enacted"] == "2024-07-16"
+    assert on_commencement["text"]["available"] is True
