@@ -2674,6 +2674,12 @@ def _with_retimed_lo_if_derived_state_unchanged(
     return cloned
 
 
+def _preserve_explicit_heading_replace(op: AmendmentOp) -> None:
+    op.preserve_explicit_heading_facet = True
+    if op.lo is not None and op.lo.action is not StructuralAction.REPLACE:
+        op.lo = dc_replace(op.lo, action=StructuralAction.REPLACE)
+
+
 def _restore_heading_facet_for_mixed_scope_section_replaces(
     ops: list[AmendmentOp],
     *,
@@ -2750,15 +2756,7 @@ def _restore_heading_facet_for_mixed_scope_section_replaces(
             or (_frontend_target_view(op.target_selector).target_special is not None and not is_explicit_heading_op)
         ):
             continue
-        op.preserve_explicit_heading_facet = True
-        if (
-            op.lo is not None
-            and op.lo.action is not StructuralAction.REPLACE
-        ):
-            op.lo = dc_replace(
-                op.lo,
-                action=StructuralAction.REPLACE,
-            )
+        _preserve_explicit_heading_replace(op)
     return ops, []
 
 

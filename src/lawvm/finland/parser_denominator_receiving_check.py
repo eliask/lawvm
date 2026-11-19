@@ -16,6 +16,7 @@ from typing import ClassVar, final
 from lxml import etree
 
 from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.finland.johtolause.lexer import normalize_tokenizer_text
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.source_expression_denominator import (
     SourceExpressionDenominatorAbsence,
@@ -30,6 +31,7 @@ from lawvm.finland.johtolause.source_expression_denominator_check import (
 from lawvm.finland.metadata import (
     FINLAND_COMPOSED_ENACTING_CLAUSE_RULE_ID,
     FinlandEnactingBlockRole,
+    FinlandEnactingBlockBinding,
     FinlandOperativeClauseSelection,
     FinlandOperativeClauseSelectionStatus,
     _normalize_johtolause_verbs,
@@ -447,6 +449,24 @@ def _resolve_path(
             raise _PathFailure("path ordinal is outside matching siblings")
         current = matches[ordinal]
     return current
+
+
+def composed_clause_block_texts(
+    root: etree._Element,
+    blocks: tuple[FinlandEnactingBlockBinding, ...],
+    parse_facts: FinlandParserDenominatorParseFacts,
+) -> tuple[str, ...] | None:
+    """Align checked source blocks with the parser's character coordinates."""
+    try:
+        texts = tuple(
+            normalize_tokenizer_text(_normalize_johtolause_verbs(
+                etree.tostring(_resolve_path(root, block.xml_path), method="text", encoding="unicode", with_tail=False)
+            ))
+            for block in blocks
+        )
+    except _PathFailure:
+        return None
+    return texts if " ".join(texts) == parse_facts.normalized_parser_text else None
 
 
 def _local_name(element: etree._Element) -> str:

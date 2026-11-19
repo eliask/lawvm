@@ -610,6 +610,31 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
     return tuple(results)
 
 
+def target_version_binding_names_section_heading(
+    tokens: list[Token], binding: "SurfaceTargetVersionBinding",
+) -> bool:
+    """Recognize the heading subject of an exact, locally named predecessor."""
+    if binding.witness is None or binding.witness.source_span is None or len(binding.cited_statute_chain) != 1:
+        return False
+    start, end = binding.witness.source_span
+    if not 0 < start < end <= len(tokens) or tokens[start - 1].cat != "PROV":
+        return False
+    prefix = tuple(token.lemma for token in tokens[start:start + 3])
+    return (
+        prefix in (("kuin", "niistä", "on"), ("kuin", "se", "on"))
+        and end - start >= 8
+        and tokens[end - 4].cat == "PYKALA"
+        and tokens[end - 4].case == "GEN"
+        and tokens[end - 3].cat == "OTSIKKO"
+        and tokens[end - 3].case == "NOM"
+        and tokens[end - 2].text.lower() == "laissa"
+        and tokens[end - 1].cat == "CITE"
+        and tokens[start + 3].cat == "NUM"
+        and all(token.cat == "LETTER" for token in tokens[start + 4:end - 4])
+        and _section_labels_from_tokens(tokens, start + 3, end - 3) == binding.target_labels
+    )
+
+
 def _trailing_comma_precedes_structural_target(tokens: list[Token], comma_idx: int, n: int) -> bool:
     """Return True when the comma at *comma_idx* is followed by a structural target.
 

@@ -20,14 +20,16 @@ from lawvm.core.ir import (
     TargetVersionDependency,
 )
 from lawvm.core.parse_witness import ParseWitness
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.semantic_types import FacetKind, StructuralAction
 from lawvm.core.statute_validity import expires_on_from_valid_until
 from lawvm.core.target_selector import TargetSelector
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_address_projection,
     closed_legal_operation_projection,
 )
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
+from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
     IRStateSnapshotError,
@@ -37,6 +39,8 @@ from lawvm.finland.frontend_compile import (
     _AmendmentTreeMetadata,
     _LegalOperationProduct,
     _amendment_op_value_root,
+    _canonical_target_version_statute_id,
+    _preserve_explicit_heading_replace,
     _source_anchor_from_parse_witness,
     explicit_payload_fixed_term_expiry_date_from_source,
 )
@@ -59,6 +63,12 @@ from lawvm.finland.source_language import (
 )
 from lawvm.finland.johtolause import ClauseParseResult
 from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
+from lawvm.finland.johtolause.lexer import tokenize
+from lawvm.finland.johtolause.scan import (
+    extract_target_version_bindings,
+    target_version_binding_names_section_heading,
+)
+from lawvm.finland.johtolause.surface_model import SurfaceTargetVersionBinding
 from lawvm.finland.johtolause.source_expression_denominator import (
     SourceExpressionDenominatorAccount,
     SourceExpressionOverflowCategory,
@@ -99,6 +109,7 @@ from lawvm.finland.parser_denominator_eligibility_check import (
     check_finland_parser_denominator_eligibility,
 )
 from lawvm.finland.parser_denominator_receiving import (
+    FinlandParserDenominatorParseFacts,
     FinlandParserDenominatorEmittedAccountCheck,
     FinlandParserDenominatorReceived,
     FinlandParserDenominatorReceivingRelation,
@@ -108,7 +119,9 @@ from lawvm.finland.parser_denominator_receiving_check import (
     FinlandParserDenominatorReceivingAgreement,
     FinlandParserDenominatorReceivingResult,
     check_finland_parser_denominator_receiving,
+    composed_clause_block_texts,
 )
+from lawvm.finland.metadata import FinlandEnactingBlockRole, FinlandOperativeClauseSelection
 from lawvm.finland.parser_operation_partition import (
     ParserOperationExpressionCandidates,
     ParserOperationPartitionProposal,
@@ -118,12 +131,16 @@ from lawvm.finland.process_frontend_normalization import (
     FrontendNormalizationResult,
     ParserPartitionDescendantContext,
 )
-from lawvm.finland.scope import BASE_UNIQUE_DESCENDANT_SCOPE_TAG, base_live_descendant_scope_steps
+from lawvm.finland.scope import (
+    BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
+    _master_has_section_in_chapter,
+    _unique_base_section_scope,
+    base_live_descendant_scope_steps,
+)
 from lawvm.finland.source_verb import SourceVerb
 from lawvm.finland.statute import ReplayState
 
 if TYPE_CHECKING:
-    from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
     from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
 
 _ORDINARY_OUTSIDE_PARTITION_REASONS = frozenset({
@@ -1070,15 +1087,6 @@ def _admit_named_chapter_scope_enrichment(
             return None
     elif after.scope_confidence != expected.scope_confidence:
         return None
-    target_version_statute_id = after.target_version_statute_id
-    if source is ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY:
-        if target_version_statute_id is not None and (
-            type(target_version_statute_id) is not str
-            or not target_version_statute_id
-        ):
-            return None
-    elif target_version_statute_id != expected.target_version_statute_id:
-        return None
     admitted_provenance = after._provenance
     if admitted_provenance != expected._provenance and not (
         _is_exact_scope_recovery_provenance(admitted_provenance, tag=tag)
@@ -1120,7 +1128,6 @@ def _admit_named_chapter_scope_enrichment(
             if require_op_scope
             else expected.scope_confidence
         ),
-        target_version_statute_id=target_version_statute_id,
         _provenance=admitted_provenance,
         witness_rule_id=op_witness_rule_id,
     )
@@ -1219,6 +1226,162 @@ def _admit_base_unique_section_chapter_scope(
         tag=_BASE_UNIQUE_SECTION_SCOPE_TAG,
         source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
     )
+
+
+def _claims_heading_replace(before: LegalOperation | None, after: AmendmentOp) -> bool:
+    lo = after.lo
+    selector = after.target_selector
+    return (
+        after.preserve_explicit_heading_facet
+        or (
+            after.op_type is OpType.REPLACE
+            and selector.special is FacetKind.HEADING
+            and any(step.kind == "section" for step in selector.relative_path)
+        )
+        or any(
+            item is not None and item.target.path and item.target.path[-1][0] == "section"
+            and (
+                item.action is StructuralAction.HEADING_REPLACE
+                or (item.action is StructuralAction.REPLACE and item.target.special is FacetKind.HEADING)
+            )
+            for item in (before, lo)
+        )
+    )
+
+
+def _heading_normalization_disagreement(
+    *,
+    before: LegalOperation,
+    original: tuple[LegalOperation, ...],
+    after: AmendmentOp,
+    inputs: ParserOperationPartitionInputs,
+    receiving: FinlandParserDenominatorReceivingAgreement,
+    parser_evidence: ClauseParserEvidenceTape,
+    scope_state: ReplayState | None,
+    original_index: int,
+) -> str | None:
+    """Check the heading action, named predecessor and contextual placement separately."""
+    target = before.target
+    witness = before.parse_witness
+    if (
+        before.action is not StructuralAction.HEADING_REPLACE
+        or target.special is not FacetKind.HEADING
+        or not target.path
+        or target.path[-1][0] != "section"
+        or witness is None or witness.source_span is None
+    ):
+        return "the original occurrence does not own a section heading replacement"
+    lo = after.lo
+    if (
+        type(lo) is not LegalOperation
+        or lo.sequence != before.sequence
+        or lo.payload is not before.payload
+        or lo.parse_witness is not witness
+        or lo.producer_occurrence_derivation is not before.producer_occurrence_derivation
+    ):
+        return "the heading offer does not retain the original occurrence and payload"
+    selection = receiving.relation.selection
+    parse_facts = receiving.relation.parse_facts
+    revision = inputs.source_revision
+    if (
+        type(parse_facts) is not FinlandParserDenominatorParseFacts
+        or type(revision) is not SourceWitnessRecord
+        or revision.residuals
+        or revision.source_record.logical_key != inputs.affecting_work_id
+        or revision.manifestation.raw_witness_hash != f"sha256:{receiving.relation.source_xml_hash}"
+    ):
+        return "the heading evidence does not bind the checked clause and acquired revision"
+    citation_text = parse_facts.normalized_parser_text
+    if type(selection) is FinlandOperativeClauseSelection and selection.composed_blocks:
+        texts = composed_clause_block_texts(
+            parse_corpus_xml(inputs.raw_source_bytes), selection.composed_blocks, parse_facts,
+        )
+        if texts is None:
+            return "the checked clause blocks do not align with the parser coordinates"
+        block_text = {block.role: text for block, text in zip(selection.composed_blocks, texts, strict=True)}
+        substitutions_end = len(block_text[FinlandEnactingBlockRole.SUBSTITUTIONS])
+        start, end = witness.source_span
+        tokens = parse_facts.parser_tokens[start:end]
+        if (
+            not 0 <= start < end <= len(parse_facts.parser_tokens)
+            or not all(0 <= token.char_start < token.char_end <= substitutions_end for token in tokens)
+        ):
+            return "the original heading occurrence is outside the checked substitutions block"
+        citation_text = block_text[FinlandEnactingBlockRole.ORIGINAL_CITATION]
+    citation_tokens = tokenize(citation_text)
+    section_label = _norm_num_token(target.path[-1][1])
+    citations = tuple(
+        binding for binding in extract_target_version_bindings(citation_tokens)
+        if section_label in binding.target_labels
+    )
+    cited_id = None
+    if citations:
+        if (
+            len(citations) != 1
+            or target.root is not None or target.ordinals
+            or not target_version_binding_names_section_heading(citation_tokens, citations[0])
+            or sum(
+                operation.action is StructuralAction.HEADING_REPLACE
+                and bool(operation.target.path)
+                and operation.target.path[-1][0] == "section"
+                and _norm_num_token(operation.target.path[-1][1]) == section_label
+                for operation in original
+            ) != 1
+        ):
+            return "the predecessor clause does not uniquely name this original heading occurrence"
+        cited_id = _canonical_target_version_statute_id(
+            citations[0].cited_statute_id, amendment_id=inputs.affecting_work_id,
+        )
+    if after.target_version_statute_id != cited_id or lo.target_version_dependency is not None:
+        return "the offered predecessor citation differs from the checked heading citation"
+
+    converted = AmendmentOp.from_lo(replace(
+        before,
+        source=_partition_source(inputs, before, parser_evidence),
+    ), original_index)
+    if len(converted) != 1 or converted[0].lo is None or converted[0].lo.target != target:
+        return "the original heading does not have a single address-preserving conversion"
+    expected = converted[0]
+    _preserve_explicit_heading_replace(expected)
+    expected_lo = expected.lo
+    assert expected_lo is not None
+    expected = replace(
+        expected,
+        source_statute=inputs.affecting_work_id,
+        source_issue_date=inputs.metadata.source_issue_date,
+        source_title=inputs.metadata.source_title,
+        is_temporary=(expected_lo.source is not None and bool(expected_lo.source.expires)),
+        target_version_statute_id=cited_id,
+    )
+    if lo.target != target:
+        context = inputs.descendant_context
+        base_scope = (
+            _unique_base_section_scope(context.base_ir, section_label)
+            if context is not None and scope_state is not None else None
+        )
+        part = target.path[0][1] if target.path[0][0] == "part" else None
+        if (
+            scope_state is None or base_scope is None or base_scope.chapter is None
+            or target.root is not None or target.ordinals
+            or tuple(kind for kind, _ in target.path) not in (("section",), ("part", "section"))
+            or (part is not None and part != base_scope.part)
+            or not _master_has_section_in_chapter(
+                scope_state, section_label, base_scope.chapter, part_label=base_scope.part,
+            )
+            or lo.target != _address_with_scope_steps(
+                target, len(target.path) - 1, (("chapter", base_scope.chapter),),
+            )
+        ):
+            return "the offered heading address does not preserve the original and its checked base scope"
+        admitted = _admit_base_unique_section_chapter_scope(
+            expected=expected, expected_lo=expected_lo, after=after,
+        )
+        if admitted is None:
+            return "the offered selector, action, preservation flag or scope metadata differs from the checked heading"
+        expected, expected_lo = admitted
+    if after != expected or _operation_value_root(lo) != _operation_value_root(expected_lo):
+        return "the offered selector, action, preservation flag or body differs from the checked heading"
+    return None
 
 
 def _admit_known_chapter_scope_enrichment(
@@ -1576,6 +1739,73 @@ def check_parser_operation_partition(
             f"{BASE_UNIQUE_DESCENDANT_SCOPE_TAG}: offer differs from the original target's unique immutable-base and live scope",
         )
 
+    witness = (
+        producer_capture
+        if type(producer_capture) is FrontendNormalizationCapture
+        and producer_capture is inputs.normalization_capture
+        and producer_capture.original_product is original_check.product
+        and producer_capture.source_revision is not None
+        and producer_capture.source_revision is inputs.source_revision
+        and producer_capture.affecting_work_id == inputs.affecting_work_id
+        and producer_capture.context is context
+        and scope_state is not None
+        and type(producer_capture.operation_occurrences) is tuple
+        and type(producer_capture.operation_value_roots) is tuple
+        and len(producer_capture.operation_occurrences) == len(normalized)
+        and len(producer_capture.operation_value_roots) == len(normalized)
+        else None
+    )
+
+    def has_captured_operation(index: int, operation: AmendmentOp) -> bool:
+        return (
+            witness is not None
+            and witness.operation_occurrences[index] is (operation.lo if operation.lo is not None else operation)
+            and witness.operation_value_roots[index] == captured_roots[index]
+        )
+
+    cited_sections = frozenset(
+        _norm_num_token(label)
+        for binding in parsed.target_version_bindings
+        if type(binding) is SurfaceTargetVersionBinding
+        for label in binding.target_labels
+    )
+
+    def needs_citation_capture(before: LegalOperation, after: AmendmentOp) -> bool:
+        lo = after.lo
+        return (
+            after.target_version_statute_id is not None
+            or (lo is not None and lo.target_version_dependency is not None)
+            or any(
+                kind == "section" and _norm_num_token(label) in cited_sections
+                for kind, label in before.target.path
+            )
+        )
+
+    def reject_citation_capture(index: int) -> None:
+        reject(
+            ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+            f"normalized_operations[{index}]",
+            "cited-version correspondence requires the caller's exact normalization occurrence and value",
+        )
+
+    def check_heading(index: int, original_index: int, before: LegalOperation, after: AmendmentOp) -> None:
+        nonlocal scope_context_used
+        detail = _heading_normalization_disagreement(
+            before=before, original=original, after=after, inputs=inputs,
+            receiving=receiving_check, parser_evidence=parser_evidence,
+            scope_state=scope_state, original_index=original_index,
+        )
+        if detail is None:
+            if has_captured_operation(index, after):
+                scope_context_used = True
+                return
+            detail = "the heading offer lacks the caller's exact normalization occurrence and value"
+        reject(
+            ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+            f"normalized_operations[{index}]",
+            f"{detail}. {_instruction_excerpt(before, parser_evidence)}".rstrip(),
+        )
+
     if denominator.unit_count == 0:
         reject(ParserOperationPartitionCheckCode.UNSUPPORTED_TERMINAL, "denominator", "a present source with no units requires an owned benign disposition")
         return disagreement()
@@ -1592,27 +1822,17 @@ def check_parser_operation_partition(
             denominator=denominator, eligibility=eligibility_check, normalized=normalized,
         )
     ):
-        original_by_sequence: dict[int, list[LegalOperation]] = {}
-        for before in original:
-            original_by_sequence.setdefault(before.sequence, []).append(before)
+        original_by_sequence: dict[int, list[tuple[int, LegalOperation]]] = {}
+        remaining_headings: set[int] = set()
+        for original_index, before in enumerate(original):
+            original_by_sequence.setdefault(before.sequence, []).append((original_index, before))
+            if (
+                before.action is StructuralAction.HEADING_REPLACE
+                and before.target.path and before.target.path[-1][0] == "section"
+            ):
+                remaining_headings.add(original_index)
         has_scoped_original = any(
             kind in _PART_CHAPTER_KINDS for op in original for kind, _ in op.target.path
-        )
-        witness = (
-            producer_capture
-            if type(producer_capture) is FrontendNormalizationCapture
-            and producer_capture is inputs.normalization_capture
-            and producer_capture.original_product is original_check.product
-            and producer_capture.source_revision is not None
-            and producer_capture.source_revision is inputs.source_revision
-            and producer_capture.affecting_work_id == inputs.affecting_work_id
-            and producer_capture.context is context
-            and scope_state is not None
-            and type(producer_capture.operation_occurrences) is tuple
-            and type(producer_capture.operation_value_roots) is tuple
-            and len(producer_capture.operation_occurrences) == len(normalized)
-            and len(producer_capture.operation_value_roots) == len(normalized)
-            else None
         )
         normalization_witness_used = False
         for index, after in enumerate(normalized):
@@ -1620,14 +1840,26 @@ def check_parser_operation_partition(
             offered_target = lo.target if lo is not None else None
             offered_scoped = _has_part_chapter_scope(offered_target, after.target_selector)
             matches = tuple(
-                before for before in original_by_sequence.get(lo.sequence, ())
+                (original_index, before) for original_index, before in original_by_sequence.get(lo.sequence, ())
                 if lo.parse_witness is before.parse_witness
                 and lo.producer_occurrence_derivation is before.producer_occurrence_derivation
             ) if (
                 type(lo) is LegalOperation
                 and type(lo.parse_witness) is ParseWitness
             ) else ()
-            before = matches[0] if len(matches) == 1 else None
+            match = matches[0] if len(matches) == 1 else None
+            before = match[1] if match is not None else None
+            if _claims_heading_replace(before, after):
+                if match is None or match[0] not in remaining_headings:
+                    reject(
+                        ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+                        f"normalized_operations[{index}]",
+                        "the heading offer has no distinct first-lowered section heading occurrence",
+                    )
+                else:
+                    remaining_headings.remove(match[0])
+                    check_heading(index, *match, after)
+                continue
             original_scoped = (
                 any(kind in _PART_CHAPTER_KINDS for kind, _ in before.target.path)
                 if before is not None else has_scoped_original
@@ -1643,11 +1875,7 @@ def check_parser_operation_partition(
                 # Existing ordinary normalization rules can add or remove
                 # scope and can produce output without a one-to-one LO join.
                 # Their own exact output occurrence must account for the delta.
-                if (
-                    witness is not None
-                    and witness.operation_occurrences[index] is (lo if lo is not None else after)
-                    and witness.operation_value_roots[index] == captured_roots[index]
-                ):
+                if has_captured_operation(index, after):
                     normalization_witness_used = True
                     scope_context_used = True
                     continue
@@ -1682,6 +1910,12 @@ def check_parser_operation_partition(
                 ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
                 f"normalized_operations[{index}]",
                 f"{expected}. Offered target {offered_target}, selector {offered_path}",
+            )
+        for original_index in sorted(remaining_headings):
+            reject(
+                ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+                f"original_operations[{original_index}]",
+                "the section heading replacement has no corresponding normalized occurrence",
             )
         if not findings and normalization_witness_used and witness is not None and (
             not _same_references(
@@ -1879,6 +2113,14 @@ def check_parser_operation_partition(
         return disagreement()
     body_originals = ((index, op) for index, op in enumerate(original) if not _has_annex_target(op))
     for index, ((original_index, before), after) in enumerate(zip(body_originals, normalized, strict=True)):
+        if _claims_heading_replace(before, after):
+            check_heading(index, original_index, before, after)
+            continue
+        if needs_citation_capture(before, after):
+            if not has_captured_operation(index, after):
+                reject_citation_capture(index)
+                continue
+            scope_context_used = True
         # Existing transient conversion codec, never stored source identity.
         converted_id = before.op_id or f"op_{original_index}"
         expected_lo = replace(before, op_id=converted_id, source=_partition_source(inputs, before, parser_evidence))

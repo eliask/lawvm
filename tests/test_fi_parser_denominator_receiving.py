@@ -82,7 +82,7 @@ from lawvm.finland.metadata import (
     _commencement_expiry_override,
     get_johtolause_source_selection,
 )
-from lawvm.finland.ops import FailedOp, ResolvedOp, ScopeConfidence
+from lawvm.finland.ops import FailedOp, OpType, ResolvedOp, ScopeConfidence
 from lawvm.finland.parser_denominator_receiving import (
     FinlandParserDenominatorAccountCheckUnavailable,
     FinlandParserDenominatorParseFacts,
@@ -107,6 +107,7 @@ from lawvm.finland.parser_operation_partition_check import (
     ParserOperationOutsideFamilyAgreement,
     ParserOperationPartitionCheckCode,
     ParserOperationPartitionDisagreement,
+    check_parser_operation_partition,
     recheck_parser_operation_partition,
 )
 from lawvm.finland.process_call import resolve_process_amendment_call
@@ -682,6 +683,22 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
         special=FacetKind.INTRO,
     )
     assert item.lo.target == LegalAddress(path=(*intro.lo.target.path, ("item", "4")))
+    original_heading = original_check.operations[20]
+    heading = operations[20]
+    assert original_heading.action is StructuralAction.HEADING_REPLACE
+    assert original_heading.target == LegalAddress(path=(("section", "163"),), special=FacetKind.HEADING)
+    assert heading.lo is not None
+    assert heading.op_type is OpType.REPLACE and heading.lo.action is StructuralAction.REPLACE
+    assert heading.lo.target == LegalAddress(
+        path=(("chapter", "16"), ("section", "163")), special=FacetKind.HEADING,
+    )
+    assert heading.target_selector.special is FacetKind.HEADING
+    assert heading.preserve_explicit_heading_facet
+    assert heading.target_version_statute_id == "2019/844"
+    assert heading.lo.target_version_dependency is None
+    assert heading.lo.payload is original_heading.payload
+    assert heading.lo.parse_witness is original_heading.parse_witness
+    assert heading.lo.producer_occurrence_derivation is original_heading.producer_occurrence_derivation
     annex_operations = tuple(
         op
         for op in original_check.operations
@@ -700,7 +717,6 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
     ]
     assert [finding.subject for finding in partition.findings
             if finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION] == [
-        "normalized_operations[20]",  # Section 163 heading/citation.
         "normalized_operations[22]", "normalized_operations[23]", "normalized_operations[24]",
         "normalized_operations[25]", "normalized_operations[26]", "normalized_operations[27]",
     ]
@@ -829,7 +845,7 @@ def test_partition_refuses_changed_intro_facet_on_fixed_original(
     assert type(partition) is ParserOperationPartitionDisagreement
     assert [finding.subject for finding in partition.findings
             if finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION] == [
-        "normalized_operations[12]", "normalized_operations[20]",
+        "normalized_operations[12]",
         "normalized_operations[22]", "normalized_operations[23]", "normalized_operations[24]",
         "normalized_operations[25]", "normalized_operations[26]", "normalized_operations[27]",
     ]
@@ -840,6 +856,141 @@ def test_partition_refuses_changed_intro_facet_on_fixed_original(
         for finding in result.findings()
     )
     assert not run.surface.legal_operations and not run.surface.mutation_events
+
+
+def _alter_heading_offer(
+    result: FrontendNormalizationResult, alteration: str,
+) -> FrontendNormalizationResult:
+    index = 12 if alteration == "transfer-flag-to-intro" else 20
+    operation = result.ops[index]
+    lo = operation.lo
+    assert lo is not None
+    offered = copy.copy(operation)
+    match alteration:
+        case "wrong-citation":
+            offered.target_version_statute_id = "2019/845"
+        case "missing-citation":
+            offered.target_version_statute_id = None
+        case "section" | "intro":
+            facet = FacetKind.INTRO if alteration == "intro" else None
+            offered.lo = dataclasses.replace(lo, target=dataclasses.replace(lo.target, special=facet))
+            offered.target_selector = dataclasses.replace(
+                operation.target_selector, special=facet, special_raw="johd" if facet else None,
+            )
+        case "wrong-chapter":
+            assert operation.scope_confidence is not None
+            offered.scope_confidence = dataclasses.replace(operation.scope_confidence, resolved_chapter="15")
+            offered.lo = dataclasses.replace(
+                lo, scope_confidence=offered.scope_confidence,
+                target=dataclasses.replace(lo.target, path=(("chapter", "15"), ("section", "163"))),
+            )
+            offered.target_selector = dataclasses.replace(operation.target_selector, scope=dataclasses.replace(
+                operation.target_selector.scope,
+                path=tuple(dataclasses.replace(step, label="15") for step in operation.target_selector.scope.path),
+            ))
+        case "missing-flag":
+            offered.preserve_explicit_heading_facet = False
+        case "wrong-occurrence":
+            unrelated = result.original_legal_operation_product.operations[12]
+            assert unrelated.parse_witness is not lo.parse_witness
+            offered.lo = dataclasses.replace(lo, parse_witness=unrelated.parse_witness)
+        case "transfer-flag-to-intro":
+            offered.preserve_explicit_heading_facet = result.ops[20].preserve_explicit_heading_facet
+        case _:
+            raise AssertionError(alteration)
+    return dataclasses.replace(
+        result, ops=(*result.ops[:index], offered, *result.ops[index + 1:]),
+        normalized_operation_value_roots=(
+            *result.normalized_operation_value_roots[:index],
+            _amendment_op_value_root(offered),
+            *result.normalized_operation_value_roots[index + 1:],
+        ),
+    )
+
+
+@pytest.mark.parametrize(("alteration", "row", "diagnostic"), (
+    ("wrong-citation", 20, "differs from the checked heading citation"),
+    ("missing-citation", 20, "differs from the checked heading citation"),
+    ("section", 20, "does not preserve the original and its checked base scope"),
+    ("intro", 20, "does not preserve the original and its checked base scope"),
+    ("wrong-chapter", 20, "does not preserve the original and its checked base scope"),
+    ("missing-flag", 20, "preservation flag or scope metadata differs"),
+    ("wrong-occurrence", 20, "does not retain the original occurrence and payload"),
+    ("transfer-flag-to-intro", 12, "does not own a section heading replacement"),
+))
+def test_partition_refuses_changed_heading_offer_on_fixed_original(
+    monkeypatch: pytest.MonkeyPatch, alteration: str, row: int, diagnostic: str,
+) -> None:
+    normalize = ProcessFrontendNormalizationContext.run
+    honest: list[FrontendNormalizationResult] = []
+
+    def alter(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+        honest.append(normalize(self))
+        return _alter_heading_offer(honest[0], alteration)
+
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", alter)
+    run = _run_process("2021/499", "2016/1397", strict_profile=StrictProfile(name="strict"))
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    assert type(partition.evidence.receiving_check) is FinlandParserDenominatorReceivingAgreement
+    inputs = partition.evidence.inputs
+    assert inputs.normalization.original_legal_operation_product is honest[0].original_legal_operation_product
+    assert inputs.normalization_capture is not None
+    assert inputs.normalization_capture.operation_occurrences[row] is honest[0].ops[row].lo
+    assert inputs.normalization_capture.source_revision is inputs.source_revision
+    assert inputs.normalization_capture.context is inputs.descendant_context
+    findings = tuple(
+        finding for finding in partition.findings if finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+    )
+    assert [finding.subject for finding in findings] == [
+        f"normalized_operations[{index}]" for index in (row, 22, 23, 24, 25, 26, 27)
+    ]
+    assert diagnostic in findings[0].detail
+    assert [effect.instruction.sequence for effect in partition.checked_withheld_annex_effects] == [22, 29]
+    (block,) = (finding for finding in result.findings() if finding.stage == "parser_operation_partition")
+    assert block.blocking and block.detail["strict_disposition"] == "block"
+    assert not run.surface.legal_operations and not run.surface.mutation_events
+
+
+def test_heading_partition_requires_the_callers_exact_normalization_capture() -> None:
+    run = _run_process("2021/499", "2016/1397", strict_profile=StrictProfile(name="strict"))
+    assert type(run.surface.result) is FinlandProcessPhaseResult
+    (partition,) = run.surface.result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    evidence = partition.evidence
+    capture = evidence.inputs.normalization_capture
+    assert capture is not None
+    assert check_parser_operation_partition(
+        inputs=evidence.inputs, proposal=evidence.proposal, producer_capture=capture,
+    ) == partition
+    for wrong_capture in (None, dataclasses.replace(capture)):
+        refused = check_parser_operation_partition(
+            inputs=evidence.inputs, proposal=evidence.proposal, producer_capture=wrong_capture,
+        )
+        assert type(refused) is ParserOperationPartitionDisagreement
+        assert refused.findings[1:] == partition.findings
+        added = refused.findings[0]
+        assert added.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+        assert added.subject == "normalized_operations[20]"
+        assert "caller's exact normalization" in added.detail
+
+
+def test_predecessor_citation_subject_distinguishes_heading_section_and_intro() -> None:
+    from lawvm.finland.johtolause.lexer import tokenize
+    from lawvm.finland.johtolause.scan import (
+        extract_target_version_bindings,
+        target_version_binding_names_section_heading,
+    )
+
+    for subject, names_heading in (
+        ("7 b §:n otsikko", True), ("7 b §", False), ("7 b §:n johdantokappale", False),
+    ):
+        tokens = tokenize(f"sellaisena kuin se on {subject} laissa 844/2019, ja")
+        (binding,) = extract_target_version_bindings(tokens)
+        assert binding.target_labels == ("7b",) and binding.cited_statute_id == "2019/844"
+        assert target_version_binding_names_section_heading(tokens, binding) is names_heading
 
 
 def _recapture_descendant_chapter(
@@ -922,7 +1073,7 @@ def test_partition_refuses_coherent_wrong_descendant_scope(
     assert offered.lo.producer_occurrence_derivation is original.producer_occurrence_derivation
     assert [(finding.code, finding.subject) for finding in partition.findings] == [
         *((ParserOperationPartitionCheckCode.NORMALIZED_OPERATION, f"normalized_operations[{n}]")
-          for n in (12, 20, 22, 23, 24, 25, 26, 27)),
+          for n in (12, 22, 23, 24, 25, 26, 27)),
         (ParserOperationPartitionCheckCode.WITHHELD_ANNEX_EFFECT, "replace appendix:E/item:2"),
         (ParserOperationPartitionCheckCode.WITHHELD_ANNEX_EFFECT, "insert appendix:F"),
     ]
@@ -1174,8 +1325,9 @@ def test_outside_unscoped_output_without_original_occurrence_needs_capture() -> 
     )
 
 
-def test_partition_refuses_changed_selector_on_cited_scope(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("alteration", ("selector", "citation", "missing-citation"))
+def test_partition_refuses_changed_cited_scope_offer(
+    monkeypatch: pytest.MonkeyPatch, alteration: str,
 ) -> None:
     normalize = ProcessFrontendNormalizationContext.run
 
@@ -1187,7 +1339,10 @@ def test_partition_refuses_changed_selector_on_cited_scope(
         assert cited.target_version_statute_id == "2016/69"
         assert cited.target_selector.source_rule_id is None
         offered = copy.copy(cited)
-        offered.target_selector = dataclasses.replace(cited.target_selector, source_rule_id="changed-offer")
+        if alteration == "selector":
+            offered.target_selector = dataclasses.replace(cited.target_selector, source_rule_id="changed-offer")
+        else:
+            offered.target_version_statute_id = "2016/70" if alteration == "citation" else None
         operations = (result.ops[0], offered, *result.ops[2:])
         return dataclasses.replace(
             result, ops=operations,
@@ -1203,6 +1358,7 @@ def test_partition_refuses_changed_selector_on_cited_scope(
     (finding,) = partition.findings
     assert finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
     assert finding.subject == "normalized_operations[1]"
+    assert "cited-version correspondence requires the caller's exact normalization occurrence" in finding.detail
     assert not run.surface.legal_operations and not run.surface.mutation_events
 
 

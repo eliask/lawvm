@@ -29,7 +29,6 @@ from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.apply_ir_ops import _relabel_subsection_ir
 from lawvm.finland.constraints import _find_muutos_node
 from lawvm.finland.johtolause.dotted_coordinate import DottedProvisionCoordinate
-from lawvm.finland.johtolause.lexer import normalize_tokenizer_text
 from lawvm.finland.helpers import (
     _fi_label_postprocessor,
     _is_omission_ir,
@@ -41,12 +40,11 @@ from lawvm.finland.metadata import (
     FinlandEnactingBlockRole,
     FinlandOperativeClauseSelection,
     _metadata_source_xml_path,
-    _normalize_johtolause_verbs,
 )
 from lawvm.finland.parser_denominator_receiving import FinlandParserDenominatorParseFacts
 from lawvm.finland.parser_denominator_receiving_check import (
     FinlandParserDenominatorReceivingAgreement,
-    _resolve_path,
+    composed_clause_block_texts,
 )
 from lawvm.finland.source_language import TargetVersionLanguage, source_expression_language
 from lawvm.finland.source_pathology import (
@@ -1073,15 +1071,9 @@ def observe_inline_attachment_payloads(
         if source_expression_language(root) is not TargetVersionLanguage.FINNISH:
             raise _Withhold(InlineAttachmentPayloadCode.SOURCE_MISMATCH, "selected XML does not identify a Finnish expression")
         blocks = selection.composed_blocks
-        texts = tuple(
-            normalize_tokenizer_text(_normalize_johtolause_verbs(
-                etree.tostring(_resolve_path(root, block.xml_path), method="text", encoding="unicode", with_tail=False)
-            ))
-            for block in blocks
-        )
         if (
             not isinstance(parse_facts, FinlandParserDenominatorParseFacts)
-            or " ".join(texts) != parse_facts.normalized_parser_text
+            or (texts := composed_clause_block_texts(root, blocks, parse_facts)) is None
         ):
             raise _Withhold(InlineAttachmentPayloadCode.INSTRUCTION_MISMATCH, "checked clause blocks do not tile the parser's character coordinates")
         attachments = _attachments(root)
