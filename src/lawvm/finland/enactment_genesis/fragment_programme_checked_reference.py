@@ -43,7 +43,8 @@ from lawvm.finland.enactment_genesis.body_fragment_composition import (
     FinlandBaseBodyFragmentComputation,
     FragmentCompositionOutcome,
     ProgrammeClosureOutcome,
-    check_finland_body_fragment_composition,
+    _composition_shape_violations,
+    _enter_body_fragment_composition_check,
     compute_finland_body_fragment_composition,
 )
 from lawvm.finland.enactment_genesis.check import check_finland_enactment_genesis
@@ -262,6 +263,21 @@ def citation_blockers(
     checked_account_profile_id: str | None = None,
 ) -> tuple[FragmentProgrammeCitationBlocker, ...]:
     """Fixed-order reasons a fragment citation stays withheld."""
+    admitted = None if _composition_shape_violations(composition) else composition
+    blockers, _ = _citation_blockers_and_projection(
+        request, genesis, admitted, checked_account_profile_id=checked_account_profile_id,
+    )
+    return blockers
+
+
+def _citation_blockers_and_projection(
+    request: FinlandEnactmentGenesisRequest,
+    genesis,
+    composition: FinlandBaseBodyFragmentComputation | None,
+    *,
+    checked_account_profile_id: str | None,
+) -> tuple[tuple[FragmentProgrammeCitationBlocker, ...], FinlandBaseBodyFragmentComputation | None]:
+    """Derive blockers and the composition available to the projection."""
     blockers: list[FragmentProgrammeCitationBlocker] = []
     if check_finland_enactment_genesis(request, genesis):
         blockers.append(FragmentProgrammeCitationBlocker.GENESIS_CHECK_NONEMPTY)
@@ -272,8 +288,14 @@ def citation_blockers(
         or genesis.programme_root is None
     ):
         blockers.append(FragmentProgrammeCitationBlocker.GENESIS_NOT_OBSERVATION_PRODUCED)
-    composition_violations = check_finland_body_fragment_composition(
-        request, composition, checked_account_profile_id=checked_account_profile_id
+    if composition is None:
+        blockers.extend((
+            FragmentProgrammeCitationBlocker.COMPOSITION_CHECK_NONEMPTY,
+            FragmentProgrammeCitationBlocker.FPCP_NOT_READY,
+        ))
+        return tuple(blockers), None
+    composition_violations = _enter_body_fragment_composition_check(
+        request, composition, checked_account_profile_id=checked_account_profile_id, genesis_check=None,
     )
     if composition_violations:
         blockers.append(FragmentProgrammeCitationBlocker.COMPOSITION_CHECK_NONEMPTY)
@@ -287,11 +309,8 @@ def citation_blockers(
     if composition_violations:
         expected = _expected_programme_profile(request, checked_account_profile_id, nested=False)
         if expected == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
-            # A rejected modern graph is unavailable to this projection. A
-            # typed shape refusal must not be followed by reads of the absent
-            # fields that caused it. Historical blocker bytes stay explicit.
             blockers.append(FragmentProgrammeCitationBlocker.FPCP_NOT_READY)
-            return tuple(blockers)
+            return tuple(blockers), None
     if (
         composition.outcome is not FragmentCompositionOutcome.PRODUCED
         or composition.cut4.outcome is not ProgrammeClosureOutcome.PRODUCED
@@ -322,7 +341,7 @@ def citation_blockers(
         )
     if not ready:
         blockers.append(FragmentProgrammeCitationBlocker.FPCP_NOT_READY)
-    return tuple(blockers)
+    return tuple(blockers), composition
 
 
 def _reference_root(payload: dict) -> str:
@@ -376,14 +395,23 @@ def fragment_programme_citation_subject(
     checked_account_profile_id: str | None = None,
 ) -> FragmentProgrammeCitationSubject:
     """Receive the original subject once, then project this composition."""
-    blockers = citation_blockers(request, genesis, composition, checked_account_profile_id=checked_account_profile_id)
-    if FragmentProgrammeCitationBlocker.COMPOSITION_CHECK_NONEMPTY in blockers:
-        from lawvm.finland.enactment_genesis.body_fragment_composition import _expected_programme_profile
-        from lawvm.finland.enactment_genesis.fragment_programme_claims import FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
+    admitted = None if _composition_shape_violations(composition) else composition
+    return _citation_subject_after_shape_admission(
+        request, genesis, admitted, checked_account_profile_id=checked_account_profile_id,
+    )
 
-        if _expected_programme_profile(request, checked_account_profile_id, nested=False) == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
-            return _citation_subject_from_received_composition(request, genesis, None, blockers=blockers)
-    return _citation_subject_from_received_composition(request, genesis, composition, blockers=blockers)
+
+def _citation_subject_after_shape_admission(
+    request: FinlandEnactmentGenesisRequest,
+    genesis,
+    composition: FinlandBaseBodyFragmentComputation | None,
+    *,
+    checked_account_profile_id: str | None,
+) -> FragmentProgrammeCitationSubject:
+    blockers, available = _citation_blockers_and_projection(
+        request, genesis, composition, checked_account_profile_id=checked_account_profile_id,
+    )
+    return _citation_subject_from_received_composition(request, genesis, available, blockers=blockers)
 
 
 def _citation_subject_from_received_composition(
@@ -397,8 +425,8 @@ def _citation_subject_from_received_composition(
 
     No public checker accepts these blockers as qualification. The external
     reference receiver derives them itself from the original subject. A
-    modern composition rejected by that receiver contributes no bindings;
-    independent genesis evidence remains available on the withheld subject.
+    composition unavailable to projection contributes no bindings.
+    Independent genesis evidence remains available on the withheld subject.
     """
     cited = composition is not None and not blockers
     commitment = None if composition is None else composition.cut4.commitment
@@ -559,10 +587,11 @@ def check_fragment_programme_checked_reference(
     field and the root together still mismatches. Mutation authorization
     and a minted full-work origin are refused.
     """
-    citation_subject = fragment_programme_citation_subject(
+    admitted = None if _composition_shape_violations(composition) else composition
+    citation_subject = _citation_subject_after_shape_admission(
         request,
         genesis,
-        composition,
+        admitted,
         checked_account_profile_id=checked_account_profile_id,
     )
     violations: list[FragmentProgrammeReferenceCheckViolation] = []
@@ -576,7 +605,8 @@ def check_fragment_programme_checked_reference(
         citation_subject
     )
     if (
-        reference.reference_root != _reference_root(_stored_reference_payload(reference))
+        admitted is None
+        or reference.reference_root != _reference_root(_stored_reference_payload(reference))
         or citation_subject.work_id != request.work_id
         or not payload_matches
     ):

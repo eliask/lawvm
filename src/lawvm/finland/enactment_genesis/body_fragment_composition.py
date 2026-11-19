@@ -4365,7 +4365,7 @@ def _compute_finland_body_fragment_composition(
     owner_check = not nested
     owner_token = _owner_check.set(True) if owner_check else None
     try:
-        violations = _enter_body_fragment_composition_check(
+        violations = _composition_shape_violations(provisional) or _enter_body_fragment_composition_check(
             request,
             provisional,
             checked_account_profile_id=checked_account_profile_id,
@@ -4486,6 +4486,8 @@ def check_finland_body_fragment_composition(
     A re-entered call, or the readiness opt-in, keeps the withheld
     source-owned closure. The default composition's own check projects it.
     """
+    if shape_violations := _composition_shape_violations(computation):
+        return shape_violations
     return _enter_body_fragment_composition_check(
         request,
         computation,
@@ -4508,6 +4510,8 @@ def _check_body_fragment_composition_given_genesis_check(
     if not _original_body_header_species_holds(computation):
         return (FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH,)
     _require_bound_genesis_check(genesis_check, request, computation.observation_genesis)
+    if shape_violations := _composition_cut_shape_violations(computation):
+        return shape_violations
     return _enter_body_fragment_composition_check(
         request,
         computation,
@@ -4523,6 +4527,7 @@ def _enter_body_fragment_composition_check(
     checked_account_profile_id: str | None,
     genesis_check: "EnactmentGenesisCheckResult | None",
 ) -> tuple[FragmentCompositionCheckViolation, ...]:
+    """Check a locally constructed or shape-admitted composition."""
     reentered = _check_depth.get() > 0 or (
         not _owner_check.get()
         and (_composition_depth.get() > 0 or _source_owned_close_depth.get() > 0)
@@ -4541,7 +4546,10 @@ def _enter_body_fragment_composition_check(
 
 
 def _original_body_header_species_holds(computation: FinlandBaseBodyFragmentComputation) -> bool:
-    from lawvm.finland.enactment_genesis.fragment_programme_claims import FragmentProgrammeClaimComputation
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FragmentProgrammeClaimAccount,
+        FragmentProgrammeClaimComputation,
+    )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import WholeWorkOriginalConsumption
 
     try:
@@ -4551,9 +4559,15 @@ def _original_body_header_species_holds(computation: FinlandBaseBodyFragmentComp
             return False
         if type(computation.whole_work_original) is not WholeWorkOriginalConsumption:
             return False
-        if computation.fpcp is not None and type(computation.fpcp) is not FragmentProgrammeClaimComputation:
-            return False
-        if computation.fpcp is not None and type(computation.fpcp.profile_id) is not str:
+        fpcp = computation.fpcp
+        if fpcp is not None and (
+            type(fpcp) is not FragmentProgrammeClaimComputation
+            or type(fpcp.profile_id) is not str
+            or type(fpcp.check_violations) is not tuple
+            or type(fpcp.account) is not FragmentProgrammeClaimAccount
+            or type(fpcp.account.profile_id) is not str
+            or type(fpcp.account.account_root) is not str
+        ):
             return False
         if not any(computation.outcome is member for member in FragmentCompositionOutcome):
             return False
@@ -4581,6 +4595,31 @@ def _original_body_header_species_holds(computation: FinlandBaseBodyFragmentComp
         )
     except AttributeError:
         return False
+
+
+def _composition_cut_shape_violations(
+    computation: FinlandBaseBodyFragmentComputation,
+) -> tuple[FragmentCompositionCheckViolation, ...]:
+    if not _original_body_cut2_species_holds(computation.cut2):
+        return (
+            FragmentCompositionCheckViolation.CUT2_CHECK_FAILED,
+            FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH,
+            *_nonmint_composition_violations(computation.account),
+        )
+    if not _original_body_cut3_species_holds(computation.cut3) or not _original_body_cut4_species_holds(computation.cut4):
+        return (
+            FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH,
+            *_nonmint_composition_violations(computation.account),
+        )
+    return ()
+
+
+def _composition_shape_violations(
+    computation: FinlandBaseBodyFragmentComputation,
+) -> tuple[FragmentCompositionCheckViolation, ...]:
+    if not _original_body_header_species_holds(computation):
+        return (FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH,)
+    return _composition_cut_shape_violations(computation)
 
 
 def _nonmint_composition_violations(account: BodyFragmentCompositionAccount) -> tuple[FragmentCompositionCheckViolation, ...]:
@@ -4620,10 +4659,7 @@ def _check_finland_body_fragment_composition(
     )
     expected_profile = _expected_programme_profile(request, checked_account_profile_id, nested=reentered)
     body9 = expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
-    if body9:
-        if not _original_body_header_species_holds(computation):
-            return (FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH,)
-    else:
+    if not body9:
         expected_profile = _plain_section_claim_profile(
             expected_profile,
             computation.cut2,
@@ -4682,15 +4718,6 @@ def _check_finland_body_fragment_composition(
         violations.append(FragmentCompositionCheckViolation.UPSTREAM_CHECK_FAILED)
         if computation.outcome is FragmentCompositionOutcome.PRODUCED:
             violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
-    if body9:
-        if not _original_body_cut2_species_holds(computation.cut2):
-            violations.extend((FragmentCompositionCheckViolation.CUT2_CHECK_FAILED, FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH))
-            violations.extend(_nonmint_composition_violations(computation.account))
-            return tuple(dict.fromkeys(violations))
-        if not _original_body_cut3_species_holds(computation.cut3) or not _original_body_cut4_species_holds(computation.cut4):
-            violations.append(FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH)
-            violations.extend(_nonmint_composition_violations(computation.account))
-            return tuple(dict.fromkeys(violations))
     if (
         genesis.outcome is EnactmentGenesisOutcome.PRODUCED
         and not genesis_violations

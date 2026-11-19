@@ -142,6 +142,11 @@ def test_composition_and_check_depth_do_not_cross_contexts(monkeypatch: pytest.M
         "._check_finland_body_fragment_composition",
         _check,
     )
+    monkeypatch.setattr(
+        "lawvm.finland.enactment_genesis.body_fragment_composition"
+        "._composition_shape_violations",
+        lambda _computation: (),
+    )
     composition_token = _composition_depth.set(1)
     try:
         assert compute_finland_body_fragment_composition(cast(FinlandEnactmentGenesisRequest, None)) == "composition"

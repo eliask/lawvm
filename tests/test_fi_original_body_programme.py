@@ -636,6 +636,98 @@ def test_outer_shape_refusal_precedes_the_observation_read(native: OriginalBodyN
         citation.fragment_programme_citation_subject(native.request, native.composition.observation_genesis, supplied)
 
 
+@pytest.mark.parametrize(("mode", "path"), (
+    ("plain", ("claim_root",)),
+    ("plain", ("cut2", "outcome")),
+    ("plain", ("cut2", "account", "assignments")),
+    ("plain", ("cut3", "outcome")),
+    ("historical", ("claim_root",)),
+    ("historical", ("cut4", "outcome")),
+    ("historical", ("cut4", "commitment")),
+    ("historical", ("cut4", "closure_root")),
+    ("historical", ("fpcp", "account", "account_root")),
+))
+def test_plain_and_historical_receivers_refuse_before_reading_missing_slots(
+    native: OriginalBodyNative, native_genesis_check, mode, path,
+):
+    if mode == "plain":
+        from tests.test_fi_exact_source_topology_check_reuse import _act, _subject
+
+        _, _, _, request, genesis = _subject(_act(1, 2))
+        from lawvm.finland.enactment_genesis.check import (
+            _check_enactment_genesis_given_topology_check,
+            _recompute_topology_check,
+        )
+
+        checked = _check_enactment_genesis_given_topology_check(
+            request, genesis, _recompute_topology_check(request),
+        )
+        value = body._compute_body_fragment_composition_given_genesis_check(request, genesis, checked)
+        assert value.outcome is body.FragmentCompositionOutcome.OBSERVATION_ONLY_CONTINUATION
+        profile = None
+    else:
+        request, genesis = native.request, native.composition.observation_genesis
+        checked = native_genesis_check
+        profile = claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+        value = body.compute_finland_body_fragment_composition(
+            request, observation_genesis=genesis, checked_account_profile_id=profile,
+        )
+        assert value.outcome is body.FragmentCompositionOutcome.WITHHELD
+
+    reference = citation.assemble_fragment_programme_checked_reference(
+        request, genesis, value, checked_account_profile_id=profile,
+    )
+    assert reference.outcome is citation.FragmentProgrammeCitationOutcome.WITHHELD
+    assert reference.composition_claim_root == value.claim_root
+    assert citation.check_fragment_programme_checked_reference(
+        request, reference, genesis, value, checked_account_profile_id=profile,
+    ) == ()
+
+    def without_slot(value, path):
+        candidate = replace(value)
+        slot, *children = path
+        if children:
+            object.__setattr__(candidate, slot, without_slot(getattr(value, slot), children))
+        else:
+            object.__delattr__(candidate, slot)
+        return candidate
+
+    supplied = without_slot(value, path)
+    refusal = (body.FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH,)
+    if path[0] == "cut2":
+        refusal = (body.FragmentCompositionCheckViolation.CUT2_CHECK_FAILED, *refusal)
+    assert body.check_finland_body_fragment_composition(
+        request, supplied, checked_account_profile_id=profile,
+    ) == refusal
+    assert body._check_body_fragment_composition_given_genesis_check(request, supplied, checked) == refusal
+    token = body._check_depth.set(1)
+    try:
+        assert body.check_finland_body_fragment_composition(
+            request, supplied, checked_account_profile_id=profile,
+        ) == refusal
+    finally:
+        body._check_depth.reset(token)
+
+    subject = citation.fragment_programme_citation_subject(
+        request, genesis, supplied, checked_account_profile_id=profile,
+    )
+    assert subject.outcome is citation.FragmentProgrammeCitationOutcome.WITHHELD
+    assert subject.blockers == (
+        citation.FragmentProgrammeCitationBlocker.COMPOSITION_CHECK_NONEMPTY,
+        citation.FragmentProgrammeCitationBlocker.FPCP_NOT_READY,
+    )
+    assert subject.observation_programme_root == genesis.programme_root
+    assert subject.temporal_projections == subject.calendar_dates == ()
+    assert subject.composition_root is subject.composition_claim_root is subject.cut4_closure_root is None
+    assert subject.fpcp_profile_id is subject.fpcp_account_root is None
+    assert subject.grouping_dependency_disposition is subject.grouping_dependency_evidence_root is None
+    assert subject.full_work_checked_origin is None and not subject.authorizes_mutation
+    for supplied_reference in (reference, citation._reference_from_subject(subject)):
+        assert citation.check_fragment_programme_checked_reference(
+            request, supplied_reference, genesis, supplied, checked_account_profile_id=profile,
+        ) == (citation.FragmentProgrammeReferenceCheckViolation.REFERENCE_MISMATCH,)
+
+
 @pytest.mark.parametrize("parent", (None, "foreign-locus"))
 def test_undeclared_construction_parent_remains_refused(native: OriginalBodyNative, parent):
     value = native.composition
