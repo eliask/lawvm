@@ -26451,6 +26451,9 @@ def _item_insert_suffix_fixture(*, wrapped: bool = False) -> ApplyResolvedOpRequ
 def test_item_insert_suffix_receiver_observes_complete_write(
     diagnostics: bool, wrapped: bool,
 ) -> None:
+    from lawvm.core.ir_helpers import structural_subtree_hash
+    from lawvm.core.write_receipt import receipt_address_string
+
     request = dc_replace(_item_insert_suffix_fixture(wrapped=wrapped), strict_profile=None)
     result, sinks = _receive_item_insert(request, diagnostics=diagnostics)
     assert result.disposition == "APPLIED"
@@ -26487,10 +26490,22 @@ def test_item_insert_suffix_receiver_observes_complete_write(
     assert receipt.renumbered_paths == migrations
     assert audit.audit_status == "clean"
     assert audit.observed_changed_paths == audit.receipt_declared_paths == (second, third, fourth)
+    assert receipt.pre_hashes == {
+        receipt_address_string(second): structural_subtree_hash(before_parent.children[2]),
+        receipt_address_string(third): structural_subtree_hash(before_parent.children[3]),
+        receipt_address_string(fourth): structural_subtree_hash(None),
+    }
+    assert receipt.post_hashes == {
+        receipt_address_string(second): structural_subtree_hash(inserted),
+        receipt_address_string(third): structural_subtree_hash(moved_second),
+        receipt_address_string(fourth): structural_subtree_hash(moved_third),
+    }
     assert tuple(
         (event.from_address.path, event.to_address.path)
         for event in result.migration_events
     ) == migrations
+    assert request.migration_ledger is not None
+    assert tuple(request.migration_ledger.events) == result.migration_events
 
 
 def test_item_insert_suffix_receiver_strict_refuses_before_write() -> None:
@@ -26554,6 +26569,81 @@ def test_item_insert_suffix_receiver_rejects_extra_write(
             and finding.detail.get("undeclared_touch_code") == "FI_ITEM_INSERT_SUFFIX_RENUMBER_AUDIT_UNPROVED"
             for finding in sinks.findings_out
         )
+
+
+@pytest.mark.parametrize("diagnostics", [True, False])
+@pytest.mark.parametrize(
+    "carrier_label",
+    [
+        pytest.param("5", id="unique"),
+        pytest.param("4", id="raw-destination"),
+        pytest.param("4)", id="normalized-destination"),
+        pytest.param("3)", id="source-and-reused-destination"),
+        pytest.param("2)", id="source-and-created"),
+    ],
+)
+def test_item_insert_suffix_receiver_qualifies_occurrences(
+    monkeypatch: pytest.MonkeyPatch, carrier_label: str, diagnostics: bool,
+) -> None:
+    from lawvm.core import tree_ops
+    from lawvm.finland import apply_resolved_op
+
+    # Synthetic receiver probe. Keep the canonical writer's declaration and
+    # migrations, then supply the same carried paragraph in both trees.
+    base = dc_replace(_item_insert_suffix_fixture(), strict_profile=None)
+    parent = (("section", "1"), ("subsection", "1"))
+    second, third, fourth = tuple(parent + (("paragraph", label),) for label in ("2", "3", "4"))
+    carrier = _para(carrier_label, "unchanged carried sentinel")
+
+    def carry_paragraph(ir: IRNode) -> IRNode:
+        host = tree_ops.resolve_required(ir, parent)
+        children = (*host.children[:-1], carrier, host.children[-1])
+        return tree_ops.replace_at_required(ir, parent, dc_replace(host, children=children))
+
+    before = carry_paragraph(base.state.ir)
+    request = dc_replace(base, state=base.state.with_ir(before), ctx=_ctx(before))
+    apply_candidate = apply_resolved_op._apply_op_with_attempt_recorder
+
+    def apply_with_carrier(_state, *args, **kwargs):
+        candidate = apply_candidate(base.state, *args, **kwargs)
+        return candidate.with_ir(carry_paragraph(candidate.ir))
+
+    monkeypatch.setattr(apply_resolved_op, "_apply_op_with_attempt_recorder", apply_with_carrier)
+    result, sinks = _receive_item_insert(request, diagnostics=diagnostics)
+    (receipt,) = sinks.write_receipts_out
+    (audit,) = sinks.write_audits_out
+    assert receipt.created_paths == (second,)
+    assert receipt.renumbered_paths == ((second, third), (third, fourth))
+    assert result.landed_evidence is not None
+    assert result.landed_evidence.audit is audit
+    assert request.migration_ledger is not None
+    if carrier_label == "5":
+        assert result.disposition == "APPLIED"
+        assert result.rejected_landed_write is None
+        assert audit.audit_status == "clean"
+        assert audit.observed_changed_paths == (second, third, fourth)
+        assert tree_ops.resolve_required(result.state.ir, parent).children[-2] is carrier
+        assert tuple(request.migration_ledger.events) == result.migration_events
+        migrations = result.migration_events
+    else:
+        assert result.disposition == "APPLY_FAILED"
+        assert result.state is request.state
+        rejected = result.rejected_landed_write
+        assert rejected is not None
+        assert rejected.exception_diagnostic == "FI_ITEM_INSERT_SUFFIX_RENUMBER_AUDIT_UNPROVED"
+        assert rejected.receipt is receipt
+        assert audit.audit_status == "violation"
+        assert parent in audit.undeclared_paths
+        assert not result.migration_events and not request.migration_ledger.events
+        attempted_host = tree_ops.resolve_required(rejected.failed_candidate.ir, parent)
+        assert attempted_host.children[-2] is carrier
+        assert [child.label for child in attempted_host.children if child.kind is IRNodeKind.PARAGRAPH] == [
+            "1", "2", "3", "4", carrier_label,
+        ]
+        migrations = rejected.migration_events
+    assert tuple((event.from_address.path, event.to_address.path) for event in migrations) == (
+        (second, third), (third, fourth),
+    )
 
 
 @pytest.mark.parametrize("reverse", [False, True])

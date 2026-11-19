@@ -5328,7 +5328,7 @@ def _observe_item_insert_suffix_paths(
     target: TreePath,
     declared_moves: tuple[tuple[TreePath, TreePath], ...],
 ) -> TreePaths | None:
-    """Refine a coarse host diff by checking the complete ordered write."""
+    """Refine a host diff after proving ordered writes and unique occurrences."""
     host = target[:-1]
     if not host or host[-1][0] != "subsection" or target[-1][0] != "paragraph":
         return None
@@ -5350,15 +5350,16 @@ def _observe_item_insert_suffix_paths(
         or replace_at_required(before_ir, storage_host, after_host) != after_ir
     ):
         return None
-    inserted = [
-        (index, child)
-        for index, child in enumerate(after_host.children)
-        if child.kind is IRNodeKind.PARAGRAPH
-        and normalized_label_key(child.label) == target[-1][1]
-    ]
-    if len(inserted) != 1:
+    storage_target = storage_host + (target[-1],)
+    if _qualify_canonical_receipt_storage_path(after_ir, target) != storage_target:
         return None
-    ((inserted_index, inserted_node),) = inserted
+    inserted_node = resolve(after_ir, storage_target)
+    inserted_index = next(
+        (index for index, child in enumerate(after_host.children) if child is inserted_node),
+        None,
+    )
+    if inserted_index is None:
+        return None
     carried = after_host.children[:inserted_index] + after_host.children[inserted_index + 1:]
     moves: list[tuple[TreePath, TreePath]] = []
     next_source = target[-1][1]
@@ -5385,12 +5386,24 @@ def _observe_item_insert_suffix_paths(
             )
         ):
             return None
-        moves.append((host + (("paragraph", source),), host + (("paragraph", destination),)))
+        source_step = ("paragraph", source)
+        destination_step = ("paragraph", destination)
+        source_path = host + (source_step,)
+        destination_path = host + (destination_step,)
+        # The steps came from the paired children in this host. Qualify each
+        # in its own tree because later writes reuse the source addresses.
+        if (
+            _qualify_canonical_receipt_storage_path(before_ir, source_path)
+            != storage_host + (source_step,)
+            or _qualify_canonical_receipt_storage_path(after_ir, destination_path)
+            != storage_host + (destination_step,)
+        ):
+            return None
+        moves.append((source_path, destination_path))
         next_source = destination
     if tuple(moves) != declared_moves:
         return None
-    inserted_path = host + (("paragraph", normalized_label_key(inserted_node.label)),)
-    return tuple(dict.fromkeys((inserted_path, *(path for move in moves for path in move))))
+    return tuple(dict.fromkeys((target, *(path for move in moves for path in move))))
 
 
 def _collect_op_write_receipt(
