@@ -462,7 +462,7 @@ def _check_consumer_or_raise(
         raise ValueError("consumer retained attempt population does not join input")
     if checked_plan != transition_context.checked_plan:
         raise ValueError("consumer checked plan does not join context")
-    check_finland_compiled_replace_scope(checked_handoff.account, transition_context.scope_base)
+    _ = check_finland_compiled_replace_scope(checked_handoff.account, transition_context.scope_base)
     product = checked_plan.product
     if type(product) is not Produced:
         raise ValueError("consumer checker requires Produced checked plan")

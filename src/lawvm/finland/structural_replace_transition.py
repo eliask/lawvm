@@ -2394,7 +2394,7 @@ def seal_finland_structural_replace_transition_population(
     if state_revision != transition_context.initial_state_revision:
         raise ValueError("transition state revision does not join trusted context")
     try:
-        check_finland_compiled_replace_scope(
+        _ = check_finland_compiled_replace_scope(
             checked_handoff.account, transition_context.scope_base,
         )
     except ValueError as error:
