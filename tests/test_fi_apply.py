@@ -22796,9 +22796,14 @@ def test_exact_bound_subsection_replace_keeps_successor_prune_in_recovery() -> N
     ] == ["subsection_replace_standalone_tail_sibling_prune"]
 
 
-@pytest.mark.parametrize("case", [
-    "complete", "absent", "ambiguous", "missing", "inner omission", "different source", "number without text",
-])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "complete", "absent", "ambiguous", "missing", "inner omission", "different source", "number without text",
+        "other operation claim", "other occurrence claim", "other payload claim", "edited hashes",
+        "terminal omission claim", "changed source after elaboration",
+    ],
+)
 def test_strict_whole_subsection_replace_requires_exact_target_and_source(case: str) -> None:
     from hashlib import sha256
 
@@ -22808,7 +22813,10 @@ def test_strict_whole_subsection_replace_requires_exact_target_and_source(case: 
         snapshot_replay_lookups,
         snapshot_target_context,
     )
+    from lawvm.core.ir_helpers import structural_subtree_hash
     from lawvm.core.provenance import SourceAnchor
+    from lawvm.finland.compile_group_lowering import LowerGroupRequest, lower_group
+    from lawvm.finland.elaborated_group import build_elaborated_group
     from lawvm.finland.payload_normalize import elaborate_payload_against_live
 
     before = _sub("1", _content("Old first sentence. Old second sentence."))
@@ -22819,7 +22827,11 @@ def test_strict_whole_subsection_replace_requires_exact_target_and_source(case: 
     }.get(case, (before, sibling))
     state = _make_state(_body(_sec("1", before, sibling)))
     omission = IRNode(kind=IRNodeKind.OMISSION)
-    incoming = _sub("1", _content("New complete subsection."))
+    complete_subsection = _sub("1", _content("New complete subsection."))
+    incoming = complete_subsection
+    payload_swap = case in {"other payload claim", "edited hashes", "terminal omission claim"}
+    if payload_swap:
+        incoming = _sub("1", _intro("Incomplete list:"), _para("1", "One"), _para("3", "Three"))
     if case == "inner omission":
         incoming = tree_ops.with_children(incoming, (*incoming.children, omission))
     if case == "number without text":
@@ -22832,27 +22844,77 @@ def test_strict_whole_subsection_replace_requires_exact_target_and_source(case: 
     target = LegalAddress(path=(("section", "1"), ("subsection", "1")))
     op = _op(target_paragraph=1)
     clause = "1 §:n 1 momentti"
+    anchor = SourceAnchor(
+        "2020/1", 0, len(clause.encode()), "sha256:" + sha256(clause.encode()).hexdigest(),
+    )
+    operation_source = OperationSource(
+        statute_id="2020/1", effective="2020-01-01", raw_text=clause, source_anchor=anchor,
+    )
     op.lo = LegalOperation(
         op_id=op.op_id, sequence=0, action=StructuralAction.REPLACE, target=target,
-        source=OperationSource(
-            statute_id="2020/1", effective="2020-01-01", raw_text=clause,
-            source_anchor=SourceAnchor(
-                "2020/1", 0, len(clause.encode()), "sha256:" + sha256(clause.encode()).hexdigest(),
-            ),
-        ),
+        source=operation_source,
         parse_witness=ParseWitness(rule_id="fi.section_ref", source_span=(0, 5)),
     )
     lookups = snapshot_replay_lookups(state)
-    ctx = build_payload_elaboration_context(snapshot_target_context(state, "section", "1", None, lookups), lookups)
+    target_ctx = snapshot_target_context(state, "section", "1", None, lookups)
+    ctx = build_payload_elaboration_context(target_ctx, lookups)
     elaborated = elaborate_payload_against_live(ctx, [op], shell, set(), source_section=source)
-    assert elaborated.payload_completeness is not None
-    assert (elaborated.payload_completeness.kind == "complete") == (case in {"complete", "absent", "ambiguous"})
-    rop = ResolvedOp.from_amendment_op(
-        op, muutos_ir=elaborated.muutos_ir, cross_ir=None, target_unit_kind="section", target_norm="1",
-        target_chapter=None, slot_assignment=elaborated.slot_assignment, payload_completeness=elaborated.payload_completeness,
+    own_witness = elaborated.payload_completeness
+    assert own_witness is not None
+    assert (own_witness.kind == "complete") == (
+        case in {
+            "complete", "absent", "ambiguous", "other operation claim", "other occurrence claim",
+            "changed source after elaboration",
+        }
     )
+    witness = own_witness
+    swapped_claim = payload_swap or case in {"other operation claim", "other occurrence claim"}
+    if swapped_claim:
+        donor = op
+        donor_shell = _sec("1", complete_subsection, omission)
+        if case in {"other operation claim", "other occurrence claim"}:
+            assert shell is not None
+            donor_shell = shell
+        if case == "other operation claim":
+            donor = dc_replace(op, op_id="other_op", lo=dc_replace(op.lo, op_id="other_op"))
+        if case == "other occurrence claim":
+            other_source = dc_replace(operation_source, source_anchor=dc_replace(anchor, byte_offset=64))
+            donor = dc_replace(op, lo=dc_replace(op.lo, source=other_source))
+        if case == "terminal omission claim":
+            donor_shell = _sec("1", _sub("1", _intro("Complete list:"), _para("1", "One"), _para("2", "Two"), omission))
+        donor_result = elaborate_payload_against_live(ctx, [donor], donor_shell, set(), source_section=donor_shell)
+        witness = donor_result.payload_completeness
+        assert witness is not None and witness.kind == "complete"
+        if case == "terminal omission claim":
+            assert witness.reasons == ("ELAB.EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE",)
+        if case == "other occurrence claim":
+            assert witness == own_witness
+        if case == "edited hashes":
+            assert source is not None and elaborated.slot_assignment is not None
+            payload = elaborated.slot_assignment.for_stable_op_id(op.op_id)
+            assert payload is not None
+            witness = dc_replace(
+                witness,
+                detail={
+                    **witness.detail,
+                    "source_section_hash": structural_subtree_hash(source),
+                    "payload_hash": structural_subtree_hash(payload),
+                },
+            )
+    if case == "changed source after elaboration":
+        moved_source = dc_replace(operation_source, source_anchor=dc_replace(anchor, byte_offset=64))
+        op.lo = dc_replace(op.lo, source=moved_source)
+    group = build_elaborated_group(
+        muutos_ir=elaborated.muutos_ir, cross_ir=None, group_ops=list(elaborated.group_ops),
+        remapped_target_norm="1", slot_assignment=elaborated.slot_assignment, payload_completeness=witness,
+    )
+    (rop,) = lower_group(LowerGroupRequest(target_ctx=target_ctx, elaborated=group)).output
     state = _make_state(_body(_sec("1", *occupants)))
-    sinks = ApplyResolvedOpSinks(failed_ops_out=[], mutation_events_out=[], source_pathologies_out=[], findings_out=[])
+    sinks = (
+        ApplyResolvedOpSinks()
+        if case == "edited hashes"
+        else ApplyResolvedOpSinks(failed_ops_out=[], mutation_events_out=[], source_pathologies_out=[], findings_out=[])
+    )
     result = apply_resolved_op_with_audit(
         ApplyResolvedOpRequest(
             state=state, ctx=_ctx(state.ir), amendment_id="2020/1", replay_mode="legal_pit",
@@ -22870,9 +22932,14 @@ def test_strict_whole_subsection_replace_requires_exact_target_and_source(case: 
         assert result.state.ir is state.ir
         assert result.landed_evidence is None and result.rejected_landed_write is None
         assert not sinks.write_receipts_out and not sinks.write_audits_out
-        if case != "missing":
+        if case not in {"missing", "edited hashes"}:
             assert sinks.failed_ops_out and sinks.mutation_events_out
             assert not mutation_event_touched_paths(sinks.mutation_events_out[0])
+        if (swapped_claim or case == "changed source after elaboration") and case != "edited hashes":
+            assert sinks.failed_ops_out is not None
+            assert [failure.reason_code for failure in sinks.failed_ops_out] == [
+                "WholeSubsectionCompletenessMismatch",
+            ]
 
 
 def test_subsection_replace_strict_blocks_standalone_tail_append() -> None:

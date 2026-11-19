@@ -36,6 +36,7 @@ from lawvm.finland.ops import (
     SectionPathResolutionReason,
     _assert_intent_compat,
 )
+from lawvm.finland.payload_normalize import has_whole_subsection_completeness_mismatch
 from lawvm.finland.standalone_targets import StandaloneSectionTargetsInput
 from lawvm.finland.totalization_table import FI_TOTALIZATION_TABLE
 from lawvm.finland.apply_policy import (
@@ -111,6 +112,10 @@ _APPLY_OP_SKIPPED_WITNESSED_KIND = "APPLY.OP_SKIPPED_WITNESSED"
 FI_SECTION_RESOLVER_BINDING_PATH_MISMATCH_CODE = (
     "FI_SECTION_RESOLVER_BINDING_PATH_MISMATCH"
 )
+
+
+class WholeSubsectionCompletenessMismatch(ValueError):
+    """A complete claim does not bind the operation offered for apply."""
 
 
 def _emit_apply_op_skipped_witness(
@@ -3963,6 +3968,11 @@ def _apply_canonical_intent(
             resolved_target_path=_target_address_path_for_rop_event(rop, path_hint),
             failure_reason=reason,
             reason_code=reason_code,
+        )
+
+    if strict_profile is not None and has_whole_subsection_completeness_mismatch(rop):
+        raise WholeSubsectionCompletenessMismatch(
+            "whole-subsection completeness belongs to a different source operation or payload"
         )
 
     if cross_ir is None:

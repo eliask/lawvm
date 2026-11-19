@@ -15,7 +15,7 @@ All live-state reads go through PayloadElaborationContext.
 See notes/LAWVM_CONSTITUTION.md §3 (Phase Ownership Rules).
 """
 
-from typing import override
+from typing import final, override
 
 from collections.abc import Iterator, MutableMapping, Sequence
 import re
@@ -28,7 +28,8 @@ from collections.abc import Iterable, Mapping
 
 from lawvm.core.compile_result import AdmissibleBindingCoverage, SourcePathology
 from lawvm.core.recovery_kind import RecoveryKind, coerce_recovery_kind
-from lawvm.core.ir import IRNode, StructuralAction
+from lawvm.core.canonical_intent import NodeTarget, Replace
+from lawvm.core.ir import IRNode, LegalOperation, StructuralAction
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.payload_elaboration import (
@@ -41,7 +42,7 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops as _tops
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.tree_ops import normalized_label_key
-from lawvm.finland.helpers import _norm_num_token, _norm_row_anchor_text
+from lawvm.finland.helpers import _norm_num_token, _norm_row_anchor_text, canonical_structural_address
 from lawvm.finland.labels import leaf_label_identity_key
 from lawvm.finland.source_pathology import SECTIONLESS_BODY_ROOT_PAYLOAD_ATTR
 from lawvm.finland.source_pathology import build_container_membership_mismatch_pathology
@@ -76,7 +77,7 @@ from lawvm.contracts import WireValue
 
 if TYPE_CHECKING:
     from lawvm.core.compile_result import StrictProfile
-    from lawvm.finland.ops import ReplayProfile
+    from lawvm.finland.ops import ReplayProfile, ResolvedOp
 
 _NUMBERED_TABLE_XML_SUBSECTION_OFFSET_RULE = "ELAB.NUMBERED_TABLE_XML_SUBSECTION_OFFSET"
 _INTERNAL_ORDERED_LIST_INSERT_RULE = "ELAB.INTERNAL_ORDERED_LIST_INSERT_REWRITE"
@@ -708,6 +709,27 @@ class SparseSourceLOBindingView:
     slot_binding: SparsePayloadSlotBinding
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _WholeSubsectionCompletenessBinding:
+    """Elaboration's complete classification for one original slot occurrence."""
+
+    source_operation: LegalOperation
+    source_statute: str
+    slot: SparsePayloadSlotBinding
+    payload: IRNode
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _WholeSubsectionCompleteness:
+    """Keep the owner result with its normalized section and checked slots."""
+
+    witness: PayloadCompletenessWitness
+    section: IRNode
+    bindings: tuple[_WholeSubsectionCompletenessBinding, ...]
+
+
 @dataclass(frozen=True)
 class SubsectionSlotAssignmentResult:
     """Sparse subsection-slot assignment output before replay apply."""
@@ -720,6 +742,42 @@ class SubsectionSlotAssignmentResult:
     binding_observations: tuple[ElaborationObservation, ...] = ()
     binding_admissibility_by_op_id: tuple[tuple[str, str], ...] = ()
     fallback_order_mismatches: tuple[FallbackOrderMismatch, ...] = ()
+    # Keep attempt custody beside the assignment that crosses normal lowering.
+    # It does not participate in assignment value equality.
+    _whole_subsection_completeness: _WholeSubsectionCompleteness | None = field(
+        default=None, repr=False, compare=False,
+    )
+
+    def checks_whole_subsection_completeness(self, rop: "ResolvedOp") -> bool:
+        """Check the receiver against the original classification and slot."""
+        evidence = self._whole_subsection_completeness
+        if (
+            evidence is None
+            or evidence.witness is not rop.payload_completeness
+            or evidence.section is not rop.muutos_ir
+            or self.unassigned_payload_slots
+        ):
+            return False
+        payload = rop.resolved_amend_sub_ir()
+        binding = self.checked_source_lo_binding(rop.op)
+        if binding is None or binding.payload is not payload:
+            return False
+        intent = rop.intent
+        return any(
+            subject.source_operation is rop.op.lo
+            and subject.source_operation.source is rop.resolved_op_source
+            and subject.source_statute == rop.resolved_source_statute
+            and canonical_structural_address(subject.source_operation.target) == rop.resolved_target_address
+            and subject.slot is binding.slot_binding
+            and subject.slot.op_id == rop.op_id
+            and subject.payload is payload
+            and rop.is_replace_action
+            and isinstance(intent, Replace)
+            and isinstance(intent.target, NodeTarget)
+            and intent.target.address == rop.resolved_target_address
+            and intent.payload is payload
+            for subject in evidence.bindings
+        )
 
     def for_op(self, op: AmendmentOp) -> IRNode | None:
         return self.subsec_map.for_op(op)
@@ -879,6 +937,7 @@ class SubsectionSlotAssignmentResult:
                         "binding_observations",
                         "binding_admissibility_by_op_id",
                         "fallback_order_mismatches",
+                        "_whole_subsection_completeness",
                     }
                 ),
             )
@@ -898,7 +957,70 @@ class SubsectionSlotAssignmentResult:
             and not self.binding_admissibility_by_op_id
             and type(self.fallback_order_mismatches) is tuple
             and not self.fallback_order_mismatches
+            and self._whole_subsection_completeness is None
         )
+
+
+def _bind_whole_subsection_completeness(
+    assignment: SubsectionSlotAssignmentResult,
+    witness: PayloadCompletenessWitness,
+    section: IRNode | None,
+    group_ops: Sequence[AmendmentOp],
+) -> SubsectionSlotAssignmentResult:
+    if witness.kind != "complete" or section is None:
+        return assignment
+    bindings: list[_WholeSubsectionCompletenessBinding] = []
+    for op in group_ops:
+        lo = op.lo
+        if (
+            lo is None
+            or lo.action is not StructuralAction.REPLACE
+            or op.op_type is not OpType.REPLACE
+        ):
+            continue
+        target = _payload_target_view(op)
+        if target.target_paragraph is None or target.target_item or target.target_special:
+            continue
+        binding = assignment.checked_source_lo_binding(op)
+        if binding is not None:
+            bindings.append(
+                _WholeSubsectionCompletenessBinding(
+                    source_operation=lo,
+                    source_statute=op.source_statute or "",
+                    slot=binding.slot_binding,
+                    payload=binding.payload,
+                )
+            )
+    if not bindings:
+        return assignment
+    return dc_replace(
+        assignment,
+        _whole_subsection_completeness=_WholeSubsectionCompleteness(
+            witness=witness, section=section, bindings=tuple(bindings),
+        ),
+    )
+
+
+def has_whole_subsection_completeness_mismatch(rop: "ResolvedOp") -> bool:
+    """Require elaboration's binding before consuming a complete slot claim."""
+    witness = rop.payload_completeness
+    if witness is None or witness.kind != "complete":
+        return False
+    assignment = rop.slot_assignment
+    claims_complete_slot = (
+        _SECTION_OMISSION_SUBSECTION_COMPLETE_RULE in witness.reasons
+        or _EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE_RULE in witness.reasons
+        or (
+            rop.is_replace_action
+            and rop.targets_subsection_only()
+            and rop.effective_target_paragraph is not None
+            and assignment is not None
+            and assignment.has_owned_bound_payload_for_stable_op_id(rop.op_id)
+        )
+    )
+    return claims_complete_slot and (
+        assignment is None or not assignment.checks_whole_subsection_completeness(rop)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -8435,6 +8557,9 @@ def _elaborate_sparse_subsection_payload(
             terminal_omission_normalization.proof
         ),
         paired_expression_sparse_recovery=paired_expression_sparse_recovery,
+    )
+    assignment = _bind_whole_subsection_completeness(
+        assignment, payload_completeness, muutos_ir, group_ops,
     )
     rejected_ops.extend(
         _unsupported_payload_rejected_ops(
