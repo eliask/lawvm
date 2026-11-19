@@ -17,6 +17,7 @@ from lawvm.core.clause_ast import LabelAction, LabelAmend, RefAmend
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
+from lawvm.core.semantic_types import FacetKind
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.finland.process_result_builder import (
     FinlandProcessPhaseResult,
@@ -48,6 +49,7 @@ from lawvm.finland.frontend_compile import (
     FiOriginalOperationCaptureDenominatorHashUnbound,
     FiOriginalOperationCaptureRefusalCustody,
     _LegalOperationProduct,
+    _amendment_op_value_root,
     _capture_legal_operation_product,
     normalize_and_compile_ops,
 )
@@ -661,7 +663,15 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
     original_check = evidence.original_check
     assert type(original_check) is OriginalLegalOperationCheckAgreement
     assert len(original_check.operations) == 30
-    assert len(inputs.normalization.ops) == 28
+    operations = inputs.normalization.ops
+    assert len(operations) == 28
+    intro, item = operations[12:14]
+    assert intro.lo is not None and item.lo is not None
+    assert intro.lo.target == LegalAddress(
+        path=(("part", "2"), ("chapter", "10"), ("section", "80"), ("subsection", "1")),
+        special=FacetKind.INTRO,
+    )
+    assert item.lo.target == LegalAddress(path=(*intro.lo.target.path, ("item", "4")))
     annex_operations = tuple(
         op
         for op in original_check.operations
@@ -672,13 +682,18 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
         (StructuralAction.INSERT, (("appendix", "F"),)),
     ]
     e_row, f_wrapper = partition.checked_withheld_annex_effects
+    assert (e_row.instruction.sequence, f_wrapper.instruction.sequence) == (22, 29)
     assert partition.checked_withheld_annex_effects is inputs.normalization.withheld_annex_effects
     assert [finding.subject for finding in partition.findings
             if finding.code is ParserOperationPartitionCheckCode.WITHHELD_ANNEX_EFFECT] == [
         "replace appendix:E/item:2", "insert appendix:F",
     ]
-    assert any(finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
-               and finding.subject == "normalized_operations[12]" for finding in partition.findings)
+    assert [finding.subject for finding in partition.findings
+            if finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION] == [
+        "normalized_operations[20]",  # Section 163 heading/citation.
+        "normalized_operations[22]", "normalized_operations[23]", "normalized_operations[24]",
+        "normalized_operations[25]", "normalized_operations[26]", "normalized_operations[27]",
+    ]
     for binding, operation, block, token_span, byte_span, digest in (
         (e_row, annex_operations[0], selection.composed_blocks[0], (106, 110),
          (31884, 32826), "cd44bb70e9bbbcdcfe7afa43e2dff4df627aba7cbaad9d5db7fc73483b930b73"),
@@ -719,7 +734,9 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
     assert ordinary.lookup_status == "unique" and ordinary.payload_ir is not None
     findings = result.findings()
     assert any(
-        finding.blocking and finding.detail.get("reason") == "checked annex effects are withheld and other partition checks failed"
+        finding.blocking
+        and finding.detail.get("strict_disposition") == "block"
+        and finding.detail.get("reason") == "checked annex effects are withheld and other partition checks failed"
         for finding in findings
     )
     assert {
@@ -763,6 +780,88 @@ def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupporte
         affected_work_id="2016/1397",
     )
     assert _codes(refusal) == (FinlandParserDenominatorReceivingDisagreementCode.SELECTION,)
+
+
+@pytest.mark.parametrize(
+    ("facet", "facet_token", "change_address"),
+    ((None, None, True), (FacetKind.HEADING, "otsikko", True), (None, None, False)),
+    ids=("remove-intro", "substitute-heading", "remove-selector-facet"),
+)
+def test_partition_refuses_changed_intro_facet_on_fixed_original(
+    monkeypatch: pytest.MonkeyPatch, facet: FacetKind | None, facet_token: str | None, change_address: bool,
+) -> None:
+    normalize = ProcessFrontendNormalizationContext.run
+
+    def alter_intro(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+        result = normalize(self)
+        intro = result.ops[12]
+        original = result.original_legal_operation_product.operations[12]
+        assert intro.lo is not None
+        assert intro.lo.target.special is original.target.special is FacetKind.INTRO
+        assert intro.lo.payload is original.payload
+        assert intro.lo.parse_witness is original.parse_witness
+        assert intro.lo.producer_occurrence_derivation is original.producer_occurrence_derivation
+        offered = copy.copy(intro)
+        if change_address:
+            offered.lo = dataclasses.replace(intro.lo, target=dataclasses.replace(intro.lo.target, special=facet))
+        offered.target_selector = dataclasses.replace(intro.target_selector, special=facet, special_raw=facet_token)
+        operations = (*result.ops[:12], offered, *result.ops[13:])
+        return dataclasses.replace(
+            result, ops=operations,
+            normalized_operation_value_roots=tuple(_amendment_op_value_root(op) for op in operations),
+        )
+
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", alter_intro)
+    run = _run_process("2021/499", "2016/1397", strict_profile=StrictProfile(name="strict"))
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    assert [finding.subject for finding in partition.findings
+            if finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION] == [
+        "normalized_operations[12]", "normalized_operations[20]",
+        "normalized_operations[22]", "normalized_operations[23]", "normalized_operations[24]",
+        "normalized_operations[25]", "normalized_operations[26]", "normalized_operations[27]",
+    ]
+    assert len(partition.checked_withheld_annex_effects) == 2
+    assert any(
+        finding.stage == "parser_operation_partition" and finding.blocking
+        and finding.detail.get("strict_disposition") == "block"
+        for finding in result.findings()
+    )
+    assert not run.surface.legal_operations and not run.surface.mutation_events
+
+
+def test_partition_refuses_changed_selector_on_cited_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    normalize = ProcessFrontendNormalizationContext.run
+
+    def alter_selector(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+        result = normalize(self)
+        cited = result.ops[1]
+        assert cited.lo is not None
+        assert cited.lo.target == LegalAddress(path=(("chapter", "10"), ("section", "153")))
+        assert cited.target_version_statute_id == "2016/69"
+        assert cited.target_selector.source_rule_id is None
+        offered = copy.copy(cited)
+        offered.target_selector = dataclasses.replace(cited.target_selector, source_rule_id="changed-offer")
+        operations = (result.ops[0], offered, *result.ops[2:])
+        return dataclasses.replace(
+            result, ops=operations,
+            normalized_operation_value_roots=tuple(_amendment_op_value_root(op) for op in operations),
+        )
+
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", alter_selector)
+    run = _run_process("2016/945", "2006/395", strict_profile=StrictProfile(name="strict"))
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    (finding,) = partition.findings
+    assert finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+    assert finding.subject == "normalized_operations[1]"
+    assert not run.surface.legal_operations and not run.surface.mutation_events
 
 
 @pytest.mark.parametrize("alteration", ("crossed", "missing", "duplicate", "reordered", "scope_erased"))

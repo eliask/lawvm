@@ -5,6 +5,7 @@ neither parse nor lower ClauseAST again and grant no replay authority.
 """
 
 import hashlib
+from copy import copy
 from dataclasses import dataclass, replace
 from enum import Enum
 from typing import TYPE_CHECKING, ClassVar, cast, final
@@ -75,8 +76,6 @@ from lawvm.finland.ops import (
     ScopeConfidence,
     ScopeResolutionConfidence,
     ScopeResolutionSource,
-    TargetSelectorCodecV1,
-    _lo_target_record,
 )
 from lawvm.finland.parser_denominator_eligibility import (
     EligibleExactWholeSectionReplace,
@@ -910,7 +909,8 @@ def _admit_named_chapter_scope_enrichment(
     if type(after.lo) is not LegalOperation:
         return None
     after_lo = after.lo
-    before_path = expected_lo.target.path
+    before_target = expected_lo.target
+    before_path = before_target.path
     after_path = after_lo.target.path
     section_positions = tuple(
         index for index, (kind, _label) in enumerate(before_path) if kind == "section"
@@ -1019,19 +1019,28 @@ def _admit_named_chapter_scope_enrichment(
         and op_witness_rule_id not in allowed_witness_rules
     ):
         return None
+    # Ordinals index the original path steps, so only steps at or after the
+    # insertion move. The facet and compartment still belong to this address.
+    inserted_steps = len(after_path) - len(before_path)
+    enriched_target = replace(
+        before_target,
+        path=after_path,
+        ordinals=tuple(
+            (index + inserted_steps if index >= section_index else index, ordinal)
+            for index, ordinal in before_target.ordinals
+        ),
+    )
     enriched_lo = replace(
         expected_lo,
-        target=LegalAddress(path=after_path),
+        target=enriched_target,
         provenance_tags=expected_lo_tags,
         scope_confidence=after_lo.scope_confidence,
         witness_rule_id=lo_witness_rule_id,
     )
     enriched = replace(
         expected,
+        # AmendmentOp rebuilds the selector from the LO with its existing codec.
         lo=enriched_lo,
-        target_selector=TargetSelectorCodecV1.from_legacy(
-            _lo_target_record(enriched_lo)
-        ),
         scope_provenance_tags=expected_scope_tags,
         scope_confidence=(
             expected_scope
@@ -1114,14 +1123,12 @@ def _admit_target_version_selector_enrichment(
             != expected_lo
         ):
             return None
-    if (
-        replace(
-            after,
-            lo=expected.lo,
-            target_version_statute_id=expected.target_version_statute_id,
-        )
-        != expected
-    ):
+    # Copy the offer verbatim before removing the cited-version fields.
+    # AmendmentOp construction would regenerate the offered selector from the LO.
+    without_version = copy(after)
+    without_version.lo = expected.lo
+    without_version.target_version_statute_id = expected.target_version_statute_id
+    if without_version != expected:
         return None
     return after, after_lo
 
@@ -1690,20 +1697,11 @@ def check_parser_operation_partition(
             )
             continue
         if after != expected:
-            scope_only_after = after
-            if after.lo is not None:
-                scope_only_after = replace(
-                    after,
-                    target_version_statute_id=(
-                        expected.target_version_statute_id
-                    ),
-                    lo=replace(
-                        after.lo,
-                        target_version_dependency=(
-                            expected_lo.target_version_dependency
-                        ),
-                    ),
-                )
+            scope_only_after = copy(after)
+            scope_only_after.target_version_statute_id = expected.target_version_statute_id
+            scope_only_after.lo = replace(
+                after.lo, target_version_dependency=expected_lo.target_version_dependency,
+            )
             admitted = _admit_known_chapter_scope_enrichment(
                 expected=expected,
                 expected_lo=expected_lo,

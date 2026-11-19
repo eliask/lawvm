@@ -7,19 +7,87 @@ import pytest
 
 from lawvm.core.clause_ast import ClauseAstLoweringDiagnostic
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationOccurrenceDerivation
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland import frontend_compile, johtolause
 from lawvm.finland import process_pipeline
 from lawvm.finland.johtolause.api import ClauseParseResult, parse_clause
+from lawvm.finland.ops import (
+    OpType,
+    ScopeConfidence,
+    ScopeResolutionConfidence,
+    ScopeResolutionSource,
+    TargetSelectorCodecV1,
+    _lo_target_record,
+)
 from lawvm.finland.parser_operation_partition_check import (
     OriginalLegalOperationCheckAgreement,
     OriginalLegalOperationCheckCode,
     OriginalLegalOperationCheckDisagreement,
     OriginalLegalOperationCheckResult,
+    _admit_known_chapter_scope_enrichment,
     check_original_legal_operation_product,
 )
 
 _TEXT = "muutetaan asetuksen (127/2023) 3 ja 4 § seuraavasti:"
+
+
+@pytest.mark.parametrize(
+    ("original", "scoped", "tag"),
+    (
+        (
+            LegalAddress(path=(("section", "7"),), special=FacetKind.HEADING),
+            LegalAddress(path=(("chapter", "3"), ("section", "7")), special=FacetKind.HEADING),
+            "chapter_scope_from_base_unique_section",
+        ),
+        (
+            LegalAddress(path=(("part", "2"), ("section", "7")), ordinals=((0, 2), (1, 3)), root="supplements"),
+            LegalAddress(path=(("part", "2"), ("chapter", "3"), ("section", "7")),
+                         ordinals=((0, 2), (2, 3)), root="supplements"),
+            "chapter_scope_from_base_unique_section",
+        ),
+        (
+            LegalAddress(path=(("section", "7"), ("subsection", "1")), ordinals=((0, 2), (1, 3))),
+            LegalAddress(path=(("part", "2"), ("chapter", "3"), ("section", "7"), ("subsection", "1")),
+                         ordinals=((2, 2), (3, 3))),
+            "chapter_scope_from_base_unique_descendant",
+        ),
+    ),
+    ids=("heading-without-citation", "chapter-after-ordinal-prefix", "part-and-chapter"),
+)
+def test_named_chapter_scope_preserves_complete_address(
+    original: LegalAddress, scoped: LegalAddress, tag: str,
+) -> None:
+    from lawvm.finland.ops import AmendmentOp
+
+    before = LegalOperation(op_id="op_0", sequence=0, action=StructuralAction.REPLACE, target=original)
+    expected = AmendmentOp(op_id="op_0", op_type=OpType.REPLACE, lo=before)
+    confidence = ScopeConfidence(
+        tag=tag,
+        source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+        confidence=ScopeResolutionConfidence.INFERRED,
+        resolved_chapter="3",
+    )
+
+    def offer(address: LegalAddress) -> AmendmentOp:
+        lo = replace(before, target=address, provenance_tags=(tag,), scope_confidence=confidence)
+        return replace(
+            expected, lo=lo, target_selector=TargetSelectorCodecV1.from_legacy(_lo_target_record(lo)),
+            scope_provenance_tags=(tag,), scope_confidence=confidence,
+        )
+
+    after = offer(scoped)
+    admitted = _admit_known_chapter_scope_enrichment(expected=expected, expected_lo=before, after=after)
+    assert admitted == (after, after.lo)
+
+    altered_targets = [replace(scoped, root="other")]
+    if scoped.root is not None:
+        altered_targets.append(replace(scoped, root=None))
+    if scoped.special is not None:
+        altered_targets.append(replace(scoped, special=None))
+    if scoped.ordinals:
+        altered_targets.extend((replace(scoped, ordinals=()), replace(scoped, ordinals=original.ordinals)))
+    for altered in altered_targets:
+        assert _admit_known_chapter_scope_enrichment(expected=expected, expected_lo=before, after=offer(altered)) is None
 
 
 @pytest.mark.parametrize("other_sink", [
@@ -676,6 +744,41 @@ def test_partition_accepts_synthetic_source_stamp_without_relowering(
         for left, right in zip(result.selected_operations, inputs.normalization.ops, strict=True)
     )
     assert result.authorizes_mutation is False
+
+
+@pytest.mark.parametrize(("root", "ordinals"), (("supplements", ()), (None, ((0, 2),))))
+def test_selected_whole_section_refuses_unexpressed_occurrence_or_compartment(
+    root: str | None, ordinals: tuple[tuple[int, int], ...],
+) -> None:
+    from lawvm.finland.parser_operation_partition import propose_parser_operation_partition
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionCheckCode, ParserOperationPartitionDisagreement, check_parser_operation_partition,
+    )
+
+    inputs = _synthetic_partition_inputs(_TEXT)
+    stage = inputs.normalization
+    product = stage.original_legal_operation_product
+    first, *others = product.operations
+    target = replace(first.target, root=root, ordinals=ordinals)
+    recaptured = frontend_compile._capture_legal_operation_product(
+        parse_result=inputs.parse_result,
+        operations=(replace(first, target=target), *others),
+        lowering_diagnostics=product.lowering_diagnostics,
+    )
+    first_normalized, *normal_others = stage.ops
+    assert first_normalized.lo is not None
+    operations = (replace(first_normalized, lo=replace(first_normalized.lo, target=target)), *normal_others)
+    normalization = replace(
+        stage, original_legal_operation_product=recaptured, ops=operations,
+        normalized_operation_value_roots=tuple(frontend_compile._amendment_op_value_root(op) for op in operations),
+    )
+    proposal = propose_parser_operation_partition(
+        parse_result=inputs.parse_result, original_product=recaptured, normalized_operations=operations,
+    )
+    result = check_parser_operation_partition(inputs=replace(inputs, normalization=normalization), proposal=proposal)
+    assert type(result) is ParserOperationPartitionDisagreement
+    (finding,) = result.findings
+    assert finding.code is ParserOperationPartitionCheckCode.SOURCE_TARGET
 
 
 def test_complete_scoped_section_population_uses_outside_handoff(
