@@ -39,6 +39,7 @@ from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.mutation_events import mutation_event_touched_paths
 from lawvm.core.provenance import OperationSource
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind
@@ -47,9 +48,13 @@ from lawvm.core.target_selector import AddressSegment
 from lawvm.corpus_store import get_corpus_store
 from lawvm.finland.apply import apply_op
 from lawvm.finland.apply_resolved_op import (
+    ApplyResolvedOpRequest,
+    ApplyResolvedOpResult,
+    ApplyResolvedOpSinks,
     _proves_exact_relabel_transition,
     _qualify_exact_vts_repeal_target_from_event,
     _source_witness_projected_observed_paths,
+    apply_resolved_op_with_audit,
 )
 from lawvm.finland.apply_events import (
     ApplyMutationAccountingResult,
@@ -26370,3 +26375,174 @@ def test_atomic_subsection_wave_emits_one_mutation_and_migration_per_relabel() -
     assert len(audits_without_mutation_sink) == len(
         receipts_without_mutation_sink
     )
+
+
+def _item_insert_request(
+    section: IRNode, payload: IRNode, *, compound: bool = False,
+) -> ApplyResolvedOpRequest:
+    state = _make_state(_body(section))
+    op = _op(OpType.INSERT, target_section="1", target_paragraph=1, target_item="2")
+    if compound:
+        op = dc_replace(
+            op, **fi_section_target("1", subsection=1, item="4", subitem="b"),
+        )
+    (amend_sub,) = payload.children
+    return ApplyResolvedOpRequest(
+        state=state, ctx=_ctx(state.ir), amendment_id="2020/1", replay_mode="legal_pit",
+        rop=_typed_rop_for_op(op, muutos_ir=payload, amend_sub=amend_sub),
+        strict_profile=default_finland_strict_profile(), migration_ledger=MigrationLedger(),
+    )
+
+
+def _receive_item_insert(request: ApplyResolvedOpRequest) -> tuple[ApplyResolvedOpResult, ApplyResolvedOpSinks]:
+    sinks = ApplyResolvedOpSinks(
+        failed_ops_out=[], mutation_events_out=[], findings_out=[],
+        source_pathologies_out=[], lo_ops_out=[],
+    )
+    return apply_resolved_op_with_audit(request, sinks), sinks
+
+
+def _assert_item_insert_refusal(
+    request: ApplyResolvedOpRequest,
+    result: ApplyResolvedOpResult,
+    sinks: ApplyResolvedOpSinks,
+    reason: str,
+) -> None:
+    assert result.disposition == "APPLY_FAILED"
+    assert result.state.ir is request.state.ir
+    assert result.landed_evidence is None and result.rejected_landed_write is None
+    assert not result.migration_events
+    assert request.migration_ledger is not None and not request.migration_ledger.events
+    assert not sinks.write_receipts_out and not sinks.write_audits_out and not sinks.lo_ops_out
+    assert sinks.failed_ops_out is not None and sinks.mutation_events_out is not None
+    (failure,) = sinks.failed_ops_out
+    assert failure.reason_code == reason
+    (event,) = sinks.mutation_events_out
+    assert event.outcome == "failed" and event.reason_code == reason
+    assert not mutation_event_touched_paths(event)
+    assert not event.replaced_coordinates and not event.declared_allowances
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("collision", ["parent", "placeholder", "equivalent"])
+def test_item_insert_receiver_refuses_normalized_live_ambiguity(collision: str, reverse: bool) -> None:
+    first = _para("1", "existing first item")
+    incoming = _para("2", "new second item")
+    payload = _sec("1", _sub("1", incoming))
+    placeholder = IRNode(kind=IRNodeKind.PARAGRAPH, label="2", attrs={"lawvm_repeal_placeholder": "1"})
+    if collision == "parent":
+        competitors = (_sub("1", first), _sub("1)", _para("1", "other first item")))
+        section = _sec("1", *competitors[::(-1 if reverse else 1)])
+        reason = "item_insert_parent_ambiguous"
+    else:
+        competitor = placeholder if collision == "placeholder" else incoming
+        competitors = (competitor, _para("2)", "other second item"))
+        section = _sec("1", _sub("1", first, *competitors[::(-1 if reverse else 1)]))
+        reason = "item_insert_target_ambiguous"
+    request = _item_insert_request(section, payload)
+    for profile in (request.strict_profile, None):
+        attempt = dc_replace(request, strict_profile=profile)
+        _assert_item_insert_refusal(attempt, *_receive_item_insert(attempt), reason)
+        without_sinks = apply_resolved_op_with_audit(attempt, ApplyResolvedOpSinks())
+        assert without_sinks.disposition == "APPLY_FAILED"
+        assert without_sinks.state.ir is attempt.state.ir
+
+
+@pytest.mark.parametrize("occupied", [False, True])
+def test_item_insert_receiver_writes_vacant_or_single_placeholder_slot(occupied: bool) -> None:
+    first = _para("1", "existing first item")
+    incoming = _para("2", "new second item")
+    placeholder = IRNode(kind=IRNodeKind.PARAGRAPH, label="2)", attrs={"lawvm_repeal_placeholder": "1"})
+    section = _sec("1", _sub("1", first, *((placeholder,) if occupied else ())))
+    request = _item_insert_request(section, _sec("1", _sub("1", incoming)))
+    result, sinks = _receive_item_insert(request)
+    assert result.disposition == "APPLIED" and result.landed_evidence is not None
+    (applied_section,) = result.state.ir.children
+    (applied_subsection,) = applied_section.children
+    first_item, inserted_item = applied_subsection.children
+    assert first_item is first
+    assert inserted_item.label == "2" and irnode_to_text(inserted_item) == "2) new second item"
+    assert len(sinks.write_receipts_out) == len(sinks.write_audits_out) == 1
+    assert not sinks.failed_ops_out and not result.migration_events
+
+
+@pytest.mark.parametrize("collision", ["parent", "child", "missing-live-parent"])
+def test_item_insert_historical_base_cannot_hide_live_ambiguity(
+    monkeypatch: pytest.MonkeyPatch, collision: str,
+) -> None:
+    from lawvm.finland import apply_subsection_dispatch
+
+    first = _para("1", "existing first item")
+    vacancy = _sec("1", _sub("1", first))
+    if collision == "parent":
+        live = _sec("1", _sub("1", first), _sub("1)", _para("1", "other first item")))
+        reason = "item_insert_parent_ambiguous"
+    elif collision == "child":
+        live = _sec("1", _sub("1", first, _para("2", "second item"), _para("2)", "other second item")))
+        reason = "item_insert_target_ambiguous"
+    else:
+        live = _sec("1", _sub("2", first))
+        reason = "item_insert_live_parent_not_found"
+    request = _item_insert_request(live, _sec("1", _sub("1", _para("2", "new second item"))))
+    monkeypatch.setattr(apply_subsection_dispatch, "_expired_temporary_section_merge_base", lambda **_: vacancy)
+    _assert_item_insert_refusal(request, *_receive_item_insert(request), reason)
+
+
+@pytest.mark.parametrize("occupancy", ["vacant", "single", "duplicate", "duplicate-reversed",
+                                     "duplicate-parent", "duplicate-parent-reversed"])
+def test_compound_item_insert_receiver_checks_nested_parent_and_slot(
+    monkeypatch: pytest.MonkeyPatch, occupancy: str,
+) -> None:
+    from lawvm.finland import apply_subsection_dispatch
+
+    def subitem(label: str, text: str) -> IRNode:
+        return IRNode(kind=IRNodeKind.SUBPARAGRAPH, label=label, children=(_content(text),))
+
+    anchor = subitem("a", "existing anchor")
+    incoming = subitem("b", "new subitem")
+    earlier = subitem("b", "existing subitem")
+    later = subitem("b)", "other subitem")
+    slots = {
+        "vacant": (),
+        "single": (earlier,),
+        "duplicate": (earlier, later),
+        "duplicate-reversed": (later, earlier),
+    }
+    live_item = IRNode(kind=IRNodeKind.PARAGRAPH, label="4", children=(anchor, *slots.get(occupancy, ())))
+    parents = (live_item,)
+    if occupancy.startswith("duplicate-parent"):
+        other = dc_replace(live_item, label="4)")
+        parents = (other, live_item) if occupancy.endswith("reversed") else (live_item, other)
+    section = _sec("1", _sub("1", _para("1", "existing first item"), *parents))
+    payload_item = dc_replace(live_item, children=(incoming,))
+    request = _item_insert_request(section, _sec("1", _sub("1", payload_item)), compound=True)
+    assert request.rop.resolved_target_address == LegalAddress(
+        path=(("section", "1"), ("subsection", "1"), ("item", "4"), ("subitem", "b")),
+    )
+    if occupancy.startswith("duplicate"):
+        reason = "item_insert_parent_ambiguous" if len(parents) > 1 else "item_insert_target_ambiguous"
+        for profile in (request.strict_profile, None):
+            attempt = dc_replace(request, strict_profile=profile)
+            _assert_item_insert_refusal(attempt, *_receive_item_insert(attempt), reason)
+        historical_item = dc_replace(live_item, children=(anchor,))
+        historical = _sec("1", _sub("1", _para("1", "existing first item"), historical_item))
+        monkeypatch.setattr(apply_subsection_dispatch, "_expired_temporary_section_merge_base", lambda **_: historical)
+        attempt = dc_replace(request, strict_profile=None)
+        _assert_item_insert_refusal(attempt, *_receive_item_insert(attempt), reason)
+        return
+
+    result, sinks = _receive_item_insert(request)
+    _assert_item_insert_refusal(request, result, sinks, "item_label_gap")
+    if occupancy == "vacant":
+        assert sinks.source_pathologies_out is not None
+        (pathology,) = sinks.source_pathologies_out
+        assert pathology.detail["recovery_kind"] == "compound_item_insert_append"
+
+    result, sinks = _receive_item_insert(dc_replace(request, strict_profile=None))
+    assert result.disposition == "APPLIED" and result.landed_evidence is not None
+    (applied_section,) = result.state.ir.children
+    (applied_subsection,) = applied_section.children
+    _, changed_item = applied_subsection.children
+    assert changed_item.children == (anchor, incoming)
+    assert len(sinks.write_receipts_out) == len(sinks.write_audits_out) == 1
+    assert not sinks.failed_ops_out and not result.migration_events

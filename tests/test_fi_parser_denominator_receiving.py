@@ -1263,6 +1263,70 @@ def test_strict_subsection_insert_refuses_ambiguous_live_slot(monkeypatch: pytes
     assert rebased.landed_evidence is None and not rebased.migration_events
 
 
+def test_strict_item_insert_refuses_ambiguous_live_parent_or_slot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts: list[ApplyResolvedOpRequest] = []
+
+    def observe(request: ApplyResolvedOpRequest, sinks: ApplyResolvedOpSinks) -> ApplyResolvedOpResult:
+        if request.rop.is_insert_action:
+            attempts.append(request)
+        return apply_resolved_op_with_audit(request, sinks)
+
+    monkeypatch.setattr(apply_ops_executor, "apply_resolved_op_with_audit", observe)
+    strict = StrictProfile(name="strict")
+    _run_process("2025/860", "2002/672", strict_profile=strict)
+    (request,) = attempts
+    target = LegalAddress(path=(("chapter", "1"), ("section", "1"), ("subsection", "2"), ("item", "60")))
+    assert request.rop.resolved_target_address == target
+    payload = request.rop.resolved_amend_sub_ir()
+    assert payload is not None
+    (host_path,) = section_paths_for_label(request.state.provision_index, "1")
+    host = tree_ops.resolve_unique_raw_occurrence(request.state.ir, host_path)
+    item = IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="existing item")
+    vacancy = IRNode(kind=IRNodeKind.SUBSECTION, label="2", children=(item,))
+    placeholder = IRNode(kind=IRNodeKind.PARAGRAPH, label="60", attrs={"lawvm_repeal_placeholder": "1"})
+    other = IRNode(kind=IRNodeKind.PARAGRAPH, label="60)", text="competing item")
+    for subsections, reason in (
+        ((vacancy,), None),
+        ((vacancy, dataclasses.replace(vacancy, label="2)")), "item_insert_parent_ambiguous"),
+        ((tree_ops.with_children(vacancy, (item, placeholder, other)),), "item_insert_target_ambiguous"),
+    ):
+        section = tree_ops.with_children(host, (*host.children, *subsections))
+        state = request.state.with_ir(tree_ops.replace_at_required(request.state.ir, host_path, section))
+        attempts.clear()
+        surface = _run_process("2025/860", "2002/672", strict_profile=strict, state=state).surface
+        assert type(surface.result) is FinlandProcessPhaseResult
+        (partition,) = surface.result.parser_operation_partition_results
+        assert type(partition) is ParserOperationOutsideFamilyAgreement
+        (_, checked_insert) = partition.normalized_operations
+        assert checked_insert.lo is not None and checked_insert.lo.target == target
+        (attempt,) = attempts
+        assert attempt.state.ir is state.ir
+        assert attempt.rop.resolved_target_address == target
+        assert attempt.rop.resolved_amend_sub_ir() == payload
+        if reason is None:
+            (operation,) = surface.legal_operations
+            assert operation.action is StructuralAction.INSERT
+            assert operation.target == LegalAddress(path=(*target.path[:-1], ("paragraph", "60")))
+            continue
+
+        assert surface.result.output.ir is state.ir
+        assert not surface.legal_operations and not surface.result.migration_events
+        prior_failure, failure = surface.failed_operations
+        assert prior_failure.target_item == "59" and prior_failure.reason_code == "item_label_gap"
+        assert failure.target_item == "60" and failure.reason_code == reason
+        _, event = surface.mutation_events
+        assert event.outcome == "failed" and event.reason_code == reason
+        assert not mutation_event_touched_paths(event)
+        assert not event.replaced_coordinates and not event.declared_allowances
+        (finding,) = (
+            row for row in surface.result.findings()
+            if row.kind == "APPLY.FAILED_OPERATION" and row.detail["reason_code"] == reason
+        )
+        assert finding.blocking
+
+
 @pytest.mark.usefixtures("part_chapter_insert_host")
 def test_outside_forwarding_checks_full_insert_host_with_caller_capture(monkeypatch: pytest.MonkeyPatch) -> None:
     strict = StrictProfile(name="strict")

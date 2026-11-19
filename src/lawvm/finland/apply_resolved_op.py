@@ -115,7 +115,7 @@ from lawvm.finland.apply_policy import (
     FiOccupancyPolicyEvaluationDisposition,
     evaluate_fi_occupancy_policy,
 )
-from lawvm.finland.apply_subsection_ops import AmbiguousSubsectionInsertTarget
+from lawvm.finland.apply_subsection_ops import InsertTargetResolutionError
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
 from lawvm.finland.source_normalization_kinds import (
@@ -2168,7 +2168,7 @@ def _apply_required_resolved_op(
             raise
         # apply_op raised BEFORE returning a mutated tree: ``state`` is unchanged
         # (still ``prev_state``), so no write landed. Soft APPLY_FAILED.
-        if isinstance(error, AmbiguousSubsectionInsertTarget):
+        if isinstance(error, InsertTargetResolutionError):
             reason_code = error.reason_code
             reason = str(error)
         else:

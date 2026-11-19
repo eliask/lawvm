@@ -8,6 +8,7 @@ cohabit with typed/legacy dispatch.
 
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from collections.abc import Sequence
 import logging
 import re
 from typing import TYPE_CHECKING
@@ -74,28 +75,43 @@ class _SubsectionApplyView:
         return str(self.target_paragraph) if self.target_paragraph else None
 
 
-class AmbiguousSubsectionInsertTarget(ValueError):
-    """The subsection Insert has no unique occupant at the requested label."""
+class InsertTargetResolutionError(ValueError):
+    """A required Insert parent or child slot could not be bound."""
 
-    reason_code = "subsection_insert_target_ambiguous"
+    def __init__(self, reason_code: str, message: str) -> None:
+        super().__init__(message)
+        self.reason_code = reason_code
+
+
+def _resolve_insert_occupant_index(
+    children: Sequence[IRNode],
+    kind: IRNodeKind,
+    target_label: str,
+    *,
+    reason_code: str,
+) -> int | None:
+    target_key = normalized_label_key(target_label)
+    matches = [
+        idx
+        for idx, child in enumerate(children)
+        if child.kind is kind and child.label and normalized_label_key(child.label) == target_key
+    ]
+    if len(matches) > 1:
+        raise InsertTargetResolutionError(
+            reason_code,
+            f"Insert label {target_key!r} matches {len(matches)} direct {kind.value} occurrences",
+        )
+    return matches[0] if matches else None
 
 
 def _resolve_subsection_insert_occupant_index(
     subsecs: list[IRNode],
     target_label: str,
 ) -> int | None:
-    target_key = normalized_label_key(target_label)
-    matches = [
-        idx
-        for idx, sub in enumerate(subsecs)
-        if sub.label and normalized_label_key(sub.label) == target_key
-    ]
-    if len(matches) > 1:
-        raise AmbiguousSubsectionInsertTarget(
-            f"subsection Insert target {target_key!r} matches "
-            f"{len(matches)} direct subsection occurrences"
-        )
-    return matches[0] if matches else None
+    return _resolve_insert_occupant_index(
+        subsecs, IRNodeKind.SUBSECTION, target_label,
+        reason_code="subsection_insert_target_ambiguous",
+    )
 
 
 @dataclass(frozen=True)
