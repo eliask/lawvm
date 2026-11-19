@@ -6,12 +6,13 @@ neither parse nor lower ClauseAST again and grant no replay authority.
 
 import hashlib
 from copy import copy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, ClassVar, cast, final
 
 from lawvm.core.clause_ast import ClauseAstLoweringDiagnostic
 from lawvm.core.ir import (
+    IRNode,
     LegalAddress,
     LegalOperation,
     OperationOccurrenceDerivation,
@@ -26,6 +27,10 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_legal_operation_projection,
 )
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
+from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    ImmutableIRStateSnapshot,
+    IRStateSnapshotError,
+)
 from lawvm.finland.execution_subject_adapter import fi_composite_operation_projection
 from lawvm.finland.frontend_compile import (
     _AmendmentTreeMetadata,
@@ -76,6 +81,8 @@ from lawvm.finland.ops import (
     ScopeConfidence,
     ScopeResolutionConfidence,
     ScopeResolutionSource,
+    TargetSelectorCodecV1,
+    _lo_target_record,
 )
 from lawvm.finland.parser_denominator_eligibility import (
     EligibleExactWholeSectionReplace,
@@ -106,7 +113,9 @@ from lawvm.finland.parser_operation_partition import (
     ParserOperationPartitionProposal,
 )
 from lawvm.finland.process_frontend_normalization import FrontendNormalizationResult
+from lawvm.finland.scope import BASE_UNIQUE_DESCENDANT_SCOPE_TAG, base_live_descendant_scope_steps
 from lawvm.finland.source_verb import SourceVerb
+from lawvm.finland.statute import ReplayState
 
 if TYPE_CHECKING:
     from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
@@ -446,6 +455,15 @@ PARSER_OPERATION_PARTITION_RULE_ID = "fi.parser_operation_partition.v1"
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ParserPartitionDescendantContext:
+    affected_work_id: str
+    base_ir: IRNode = field(repr=False)
+    live_ir: IRNode = field(repr=False)
+    live_revision: int
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ParserOperationPartitionInputs:
     parse_result: ClauseParseResult
     normalization: FrontendNormalizationResult
@@ -465,6 +483,7 @@ class ParserOperationPartitionInputs:
     affecting_work_id: str
     affected_work_id: str
     metadata: _AmendmentTreeMetadata
+    descendant_context: ParserPartitionDescendantContext | None = None
 
 
 class ParserOperationPartitionCheckCode(Enum):
@@ -571,6 +590,63 @@ class ParserOperationOutsideFamilyAgreement:
 type ParserOperationPartitionResult = (
     ParserOperationPartitionAgreement | ParserOperationOutsideFamilyAgreement | ParserOperationPartitionDisagreement
 )
+
+
+def _claims_base_descendant_scope(operation: AmendmentOp) -> bool:
+    lo = operation.lo
+    return (
+        BASE_UNIQUE_DESCENDANT_SCOPE_TAG in operation.scope_provenance_tags
+        or (
+            operation.scope_confidence is not None
+            and operation.scope_confidence.tag == BASE_UNIQUE_DESCENDANT_SCOPE_TAG
+        )
+        or (
+            type(lo) is LegalOperation
+            and (
+                BASE_UNIQUE_DESCENDANT_SCOPE_TAG in lo.provenance_tags
+                or (
+                    type(lo.scope_confidence) is ScopeConfidence
+                    and lo.scope_confidence.tag == BASE_UNIQUE_DESCENDANT_SCOPE_TAG
+                )
+            )
+        )
+    )
+
+
+def partition_uses_base_descendant_scope(operations: tuple[AmendmentOp, ...]) -> bool:
+    return any(
+        type(op) is AmendmentOp and _claims_base_descendant_scope(op) for op in operations
+    )
+
+
+def recheck_parser_operation_partition(
+    evidence: ParserOperationPartitionCheckEvidence,
+    *,
+    base_state: ImmutableIRStateSnapshot,
+    input_state: ImmutableIRStateSnapshot,
+    input_revision: int,
+) -> ParserOperationPartitionResult | None:
+    """Reconstruct with scope operands joined to the parent's own state witnesses."""
+    inputs = evidence.inputs
+    if (
+        type(inputs.normalization) is FrontendNormalizationResult
+        and type(inputs.normalization.ops) is tuple
+        and partition_uses_base_descendant_scope(inputs.normalization.ops)
+    ):
+        context = inputs.descendant_context
+        if type(context) is not ParserPartitionDescendantContext or context.live_revision != input_revision:
+            return None
+        try:
+            base = ImmutableIRStateSnapshot(exclusively_owned_root=context.base_ir)
+            live = (
+                base if context.live_ir is context.base_ir
+                else ImmutableIRStateSnapshot(exclusively_owned_root=context.live_ir)
+            )
+            if not base.same_canonical_tree(base_state) or not live.same_canonical_tree(input_state):
+                return None
+        except (TypeError, IRStateSnapshotError):
+            return None
+    return check_parser_operation_partition(inputs=inputs, proposal=evidence.proposal)
 
 
 def _same_references[T](left: tuple[T, ...], right: tuple[T, ...]) -> bool:
@@ -846,7 +922,6 @@ def _partition_source(
 
 
 _BASE_UNIQUE_SECTION_SCOPE_TAG = "chapter_scope_from_base_unique_section"
-_BASE_UNIQUE_DESCENDANT_SCOPE_TAG = "chapter_scope_from_base_unique_descendant"
 _CARRY_FORWARD_SCOPE_TAG = "chapter_scope_carry_forward"
 _LETTER_SUFFIX_STEM_HOST_SCOPE_TAG = "chapter_scope_from_letter_suffix_stem_host"
 _CITED_VERSION_SCOPE_TAG = "chapter_scope_from_cited_version_binding"
@@ -880,6 +955,19 @@ def _is_exact_scope_recovery_provenance(
     )
 
 
+def _address_with_scope_steps(
+    original: LegalAddress, section_index: int, inserted_steps: tuple[tuple[str, str], ...],
+) -> LegalAddress:
+    return replace(
+        original,
+        path=(*original.path[:section_index], *inserted_steps, *original.path[section_index:]),
+        ordinals=tuple(
+            (index + len(inserted_steps) if index >= section_index else index, ordinal)
+            for index, ordinal in original.ordinals
+        ),
+    )
+
+
 def _admit_named_chapter_scope_enrichment(
     *,
     expected: AmendmentOp,
@@ -887,6 +975,7 @@ def _admit_named_chapter_scope_enrichment(
     after: AmendmentOp,
     tag: str,
     source: ScopeResolutionSource,
+    descendant_scope: tuple[tuple[str, str], ...] | None = None,
     require_lo_scope_confidence: bool = True,
     require_op_scope: bool = True,
     require_lo_provenance_tag: bool = True,
@@ -920,36 +1009,20 @@ def _admit_named_chapter_scope_enrichment(
     section_index = section_positions[0]
     if after_path[:section_index] != before_path[:section_index]:
         return None
-    full_scope_shape_allowed = (
-        tag == _BASE_UNIQUE_DESCENDANT_SCOPE_TAG
-        and source is ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY
-        and scope_confidence is ScopeResolutionConfidence.INFERRED
-        and not any(
-            kind in {"part", "chapter"}
-            for kind, _label in before_path
-        )
-        and bool(before_path[section_index + 1 :])
-    )
-    if (
+    if tag == BASE_UNIQUE_DESCENDANT_SCOPE_TAG:
+        if descendant_scope is None:
+            return None
+        inserted_steps = descendant_scope
+    elif (
         len(after_path) == len(before_path) + 1
         and after_path[section_index][0] == "chapter"
         and bool(after_path[section_index][1])
         and after_path[section_index + 1 :] == before_path[section_index:]
     ):
-        chapter_index = section_index
-    elif (
-        full_scope_shape_allowed
-        and len(after_path) == len(before_path) + 2
-        and after_path[section_index][0] == "part"
-        and bool(after_path[section_index][1])
-        and after_path[section_index + 1][0] == "chapter"
-        and bool(after_path[section_index + 1][1])
-        and after_path[section_index + 2 :] == before_path[section_index:]
-    ):
-        chapter_index = section_index + 1
+        inserted_steps = after_path[section_index : section_index + 1]
     else:
         return None
-    chapter = after_path[chapter_index][1]
+    chapter = inserted_steps[-1][1]
     expected_lo_tags = (
         (
             *expected_lo.provenance_tags,
@@ -1021,15 +1094,7 @@ def _admit_named_chapter_scope_enrichment(
         return None
     # Ordinals index the original path steps, so only steps at or after the
     # insertion move. The facet and compartment still belong to this address.
-    inserted_steps = len(after_path) - len(before_path)
-    enriched_target = replace(
-        before_target,
-        path=after_path,
-        ordinals=tuple(
-            (index + inserted_steps if index >= section_index else index, ordinal)
-            for index, ordinal in before_target.ordinals
-        ),
-    )
+    enriched_target = _address_with_scope_steps(before_target, section_index, inserted_steps)
     enriched_lo = replace(
         expected_lo,
         target=enriched_target,
@@ -1153,19 +1218,22 @@ def _admit_known_chapter_scope_enrichment(
     expected: AmendmentOp,
     expected_lo: LegalOperation,
     after: AmendmentOp,
+    descendant_scope: tuple[tuple[str, str], ...] | None = None,
     allow_cited_version_scope: bool = False,
 ) -> tuple[AmendmentOp, LegalOperation] | None:
+    if _claims_base_descendant_scope(after):
+        return _admit_named_chapter_scope_enrichment(
+            expected=expected,
+            expected_lo=expected_lo,
+            after=after,
+            tag=BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
+            source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+            descendant_scope=descendant_scope,
+            require_lo_scope_confidence=False,
+        )
     known = (
         (
             _BASE_UNIQUE_SECTION_SCOPE_TAG,
-            ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
-            True,
-            True,
-            True,
-            ScopeResolutionConfidence.INFERRED,
-        ),
-        (
-            _BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
             ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
             True,
             True,
@@ -1466,6 +1534,30 @@ def check_parser_operation_partition(
     if findings:
         return disagreement()
     checked_withheld = withheld
+    context = inputs.descendant_context
+    scope_state = (
+        ReplayState(ir=context.live_ir, revision=context.live_revision)
+        if type(context) is ParserPartitionDescendantContext
+        and context.affected_work_id == inputs.affected_work_id
+        and type(context.base_ir) is IRNode
+        and type(context.live_ir) is IRNode
+        and type(context.live_revision) is int
+        and context.live_revision >= 0
+        else None
+    )
+
+    def descendant_steps(before: LegalOperation) -> tuple[tuple[str, str], ...] | None:
+        if scope_state is None or context is None:
+            return None
+        return base_live_descendant_scope_steps(scope_state, context.base_ir, before.target)
+
+    def reject_descendant_scope(index: int) -> None:
+        reject(
+            ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+            f"normalized_operations[{index}]",
+            f"{BASE_UNIQUE_DESCENDANT_SCOPE_TAG}: offer differs from the original target's unique immutable-base and live scope",
+        )
+
     if denominator.unit_count == 0:
         reject(ParserOperationPartitionCheckCode.UNSUPPORTED_TERMINAL, "denominator", "a present source with no units requires an owned benign disposition")
         return disagreement()
@@ -1482,6 +1574,46 @@ def check_parser_operation_partition(
             denominator=denominator, eligibility=eligibility_check, normalized=normalized,
         )
     ):
+        # Outside forwarding does not otherwise pair body rows. A named scope
+        # claim still needs one original occurrence, identified before looking
+        # at any offered address.
+        for index, after in enumerate(normalized):
+            if not _claims_base_descendant_scope(after):
+                continue
+            lo = after.lo
+            matches = tuple(
+                before for before in original
+                if type(lo) is LegalOperation
+                and lo.sequence == before.sequence
+                and type(lo.parse_witness) is ParseWitness
+                and lo.parse_witness is before.parse_witness
+                and lo.producer_occurrence_derivation is before.producer_occurrence_derivation
+            )
+            if len(matches) != 1 or type(lo) is not LegalOperation:
+                reject_descendant_scope(index)
+                continue
+            (before,) = matches
+            steps = descendant_steps(before)
+            if steps is None:
+                reject_descendant_scope(index)
+                continue
+            section_index = 1 if before.target.path[0][0] == "part" else 0
+            target = _address_with_scope_steps(before.target, section_index, steps)
+            confidence = ScopeConfidence(
+                tag=BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
+                source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+                confidence=ScopeResolutionConfidence.INFERRED,
+                resolved_chapter=steps[-1][1],
+            )
+            if (
+                lo.target != target
+                or after.target_selector != TargetSelectorCodecV1.from_legacy(_lo_target_record(replace(before, target=target)))
+                or after.scope_confidence != confidence
+                or (lo.scope_confidence is not None and lo.scope_confidence != confidence)
+            ):
+                reject_descendant_scope(index)
+        if findings:
+            return disagreement()
         return ParserOperationOutsideFamilyAgreement(
             evidence=evidence,
             original_operations=original,
@@ -1696,7 +1828,9 @@ def check_parser_operation_partition(
                 "changes beyond local codec id and source stamp",
             )
             continue
-        if after != expected:
+        claims_descendant_scope = _claims_base_descendant_scope(after)
+        if after != expected or claims_descendant_scope:
+            scope_steps = descendant_steps(before) if claims_descendant_scope else None
             scope_only_after = copy(after)
             scope_only_after.target_version_statute_id = expected.target_version_statute_id
             scope_only_after.lo = replace(
@@ -1706,10 +1840,14 @@ def check_parser_operation_partition(
                 expected=expected,
                 expected_lo=expected_lo,
                 after=scope_only_after,
+                descendant_scope=scope_steps,
                 allow_cited_version_scope=bool(
                     after.target_version_statute_id
                 ),
             )
+            if claims_descendant_scope and admitted is None:
+                reject_descendant_scope(index)
+                continue
             if admitted is not None:
                 expected, expected_lo = admitted
             if after != expected:

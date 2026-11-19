@@ -210,7 +210,9 @@ from lawvm.finland.parser_operation_partition_check import (
     ParserOperationOutsideFamilyAgreement,
     ParserOperationPartitionDisagreement,
     ParserOperationPartitionInputs,
+    ParserPartitionDescendantContext,
     check_parser_operation_partition,
+    partition_uses_base_descendant_scope,
 )
 from lawvm.finland.parser_denominator_eligibility_check import (
     FinlandParserDenominatorEligibilityAgreement,
@@ -5445,6 +5447,17 @@ def _process_muutoslaki_resolved_body(
         observer_selected_resolved = None
         original_operation_capture_refusal_active = False
     elif not vts_ops_enrich_done:
+        normalization_base = ctx.base_ir
+        descendant_context = ParserPartitionDescendantContext(
+            affected_work_id=(
+                ctx.work_identity_binding.engine_work_id
+                if ctx.work_identity_binding is not None
+                else engine_statute_id(ctx.id)
+            ),
+            base_ir=normalization_base,
+            live_ir=state.ir,
+            live_revision=state.revision,
+        )
         try:
             phase2_result = _run_process_stage(
                 "fi.process.frontend_normalization",
@@ -5453,7 +5466,7 @@ def _process_muutoslaki_resolved_body(
                     parse_result=canonical_parse_result,
                     source_model=source_model,
                     state=state,
-                    base_ir=ctx.base_ir,
+                    base_ir=normalization_base,
                     amendment_id=amendment_id,
                     source_title=source_title,
                     used_preamble_body_fallback=used_preamble_body_fallback,
@@ -5587,6 +5600,9 @@ def _process_muutoslaki_resolved_body(
                 affecting_work_id=amendment_id,
                 affected_work_id=parent_id,
                 metadata=amendment_tree_metadata,
+                descendant_context=(
+                    descendant_context if partition_uses_base_descendant_scope(phase2_result.ops) else None
+                ),
             )
             parser_operation_partition_proposal = propose_parser_operation_partition(
                 parse_result=canonical_parse_result,

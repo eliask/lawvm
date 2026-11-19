@@ -38,7 +38,7 @@ from lawvm.finland.parser_operation_partition_check import (
     ParserOperationPartitionAgreement,
     ParserOperationOutsideFamilyAgreement,
     ParserOperationPartitionDisagreement,
-    check_parser_operation_partition,
+    recheck_parser_operation_partition,
 )
 from lawvm.finland.op_provenance import (
     ConfidenceTier,
@@ -1999,6 +1999,7 @@ def parent_candidate_outside_ordinary_composition_eligible(
                 terminal,
                 parent_id=expected_population.parent_id,
                 parent_slot=slot,
+                base_state=expected_population.initial_state,
             ):
                 return False
             if not has_positive_account:
@@ -2046,6 +2047,7 @@ def _parent_outside_ordinary_per_source_outside_proofs_hold(
                 terminal,
                 parent_id=expected_population.parent_id,
                 parent_slot=slot,
+                base_state=expected_population.initial_state,
             ):
                 return False
     return not findings
@@ -2067,6 +2069,7 @@ def _check_parent_outside_ordinary_retained_accounts(
                 terminal,
                 parent_id=expected_population.parent_id,
                 parent_slot=slot,
+                base_state=expected_population.initial_state,
             ):
                 _append_parent_receiving_finding(
                     findings,
@@ -2117,6 +2120,7 @@ def _check_parent_outside_ordinary_retained_accounts(
             terminal,
             parent_id=expected_population.parent_id,
             parent_slot=slot,
+            base_state=expected_population.initial_state,
         ):
             influence_only_unresolved += 1
     if influence_only_unresolved > 1:
@@ -2305,6 +2309,7 @@ def _finland_parent_influence_only_source_negative_is_proven(
     *,
     parent_id: str,
     parent_slot: FinlandParentSourcePlanSlot,
+    base_state: ImmutableIRStateSnapshot,
 ) -> bool:
     """Prove FI influence-only source-negative custody without a checked wave.
 
@@ -2377,6 +2382,9 @@ def _finland_parent_influence_only_source_negative_is_proven(
         source_formula_occurrence_results=terminal.source_formula_occurrence_results,
         original_process_result=terminal.original_process_result,
         parent_slot=parent_slot,
+        base_state=base_state,
+        input_state=terminal.input_state,
+        input_revision=terminal.input_revision,
         source_compilation_history_account=account,
     )
 
@@ -2426,6 +2434,7 @@ def _check_parent_source_input_chain(
         terminal,
         parent_id=expected_population.parent_id,
         parent_slot=slot,
+        base_state=expected_population.initial_state,
     )
     if terminal.terminal_kind in {
         FinlandParentSourceTerminalKind.UNAVAILABLE,
@@ -3335,9 +3344,11 @@ def _check_parent_outside_source_proofs(
             "empty parser denominator is not vacuous all-Outside",
         )
     # TypeError/ValueError from the nested checker remain software faults.
-    fresh = check_parser_operation_partition(
-        inputs=retained.evidence.inputs,
-        proposal=retained.evidence.proposal,
+    fresh = recheck_parser_operation_partition(
+        retained.evidence,
+        base_state=expected_population.initial_state,
+        input_state=terminal.input_state,
+        input_revision=terminal.input_revision,
     )
     if type(fresh) is ParserOperationPartitionAgreement:
         _append_parent_receiving_finding(
@@ -3347,7 +3358,7 @@ def _check_parent_outside_source_proofs(
             "fresh partition reconstructed a selected-family Agreement",
         )
         return
-    if type(fresh) is ParserOperationPartitionDisagreement:
+    if fresh is None or type(fresh) is ParserOperationPartitionDisagreement:
         _append_parent_receiving_finding(
             findings,
             FinlandParentReceivingFindingCode.OUTSIDE_PROOF_ABSENT,
@@ -7902,8 +7913,17 @@ def check_finland_parent_neutral_original_copy(
                     refuse(path, "successful source process lacks one actual partition or outside-family Agreement")
                 else:
                     retained = rows[0]
-                    fresh = check_parser_operation_partition(
-                        inputs=retained.evidence.inputs, proposal=retained.evidence.proposal,
+                    inputs = retained.evidence.inputs
+                    if (
+                        inputs.affected_work_id != expected_population.parent_id
+                        or inputs.affecting_work_id != original.source_work_id
+                    ):
+                        refuse(path, "retained source partition names a different work pair")
+                    fresh = recheck_parser_operation_partition(
+                        retained.evidence,
+                        base_state=expected_population.initial_state,
+                        input_state=original.input_state,
+                        input_revision=original.input_revision,
                     )
                     if type(fresh) is ParserOperationOutsideFamilyAgreement and type(retained) is ParserOperationOutsideFamilyAgreement:
                         if original.terminal_kind is FinlandParentSourceTerminalKind.CHECKED:

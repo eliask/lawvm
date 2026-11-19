@@ -76,7 +76,14 @@ def test_named_chapter_scope_preserves_complete_address(
         )
 
     after = offer(scoped)
-    admitted = _admit_known_chapter_scope_enrichment(expected=expected, expected_lo=before, after=after)
+    descendant_scope = (
+        (("part", "2"), ("chapter", "3"))
+        if tag == "chapter_scope_from_base_unique_descendant"
+        else None
+    )
+    admitted = _admit_known_chapter_scope_enrichment(
+        expected=expected, expected_lo=before, after=after, descendant_scope=descendant_scope,
+    )
     assert admitted == (after, after.lo)
 
     altered_targets = [replace(scoped, root="other")]
@@ -87,7 +94,9 @@ def test_named_chapter_scope_preserves_complete_address(
     if scoped.ordinals:
         altered_targets.extend((replace(scoped, ordinals=()), replace(scoped, ordinals=original.ordinals)))
     for altered in altered_targets:
-        assert _admit_known_chapter_scope_enrichment(expected=expected, expected_lo=before, after=offer(altered)) is None
+        assert _admit_known_chapter_scope_enrichment(
+            expected=expected, expected_lo=before, after=offer(altered), descendant_scope=descendant_scope,
+        ) is None
 
 
 @pytest.mark.parametrize("other_sink", [

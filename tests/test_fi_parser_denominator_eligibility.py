@@ -3193,6 +3193,68 @@ def test_full_part_chapter_scope_partition_is_sink_independent() -> None:
     assert len(partition.ordinary_operations) == 5
 
 
+def test_descendant_partition_recheck_joins_parent_base_and_process_input() -> None:
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+        ParserOperationPartitionCheckCode,
+        ParserOperationPartitionDisagreement,
+        check_parser_operation_partition,
+        recheck_parser_operation_partition,
+    )
+
+    run = _run_process("2006/1292", "2006/395")
+    result = run.result
+    assert type(result) is FinlandProcessPhaseResult
+    [partition] = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionAgreement
+    evidence = partition.evidence
+    inputs = evidence.inputs
+    context = inputs.descendant_context
+    assert context is not None
+    base = ImmutableIRStateSnapshot(exclusively_owned_root=context.base_ir)
+    live = ImmutableIRStateSnapshot(exclusively_owned_root=context.live_ir)
+    assert type(recheck_parser_operation_partition(
+        evidence, base_state=base, input_state=live, input_revision=context.live_revision,
+    )) is ParserOperationPartitionAgreement
+
+    different_live = dataclasses.replace(context.live_ir, text="different input")
+    different_base = dataclasses.replace(context.base_ir, text="different base")
+    for changed in (
+        dataclasses.replace(context, base_ir=different_base),
+        dataclasses.replace(context, live_ir=different_live),
+        dataclasses.replace(context, live_revision=context.live_revision + 1),
+    ):
+        changed_inputs = dataclasses.replace(inputs, descendant_context=changed)
+        # These contexts would prove the same scope labels in isolation.
+        assert type(check_parser_operation_partition(
+            inputs=changed_inputs, proposal=evidence.proposal,
+        )) is ParserOperationPartitionAgreement
+        assert recheck_parser_operation_partition(
+            dataclasses.replace(evidence, inputs=changed_inputs),
+            base_state=base, input_state=live, input_revision=context.live_revision,
+        ) is None
+
+    foreign_inputs = dataclasses.replace(
+        inputs, descendant_context=dataclasses.replace(context, affected_work_id="2016/1397"),
+    )
+    assert type(check_parser_operation_partition(
+        inputs=foreign_inputs, proposal=evidence.proposal,
+    )) is ParserOperationPartitionDisagreement
+
+    empty_live = dataclasses.replace(context.live_ir, children=())
+    no_descendant = dataclasses.replace(
+        inputs, descendant_context=dataclasses.replace(context, live_ir=empty_live),
+    )
+    refusal = check_parser_operation_partition(inputs=no_descendant, proposal=evidence.proposal)
+    assert type(refusal) is ParserOperationPartitionDisagreement
+    assert any(
+        finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+        and finding.subject == "normalized_operations[0]"
+        for finding in refusal.findings
+    )
+
+
 def test_full_part_chapter_scope_public_checker_rejects_shape_variants() -> None:
     """The public partition checker owns the full-shape rejection boundary."""
 

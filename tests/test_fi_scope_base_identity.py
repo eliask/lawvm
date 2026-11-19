@@ -9,6 +9,7 @@ from lawvm.finland.scope import (
     _descendant_path_count,
     _unique_live_chapter_for_base_descendant,
     assign_chapter_scope_from_johtolause,
+    base_live_descendant_scope_steps,
 )
 from lawvm.finland.statute import ReplayState
 
@@ -40,6 +41,41 @@ def _chapter(label: str, *sections: IRNode) -> IRNode:
         label=label,
         children=tuple(sections),
     )
+
+
+@pytest.mark.parametrize(
+    ("base_part", "source_part", "expected"),
+    [
+        (None, None, (("chapter", "10"),)),
+        ("2", "2", (("chapter", "10"),)),
+        ("2", None, (("part", "2"), ("chapter", "10"))),
+    ],
+    ids=("chapter-only", "source-part", "inferred-part"),
+)
+def test_base_live_descendant_scope_requires_unique_matching_live_context(
+    base_part: str | None, source_part: str | None, expected: tuple[tuple[str, str], ...],
+) -> None:
+    section = _section_with_items("80", "4")
+
+    def body(*chapters: IRNode) -> IRNode:
+        children = chapters if base_part is None else (
+            IRNode(kind=IRNodeKind.PART, label=base_part, children=chapters),
+        )
+        return IRNode(kind=IRNodeKind.BODY, children=children)
+
+    base = body(_chapter("10", section))
+    prefix = () if source_part is None else (("part", source_part),)
+    target = LegalAddress(path=(*prefix, ("section", "80"), ("subsection", "1"), ("item", "4")))
+    assert base_live_descendant_scope_steps(ReplayState(ir=base), base, target) == expected
+    ambiguous = body(_chapter("10", section), _chapter("9", section))
+    moved = body(_chapter("9", section))
+    assert base_live_descendant_scope_steps(ReplayState(ir=ambiguous), base, target) is None
+    assert base_live_descendant_scope_steps(ReplayState(ir=moved), base, target) is None
+    if base_part is None:
+        moved_into_part = IRNode(kind=IRNodeKind.BODY, children=(
+            IRNode(kind=IRNodeKind.PART, label="2", children=(_chapter("10", section),)),
+        ))
+        assert base_live_descendant_scope_steps(ReplayState(ir=moved_into_part), base, target) is None
 
 
 def test_descendant_count_keeps_nested_physical_matches_ambiguous() -> None:

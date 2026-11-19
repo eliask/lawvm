@@ -1201,6 +1201,62 @@ def _unique_base_live_descendant_scope(
     return base_scope
 
 
+BASE_UNIQUE_DESCENDANT_SCOPE_TAG = "chapter_scope_from_base_unique_descendant"
+
+
+def base_live_descendant_scope_steps(
+    master: "ReplayState",
+    base_ir: IRNode,
+    target: LegalAddress,
+) -> tuple[tuple[str, str], ...] | None:
+    """Prove the scope to insert before an original body section step."""
+    # This label-based proof has no compartment or ordinal resolver. A facet
+    # belongs to the original address and does not select an enclosing scope.
+    if target.root is not None or target.ordinals:
+        return None
+    path = target.path
+    part = path[0][1] if path and path[0][0] == "part" else None
+    section_index = 1 if part is not None else 0
+    if len(path) <= section_index + 1 or path[section_index][0] != "section":
+        return None
+    section = path[section_index][1]
+    relative_path = path[section_index + 1 :]
+
+    if part is None:
+        scope = _unique_base_section_scope(base_ir, section)
+        if scope is None:
+            return None
+        if scope.part is not None:
+            proven = _unique_base_live_descendant_scope(master, base_ir, section, relative_path)
+            if proven is None or proven.part is None:
+                return None
+            return (("part", proven.part), ("chapter", proven.chapter))
+        chapter = scope.chapter
+    else:
+        chapters = _section_chapter_candidates_in_base_ir(base_ir, section, part_label=part)
+        if len(chapters) != 1:
+            return None
+        (chapter,) = chapters
+    if _unique_live_chapter_for_base_descendant(
+        master, section, relative_path, base_chapter=chapter, part_label=part,
+    ) is None:
+        return None
+    if part is None:
+        # A chapter label can be reused in a part. The globally unique match
+        # must also occupy the original chapter-only address.
+        if not any(
+            len(path) >= 2
+            and path[-2][0] == "chapter"
+            and _norm_num_token(path[-2][1]) == chapter
+            and not any(kind == "part" for kind, _label in path[:-2])
+            and (node := master.resolve(path)) is not None
+            and _descendant_path_count(node, relative_path) == 1
+            for path in section_paths_for_label(master.provision_index, section)
+        ):
+            return None
+    return (("chapter", chapter),)
+
+
 # Dash-like separators seen in comitative ranges: hyphen-minus, en/em dash,
 # figure/horizontal bar (U+2013…U+2015), the finnish typographic minus.
 _COMITATIVE_RANGE_DASH = r"[-‐-―−]"
@@ -2688,10 +2744,10 @@ def assign_chapter_scope_from_johtolause(
                         result[i] = lo_with_scope_confidence(
                             lo_with_added_scope_tag(
                                 lo_new,
-                                "chapter_scope_from_base_unique_descendant",
+                                BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
                             ),
                             ScopeConfidence(
-                                tag="chapter_scope_from_base_unique_descendant",
+                                tag=BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
                                 source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
                                 confidence=ScopeResolutionConfidence.INFERRED,
                                 resolved_chapter=full_base_scope.chapter,
@@ -2756,10 +2812,10 @@ def assign_chapter_scope_from_johtolause(
                 result[i] = lo_with_scope_confidence(
                     lo_with_added_scope_tag(
                         lo_new,
-                        "chapter_scope_from_base_unique_descendant",
+                        BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
                     ),
                     ScopeConfidence(
-                        tag="chapter_scope_from_base_unique_descendant",
+                        tag=BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
                         source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
                         confidence=ScopeResolutionConfidence.INFERRED,
                         resolved_chapter=base_descendant_chapter,
@@ -3022,10 +3078,10 @@ def assign_chapter_scope_from_johtolause(
                         result[i] = lo_with_scope_confidence(
                             lo_with_added_scope_tag(
                                 lo_new,
-                                "chapter_scope_from_base_unique_descendant",
+                                BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
                             ),
                             ScopeConfidence(
-                                tag="chapter_scope_from_base_unique_descendant",
+                                tag=BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
                                 source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
                                 confidence=ScopeResolutionConfidence.INFERRED,
                                 resolved_chapter=proven_scope.chapter,
@@ -3059,10 +3115,10 @@ def assign_chapter_scope_from_johtolause(
                         result[i] = lo_with_scope_confidence(
                             lo_with_added_scope_tag(
                                 lo_new,
-                                "chapter_scope_from_base_unique_descendant",
+                                BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
                             ),
                             ScopeConfidence(
-                                tag="chapter_scope_from_base_unique_descendant",
+                                tag=BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
                                 source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
                                 confidence=ScopeResolutionConfidence.INFERRED,
                                 resolved_chapter=descendant_chapter,

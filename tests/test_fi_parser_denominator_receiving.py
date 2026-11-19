@@ -81,7 +81,7 @@ from lawvm.finland.metadata import (
     _commencement_expiry_override,
     get_johtolause_source_selection,
 )
-from lawvm.finland.ops import FailedOp, ResolvedOp
+from lawvm.finland.ops import FailedOp, ResolvedOp, ScopeConfidence
 from lawvm.finland.parser_denominator_receiving import (
     FinlandParserDenominatorAccountCheckUnavailable,
     FinlandParserDenominatorParseFacts,
@@ -103,6 +103,7 @@ from lawvm.finland.parser_denominator_eligibility_check import (
 )
 from lawvm.finland.parser_operation_partition_check import (
     OriginalLegalOperationCheckAgreement,
+    ParserOperationOutsideFamilyAgreement,
     ParserOperationPartitionCheckCode,
     ParserOperationPartitionDisagreement,
 )
@@ -829,6 +830,128 @@ def test_partition_refuses_changed_intro_facet_on_fixed_original(
         and finding.detail.get("strict_disposition") == "block"
         for finding in result.findings()
     )
+    assert not run.surface.legal_operations and not run.surface.mutation_events
+
+
+def _recapture_descendant_chapter(
+    stage: FrontendNormalizationResult, index: int, chapter: str,
+) -> FrontendNormalizationResult:
+    operation = stage.ops[index]
+    assert operation.lo is not None and operation.scope_confidence is not None
+    assert type(operation.lo.scope_confidence) is ScopeConfidence
+    offered = copy.copy(operation)
+    offered.lo = dataclasses.replace(
+        operation.lo,
+        target=dataclasses.replace(
+            operation.lo.target,
+            path=tuple(
+                (kind, chapter if kind == "chapter" else label)
+                for kind, label in operation.lo.target.path
+            ),
+        ),
+        scope_confidence=dataclasses.replace(operation.lo.scope_confidence, resolved_chapter=chapter),
+    )
+    offered.scope_confidence = dataclasses.replace(operation.scope_confidence, resolved_chapter=chapter)
+    offered.target_selector = dataclasses.replace(
+        operation.target_selector,
+        scope=dataclasses.replace(
+            operation.target_selector.scope,
+            path=tuple(
+                dataclasses.replace(step, label=chapter) if step.kind == "chapter" else step
+                for step in operation.target_selector.scope.path
+            ),
+        ),
+    )
+    roots = stage.normalized_operation_value_roots
+    offered_root = _amendment_op_value_root(offered)
+    assert offered_root != roots[index]
+    return dataclasses.replace(
+        stage, ops=(*stage.ops[:index], offered, *stage.ops[index + 1:]),
+        normalized_operation_value_roots=(*roots[:index], offered_root, *roots[index + 1:]),
+    )
+
+
+def test_partition_refuses_coherent_wrong_descendant_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base = get_corpus().read_source("2016/1397")
+    assert base is not None
+    chapters = etree.fromstring(base).xpath('//*[@eId="part_2__chp_9"]')
+    assert isinstance(chapters, list) and len(chapters) == 1
+    normalize = ProcessFrontendNormalizationContext.run
+    originals: list[LegalOperation] = []
+
+    def alter_scope(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+        stage = normalize(self)
+        intro = stage.ops[12]
+        original = stage.original_legal_operation_product.operations[12]
+        assert intro.lo is not None
+        assert intro.lo.target == LegalAddress(
+            path=(("part", "2"), ("chapter", "10"), ("section", "80"), ("subsection", "1")),
+            special=FacetKind.INTRO,
+        )
+        originals.append(original)
+        return _recapture_descendant_chapter(stage, 12, "9")
+
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", alter_scope)
+    run = _run_process("2021/499", "2016/1397", strict_profile=StrictProfile(name="strict"))
+    (clause,) = run.receiving
+    assert type(clause) is FinlandParserDenominatorReceivingAgreement
+    assert clause.selection_disposition is FinlandParserDenominatorSelectionDisposition.SELECTED
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    stage = partition.evidence.inputs.normalization
+    (original,) = originals
+    assert stage.original_legal_operation_product.operations[12] is original
+    offered = stage.ops[12]
+    assert offered.lo is not None and offered.lo.action is original.action
+    assert offered.lo.target.special is original.target.special is FacetKind.INTRO
+    assert offered.lo.payload is original.payload
+    assert offered.lo.parse_witness is original.parse_witness
+    assert offered.lo.producer_occurrence_derivation is original.producer_occurrence_derivation
+    assert [(finding.code, finding.subject) for finding in partition.findings] == [
+        *((ParserOperationPartitionCheckCode.NORMALIZED_OPERATION, f"normalized_operations[{n}]")
+          for n in (12, 20, 22, 23, 24, 25, 26, 27)),
+        (ParserOperationPartitionCheckCode.WITHHELD_ANNEX_EFFECT, "replace appendix:E/item:2"),
+        (ParserOperationPartitionCheckCode.WITHHELD_ANNEX_EFFECT, "insert appendix:F"),
+    ]
+    assert len(stage.original_legal_operation_product.operations) == 30
+    assert len(stage.ops) == 28
+    assert [effect.instruction.sequence for effect in partition.checked_withheld_annex_effects] == [22, 29]
+    (blocking,) = (f for f in result.findings() if f.stage == "parser_operation_partition")
+    assert blocking.kind == "ELAB.STRICT_REJECTED_OPERATION"
+    assert blocking.blocking and blocking.detail["strict_disposition"] == "block"
+    assert not run.surface.legal_operations and not run.surface.mutation_events
+
+
+def test_outside_forwarding_refuses_wrong_chapter_only_descendant_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    strict = StrictProfile(name="strict")
+    honest = _run_process("2022/1313", "2004/1287", strict_profile=strict)
+    honest_result = honest.surface.result
+    assert type(honest_result) is FinlandProcessPhaseResult
+    (agreement,) = honest_result.parser_operation_partition_results
+    assert type(agreement) is ParserOperationOutsideFamilyAgreement
+    (operation,) = agreement.normalized_operations
+    assert operation.lo is not None
+    assert operation.lo.target == LegalAddress(path=(("chapter", "1"), ("section", "2"), ("subsection", "2")))
+    normalize = ProcessFrontendNormalizationContext.run
+
+    def alter_scope(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+        return _recapture_descendant_chapter(normalize(self), 0, "2")
+
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", alter_scope)
+    run = _run_process("2022/1313", "2004/1287", strict_profile=strict)
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    (finding,) = partition.findings
+    assert finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+    assert finding.subject == "normalized_operations[0]"
     assert not run.surface.legal_operations and not run.surface.mutation_events
 
 

@@ -1667,6 +1667,9 @@ def _influence_only_original_custody_populations_join(
     ],
     original_process_result: "FinlandProcessPhaseResult | None",
     parent_slot: "FinlandParentSourcePlanSlot",
+    base_state: ImmutableIRStateSnapshot,
+    input_state: ImmutableIRStateSnapshot,
+    input_revision: int,
     source_compilation_history_account: (
         "TimelineCheckedTransitionHistoryInputAccount | None"
     ) = None,
@@ -1705,7 +1708,7 @@ def _influence_only_original_custody_populations_join(
         ParserOperationOutsideFamilyAgreement,
         ParserOperationPartitionAgreement,
         ParserOperationPartitionDisagreement,
-        check_parser_operation_partition,
+        recheck_parser_operation_partition,
     )
     from lawvm.finland.source_revision_physical_occurrence import (
         FinlandSourceFormulaOccurrenceAccount,
@@ -1859,9 +1862,8 @@ def _influence_only_original_custody_populations_join(
     ):
         return False
     if type(retained) is ParserOperationOutsideFamilyAgreement:
-        fresh = check_parser_operation_partition(
-            inputs=retained.evidence.inputs,
-            proposal=retained.evidence.proposal,
+        fresh = recheck_parser_operation_partition(
+            retained.evidence, base_state=base_state, input_state=input_state, input_revision=input_revision,
         )
         if type(fresh) is not ParserOperationOutsideFamilyAgreement:
             return False
@@ -1885,9 +1887,8 @@ def _influence_only_original_custody_populations_join(
         return _provenance_binds_to_retained_upstream(construction=None)
     if type(retained) is not ParserOperationPartitionAgreement:
         return False
-    fresh = check_parser_operation_partition(
-        inputs=retained.evidence.inputs,
-        proposal=retained.evidence.proposal,
+    fresh = recheck_parser_operation_partition(
+        retained.evidence, base_state=base_state, input_state=input_state, input_revision=input_revision,
     )
     if type(fresh) is not ParserOperationPartitionAgreement:
         return False
@@ -1936,6 +1937,7 @@ def _original_process_custody_admits_influence_only_absence(
     ),
     input_state: ImmutableIRStateSnapshot,
     input_revision: int,
+    base_state: ImmutableIRStateSnapshot,
     returned_snapshot: ImmutableIRStateSnapshot | None,
     returned_revision: int | None,
 ) -> bool:
@@ -1963,6 +1965,9 @@ def _original_process_custody_admits_influence_only_absence(
         source_formula_occurrence_results=source_formula_occurrence_results,
         original_process_result=original_process_result,
         parent_slot=parent_slot,
+        base_state=base_state,
+        input_state=input_state,
+        input_revision=input_revision,
         source_compilation_history_account=source_compilation_history_account,
     ):
         return False
@@ -2795,6 +2800,7 @@ def execute_replay_plan(
                 source_compilation_history_account=source_compilation_account,
                 input_state=input_state,
                 input_revision=input_revision,
+                base_state=initial_population.initial_state,
                 returned_snapshot=returned_snapshot,
                 returned_revision=returned_state.revision,
             )
