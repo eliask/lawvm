@@ -105,6 +105,7 @@ if TYPE_CHECKING:
     )
 
 from lawvm.core.ir import LegalAddress
+from lawvm.finland.scoped_section_resolver import is_checked_whole_section_path
 from lawvm.finland.actual_enacted_fixed_date_plan import (
     ContradictedFixedDateFact,
     ExcludedApplicability,
@@ -383,8 +384,7 @@ class _SectionRegion:
     address: LegalAddress
 
     def projection(self) -> dict[str, JsonValue]:
-        segment = self.address.path[0]
-        return {"root": None, "path": [[segment[0], segment[1]]], "ordinals": [], "special": None}
+        return {"root": None, "path": [list(step) for step in self.address.path], "ordinals": [], "special": None}
 
 
 @dataclass(frozen=True, slots=True)
@@ -849,8 +849,7 @@ def _address(region: FinlandActualEnactedFixedDateWholeSectionWriteRegion, path:
     address = region.address
     if (
         not _is_exact(address, LegalAddress)
-        or not _is_exact(address.path, tuple)
-        or len(address.path) != 1
+        or not is_checked_whole_section_path(address.path)
         or not _is_exact(address.ordinals, tuple)
         or address.ordinals
         or address.root is not None
@@ -861,24 +860,11 @@ def _address(region: FinlandActualEnactedFixedDateWholeSectionWriteRegion, path:
                 FinlandActualEnactedFixedDatePlanDisagreementCode.WRITE_REGION, path, "not an ordinary section address"
             )
         _closed(path, "not an ordinary section address")
-    segment = address.path[0]
-    if (
-        not _is_exact(segment, tuple)
-        or len(segment) != 2
-        or not _is_exact(segment[0], str)
-        or not _is_exact(segment[1], str)
-        or segment[0] != "section"
-        or not segment[1]
-    ):
-        if product:
-            _bad(
-                FinlandActualEnactedFixedDatePlanDisagreementCode.WRITE_REGION, path, "not an ordinary section address"
-            )
-        _closed(path, "not an ordinary section address")
-    _canonical_primitive(
-        segment[1], f"{path}.address.path[0][1]", product,
-        FinlandActualEnactedFixedDatePlanDisagreementCode.WRITE_REGION,
-    )
+    for index, (_, label) in enumerate(address.path):
+        _canonical_primitive(
+            label, f"{path}.address.path[{index}][1]", product,
+            FinlandActualEnactedFixedDatePlanDisagreementCode.WRITE_REGION,
+        )
     return _SectionRegion(address)
 
 

@@ -21,6 +21,7 @@ from lawvm.finland.amendment_member_effect import (
 from lawvm.finland.compiled_exact_section_replace import (
     CompiledExactSectionReplace,
 )
+from lawvm.finland.compiled_exact_section_replace_verification import check_finland_compiled_replace_scope
 from lawvm.finland.exact_prestate_binding import (
     FinlandPlannedExactSectionReplaceSubject,
 )
@@ -461,6 +462,7 @@ def _check_consumer_or_raise(
         raise ValueError("consumer retained attempt population does not join input")
     if checked_plan != transition_context.checked_plan:
         raise ValueError("consumer checked plan does not join context")
+    check_finland_compiled_replace_scope(checked_handoff.account, transition_context.scope_base)
     product = checked_plan.product
     if type(product) is not Produced:
         raise ValueError("consumer checker requires Produced checked plan")
@@ -518,8 +520,6 @@ def _check_consumer_or_raise(
             for member in member_effect_population.members
             if member.member_reference
             == computation.subject.compiled_occurrence.source.member
-            and member.replace_action_root
-            == computation.subject.construction.replace_action_root
         )
         if (
             len(matching_effects) != 1

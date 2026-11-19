@@ -2,13 +2,13 @@
 
 The adapter in this module consumes one already typed member-effect
 population and revalidates that upstream waist before constructing anything.
-It does not parse source text, inspect legal state, resolve a target, apply an
-operation, or write timeline output.  Its result is an internal,
+It can carry a chapter proved by the immutable base while preserving the
+source selector. Live occupancy belongs to the transition receiver. Its result is an internal,
 non-authorizing input for a later planning step.
 """
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum, StrEnum
 from typing import final
 
@@ -49,6 +49,8 @@ from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
     PayloadRealizationRelation,
 )
+from lawvm.finland.scope import checked_whole_section_replace_address
+from lawvm.finland.scoped_section_resolver import is_checked_whole_section_path
 from lawvm.finland.source_coordinate_provenance import (
     FinlandSourceCoordinateMember,
 )
@@ -315,10 +317,7 @@ def _is_exact_section_address(address: LegalAddress) -> bool:
         and address.root is None
         and address.special is None
         and not address.ordinals
-        and len(address.path) == 1
-        and address.path[0][0] == "section"
-        and type(address.path[0][1]) is str
-        and bool(address.path[0][1])
+        and is_checked_whole_section_path(address.path)
     )
 
 
@@ -446,7 +445,7 @@ class FinlandCompiledExactSectionReplaceConstruction:
             raise TypeError("compiled construction payload must be exactly IRNode")
         if self.payload.kind is not IRNodeKind.SECTION:
             raise ValueError("compiled construction payload must be a section")
-        if self.payload.label != self.target.address.path[0][1]:
+        if self.payload.label != self.target.address.path[-1][1]:
             raise ValueError("compiled construction member and payload labels differ")
         _require_sha256(self.payload_value_root, "construction payload value root")
         if self.payload_value_root != _member_effect._payload_value_root(self.payload):
@@ -545,10 +544,8 @@ class FinlandCompiledExactSectionReplaceOccurrence:
         label = self.source.member.label
         target = self.construction.target.address
         if (
-            target.path[0][1] != label
+            target.path[-1][1] != label
             or self.construction.payload.label != label
-            or self.source.payload_binding_observation.operation_address != target
-            or self.source.payload_binding_observation.binding.legal_target != target
         ):
             raise ValueError("compiled occurrence member, target, and payload do not join")
         object.__setattr__(
@@ -630,8 +627,9 @@ class CompiledExactSectionReplace:
                 self.occurrence.construction.payload,
                 expected_root=member.payload_value_root,
             )
-            or member.replace_intent != self.occurrence.construction.replace_value
-            or member.replace_action_root != self.occurrence.construction.replace_action_root
+            or member.replace_intent is None
+            or replace(member.replace_intent, target=self.occurrence.construction.target)
+            != self.occurrence.construction.replace_value
         ):
             raise ValueError("positive terminal occurrence does not join member effect")
 
@@ -983,6 +981,7 @@ class FinlandCompiledExactSectionReplaceAccount:
     member_terminals: tuple[FinlandCompiledMemberTerminal, ...]
     upstream_residuals: tuple[ConservedUpstreamResidual, ...]
     coverage: FinlandCompiledOccurrenceCoverage
+    scope_base: IRNode | None = field(default=None, repr=False, compare=False)
     successful_population_root: str = field(init=False)
     account_root: str = field(init=False)
 
@@ -1029,6 +1028,8 @@ class FinlandCompiledExactSectionReplaceAccount:
                 member=member,
                 attempt=attempt,
             )
+            if selected_disposition is None and _section_replace_address(member, self.scope_base) is None:
+                selected_disposition = FinlandAmendmentMemberDisposition.UNAVAILABLE
             if selected_disposition is None:
                 if type(terminal) is not CompiledExactSectionReplace:
                     raise ValueError("compiled account lost an eligible positive member")
@@ -1486,11 +1487,9 @@ def _replace_action_relation_holds(
     construction = occurrence.construction
     return (
         construction.affected_work_id == population.request.affected_work_id
-        and construction.target == replace_value.target
-        and construction.replace_value == replace_value
-        and construction.replace_action_root == replace_action_root
-        and occurrence.source.payload_binding_observation.operation_address == construction.target.address
-        and occurrence.source.payload_binding_observation.binding.legal_target == construction.target.address
+        and construction.replace_value == replace(replace_value, target=construction.target)
+        and occurrence.source.payload_binding_observation.operation_address == expected_target
+        and occurrence.source.payload_binding_observation.binding.legal_target == expected_target
     )
 
 
@@ -1672,10 +1671,20 @@ def _selected_non_positive_disposition(
     return None
 
 
+def _section_replace_address(
+    member: FinlandAmendmentMemberEffect, scope_base: IRNode | None,
+) -> LegalAddress | None:
+    observation = member.payload_binding_observation
+    if observation is None:
+        raise ValueError("accepted member lacks its bare source selector")
+    return checked_whole_section_replace_address(observation.operation_address, scope_base)
+
+
 def _compile_positive_terminal(
     *,
     population: FinlandAmendmentMemberEffectPopulation,
     relation: FinlandCompiledMemberSourceRelation,
+    address: LegalAddress,
 ) -> CompiledExactSectionReplace:
     member = relation.member_effect
     if member.disposition is not FinlandAmendmentMemberDisposition.ACCEPTED:
@@ -1702,6 +1711,12 @@ def _compile_positive_terminal(
     replace_target = replace_value.target
     if type(replace_target) is not NodeTarget:
         raise TypeError("accepted member Replace target must be exactly NodeTarget")
+    if address != replace_target.address:
+        replace_target = NodeTarget(address=address)
+        replace_value = replace(replace_value, target=replace_target)
+        replace_action_root = _member_effect._replace_action_root(
+            intent=replace_value, payload_value_root=payload_value_root,
+        )
     source = FinlandCompiledExactSectionReplaceSource(
         request=population.request,
         formula_account=formula_account,
@@ -1731,6 +1746,7 @@ def _compile_positive_terminal(
 def adapt_finland_amendment_member_effect_population(
     *,
     checked_population: FinlandAmendmentMemberEffectPopulation,
+    scope_base: IRNode | None = None,
 ) -> FinlandCompiledExactSectionReplaceAccount:
     """Map every checked member and upstream residual to one closed terminal."""
 
@@ -1740,6 +1756,7 @@ def adapt_finland_amendment_member_effect_population(
     member_count = len(checked_population.members)
     expected_attempts = checked_population.payload_lookup_account.attempts[:member_count]
     terminals: list[FinlandCompiledMemberTerminal] = []
+    scope_base_used = False
     for source_order, (member, attempt) in enumerate(zip(checked_population.members, expected_attempts, strict=True)):
         relation = FinlandCompiledMemberSourceRelation(
             source_order=source_order,
@@ -1753,19 +1770,24 @@ def adapt_finland_amendment_member_effect_population(
             attempt=attempt,
         )
         if selected_disposition is None:
-            terminals.append(
-                _compile_positive_terminal(
-                    population=checked_population,
-                    relation=relation,
+            address = _section_replace_address(member, scope_base)
+            scope_base_used |= address is None or len(address.path) == 2
+            if address is not None:
+                terminals.append(
+                    _compile_positive_terminal(
+                        population=checked_population,
+                        relation=relation,
+                        address=address,
+                    )
                 )
+                continue
+            selected_disposition = FinlandAmendmentMemberDisposition.UNAVAILABLE
+        terminals.append(
+            NonPositiveMember(
+                source_relation=relation,
+                disposition=selected_disposition,
             )
-        else:
-            terminals.append(
-                NonPositiveMember(
-                    source_relation=relation,
-                    disposition=selected_disposition,
-                )
-            )
+        )
     upstream_residuals = _expected_upstream_residuals(checked_population)
     positive_count = sum(type(terminal) is CompiledExactSectionReplace for terminal in terminals)
     coverage = FinlandCompiledOccurrenceCoverage(
@@ -1782,4 +1804,5 @@ def adapt_finland_amendment_member_effect_population(
         member_terminals=tuple(terminals),
         upstream_residuals=upstream_residuals,
         coverage=coverage,
+        scope_base=scope_base if scope_base_used else None,
     )

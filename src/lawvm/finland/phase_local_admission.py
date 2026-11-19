@@ -678,9 +678,9 @@ def _admit_bound_attempt(
     if (
         type(intent) is Replace
         and type(intent.target) is NodeTarget
-        and intent.target.address.path != declared_target_path
+        and intent.target.address != subject.compiled_occurrence.source.payload_binding_observation.operation_address
     ):
-        contradicted.append("declared_target_path")
+        contradicted.append("source_selector_join")
     if binding.selected_candidate is not None:
         if binding.selected_candidate.occupancy_class is not OccupancyClass.SUBSTANTIVE:
             rejected.append("substantive_occupancy")

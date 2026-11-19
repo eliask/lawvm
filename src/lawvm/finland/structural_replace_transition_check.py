@@ -587,14 +587,17 @@ def _check_subject_against_upstream(
     if matching_plan != (subject.plan_member,):
         raise ValueError("subject plan member does not join exact checked plan")
     matching_compiled = tuple(
-        terminal.occurrence
+        terminal
         for terminal in checked_handoff.account.member_terminals
         if type(terminal) is CompiledExactSectionReplace
         and terminal.occurrence.occurrence_id == subject.plan_member.occurrence_id
         and terminal.occurrence.construction.replace_action_root
         == subject.plan_member.replace_action_root
     )
-    if matching_compiled != (subject.compiled_occurrence,):
+    if (
+        len(matching_compiled) != 1
+        or matching_compiled[0].occurrence != subject.compiled_occurrence
+    ):
         raise ValueError("subject occurrence does not join exact checked handoff")
     if subject.closed_input_root != checked_plan.closed_input.closed_input_root:
         raise ValueError("subject closed-input root does not join checked plan")
@@ -625,8 +628,8 @@ def _check_subject_against_upstream(
         raise ValueError("live member does not join subject source occurrence")
     if member.disposition is not FinlandAmendmentMemberDisposition.ACCEPTED:
         raise ValueError("live member is not an accepted checked effect")
-    if member.replace_action_root != subject.construction.replace_action_root:
-        raise ValueError("live member action does not join subject construction")
+    if member != matching_compiled[0].source_relation.member_effect:
+        raise ValueError("live member effect does not join the checked source relation")
     if member.payload_value_root != subject.payload_value_root:
         raise ValueError("live member payload does not join subject construction")
 
@@ -1337,8 +1340,6 @@ def check_finland_structural_replace_transition_sequence(
             for member in member_effect_population.members
             if member.member_reference
             == computation.subject.compiled_occurrence.source.member
-            and member.replace_action_root
-            == computation.subject.construction.replace_action_root
         )
         if len(matching_members) != 1:
             raise ValueError("sequence live-member join is not unique")

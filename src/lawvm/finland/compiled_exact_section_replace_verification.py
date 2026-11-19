@@ -3,12 +3,13 @@
 The checker is bound to one already checked member-effect population and one
 finished compiled exact-section Replace account.  It reconstructs the finite
 account from immutable typed fields with its own JSON and SHA-256 bindings.
-It does not call the adapter, inspect source text or legal state, or authorize
+It rechecks any immutable-base scope through the scope owner. It does not call
+the adapter, inspect source text or live state, or authorize
 planning, replay, history, serving, or any other later phase.
 """
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from hashlib import sha256 as _checker_sha256
 import json as _checker_json
@@ -73,6 +74,8 @@ from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
     PayloadRealizationRelation,
 )
+from lawvm.finland.scope import checked_whole_section_replace_address
+from lawvm.finland.scoped_section_resolver import is_checked_whole_section_path
 from lawvm.finland.source_coordinate_provenance import (
     FinlandSourceByteSpan,
     FinlandSourceCoordinateMember,
@@ -435,7 +438,8 @@ def _require_exact_section_address(
         or address.root is not None
         or address.special is not None
         or address.ordinals != ()
-        or address.path != (("section", label),)
+        or not is_checked_whole_section_path(address.path)
+        or address.path[-1][1] != label
     ):
         _fail(
             FinlandCompiledExactSectionReplaceDisagreementCode.PAYLOAD_JOIN,
@@ -1107,11 +1111,9 @@ def _grammar_replace_action_relation_holds(
     construction = occurrence.construction
     return (
         construction.affected_work_id == population.request.affected_work_id
-        and construction.target == replace_value.target
-        and construction.replace_value == replace_value
-        and construction.replace_action_root == replace_action_root
-        and occurrence.source.payload_binding_observation.operation_address == construction.target.address
-        and occurrence.source.payload_binding_observation.binding.legal_target == construction.target.address
+        and construction.replace_value == replace(replace_value, target=construction.target)
+        and occurrence.source.payload_binding_observation.operation_address == expected_target
+        and occurrence.source.payload_binding_observation.binding.legal_target == expected_target
     )
 
 
@@ -1247,6 +1249,7 @@ def _expected_non_positive_disposition(
     population: FinlandAmendmentMemberEffectPopulation,
     member: FinlandAmendmentMemberEffect,
     attempt: FinlandMemberPayloadLookupAttempt,
+    scope_base: IRNode | None = None,
 ) -> FinlandAmendmentMemberDisposition | None:
     for result in _positive_relation_results(
         population=population,
@@ -1260,6 +1263,15 @@ def _expected_non_positive_disposition(
                 member=member,
                 attempt=attempt,
             )
+    observation = member.payload_binding_observation
+    if observation is None:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SOURCE_JOIN,
+            "member.payload_binding_observation",
+            "accepted member lacks its bare source selector",
+        )
+    if checked_whole_section_replace_address(observation.operation_address, scope_base) is None:
+        return FinlandAmendmentMemberDisposition.UNAVAILABLE
     return None
 
 
@@ -1617,6 +1629,7 @@ def _check_construction(
     *,
     population: FinlandAmendmentMemberEffectPopulation,
     member: FinlandAmendmentMemberEffect,
+    scope_base: IRNode | None,
     path: str,
 ) -> str:
     if type(construction) is not FinlandCompiledExactSectionReplaceConstruction:
@@ -1698,29 +1711,31 @@ def _check_construction(
         construction.replace_action_root,
         path=f"{path}.replace_action_root",
     )
-    if computed_action_root != supplied_action_root or supplied_action_root != member.replace_action_root:
+    if computed_action_root != supplied_action_root:
         _fail(
             FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
             f"{path}.replace_action_root",
             "compiled Replace action does not join the checked member",
         )
-    if member.replace_intent is None:
+    source_intent = member.replace_intent
+    if type(source_intent) is not Replace or type(source_intent.target) is not NodeTarget:
         _fail(
             FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
             f"{path}.replace_value",
             "checked positive member has no Replace action",
         )
-    expected_member_action_root = _replace_action_root(
-        member.replace_intent,
-        payload_value_root=expected_member_payload_root,
-        label=label,
-        path=f"{path}.checked_member_replace",
+    expected_address = checked_whole_section_replace_address(
+        source_intent.target.address, scope_base,
     )
-    if computed_action_root != expected_member_action_root:
+    if (
+        expected_address is None
+        or construction.target.address != expected_address
+        or construction.replace_value != replace(source_intent, target=construction.target)
+    ):
         _fail(
             FinlandCompiledExactSectionReplaceDisagreementCode.ACTION_JOIN,
             f"{path}.replace_value",
-            "compiled Replace value is not the checked member action",
+            "compiled Replace differs from the checked source action and immutable-base scope",
         )
     return computed_action_root
 
@@ -1733,6 +1748,7 @@ def _check_positive(
     attempt: FinlandMemberPayloadLookupAttempt,
     invalid_commitments: tuple[FinlandMemberInvalidInputCommitment, ...],
     source_order: int,
+    scope_base: IRNode | None,
     path: str,
 ) -> _SuccessPair:
     for result in _positive_relation_results(
@@ -1790,6 +1806,7 @@ def _check_positive(
         occurrence.construction,
         population=population,
         member=member,
+        scope_base=scope_base,
         path=f"{path}.occurrence.construction",
     )
     _check_claims(occurrence.source_claims, path=f"{path}.occurrence.source_claims")
@@ -2164,6 +2181,12 @@ def _verify(
             "product.source_population",
             "product source population must be exactly typed",
         )
+    if product.scope_base is not None and type(product.scope_base) is not IRNode:
+        _fail(
+            FinlandCompiledExactSectionReplaceDisagreementCode.SUBJECT,
+            "product.scope_base",
+            "immutable-base scope requires exactly IRNode",
+        )
     if (
         product.source_population.population_root != checked_population.population_root
         or product.source_population != checked_population
@@ -2262,6 +2285,7 @@ def _verify(
             population=checked_population,
             member=member,
             attempt=attempt,
+            scope_base=product.scope_base,
         )
         if expected_disposition is None:
             if type(terminal) is not CompiledExactSectionReplace:
@@ -2278,6 +2302,7 @@ def _verify(
                     attempt=attempt,
                     invalid_commitments=invalid_commitments,
                     source_order=source_order,
+                    scope_base=product.scope_base,
                     path=path,
                 )
             )
@@ -2422,6 +2447,28 @@ def _verify(
         non_positive_terminal_total=input_member_total - len(success_pairs),
         upstream_residual_terminal_total=len(ordered_residuals),
     )
+
+
+def check_finland_compiled_replace_scope(
+    product: FinlandCompiledExactSectionReplaceAccount,
+    base_ir: IRNode | None,
+) -> None:
+    """Join offered scope evidence to the replay owner's independently held base."""
+
+    if product.scope_base is not None and product.scope_base is not base_ir:
+        raise ValueError("compiled chapter scope does not join the replay base")
+    for terminal in product.member_terminals:
+        if type(terminal) is not CompiledExactSectionReplace:
+            continue
+        occurrence = terminal.occurrence
+        source_address = occurrence.source.payload_binding_observation.operation_address
+        expected_address = checked_whole_section_replace_address(source_address, base_ir)
+        if (
+            expected_address is None
+            or occurrence.construction.target.address != expected_address
+            or (expected_address != source_address and product.scope_base is None)
+        ):
+            raise ValueError("compiled target lacks the matching unique immutable-base scope")
 
 
 def verify_finland_compiled_exact_section_replace(

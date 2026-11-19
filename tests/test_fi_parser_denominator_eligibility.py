@@ -3027,7 +3027,7 @@ def test_base_unique_chapter_scope_enrichment_partitions(
     chapter: str,
     section: str,
 ) -> None:
-    """The immutable-base unique chapter is the only admitted target delta."""
+    """A partitioned chapter still needs its full part address at the writer."""
 
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping requested process path")
@@ -3039,11 +3039,20 @@ def test_base_unique_chapter_scope_enrichment_partitions(
     from lawvm.finland.parser_operation_partition_check import (
         ParserOperationPartitionAgreement,
     )
+    from lawvm.finland.process_result_builder import (
+        FinlandFixedDatePlanRouteBlocked,
+        FinlandFixedDatePlanRouteBlockReason,
+    )
 
-    run = _run_process(amendment_id, "2006/395")
-    partitions = cast(Any, run.result).parser_operation_partition_results
-    assert len(partitions) == 1
-    partition = partitions[0]
+    partitions: list[Any] = []
+    with pytest.raises(FinlandFixedDatePlanRouteBlocked) as refused:
+        _run_process(
+            amendment_id, "2006/395",
+            sinks_out={"parser_operation_partition_results_out": partitions},
+        )
+    assert refused.value.reason is FinlandFixedDatePlanRouteBlockReason.NON_POSITIVE_MEMBERS
+    assert refused.value.sealed_population is None
+    (partition,) = partitions
     assert type(partition) is ParserOperationPartitionAgreement
     [normalized] = partition.evidence.inputs.normalization.ops
     assert normalized.lo is not None

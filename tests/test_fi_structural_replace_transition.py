@@ -17,7 +17,7 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.tree_ops import resolve_required
+from lawvm.core.tree_ops import replace_at, resolve_required
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.exact_node_replace_seal_adapter import (
     check_finland_exact_replace_structural_frame,
@@ -70,6 +70,7 @@ from lawvm.finland.source_formula_carriage import (
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.structural_replace_transition import (
+    FinlandStructuralReplaceAdmissionError,
     FinlandStructuralReplaceRollbackDisposition,
     FinlandStructuralReplaceTransitionContext,
     FinlandStructuralReplaceTransitionSealResult,
@@ -293,6 +294,154 @@ def _capture_route(
 
 def _root(tree: IRNode) -> str:
     return ImmutableIRStateSnapshot(exclusively_owned_root=tree).snapshot_root
+
+
+def test_archived_bare_section_replace_carries_chapter_scope_to_checked_writer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present")
+    from lawvm.finland import structural_replace_transition as transition
+    from lawvm.finland.replay_entrypoint import FinlandParentCompositionReceivingOutcomeRefusal, replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest, call_replay_xml
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
+    captures: list[tuple[dict[str, Any], FinlandStructuralReplaceTransitionSealResult]] = []
+
+    def capture_seal(**kwargs: Any) -> FinlandStructuralReplaceTransitionSealResult:
+        result = seal_finland_structural_replace_transition_population(**kwargs)
+        if kwargs["member_effect_population"].request.affecting_work_id == "2009/1407":
+            captures.append((kwargs, result))
+        return result
+
+    monkeypatch.setattr(transition, "seal_finland_structural_replace_transition_population", capture_seal)
+    try:
+        replay = call_replay_xml(
+            replay_xml,
+            request=ReplayXmlRequest(
+                parent_id="2002/672", mode="legal_pit", stop_before="2011/816",
+                build_full_products=False, quiet=True, strict_profile=default_finland_strict_profile(),
+            ),
+        )
+    except FinlandParentCompositionReceivingOutcomeRefusal as error:
+        (terminal,) = (
+            row for row in error.finland_disagreement.candidate.source_terminals
+            if row.checked_wave_evidence is not None
+            and row.checked_wave_evidence.ingress.checked_handoff.account.source_population.request.affecting_work_id
+            == "2009/1407"
+        )
+        assert terminal.returned_state is not None
+        folded_tree = terminal.returned_state.to_ir_node()
+    else:
+        folded_tree = replay.replay_fold_state.ir
+    ((inputs, sealed),) = captures
+    (computation,) = sealed.population.computations
+    (witness,) = sealed.live_witnesses.witnesses
+    path = (("chapter", "4"), ("section", "42"))
+    native_path = (("hcontainer", ""), *path)
+    assert type(computation.result) is TransitionApplied
+    assert computation.subject.transition_instant == "2010-01-01"
+    assert computation.subject.plan_member.write_region.address.path == path
+    source = computation.subject.compiled_occurrence.source
+    assert source.payload_binding_observation.operation_address.path == (("section", "42"),)
+    assert witness.canonical_legal_path == path
+    assert witness.receipt.bound_target_path == native_path
+    assert witness.audit.audit_status == "clean"
+    before = witness.before_snapshot.to_ir_node()
+    after = witness.after_snapshot.to_ir_node()
+    old_section = resolve_required(before, native_path)
+    new_section = resolve_required(after, native_path)
+    assert new_section == computation.subject.payload_snapshot.to_ir_node()
+    assert replace_at(after, native_path, old_section) == before
+    assert resolve_required(folded_tree, native_path) == new_section
+
+    context = inputs["transition_context"]
+    handoff = inputs["checked_handoff"]
+    writes: dict[str, int] = {}
+    _wrap_count(monkeypatch, transition, "replace_at_witnessed", writes)
+
+    def reseal(state: IRNode) -> FinlandStructuralReplaceTransitionSealResult:
+        return seal_finland_structural_replace_transition_population(
+            checked_handoff=handoff,
+            member_effect_population=inputs["member_effect_population"],
+            immediate_state=state,
+            state_revision=context.initial_state_revision,
+            transition_context=replace(context, before_state_root=_root(state)),
+            admission_mode="block",
+        )
+
+    assert handoff.account.scope_base is context.scope_base
+    assert context.scope_base is not None
+    wrong_base = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.CHAPTER, label="5", children=(old_section,)),),
+    )
+    attempts: list = []
+    before_root = _root(before)
+    ambiguous_base = replace(before, children=(*before.children, old_section))
+    for offered_base, trusted_base in (
+        (None, context.scope_base),
+        (copy.deepcopy(context.scope_base), context.scope_base),
+        (wrong_base, wrong_base),
+        (ambiguous_base, ambiguous_base),
+    ):
+        # Bypass construction to check the writer's own refusal of forged input.
+        forged_account = copy.copy(handoff.account)
+        object.__setattr__(forged_account, "scope_base", offered_base)
+        offered = replace(handoff, account=forged_account)
+        with pytest.raises(FinlandStructuralReplaceAdmissionError, match="checked_base_scope_mismatch"):
+            seal_finland_structural_replace_transition_population(
+                checked_handoff=offered,
+                member_effect_population=inputs["member_effect_population"],
+                immediate_state=before,
+                state_revision=context.initial_state_revision,
+                transition_context=replace(context, scope_base=trusted_base),
+                replace_attempt_populations_out=attempts,
+            )
+    assert not attempts and _root(before) == before_root
+
+    competing = replace(before, children=(*before.children, old_section))
+    with pytest.raises(ValueError, match="transition context root does not join immediate state"):
+        seal_finland_structural_replace_transition_population(
+            checked_handoff=handoff,
+            member_effect_population=inputs["member_effect_population"],
+            immediate_state=competing,
+            state_revision=context.initial_state_revision,
+            transition_context=context,
+            replace_attempt_populations_out=attempts,
+        )
+    assert not attempts
+    root_only = IRNode(kind=IRNodeKind.BODY, children=(old_section,))
+    placeholder = replace_at(before, native_path, replace(old_section, attrs={"lawvm_repeal_placeholder": "1"}))
+    for state, expected in (
+        (competing, TransitionWithheld),
+        (root_only, TransitionRejected),
+        (placeholder, TransitionUnavailable),
+    ):
+        refused = reseal(state)
+        (result,) = refused.population.computations
+        assert type(result.result) is expected
+        assert result.attempt.admission_attempt is None
+        assert result.result.outcome.receipt_root is None
+        assert result.failure_evidence is not None
+        assert result.failure_evidence.committed_receipt_count == 0
+        assert refused.fold_state == state
+        assert not refused.live_witnesses.witnesses
+    assert writes == {}
+
+    # Same scoped payload at the live slot is a checked no-write.
+    unchanged = reseal(after)
+    assert type(unchanged.population.computations[0].result) is TransitionBenignNoWrite
+    assert unchanged.fold_state == after
+    assert writes == {"replace_at_witnessed": 1}
+
+    annex = IRNode(kind=IRNodeKind.APPENDIX, children=(old_section,))
+    with_annex = replace(before, children=(*before.children, annex))
+    applied = reseal(with_annex)
+    assert type(applied.population.computations[0].result) is TransitionApplied
+    assert applied.fold_state is not None
+    assert applied.fold_state.children[-1] == annex
+    assert writes == {"replace_at_witnessed": 2}
 
 
 def _nested_only_replication_state(capture: _RouteCapture) -> IRNode:

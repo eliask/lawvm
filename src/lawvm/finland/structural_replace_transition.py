@@ -34,6 +34,7 @@ from lawvm.finland.amendment_member_effect import (
     FinlandAmendmentMemberEffectPopulation,
 )
 from lawvm.finland.compiled_exact_section_replace import CompiledExactSectionReplace
+from lawvm.finland.compiled_exact_section_replace_verification import check_finland_compiled_replace_scope
 from lawvm.finland.exact_prestate_binding import (
     FinlandExactPrestateBinding,
     FinlandExactPrestateBindingTerminal,
@@ -554,6 +555,7 @@ class FinlandStructuralReplaceTransitionContext:
     before_state_root: str
     initial_state_revision: int
     checked_plan: "FinlandCheckedActualEnactedFixedDatePlan"
+    scope_base: IRNode | None = field(default=None, repr=False, compare=False)
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -563,6 +565,8 @@ class FinlandStructuralReplaceTransitionContext:
         _require_hash(self.before_state_root, "before_state_root")
         if type(self.initial_state_revision) is not int or self.initial_state_revision < 0:
             raise TypeError("initial_state_revision must be a non-negative int")
+        if self.scope_base is not None and type(self.scope_base) is not IRNode:
+            raise TypeError("transition scope base must be exactly IRNode")
         from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
             FinlandCheckedActualEnactedFixedDatePlan,
         )
@@ -982,7 +986,7 @@ class FinlandStructuralReplaceTransitionOutcome:
             _require_hash(self.candidate_after_state_root, "candidate_after_state_root")
         if self.attempt_order != self.subject.plan_member.source_member_order:
             raise ValueError("outcome order does not join planned subject")
-        if self.label != self.subject.target.address.path[0][1]:
+        if self.label != self.subject.target.address.path[-1][1]:
             raise ValueError("outcome label does not join planned subject")
         if self.declared_target_path != self.subject.target.address.path:
             raise ValueError("outcome target does not join planned subject")
@@ -1726,7 +1730,7 @@ def _build_finland_structural_replace_transition(
             detail="selected exact target has no legal resolved path",
         )
     declared_target_path = tuple(subject.target.address.path)
-    intent = member.replace_intent
+    intent = subject.construction.replace_value
     if (
         resolved_path != declared_target_path
         or binding.declared_target_path != declared_target_path
@@ -2389,6 +2393,16 @@ def seal_finland_structural_replace_transition_population(
         )
     if state_revision != transition_context.initial_state_revision:
         raise ValueError("transition state revision does not join trusted context")
+    try:
+        check_finland_compiled_replace_scope(
+            checked_handoff.account, transition_context.scope_base,
+        )
+    except ValueError as error:
+        raise FinlandStructuralReplaceAdmissionError(
+            code="checked_base_scope_mismatch",
+            field_path="checked_handoff.account.scope_base",
+            repair=str(error),
+        ) from error
     initial_snapshot: ImmutableIRStateSnapshot | None = None
     if immediate_state is not None:
         try:
@@ -2433,7 +2447,7 @@ def seal_finland_structural_replace_transition_population(
         )
     for order, plan_member in enumerate(plan.members):
         compiled_matches = tuple(
-            terminal.occurrence
+            terminal
             for terminal in checked_handoff.account.member_terminals
             if type(terminal) is CompiledExactSectionReplace
             and terminal.occurrence.occurrence_id == plan_member.occurrence_id
@@ -2446,13 +2460,13 @@ def seal_finland_structural_replace_transition_population(
                 field_path=f"checked_plan.product.plan.members[{order}]",
                 repair="supply exactly one paired occurrence/action checked terminal",
             )
-        compiled_occurrence = compiled_matches[0]
+        (compiled_terminal,) = compiled_matches
+        compiled_occurrence = compiled_terminal.occurrence
         member_matches = tuple(
             member
             for member in member_effect_population.members
             if member.disposition is FinlandAmendmentMemberDisposition.ACCEPTED
             and member.member_reference == compiled_occurrence.source.member
-            and member.replace_action_root == plan_member.replace_action_root
         )
         if len(member_matches) != 1:
             raise FinlandStructuralReplaceAdmissionError(
@@ -2461,6 +2475,12 @@ def seal_finland_structural_replace_transition_population(
                 repair="join exactly one accepted live member effect to the occurrence/action",
             )
         member = member_matches[0]
+        if member != compiled_terminal.source_relation.member_effect:
+            raise FinlandStructuralReplaceAdmissionError(
+                code="plan_member_live_effect_mismatch",
+                field_path=f"member_effect_population.members[{order}]",
+                repair="supply the exact source effect carried by the checked occurrence",
+            )
         subject = FinlandPlannedExactSectionReplaceSubject.from_checked_inputs(
             checked_plan=transition_context.checked_plan,
             checked_handoff=checked_handoff,

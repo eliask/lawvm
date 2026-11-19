@@ -19,6 +19,38 @@ from lawvm.finland.ops import ContainerPathResolution
 
 ProvisionIndex = Mapping[tuple[str, str], Iterable[Path]]
 
+FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS = frozenset({"body", "hcontainer"})
+
+
+def is_checked_whole_section_path(path: Path) -> bool:
+    """Closed write-region shape for a root section or a section in one chapter."""
+
+    return (
+        type(path) is tuple
+        and len(path) in (1, 2)
+        and all(
+            type(step) is tuple
+            and len(step) == 2
+            and type(step[0]) is str
+            and type(step[1]) is str
+            and bool(step[1].strip())
+            and step[1] == step[1].strip()
+            for step in path
+        )
+        and tuple(kind for kind, _ in path) in (("section",), ("chapter", "section"))
+    )
+
+
+def is_statute_body_section(kinds: Iterable[str]) -> bool:
+    """Recognize body positions without making their containers transparent."""
+    return tuple(
+        kind for kind in kinds if kind not in FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS
+    ) in (
+        ("section",), ("chapter", "section"), ("part", "section"),
+        ("part", "chapter", "section"),
+    )
+
+
 def _kind_name(kind: IRNodeKind) -> str:
     return str(kind.value)
 

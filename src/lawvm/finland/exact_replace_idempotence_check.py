@@ -5,6 +5,7 @@ Those phases only project an already-checked, phase-local witness into their
 own observation/accounting surfaces.
 """
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from lawvm.core.canonical_intent import IntentKind
@@ -172,19 +173,36 @@ def check_finland_exact_replace_idempotence_account(
 
     FinlandActualEnactedFixedDateClosedInput.require_date(account.transition_instant)
     if subject is not None:
+        from lawvm.core.canonical_intent import NodeTarget
+        from lawvm.finland.amendment_member_effect import _replace_action_root
+
+        source_address = subject.compiled_occurrence.source.payload_binding_observation.operation_address
         if account.subject_root != subject.subject_root:
             raise ValueError("idempotence account does not join the planned subject")
         if account.transition_instant != subject.transition_instant:
             raise ValueError("idempotence account does not join the planned instant")
+        if account.replace_action_root != subject.construction.replace_action_root:
+            raise ValueError("idempotence account does not join the planned Replace action")
+        if account.selected_target_path != subject.target.address.path:
+            raise ValueError("selected node path does not join the planned Replace target")
+        if account.proposition.target_path != source_address.path:
+            raise ValueError("idempotence proposition does not join the bare source selector")
+        source_action_root = _replace_action_root(
+            intent=replace(subject.construction.replace_value, target=NodeTarget(address=source_address)),
+            payload_value_root=subject.payload_value_root,
+        )
+        if account.proposition.replace_action_root != source_action_root:
+            raise ValueError("idempotence proposition does not join the source Replace action")
+    else:
+        if account.proposition.replace_action_root != account.replace_action_root:
+            raise ValueError("idempotence proposition does not join the Replace action")
+        if account.selected_target_path != account.proposition.target_path:
+            raise ValueError("selected node path does not join the Replace target")
     if account.proposition.member_identity != account.member_identity:
         raise ValueError("idempotence proposition does not join the member")
-    if account.proposition.replace_action_root != account.replace_action_root:
-        raise ValueError("idempotence proposition does not join the Replace action")
     if account.proposition.payload_value_root != account.requested_payload_root:
         raise ValueError("idempotence proposition does not join the payload")
     _require_hash(account.account_root, "account_root")
-    if account.selected_target_path != account.proposition.target_path:
-        raise ValueError("selected node path does not join the Replace target")
     if account.committed_prestate_root != account.before_state_root:
         raise ValueError("idempotence account does not join committed prestate")
     if account.receipt_op_id != account.member_identity:
@@ -445,8 +463,6 @@ def check_finland_exact_replace_live_witness(
         raise ValueError("planned payload snapshot commitment does not recompute")
     if member.payload_value_root != payload_root:
         raise ValueError("member payload does not join the planned construction")
-    if member.replace_action_root != replace_action_root:
-        raise ValueError("member action does not join the planned construction")
     if live_witness.selected_candidate_root == _ZERO_HASH:
         raise ValueError("foldable outcome requires a selected candidate root")
     if attrs_inclusive_payload_value_root(after_node) != payload_root:
@@ -465,6 +481,8 @@ def check_finland_exact_replace_live_witness(
         raise ValueError("Replace proposition does not join the source payload")
     if type(intent.target) is not NodeTarget:
         raise ValueError("foldable outcome member target is not a NodeTarget")
+    if intent.target.address != subject.compiled_occurrence.source.payload_binding_observation.operation_address:
+        raise ValueError("foldable outcome member does not join the bare source selector")
     if proposition.target_path != intent.target.address.path:
         raise ValueError("Replace proposition does not join the source target")
     selected_candidate = binding.selected_candidate
@@ -479,10 +497,9 @@ def check_finland_exact_replace_live_witness(
     if (
         selected_candidate.resolved_path != declared_target
         or selected_candidate.declared_target_path != declared_target
-        or intent.target.address.path != declared_target
     ):
         raise ValueError(
-            "selected candidate canonical address does not join source target"
+            "selected candidate canonical address does not join the planned target"
         )
     expected_native_path = snapshot_native_mutation_path(
         selected_candidate.snapshot_local_coordinate,

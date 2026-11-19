@@ -11,7 +11,7 @@ permit.  ``ReplayState`` / cache / session / object identity are operational
 route facts only and are never the prestate subject.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, ClassVar
 
@@ -41,6 +41,12 @@ from lawvm.finland.compiled_exact_section_replace import (
 from lawvm.finland.johtolause.source_expression_population import (
     source_expression_member_root,
 )
+from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.scoped_section_resolver import (
+    FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS as FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS,
+    is_checked_whole_section_path,
+    is_statute_body_section,
+)
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
@@ -58,14 +64,6 @@ _OCCUPANCY_DOMAIN = "fi.exact_prestate_occupancy_fact.v3"
 _ENVELOPE_DOMAIN = "fi.exact_prestate_planning_envelope.v3"
 _SUBJECT_DOMAIN = "fi.planned_exact_section_replace_subject.v1"
 _ZERO_HASH = "sha256:" + ("00" * 32)
-
-# Structural publisher wrappers remain in snapshot-local coordinates but are
-# not legal address levels in this closed body profile.  This closed list is
-# the sole transparency policy used by producer and checker projections;
-# address-bearing containers such as chapters are never inferred transparent.
-FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS = frozenset(
-    {"body", "hcontainer"}
-)
 
 FINLAND_EXACT_PRESTATE_PROFILE_ID = (
     "fi.exact_prestate.closed_whole_section_body.v2"
@@ -496,12 +494,8 @@ class FinlandExactPrestatePlanningEnvelope:
             raise ValueError("envelope operation does not join subject construction")
         if self.declared_target_path != tuple(self.subject.target.address.path):
             raise ValueError("envelope declared target does not join subject target")
-        if self.target_label != self.subject.target.address.path[0][1]:
+        if self.target_label != self.subject.target.address.path[-1][1]:
             raise ValueError("envelope target label does not join subject target")
-        if self.declared_target_path != (("section", self.target_label),):
-            raise ValueError(
-                "closed whole-section envelope requires one top-level section target"
-            )
         object.__setattr__(
             self,
             "envelope_root",
@@ -548,13 +542,6 @@ def _path_json(
     if path is None:
         return None
     return [list(step) for step in path]
-
-
-def _declared_section_target(member: FinlandAmendmentMemberEffect) -> LegalAddress:
-    intent = member.replace_intent
-    if type(intent) is not Replace or type(intent.target) is not NodeTarget:
-        return LegalAddress(path=(("section", member.label),))
-    return intent.target.address
 
 
 @dataclass(frozen=True, slots=True)
@@ -950,14 +937,8 @@ class FinlandPlanEquivalentCandidate:
                 raise ValueError("labeled section rows require a legal target path")
         elif self.resolved_path[-1] != ("section", self.section_label.value):
             raise ValueError("resolved path leaf must equal the row section label")
-        if self.declared_target_path[-1][0] != "section":
-            raise ValueError("declared target leaf must be a closed section target")
-        if self.declared_target_path != (
-            ("section", self.declared_target_path[-1][1]),
-        ):
-            raise ValueError(
-                "closed whole-section profile requires one top-level section target"
-            )
+        if not is_checked_whole_section_path(self.declared_target_path):
+            raise ValueError("closed whole-section profile requires an ordinary section target")
         if type(self.occupancy_class) is not OccupancyClass:
             raise TypeError("occupancy_class must be exactly OccupancyClass")
         if type(self.snapshot_local_coordinate) is not tuple or not self.snapshot_local_coordinate:
@@ -982,7 +963,7 @@ class FinlandPlanEquivalentCandidate:
         if type(self.eligibility_reason) is not str or not self.eligibility_reason.strip():
             raise ValueError("eligibility_reason must be non-empty text")
         label_matches = (
-            self.section_label.value == self.declared_target_path[0][1]
+            self.section_label.value == self.declared_target_path[-1][1]
         )
         canonical_address_matches = self.resolved_path == self.declared_target_path
         expected_predicate = (
@@ -1136,16 +1117,12 @@ class FinlandExactPrestateBinding:
             raise ValueError("binding detail must be non-empty text of at most 400 characters")
         if type(self.terminal) is not FinlandExactPrestateBindingTerminal:
             raise TypeError("binding terminal must be exactly typed")
-        if self.label != self.subject.target.address.path[0][1]:
+        if self.label != self.subject.target.address.path[-1][1]:
             raise ValueError("binding label does not join the planned subject")
         if self.affected_work_id != self.subject.plan_member.affected_work_id:
             raise ValueError("binding affected work does not join the planned subject")
         if self.declared_target_path != self.subject.target.address.path:
             raise ValueError("binding target does not join the planned subject")
-        if self.declared_target_path != (("section", self.label),):
-            raise ValueError(
-                "closed whole-section binding requires one top-level section target"
-            )
         if self.attempt_order != self.subject.plan_member.source_member_order:
             raise ValueError("binding order does not join the planned subject")
         if self.terminal is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE:
@@ -1362,16 +1339,12 @@ def bind_finland_exact_prestate(
     if type(branch_provenance) is not str or not branch_provenance.strip():
         raise ValueError("branch_provenance must be non-empty text")
 
-    declared_target = _declared_section_target(member)
+    declared_target = subject.target.address
     declared_target_path = tuple(declared_target.path)
     if affected_work_id != subject.plan_member.affected_work_id:
         raise ValueError("affected work does not join planned subject")
-    if member.label != subject.target.address.path[0][1]:
+    if member.label != declared_target.path[-1][1]:
         raise ValueError("member label does not join planned subject target")
-    if declared_target != subject.target.address:
-        raise ValueError("member target does not join planned subject target")
-    if member.replace_action_root != subject.construction.replace_action_root:
-        raise ValueError("member Replace action does not join planned construction")
     if member.payload_value_root != subject.payload_value_root:
         raise ValueError("member payload does not join planned subject snapshot")
     if member.member_reference != subject.compiled_occurrence.source.member:
@@ -1397,7 +1370,7 @@ def bind_finland_exact_prestate(
         type(intent) is not Replace
         or intent.kind is not IntentKind.REPLACE
         or type(intent.target) is not NodeTarget
-        or intent.target.address != declared_target
+        or intent.target.address != subject.compiled_occurrence.source.payload_binding_observation.operation_address
         or member.payload is None
     ):
         return _residual_binding(
@@ -1414,6 +1387,8 @@ def bind_finland_exact_prestate(
             detail="accepted member lacks a closed whole-section Replace body",
             branch_provenance=branch_provenance,
         )
+    if replace(intent, target=subject.target) != subject.construction.replace_value:
+        raise ValueError("planned action changes the checked Replace beyond its proved address")
 
     if type(immediate_state) is not IRNode and prestate_snapshot is None:
         return _residual_binding(
@@ -1527,6 +1502,9 @@ def bind_finland_exact_prestate(
 
     # Release the live alias: all further select/reject uses reconstructed state.
     owned_tree = snapshot.to_ir_node()
+    scoped = len(declared_target_path) == 2
+    if scoped and owned_tree.kind is not IRNodeKind.BODY:
+        raise ValueError("chapter-scoped Replace requires the statute body as prestate root")
     prestate_root = snapshot.snapshot_root
     prestate_node_count = snapshot.node_count
     operation_identity = _operation_identity(subject=subject)
@@ -1570,6 +1548,8 @@ def bind_finland_exact_prestate(
         occupancy_class = (
             OccupancyClass.ABSENT
             if target_snapshot is None
+            else OccupancyClass.TOMBSTONE
+            if scoped and target_node.attrs.get("lawvm_repeal_placeholder") == "1"
             else OccupancyClass.SUBSTANTIVE
         )
         if label_matches and row_target_path is None:
@@ -1589,6 +1569,9 @@ def bind_finland_exact_prestate(
         elif target_snapshot is None:
             eligibility = FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
             reason = target_detail or "section subtree snapshot is unavailable"
+        elif occupancy_class is OccupancyClass.TOMBSTONE:
+            eligibility = FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
+            reason = "exact chapter section is a repeal placeholder"
         else:
             eligibility = FinlandExactPrestateEligibilityTerminal.ELIGIBLE
             reason = "candidate canonical address equals the declared target"
@@ -1633,11 +1616,23 @@ def bind_finland_exact_prestate(
             FinlandExactPrestateTargetPredicateDisposition.CANONICAL_ADDRESS_UNAVAILABLE,
         }
         and row.eligibility_terminal is FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
+        and (
+            not scoped
+            or is_statute_body_section(step.kind for step in row.snapshot_local_coordinate)
+        )
         for row in candidate_population
     )
+    competing_scope = scoped and bool(eligible_rows) and sum(
+        _norm_num_token(row.section_label.value or "") == _norm_num_token(member.label)
+        and is_statute_body_section(step.kind for step in row.snapshot_local_coordinate)
+        for row in candidate_population
+    ) > 1
     if blocking_unavailable:
         terminal = FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE
         detail = "exact target row unavailable; complete section denominator retained"
+    elif competing_scope:
+        terminal = FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS
+        detail = "competing body sections for bare selector; complete section denominator retained"
     elif len(eligible_rows) == 1:
         terminal = FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
         detail = "exact prestate bound; one eligible row selected from complete denominator"

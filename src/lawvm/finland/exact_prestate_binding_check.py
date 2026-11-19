@@ -40,6 +40,11 @@ from lawvm.finland.exact_prestate_binding import (
     FinlandSnapshotLocalPathStep,
     FinlandSnapshotLocalCoordinateStep,
 )
+from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.scoped_section_resolver import (
+    is_checked_whole_section_path,
+    is_statute_body_section,
+)
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
@@ -56,22 +61,13 @@ def finland_exact_prestate_candidate_matches_declared_target(
 ) -> bool:
     """Producer-facing exact-target relation owned by the binding checker.
 
-    The closed profile declares one top-level section target.  A candidate is
+    The closed profile declares one root or chapter-scoped section. A candidate is
     exact only when its complete normalized canonical address equals that
     declaration.  The transparent-wrapper policy is closed separately; an
     address-bearing ancestor therefore remains part of ``canonical_address``.
     """
 
-    if (
-        type(declared_target_path) is not tuple
-        or len(declared_target_path) != 1
-        or type(declared_target_path[0]) is not tuple
-        or len(declared_target_path[0]) != 2
-        or declared_target_path[0][0] != "section"
-        or type(declared_target_path[0][1]) is not str
-        or not declared_target_path[0][1].strip()
-        or declared_target_path[0][1] != declared_target_path[0][1].strip()
-    ):
+    if not is_checked_whole_section_path(declared_target_path):
         raise ValueError(
             "closed exact-prestate relation requires one declared section target"
         )
@@ -101,17 +97,8 @@ def _candidate_address_joins_declared_target(
 ) -> bool:
     """Independently reconstruct the producer-facing exact-target relation."""
 
-    if (
-        canonical_address is None
-        or type(declared_target_path) is not tuple
-        or len(declared_target_path) != 1
-        or type(declared_target_path[0]) is not tuple
-        or len(declared_target_path[0]) != 2
-        or type(declared_target_path[0][1]) is not str
-    ):
-        return False
     return (
-        declared_target_path == (("section", declared_target_path[0][1]),)
+        is_checked_whole_section_path(declared_target_path)
         and canonical_address == declared_target_path
     )
 
@@ -586,7 +573,7 @@ def _expected_candidate(
     coordinate: tuple[FinlandSnapshotLocalCoordinateStep, ...],
     unavailable_detail: str,
 ) -> _ExpectedCandidateFacts:
-    label_matches = section_label.value == declared_target_path[0][1]
+    label_matches = section_label.value == declared_target_path[-1][1]
     exact_match = finland_exact_prestate_candidate_matches_declared_target(
         canonical_address=resolved_path,
         declared_target_path=declared_target_path,
@@ -608,6 +595,9 @@ def _expected_candidate(
     elif unavailable_detail:
         eligibility = FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
         reason = unavailable_detail
+    elif occupancy_class is OccupancyClass.TOMBSTONE:
+        eligibility = FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
+        reason = "exact chapter section is a repeal placeholder"
     else:
         eligibility = FinlandExactPrestateEligibilityTerminal.ELIGIBLE
         reason = "candidate canonical address equals the declared target"
@@ -958,6 +948,9 @@ def check_finland_exact_prestate_binding(
         raise ValueError("checker prestate node count differs from binding")
 
     snapshot_root = prestate_snapshot.to_ir_node()
+    scoped = len(binding.declared_target_path) == 2
+    if scoped and snapshot_root.kind is not IRNodeKind.BODY:
+        raise ValueError("chapter-scoped binding requires the statute body as prestate root")
     for candidate in binding.candidate_population:
         _require_candidate_resolved_path_joins_coordinate(
             resolved_path=candidate.resolved_path,
@@ -971,6 +964,8 @@ def check_finland_exact_prestate_binding(
         section_label = FinlandExactPrestateSectionLabel(node.label)
         resolved_path = _legal_path_from_snapshot(snapshot_path)
         target_root, occupancy_class, unavailable_detail = _capture_target(node)
+        if scoped and occupancy_class is OccupancyClass.SUBSTANTIVE and node.attrs.get("lawvm_repeal_placeholder") == "1":
+            occupancy_class = OccupancyClass.TOMBSTONE
         expected_rows.append(
             _expected_candidate(
                 section_label=section_label,
@@ -1006,11 +1001,22 @@ def check_finland_exact_prestate_binding(
             FinlandExactPrestateTargetPredicateDisposition.CANONICAL_ADDRESS_UNAVAILABLE,
         }
         and expected.eligibility_terminal is FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
+        and (
+            not scoped
+            or is_statute_body_section(step.kind for step in expected.snapshot_local_coordinate)
+        )
         for expected in expected_rows
     )
+    competing_scope = scoped and bool(expected_eligible) and sum(
+        _norm_num_token(node.label or "") == _norm_num_token(binding.label)
+        and is_statute_body_section(step.kind for step in coordinate)
+        for _, node, coordinate in enumerated
+    ) > 1
     expected_terminal = (
         FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE
         if blocking_unavailable
+        else FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS
+        if competing_scope
         else (
             FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
             if len(expected_eligible) == 1
@@ -1036,6 +1042,8 @@ def check_finland_exact_prestate_binding(
     expected_detail = (
         "exact target row unavailable; complete section denominator retained"
         if blocking_unavailable
+        else "competing body sections for bare selector; complete section denominator retained"
+        if competing_scope
         else "exact prestate bound; one eligible row selected from complete denominator"
         if len(expected_eligible) == 1
         else "no eligible exact target row; complete section denominator retained"

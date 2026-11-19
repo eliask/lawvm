@@ -6,6 +6,7 @@ helper; they must not re-adapt.
 """
 
 
+from lawvm.core.ir import IRNode
 from lawvm.finland.amendment_member_effect import FinlandAmendmentMemberEffectPopulation
 from lawvm.finland.compiled_exact_section_replace import (
     FinlandCompiledExactSectionReplaceAccount,
@@ -22,6 +23,7 @@ from lawvm.finland.process_result_builder import FinlandCheckedCompiledExactSect
 def compile_finland_member_population_to_exact_section_replace_product(
     *,
     checked_population: FinlandAmendmentMemberEffectPopulation,
+    scope_base: IRNode | None = None,
 ) -> tuple[
     FinlandCompiledExactSectionReplaceAccount,
     FinlandCompiledExactSectionReplaceVerificationResult,
@@ -30,6 +32,7 @@ def compile_finland_member_population_to_exact_section_replace_product(
 
     compiled = adapt_finland_amendment_member_effect_population(
         checked_population=checked_population,
+        scope_base=scope_base,
     )
     verification = verify_finland_compiled_exact_section_replace(
         checked_population=checked_population,
@@ -41,6 +44,7 @@ def compile_finland_member_population_to_exact_section_replace_product(
 def build_finland_checked_compiled_exact_section_replace_from_population(
     *,
     checked_population: FinlandAmendmentMemberEffectPopulation,
+    scope_base: IRNode | None = None,
 ) -> tuple[
     FinlandCheckedCompiledExactSectionReplace | None,
     FinlandCompiledExactSectionReplaceVerificationResult,
@@ -55,6 +59,7 @@ def build_finland_checked_compiled_exact_section_replace_from_population(
     compiled, verification = (
         compile_finland_member_population_to_exact_section_replace_product(
             checked_population=checked_population,
+            scope_base=scope_base,
         )
     )
     if type(verification) is FinlandCompiledExactSectionReplaceVerificationAgreement:

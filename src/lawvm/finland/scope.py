@@ -32,7 +32,10 @@ from lawvm.finland.op_provenance import (
     has_recognizer,
     provenance_from_witness_and_tags,
 )
-from lawvm.finland.scoped_section_resolver import section_paths_for_label
+from lawvm.finland.scoped_section_resolver import (
+    FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS,
+    section_paths_for_label,
+)
 from lawvm.finland.ops import (
     ScopeConfidence,
     ScopeResolutionConfidence,
@@ -998,6 +1001,46 @@ def _unique_base_section_scope(
         (),
     )
     return scopes[0] if len(scopes) == 1 else None
+
+
+def checked_whole_section_replace_address(
+    bare_address: LegalAddress,
+    base_ir: IRNode | None,
+) -> LegalAddress | None:
+    """Carry the immutable-base chapter into the closed checked Replace region.
+
+    A chapter-bearing base claim needs one occurrence across the base,
+    including root sections, and an exact path in the body compartment.
+    The checked prestate binder owns the separate live occupancy proof.
+    """
+
+    if base_ir is None:
+        return bare_address
+    label = bare_address.path[-1][1]
+    if not _section_chapter_candidates_in_base_ir(base_ir, label):
+        return bare_address
+    scope = _unique_base_section_scope(base_ir, label)
+    if scope is None or scope.part is not None or base_ir.kind is not IRNodeKind.BODY:
+        return None
+
+    def visible_children(node: IRNode) -> Iterable[IRNode]:
+        for child in node.children:
+            if child.kind.value in FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS:
+                yield from visible_children(child)
+            else:
+                yield child
+
+    steps = (("chapter", scope.chapter), ("section", label))
+    node = base_ir
+    for kind, expected_label in steps:
+        matches = tuple(
+            child for child in visible_children(node)
+            if child.kind.value == kind and child.label == expected_label
+        )
+        if len(matches) != 1:
+            return None
+        (node,) = matches
+    return dc_replace(bare_address, path=steps)
 
 
 def _unique_substantive_section_chapter(

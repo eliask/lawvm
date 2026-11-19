@@ -14,6 +14,7 @@ from datetime import date
 from typing import TYPE_CHECKING, NoReturn, Protocol, TypeVar
 
 if TYPE_CHECKING:
+    from lawvm.core.ir import IRNode
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
@@ -826,6 +827,7 @@ def _finish_process_amendment(
 def _construct_checked_compiled_exact_section_replace(
     *,
     population: "FinlandAmendmentMemberEffectPopulation",
+    scope_base: "IRNode | None" = None,
 ) -> FinlandCheckedCompiledExactSectionReplace:
     """Residual non-unit-owned constructor; adapts only via the unit owner.
 
@@ -865,6 +867,7 @@ def _construct_checked_compiled_exact_section_replace(
     checked, verification = (
         build_finland_checked_compiled_exact_section_replace_from_population(
             checked_population=population,
+            scope_base=scope_base,
         )
     )
     if type(checked) is FinlandCheckedCompiledExactSectionReplace:
@@ -876,6 +879,43 @@ def _construct_checked_compiled_exact_section_replace(
         f"checker returned {type(verification).__module__}."
         f"{type(verification).__qualname__}"
     )
+
+
+def _check_compiled_section_scope_partition(
+    handoff: FinlandCheckedCompiledExactSectionReplace,
+    partition: ParserOperationPartitionAgreement | None,
+) -> None:
+    """Join a scoped compiled target to the same selected parser occurrence."""
+
+    selected = partition.selected_operations if partition is not None else ()
+    if handoff.account.scope_base is None and not any(
+        op.lo is not None and len(op.lo.target.path) > 1 for op in selected
+    ):
+        return
+    source_revision = partition.evidence.inputs.source_revision if partition is not None else None
+    for terminal in handoff.account.member_terminals:
+        if type(terminal) is not CompiledExactSectionReplace:
+            continue
+        occurrence = terminal.occurrence
+        coordinate = occurrence.source.coordinate
+        start, end = coordinate.parser_token_span
+        order = coordinate.source_order
+        op = selected[order].lo if order < len(selected) else None
+        span = op.parse_witness.source_span if op is not None and op.parse_witness is not None else None
+        if (
+            len(selected) != len(handoff.account.member_terminals)
+            or source_revision is None
+            or source_revision.record_leaf_hash != occurrence.source.formula_account.source_witness_record_leaf_hash
+            or op is None
+            or span is None
+            or not span[0] <= start < end <= span[1]
+            or op.target != occurrence.construction.target.address
+        ):
+            _raise_fixed_date_plan_route_admission(
+                "FI_FIXED_DATE_PLAN_ROUTE_CHAPTER_SCOPE_MISMATCH",
+                "checked_handoff.account.member_terminals",
+                "join the compiled target to the selected parser occurrence and its proved base scope",
+            )
 
 
 def _amendment_vertical_unit_owns_selected_subject(
@@ -6282,6 +6322,12 @@ def _process_muutoslaki_resolved_body(
         else:
             checked_handoff = _construct_checked_compiled_exact_section_replace(
                 population=population,
+                scope_base=ctx.base_ir,
+            )
+            partitions = result_builder.parser_operation_partition_results
+            _check_compiled_section_scope_partition(
+                checked_handoff,
+                partitions[0] if len(partitions) == 1 and type(partitions[0]) is ParserOperationPartitionAgreement else None,
             )
             # Non-redirect retention: unit compile as public shadow beside incumbent.
             if (
@@ -6495,6 +6541,7 @@ def _process_muutoslaki_resolved_body(
                 before_state_root=before_root,
                 initial_state_revision=state.revision,
                 checked_plan=checked_plan,
+                scope_base=ctx.base_ir,
             )
             e2_capture = None
             if e2_shadow_histories_out is not None:

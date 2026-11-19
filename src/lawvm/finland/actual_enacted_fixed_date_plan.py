@@ -64,6 +64,7 @@ from lawvm.finland.compiled_exact_section_replace import (
 from lawvm.finland.compiled_exact_section_replace_verification import (
     FinlandCompiledExactSectionReplaceVerificationAgreement,
 )
+from lawvm.finland.scoped_section_resolver import is_checked_whole_section_path
 from lawvm.finland.effective_date_authority import (
     CrossActCommencementChange,
     CrossActCommencementResidual,
@@ -1499,18 +1500,11 @@ def _extract_w2a_crosswalk(
                         _phase_a_exact(address, 'root', str, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address.root', failures, allow_none=True),
                         _phase_a_exact(address, 'special', FacetKind, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address.special', failures, allow_none=True),
                     )
-                    segment_value = path[0] if path is not None and len(path) == 1 else None
-                    segment = _phase_a_exact(segment_value, None, tuple, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address.path[0]', failures)
-                    kind_value, label_value = (
-                        segment[0] if segment is not None and len(segment) == 2 else None,
-                        segment[1] if segment is not None and len(segment) == 2 else None,
-                    )
-                    kind, label = (
-                        _phase_a_exact(kind_value, None, str, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address.path[0][0]', failures),
-                        _phase_a_exact(label_value, None, str, f'checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address.path[0][1]', failures),
-                    )
-                    if kind == "section" and label and not ordinals and root is None and special is None:
-                        write_region = FinlandActualEnactedFixedDateWholeSectionWriteRegion(address=LegalAddress(path=(("section", label),)))
+                    if (
+                        path is not None and is_checked_whole_section_path(path)
+                        and ordinals == () and root is None and special is None
+                    ):
+                        write_region = FinlandActualEnactedFixedDateWholeSectionWriteRegion(address=address)
                     else:
                         failures += [f"checked_handoff.account.member_terminals[{index}].occurrence.construction.target.address.whole_section_shape"]
                 profile_failures: list[str] = []
@@ -2302,15 +2296,7 @@ class FinlandActualEnactedFixedDateWholeSectionWriteRegion:
             raise FinlandActualEnactedFixedDateWriteRegionError("first fixed-date profile requires one ordinary section address")
         if type(self.address.ordinals) is not tuple or self.address.ordinals:
             raise FinlandActualEnactedFixedDateWriteRegionError("first fixed-date profile requires one ordinary section address")
-        if type(self.address.path) is not tuple or len(self.address.path) != 1:
-            raise FinlandActualEnactedFixedDateWriteRegionError("first fixed-date profile requires one ordinary section address")
-        segment = self.address.path[0]
-        if type(segment) is not tuple or len(segment) != 2:
-            raise FinlandActualEnactedFixedDateWriteRegionError("first fixed-date profile requires one ordinary section address")
-        kind, label = segment
-        if type(kind) is not str or type(label) is not str:
-            raise FinlandActualEnactedFixedDateWriteRegionError("first fixed-date profile requires one ordinary section address")
-        if kind != "section" or not label:
+        if not is_checked_whole_section_path(self.address.path):
             raise FinlandActualEnactedFixedDateWriteRegionError("first fixed-date profile requires one ordinary section address")
 
     def projection(self) -> dict:
