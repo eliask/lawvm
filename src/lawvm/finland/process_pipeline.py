@@ -212,7 +212,6 @@ from lawvm.finland.parser_operation_partition_check import (
     ParserOperationPartitionInputs,
     ParserPartitionDescendantContext,
     check_parser_operation_partition,
-    partition_uses_base_descendant_scope,
 )
 from lawvm.finland.parser_denominator_eligibility_check import (
     FinlandParserDenominatorEligibilityAgreement,
@@ -248,6 +247,7 @@ from lawvm.finland.process_compile_signals import (
 )
 from lawvm.finland.process_failed_op_governance import ProcessFailedOpGovernance
 from lawvm.finland.process_frontend_normalization import (
+    FrontendNormalizationCapture,
     FrontendNormalizationResult,
     ProcessFrontendNormalizationContext,
 )
@@ -5422,6 +5422,7 @@ def _process_muutoslaki_resolved_body(
     observer_selected_partition_ops: tuple[AmendmentOp, ...] = ()
     observer_selected_resolved: list[ResolvedOp] | None = None
     original_operation_capture_refusal_active = False
+    parser_partition_refused = False
     unit_owned_selected_path = _amendment_vertical_unit_owns_selected_subject(
         selected_binding=selected_binding,
         member_effect_inputs=member_effect_inputs,
@@ -5447,6 +5448,7 @@ def _process_muutoslaki_resolved_body(
         observer_selected_resolved = None
         original_operation_capture_refusal_active = False
     elif not vts_ops_enrich_done:
+        normalization_captures: list[FrontendNormalizationCapture] = []
         normalization_base = ctx.base_ir
         descendant_context = ParserPartitionDescendantContext(
             affected_work_id=(
@@ -5476,6 +5478,7 @@ def _process_muutoslaki_resolved_body(
                     normalize_and_compile_ops=normalize_and_compile_ops,
                     amendment_metadata=amendment_tree_metadata,
                     source_revision=acquired.source_witness_projection.record,
+                    normalization_capture_out=normalization_captures,
                     checked_clause=(
                         parser_denominator_receiving_result
                         if type(parser_denominator_receiving_result)
@@ -5600,9 +5603,8 @@ def _process_muutoslaki_resolved_body(
                 affecting_work_id=amendment_id,
                 affected_work_id=parent_id,
                 metadata=amendment_tree_metadata,
-                descendant_context=(
-                    descendant_context if partition_uses_base_descendant_scope(phase2_result.ops) else None
-                ),
+                descendant_context=descendant_context,
+                normalization_capture=normalization_captures[0] if len(normalization_captures) == 1 else None,
             )
             parser_operation_partition_proposal = propose_parser_operation_partition(
                 parse_result=canonical_parse_result,
@@ -5670,6 +5672,7 @@ def _process_muutoslaki_resolved_body(
                 ops = list(phase2_result.ops)
                 member_effect_inputs = None
             elif type(parser_operation_partition_result) is ParserOperationPartitionDisagreement:
+                parser_partition_refused = True
                 ops = []
                 member_effect_inputs = None
                 partition_findings = parser_operation_partition_result.findings
@@ -7283,14 +7286,25 @@ def _process_muutoslaki_resolved_body(
     ):
         apply_resolved = list(observer_selected_resolved)
         apply_ops = list(observer_selected_partition_ops)
-    if selected_family_blocks_predecessor:
-        # The checked consumer already published this state. The empty
-        # operation tail must not run chapter precreate or supplemental
-        # recovery, but the identity account stays for the cardinality check.
+    if selected_family_blocks_predecessor or parser_partition_refused:
+        # Chapter precreation and recovery also run on an empty apply tail.
+        # Only a partition agreement may enter that fold on the parser route.
         amendment_op_id_accounts.append(
             AmendmentOpIdPopulationAccount.from_resolved(apply_resolved)
         )
         final_state = state
+        if parser_partition_refused and draft_prewrite_commit_results is not None:
+            from lawvm.finland.fi_local_execution_admission import (
+                FiLocalAdmissionRejected,
+                FiLocalAdmissionRejectionCode,
+            )
+
+            draft_prewrite_commit_results.append(
+                FiLocalAdmissionRejected(
+                    code=FiLocalAdmissionRejectionCode.UPSTREAM_VERIFICATION_REJECTED,
+                    diagnostic="source-to-normalized operation partition disagreed before apply",
+                )
+            )
     else:
         final_state = _apply_ops_to_tree_typed(
             ApplyOpsRequest(

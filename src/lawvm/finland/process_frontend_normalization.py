@@ -58,6 +58,15 @@ class FrontendNormalizationResult:
     inline_attachment_payload_refusals: tuple[InlineAttachmentPayloadRefusal, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class FrontendNormalizationCapture:
+    """The normalizer's own ordered commitments, retained separately from an offer."""
+
+    original_product: _LegalOperationProduct
+    operation_occurrences: tuple[LegalOperation | AmendmentOp, ...]
+    operation_value_roots: tuple[str, ...]
+
+
 @dataclass(slots=True)
 class ProcessFrontendNormalizationContext:
     johto: str
@@ -75,6 +84,7 @@ class ProcessFrontendNormalizationContext:
     amendment_metadata: Any = None
     source_revision: SourceWitnessRecord | None = None
     checked_clause: FinlandParserDenominatorReceivingAgreement | None = None
+    normalization_capture_out: list[FrontendNormalizationCapture] | None = None
 
     def run(self) -> FrontendNormalizationResult:
         original_legal_operation_products: list[_LegalOperationProduct] = []
@@ -144,13 +154,21 @@ class ProcessFrontendNormalizationContext:
         )
         findings = phase_result.findings()
         normalized_ops = tuple(phase_result.output)
+        original_product = original_legal_operation_products[0]
+        operation_value_roots = tuple(_amendment_op_value_root(op) for op in normalized_ops)
+        if self.normalization_capture_out is not None:
+            self.normalization_capture_out.append(
+                FrontendNormalizationCapture(
+                    original_product=original_product,
+                    operation_occurrences=tuple(op.lo if op.lo is not None else op for op in normalized_ops),
+                    operation_value_roots=operation_value_roots,
+                )
+            )
         return FrontendNormalizationResult(
             parse_result=self.parse_result,
-            original_legal_operation_product=original_legal_operation_products[0],
+            original_legal_operation_product=original_product,
             ops=normalized_ops,
-            normalized_operation_value_roots=tuple(
-                _amendment_op_value_root(operation) for operation in normalized_ops
-            ),
+            normalized_operation_value_roots=operation_value_roots,
             temporal_events=tuple(temporal_events),
             source_effects=tuple(source_effects),
             effect_relations=tuple(effect_relations),

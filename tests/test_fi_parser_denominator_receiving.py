@@ -106,6 +106,7 @@ from lawvm.finland.parser_operation_partition_check import (
     ParserOperationOutsideFamilyAgreement,
     ParserOperationPartitionCheckCode,
     ParserOperationPartitionDisagreement,
+    recheck_parser_operation_partition,
 )
 from lawvm.finland.process_call import resolve_process_amendment_call
 from lawvm.finland.process_frontend_normalization import (
@@ -113,6 +114,7 @@ from lawvm.finland.process_frontend_normalization import (
     ProcessFrontendNormalizationContext,
 )
 from lawvm.finland.process_request import ProcessAmendmentRequest
+from lawvm.finland.scope import BASE_UNIQUE_DESCENDANT_SCOPE_TAG
 from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
     SelectedCompilerSourceCompilationFailure,
@@ -926,9 +928,12 @@ def test_partition_refuses_coherent_wrong_descendant_scope(
     assert not run.surface.legal_operations and not run.surface.mutation_events
 
 
+@pytest.mark.parametrize("offer", ("marked", "metadata_free", "selector_only"))
 def test_outside_forwarding_refuses_wrong_chapter_only_descendant_scope(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, offer: str,
 ) -> None:
+    from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+
     strict = StrictProfile(name="strict")
     honest = _run_process("2022/1313", "2004/1287", strict_profile=strict)
     honest_result = honest.surface.result
@@ -939,12 +944,91 @@ def test_outside_forwarding_refuses_wrong_chapter_only_descendant_scope(
     assert operation.lo is not None
     assert operation.lo.target == LegalAddress(path=(("chapter", "1"), ("section", "2"), ("subsection", "2")))
     normalize = ProcessFrontendNormalizationContext.run
+    snapshots: list[tuple[ImmutableIRStateSnapshot, ImmutableIRStateSnapshot, int]] = []
 
     def alter_scope(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
-        return _recapture_descendant_chapter(normalize(self), 0, "2")
+        assert self.base_ir is not None
+        snapshots.append((
+            ImmutableIRStateSnapshot(exclusively_owned_root=self.base_ir),
+            ImmutableIRStateSnapshot(exclusively_owned_root=self.state.ir),
+            self.state.revision,
+        ))
+        honest_stage = normalize(self)
+        stage = _recapture_descendant_chapter(honest_stage, 0, "2")
+        (offered,) = stage.ops
+        if offer == "selector_only":
+            offered.lo = honest_stage.ops[0].lo
+        if offer != "marked":
+            assert offered.lo is not None
+            offered.lo = dataclasses.replace(
+                offered.lo,
+                scope_confidence=None,
+                provenance_tags=tuple(
+                    tag for tag in offered.lo.provenance_tags if tag != BASE_UNIQUE_DESCENDANT_SCOPE_TAG
+                ),
+            )
+            offered.scope_provenance_tags = ()
+            offered.scope_confidence = None
+        return dataclasses.replace(
+            stage, normalized_operation_value_roots=(_amendment_op_value_root(offered),),
+        )
+
+    def forbidden_apply(*args: object, **kwargs: object) -> None:
+        pytest.fail("process invoked apply after receiving the wrong chapter offer")
 
     monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", alter_scope)
+    monkeypatch.setattr(process_pipeline, "_apply_ops_to_tree_typed", forbidden_apply)
     run = _run_process("2022/1313", "2004/1287", strict_profile=strict)
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    (finding,) = partition.findings
+    assert finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+    assert finding.subject == "normalized_operations[0]"
+    (blocking,) = (f for f in result.findings() if f.stage == "parser_operation_partition")
+    assert blocking.kind == "ELAB.STRICT_REJECTED_OPERATION"
+    assert blocking.blocking and blocking.detail["strict_disposition"] == "block"
+    stage = partition.evidence.inputs.normalization
+    (original,) = stage.original_legal_operation_product.operations
+    (offered,) = stage.ops
+    assert original.target == LegalAddress(path=(("section", "2"), ("subsection", "2")))
+    assert offered.lo is not None
+    assert offered.lo.payload is original.payload
+    assert offered.lo.parse_witness is original.parse_witness
+    assert offered.lo.producer_occurrence_derivation is original.producer_occurrence_derivation
+    assert offered.lo.source == operation.lo.source
+    ((base, live, revision),) = snapshots
+    rechecked = recheck_parser_operation_partition(
+        partition.evidence, base_state=base, input_state=live, input_revision=revision,
+    )
+    assert type(rechecked) is ParserOperationPartitionDisagreement
+    assert rechecked.findings == partition.findings
+    assert not run.surface.legal_operations and not run.surface.mutation_events
+
+
+def test_outside_scope_witness_does_not_transfer_to_equal_occurrence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    normalize = ProcessFrontendNormalizationContext.run
+
+    def substitute_occurrence(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+        stage = normalize(self)
+        ordinary, *tail = stage.ops
+        assert ordinary.lo is not None and ordinary.lo.parse_witness is not None
+        assert ordinary.lo.target == LegalAddress(path=(("chapter", "3"), ("section", "21")))
+        original = stage.original_legal_operation_product.operations[0]
+        assert original.target == LegalAddress(path=(("section", "21"),))
+        assert ordinary.lo.parse_witness is original.parse_witness
+        offered = copy.copy(ordinary)
+        different_occurrence = dataclasses.replace(ordinary.lo.parse_witness)
+        assert different_occurrence is not original.parse_witness
+        offered.lo = dataclasses.replace(ordinary.lo, parse_witness=different_occurrence)
+        assert _amendment_op_value_root(offered) == stage.normalized_operation_value_roots[0]
+        return dataclasses.replace(stage, ops=(offered, *tail))
+
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", substitute_occurrence)
+    run = _run_process("2018/1359", "2004/1287", strict_profile=StrictProfile(name="strict"))
     result = run.surface.result
     assert type(result) is FinlandProcessPhaseResult
     (partition,) = result.parser_operation_partition_results

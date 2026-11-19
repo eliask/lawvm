@@ -22,6 +22,7 @@ from lawvm.core.ir import (
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.statute_validity import expires_on_from_valid_until
+from lawvm.core.target_selector import TargetSelector
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_address_projection,
     closed_legal_operation_projection,
@@ -112,7 +113,10 @@ from lawvm.finland.parser_operation_partition import (
     ParserOperationExpressionCandidates,
     ParserOperationPartitionProposal,
 )
-from lawvm.finland.process_frontend_normalization import FrontendNormalizationResult
+from lawvm.finland.process_frontend_normalization import (
+    FrontendNormalizationCapture,
+    FrontendNormalizationResult,
+)
 from lawvm.finland.scope import BASE_UNIQUE_DESCENDANT_SCOPE_TAG, base_live_descendant_scope_steps
 from lawvm.finland.source_verb import SourceVerb
 from lawvm.finland.statute import ReplayState
@@ -484,6 +488,7 @@ class ParserOperationPartitionInputs:
     affected_work_id: str
     metadata: _AmendmentTreeMetadata
     descendant_context: ParserPartitionDescendantContext | None = None
+    normalization_capture: FrontendNormalizationCapture | None = None
 
 
 class ParserOperationPartitionCheckCode(Enum):
@@ -613,12 +618,6 @@ def _claims_base_descendant_scope(operation: AmendmentOp) -> bool:
     )
 
 
-def partition_uses_base_descendant_scope(operations: tuple[AmendmentOp, ...]) -> bool:
-    return any(
-        type(op) is AmendmentOp and _claims_base_descendant_scope(op) for op in operations
-    )
-
-
 def recheck_parser_operation_partition(
     evidence: ParserOperationPartitionCheckEvidence,
     *,
@@ -628,12 +627,8 @@ def recheck_parser_operation_partition(
 ) -> ParserOperationPartitionResult | None:
     """Reconstruct with scope operands joined to the parent's own state witnesses."""
     inputs = evidence.inputs
-    if (
-        type(inputs.normalization) is FrontendNormalizationResult
-        and type(inputs.normalization.ops) is tuple
-        and partition_uses_base_descendant_scope(inputs.normalization.ops)
-    ):
-        context = inputs.descendant_context
+    context = inputs.descendant_context
+    if context is not None:
         if type(context) is not ParserPartitionDescendantContext or context.live_revision != input_revision:
             return None
         try:
@@ -929,6 +924,7 @@ _CITED_VERSION_PART_ROOT_SCOPE_TAG = "chapter_scope_from_cited_version_part_root
 _CITED_VERSION_LIVE_UNIQUE_SCOPE_TAG = (
     "chapter_scope_from_live_unique_substantive_section"
 )
+_PART_CHAPTER_KINDS = frozenset({"part", "chapter"})
 _NAMED_SCOPE_WITNESS_RULES = {
     _CARRY_FORWARD_SCOPE_TAG: frozenset(
         {"fi_letter_suffix_stem_host_chapter_scope"}
@@ -965,6 +961,14 @@ def _address_with_scope_steps(
             (index + len(inserted_steps) if index >= section_index else index, ordinal)
             for index, ordinal in original.ordinals
         ),
+    )
+
+
+def _has_part_chapter_scope(target: LegalAddress | None, selector: TargetSelector) -> bool:
+    return (
+        target is not None and any(kind in _PART_CHAPTER_KINDS for kind, _ in target.path)
+    ) or any(
+        step.kind in _PART_CHAPTER_KINDS for step in (*selector.scope.path, *selector.relative_path)
     )
 
 
@@ -1546,10 +1550,19 @@ def check_parser_operation_partition(
         else None
     )
 
+    scope_context_used = False
+
     def descendant_steps(before: LegalOperation) -> tuple[tuple[str, str], ...] | None:
+        nonlocal scope_context_used
         if scope_state is None or context is None:
             return None
+        scope_context_used = True
         return base_live_descendant_scope_steps(scope_state, context.base_ir, before.target)
+
+    def agreement_evidence() -> ParserOperationPartitionCheckEvidence:
+        if not scope_context_used and context is not None:
+            return replace(evidence, inputs=replace(inputs, descendant_context=None))
+        return evidence
 
     def reject_descendant_scope(index: int) -> None:
         reject(
@@ -1574,48 +1587,98 @@ def check_parser_operation_partition(
             denominator=denominator, eligibility=eligibility_check, normalized=normalized,
         )
     ):
-        # Outside forwarding does not otherwise pair body rows. A named scope
-        # claim still needs one original occurrence, identified before looking
-        # at any offered address.
+        original_by_sequence: dict[int, list[LegalOperation]] = {}
+        for before in original:
+            original_by_sequence.setdefault(before.sequence, []).append(before)
+        has_scoped_original = any(
+            kind in _PART_CHAPTER_KINDS for op in original for kind, _ in op.target.path
+        )
+        capture = inputs.normalization_capture
+        witness = (
+            capture
+            if type(capture) is FrontendNormalizationCapture
+            and capture.original_product is original_check.product
+            and type(capture.operation_occurrences) is tuple
+            and type(capture.operation_value_roots) is tuple
+            and len(capture.operation_occurrences) == len(normalized)
+            and len(capture.operation_value_roots) == len(normalized)
+            else None
+        )
         for index, after in enumerate(normalized):
-            if not _claims_base_descendant_scope(after):
-                continue
             lo = after.lo
+            offered_target = lo.target if lo is not None else None
+            offered_scoped = _has_part_chapter_scope(offered_target, after.target_selector)
             matches = tuple(
-                before for before in original
-                if type(lo) is LegalOperation
-                and lo.sequence == before.sequence
-                and type(lo.parse_witness) is ParseWitness
-                and lo.parse_witness is before.parse_witness
+                before for before in original_by_sequence.get(lo.sequence, ())
+                if lo.parse_witness is before.parse_witness
                 and lo.producer_occurrence_derivation is before.producer_occurrence_derivation
+            ) if (
+                type(lo) is LegalOperation
+                and type(lo.parse_witness) is ParseWitness
+            ) else ()
+            before = matches[0] if len(matches) == 1 else None
+            original_scoped = (
+                any(kind in _PART_CHAPTER_KINDS for kind, _ in before.target.path)
+                if before is not None else has_scoped_original
             )
-            if len(matches) != 1 or type(lo) is not LegalOperation:
-                reject_descendant_scope(index)
-                continue
-            (before,) = matches
-            steps = descendant_steps(before)
-            if steps is None:
-                reject_descendant_scope(index)
-                continue
-            section_index = 1 if before.target.path[0][0] == "part" else 0
-            target = _address_with_scope_steps(before.target, section_index, steps)
-            confidence = ScopeConfidence(
-                tag=BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
-                source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
-                confidence=ScopeResolutionConfidence.INFERRED,
-                resolved_chapter=steps[-1][1],
+            scoped = original_scoped or offered_scoped
+            if not _claims_base_descendant_scope(after):
+                if before is not None:
+                    if not scoped or (
+                        offered_target == before.target
+                        and after.target_selector == TargetSelectorCodecV1.from_legacy(_lo_target_record(before))
+                    ):
+                        continue
+                elif not scoped and capture is None:
+                    continue
+                # Existing ordinary normalization rules can add or remove
+                # scope and can produce output without a one-to-one LO join.
+                # Their own exact output occurrence must account for the delta.
+                if (
+                    witness is not None
+                    and witness.operation_occurrences[index] is (lo if lo is not None else after)
+                    and type(witness.operation_value_roots[index]) is str
+                    and witness.operation_value_roots[index] == captured_roots[index]
+                    and (not scoped or scope_state is not None)
+                ):
+                    scope_context_used |= scoped
+                    continue
+            steps = descendant_steps(before) if before is not None else None
+            if before is not None and steps is not None and lo is not None:
+                section_index = 1 if before.target.path[0][0] == "part" else 0
+                target = _address_with_scope_steps(before.target, section_index, steps)
+                selector = TargetSelectorCodecV1.from_legacy(_lo_target_record(replace(before, target=target)))
+                confidence = ScopeConfidence(
+                    tag=BASE_UNIQUE_DESCENDANT_SCOPE_TAG,
+                    source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+                    confidence=ScopeResolutionConfidence.INFERRED,
+                    resolved_chapter=steps[-1][1],
+                )
+                if (
+                    lo.target == target
+                    and after.target_selector == selector
+                    and after.scope_confidence == confidence
+                    and (lo.scope_confidence is None or lo.scope_confidence == confidence)
+                ):
+                    continue
+                expected = f"original target {before.target} resolves to {target} in the base and live trees"
+            elif before is not None:
+                expected = f"original target {before.target} has no checked explanation for the offered scope"
+            else:
+                expected = "the offered scope has no exact original occurrence or checked normalization witness"
+            offered_path = "/".join(
+                f"{step.kind}:{step.label}"
+                for step in (*after.target_selector.scope.path, *after.target_selector.relative_path)
             )
-            if (
-                lo.target != target
-                or after.target_selector != TargetSelectorCodecV1.from_legacy(_lo_target_record(replace(before, target=target)))
-                or after.scope_confidence != confidence
-                or (lo.scope_confidence is not None and lo.scope_confidence != confidence)
-            ):
-                reject_descendant_scope(index)
+            reject(
+                ParserOperationPartitionCheckCode.NORMALIZED_OPERATION,
+                f"normalized_operations[{index}]",
+                f"{expected}. Offered target {offered_target}, selector {offered_path}",
+            )
         if findings:
             return disagreement()
         return ParserOperationOutsideFamilyAgreement(
-            evidence=evidence,
+            evidence=agreement_evidence(),
             original_operations=original,
             normalized_operations=normalized,
             normalized_operation_value_roots=captured_roots,
@@ -1896,7 +1959,7 @@ def check_parser_operation_partition(
     if findings or checked_withheld:
         return disagreement()
     return ParserOperationPartitionAgreement(
-        evidence=evidence,
+        evidence=agreement_evidence(),
         selected_operations=tuple(op for op in normalized if any(op is member for member in selected)),
         ordinary_operations=tuple(op for op in normalized if any(op is member for member in ordinary)),
     )
