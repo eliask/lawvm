@@ -12,6 +12,7 @@ import pytest
 from lxml import etree
 
 from lawvm.core.compile_result import StrictProfile, strict_fail_reasons_from_finding_ledger
+from lawvm.core.clause_ast import LabelAction, LabelAmend, RefAmend
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.temporal import TemporalEvent, TemporalScope
@@ -65,9 +66,12 @@ from lawvm.finland.johtolause.source_expression_denominator_check import (
     SourceExpressionDenominatorDisagreement,
 )
 from lawvm.finland.metadata import (
+    FINLAND_COMPOSED_ENACTING_CLAUSE_RULE_ID,
+    FinlandEnactingBlockRole,
     FinlandOperativeClauseSelection,
     FinlandOperativeClauseSelectionStatus,
     _commencement_expiry_override,
+    get_johtolause_source_selection,
 )
 from lawvm.finland.ops import FailedOp, ResolvedOp
 from lawvm.finland.parser_denominator_receiving import (
@@ -83,7 +87,13 @@ from lawvm.finland.parser_denominator_receiving_check import (
     FinlandParserDenominatorReceivingDisagreement,
     FinlandParserDenominatorReceivingDisagreementCode,
     FinlandParserDenominatorReceivingResult,
+    check_finland_parser_denominator_receiving,
 )
+from lawvm.finland.parser_denominator_eligibility import EligibleExactWholeSectionReplace
+from lawvm.finland.parser_denominator_eligibility_check import (
+    FinlandParserDenominatorEligibilityAgreement,
+)
+from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionDisagreement
 from lawvm.finland.process_call import resolve_process_amendment_call
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.strict_profile import default_finland_strict_profile
@@ -538,6 +548,131 @@ def test_request_free_real_process_joins_selected_clause_account_and_work_pair(
     assert selection.formula_xml_path
     assert selection.block_container_xml_path
     assert selection.block_xml_path
+
+
+def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupported_effects() -> None:
+    strict = StrictProfile(name="strict")
+    run = _run_process("2021/499", "2016/1397", strict_profile=strict)
+    (joined,) = run.receiving
+    assert type(joined) is FinlandParserDenominatorReceivingAgreement
+    assert joined.selection_disposition is FinlandParserDenominatorSelectionDisposition.SELECTED
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    evidence = partition.evidence
+    inputs = evidence.inputs
+
+    raw = inputs.raw_source_bytes
+    assert hashlib.sha256(raw).hexdigest() == (
+        "33fbe0082c06b4208196bdb8ac0be9b1f8df24e8ed8da5b8eaae90943c24061c"
+    ) == joined.relation.source_xml_hash
+    selection = joined.relation.selection
+    assert type(selection) is FinlandOperativeClauseSelection
+    assert selection.rule_id == FINLAND_COMPOSED_ENACTING_CLAUSE_RULE_ID
+    assert selection.composed_formula_byte_span == (3527, 4976)
+    assert [(block.role, block.byte_span) for block in selection.composed_blocks] == [
+        (FinlandEnactingBlockRole.SUBSTITUTIONS, (3670, 4384)),
+        (FinlandEnactingBlockRole.ORIGINAL_CITATION, (4405, 4514)),
+        (FinlandEnactingBlockRole.INSERTIONS, (4602, 4919)),
+    ]
+    assert b"163 \xc2\xa7:n otsikko laissa 844/2019" in raw[4405:4514]
+
+    parsed = inputs.parse_result
+    assert parsed.parser_lane == "grammar_owned"
+    tape = parsed.parser_evidence
+    assert type(tape) is ClauseParserEvidenceTape
+    assert [
+        (binding.target_labels, binding.cited_statute_id)
+        for binding in parsed.target_version_bindings
+    ] == [(("163",), "2019/844")]
+    replacements, insertions = parsed.clause_ast.verb_groups
+    assert (replacements.verb, insertions.verb) == (
+        StructuralAction.REPLACE, StructuralAction.INSERT,
+    )
+    for label, token_span, byte_span in (
+        ("116", (81, 83), (4239, 4245)),
+        ("171", (103, 105), (4326, 4332)),
+    ):
+        (replacement,) = [
+            node for node in replacements.nodes
+            if type(node) is RefAmend and node.target == LegalAddress(path=(("section", label),))
+        ]
+        assert replacement.action is StructuralAction.REPLACE
+        assert replacement.source_tokens == token_span
+        start, end = token_span
+        byte_start, byte_end = byte_span
+        assert " ".join(token.text for token in tape.parser_tokens[start:end]) == (
+            raw[byte_start:byte_end].decode()
+        )
+    assert [
+        (node.action, str(node.target), node.source_tokens)
+        for node in replacements.nodes
+        if type(node) is LabelAmend
+    ] == [(LabelAction.HEADING_REPLACE, "section:163/heading", (99, 102))]
+
+    denominator = inputs.received_denominator
+    assert type(denominator) is SourceExpressionDenominatorAccount
+    assert (len(denominator.expressions), len(denominator.residuals)) == (19, 7)
+    eligibility = evidence.eligibility_check
+    assert type(eligibility) is FinlandParserDenominatorEligibilityAgreement
+    assert [
+        terminal.subject.profile.target_labels for terminal in eligibility.account.terminals
+        if type(terminal) is EligibleExactWholeSectionReplace
+    ] == [("116",), ("171",)]
+
+    assert type(evidence.original_check.operations) is tuple
+    assert len(evidence.original_check.operations) == 30
+    assert len(inputs.normalization.ops) == 28
+    assert [
+        (op.action, op.target.path)
+        for op in evidence.original_check.operations
+        if op.target.path and op.target.path[0][0] == "appendix"
+    ] == [
+        (StructuralAction.REPLACE, (("appendix", "E"), ("item", "2"))),
+        (StructuralAction.INSERT, (("appendix", "F"),)),
+    ]
+    findings = result.findings()
+    assert {
+        finding.detail["target_path"] for finding in findings
+        if finding.blocking and finding.detail.get("reason_code") == "ELAB.UNSUPPORTED_TOP_LEVEL_TARGET"
+    } == {(("appendix", "E"), ("item", "2")), (("appendix", "F"),)}
+    assert "ELAB.STRICT_REJECTED_OPERATION" in strict_fail_reasons_from_finding_ledger(
+        strict, compiled_ops=(), canonical_ops=(), failures=(), findings=findings,
+    )
+    assert not run.surface.mutation_events
+
+    # The detached source adds a block omitted by the compatibility text extractor.
+    # Rebind the revision and enclosing span so the structural population is decisive.
+    extra = b'<block name="unknown">kumotaan 146 pykala</block>'
+    detached = raw[:4919] + extra + raw[4919:]
+    assert not get_johtolause_source_selection(detached).selected
+    forged_selection = dataclasses.replace(
+        selection, composed_formula_byte_span=(3527, 4976 + len(extra)),
+    )
+    forged_relation = dataclasses.replace(
+        joined.relation,
+        source_xml_hash=hashlib.sha256(detached).hexdigest(),
+        selection=forged_selection,
+    )
+    refusal = check_finland_parser_denominator_receiving(
+        forged_relation,
+        raw_source_bytes=detached,
+        acquired_clause_text=inputs.acquired_clause_text,
+        acquisition_raw_clause_text=inputs.acquisition_raw_clause_text,
+        acquisition_preamble_text=inputs.acquisition_preamble_text,
+        acquisition_selected_lane=inputs.acquisition_selected_lane,
+        selection=forged_selection,
+        received_denominator=denominator,
+        parser_input_text=parsed.parser_input_text,
+        normalized_parser_text=tape.parser_text,
+        parser_tokens=tape.parser_tokens,
+        normalization_rule_ids=tape.normalization_rule_ids,
+        emitted_account_check=inputs.emitted_account_check,
+        affecting_work_id="2021/499",
+        affected_work_id="2016/1397",
+    )
+    assert _codes(refusal) == (FinlandParserDenominatorReceivingDisagreementCode.SELECTION,)
 
 
 def test_parse_snapshot_preserves_input_at_the_previous_text_boundary() -> None:

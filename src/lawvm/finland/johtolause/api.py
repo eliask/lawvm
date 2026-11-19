@@ -1737,7 +1737,11 @@ def _derive_parsed_ops_from_ast(clause_ast: ClauseAST) -> list[ParsedOp]:
         # An alakohta (subitem) leaf still maps onto the section family: the kohta
         # and alakohta are carried as the item/subitem ParsedOp slots under the
         # owning section, not as a target kind of their own.
-        kind_leaf = "section" if leaf_kind == "subitem" else leaf_kind
+        kind_leaf = (
+            "appendix" if leaf_kind == "item" and "appendix" in path_dict
+            else "section" if leaf_kind == "subitem"
+            else leaf_kind
+        )
         maybe_kind = TargetKind.for_leaf_kind(kind_leaf)
         if maybe_kind is None:
             return
@@ -1771,7 +1775,7 @@ def _derive_parsed_ops_from_ast(clause_ast: ClauseAST) -> list[ParsedOp]:
             case TargetKind.NIMIKE:
                 pass
             case TargetKind.APPENDIX:
-                pass
+                item = path_dict.get("item", "")
             case _:
                 assert_never(kind)
 

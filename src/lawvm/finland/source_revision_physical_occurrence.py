@@ -34,6 +34,7 @@ from lawvm.finland.source_coordinate_provenance import (
     FinlandSourceCoordinateObservation,
     FinlandSourceCoordinateStatus,
     FinlandSourceCoordinateTerminalCode,
+    _expanded_name,
     build_finland_source_coordinate_provenance,
 )
 from lawvm.finland.metadata import (
@@ -1701,9 +1702,12 @@ def extract_xml_physical_spans(
     *,
     local_name: str = "section",
     labels: Iterable[str] | None = None,
+    xml_paths: frozenset[tuple[tuple[str, str], ...]] | None = None,
 ) -> tuple[FinlandSourceXmlPhysicalSpan, ...]:
     """Extract exact byte spans with a hardened Expat byte cursor.
 
+    Explicit paths select namespace-expanded sibling coordinates in place of
+    the local-name and label profile.
     The parser rejects DTD/entity declarations and external entity callbacks.
     A malformed or entity-bearing source therefore fails closed before any
     source-plane anchor is emitted.
@@ -1739,13 +1743,14 @@ def extract_xml_physical_spans(
                 f"source XML nesting exceeds {FINLAND_SOURCE_MAX_NESTING}"
             )
         local = _local_name(name)
+        coordinate_name = _expanded_name(name) if xml_paths is not None else local
         if stack:
             parent = stack[-1]
-            coordinate = parent.child_counts.get(local, 0)
-            parent.child_counts[local] = coordinate + 1
-            path = parent.xml_path + ((local, str(coordinate)),)
+            coordinate = parent.child_counts.get(coordinate_name, 0)
+            parent.child_counts[coordinate_name] = coordinate + 1
+            path = parent.xml_path + ((coordinate_name, str(coordinate)),)
         else:
-            path = ((local, "0"),)
+            path = ((coordinate_name, "0"),)
         record = _PhysicalSpanFrame(
             local_name=local,
             byte_offset=parser.CurrentByteIndex,
@@ -1760,7 +1765,7 @@ def extract_xml_physical_spans(
         record = stack.pop()
         if record.local_name != local:
             raise FinlandSourceOccurrenceError("source XML tag stack is inconsistent")
-        if local != local_target:
+        if (record.xml_path not in xml_paths if xml_paths is not None else local != local_target):
             return
         start_offset = record.byte_offset
         end_offset = parser.CurrentByteIndex

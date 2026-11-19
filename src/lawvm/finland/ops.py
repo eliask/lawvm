@@ -1376,7 +1376,7 @@ def classify_legal_operation_conversion_skip(
     target_kinds = frozenset(kind for kind, _ in target_path)
     action = str(lo.action.value)
 
-    if target_kinds and target_kinds <= {"nimike", "appendix"}:
+    if "appendix" in target_kinds or target_kinds == {"nimike"}:
         return LegalOperationConversionSkip(
             finding_kind="ELAB.REJECTED_OPERATION",
             op_id=lo.op_id,

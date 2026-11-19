@@ -207,6 +207,8 @@ _REGISTER_TIERS: dict[str, Register] = {
     "fi.part_ref": "canonical",
     "fi.nimike_ref": "canonical",
     "fi.appendix_ref": "canonical",
+    "fi.lettered_appendix_item_ref": "canonical",
+    "fi.insertion_lettered_appendix": "canonical",
     "fi.insertion_section_ill": "canonical",  # "N §:ään uusi M momentti"
     "fi.insertion_momentti_ill": "canonical",
     "fi.insertion_law_level": "canonical",  # "lakiin uusi N §"
@@ -476,6 +478,27 @@ def _build_registry() -> RuleRegistry:
                     description="appendix after section list",
                 ),
             ),
+        )
+    )
+
+    reg.register(
+        ParseRule(
+            rule_id="fi.lettered_appendix_item_ref",
+            description="Item in a lettered appendix",
+            node_kind="SurfaceTargetRef",
+            category="structural",
+            shape="LIITE:GEN LETTER NUM KOHTA:NOM",
+            examples=(),
+        )
+    )
+    reg.register(
+        ParseRule(
+            rule_id="fi.insertion_lettered_appendix",
+            description="Insertion of a lettered appendix at the end of a clause",
+            node_kind="SurfaceInsertion",
+            category="insertion",
+            shape="DOC:ILL UUSI LIITE:NOM LETTER END",
+            examples=(),
         )
     )
 

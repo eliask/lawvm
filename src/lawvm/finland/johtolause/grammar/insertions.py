@@ -62,7 +62,10 @@ from collections.abc import Sequence
 
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.johtolause.grammar.combinators import Span
-from lawvm.finland.johtolause.grammar.containers import recognize_appendix_ref
+from lawvm.finland.johtolause.grammar.containers import (
+    lettered_appendix_label,
+    recognize_appendix_ref,
+)
 from lawvm.finland.johtolause.grammar.sections import (
     NumSuffix,
     _Scan,
@@ -3017,10 +3020,27 @@ def _try_doc_ill_liite(scan: _Scan) -> list[InsNode] | None:
         scan.goto(saved)
         return None
     _skip_optional_comma_nain_kuuluva(scan)
-    if not _at(scan, "LIITE"):
+    appendix = scan.peek()
+    if appendix is None or appendix.cat != "LIITE":
         scan.goto(saved)
         return None
-    scan.advance()  # consume LIITE
+    scan.advance()
+    label = lettered_appendix_label(scan.peek())
+    if label is not None:
+        tail = scan.peek(1)
+        if appendix.case != "NOM" or (
+            tail is not None and tail.cat not in {"END", "END_SENTINEL_SPAN"}
+        ):
+            scan.goto(saved)
+            return None
+        scan.advance()
+        return [
+            InsNode(
+                kind=TargetKind.APPENDIX,
+                label=label,
+                witness_rule_id="fi.insertion_lettered_appendix",
+            )
+        ]
     post_nums = _number_list(scan)
     if post_nums:
         return [

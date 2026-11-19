@@ -74,6 +74,7 @@ FINLAND_PARSER_DENOMINATOR_RECEIVING_SELECTOR_ID = (
 _PARSE_FACTS_DOMAIN = "fi.parser_denominator_receiving.parse_facts.v1"
 _TOKEN_SPAN_DOMAIN = "fi.parser_denominator_receiving.token_spans.v1"
 _RELATION_DOMAIN = "fi.parser_denominator_receiving.relation.v1"
+_COMPOSED_RELATION_DOMAIN = "fi.parser_denominator_receiving.composed_relation.v1"
 _MAX_DETAIL_CHARS = 400
 _HEX_DIGITS = frozenset("0123456789abcdef")
 
@@ -581,7 +582,7 @@ def _selection_projection(
         }
     if type(selection) is not FinlandOperativeClauseSelection:
         raise TypeError("relation selection must be exactly typed")
-    return {
+    projection: dict[str, object] = {
         "disposition": finland_parser_denominator_selection_disposition(
             selection
         ).value,
@@ -594,6 +595,17 @@ def _selection_projection(
         "candidate_count": selection.candidate_count,
         "detail": selection.detail,
     }
+    if selection.composed_blocks:
+        projection["composed_formula_byte_span"] = selection.composed_formula_byte_span
+        projection["composed_blocks"] = [
+            {
+                "role": block.role.value,
+                "xml_path": [list(step) for step in block.xml_path],
+                "byte_span": list(block.byte_span),
+            }
+            for block in selection.composed_blocks
+        ]
+    return projection
 
 
 def _parse_fact_projection(
@@ -758,7 +770,10 @@ class FinlandParserDenominatorReceivingRelation:
             self,
             "relation_root",
             leaf_hash(
-                _RELATION_DOMAIN,
+                _COMPOSED_RELATION_DOMAIN
+                if type(self.selection) is FinlandOperativeClauseSelection
+                and self.selection.composed_blocks
+                else _RELATION_DOMAIN,
                 _relation_projection(
                     source_xml_hash=self.source_xml_hash,
                     acquired_clause_text=self.acquired_clause_text,

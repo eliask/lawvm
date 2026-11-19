@@ -614,21 +614,32 @@ _ENACTING_BLOCK_PREDICATE = " or ".join(
 
 
 class FinlandOperativeClauseSelectionStatus(StrEnum):
-    """Whether acquisition selected one structural operative clause."""
+    """Whether acquisition selected a structural operative clause."""
 
     SELECTED = "selected"
     WITHHELD = "withheld"
+
+
+class FinlandEnactingBlockRole(StrEnum):
+    SUBSTITUTIONS = "substitutions"
+    ORIGINAL_CITATION = "substitutions-originals"
+    INSERTIONS = "insertions"
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandEnactingBlockBinding:
+    role: FinlandEnactingBlockRole
+    xml_path: tuple[tuple[str, str], ...]
+    byte_span: tuple[int, int]
 
 
 @dataclass(frozen=True, slots=True)
 class FinlandOperativeClauseSelection:
     """Acquisition-owned structural selection for one operative clause.
 
-    This is a source-plane selection fact, not a parser or replay result.  The
-    coordinate walk may consume the selected paths, but it may not choose an
-    ``enactingClause`` or operative amendment block itself.  In particular,
-    every known operative block family is counted and more than one candidate
-    is withheld instead of being resolved by document order.
+    The single substitutions profile carries its existing path chain.
+    The composed profile carries every block, including its original citation,
+    in byte order. This selection is source evidence.
     """
 
     selection_status: FinlandOperativeClauseSelectionStatus
@@ -638,6 +649,8 @@ class FinlandOperativeClauseSelection:
     block_xml_path: tuple[tuple[str, str], ...] = ()
     candidate_count: int = 0
     detail: str = ""
+    composed_blocks: tuple[FinlandEnactingBlockBinding, ...] = ()
+    composed_formula_byte_span: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.selection_status, FinlandOperativeClauseSelectionStatus):
@@ -666,6 +679,30 @@ class FinlandOperativeClauseSelection:
                     raise ValueError(f"{field_name} contains an invalid XML path step")
         if type(self.detail) is not str or len(self.detail) > 400:
             raise ValueError("selection detail must be bounded text")
+        if type(self.composed_blocks) is not tuple or any(
+            type(block) is not FinlandEnactingBlockBinding for block in self.composed_blocks
+        ):
+            raise TypeError("composed_blocks must be a tuple of enacting block bindings")
+        if self.composed_blocks:
+            if (
+                self.selection_status is not FinlandOperativeClauseSelectionStatus.SELECTED
+                or self.rule_id != FINLAND_COMPOSED_ENACTING_CLAUSE_RULE_ID
+                or self.candidate_count != len(FinlandEnactingBlockRole)
+                or tuple(block.role for block in self.composed_blocks)
+                != tuple(FinlandEnactingBlockRole)
+                or not self.formula_xml_path
+                or self.block_container_xml_path
+                or self.block_xml_path
+                or self.composed_formula_byte_span is None
+                or self.detail
+            ):
+                raise ValueError("invalid composed enacting clause selection")
+            return
+        if (
+            self.composed_formula_byte_span is not None
+            or self.rule_id == FINLAND_COMPOSED_ENACTING_CLAUSE_RULE_ID
+        ):
+            raise ValueError("composed enacting clause selection requires block bindings")
         if self.selection_status is FinlandOperativeClauseSelectionStatus.SELECTED:
             if self.candidate_count != 1:
                 raise ValueError("a selected clause must have exactly one candidate")
@@ -693,6 +730,13 @@ class FinlandOperativeClauseSelection:
 
 FINLAND_OPERATIVE_CLAUSE_SELECTION_RULE_ID = (
     "fi.metadata.enacting_clause_operative_block_selection.v1"
+)
+FINLAND_COMPOSED_ENACTING_CLAUSE_RULE_ID = "fi.metadata.composed_enacting_clause.v1"
+
+_COMPOSED_ORIGINAL_HEADING_CITATION = compile_classifier_regex(
+    r"sellaisena kuin niistä on [1-9][0-9]{0,5} §:n otsikko "
+    r"laissa [1-9][0-9]{0,5}/[0-9]{4}, ja",
+    classifier_id="fi.composed_enacting_clause.original_heading_citation",
 )
 
 
@@ -769,17 +813,76 @@ def _metadata_has_qualified_name_attribute(element: "etree._Element") -> bool:
     )
 
 
+def is_composed_enacting_clause(
+    formula: "etree._Element",
+    blocks: tuple["etree._Element", ...],
+) -> bool:
+    """Check the closed XML layout before assigning any roles to blocks."""
+    if tuple(block.get("name") for block in blocks) != tuple(FinlandEnactingBlockRole):
+        return False
+    substitutions, original, insertions = blocks
+    substitution_container = substitutions.getparent()
+    insertion_container = insertions.getparent()
+    if substitution_container is None or insertion_container is None or len(formula) != 3:
+        return False
+    introduction = formula[0]
+    namespace = etree.QName(formula).namespace
+    prefix = f"{{{namespace}}}" if namespace else ""
+    return (
+        tuple(formula) == (introduction, substitution_container, insertion_container)
+        and introduction.tag == f"{prefix}p"
+        and not introduction.attrib
+        and not len(introduction)
+        and " ".join((introduction.text or "").split()) == "Eduskunnan päätöksen mukaisesti"
+        and tuple(substitution_container) == (substitutions, original)
+        and tuple(insertion_container) == (insertions,)
+        and all(
+            node.tag == f"{prefix}blockContainer"
+            and not node.attrib
+            and not (node.text or "").strip()
+            for node in (substitution_container, insertion_container)
+        )
+        and not (formula.text or "").strip()
+        and all(not (node.tail or "").strip() for node in (*formula, *blocks))
+        and all(
+            block.tag == f"{prefix}block" and set(block.attrib) == {"name"}
+            for block in blocks
+        )
+        and tuple(child.tag for child in substitutions) == (
+            f"{prefix}i", f"{prefix}affectedDocument",
+        )
+        and tuple(child.tag for child in insertions) == (f"{prefix}i",)
+        and all(
+            not len(block[0]) and not block[0].attrib and not (block.text or "").strip()
+            and (block[0].text or "").strip() == verb
+            for block, verb in ((substitutions, "muutetaan"), (insertions, "lisätään"))
+        )
+        and not len(substitutions[1])
+        and set(substitutions[1].attrib) == {"href"}
+        and not len(original)
+        and _COMPOSED_ORIGINAL_HEADING_CITATION.fullmatch(
+            " ".join((original.text or "").split())
+        ) is not None
+    )
+
+
 def get_johtolause_source_selection_from_tree(
     tree: "etree._Element",
+) -> FinlandOperativeClauseSelection:
+    """Return structural selection for the single-block coordinate profile."""
+    return _johtolause_source_selection(tree, source_bytes=None)
+
+
+def _johtolause_source_selection(
+    tree: "etree._Element",
+    *,
+    source_bytes: bytes | None,
 ) -> FinlandOperativeClauseSelection:
     """Expose the existing operative-clause choice as typed source evidence.
 
     ``get_johtolause_from_tree`` remains the compatibility text extractor.  This
-    companion records the structural branch that it may use for the bounded
-    source-coordinate seam.  It deliberately refuses the compatibility
-    extractor's historical first-match behavior when the structural candidate
-    is not unique or when the formula-level text, rather than one substitutions
-    block, is the selected input.
+    companion records the structural branch. The composed profile requires
+    source bytes to bind all three blocks to physical coordinates.
     """
 
     if not isinstance(tree, etree._Element):
@@ -813,6 +916,34 @@ def get_johtolause_source_selection_from_tree(
             and not _metadata_has_qualified_name_attribute(element)
         ):
             blocks.append(element)
+    if (
+        source_bytes is not None
+        and is_composed_enacting_clause(formula, tuple(blocks))
+        and len(tree.xpath("//*[local-name()='formula' and @name='enactingClause']")) == 1
+    ):
+        from lawvm.finland.source_revision_physical_occurrence import (
+            extract_xml_physical_spans,
+        )
+
+        formula_path = _metadata_source_xml_path(formula)
+        block_paths = tuple(_metadata_source_xml_path(block) for block in blocks)
+        spans = {
+            span.xml_path: (span.byte_offset, span.byte_offset + span.byte_len)
+            for span in extract_xml_physical_spans(
+                source_bytes, xml_paths=frozenset((formula_path, *block_paths))
+            )
+        }
+        return FinlandOperativeClauseSelection(
+            selection_status=FinlandOperativeClauseSelectionStatus.SELECTED,
+            rule_id=FINLAND_COMPOSED_ENACTING_CLAUSE_RULE_ID,
+            formula_xml_path=formula_path,
+            candidate_count=len(blocks),
+            composed_blocks=tuple(
+                FinlandEnactingBlockBinding(role=role, xml_path=path, byte_span=spans[path])
+                for role, path in zip(FinlandEnactingBlockRole, block_paths, strict=True)
+            ),
+            composed_formula_byte_span=spans[formula_path],
+        )
     if len(blocks) != 1:
         return FinlandOperativeClauseSelection(
             selection_status=FinlandOperativeClauseSelectionStatus.WITHHELD,
@@ -875,7 +1006,9 @@ def get_johtolause_source_selection(
 
     if type(xml_bytes) is not bytes:
         raise TypeError("xml_bytes must be exactly bytes")
-    return get_johtolause_source_selection_from_tree(parse_corpus_xml(xml_bytes))
+    return _johtolause_source_selection(
+        parse_corpus_xml(xml_bytes), source_bytes=xml_bytes
+    )
 
 
 def _formula_block_text(formula_el: "etree._Element") -> str:

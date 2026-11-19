@@ -288,6 +288,8 @@ def _build_target_address(
         # new TargetKind member is a compile-time error, not a missing branch.
         leaf_kind = kind.leaf_kind()
         path.append((leaf_kind, canonical_fi_clause_label(leaf_kind, label)))
+        if kind is TargetKind.APPENDIX and item:
+            path.append(("item", item))
 
     addr_special: FacetKind | None = None
     if special:

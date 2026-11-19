@@ -216,6 +216,7 @@ class ParsedContainer:
     # liitteen``) the base appendix ref would otherwise drop. Empty when no
     # sub-edit tail follows. Carried only on APPENDIX forms.
     tail_parts: tuple[NumSuffix, ...] = ()
+    appendix_item: str = ""
     # Labelled-subheading item letter (``C/D väliotsikko``) riding the HEADING
     # facet so distinct subheadings of one chapter stay distinct nodes.
     sub_label: str = ""
@@ -565,6 +566,17 @@ def _appendix_subpart_tail(scan: _Scan) -> list[NumSuffix]:
     return parts
 
 
+def lettered_appendix_label(token: Token | None) -> str | None:
+    if (
+        token is not None
+        and token.cat == "LETTER"
+        and len(token.text) == 1
+        and "A" <= token.text <= "Z"
+    ):
+        return token.text
+    return None
+
+
 def recognize_appendix_ref(scan: _Scan) -> ParsedContainer | None:
     """Recognize an appendix (liite) reference, faithful to ``_appendix_ref``.
 
@@ -580,6 +592,31 @@ def recognize_appendix_ref(scan: _Scan) -> ParsedContainer | None:
         scan.goto(start)
         return None
     scan.advance()
+    label = lettered_appendix_label(scan.peek())
+    item = scan.peek(1)
+    item_noun = scan.peek(2)
+    boundary = scan.peek(3)
+    if (
+        not pre_nums
+        and t.case == "GEN"
+        and label is not None
+        and item is not None
+        and item.cat == "NUM"
+        and item.text.isdecimal()
+        and item_noun is not None
+        and item_noun.cat == "KOHTA"
+        and item_noun.case == "NOM"
+        and (boundary is None or boundary.cat in {
+            "COMMA", "CONJ", "VERB", "PROVENANCE_SPAN", "END", "END_SENTINEL_SPAN",
+        })
+    ):
+        scan.goto(scan.pos + 3)
+        return ParsedContainer(
+            form=ContainerForm.APPENDIX,
+            span=Span(start, scan.pos),
+            nums=((label, ""),),
+            appendix_item=item.text,
+        )
     post_nums = _number_list(scan) if not pre_nums else None
     nums = pre_nums or post_nums or []
     tail_parts: list[NumSuffix] = []
@@ -795,6 +832,19 @@ def _emit_nimike(parsed: ParsedContainer) -> list[SurfaceNode]:
 
 
 def _emit_appendix(parsed: ParsedContainer) -> list[SurfaceNode]:
+    if parsed.appendix_item:
+        ((label, _),) = parsed.nums
+        return [
+            SurfaceTargetRef(
+                kind=TargetKind.APPENDIX,
+                label=label,
+                sub_refs=(SurfaceSubRef(item=parsed.appendix_item),),
+                witness=SurfaceWitness(
+                    rule_id="fi.lettered_appendix_item_ref",
+                    source_span=(parsed.span.start, parsed.span.end),
+                ),
+            )
+        ]
     w = SurfaceWitness(rule_id="fi.appendix_ref", source_span=(parsed.span.start, parsed.span.end))
     nodes: list[SurfaceNode]
     if parsed.nums:

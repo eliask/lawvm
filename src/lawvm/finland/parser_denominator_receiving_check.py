@@ -28,9 +28,16 @@ from lawvm.finland.johtolause.source_expression_denominator_check import (
     check_source_expression_denominator as _check_received_denominator,
 )
 from lawvm.finland.metadata import (
+    FINLAND_COMPOSED_ENACTING_CLAUSE_RULE_ID,
+    FinlandEnactingBlockRole,
     FinlandOperativeClauseSelection,
     FinlandOperativeClauseSelectionStatus,
+    _normalize_johtolause_verbs,
     get_johtolause_from_tree,
+    is_composed_enacting_clause,
+)
+from lawvm.finland.source_revision_physical_occurrence import (
+    extract_xml_physical_spans,
 )
 from lawvm.finland.parser_denominator_receiving import (
     FINLAND_PARSER_DENOMINATOR_RECEIVING_SCHEMA,
@@ -56,6 +63,7 @@ FINLAND_PARSER_DENOMINATOR_RECEIVING_CHECKER_ID = (
 _PARSE_FACTS_DOMAIN = "fi.parser_denominator_receiving.parse_facts.v1"
 _TOKEN_SPAN_DOMAIN = "fi.parser_denominator_receiving.token_spans.v1"
 _RELATION_DOMAIN = "fi.parser_denominator_receiving.relation.v1"
+_COMPOSED_RELATION_DOMAIN = "fi.parser_denominator_receiving.composed_relation.v1"
 _GUARD_COUNT = 7
 _OPERATIVE_BLOCK_NAMES = frozenset(
     {
@@ -200,10 +208,11 @@ class _SelectionSourceProfile:
     container: etree._Element | None
     block: etree._Element | None
     withheld_candidate_count: int
+    composed_blocks: tuple[etree._Element, ...] = ()
 
     @property
     def selected(self) -> bool:
-        return (
+        return bool(self.composed_blocks) or (
             self.formula is not None
             and self.container is not None
             and self.block is not None
@@ -284,7 +293,7 @@ def _selection_projection(
         }
     if type(selection) is not FinlandOperativeClauseSelection:
         raise TypeError("selection must be in the exact receiving union")
-    return {
+    projection: dict[str, object] = {
         "disposition": _selection_disposition(selection).value,
         "rule_id": selection.rule_id,
         "formula_xml_path": [list(step) for step in selection.formula_xml_path],
@@ -295,6 +304,17 @@ def _selection_projection(
         "candidate_count": selection.candidate_count,
         "detail": selection.detail,
     }
+    if selection.composed_blocks:
+        projection["composed_formula_byte_span"] = selection.composed_formula_byte_span
+        projection["composed_blocks"] = [
+            {
+                "role": block.role.value,
+                "xml_path": [list(step) for step in block.xml_path],
+                "byte_span": list(block.byte_span),
+            }
+            for block in selection.composed_blocks
+        ]
+    return projection
 
 
 def _account_check_projection(
@@ -363,7 +383,10 @@ def _expected_relation_root(
     relation: FinlandParserDenominatorReceivingRelation,
 ) -> str:
     return _checker_leaf_hash(
-        _RELATION_DOMAIN,
+        _COMPOSED_RELATION_DOMAIN
+        if type(relation.selection) is FinlandOperativeClauseSelection
+        and relation.selection.composed_blocks
+        else _RELATION_DOMAIN,
         {
             "schema": FINLAND_PARSER_DENOMINATOR_RECEIVING_SCHEMA,
             "rule_id": FINLAND_PARSER_DENOMINATOR_RECEIVING_RULE_ID,
@@ -484,6 +507,20 @@ def _selection_source_profile(
             and not _has_qualified_name_attribute(element)
         )
     )
+    if (
+        is_composed_enacting_clause(formula, blocks)
+        and sum(
+            _local_name(element) == "formula" and element.get("name") == "enactingClause"
+            for element in root.iter()
+        ) == 1
+    ):
+        return _SelectionSourceProfile(
+            formula=formula,
+            container=None,
+            block=None,
+            withheld_candidate_count=len(blocks),
+            composed_blocks=blocks,
+        )
     if len(blocks) != 1:
         return _SelectionSourceProfile(
             formula=None,
@@ -695,6 +732,22 @@ def _guard_selection(
                 "selected XML clause is not the acquired operative lane",
             ),
         )
+    if selection.composed_blocks or source_profile.composed_blocks:
+        if relation.acquired_clause_text != _normalize_johtolause_verbs(acquisition_preamble_text):
+            return (
+                _finding(
+                    FinlandParserDenominatorReceivingDisagreementCode.SELECTION,
+                    "selection.composed_blocks",
+                    "parser input differs from the normalized acquired composed clause",
+                ),
+            )
+        return _guard_composed_selection(
+            root,
+            raw_source_bytes,
+            selection,
+            source_profile,
+            acquisition_preamble_text,
+        )
     try:
         formula = _resolve_path(root, selection.formula_xml_path)
         container = _resolve_path(
@@ -734,6 +787,52 @@ def _guard_selection(
             ),
         )
     return ()
+
+
+def _guard_composed_selection(
+    root: etree._Element,
+    raw_source_bytes: bytes,
+    selection: FinlandOperativeClauseSelection,
+    profile: _SelectionSourceProfile,
+    preamble_text: str,
+) -> tuple[FinlandParserDenominatorReceivingFinding, ...]:
+    try:
+        formula = _resolve_path(root, selection.formula_xml_path)
+        paths = tuple(block.xml_path for block in selection.composed_blocks)
+        nodes = tuple(_resolve_path(root, path) for path in paths)
+        spans = {
+            span.xml_path: (span.byte_offset, span.byte_offset + span.byte_len)
+            for span in extract_xml_physical_spans(
+                raw_source_bytes,
+                xml_paths=frozenset((selection.formula_xml_path, *paths)),
+            )
+        }
+        exact = (
+            formula is profile.formula
+            and len(nodes) == len(FinlandEnactingBlockRole)
+            and nodes == profile.composed_blocks
+            and tuple(block.role for block in selection.composed_blocks)
+            == tuple(FinlandEnactingBlockRole)
+            and selection.rule_id == FINLAND_COMPOSED_ENACTING_CLAUSE_RULE_ID
+            and selection.candidate_count == len(nodes)
+            and selection.composed_formula_byte_span == spans[selection.formula_xml_path]
+            and all(
+                block.byte_span == spans[block.xml_path]
+                for block in selection.composed_blocks
+            )
+            and get_johtolause_from_tree(root) == preamble_text
+        )
+    except (KeyError, TypeError, ValueError):
+        exact = False
+    if exact:
+        return ()
+    return (
+        _finding(
+            FinlandParserDenominatorReceivingDisagreementCode.SELECTION,
+            "selection.composed_blocks",
+            "composed block roles, paths, byte spans or clause text differ from the source",
+        ),
+    )
 
 
 def _guard_work_pair(
