@@ -1,6 +1,7 @@
 """Tests for new EE tooling: ee-explain, ee-bench --statute, ee-corpus stats."""
 
 import argparse
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -406,8 +407,9 @@ def test_ee_corpus_run_stats_falls_back_when_archive_stats_breaks(tmp_path, caps
     conn.close()
 
     class FakeArchive:
-        def __init__(self, path):
-            self._conn = sqlite3.connect(path)
+        def __init__(self, path: Path, *, readonly: bool):
+            assert readonly
+            self._conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
         def stats(self):
             raise sqlite3.OperationalError("no such table: locator_span")
         def close(self):

@@ -1,5 +1,6 @@
 import csv
 from argparse import Namespace
+from pathlib import Path
 from types import SimpleNamespace
 
 from lawvm.tools import (
@@ -271,7 +272,11 @@ def test_ee_corpus_run_curate_writes_csv_and_notes(tmp_path, monkeypatch, capsys
         def close(self) -> None:
             return None
 
-    monkeypatch.setattr(ee_corpus, "open_rt_archive", lambda path: _Archive())
+    def open_archive(path: Path, *, readonly: bool) -> _Archive:
+        assert path == db_path and readonly
+        return _Archive()
+
+    monkeypatch.setattr(ee_corpus, "open_rt_archive", open_archive)
 
     ee_corpus.run_curate(
         Namespace(
