@@ -88,7 +88,6 @@ def open_farchive_immutable(db_path: Path) -> Any:
     )
     archive._dict_cache = {}
     archive._has_dict_for_class = {}
-    archive._lock_path = db_path.with_name(db_path.name + ".writer.lock")
     archive._lock_held = False
     archive._supports_span_series_key = archive._has_column("locator_span", "series_key")
     return archive
