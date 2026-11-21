@@ -332,6 +332,11 @@ def _committed_wal_archive(tmp_path: Path):
     anchor = None
     try:
         with Farchive(path) as writer:
+            # farchive 3.1.2 writable opens request DELETE journaling, where the
+            # anchor reader's SHARED lock blocks this commit. Request WAL
+            # explicitly before the anchor opens so the fixture exercises the
+            # committed-WAL route it asserts.
+            assert writer._conn.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
             writer._conn.execute("PRAGMA wal_autocheckpoint=0")
             anchor = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
             anchor.execute("BEGIN")
