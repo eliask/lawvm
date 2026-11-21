@@ -3356,10 +3356,10 @@ def emit_granular_subsection_timeline_ops(
             preserve_normalized_witness = (
                 domain_candidate_for_resolved_op(evidence.rop)
                 and finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
-                    evidence.source_rop, member=evidence
+                    evidence.source_rop
                 )
                 and finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
-                    evidence.rop, member=evidence
+                    evidence.rop
                 )
             )
             normalized_lo = evidence.rop.op.lo

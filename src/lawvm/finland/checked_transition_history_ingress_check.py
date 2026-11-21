@@ -5309,8 +5309,6 @@ def finland_parent_original_section_repeal_member_emission_profile_supported(
 
 def finland_parent_unassigned_sparse_subsection_member_emission_profile_supported(
     resolved_op: "ResolvedOp | None",  # pep649-forward-ref: runtime-name
-    *,
-    member: "AppliedGroupMemberEvidence | None" = None,
 ) -> bool:
     """Exact sparse subsection claim under an authenticated MATCHED host.
 
@@ -5406,14 +5404,7 @@ def finland_parent_unassigned_sparse_subsection_member_emission_profile_supporte
         and any(kind == "chapter" for kind, _label in resolved_target.path)
         and stored_scope is None
     ):
-        from lawvm.finland.subsection_context_account import checked_historical_sparse_target
-
-        if (
-            member is None
-            or (resolved_op is not member.source_rop and resolved_op is not member.rop)
-            or checked_historical_sparse_target(member) is None
-        ):
-            return False
+        return False
     if stored_scope is not None:
         intent = resolved_op.intent
         if type(intent) is not Replace or type(intent.target) is not NodeTarget:

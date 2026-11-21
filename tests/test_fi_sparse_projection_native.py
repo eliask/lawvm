@@ -43,12 +43,12 @@ from lawvm.finland.process_call import ResolvedProcessAmendmentCall
 from lawvm.finland.process_result_builder import FinlandCompositionProcessEvidence
 from lawvm.finland.replay_history_emission import (
     FiAppliedMemberEmissionCapture,
-    FiUnassignedSparsePreserveProjection,
 )
 from lawvm.finland.replay_request import ReplayXmlRequest
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.subsection_context_account import (
     SubsectionReplaceContextResidualCode,
+    checked_historical_sparse_target,
     check_subsection_replace_member_occurrence,
 )
 from lawvm.finland._receipt_path_norm import _qualify_canonical_receipt_storage_path
@@ -645,9 +645,9 @@ def test_native_anchored_sparse_replacement_requires_complete_context(
     historical_key = ("2021/730", "op_3")
     section = (("part", "2"), ("chapter", "4"), ("section", "26a"))
     physical_target = (*section, ("subsection", "1"))
-    expected[historical_key] = {(1, False)}
+    expected[historical_key] = {(0, False)}
     observations = {key: set[tuple[int, bool]]() for key in expected}
-    observed_history: list[FiAppliedMemberEmissionCapture] = []
+    observed_history: list[AppliedGroupMemberEvidence] = []
 
     def observe(process: FinlandCompositionProcessEvidence) -> tuple[sparse.FiSparseProjectionResidual, ...]:
         residuals = checked_projection(process)
@@ -666,14 +666,8 @@ def test_native_anchored_sparse_replacement_requires_complete_context(
             observations[key].add(
                 (_member_capture_count(process, member), missing_original)
             )
-            if key == historical_key:
-                (capture,) = (
-                    _capture_original(candidate)
-                    for candidate in process.member_emission_captures
-                    if _capture_original(candidate).applied_member is member
-                )
-                if all(prior is not capture for prior in observed_history):
-                    observed_history.append(capture)
+            if key == historical_key and all(prior is not member for prior in observed_history):
+                observed_history.append(member)
         return residuals
 
     monkeypatch.setattr(ingress, "check_finland_emission_projection", observe)
@@ -685,98 +679,32 @@ def test_native_anchored_sparse_replacement_requires_complete_context(
     assert observations == expected
     disagreement = refusal.value.finland_disagreement
     findings = disagreement.findings
-    assert any(finding.path.endswith("member_emission_captures.emitted_operation") for finding in findings)
     assert any(finding.path.endswith("complete_section_replace_audit_refinement.riders") for finding in findings)
-    assert not any(finding.path.endswith("member_emission_captures.historical_occurrence") for finding in findings)
 
-    (capture,) = observed_history
-    member = capture.applied_member
-    authored_target = physical_target[1:]
-    assert type(capture.projection) is FiUnassignedSparsePreserveProjection
-    assert capture.projection.target_path == physical_target
-    assert capture.source_operation.target.path == authored_target
-    assert capture.normalized_operation.target.path == authored_target
-    assert capture.emitted_operation.target.path == physical_target
-    assert capture.emitted_operation.op_id == "exact_descendant_timeline_op_3"
+    # Offline evidence: the archived historical replacement still binds the
+    # cited insertion even though the live emission boundary excludes it.
+    (member,) = observed_history
+    assert member.source_rop is not None and member.source_rop.target_version_statute_id == "2017/590"
     assert member.exact_target_state is not None
     assert member.exact_target_state.path == physical_target
     assert member.write_receipt is not None
     assert member.write_receipt.replaced_paths == ((*physical_target, ("content", "")),)
     assert member.full_tree_before is not None
     assert member.full_tree_after is not None
-    assert member.source_rop is not None and member.source_rop.target_version_statute_id == "2017/590"
-    assert capture.source_operation is member.source_rop.op.lo
-    assert capture.normalized_operation is member.rop.op.lo
     assert not check_subsection_replace_member_occurrence(member)
-
-    terminal = _terminal(disagreement.candidate.source_terminals, "2021/730")
-    process = _process_evidence(terminal)
-    assert sum(op is capture.emitted_operation for op in process.emitted_operations) == 1
-    assert sum(op is capture.emitted_operation for op in process.candidate_admission.input_items) == 1
-    neutral = _REAL_ADAPTER(disagreement)
-    neutral_terminal = _neutral_terminal(neutral.receiving_input.source_terminals, "2021/730")
-    execution = neutral_terminal.execution_evidence
-    assert execution is not None
-    (neutral_member,) = (
-        row for row in execution.applied_members
-        if row.source_operation is capture.source_operation
-        and row.normalized_operation is capture.normalized_operation
-    )
-    assert all(row.original_capture is not capture for row in neutral.emission_bindings)
-    assert all(row.member is not neutral_member for row in execution.member_emission_relations)
-    unresolved = execution.unresolved_member_emission_population
-    assert unresolved is not None
-    assert unresolved.reason is core.TimelineParentUnresolvedMemberEmissionReason.UNSUPPORTED_PAYLOAD_PROFILE
+    assert checked_historical_sparse_target(member) == physical_target
 
     profile = ingress.finland_parent_unassigned_sparse_subsection_member_emission_profile_supported
     for rop in (member.source_rop, member.rop):
         assert not ingress._finland_parent_original_member_emission_profile_supported_either(rop)
-        assert profile(rop, member=member)
-    assert ingress._finland_parent_storage_root_prefix_from_original_capture(capture) is None
-    prefix, route_path, _detail = ingress._finland_parent_original_capture_storage_route(
-        capture=capture, captured_member=member, exact_target=member.exact_target_state,
-    )
-    assert prefix is None and route_path is not None and route_path.endswith(".original_route")
-
-    # Send the original references and measured physical rows to the Core
-    # member receiver to test what would happen if the adapter proposed them.
-    storage_prefix = (("hcontainer", ""),)
-    storage_path = storage_prefix + physical_target
-    assert _qualify_canonical_receipt_storage_path(member.full_tree_before, physical_target) == storage_path
-    assert _qualify_canonical_receipt_storage_path(member.full_tree_after, physical_target) == storage_path
-    labels = ("2", "3", "4", "5", "6", "7")
-    slots = ("2:2", "3:3", "4:4", "5:5", "6:6", "7:7")
-    assert tuple(row.slot_token for row in capture.projection.rows) == slots
-    assert tuple(row.enclosing_section_path for row in capture.projection.rows) == (section,) * len(labels)
-    carried_paths = tuple((*section, ("subsection", label)) for label in labels)
-    assert tuple(row.carried_canonical_path for row in capture.projection.rows) == carried_paths
-    assert tuple(row.carried_storage_path for row in capture.projection.rows) == tuple(
-        storage_prefix + path for path in carried_paths
-    )
-    relation = core.TimelineParentMemberEmissionRelation(
-        member=neutral_member,
-        emitted_operation=capture.emitted_operation,
-        storage_root_prefix=storage_prefix,
-        payload_correspondence=core.UnassignedSparseSiblingPreserveCorrespondence(
-            payload_completeness=capture.projection.payload_completeness,
-            leftover_tokens=slots,
-            rows=capture.projection.rows,
-        ),
-    )
-    relation_index = len(execution.member_emission_relations)
-    proposal = replace(
-        execution, member_emission_relations=(*execution.member_emission_relations, relation),
-    )
-    assert (
-        core.TimelineParentCompositionRefusalCode.PROCESS_JOIN.value,
-        f"native_test.execution_evidence.member_emission_relations[{relation_index}].transport",
-        "emitted target differs from the normalized typed target",
-    ) in _core_refusals(proposal, neutral_terminal)
+        assert profile(rop) is False
 
     context = member.subsection_replace_context_account
     assert context is not None
     preparation, validation = context.preparation, context.validation
     assert preparation is not None and validation is not None
+    assert preparation.physical_target_path == physical_target
+    assert preparation.target_canonical_path == physical_target[1:]
     history = preparation.historical_replay_prefix
     assert history is not None and validation.historical_replay_prefix is history
     (insertion,) = (terminal for terminal in history.terminals if terminal.source_work_id == "2017/590")
@@ -812,47 +740,6 @@ def test_native_anchored_sparse_replacement_requires_complete_context(
         (residual,) = check_subsection_replace_member_occurrence(invalid_member)
         assert residual.code is SubsectionReplaceContextResidualCode.TARGET_STORAGE_PATH_UNRESOLVED
         assert "does not retain the cited insertion occurrence" in residual.message
-        invalid_capture = replace(capture, applied_member=invalid_member)
-        members = tuple(invalid_member if row is member else row for row in process.applied_members)
-        invalid_process = replace(
-            process,
-            applied_members=members,
-            member_emission_captures=tuple(
-                invalid_capture if row is capture else row for row in process.member_emission_captures
-            ),
-            unjoined_emission_population=replace(process.unjoined_emission_population, applied_members=members),
-        )
-        position = terminal.order_index
-        invalid_candidate = replace(
-            disagreement.candidate,
-            source_terminals=(
-                *terminals,
-                replace(terminal, process_evidence=invalid_process),
-                *disagreement.candidate.source_terminals[position + 1:],
-            ),
-        )
-        invalid_result = replace(disagreement, candidate=invalid_candidate)
-        projected = _REAL_ADAPTER(invalid_result)
-        assert all(row.original_capture is not invalid_capture for row in projected.emission_bindings)
-        invalid_terminal = _neutral_terminal(projected.receiving_input.source_terminals, "2021/730")
-        assert invalid_terminal.execution_evidence is not None
-        assert all(
-            row.member.source_operation is not capture.source_operation
-            for row in invalid_terminal.execution_evidence.member_emission_relations
-        )
-        receiver_findings = _REAL_FI_ORIGINAL_COPY(
-            expected_population=invalid_result.expected_population,
-            candidate=invalid_candidate,
-            receiver_result=invalid_result,
-            prepared_input_relation=invalid_result.prepared_input_relation,
-            proposed_input=projected.receiving_input,
-            emission_bindings=projected.emission_bindings,
-            source_bindings=projected.source_bindings,
-        )
-        assert any(
-            finding.path.endswith("member_emission_captures.historical_occurrence")
-            for finding in receiver_findings
-        )
 
     for receipts in (
         tuple(row for row in insertion.write_receipts if row is not receipt),
