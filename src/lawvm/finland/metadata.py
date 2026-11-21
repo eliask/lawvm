@@ -887,14 +887,11 @@ def _johtolause_source_selection(
 
     if not isinstance(tree, etree._Element):
         raise TypeError("tree must be an lxml element")
-    formulas = [
-        element
-        for element in cast(
-            list[etree._Element],
-            tree.xpath("//*[local-name()='formula' and @name='enactingClause']"),
-        )
-        if _metadata_is_supported_formula(element)
-    ]
+    formula_candidates = cast(
+        list[etree._Element],
+        tree.xpath("//*[local-name()='formula' and @name='enactingClause']"),
+    )
+    formulas = [element for element in formula_candidates if _metadata_is_supported_formula(element)]
     if len(formulas) != 1:
         return FinlandOperativeClauseSelection(
             selection_status=FinlandOperativeClauseSelectionStatus.WITHHELD,
@@ -919,7 +916,7 @@ def _johtolause_source_selection(
     if (
         source_bytes is not None
         and is_composed_enacting_clause(formula, tuple(blocks))
-        and len(tree.xpath("//*[local-name()='formula' and @name='enactingClause']")) == 1
+        and len(formula_candidates) == 1
     ):
         from lawvm.finland.source_revision_physical_occurrence import (
             extract_xml_physical_spans,

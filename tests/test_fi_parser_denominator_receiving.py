@@ -1167,10 +1167,15 @@ def test_archived_whole_subsection_replace_with_section_omission(monkeypatch: py
             assert "Sama tiedusteluvelvollisuus on poliisimiehellä" in irnode_to_text(before)
             raw = get_corpus().read_source(amendment)
             assert raw is not None
-            (source_text,) = etree.fromstring(raw).xpath(
+            source_nodes = etree.fromstring(raw).xpath(
                 "//*[local-name()='section']/*[local-name()='subsection']/*[local-name()='content']/*[local-name()='p']"
             )
-            assert irnode_to_text(after) == " ".join("".join(source_text.itertext()).split())
+            assert isinstance(source_nodes, list)
+            (source_node,) = source_nodes
+            assert isinstance(source_node, etree._Element)
+            source_text = source_node.xpath("string(.)")
+            assert isinstance(source_text, str)
+            assert irnode_to_text(after) == " ".join(source_text.split())
         else:
             assert [child.label for child in after.children if child.kind is IRNodeKind.PARAGRAPH] == [
                 str(index) for index in range(1, 9)

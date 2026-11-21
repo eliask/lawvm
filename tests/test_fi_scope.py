@@ -158,9 +158,11 @@ def test_base_section_chapter_cache_preserves_duplicate_and_part_scope(
         part_label="2",
     ) == ("3",)
     index = scope_module._base_section_chapter_index(root)
-    assert tuple(
-        (scope.part, scope.chapter) for scope in index.scopes_by_section["8"]
-    ) == (("1", "2"), ("2", "3"), (None, "4"))
+    first, second, third = index.scopes_by_section["8"]
+    assert first is not None and second is not None and third is not None
+    assert ((first.part, first.chapter), (second.part, second.chapter), (third.part, third.chapter)) == (
+        ("1", "2"), ("2", "3"), (None, "4")
+    )
     assert calls == 1
 
     scope_module.clear_scope_caches()

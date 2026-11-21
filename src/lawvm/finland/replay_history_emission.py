@@ -3592,9 +3592,7 @@ def emit_granular_subsection_timeline_ops(
                 )
                 capture_reason = "sparse_member_emission_profile_unsupported"
                 capture = None
-                if sparse_profile(evidence.source_rop, member=evidence) and sparse_profile(
-                    evidence.rop, member=evidence
-                ):
+                if sparse_profile(evidence.source_rop) and sparse_profile(evidence.rop):
                     capture_reason = "sparse_member_emission_projection_unproved"
                     exact_state = evidence.exact_target_state
                     projection = (
