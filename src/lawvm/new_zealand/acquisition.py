@@ -7,6 +7,7 @@ claiming that any acquired surface is replay truth.
 
 import json
 import os
+import sqlite3
 import sys
 import time
 from dataclasses import dataclass, field
@@ -1356,7 +1357,13 @@ def _open_farchive_uncached(path: Path, *, readonly: bool = True) -> ArchiveStor
     if not readonly:
         validate_farchive_create_path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-    return cast(ArchiveStore, Farchive(path, readonly=readonly))
+    try:
+        return cast(ArchiveStore, Farchive(path, readonly=readonly))
+    except FileNotFoundError as exc:
+        if not readonly:
+            raise
+        # Farchive resolves the path before SQLite can report a read-only open failure.
+        raise sqlite3.OperationalError(f"unable to open database file: {path}") from exc
 
 
 def open_farchive(path: Path, *, readonly: bool = True) -> ArchiveStore:
