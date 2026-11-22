@@ -1223,13 +1223,13 @@ def test_extract_ee_ops_splits_text_replace_plus_last_sentence_insert() -> None:
 
 
 def test_parse_ee_amendment_ops_supports_plaintext_old_format_omnibus_target_section() -> None:
-    archive = open_rt_archive()
-    base = parse_ee_statute(fetch_rt_xml("104112016005", archive), "ee/104112016005")
-    ops = parse_ee_amendment_ops(
-        fetch_rt_xml("125102017001", archive),
-        "ee/125102017001",
-        target_title=base.title,
-    )
+    with open_rt_archive(readonly=True) as archive:
+        base = parse_ee_statute(fetch_rt_xml("104112016005", archive), "ee/104112016005")
+        ops = parse_ee_amendment_ops(
+            fetch_rt_xml("125102017001", archive),
+            "ee/125102017001",
+            target_title=base.title,
+        )
 
     assert any(
         op.target == LegalAddress(path=(("section", "6_3"), ("subsection", "2")))

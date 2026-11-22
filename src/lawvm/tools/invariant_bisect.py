@@ -757,7 +757,7 @@ def build_ee_invariant_bisect_bundle(
     from lawvm.estonia.grafter import apply_ee_ops, parse_ee_amendment_ops, parse_ee_statute
     from lawvm.estonia.pair_planning import plan_ee_oracle_pair
 
-    archive = open_rt_archive()
+    archive = open_rt_archive(readonly=True)
     base_xml = fetch_rt_xml(statute_id, archive)
     pair_plan_result = plan_ee_oracle_pair(
         base_id=statute_id,

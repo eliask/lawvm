@@ -10,13 +10,45 @@ parse_ee_amendment_ops → apply_ee_ops) and runs the shared
 mirroring ``build_invariant_bisect_bundle`` for FI /
 ``build_uk_invariant_bisect_bundle`` for UK.
 """
-import pytest
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 
+import pytest
+from farchive import Farchive
+
+from lawvm.estonia import fetch
 from lawvm.tools.invariant_bisect import build_ee_invariant_bisect_bundle
 
 _CURRICULUM_BASE = "130042020016"
 _CURRICULUM_ORACLE = "120092023003"
 _CURRICULUM_AS_OF = "2023-09-23"
+
+
+def test_ee_bisect_reads_committed_wal_without_changing_journal_mode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "rt.farchive"
+    monkeypatch.setattr(fetch, "_DEFAULT_RT_DB", path)
+
+    def reject_fetch(url: str, _archive: object) -> None:
+        pytest.fail(f"unexpected archive miss: {url}")
+
+    monkeypatch.setattr(fetch, "_curl", reject_fetch)
+    with Farchive(path) as writer, closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as anchor:
+        assert writer._conn.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        anchor.execute("BEGIN")
+        assert anchor.execute("SELECT count(*) FROM locator_span").fetchone() == (0,)
+        writer.store(
+            "https://www.riigiteataja.ee/akt/100000000001.xml",
+            b'<akt xmlns="tyviseadus_1_10.02.2010"><sisu/></akt>',
+        )
+
+        bundle = build_ee_invariant_bisect_bundle("100000000001", "2023-09-23")
+
+        assert bundle["initial_clean"] is True
+        assert anchor.execute("PRAGMA journal_mode").fetchone() == ("wal",)
 
 
 @pytest.fixture(scope="module")
