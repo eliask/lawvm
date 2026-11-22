@@ -23,31 +23,10 @@ if TYPE_CHECKING:
 
 def _build_ee_explain_payload(base_id: str, oracle_id: str, verbose: bool = False) -> dict[str, Any]:
     """Build a deep-dive explanation payload for one EE pair."""
-    from lawvm.estonia.fetch import extract_effective_date, fetch_rt_xml, open_rt_archive
-    from lawvm.estonia.replay import replay_ee_to_pit
     from lawvm.estonia.residual_reporting import build_ee_residual_summary
+    from lawvm.tools.ee_diagnostic_replay import replay_ee_diagnostic
 
-    # Resolve as_of from the oracle effective date
-    try:
-        archive = open_rt_archive(readonly=True)
-    # lawvm-failloud: optional archive acquisition delegates the unavailable source to the typed replay result.
-    except Exception:
-        archive = None
-    try:
-        oracle_xml = fetch_rt_xml(oracle_id, archive=archive)
-        as_of = extract_effective_date(oracle_xml) or "9999-12-31"
-    finally:
-        close = getattr(archive, "close", None)
-        if callable(close):
-            close()
-
-    # Run replay
-    result = replay_ee_to_pit(
-        base_id=base_id,
-        as_of=as_of,
-        oracle_id=oracle_id,
-        verbose=verbose,
-    )
+    result = replay_ee_diagnostic(base_id, oracle_id=oracle_id, verbose=verbose)
     if result.error:
         return {"error": result.error}
 

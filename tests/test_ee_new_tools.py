@@ -49,15 +49,7 @@ def _fake_replay(**kw):
 def test_ee_explain_builds_payload_with_residual_buckets(monkeypatch) -> None:
     """_build_ee_explain_payload attaches residual bucket info to divergences."""
     monkeypatch.setattr(
-        "lawvm.estonia.fetch.fetch_rt_xml",
-        lambda oid, archive=None: b"<xml/>",
-    )
-    monkeypatch.setattr(
-        "lawvm.estonia.fetch.extract_effective_date",
-        lambda xml: "2011-03-17",
-    )
-    monkeypatch.setattr(
-        "lawvm.estonia.replay.replay_ee_to_pit",
+        "lawvm.tools.ee_diagnostic_replay.replay_ee_diagnostic",
         lambda *a, **k: _fake_replay(
             divergences=[
                 ConsistencyDivergence(
@@ -129,15 +121,7 @@ def test_ee_explain_surfaces_nonproved_residual_buckets(
     evidence_snippet: str,
 ) -> None:
     monkeypatch.setattr(
-        "lawvm.estonia.fetch.fetch_rt_xml",
-        lambda oid, archive=None: b"<xml/>",
-    )
-    monkeypatch.setattr(
-        "lawvm.estonia.fetch.extract_effective_date",
-        lambda xml: "2026-01-01",
-    )
-    monkeypatch.setattr(
-        "lawvm.estonia.replay.replay_ee_to_pit",
+        "lawvm.tools.ee_diagnostic_replay.replay_ee_diagnostic",
         lambda *a, **k: _fake_replay(
             base_id=base_id,
             oracle_id=oracle_id,
@@ -163,15 +147,7 @@ def test_ee_explain_surfaces_nonproved_residual_buckets(
 def test_ee_explain_handles_error_result(monkeypatch) -> None:
     """_build_ee_explain_payload returns error dict when replay fails."""
     monkeypatch.setattr(
-        "lawvm.estonia.fetch.fetch_rt_xml",
-        lambda oid, archive=None: b"<xml/>",
-    )
-    monkeypatch.setattr(
-        "lawvm.estonia.fetch.extract_effective_date",
-        lambda xml: "2025-07-06",
-    )
-    monkeypatch.setattr(
-        "lawvm.estonia.replay.replay_ee_to_pit",
+        "lawvm.tools.ee_diagnostic_replay.replay_ee_diagnostic",
         lambda *a, **k: _fake_replay(error="Failed to load base: 404"),
     )
 
@@ -182,15 +158,7 @@ def test_ee_explain_handles_error_result(monkeypatch) -> None:
 def test_ee_explain_groups_by_bucket(monkeypatch) -> None:
     """_build_ee_explain_payload groups divergences by residual bucket."""
     monkeypatch.setattr(
-        "lawvm.estonia.fetch.fetch_rt_xml",
-        lambda oid, archive=None: b"<xml/>",
-    )
-    monkeypatch.setattr(
-        "lawvm.estonia.fetch.extract_effective_date",
-        lambda xml: "2025-07-06",
-    )
-    monkeypatch.setattr(
-        "lawvm.estonia.replay.replay_ee_to_pit",
+        "lawvm.tools.ee_diagnostic_replay.replay_ee_diagnostic",
         lambda *a, **k: _fake_replay(
             base_id="122032024011",
             oracle_id="105072025019",
@@ -229,15 +197,7 @@ def test_ee_explain_groups_by_bucket(monkeypatch) -> None:
 def test_ee_explain_prints_comparison_policy_summary(capsys, monkeypatch) -> None:
     """_print_ee_explain emits the bounded comparison-policy summary."""
     monkeypatch.setattr(
-        "lawvm.estonia.fetch.fetch_rt_xml",
-        lambda oid, archive=None: b"<xml/>",
-    )
-    monkeypatch.setattr(
-        "lawvm.estonia.fetch.extract_effective_date",
-        lambda xml: "2011-03-17",
-    )
-    monkeypatch.setattr(
-        "lawvm.estonia.replay.replay_ee_to_pit",
+        "lawvm.tools.ee_diagnostic_replay.replay_ee_diagnostic",
         lambda *a, **k: _fake_replay(
             divergences=[
                 ConsistencyDivergence(

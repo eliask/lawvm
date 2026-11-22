@@ -234,24 +234,6 @@ def _ops_sync(
     print()
 
 
-def _resolve_ee_as_of(*, oracle_id: str, explicit_as_of: str) -> str:
-    if explicit_as_of:
-        return explicit_as_of
-    if not oracle_id:
-        print("ERROR: lawvm ops -j ee requires --oracle-id or --as-of", file=sys.stderr)
-        raise SystemExit(2)
-    from lawvm.estonia.fetch import extract_effective_date, fetch_rt_xml, open_rt_archive
-
-    archive = open_rt_archive(readonly=True)
-    try:
-        oracle_xml = fetch_rt_xml(oracle_id, archive=archive)
-        return extract_effective_date(oracle_xml) or "9999-12-31"
-    finally:
-        close = getattr(archive, "close", None)
-        if callable(close):
-            close()
-
-
 def _ops_ee_sync(
     base_id: str,
     source_filter: str | None,
@@ -262,15 +244,12 @@ def _ops_ee_sync(
     verbose: bool,
     emit_json: bool,
 ) -> None:
-    from lawvm.estonia.replay import replay_ee_to_pit
+    from lawvm.tools.ee_diagnostic_replay import replay_ee_diagnostic
 
-    resolved_as_of = _resolve_ee_as_of(oracle_id=oracle_id, explicit_as_of=as_of)
-    result = replay_ee_to_pit(
-        base_id,
-        resolved_as_of,
-        oracle_id=oracle_id or None,
-        verbose=verbose,
-    )
+    if not as_of and not oracle_id:
+        print("ERROR: lawvm ops -j ee requires --oracle-id or --as-of", file=sys.stderr)
+        raise SystemExit(2)
+    result = replay_ee_diagnostic(base_id, oracle_id=oracle_id, as_of=as_of, verbose=verbose)
     if result.error:
         print(f"ERROR: {result.error}", file=sys.stderr)
         raise SystemExit(1)
@@ -289,7 +268,7 @@ def _ops_ee_sync(
                 "jurisdiction": "ee",
                 "base_id": base_id,
                 "oracle_id": result.oracle_id,
-                "as_of": resolved_as_of,
+                "as_of": result.as_of,
                 "title": result.base_title,
                 "ops_total": len(result.compiled_ops),
                 "ops_shown": len(rows),
@@ -305,7 +284,7 @@ def _ops_ee_sync(
     print("Jurisdiction: ee")
     print(f"Base        : {base_id}")
     print(f"Oracle      : {result.oracle_id or oracle_id or '(none)'}")
-    print(f"As of       : {resolved_as_of}")
+    print(f"As of       : {result.as_of}")
     print(f"Title       : {result.base_title}")
     print(f"Ops total   : {len(result.compiled_ops)}  shown: {len(rows)}")
     print(f"Snapshots   : {len(result.applied_snapshot_ops)}")
