@@ -280,6 +280,27 @@ def test_same_work_and_version_in_both_languages(store: TransparentCorpusStore) 
     assert "20230671" in versions
 
 
+@pytest.mark.parametrize(
+    ("present_language", "archive_code", "absent_language"),
+    [("fi", "fin", "sv"), ("sv", "swe", "fi")],
+)
+def test_expression_enumerator_excludes_missing_language(
+    store: TransparentCorpusStore,
+    present_language: str,
+    archive_code: str,
+    absent_language: str,
+) -> None:
+    _, _, sid = _refs()
+    store._archive.store(
+        f"finlex://sd/{sid}/{archive_code}/main.xml",
+        _make_source_xml(sid, archive_code, "single-language source"),
+        storage_class="xml",
+    )
+
+    assert store.list_expression_statute_ids(present_language) == [sid]
+    assert store.list_expression_statute_ids(absent_language) == []
+
+
 # ---------------------------------------------------------------------------
 # Corpus drill: expression-aware reads against the real archive (offline)
 # ---------------------------------------------------------------------------
@@ -314,16 +335,27 @@ def test_real_archive_expression_reads_offline() -> None:
 
 
 def test_real_archive_expression_enumerator_keeps_fin_and_swe_lanes_separate() -> None:
-    """The corpus exporter must enumerate Swedish source locators directly."""
+    """Check archive-backed enumeration and the exact source bytes for 2026/312."""
     if not _REAL_ARCHIVE.exists():
         pytest.skip("data/finlex.farchive not present")
-    store = TransparentCorpusStore(Farchive(_REAL_ARCHIVE, readonly=True), cache_only=True)
+    archive = Farchive(_REAL_ARCHIVE, readonly=True)
+    store = TransparentCorpusStore(archive, cache_only=True)
     try:
+        sid = "2026/312"
+        work = finland_sid_to_work_ref(sid)
         fi_ids = set(store.list_expression_statute_ids("fi"))
         sv_ids = set(store.list_expression_statute_ids("sv"))
-        assert "2026/312" in fi_ids
-        assert "2026/312" not in sv_ids
-        assert "2012/688" in fi_ids
-        assert "2012/688" in sv_ids
+        assert {sid, "2012/688"} <= fi_ids
+        assert {sid, "2012/688"} <= sv_ids
+
+        fi_source = archive.get("finlex://sd/2026/312/fin/main.xml")
+        sv_source = archive.get("finlex://sd/2026/312/swe/main.xml")
+        assert fi_source and sv_source and fi_source != sv_source
+        assert store.read_source_expression(
+            LegalExpressionRef(work=work, language=LanguageTag(value="fi"))
+        ) == fi_source
+        assert store.read_source_expression(
+            LegalExpressionRef(work=work, language=LanguageTag(value="sv"))
+        ) == sv_source
     finally:
         store.close()
