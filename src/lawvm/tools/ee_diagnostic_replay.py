@@ -1,7 +1,5 @@
 """Replay for Estonia ops and explain, opening a writer only to cache a fetch."""
 
-from __future__ import annotations
-
 from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
