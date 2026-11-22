@@ -31,7 +31,7 @@ def test_farchive_read_failure_has_typed_witness_on_production_path(
     locator = "akn/fi/doc/government-proposal/2024/1/fin@/main.xml"
 
     class FakeArchive:
-        def __init__(self, path: str) -> None:
+        def __init__(self, path: str, *, readonly: bool) -> None:
             self.path = path
 
         def locators(self) -> list[str]:
