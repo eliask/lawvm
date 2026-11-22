@@ -6,6 +6,8 @@ content-hash pair (not just an ``op_id`` name), and a name-vs-content drift
 cross-check fires when bytes changed under correction with no owning patch op.
 """
 
+from dataclasses import replace
+from hashlib import sha256
 from typing import Any, cast
 
 import lxml.etree as etree
@@ -34,6 +36,7 @@ from lawvm.finland.effective_date_authority import (
 )
 from lawvm.finland.process_findings import ProcessFindingRecorder
 from lawvm.finland.source_model import AmendmentSourceModel, SourceMetadataSeed
+from lawvm.finland.transparent_store import fi_source_bundle_admission
 
 _POST_XML = (
     b"<akomaNtoso><act><preamble>muutetaan 3 ss seuraavasti:</preamble>"
@@ -75,8 +78,11 @@ def _matching_seed(
     xml_bytes: bytes,
     *,
     correction_evidence: AmendmentSourceCorrectionEvidence | None = None,
+    amendment_id: str = "2020/100",
 ) -> SourceMetadataSeed:
-    surface = _model(xml_bytes, None).metadata_surface()
+    surface = AmendmentSourceModel.from_tree(
+        etree.fromstring(xml_bytes), source_ref=amendment_id, source_bytes=xml_bytes
+    ).metadata_surface()
     return SourceMetadataSeed(
         source_issue_date=surface.source_issue_date,
         source_title=surface.source_title,
@@ -280,33 +286,130 @@ def test_acquisition_uses_selection_metadata_seed_when_source_is_uncorrected(
     assert acquired.source_model.metadata_seed is seed
 
 
-def test_acquisition_revalidates_selection_seed_when_source_is_corrected(
+@pytest.mark.parametrize(
+    "substituted_field",
+    [None, "pre_correction_digest", "corrected_digest", "digest", "locator", "source_lane"],
+)
+def test_acquisition_binds_checked_correction_to_staged_manifestation(
     monkeypatch: pytest.MonkeyPatch,
+    substituted_field: str | None,
 ) -> None:
-    corrected_model = _model(_PRE_XML, _POST_XML)
-    assert corrected_model.pre_correction_digest is not None
-    assert corrected_model.source_digest is not None
+    corrected_xml = _PRE_XML + b"\n"
+    raw_digest = DigestWitness(digest_algorithm="sha256", digest=sha256(_POST_XML).hexdigest())
+    corrected_digest = DigestWitness(digest_algorithm="sha256", digest=sha256(corrected_xml).hexdigest())
     evidence = AmendmentSourceCorrectionEvidence(
         correction_op_ids=("patch-op",),
-        pre_correction_digest=corrected_model.pre_correction_digest,
-        corrected_digest=corrected_model.source_digest,
+        pre_correction_digest=raw_digest,
+        corrected_digest=corrected_digest,
     )
-    seed = _matching_seed(_PRE_XML, correction_evidence=evidence)
+    foreign_digest = DigestWitness(digest_algorithm="sha256", digest="0" * 64)
+    selection_evidence = evidence
+    if substituted_field == "pre_correction_digest":
+        selection_evidence = replace(evidence, pre_correction_digest=foreign_digest)
+    elif substituted_field == "corrected_digest":
+        selection_evidence = replace(evidence, corrected_digest=foreign_digest)
+    seed = _matching_seed(corrected_xml, correction_evidence=selection_evidence)
     ctx = _context()
     ctx.selection_metadata = seed
+    ctx.source_admission = fi_source_bundle_admission(ctx.amendment_id)
+    if substituted_field == "source_lane":
+        ctx.source_admission = replace(ctx.source_admission, source_lane="foreign_lane")
+    locator = "finlex://sd/2020/100/fin/main.xml"
+    ctx.source_read_witness = SourceWitness(
+        source_role="amendment_source_xml",
+        artifact_id=ctx.amendment_id,
+        locator=("finlex://sd/2020/100/swe/main.xml" if substituted_field == "locator" else locator),
+        source_lane=("foreign_lane" if substituted_field == "source_lane" else "finlex_farchive_cache"),
+        digest=foreign_digest if substituted_field == "digest" else raw_digest,
+    )
     monkeypatch.setattr(
         ProcessAcquisitionContext,
         "_apply_source_corrections",
         lambda self, xml_bytes: AmendmentSourceCorrectionApplication(
-            source_bytes=_PRE_XML,
+            source_bytes=corrected_xml,
             applied_evidence=evidence,
             rejected_evidence=None,
         ),
     )
 
+    if selection_evidence != evidence:
+        with pytest.raises(AmendmentSourceCorrectionBindingError):
+            ctx.acquire()
+        return
+
+    acquired = ctx.acquire()
+    assert acquired.source_model.metadata_seed is seed
+    projection = acquired.source_witness_projection
+    if substituted_field is not None:
+        assert projection.record is None
+        assert [r.code for r in projection.residuals] == ["fi_source_witness_correction_unbound"]
+        return
+
+    assert projection.qualified
+    record = projection.record
+    assert record is not None
+    assert record.manifestation.raw_witness_hash == f"sha256:{raw_digest.digest}"
+    assert record.manifestation.locator.value == locator
+    assert record.manifestation.locator.byte_count == len(_POST_XML)
+    assert "muutetaan 2 ss" in record.source_unit.canonical_text
+    metadata = record.source_unit.semantic_metadata
+    assert metadata is not None
+    assert metadata["corrected_xml_sha256"] == corrected_digest.digest
+    assert metadata["source_correction_op_ids"] == ["patch-op"]
+
+
+@pytest.mark.parametrize("parent_id,amendment_id", [("2004/1287", "2015/259"), ("2009/1599", "2022/661")])
+def test_archive_correction_projects_raw_manifestation_and_corrected_unit(
+    parent_id: str, amendment_id: str,
+) -> None:
+    from farchive import Farchive
+
+    from lawvm.core.farchive_paths import resolve_farchive_path
+    from lawvm.core.source_read_result import SourceReadProduced
+    from lawvm.finland.corrigendum import apply_amendment_source_corrections
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+
+    archive_path, _ = resolve_farchive_path("finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    try:
+        # Use the same value read and correction owner as selection, restricted
+        # to the source under test rather than selecting the whole parent.
+        selected_raw = store.read_source(amendment_id)
+        assert selected_raw is not None
+        selected = apply_amendment_source_corrections(selected_raw, amendment_id)
+        staged = store.read_source_staged(amendment_id)
+    finally:
+        store.close()
+
+    evidence = selected.evidence
+    assert evidence is not None
+    assert type(staged.value) is SourceReadProduced
+    ctx = _context(amendment_id)
+    ctx.parent_id = parent_id
+    ctx.xml_bytes = staged.value.data
+    (ctx.source_read_witness,) = staged.account.evidence.witnesses
+    ctx.source_admission = staged.account.authority.source_admission
+    ctx.selection_metadata = _matching_seed(
+        selected.source_bytes, amendment_id=amendment_id, correction_evidence=evidence
+    )
+
     acquired = ctx.acquire()
 
-    assert acquired.source_model.metadata_seed is seed
+    projection = acquired.source_witness_projection
+    assert projection.qualified, projection.residuals
+    record = projection.record
+    assert record is not None
+    assert record.manifestation.locator.value == f"finlex://sd/{amendment_id}/fin/main.xml"
+    assert record.manifestation.raw_witness_hash == "sha256:" + sha256(staged.value.data).hexdigest()
+    assert record.manifestation.locator.byte_count == len(staged.value.data)
+    metadata = record.source_unit.semantic_metadata
+    assert metadata is not None
+    assert metadata["corrected_xml_sha256"] == evidence.corrected_digest.digest
+    assert metadata["source_correction_op_ids"] == list(evidence.correction_op_ids)
+    if amendment_id == "2022/661":
+        assert "17 §:ään uusi 2, 3, 5 ja 6 momentti" in acquired.source_model.preamble_text()
 
 
 def test_acquisition_revalidates_seed_on_changed_bytes_without_reported_op(

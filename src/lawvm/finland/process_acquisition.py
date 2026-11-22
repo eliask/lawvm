@@ -53,6 +53,10 @@ from lawvm.finland.source_model import (
     SourceMetadataSeed,
     content_digest_witness,
 )
+from lawvm.finland.transparent_store import (
+    FiStagedSourceBindingInvalid,
+    validate_fi_staged_source_binding,
+)
 from lawvm.finland.expression_lane import (
     FinlandExpressionLane,
     FinlandExpressionSourcePair,
@@ -179,6 +183,8 @@ def project_fi_source_witness(
     source_model: "AmendmentSourceModel",
     read_witness: SourceWitness | DigestWitness | None,
     source_admission: SourceBundleAdmission | None,
+    pre_correction_bytes: bytes | None = None,
+    checked_correction: AmendmentSourceCorrectionEvidence | None = None,
 ) -> FiSourceWitnessProjection:
     """Bind one staged FI amendment read to a typed source-witness record.
 
@@ -186,7 +192,8 @@ def project_fi_source_witness(
     accepted.  A digest-only read cannot prove the lane locator/selection, so
     it becomes a blocking residual.  The resulting record is evidence only;
     transition-account admission still requires the later member-level source
-    link and independent validation.
+    link and independent validation. For a corrected extraction, retain the
+    raw archive manifestation and commit the checked transform on its unit.
     """
 
     def unavailable(code: str, detail: str) -> FiSourceWitnessProjection:
@@ -222,23 +229,47 @@ def project_fi_source_witness(
             "fi_source_witness_role_unqualified",
             f"unexpected staged source role {read_witness.source_role!r}",
         )
+    raw_bytes = source_model.source_bytes
+    raw_digest = source_model.source_digest
     if source_model.pre_correction_digest is not None:
+        if (
+            type(checked_correction) is not AmendmentSourceCorrectionEvidence
+            or pre_correction_bytes is None
+            or source_model.source_ref != amendment_id
+            or checked_correction.pre_correction_digest != source_model.pre_correction_digest
+            or checked_correction.corrected_digest != source_model.source_digest
+        ):
+            return unavailable(
+                "fi_source_witness_correction_unbound",
+                "no checked source correction binds the acquired original and corrected XML",
+            )
+        try:
+            validate_fi_staged_source_binding(
+                artifact_id=amendment_id,
+                source_bytes=pre_correction_bytes,
+                staged_source_witness=read_witness,
+                source_admission=source_admission,
+            )
+        except FiStagedSourceBindingInvalid as error:
+            return unavailable("fi_source_witness_correction_unbound", str(error))
+        raw_bytes = pre_correction_bytes
+        raw_digest = source_model.pre_correction_digest
+    elif checked_correction is not None:
         return unavailable(
             "fi_source_witness_correction_unbound",
-            "source correction changed the acquired bytes but no typed correction "
-            "event binds the corrected source unit to the staged manifestation",
+            "the checked source correction has no acquired byte change",
         )
     if read_witness.digest is None or read_witness.digest.digest_algorithm != "sha256":
         return unavailable(
             "fi_source_witness_digest_unavailable",
             "staged amendment witness has no sha256 content digest",
         )
-    if source_model.source_digest is None:
+    if raw_digest is None:
         return unavailable(
             "fi_source_witness_model_digest_unavailable",
             "acquired source model has no content digest",
         )
-    if source_model.source_digest.digest != read_witness.digest.digest:
+    if raw_digest != read_witness.digest:
         return unavailable(
             "fi_source_witness_digest_mismatch",
             "staged witness digest disagrees with the acquired source model",
@@ -280,11 +311,7 @@ def project_fi_source_witness(
             # locator.
             scheme="farchive",
             value=read_witness.locator,
-            byte_count=(
-                len(source_model.source_bytes)
-                if source_model.source_bytes is not None
-                else None
-            ),
+            byte_count=len(raw_bytes) if raw_bytes is not None else None,
         )
         manifestation = SourceManifestation(
             source_record_id=source_record.source_record_id,
@@ -319,6 +346,14 @@ def project_fi_source_witness(
                 "source_lane": source_admission.source_lane,
                 "staged_source_assertion_id": source_admission.assertion_id,
                 "source_role_surface": read_witness.source_role,
+                **(
+                    {
+                        "corrected_xml_sha256": checked_correction.corrected_digest.digest,
+                        "source_correction_op_ids": list(checked_correction.correction_op_ids),
+                    }
+                    if checked_correction is not None
+                    else {}
+                ),
             },
             normalization_facts=(
                 "whole_amendment_xml_descendant_text",
@@ -492,12 +527,6 @@ class ProcessAcquisitionContext:
             else None,
             payload_pre_correction_bytes=payload_pre_correction_bytes,
         )
-        source_witness_projection = project_fi_source_witness(
-            amendment_id=self.amendment_id,
-            source_model=source_model,
-            read_witness=self.source_read_witness,
-            source_admission=self.source_admission,
-        )
         self._record_source_correction_findings(source_model, source_patch_op_ids)
         if (
             self.expression_source_pair is not None
@@ -509,6 +538,7 @@ class ProcessAcquisitionContext:
                 source_model,
                 payload_correction_application,
             )
+        checked_correction = None
         if self.selection_metadata is not None:
             actual_correction_evidence = self._source_correction_evidence(
                 pre_correction_bytes=pre_correction_bytes,
@@ -533,6 +563,15 @@ class ProcessAcquisitionContext:
                     actual_rejected=correction_application.rejected_evidence,
                 )
             source_model.metadata_surface()
+            checked_correction = actual_correction_evidence
+        source_witness_projection = project_fi_source_witness(
+            amendment_id=self.amendment_id,
+            source_model=source_model,
+            read_witness=self.source_read_witness,
+            source_admission=self.source_admission,
+            pre_correction_bytes=pre_correction_bytes,
+            checked_correction=checked_correction,
+        )
         lacks_operative_structure, operative_tags = self.amendment_lacks_operative_structure(muutos_tree)
         source_title = self.tree_title(muutos_tree)
         acquisition = self._build_acquisition(
