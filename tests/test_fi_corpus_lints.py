@@ -16,6 +16,7 @@ import os
 
 import pytest
 
+from lawvm.core.legal_surface_graph import LegalSurfaceGraph
 from lawvm.core.legal_surface_lints import run_lint_passes
 from lawvm.finland.legal_surface.corpus_graph import build_corpus_surface_graph
 from lawvm.finland.legal_surface.corpus_lints import (
@@ -24,6 +25,7 @@ from lawvm.finland.legal_surface.corpus_lints import (
     CorpusTypeMismatchLintPass,
     lint_corpus_type_mismatches,
 )
+from lawvm.finland.statute_id import StatuteIdError
 
 _AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 
@@ -114,49 +116,20 @@ _CITER_XML = {
 }
 
 
-def _registry() -> _StubStatuteRegistry:
-    return _StubStatuteRegistry({"lannoitelaki": [_B_ID]})
-
-
-# The by-name recognizer captures the FULL momentti tail (e.g. 5/2) but anchors
-# the deep address under the by-name placeholder work_id (``fi-name:lannoitelaki``)
-# rather than the registry-canonical id; the <ref> href lane carries the
-# canonical id but only the section tail. To exercise the lint deterministically
-# we discover the actual address-entity work_ids in the built graph and serve B's
-# body under EVERY work_id that carries a 5/* or 7/* address (the lint reads the
-# body keyed by the address entity's own work_id, which is exactly what it does
-# in production over the real corpus).
-
-
-def _address_work_ids(graph) -> set[str]:
-    out: set[str] = set()
-    for node in graph.nodes.values():
-        if node.node_kind != "legal_address_entity":
-            continue
-        addr = node.payload.get("address")
-        wid = node.payload.get("work_id")
-        if isinstance(addr, str) and isinstance(wid, str) and (
-            addr.startswith("5") or addr.startswith("7")
-        ):
-            out.add(wid)
-    return out
-
-
-def _build_graph(include_target: bool = True):
+def _build_graph(
+    include_target: bool = True, *, registry_id: str = "711/2022"
+) -> tuple[LegalSurfaceGraph, _DictStore]:
+    # The registry resolves the by-name citation to a citation ID. The target
+    # body is available only under its year/number archive SID, not the graph's
+    # textual fi-name: handle or the registry's number/year form.
     store_xml = dict(_CITER_XML)
     if include_target:
         store_xml[_B_ID] = _B_XML
-    # First pass: discover which work_id(s) the address entities are keyed under.
-    probe = build_corpus_surface_graph(
-        [_A_ID, _C_ID, _D_ID, _E_ID], _DictStore(dict(_CITER_XML)),
-        statute_registry=_registry(),
-    )
-    body_keys = _address_work_ids(probe) if include_target else set()
-    for wid in body_keys:
-        store_xml.setdefault(wid, _B_XML)
     store = _DictStore(store_xml)
     ids = [_A_ID, _C_ID, _D_ID, _E_ID] + ([_B_ID] if include_target else [])
-    graph = build_corpus_surface_graph(ids, store, statute_registry=_registry())
+    graph = build_corpus_surface_graph(
+        ids, store, statute_registry=_StubStatuteRegistry({"lannoitelaki": [registry_id]})
+    )
     return graph, store
 
 
@@ -208,6 +181,12 @@ def test_target_body_absent_no_false_finding() -> None:
     graph, store = _build_graph(include_target=False)
     lints = lint_corpus_type_mismatches(graph, store)
     assert lints == [], f"absent target body must yield no findings, got {lints}"
+
+
+def test_invalid_resolved_statute_id_fails_at_lint_boundary() -> None:
+    graph, store = _build_graph(registry_id="invalid-statute-id")
+    with pytest.raises(StatuteIdError, match="FI_STATUTE_ID_NOT_YEAR_MAJOR.*invalid-statute-id"):
+        run_lint_passes(graph, (CorpusTypeMismatchLintPass(store=store),))
 
 
 def test_firewall_every_lint_is_surface_only() -> None:

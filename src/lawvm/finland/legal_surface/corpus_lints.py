@@ -52,6 +52,7 @@ from lawvm.core.legal_surface_lints import SurfaceLint
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.helpers import _normalize_source_section_num
 from lawvm.finland.legal_surface.body_source import read_reference_body
+from lawvm.finland.statute_id import StatuteIdError, engine_statute_id, require_year_major
 
 LINT_PASS_ID = "fi.corpus.type_mismatch.v0"
 JURISDICTION = "fi"
@@ -103,8 +104,8 @@ def _read_body(store: _StoreLike, sid: str) -> bytes | None:
 
     Delegates to :func:`read_reference_body`: archive-only reads; oracle absence
     OR a ``contentAbsent`` stub falls back to source/amendment so repealed/expired
-    statutes still contribute. Any read error is swallowed to ``None`` so an
-    unreadable target produces NO finding (the tag-don't-guess rule).
+    statutes still contribute. Archive absence and operational read errors fall
+    back; identity and other contract failures propagate.
     """
     return read_reference_body(store, sid)
 
@@ -368,10 +369,9 @@ def lint_corpus_type_mismatches(
 ) -> list[SurfaceLint]:
     """Flag cited structural-type / leaf-existence disagreements over the corpus.
 
-    For each ``legal_address_entity`` target with incoming ``refers_to`` edges,
-    load and parse the target body, then for each citing reference check whether
-    the cited path resolves to an existing provision of the claimed structural
-    type. Emits a ``SurfaceLint`` per provable disagreement; uncertainty
+    For each incoming ``refers_to`` citation to a ``legal_address_entity``, check
+    the cited path against the body of the Finnish act selected by that citation's
+    resolution. Emits a ``SurfaceLint`` per provable disagreement; uncertainty
     (unreadable / unparseable target, unmodeled address tail) emits nothing.
 
     Returns lints sorted by ``lint_id`` for determinism.
@@ -386,7 +386,7 @@ def lint_corpus_type_mismatches(
             continue
         incoming.setdefault(edge.dst, []).append(edge.src)
 
-    # Cache parsed target structures per work_id (None == unreadable/unparseable).
+    # Cache parsed target structures per archive SID (None == unavailable).
     parsed_cache: dict[str, dict[str, _SectionStructure] | None] = {}
 
     lints: list[SurfaceLint] = []
@@ -402,24 +402,35 @@ def lint_corpus_type_mismatches(
             # Address tail this lint does not model deterministically → skip.
             continue
 
-        if work_id not in parsed_cache:
-            body = _read_body(store, work_id)
-            parsed_cache[work_id] = (
-                _parse_target_sections(body) if body is not None else None
-            )
-        sections = parsed_cache[work_id]
-        if sections is None:
-            # Target body unavailable or unparseable → no finding (no guessing).
-            continue
-
-        finding = _check_citation(path, sections)
-        if finding is None:
-            continue
-
         for citing_node_id in sorted(set(citing_node_ids)):
             citing = corpus_graph.nodes.get(citing_node_id)
             if citing is None:
                 continue
+            # The shared address node carries the textual identity, which can be
+            # a name placeholder. Each resolution binds its own literal target.
+            resolved_work_id = citing.payload.get("work_id")
+            if not isinstance(resolved_work_id, str):
+                raise StatuteIdError(
+                    f"{LINT_PASS_ID}: citation {citing_node_id!r} for {target_entity_id!r} "
+                    "has no resolved work ID"
+                )
+            if resolved_work_id.startswith(("celex:", "fi:treaty:sops/", "fi-treaty-name:")):
+                # EU instruments and treaty references are outside this statute store.
+                continue
+            sid = require_year_major(engine_statute_id(resolved_work_id))
+            if sid not in parsed_cache:
+                body = _read_body(store, sid)
+                parsed_cache[sid] = (
+                    _parse_target_sections(body) if body is not None else None
+                )
+            sections = parsed_cache[sid]
+            if sections is None:
+                # Target body unavailable or unparseable → no finding (no guessing).
+                continue
+            finding = _check_citation(path, sections)
+            if finding is None:
+                continue
+
             surface = _citing_surface_text(corpus_graph, citing_node_id)
             source_refs: tuple[SourceSpanRef, ...] = (
                 (citing.source_ref,) if citing.source_ref is not None else ()
