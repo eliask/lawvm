@@ -296,7 +296,7 @@ def test_real_archive_expression_reads_offline() -> None:
     """
     if not _REAL_ARCHIVE.exists():
         pytest.skip("data/finlex.farchive not present")
-    store = TransparentCorpusStore(Farchive(str(_REAL_ARCHIVE)), cache_only=True)
+    store = TransparentCorpusStore(Farchive(_REAL_ARCHIVE, readonly=True), cache_only=True)
     try:
         fi_ref, sv_ref, sid = _refs()
         fi_src = store.read_source_expression(fi_ref)
@@ -317,7 +317,7 @@ def test_real_archive_expression_enumerator_keeps_fin_and_swe_lanes_separate() -
     """The corpus exporter must enumerate Swedish source locators directly."""
     if not _REAL_ARCHIVE.exists():
         pytest.skip("data/finlex.farchive not present")
-    store = TransparentCorpusStore(Farchive(str(_REAL_ARCHIVE)), cache_only=True)
+    store = TransparentCorpusStore(Farchive(_REAL_ARCHIVE, readonly=True), cache_only=True)
     try:
         fi_ids = set(store.list_expression_statute_ids("fi"))
         sv_ids = set(store.list_expression_statute_ids("sv"))

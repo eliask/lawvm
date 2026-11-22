@@ -92,7 +92,7 @@ class TestDateQualifierRecoversStructuralInsert:
             uk_effect_requires_affecting_source_for_replay,
         )
 
-        with Farchive(_ARCHIVE) as archive:
+        with Farchive(_ARCHIVE, readonly=True) as archive:
             effects = load_effects_for_statute_from_archive("ukpga/1978/30", archive)
 
         s23a = [

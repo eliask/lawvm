@@ -209,7 +209,7 @@ def _real_store_or_skip():
 
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
-    return TransparentCorpusStore(Farchive(archive))
+    return TransparentCorpusStore(Farchive(archive, readonly=True))
 
 
 def test_real_corpus_smoke_builds_with_cross_statute_edges() -> None:

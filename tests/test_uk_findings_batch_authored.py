@@ -190,7 +190,7 @@ def test_each_authored_claim_validates_and_emits_its_finding():
     tolerated as an explicit, bounded residual rather than silent data rot.
     """
     assert _AUTHORED_ROWS, "no authored findings-only claims discovered on disk"
-    archive = Farchive(str(_DB_PATH))
+    archive = Farchive(str(_DB_PATH), readonly=True)
     effects_cache: dict[str, dict] = {}
     drifted: list[tuple[str, str]] = []
     try:

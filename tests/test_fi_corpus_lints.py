@@ -313,7 +313,7 @@ def _real_store_or_skip():
 
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
-    return TransparentCorpusStore(Farchive(archive))
+    return TransparentCorpusStore(Farchive(archive, readonly=True))
 
 
 def test_real_corpus_smoke_produces_well_formed_lints() -> None:

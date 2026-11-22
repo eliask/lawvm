@@ -68,7 +68,7 @@ def _real_store_or_skip():
 
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
-    return TransparentCorpusStore(Farchive(archive))
+    return TransparentCorpusStore(Farchive(archive, readonly=True))
 
 
 def _registry_or_skip():

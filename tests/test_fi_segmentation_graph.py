@@ -287,7 +287,7 @@ def _real_store_or_skip():
 
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
-    return TransparentCorpusStore(Farchive(archive))
+    return TransparentCorpusStore(Farchive(archive, readonly=True))
 
 
 def _read_body_bytes(store, sid: str) -> bytes | None:
