@@ -1003,7 +1003,11 @@ def test_sync_finlex_latest_main_uses_archive_ids(monkeypatch, tmp_path, capsys)
                 "finlex://sd/2016/1227/fin/main.xml",
             ]
 
-    monkeypatch.setattr(sync_finlex_latest, "Farchive", lambda path: DummyArchive(path))
+    def fake_farchive(path, *, readonly: bool) -> DummyArchive:
+        assert readonly is False
+        return DummyArchive(path)
+
+    monkeypatch.setattr(sync_finlex_latest, "Farchive", fake_farchive)
     monkeypatch.setattr(sync_finlex_latest, "sync_latest_pits", fake_sync_latest_pits)
 
     db_path = tmp_path / "finlex.farchive"
@@ -1038,7 +1042,11 @@ def test_sync_finlex_latest_main_uses_explicit_sids(monkeypatch, capsys) -> None
         def locators(self, pattern: str = "%") -> list[str]:
             raise AssertionError("explicit SIDs should bypass archive discovery")
 
-    monkeypatch.setattr(sync_finlex_latest, "Farchive", lambda path: DummyArchive(path))
+    def fake_farchive(path, *, readonly: bool) -> DummyArchive:
+        assert readonly is False
+        return DummyArchive(path)
+
+    monkeypatch.setattr(sync_finlex_latest, "Farchive", fake_farchive)
     monkeypatch.setattr(sync_finlex_latest, "sync_latest_pits", fake_sync_latest_pits)
 
     sync_finlex_latest.main(
@@ -1094,7 +1102,12 @@ def test_sync_finlex_latest_main_writes_diagnostics_jsonl(monkeypatch, tmp_path,
             raise AssertionError("explicit SIDs should bypass archive discovery")
 
     diagnostics_jsonl = tmp_path / "finlex-sync-diagnostics.jsonl"
-    monkeypatch.setattr(sync_finlex_latest, "Farchive", lambda path: DummyArchive(path))
+
+    def fake_farchive(path, *, readonly: bool) -> DummyArchive:
+        assert readonly is False
+        return DummyArchive(path)
+
+    monkeypatch.setattr(sync_finlex_latest, "Farchive", fake_farchive)
     monkeypatch.setattr(sync_finlex_latest, "sync_latest_pits", fake_sync_latest_pits)
 
     with pytest.raises(SystemExit) as excinfo:

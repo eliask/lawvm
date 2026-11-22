@@ -555,7 +555,8 @@ def test_uk_bench_parser_accepts_hard_curated_corpus_preset() -> None:
 
 def test_uk_bench_statute_filter_runs_single_corpus_row(monkeypatch, tmp_path, capsys) -> None:
     class DummyArchive:
-        def __init__(self, path: Path):
+        def __init__(self, path: Path, *, readonly: bool):
+            assert readonly is True
             self.path = Path(path)
             self.closed = False
 
@@ -616,7 +617,8 @@ def test_uk_bench_statute_filter_runs_single_corpus_row(monkeypatch, tmp_path, c
 
 def test_uk_bench_statute_filter_rejects_missing_statute(monkeypatch, tmp_path, capsys) -> None:
     class DummyArchive:
-        def __init__(self, path: Path):
+        def __init__(self, path: Path, *, readonly: bool):
+            assert readonly is True
             self.path = Path(path)
             self.closed = False
 
@@ -666,7 +668,8 @@ def test_uk_bench_rejects_empty_filtered_corpus_before_saving(
     capsys,
 ) -> None:
     class DummyArchive:
-        def __init__(self, path: Path):
+        def __init__(self, path: Path, *, readonly: bool):
+            assert readonly is True
             self.path = Path(path)
             self.closed = False
 
@@ -721,7 +724,8 @@ def test_uk_bench_limit_zero_allows_empty_diagnostic_budget_after_filters(
     capsys,
 ) -> None:
     class DummyArchive:
-        def __init__(self, path: Path):
+        def __init__(self, path: Path, *, readonly: bool):
+            assert readonly is True
             self.path = Path(path)
             self.closed = False
 
@@ -1663,7 +1667,8 @@ def test_bench_rejects_uk_regime_flags_for_non_uk(monkeypatch, capsys) -> None:
 
 def test_uk_bench_limit_zero_preserves_empty_diagnostic_budget(monkeypatch, tmp_path) -> None:
     class DummyArchive:
-        def __init__(self, path: Path):
+        def __init__(self, path: Path, *, readonly: bool):
+            assert readonly is True
             self.path = Path(path)
             self.closed = False
 
@@ -1744,7 +1749,8 @@ def test_uk_bench_limit_zero_preserves_empty_diagnostic_budget(monkeypatch, tmp_
 
 def test_uk_bench_source_first_candidate_threads_regime(monkeypatch, tmp_path) -> None:
     class DummyArchive:
-        def __init__(self, path: Path):
+        def __init__(self, path: Path, *, readonly: bool):
+            assert readonly is True
             self.path = Path(path)
             self.closed = False
 
