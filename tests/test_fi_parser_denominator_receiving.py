@@ -1710,6 +1710,66 @@ def test_outside_forwarding_checks_full_insert_host_with_caller_capture(monkeypa
     assert rechecked.findings == partition.findings
 
 
+@pytest.mark.parametrize(("alteration", "diagnostic"), (
+    (None, None),
+    ("wrong-host", "differs from the checked section host"),
+    ("wrong-citation", "differs from the checked Insert section citation"),
+))
+def test_archived_section_host_insert_checks_cited_version_provenance(
+    monkeypatch: pytest.MonkeyPatch, alteration: str | None, diagnostic: str | None,
+) -> None:
+    target = LegalAddress(path=(
+        ("part", "1"), ("chapter", "1"), ("section", "3"), ("subsection", "1"), ("item", "5a"),
+    ))
+    if alteration is not None:
+        normalize = ProcessFrontendNormalizationContext.run
+
+        def alter(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+            stage = normalize(self)
+            operations = list(stage.ops)
+            offered = copy.copy(operations[7])
+            assert offered.lo is not None and offered.lo.target == target
+            if alteration == "wrong-host":
+                offered.lo = dataclasses.replace(offered.lo, target=LegalAddress(path=(
+                    ("part", "2"), *target.path[1:],
+                )))
+                offered.target_selector = TargetSelectorCodecV1.from_legacy(_lo_target_record(offered.lo))
+            else:
+                # A real act in the same chain, but not the source-last citation.
+                offered.target_version_statute_id = "2014/1430"
+            operations[7] = offered
+            return dataclasses.replace(
+                stage, ops=tuple(operations),
+                normalized_operation_value_roots=tuple(_amendment_op_value_root(op) for op in operations),
+            )
+
+        monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", alter)
+
+    run = _run_process("2021/730", "2013/588")
+    (receiving,) = run.receiving
+    assert type(receiving) is FinlandParserDenominatorReceivingAgreement
+    assert type(run.surface.result) is FinlandProcessPhaseResult
+    (partition,) = run.surface.result.parser_operation_partition_results
+    if diagnostic is None:
+        assert type(partition) is ParserOperationOutsideFamilyAgreement
+        checked = partition.normalized_operations[7]
+        assert checked.lo is not None and checked.lo.action is StructuralAction.INSERT
+        assert checked.lo.target == target and checked.target_version_statute_id == "2019/108"
+        assert checked.lo.target_version_dependency is None
+        evidence = partition.evidence
+        assert type(check_parser_operation_partition(
+            inputs=evidence.inputs, proposal=evidence.proposal,
+            producer_capture=evidence.inputs.normalization_capture,
+        )) is ParserOperationOutsideFamilyAgreement
+    else:
+        assert type(partition) is ParserOperationPartitionDisagreement
+        (finding,) = partition.findings
+        assert finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+        assert finding.subject == "normalized_operations[7]" and diagnostic in finding.detail
+        (block,) = (f for f in run.surface.result.findings() if f.stage == "parser_operation_partition")
+        assert block.blocking and not run.surface.mutation_events
+
+
 @pytest.mark.usefixtures("part_chapter_insert_host")
 def test_strict_outside_dispatch_blocks_missing_insert_after_normalization_capture(
     monkeypatch: pytest.MonkeyPatch,

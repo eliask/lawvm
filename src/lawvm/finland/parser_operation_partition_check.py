@@ -60,9 +60,11 @@ from lawvm.finland.op_provenance import (
 from lawvm.finland.source_language import (
     FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID,
     FI_TARGET_VERSION_BINDING_RULE_ID,
+    TargetVersionConstruction,
+    TargetVersionLanguage,
 )
 from lawvm.finland.johtolause import ClauseParseResult
-from lawvm.finland.johtolause.api import ClauseParserEvidenceTape
+from lawvm.finland.johtolause.api import ClauseParserEvidenceTape, prepare_clause_parser_evidence
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.scan import (
     extract_target_version_bindings,
@@ -1317,6 +1319,33 @@ def _binds_checked_source_revision(
     )
 
 
+def _checked_insert_chain_citation(
+    before: LegalOperation,
+    inputs: ParserOperationPartitionInputs,
+) -> str | None:
+    """Prove a section-wide predecessor chain from the already checked acquisition."""
+    section = _norm_num_token(before.target.path[0][1])
+    tokens = prepare_clause_parser_evidence(inputs.acquired_clause_text).raw_tokens
+    bindings = tuple(
+        binding
+        for binding in extract_target_version_bindings(tokens)
+        if section in binding.target_labels
+    )
+    if len(bindings) != 1:
+        return None
+    (binding,) = bindings
+    if (
+        len(binding.cited_statute_chain) < 2
+        or binding.target_subsection_labels
+        or binding.language is not TargetVersionLanguage.UNSPECIFIED
+        or binding.construction is not TargetVersionConstruction.GENERIC
+    ):
+        return None
+    return _canonical_target_version_statute_id(
+        binding.cited_statute_chain[-1], amendment_id=inputs.affecting_work_id,
+    )
+
+
 def _heading_normalization_disagreement(
     *,
     before: LegalOperation,
@@ -1957,13 +1986,25 @@ def check_parser_operation_partition(
             or after.op_type is not expected.op_type or lo.action is not expected.lo.action
         ):
             return "the offered action differs from the first-lowered Insert"
+        expected_lo = expected.lo
         if not _binds_checked_source_revision(inputs, receiving_check):
             return "the Insert evidence does not bind the checked clause and acquired revision"
         if proven_scope is None:
             return "the original Insert has no unique section host in the immutable base and live input"
+        if (
+            after.target_version_statute_id is not None
+            and after.target_version_statute_id != expected.target_version_statute_id
+        ):
+            cited_id = _checked_insert_chain_citation(before, inputs)
+            if cited_id is not None:
+                if after.target_version_statute_id != cited_id:
+                    return "the offered predecessor citation differs from the checked Insert section citation"
+                # The scalar citation establishes provenance only. The existing
+                # comparison still refuses any change to the LO dependency or date.
+                expected = replace(expected, target_version_statute_id=cited_id)
         admitted = _admit_named_chapter_scope_enrichment(
             expected=expected,
-            expected_lo=expected.lo,
+            expected_lo=expected_lo,
             after=after,
             tag=_BASE_UNIQUE_SECTION_SCOPE_TAG,
             source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
