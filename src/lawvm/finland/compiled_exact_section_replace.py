@@ -1771,7 +1771,7 @@ def adapt_finland_amendment_member_effect_population(
         )
         if selected_disposition is None:
             address = _section_replace_address(member, scope_base)
-            scope_base_used |= address is None or len(address.path) == 2
+            scope_base_used |= address is None or len(address.path) > 1
             if address is not None:
                 terminals.append(
                     _compile_positive_terminal(

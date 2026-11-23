@@ -12007,6 +12007,7 @@ def normalize_and_compile_ops(
     precomputed_legal_operation_product: _LegalOperationProduct | None = None,
     legal_operation_product_out: list[_LegalOperationProduct] | None = None,
     check_first_lowered_payloads: Callable[[tuple[LegalOperation, ...]], None] | None = None,
+    offer_checked_part_section_scope: bool = False,
     temporary_event_coalescence_out: list[TemporaryEventCoalescenceResult]
     | None = None,
 ) -> "PhaseResult[list[AmendmentOp]]":
@@ -12441,6 +12442,7 @@ def normalize_and_compile_ops(
                 johto,
                 master,
                 base_ir=base_ir,
+                offer_checked_part_section_scope=offer_checked_part_section_scope,
             )
             legal_ops = _assign_scope_from_renumber_destinations(legal_ops)
         ops: list[AmendmentOp] = []

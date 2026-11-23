@@ -948,7 +948,7 @@ def check_finland_exact_prestate_binding(
         raise ValueError("checker prestate node count differs from binding")
 
     snapshot_root = prestate_snapshot.to_ir_node()
-    scoped = len(binding.declared_target_path) == 2
+    scoped = len(binding.declared_target_path) > 1
     if scoped and snapshot_root.kind is not IRNodeKind.BODY:
         raise ValueError("chapter-scoped binding requires the statute body as prestate root")
     for candidate in binding.candidate_population:

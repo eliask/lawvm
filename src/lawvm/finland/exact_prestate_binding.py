@@ -1502,7 +1502,7 @@ def bind_finland_exact_prestate(
 
     # Release the live alias: all further select/reject uses reconstructed state.
     owned_tree = snapshot.to_ir_node()
-    scoped = len(declared_target_path) == 2
+    scoped = len(declared_target_path) > 1
     if scoped and owned_tree.kind is not IRNodeKind.BODY:
         raise ValueError("chapter-scoped Replace requires the statute body as prestate root")
     prestate_root = snapshot.snapshot_root

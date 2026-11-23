@@ -1007,10 +1007,12 @@ def checked_whole_section_replace_address(
     bare_address: LegalAddress,
     base_ir: IRNode | None,
 ) -> LegalAddress | None:
-    """Carry the immutable-base chapter into the closed checked Replace region.
+    """Carry the exact immutable-base scope into the closed checked Replace region.
 
     A chapter-bearing base claim needs one occurrence across the base,
     including root sections, and an exact path in the body compartment.
+    A Part is address-bearing: admit only a bare section selector with an
+    exact Part/chapter/section walk, retaining all three steps.
     The checked prestate binder owns the separate live occupancy proof.
     """
 
@@ -1020,7 +1022,7 @@ def checked_whole_section_replace_address(
     if not _section_chapter_candidates_in_base_ir(base_ir, label):
         return bare_address
     scope = _unique_base_section_scope(base_ir, label)
-    if scope is None or scope.part is not None or base_ir.kind is not IRNodeKind.BODY:
+    if scope is None or base_ir.kind is not IRNodeKind.BODY:
         return None
 
     def visible_children(node: IRNode) -> Iterable[IRNode]:
@@ -1031,6 +1033,10 @@ def checked_whole_section_replace_address(
                 yield child
 
     steps = (("chapter", scope.chapter), ("section", label))
+    if scope.part is not None:
+        if bare_address.path != (("section", label),):
+            return None
+        steps = (("part", scope.part), *steps)
     node = base_ir
     for kind, expected_label in steps:
         matches = tuple(
@@ -1041,6 +1047,32 @@ def checked_whole_section_replace_address(
             return None
         (node,) = matches
     return dc_replace(bare_address, path=steps)
+
+
+def checked_base_live_part_section_address(
+    master: "ReplayState", base_ir: IRNode, target: LegalAddress,
+) -> LegalAddress | None:
+    """Prove the Part-bearing address of a bare whole-section Replace."""
+    if (
+        len(target.path) != 1 or target.path[0][0] != "section"
+        or target.root is not None or target.special is not None or target.ordinals
+    ):
+        return None
+    scoped = checked_whole_section_replace_address(target, base_ir)
+    if scoped is None or len(scoped.path) != 3:
+        return None
+    paths = section_paths_for_label(master.provision_index, target.path[0][1])
+    if len(paths) != 1:
+        return None
+    (native_path,) = paths
+    if tuple(
+        step for step in native_path if step[0] not in FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS
+    ) != scoped.path:
+        return None
+    node = master.resolve(native_path)
+    if node is None or node.attrs.get("lawvm_repeal_placeholder") == "1":
+        return None
+    return scoped
 
 
 def _unique_substantive_section_chapter(
@@ -2673,6 +2705,7 @@ def assign_chapter_scope_from_johtolause(
     master: "ReplayState",
     *,
     base_ir: IRNode | None = None,
+    offer_checked_part_section_scope: bool = False,
 ) -> list[_LegalOperation]:
     duplicate_labels = _duplicate_section_labels(master)
     chapter_section_index = _chapter_section_index(master)
@@ -3192,7 +3225,15 @@ def assign_chapter_scope_from_johtolause(
                         chapter_section_index=chapter_section_index,
                     )
                 ):
-                    lo_new = _lo_with_path_update(lo, chapter=base_chapter)
+                    full_target = (
+                        checked_base_live_part_section_address(master, base_ir, lo.target)
+                        if offer_checked_part_section_scope and lo.action is StructuralAction.REPLACE
+                        else None
+                    )
+                    lo_new = (
+                        dc_replace(lo, target=full_target) if full_target is not None
+                        else _lo_with_path_update(lo, chapter=base_chapter)
+                    )
                     result[i] = lo_with_added_scope_tag(
                         lo_new,
                         "chapter_scope_from_base_unique_section",

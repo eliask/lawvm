@@ -147,6 +147,7 @@ from lawvm.finland.scope import (
     _unique_base_live_descendant_scope,
     _unique_base_section_scope,
     base_live_descendant_scope_steps,
+    checked_base_live_part_section_address,
 )
 from lawvm.finland.source_verb import SourceVerb
 from lawvm.finland.statute import ReplayState
@@ -1271,6 +1272,7 @@ def _admit_base_unique_section_chapter_scope(
     expected: AmendmentOp,
     expected_lo: LegalOperation,
     after: AmendmentOp,
+    proven_scope: tuple[tuple[str, str], ...] | None = None,
 ) -> tuple[AmendmentOp, LegalOperation] | None:
     return _admit_named_chapter_scope_enrichment(
         expected=expected,
@@ -1278,6 +1280,7 @@ def _admit_base_unique_section_chapter_scope(
         after=after,
         tag=_BASE_UNIQUE_SECTION_SCOPE_TAG,
         source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+        proven_scope=proven_scope,
     )
 
 
@@ -1440,6 +1443,7 @@ def _admit_known_chapter_scope_enrichment(
     expected_lo: LegalOperation,
     after: AmendmentOp,
     descendant_scope: tuple[tuple[str, str], ...] | None = None,
+    part_section_scope: tuple[tuple[str, str], ...] | None = None,
     allow_cited_version_scope: bool = False,
 ) -> tuple[AmendmentOp, LegalOperation] | None:
     if _claims_base_descendant_scope(after):
@@ -1451,6 +1455,13 @@ def _admit_known_chapter_scope_enrichment(
             source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
             proven_scope=descendant_scope,
             require_lo_scope_confidence=False,
+        )
+    if part_section_scope is not None:
+        return _admit_base_unique_section_chapter_scope(
+            expected=expected,
+            expected_lo=expected_lo,
+            after=after,
+            proven_scope=part_section_scope,
         )
     known = (
         (
@@ -2426,6 +2437,16 @@ def check_parser_operation_partition(
         claims_descendant_scope = _claims_base_descendant_scope(after)
         if after != expected or claims_descendant_scope:
             scope_steps = descendant_steps(before) if claims_descendant_scope else None
+            part_section_address = None
+            if (
+                before.action is StructuralAction.REPLACE
+                and len(after.lo.target.path) == 3 and after.lo.target.path[0][0] == "part"
+                and scope_state is not None and context is not None
+            ):
+                part_section_address = checked_base_live_part_section_address(
+                    scope_state, context.base_ir, before.target,
+                )
+                scope_context_used |= part_section_address is not None
             scope_only_after = copy(after)
             scope_only_after.target_version_statute_id = expected.target_version_statute_id
             scope_only_after.lo = replace(
@@ -2436,6 +2457,7 @@ def check_parser_operation_partition(
                 expected_lo=expected_lo,
                 after=scope_only_after,
                 descendant_scope=scope_steps,
+                part_section_scope=part_section_address.path[:-1] if part_section_address else None,
                 allow_cited_version_scope=bool(
                     after.target_version_statute_id
                 ),

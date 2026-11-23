@@ -141,6 +141,8 @@ class ProcessFrontendNormalizationContext:
                     )
 
             compile_ops = partial(compile_ops, check_first_lowered_payloads=check_first_lowered_payloads)
+            if self.source_slot is not None:
+                compile_ops = partial(compile_ops, offer_checked_part_section_scope=True)
         phase_result = self.source_model.normalize_and_compile_ops(
             compile_ops=compile_ops,
             johto=self.johto,

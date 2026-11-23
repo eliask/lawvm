@@ -23,11 +23,11 @@ FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS = frozenset({"body", "hcontaine
 
 
 def is_checked_whole_section_path(path: Path) -> bool:
-    """Closed write-region shape for a root section or a section in one chapter."""
+    """Closed write-region shapes: section, chapter/section, Part/chapter/section."""
 
     return (
         type(path) is tuple
-        and len(path) in (1, 2)
+        and 1 <= len(path) <= 3
         and all(
             type(step) is tuple
             and len(step) == 2
@@ -37,7 +37,9 @@ def is_checked_whole_section_path(path: Path) -> bool:
             and step[1] == step[1].strip()
             for step in path
         )
-        and tuple(kind for kind, _ in path) in (("section",), ("chapter", "section"))
+        and tuple(kind for kind, _ in path) in (
+            ("section",), ("chapter", "section"), ("part", "chapter", "section"),
+        )
     )
 
 

@@ -107,7 +107,8 @@ def _farchive_available() -> bool:
     if not candidate.is_file() or candidate.stat().st_size < 128:
         return False
     try:
-        with sqlite3.connect(f"file:{candidate}?mode=ro", uri=True) as connection:
+        # The pinned archive may be mounted read-only without SQLite sidecars.
+        with sqlite3.connect(f"file:{candidate}?mode=ro&immutable=1", uri=True) as connection:
             connection.execute("select name from sqlite_master limit 1").fetchone()
     except sqlite3.Error:
         return False
@@ -296,13 +297,36 @@ def _root(tree: IRNode) -> str:
     return ImmutableIRStateSnapshot(exclusively_owned_root=tree).snapshot_root
 
 
-def test_archived_bare_section_replace_carries_chapter_scope_to_checked_writer(
+@pytest.mark.parametrize(
+    ("parent_id", "amendment_id", "stop_before", "as_of", "instant", "path"),
+    [
+        (
+            "2002/672", "2009/1407", "2011/816", "", "2010-01-01",
+            (("chapter", "4"), ("section", "42")),
+        ),
+        (
+            "2013/588", "2013/1212", "", "2021-07-31", "2014-06-13",
+            (("part", "5"), ("chapter", "13"), ("section", "88")),
+        ),
+    ],
+)
+def test_archived_bare_section_replace_carries_base_scope_to_checked_writer(
     monkeypatch: pytest.MonkeyPatch,
+    parent_id: str,
+    amendment_id: str,
+    stop_before: str,
+    as_of: str,
+    instant: str,
+    path: tuple[tuple[str, str], ...],
 ) -> None:
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present")
     from lawvm.finland import structural_replace_transition as transition
-    from lawvm.finland.replay_entrypoint import FinlandParentCompositionReceivingOutcomeRefusal, replay_xml
+    from lawvm.finland.replay_entrypoint import (
+        FinlandParentCompositionProcessAbort,
+        FinlandParentCompositionReceivingOutcomeRefusal,
+        replay_xml,
+    )
     from lawvm.finland.replay_request import ReplayXmlRequest, call_replay_xml
     from lawvm.finland.strict_profile import default_finland_strict_profile
 
@@ -310,7 +334,7 @@ def test_archived_bare_section_replace_carries_chapter_scope_to_checked_writer(
 
     def capture_seal(**kwargs: Any) -> FinlandStructuralReplaceTransitionSealResult:
         result = seal_finland_structural_replace_transition_population(**kwargs)
-        if kwargs["member_effect_population"].request.affecting_work_id == "2009/1407":
+        if kwargs["member_effect_population"].request.affecting_work_id == amendment_id:
             captures.append((kwargs, result))
         return result
 
@@ -319,17 +343,19 @@ def test_archived_bare_section_replace_carries_chapter_scope_to_checked_writer(
         replay = call_replay_xml(
             replay_xml,
             request=ReplayXmlRequest(
-                parent_id="2002/672", mode="legal_pit", stop_before="2011/816",
+                parent_id=parent_id, mode="legal_pit", stop_before=stop_before, as_of=as_of,
                 build_full_products=False, quiet=True, strict_profile=default_finland_strict_profile(),
             ),
         )
-    except FinlandParentCompositionReceivingOutcomeRefusal as error:
-        (terminal,) = (
-            row for row in error.finland_disagreement.candidate.source_terminals
-            if row.checked_wave_evidence is not None
-            and row.checked_wave_evidence.ingress.checked_handoff.account.source_population.request.affecting_work_id
-            == "2009/1407"
+    except (FinlandParentCompositionProcessAbort, FinlandParentCompositionReceivingOutcomeRefusal) as error:
+        terminals = (
+            error.source_terminals if isinstance(error, FinlandParentCompositionProcessAbort)
+            else error.finland_disagreement.candidate.source_terminals
         )
+        (terminal,) = (
+            row for row in terminals if row.source_work_id == amendment_id
+        )
+        assert terminal.checked_wave_evidence is not None
         assert terminal.returned_state is not None
         folded_tree = terminal.returned_state.to_ir_node()
     else:
@@ -337,14 +363,16 @@ def test_archived_bare_section_replace_carries_chapter_scope_to_checked_writer(
     ((inputs, sealed),) = captures
     (computation,) = sealed.population.computations
     (witness,) = sealed.live_witnesses.witnesses
-    path = (("chapter", "4"), ("section", "42"))
     native_path = (("hcontainer", ""), *path)
     assert type(computation.result) is TransitionApplied
-    assert computation.subject.transition_instant == "2010-01-01"
+    assert computation.subject.transition_instant == instant
     assert computation.subject.plan_member.write_region.address.path == path
     source = computation.subject.compiled_occurrence.source
-    assert source.payload_binding_observation.operation_address.path == (("section", "42"),)
+    assert source.payload_binding_observation.operation_address.path == path[-1:]
     assert witness.canonical_legal_path == path
+    selected = witness.attempt.binding.selected_candidate
+    assert selected is not None and selected.resolved_path == path
+    assert witness.native_mutation_path == native_path
     assert witness.receipt.bound_target_path == native_path
     assert witness.audit.audit_status == "clean"
     before = witness.before_snapshot.to_ir_node()
@@ -372,17 +400,21 @@ def test_archived_bare_section_replace_carries_chapter_scope_to_checked_writer(
 
     assert handoff.account.scope_base is context.scope_base
     assert context.scope_base is not None
-    wrong_base = IRNode(
-        kind=IRNodeKind.BODY,
-        children=(IRNode(kind=IRNodeKind.CHAPTER, label="5", children=(old_section,)),),
-    )
+    if path[0][0] == "part":
+        chapter = IRNode(kind=IRNodeKind.CHAPTER, label=path[1][1], children=(old_section,))
+        wrong_container = IRNode(kind=IRNodeKind.PART, label="6", children=(chapter,))
+    else:
+        wrong_container = IRNode(kind=IRNodeKind.CHAPTER, label="5", children=(old_section,))
+    wrong_scope = IRNode(kind=IRNodeKind.BODY, children=(wrong_container,))
+    absent = IRNode(kind=IRNodeKind.BODY)
     attempts: list = []
     before_root = _root(before)
     ambiguous_base = replace(before, children=(*before.children, old_section))
     for offered_base, trusted_base in (
         (None, context.scope_base),
         (copy.deepcopy(context.scope_base), context.scope_base),
-        (wrong_base, wrong_base),
+        (absent, absent),
+        (wrong_scope, wrong_scope),
         (ambiguous_base, ambiguous_base),
     ):
         # Bypass construction to check the writer's own refusal of forged input.
@@ -415,7 +447,9 @@ def test_archived_bare_section_replace_carries_chapter_scope_to_checked_writer(
     placeholder = replace_at(before, native_path, replace(old_section, attrs={"lawvm_repeal_placeholder": "1"}))
     for state, expected in (
         (competing, TransitionWithheld),
+        (absent, TransitionRejected),
         (root_only, TransitionRejected),
+        (wrong_scope, TransitionRejected),
         (placeholder, TransitionUnavailable),
     ):
         refused = reseal(state)
