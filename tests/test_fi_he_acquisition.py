@@ -595,13 +595,27 @@ def test_he_keyboard_interrupt_records_incomplete_progress(
         assert progress["completed"] is False
 
 
-@pytest.mark.parametrize("interrupted", [False, True])
-def test_he_closes_when_progress_cannot_be_stored(
+@pytest.mark.parametrize(
+    ("acquisition_error_type", "progress_error_type", "preserve_acquisition_error"),
+    [
+        pytest.param(None, OSError, False, id="completed-os-error"),
+        pytest.param(KeyboardInterrupt, OSError, True, id="interrupted-os-error"),
+        pytest.param(
+            KeyboardInterrupt, sqlite3.OperationalError, True, id="interrupted-sqlite-operational-error",
+        ),
+        pytest.param(
+            zipfile.BadZipFile, sqlite3.ProgrammingError, False, id="failed-ingest-sqlite-programming-error",
+        ),
+    ],
+)
+def test_he_progress_write_failure_reaches_caller_and_closes_archive(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     opened_he_archives: list[Farchive],
     *,
-    interrupted: bool,
+    acquisition_error_type: type[BaseException] | None,
+    progress_error_type: type[Exception],
+    preserve_acquisition_error: bool,
 ) -> None:
     source = tmp_path / "he.zip"
     locator = he_locator(2020, 1, "fin", "main.xml")
@@ -609,29 +623,34 @@ def test_he_closes_when_progress_cannot_be_stored(
         locator: _make_he_xml(year=2020, number=1),
     }))
     dest = tmp_path / "he.farchive"
-    cancellation = KeyboardInterrupt("acquisition interrupted")
-    progress_error = OSError("cannot store progress")
+    acquisition_error = (
+        acquisition_error_type("acquisition failed") if acquisition_error_type is not None else None
+    )
+    progress_error = progress_error_type("cannot store progress")
 
-    if interrupted:
-        def interrupt(*_args: object, **_kwargs: object) -> None:
-            raise cancellation
+    if acquisition_error is not None:
+        def fail_acquisition(*_args: object, **_kwargs: object) -> None:
+            raise acquisition_error
 
-        monkeypatch.setattr(he_acquisition, "_read_he_group", interrupt)
+        monkeypatch.setattr(he_acquisition, "_read_he_group", fail_acquisition)
 
     def fail_to_store_progress(_archive: Farchive, run: he_acquisition.HEIngestRun) -> None:
-        assert run.completed is not interrupted
+        assert run.completed is (acquisition_error is None)
         raise progress_error
 
     monkeypatch.setattr(he_acquisition, "_store_ingest_run", fail_to_store_progress)
-    if interrupted:
-        with pytest.raises(KeyboardInterrupt) as caught:
-            acquire_fi_proposals(source=str(source), dest=str(dest), workers=1)
-        assert caught.value is cancellation
-        assert any("cannot store progress" in note for note in caught.value.__notes__)
+    expected_error: BaseException = progress_error
+    if preserve_acquisition_error:
+        assert acquisition_error is not None
+        expected_error = acquisition_error
+
+    with pytest.raises(type(expected_error)) as caught:
+        acquire_fi_proposals(source=str(source), dest=str(dest), workers=1)
+    assert caught.value is expected_error
+    if preserve_acquisition_error:
+        assert any("cannot store progress" in note for note in expected_error.__notes__)
     else:
-        with pytest.raises(OSError) as caught:
-            acquire_fi_proposals(source=str(source), dest=str(dest), workers=1)
-        assert caught.value is progress_error
+        assert progress_error.__context__ is acquisition_error
 
     writer, = opened_he_archives
     with pytest.raises(sqlite3.ProgrammingError, match="closed database"):

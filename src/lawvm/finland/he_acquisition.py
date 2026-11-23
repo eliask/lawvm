@@ -36,6 +36,7 @@ import argparse
 import hashlib
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -1394,11 +1395,11 @@ def acquire_fi_proposals(
 
     except BaseException as acquisition_error:
         # Record partial progress on interruption as well as ordinary errors.
-        # If progress cannot be stored, retain the acquisition error and its traceback.
         if farchive is not None:
             try:
                 _store_ingest_run(farchive, run)
-            except BaseException as progress_error:
+            except (OSError, sqlite3.OperationalError) as progress_error:
+                # Keep the acquisition error primary for expected storage failures.
                 acquisition_error.add_note(
                     f"Could not store incomplete HE ingest progress: {progress_error!r}"
                 )
