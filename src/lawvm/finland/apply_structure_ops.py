@@ -1001,33 +1001,28 @@ def _find_section_destination_parent_binding(
         else None
     )
     explicit_full_destination = explicit_destination_part is not None
-    typed_source_relative = move_destination is not None and not explicit_full_destination
     if source_path is not None:
         source_steps = _tops._as_path(source_path)
         source_part_path: Path = ()
-        for step in source_steps:
-            source_part_path += (step,)
-            if step[0] == "part":
+        for index, (kind, _label) in enumerate(source_steps):
+            if kind == "part":
+                source_part_path = source_steps[: index + 1]
                 break
         source_part_matches = target_part is None or path_matches_part_scope(
             source_steps,
             target_part,
         )
-        source_walk = _bound_section_walk(state.ir, source_steps)
-        if typed_source_relative and source_part_path:
+        if move_destination is not None and not explicit_full_destination:
+            source_walk = _bound_section_walk(state.ir, source_steps)
             if not source_part_matches or source_walk is None:
                 return None
-            return _source_relative_destination_binding(
-                state,
-                source_walk,
-                target_chapter,
-            )
-        if (
-            not explicit_full_destination
-            and source_part_path
-            and source_part_path[-1][0] == "part"
-            and source_part_matches
-        ):
+            if source_part_path:
+                return _source_relative_destination_binding(state, source_walk, target_chapter)
+            # A partless source has no relative route. The ordinary census can
+            # consume a chapter label, but cannot honor additional qualifiers.
+            if move_destination != LegalAddress(path=(("chapter", target_chapter),)):
+                return None
+        if not explicit_full_destination and source_part_path and source_part_matches:
             candidates = tuple(
                 path
                 for path in chapter_candidate_paths_for_write(

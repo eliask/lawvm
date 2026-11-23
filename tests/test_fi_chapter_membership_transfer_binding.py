@@ -11,8 +11,14 @@ from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
 from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
+from lawvm.finland.apply_resolved_op import (
+    ApplyResolvedOpRequest,
+    ApplyResolvedOpSinks,
+    apply_resolved_op_with_audit,
+)
 from lawvm.finland.apply_structure_ops import _apply_whole_section_op
 from lawvm.finland.amendment_chapter_precreate import (
     ChapterMembershipSkipReason,
@@ -33,6 +39,7 @@ from lawvm.finland.ops import (
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.statute import StatuteContext
+from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.target_selector_facades import fi_section_target
 
 
@@ -815,6 +822,124 @@ def test_late_section_move_keeps_typed_destination_scope(
     destination_chapter = second_part.children[0]
     assert destination_chapter.children[-1].label == "16"
     assert destination_chapter.children[-1].text == "CREATED"
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["compat", "strict"])
+@pytest.mark.parametrize("source_chapter", [None, "7"], ids=["root", "chapter"])
+@pytest.mark.parametrize(
+    ("destination", "parents", "expected_parents"),
+    [
+        pytest.param(
+            LegalAddress(path=(("chapter", "9"),)),
+            (_chapter("9", _section("8", "NEIGHBOR")),),
+            (_chapter("9", _section("8", "NEIGHBOR"), _section("16", "CREATED")),),
+            id="unique",
+        ),
+        pytest.param(
+            LegalAddress(path=(("chapter", "9"),)),
+            (_chapter("9"), _chapter("9", _section("8", "NEIGHBOR"))),
+            None,
+            id="ambiguous",
+        ),
+        pytest.param(
+            LegalAddress(path=(("part", "2"), ("chapter", "9"))),
+            (_part("1", _chapter("9")), _part("2", _chapter("9"))),
+            (_part("1", _chapter("9")), _part("2", _chapter("9", _section("16", "CREATED")))),
+            id="explicit_part",
+        ),
+        pytest.param(
+            LegalAddress(path=(("part", "2"), ("chapter", "9"))),
+            (_part("1", _chapter("9")),),
+            None,
+            id="wrong_part",
+        ),
+        pytest.param(
+            LegalAddress(path=(("chapter", "10"),)),
+            (_chapter("9"),),
+            None,
+            id="contradictory_chapter",
+        ),
+        pytest.param(
+            LegalAddress(path=(("chapter", "9"),), ordinals=((0, 2),)),
+            (_chapter("9"),),
+            None,
+            id="missing_ordinal",
+        ),
+    ],
+)
+def test_late_section_move_from_partless_source(
+    strict: bool,
+    source_chapter: str | None,
+    destination: LegalAddress,
+    parents: tuple[IRNode, ...],
+    expected_parents: tuple[IRNode, ...] | None,
+) -> None:
+    source = _section("16", "SOURCE")
+    payload = _section("16", "CREATED")
+    source_parent = (_chapter(source_chapter),) if source_chapter else ()
+    source_branch = _chapter(source_chapter, source) if source_chapter else source
+    state = _state(source_branch, *parents)
+    op = AmendmentOp(
+        op_id="late_partless_destination",
+        op_type=OpType.REPLACE,
+        **fi_section_target("16", chapter="9"),
+        source_statute="1994/16",
+        source_issue_date=dt.date(1994, 1, 1),
+        lo=LegalOperation(
+            op_id="late_partless_destination",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("chapter", "9"), ("section", "16"))),
+            payload=payload,
+            move_destination=destination,
+        ),
+    )
+
+    rop = ResolvedOp.from_amendment_op(
+        op=op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="16",
+        target_chapter="9",
+    )
+    mutation_events: list[ApplyMutationEvent] = []
+    pathologies: list[SourcePathology] = []
+    sinks = ApplyResolvedOpSinks(
+        mutation_events_out=mutation_events,
+        source_pathologies_out=pathologies,
+        findings_out=[],
+    )
+    result = apply_resolved_op_with_audit(
+        ApplyResolvedOpRequest(
+            state=state,
+            ctx=StatuteContext(
+                id="1978/38", title="Synthetic parent", base_ir=state.ir, base_xml_bytes=b"<body/>"
+            ),
+            rop=rop,
+            amendment_id="1994/16",
+            replay_mode="legal_pit",
+            strict_profile=default_finland_strict_profile() if strict else None,
+        ),
+        sinks,
+    )
+
+    expected = state if expected_parents is None else _state(*source_parent, *expected_parents)
+    assert result.state.ir == expected.ir
+    (event,) = mutation_events
+    assert event.helper == "_apply_whole_section_op"
+    if expected_parents is None:
+        assert sinks.write_receipts_out == []
+        return
+    assert result.landed_evidence is not None
+    assert result.landed_evidence.audit.audit_status == "clean"
+    assert [pathology.detail["recovery_kind"] for pathology in pathologies] == [
+        "section_move_replace_destination_rebind",
+    ]
+    assert event.outcome == "applied"
+    source_path = (("chapter", source_chapter),) if source_chapter else ()
+    assert event.created_paths == (destination.path + (("section", "16"),),)
+    assert event.removed_paths == (source_path + (("section", "16"),),)
 
 
 @pytest.mark.parametrize("wrong_part", ["1", "3"], ids=["first_part", "last_part"])
