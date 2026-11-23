@@ -34,6 +34,10 @@ from lawvm.finland.amendment_payload_lookup import (
     InlineAttachmentPayloadResult,
 )
 from lawvm.finland.metadata import FinlandOperativeClauseSelection
+from lawvm.finland.sibling_heading_handoff import (
+    SiblingHeadingOffer,
+    propose_sibling_heading_offers,
+)
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.temporal_rewrites import _normalize_frontend_temporal_events
@@ -58,6 +62,7 @@ class FrontendNormalizationResult:
     canonical_stage_findings: tuple[Finding, ...]
     withheld_annex_effects: tuple[InlineAttachmentPayloadBinding, ...] = ()
     inline_attachment_payload_refusals: tuple[InlineAttachmentPayloadRefusal, ...] = ()
+    sibling_heading_offers: tuple[SiblingHeadingOffer, ...] = ()
 
 
 @final
@@ -117,18 +122,21 @@ class ProcessFrontendNormalizationContext:
             raise TypeError("normalization capture requires the actual input context")
         original_legal_operation_products: list[_LegalOperationProduct] = []
         inline_attachment_payloads: tuple[InlineAttachmentPayloadResult, ...] = ()
+        sibling_heading_offers: tuple[SiblingHeadingOffer, ...] = ()
         compile_ops = self.normalize_and_compile_ops
         checked_clause = self.checked_clause
-        if (
-            checked_clause is not None
-            and isinstance(checked_clause.relation.selection, FinlandOperativeClauseSelection)
-            and checked_clause.relation.selection.composed_blocks
-        ):
+        if checked_clause is not None:
             def check_first_lowered_payloads(operations: tuple[LegalOperation, ...]) -> None:
-                nonlocal inline_attachment_payloads
-                inline_attachment_payloads = self.source_model.receive_inline_attachment_payloads(
-                    source_revision=self.source_revision, clause=checked_clause, operations=operations,
-                )
+                nonlocal inline_attachment_payloads, sibling_heading_offers
+                selection = checked_clause.relation.selection
+                if isinstance(selection, FinlandOperativeClauseSelection) and selection.composed_blocks:
+                    inline_attachment_payloads = self.source_model.receive_inline_attachment_payloads(
+                        source_revision=self.source_revision, clause=checked_clause, operations=operations,
+                    )
+                if self.source_revision is not None and self.source_model.source_bytes is not None:
+                    sibling_heading_offers = propose_sibling_heading_offers(
+                        self.parse_result, operations, self.source_model.source_bytes, self.source_revision,
+                    )
 
             compile_ops = partial(compile_ops, check_first_lowered_payloads=check_first_lowered_payloads)
         phase_result = self.source_model.normalize_and_compile_ops(
@@ -234,4 +242,5 @@ class ProcessFrontendNormalizationContext:
                 payload for payload in inline_attachment_payloads
                 if isinstance(payload, InlineAttachmentPayloadRefusal)
             ),
+            sibling_heading_offers=sibling_heading_offers,
         )

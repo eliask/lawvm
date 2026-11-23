@@ -14,6 +14,7 @@ from lxml import etree
 
 from lawvm.core import tree_ops
 from lawvm.core.compile_result import SourcePathology, StrictProfile, strict_fail_reasons_from_finding_ledger
+from lawvm.core.insert_order import InsertOrder
 from lawvm.core.clause_ast import LabelAction, LabelAmend, RefAmend
 from lawvm.core.ir import IRNode, IRNodeKind, LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.ir_helpers import irnode_to_text, structural_subtree_hash
@@ -33,7 +34,13 @@ from lawvm.finland.process_result_builder import (
 from lawvm.core.source_read_result import SourceReadProduced, SourceReadResult
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.stage_result import StageResult
-from lawvm.finland import apply_ops_executor, apply_subsection_dispatch, process_acquisition, process_pipeline
+from lawvm.finland import (
+    apply_ops_executor,
+    apply_subsection_dispatch,
+    process_acquisition,
+    process_frontend_normalization,
+    process_pipeline,
+)
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
@@ -41,6 +48,7 @@ from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpSinks,
     apply_resolved_op_with_audit,
 )
+from lawvm.finland.apply_structure_ops import _apply_whole_section_op
 from lawvm.finland.checked_transition_history_ingress import FinlandParentSourcePlanSlot
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.effect_lowering import UNSUPPORTED_META_CLAUSE_RULE_ID
@@ -92,7 +100,10 @@ from lawvm.finland.metadata import (
     _commencement_expiry_override,
     get_johtolause_source_selection,
 )
-from lawvm.finland.ops import FailedOp, OpType, ResolvedOp, ScopeConfidence, TargetSelectorCodecV1, _lo_target_record
+from lawvm.finland.ops import (
+    AmendmentOp, FailedOp, OpType, ResolvedOp, ScopeConfidence, TargetSelectorCodecV1, _lo_target_record,
+    get_replay_profile,
+)
 from lawvm.finland.parser_denominator_receiving import (
     FinlandParserDenominatorAccountCheckUnavailable,
     FinlandParserDenominatorParseFacts,
@@ -128,6 +139,8 @@ from lawvm.finland.process_frontend_normalization import (
     ProcessFrontendNormalizationContext,
 )
 from lawvm.finland.process_request import ProcessAmendmentRequest
+from lawvm.finland.sibling_heading_handoff import SiblingHeadingOffer
+from lawvm.finland.source_revision_physical_occurrence import extract_xml_physical_spans
 from lawvm.finland.scope import BASE_UNIQUE_DESCENDANT_SCOPE_TAG
 from lawvm.finland.scoped_section_resolver import section_paths_for_label
 from lawvm.finland.strict_profile import default_finland_strict_profile
@@ -610,6 +623,121 @@ def _with_staged_source_bytes(staged: SourceReadResult, data: bytes) -> SourceRe
             staged.account, evidence=dataclasses.replace(staged.evidence, witnesses=(changed_witness,)),
         ),
     )
+
+
+@pytest.mark.parametrize(
+    "variant, expected_code",
+    [
+        ("cross-heading", ParserOperationPartitionCheckCode.WITHHELD_SIBLING_HEADING),
+        ("section 40", ParserOperationPartitionCheckCode.SIBLING_HEADING_ANCHOR),
+        ("section title", ParserOperationPartitionCheckCode.SIBLING_HEADING_PAYLOAD),
+    ],
+)
+def test_archived_same_act_sibling_heading_is_checked_but_withheld(
+    monkeypatch: pytest.MonkeyPatch,
+    variant: str,
+    expected_code: ParserOperationPartitionCheckCode,
+) -> None:
+    offer_candidates = process_frontend_normalization.propose_sibling_heading_offers
+    if variant != "cross-heading":
+        def offer_counterexample(*args: Any) -> tuple[SiblingHeadingOffer, ...]:
+            (offer,) = offer_candidates(*args)
+            if variant == "section 40":
+                (section_40,) = [op for op in args[1] if op.action is StructuralAction.INSERT
+                                 and op.target.path == (("chapter", "6"), ("section", "40"))]
+                return (dataclasses.replace(offer, placement=dataclasses.replace(
+                    offer.placement, anchor_insertion=section_40,
+                )),)
+            ns = "{http://docs.oasis-open.org/legaldocml/ns/akn/3.0}"
+            path = tuple((ns + name, ordinal) for name, ordinal in (
+                ("akomaNtoso", "0"), ("act", "0"), ("body", "0"), ("hcontainer", "0"),
+                ("chapter", "0"), ("section", "5"), ("heading", "0"),
+            ))
+            (section_title,) = extract_xml_physical_spans(args[2], xml_paths=frozenset({path}))
+            start, end = _payload_span(section_title)
+            assert "Päätös purkamisesta ja uusrakentamisesta" in args[2][start:end].decode()
+            return (dataclasses.replace(offer, payload=section_title),)
+
+        monkeypatch.setattr(process_frontend_normalization, "propose_sibling_heading_offers", offer_counterexample)
+
+    strict = StrictProfile(name="strict")
+    def forbid_ordinary_apply(*args: Any, **kwargs: Any) -> ReplayState:
+        pytest.fail("the ordinary fold can reach both the facet and implicit section-insert writers")
+
+    monkeypatch.setattr(process_pipeline, "_apply_ops_to_tree_typed", forbid_ordinary_apply)
+    run = _run_process("2019/183", "2009/1599", strict_profile=strict)
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    (finding,) = partition.sibling_heading_findings
+    assert finding.code is expected_code
+    assert finding.subject == "before chapter:6/section:39"
+    assert "39 §:n edelle uusi väliotsikko" in finding.detail
+    assert not run.surface.mutation_events
+    assert not any(("section", "39") in op.target.path for op in run.surface.legal_operations)
+    assert "Purkaminen ja uusrakentaminen" not in irnode_to_text(result.output.ir)
+    assert "ELAB.STRICT_REJECTED_OPERATION" in strict_fail_reasons_from_finding_ledger(
+        strict, compiled_ops=(), canonical_ops=(), failures=(), findings=result.findings(),
+    )
+    if variant != "cross-heading":
+        assert not partition.checked_withheld_sibling_headings
+        return
+
+    (checked,) = partition.checked_withheld_sibling_headings
+    inputs = partition.evidence.inputs
+    raw = inputs.raw_source_bytes
+    assert hashlib.sha256(raw).hexdigest() == "87877923a033f905c02e4e9c8f404e148a3d9a87ad35b3b4f99bd43393b13031"
+    assert checked.offer.source_revision is inputs.source_revision
+    assert checked.offer.placement.order is InsertOrder.BEFORE_ANCHOR
+    original = inputs.normalization.original_legal_operation_product.operations
+    assert checked.offer.placement.instruction is original[18]
+    assert checked.offer.placement.anchor_insertion is original[11]
+    assert original[11].action is StructuralAction.INSERT
+    assert original[11].target.path == (("chapter", "6"), ("section", "39"))
+    start, end = _payload_span(checked.offer.payload)
+    assert raw[start:end] == b'<crossHeading eId="crossHeading">Purkaminen ja uusrakentaminen</crossHeading>'
+    assert checked.payload_sha256 == hashlib.sha256(raw[start:end]).hexdigest()
+    assert checked.chapter.local_name == "chapter" and checked.anchor.local_name == "section"
+    assert checked.anchor.xml_path[:-1] == checked.chapter.xml_path == checked.offer.payload.xml_path[:-1]
+    assert raw[end:checked.anchor.byte_offset].strip() == b""
+
+    # Counterfactual controls on a scratch tree. These are the two writes the
+    # ordinary apply boundary just excluded, not a live anchor qualification.
+    context = inputs.descendant_context
+    assert context is not None
+    scratch = ReplayState(ir=context.base_ir)
+    profile = get_replay_profile("legal_pit")
+    source = AmendmentSourceModel.from_tree(etree.fromstring(raw), source_ref="2019/183")
+    section_payload = source.lookup_payload_ir("section", "39")
+    assert section_payload.payload_ir is not None
+    (insert,) = [op for op in inputs.normalization.ops
+                 if op.lo is not None and op.lo.action is StructuralAction.INSERT
+                 and op.lo.target == original[11].target]
+    cross_text = etree.fromstring(raw[start:end]).text
+    assert cross_text is not None
+    cross = section_payload.cross_heading_ir
+    assert cross is not None and cross.kind is IRNodeKind.CROSS_HEADING and cross.text == cross_text
+    inserted = _apply_whole_section_op(scratch, insert, None, section_payload.payload_ir, None, profile, "control")
+    leaked_cross = _apply_whole_section_op(scratch, insert, None, section_payload.payload_ir, cross, profile, "control")
+    assert inserted is not None and leaked_cross is not None
+    assert cross_text not in irnode_to_text(inserted.ir)
+    assert cross_text in irnode_to_text(leaked_cross.ir)
+
+    (section_path,) = section_paths_for_label(inserted.provision_index, "39")
+    section = tree_ops.resolve(inserted.ir, section_path)
+    assert section is not None
+    assert "Päätös purkamisesta ja uusrakentamisesta" in irnode_to_text(section)
+    title_offer = AmendmentOp(
+        op_id="facet-control", op_type=OpType.REPLACE, target_unit_kind="section",
+        target_section="39", target_chapter="6", target_special="otsikko",
+    )
+    title = IRNode(kind=IRNodeKind.SECTION, label="39", children=(cross,))
+    leaked_title = _apply_whole_section_op(inserted, title_offer, section_path, title, None, profile, "control")
+    assert leaked_title is not None
+    updated_section = tree_ops.resolve(leaked_title.ir, section_path)
+    assert updated_section is not None
+    assert any(child.kind is IRNodeKind.HEADING and child.text == cross_text for child in updated_section.children)
 
 
 def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupported_effects() -> None:

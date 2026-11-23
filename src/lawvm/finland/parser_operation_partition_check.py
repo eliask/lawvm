@@ -126,6 +126,15 @@ from lawvm.finland.parser_operation_partition import (
     ParserOperationExpressionCandidates,
     ParserOperationPartitionProposal,
 )
+from lawvm.finland.sibling_heading_handoff import (
+    CheckedWithheldSiblingHeading,
+    SiblingHeadingInstruction,
+    SiblingHeadingOffer,
+    check_sibling_heading_revision,
+    checked_withheld_sibling_heading,
+    same_act_sibling_headings,
+    source_sibling_pair,
+)
 from lawvm.finland.process_frontend_normalization import (
     FrontendNormalizationCapture,
     FrontendNormalizationResult,
@@ -519,6 +528,10 @@ class ParserOperationPartitionCheckCode(Enum):
     INLINE_ATTACHMENT_PAYLOAD = "inline_attachment_payload"
     WITHHELD_ANNEX_CORRESPONDENCE = "withheld_annex_correspondence"
     WITHHELD_ANNEX_EFFECT = "withheld_annex_effect"
+    SIBLING_HEADING_BINDING = "sibling_heading_binding"
+    SIBLING_HEADING_ANCHOR = "sibling_heading_anchor"
+    SIBLING_HEADING_PAYLOAD = "sibling_heading_payload"
+    WITHHELD_SIBLING_HEADING = "withheld_sibling_heading"
 
 
 @final
@@ -556,6 +569,8 @@ class ParserOperationPartitionDisagreement:
     evidence: ParserOperationPartitionCheckEvidence
     findings: tuple[ParserOperationPartitionCheckFinding, ...]
     checked_withheld_annex_effects: tuple[InlineAttachmentPayloadBinding, ...] = ()
+    checked_withheld_sibling_headings: tuple[CheckedWithheldSiblingHeading, ...] = ()
+    sibling_heading_findings: tuple[ParserOperationPartitionCheckFinding, ...] = ()
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -1534,9 +1549,14 @@ def check_parser_operation_partition(
         raise TypeError("partition proposal must be exactly typed")
     findings: list[ParserOperationPartitionCheckFinding] = []
     checked_withheld: tuple[InlineAttachmentPayloadBinding, ...] = ()
+    checked_siblings: list[CheckedWithheldSiblingHeading] = []
+    sibling_findings: list[ParserOperationPartitionCheckFinding] = []
 
     def reject(code: ParserOperationPartitionCheckCode, subject: str, detail: str) -> None:
         findings.append(ParserOperationPartitionCheckFinding(code=code, subject=subject, detail=detail))
+
+    def sibling_finding(code: ParserOperationPartitionCheckCode, subject: str, detail: str) -> None:
+        sibling_findings.append(ParserOperationPartitionCheckFinding(code=code, subject=subject, detail=detail))
 
     parsed = inputs.parse_result
     stage = inputs.normalization
@@ -1600,6 +1620,8 @@ def check_parser_operation_partition(
             )
         return ParserOperationPartitionDisagreement(
             evidence=evidence, findings=tuple(findings), checked_withheld_annex_effects=checked_withheld,
+            checked_withheld_sibling_headings=tuple(checked_siblings),
+            sibling_heading_findings=tuple(sibling_findings),
         )
 
     if (
@@ -1693,6 +1715,50 @@ def check_parser_operation_partition(
     ):
         raise TypeError("partition guards did not establish exact input species")
     original = original_check.operations
+    placements = same_act_sibling_headings(parsed, original)
+    offers = stage.sibling_heading_offers
+    revision = inputs.source_revision
+    if placements or offers:
+        if (
+            type(offers) is not tuple or len(offers) != len(placements)
+            or any(type(offer) is not SiblingHeadingOffer or type(offer.placement) is not SiblingHeadingInstruction
+                   for offer in offers)
+            or revision is None
+            or not check_sibling_heading_revision(inputs.raw_source_bytes, revision, inputs.affecting_work_id)
+        ):
+            sibling_finding(ParserOperationPartitionCheckCode.SIBLING_HEADING_BINDING, "sibling heading",
+                            "expected one pre-conversion offer per same-act placement in the acquired revision")
+            offers = ()
+            placements = ()
+        for placement, offer in zip(placements, offers, strict=True):
+            instruction = placement.instruction
+            anchor = placement.anchor_insertion.target
+            subject = f"before {anchor}"
+            excerpt = _instruction_excerpt(instruction, parser_evidence)
+            if (
+                offer.source_revision is not revision
+                or offer.placement.instruction is not instruction
+                or offer.placement.order is not placement.order
+            ):
+                sibling_finding(ParserOperationPartitionCheckCode.SIBLING_HEADING_BINDING, subject,
+                                f"offer differs from the acquired placement occurrence or order. {excerpt}")
+            elif offer.placement.anchor_insertion is not placement.anchor_insertion:
+                sibling_finding(ParserOperationPartitionCheckCode.SIBLING_HEADING_ANCHOR, subject,
+                                f"offer does not name the same-act insertion of {anchor}. {excerpt}")
+            else:
+                pair = source_sibling_pair(inputs.raw_source_bytes, anchor)
+                if pair is None:
+                    sibling_finding(ParserOperationPartitionCheckCode.SIBLING_HEADING_BINDING, subject,
+                                    f"no unique chapter and section with an immediately preceding cross-heading. {excerpt}")
+                elif offer.payload != pair.payload:
+                    sibling_finding(ParserOperationPartitionCheckCode.SIBLING_HEADING_PAYLOAD, subject,
+                                    f"expected preceding crossHeading at byte {pair.payload.byte_offset}. {excerpt}")
+                else:
+                    checked_siblings.append(checked_withheld_sibling_heading(offer, pair, inputs.raw_source_bytes))
+                    sibling_finding(ParserOperationPartitionCheckCode.WITHHELD_SIBLING_HEADING, subject,
+                                    f"checked source cross-heading and same-act section insertion; replay withheld. {excerpt}")
+        # Only disagreement() exposes this evidence. The legacy partition still
+        # decides eligibility, so an internal handoff cannot reroute replay.
     annex_originals = tuple(op for op in original if _has_annex_target(op))
     withheld = stage.withheld_annex_effects
     # Check before any whole-source Outside forwarding, including sources
