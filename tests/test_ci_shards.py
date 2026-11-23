@@ -9,6 +9,7 @@ import threading
 import time
 from types import SimpleNamespace
 from pathlib import Path
+from shutil import copyfile
 from typing import Any, cast
 
 import pytest
@@ -215,6 +216,86 @@ def test_test_collection_manifest_cache_round_trips_under_tmp(tmp_path: Path) ->
     assert module.validate_test_collection_manifest(path) == []
     loaded = module.load_test_collection_manifest(path)
     assert loaded.content_sha256 == built.content_sha256
+
+
+def _selection_delta_tree(root: Path, source: str) -> Path:
+    repo = Path(__file__).resolve().parents[1]
+    (root / "scripts").mkdir(parents=True)
+    (root / "tests").mkdir()
+    for name in ("test_shard.py", "ci_baseline_reds.py"):
+        copyfile(repo / "scripts" / name, root / "scripts" / name)
+    copyfile(repo / "conftest.py", root / "conftest.py")
+    (root / "pytest.ini").write_text("[pytest]\nmarkers =\n    slow\n    network\n", encoding="utf-8")
+    (root / "tests" / "test_ci_shards.py").write_text(source, encoding="utf-8")
+    return root
+
+
+def _selection_delta_cli(old: Path, new: Path) -> subprocess.CompletedProcess[str]:
+    script = Path(__file__).resolve().parents[1] / "scripts" / "test_shard.py"
+    return subprocess.run(
+        [sys.executable, str(script), "collection-delta", str(old), str(new), "--shard", "tools_audit_release"],
+        check=False, capture_output=True, text=True, timeout=30,
+    )
+
+
+def test_collection_delta_observes_losses_even_when_file_already_has_a_slow_marker(tmp_path: Path) -> None:
+    source = """\
+import pytest
+
+def test_becomes_slow():
+    raise AssertionError("collection only")
+
+def test_becomes_network():
+    raise AssertionError("collection only")
+
+@pytest.mark.slow
+def test_already_excluded():
+    raise AssertionError("collection only")
+
+def test_neighbor():
+    raise AssertionError("collection only")
+"""
+    marked = (source
+              .replace("def test_becomes_slow", "@pytest.mark.slow\ndef test_becomes_slow")
+              .replace("def test_becomes_network", "@pytest.mark.network\ndef test_becomes_network")
+              .replace("def test_already_excluded", "@pytest.mark.network\ndef test_already_excluded"))
+    old = _selection_delta_tree(tmp_path / "old", source)
+    new = _selection_delta_tree(tmp_path / "new", marked)
+
+    result = _selection_delta_cli(old, new)
+
+    assert result.returncode == 0, result.stderr
+    assert [line for line in result.stdout.splitlines() if line.startswith(("Lost", "Gained"))] == [
+        "Lost from default: tests/test_ci_shards.py::test_becomes_network",
+        "Lost from default: tests/test_ci_shards.py::test_becomes_slow",
+    ]
+    assert "old: shards: tools_audit_release; file resource needs: slow" in result.stdout
+    assert "new: shards: tools_audit_release; file resource needs: network, slow" in result.stdout
+
+
+def test_collection_delta_identical_manifests_with_identical_collection(tmp_path: Path) -> None:
+    source = "def test_example():\n    raise AssertionError('collection only')\n"
+    old = _selection_delta_tree(tmp_path / "old", source)
+    new = _selection_delta_tree(tmp_path / "new", source)
+
+    result = _selection_delta_cli(old, new)
+
+    assert result.returncode == 0, result.stderr
+    assert "Selected for collection: 1 -> 1" in result.stdout
+    assert "No default selection delta." in result.stdout
+
+
+def test_collection_delta_does_not_report_a_loss_on_collection_error(tmp_path: Path) -> None:
+    source = "def test_example():\n    raise AssertionError('collection only')\n"
+    old = _selection_delta_tree(tmp_path / "old", source)
+    new = _selection_delta_tree(tmp_path / "new", "raise RuntimeError('broken test import')\n" + source)
+
+    result = _selection_delta_cli(old, new)
+
+    assert result.returncode == 2
+    assert "Default collection failed" in result.stderr
+    assert "RuntimeError: broken test import" in result.stderr
+    assert not result.stdout
 
 
 def test_test_shard_module_owns_collection_manifest_builder() -> None:

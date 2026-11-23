@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,6 +50,7 @@ TEST_COLLECTION_MANIFEST_SCHEMA = "lawvm.pytest.test_collection_manifest.v1"
 TEST_COLLECTION_MANIFEST_GENERATOR_REVISION = "test-shard-collection-v1"
 # Local/CI cache only — not a git golden. Rebuild from the tree whenever needed;
 # committing this JSON caused large history churn for no ownership gain.
+DEFAULT_SHARD_MARK_EXPRESSION = "not network and not slow"
 TEST_COLLECTION_MANIFEST_PATH = REPO_ROOT / ".tmp" / "test_collection_manifest_v1.json"
 
 # Pytest workers are bounded per shard rather than globally maximized.  The
@@ -5769,7 +5771,7 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
         "-ra",
         *xdist_args,
         "-m",
-        "not network and not slow",
+        DEFAULT_SHARD_MARK_EXPRESSION,
         *(str(TEST_DIR / filename) for filename in filenames),
         *pytest_args,
     ]
@@ -6646,6 +6648,128 @@ def collection_manifest_command(path: Path, *, write: bool, json_output: bool) -
     return 0
 
 
+class TestSelectionError(ValueError):
+    """The default node sets could not be compared."""
+
+
+# Read the post-filter items, independently of the terminal reporter and marker metadata.
+_COLLECT_NODE_IDS = """\
+import json
+from pathlib import Path
+import sys
+import pytest
+
+class Recorder:
+    def pytest_collection_finish(self, session):
+        Path(sys.argv[1]).write_text(json.dumps([item.nodeid for item in session.items]), encoding="utf-8")
+
+raise SystemExit(pytest.main(sys.argv[2:], plugins=[Recorder()]))
+"""
+
+
+def _selection_subprocess(
+    tree: Path, args: list[str], *, stage: str, accepted_codes: tuple[int, ...] = (0,),
+) -> None:
+    env = _native_thread_env()
+    env.pop("PYTEST_ADDOPTS", None)
+    env.update(PYTHONPATH=str(tree / "src"), PYTHONDONTWRITEBYTECODE="1")
+    try:
+        result = subprocess.run(
+            [sys.executable, *args], cwd=tree, env=env,
+            capture_output=True, text=True, timeout=120, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise TestSelectionError(f"{stage} failed in {tree}: {exc}") from exc
+    if result.returncode not in accepted_codes:
+        detail = "\n".join(filter(None, (result.stdout.strip(), result.stderr.strip())))
+        raise TestSelectionError(f"{stage} failed in {tree} (exit {result.returncode}):\n{detail}")
+
+
+def _selection_manifest(tree: Path, scratch: Path) -> dict[str, TestCollectionFile]:
+    path = scratch / TEST_COLLECTION_MANIFEST_PATH.name
+    _selection_subprocess(
+        tree, ["scripts/test_shard.py", "collection-manifest", "--write", "--path", str(path)],
+        stage="Manifest generation",
+    )
+    return {entry.path: entry for entry in load_test_collection_manifest(path).files}
+
+
+def _default_node_ids(tree: Path, files: list[str], scratch: Path) -> set[str]:
+    if not files:
+        return set()
+    output = scratch / "collected.json"
+    _selection_subprocess(
+        tree,
+        ["-c", _COLLECT_NODE_IDS, str(output), "--collect-only", "--rootdir=.",
+         "-o", "addopts=", "-p", "no:xdist", "-p", "no:cacheprovider",
+         "-m", DEFAULT_SHARD_MARK_EXPRESSION, *files],
+        stage="Default collection",
+        accepted_codes=(0, 5),  # pytest exit 5: no tests selected
+    )
+    try:
+        value = json.loads(output.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise TestSelectionError(f"No valid collection record from {tree}: {exc}") from exc
+    if not isinstance(value, list) or not all(isinstance(node, str) for node in value):
+        raise TestSelectionError(f"Invalid node IDs from {tree}")
+    nodes = set(cast(list[str], value))
+    if len(nodes) != len(value) or {node.split("::", 1)[0] for node in nodes} - set(files):
+        raise TestSelectionError(f"Duplicate or out-of-scope node IDs from {tree}")
+    return nodes
+
+
+def _selection_file_label(entry: TestCollectionFile | None) -> str:
+    if entry is None:
+        return "file absent"
+    shards = ", ".join(entry.owner_shards) or "none"
+    needs = ", ".join(entry.resource_needs) or "none"
+    return f"shards: {shards}; file resource needs: {needs}"
+
+
+def collection_delta_command(
+    old_tree: Path, new_tree: Path, *, shard: str | None, files: list[str] | None,
+) -> int:
+    """Compare observed default shard collection under the same marker expression."""
+    old_tree, new_tree = old_tree.resolve(), new_tree.resolve()
+    try:
+        with tempfile.TemporaryDirectory(prefix="lawvm-collection-delta-") as directory:
+            old_scratch, new_scratch = Path(directory) / "old", Path(directory) / "new"
+            old_rows = _selection_manifest(old_tree, old_scratch)
+            new_rows = _selection_manifest(new_tree, new_scratch)
+            if shard is not None:
+                paths = {entry.path for rows in (old_rows, new_rows)
+                         for entry in rows.values() if shard in entry.owner_shards}
+                if not paths:
+                    raise TestSelectionError(f"No files owned by shard {shard!r} in either tree")
+            else:
+                paths = set(files or ())
+                if unknown := sorted(paths - (old_rows.keys() | new_rows.keys())):
+                    raise TestSelectionError(f"Files absent from both manifests: {', '.join(unknown)}")
+            old_files = sorted(path for path in paths if path in old_rows and old_rows[path].owner_shards)
+            new_files = sorted(path for path in paths if path in new_rows and new_rows[path].owner_shards)
+            old_nodes = _default_node_ids(old_tree, old_files, old_scratch)
+            new_nodes = _default_node_ids(new_tree, new_files, new_scratch)
+    except (TestCollectionManifestError, TestSelectionError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    print(f"Old tree: {old_tree}\nNew tree: {new_tree}")
+    print(f"Default marker expression: {DEFAULT_SHARD_MARK_EXPRESSION}")
+    scope = f"shard {shard} in either tree" if shard is not None else "explicit files"
+    print(f"Scope: {scope} ({len(paths)} files); files assigned old/new: {len(old_files)}/{len(new_files)}")
+    print(f"Selected for collection: {len(old_nodes)} -> {len(new_nodes)} (no tests executed)")
+    lost, gained = old_nodes - new_nodes, new_nodes - old_nodes
+    if not (lost or gained):
+        print("No default selection delta.")
+    for change, nodes in (("Lost from default", lost), ("Gained in default", gained)):
+        for node in sorted(nodes):
+            path = node.split("::", 1)[0]
+            print(f"{change}: {node}")
+            print(f"  old: {_selection_file_label(old_rows.get(path))}")
+            print(f"  new: {_selection_file_label(new_rows.get(path))}")
+    return 0
+
+
 def shard_plan(shard: str = "all") -> dict[str, Any]:
     assignments = shard_assignments()
     if shard != "all" and shard not in assignments and shard not in SHARD_GROUPS:
@@ -6941,6 +7065,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     collection_manifest_parser.add_argument("--write", action="store_true")
     collection_manifest_parser.add_argument("--json", action="store_true", dest="json_output")
+    collection_delta_parser = subparsers.add_parser(
+        "collection-delta",
+        help="report default pytest node gains and losses between two local trees (collection only)",
+        description=("Use trusted, stable checkouts and the current uv environment for both trees. "
+                     "Resource needs come from the file-level collection manifests."),
+    )
+    collection_delta_parser.add_argument("old_tree", type=Path)
+    collection_delta_parser.add_argument("new_tree", type=Path)
+    scope = collection_delta_parser.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--shard", help="compare files owned by this concrete shard in either tree")
+    scope.add_argument("--files", nargs="+", help="compare these repo-relative test files")
     timings_parser = subparsers.add_parser("timings")
     timings_parser.add_argument("path")
     timings_parser.add_argument("--json", action="store_true", dest="json_output")
@@ -7025,6 +7160,8 @@ def main(argv: list[str] | None = None) -> int:
             write=args.write,
             json_output=args.json_output,
         )
+    if args.command == "collection-delta":
+        return collection_delta_command(args.old_tree, args.new_tree, shard=args.shard, files=args.files)
     if args.command == "timings":
         return print_timing_balance(
             args.path,
