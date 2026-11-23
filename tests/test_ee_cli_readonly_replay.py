@@ -22,6 +22,7 @@ _ACT_XML = b"""\
   </paragrahv></sisu>
 </oigusakt>
 """
+_ORACLE_XML = _ACT_XML.replace(b"2024-01-01", b"2024-02-01").replace(b"Test Act", b"Test Oracle")
 
 
 @pytest.fixture
@@ -72,34 +73,52 @@ def test_ee_cli_replays_with_writer_lock_unavailable(
         assert payload["divergences"] == []
 
 
-@pytest.mark.skipif(os.name != "posix", reason="Stub curl uses a POSIX executable script")
-@pytest.mark.parametrize("command", ["ops", "explain"])
-def test_ee_cli_caches_fetched_base(
-    tmp_path: Path, archive_path: Path, command: str,
-) -> None:
-    # Resolve the cutoff from a cached oracle, then fetch the missing base in replay.
-    base_url = _RT_ACT_URL.format(_ACT_ID)
-    with Farchive(archive_path) as archive:
-        archive.store(_RT_ACT_URL.format(_ORACLE_ID), _ACT_XML)
-
+def _stub_curl(tmp_path: Path, url: str, response: bytes) -> Path:
     curl = tmp_path / "curl"
+    calls = tmp_path / "curl-calls"
     curl.write_text(
         f"#!{sys.executable}\n"
         "import sys\n"
         "from pathlib import Path\n"
-        f"assert sys.argv[-1] == {base_url!r}, sys.argv[-1]\n"
-        f"Path(sys.argv[sys.argv.index('-o') + 1]).write_bytes({_ACT_XML!r})\n"
-        "Path('curl-served').touch()\n",
+        "with Path('curl-calls').open('a') as log:\n"
+        "    print(sys.argv[-1], file=log)\n"
+        f"assert sys.argv[-1] == {url!r}, sys.argv[-1]\n"
+        f"Path(sys.argv[sys.argv.index('-o') + 1]).write_bytes({response!r})\n",
         encoding="utf-8",
     )
     curl.chmod(0o700)
+    return calls
 
-    run = _run_cli(tmp_path, command, _ORACLE_ID)
-    with Farchive(archive_path, readonly=True) as archive:
-        cached = archive.get(base_url)
-    assert (tmp_path / "curl-served").exists(), (run.stdout, run.stderr)
-    assert (run.returncode, cached) == (0, _ACT_XML), (run.stdout, run.stderr)
-    payload = json.loads(run.stdout)
+
+@pytest.mark.skipif(os.name != "posix", reason="Stub curl uses a POSIX executable script")
+@pytest.mark.parametrize("command", ["ops", "explain"])
+@pytest.mark.parametrize("missing_id", [_ACT_ID, _ORACLE_ID], ids=["base", "oracle"])
+def test_ee_cli_caches_fetched_act(
+    tmp_path: Path, archive_path: Path, command: str, missing_id: str,
+) -> None:
+    missing_url = _RT_ACT_URL.format(missing_id)
+    response = _ACT_XML if missing_id == _ACT_ID else _ORACLE_XML
+    with Farchive(archive_path) as archive:
+        if missing_id == _ACT_ID:
+            archive.store(_RT_ACT_URL.format(_ORACLE_ID), _ORACLE_XML)
+        else:
+            archive.store(_RT_ACT_URL.format(_ACT_ID), _ACT_XML)
+        assert archive.get(missing_url) is None
+
+    calls = _stub_curl(tmp_path, missing_url, response)
+    cold = _run_cli(tmp_path, command, _ORACLE_ID)
+    assert calls.read_text().splitlines() == [missing_url], (cold.stdout, cold.stderr)
+    assert cold.returncode == 0, cold.stderr
+    payload = json.loads(cold.stdout)
     assert (payload["base_id"], payload["oracle_id"], payload["as_of"]) == (
-        _ACT_ID, _ORACLE_ID, "2024-01-01",
+        _ACT_ID, _ORACLE_ID, "2024-02-01",
     )
+    if command == "explain":
+        assert payload["oracle_title"] == "Test Oracle"
+    with Farchive(archive_path, readonly=True) as archive:
+        assert archive.get(missing_url) == response
+
+    warm = _run_cli(tmp_path, command, _ORACLE_ID)
+    assert warm.returncode == 0, warm.stderr
+    assert json.loads(warm.stdout) == payload
+    assert calls.read_text().splitlines() == [missing_url]

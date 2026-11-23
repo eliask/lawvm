@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 
 
 class _ReplayCache:
-    """Start on the cutoff reader and switch handles on the first replay store."""
+    """Use a read-only archive until the first cache store."""
 
     def __init__(self, reader: Farchive, stack: ExitStack) -> None:
         self._archive: Farchive | None = reader
@@ -53,14 +53,14 @@ def replay_ee_diagnostic(
     from lawvm.estonia.replay import replay_ee_to_pit
 
     with ExitStack() as stack:
-        reader = stack.enter_context(open_rt_archive(readonly=True))
+        cache = _ReplayCache(stack.enter_context(open_rt_archive(readonly=True)), stack)
         if not as_of:
-            oracle_xml = fetch_rt_xml(oracle_id, archive=reader)
+            oracle_xml = fetch_rt_xml(oracle_id, archive=cache)
             as_of = extract_effective_date(oracle_xml) or "9999-12-31"
         return replay_ee_to_pit(
             base_id,
             as_of,
-            archive=_ReplayCache(reader, stack),
+            archive=cache,
             oracle_id=oracle_id or None,
             verbose=verbose,
         )
