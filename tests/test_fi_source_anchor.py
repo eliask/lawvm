@@ -47,7 +47,9 @@ from lawvm.finland.frontend_compile import (
     _source_anchor_from_parse_witness,
 )
 from lawvm.finland.helpers import _fi_label_postprocessor
-from lawvm.finland.johtolause.api import prepare_clause_parser_evidence
+from lawvm.finland.johtolause import extract_legal_ops_from_parse_result
+from lawvm.finland.johtolause.api import parse_clause, prepare_clause_parser_evidence
+from lawvm.finland.metadata import _normalize_johtolause_verbs, get_johtolause
 from lawvm.finland.ops import AmendmentOp, ResolvedOp
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
@@ -288,6 +290,106 @@ def test_parse_witness_span_anchor_refuses_ambiguous_or_invalid_projection() -> 
         )
         is None
     )
+
+
+_OPERATIVE_LIST = "8 §:n 3 momentti, 42 §:n 2 momentti ja 57 §"
+_REPEATED_MEMBER = "42 §:n 2 momentti"
+_PROVENANCE = f", sellaisena kuin niistä on {_REPEATED_MEMBER} laissa 321/2020, sekä"
+
+
+def _list_fixture(list_tail: str, *, outside_formula: str = "") -> bytes:
+    return (
+        '<act><preamble><formula name="enactingClause">'
+        '<blockContainer><block name="substitutions">'
+        f'<i>muutetaan</i>\n {list_tail}</block></blockContainer>'
+        '<blockContainer><block name="insertions">'
+        '<i>lisätään</i> 7 §:ään uusi 4 momentti seuraavasti:'
+        '</block></blockContainer></formula></preamble>'
+        f'{outside_formula}</act>'
+    ).encode()
+
+
+def _project_subsection_witness(
+    *, raw: bytes, parser_input: bytes, statute_id: str, op_index: int, section: str, subsection: str,
+) -> SourceAnchor | None:
+    parsed = parse_clause(_normalize_johtolause_verbs(get_johtolause(parser_input)), statute_id=statute_id)
+    op = extract_legal_ops_from_parse_result(parsed)[op_index]
+    assert op.target.path[-2:] == (("section", section), ("subsection", subsection))
+    assert op.parse_witness is not None and op.parse_witness.source_span is not None
+    assert parsed.parser_evidence is not None
+    return _source_anchor_from_parse_witness(
+        source_artifact_id=statute_id, source_bytes=raw,
+        parse_witness=op.parse_witness, parser_evidence=parsed.parser_evidence,
+    )
+
+
+def test_repeated_operative_list_member_projects_its_canonical_occurrence() -> None:
+    tail = _OPERATIVE_LIST + _PROVENANCE
+    # The citation phrase appears on both sides of the operative occurrence.
+    raw = _list_fixture(tail, outside_formula=f"<note>{_REPEATED_MEMBER}</note>").replace(
+        b"<preamble>", f"<note>{_REPEATED_MEMBER}</note><preamble>".encode(),
+    )
+    assert raw.count(_REPEATED_MEMBER.encode()) == 4
+    anchor = _project_subsection_witness(
+        raw=raw, parser_input=raw, statute_id="2020/1", op_index=1, section="42", subsection="2",
+    )
+    prefix = "8 §:n 3 momentti, ".encode()
+    assert anchor is not None
+    assert anchor.byte_offset == raw.index(prefix) + len(prefix)
+    assert raw[anchor.byte_offset:anchor.byte_offset + anchor.byte_len] == _REPEATED_MEMBER.encode()
+
+
+@pytest.mark.parametrize("alteration", ["ambiguous", "wrong-neighbor", "citation-only", "context-in-note"])
+def test_repeated_operative_list_member_refuses_unverified_context(alteration: str) -> None:
+    tail = _OPERATIVE_LIST + _PROVENANCE
+    original = _list_fixture(tail)
+    if alteration == "ambiguous":
+        block = f'<blockContainer><block name="substitutions"><i>muutetaan</i>\n {tail}</block></blockContainer>'.encode()
+        raw = original.replace(block, block + block)
+        assert raw != original
+    elif alteration == "wrong-neighbor":
+        raw = _list_fixture(tail.replace("57 §", "58 §"))
+    elif alteration == "citation-only":
+        # Only the citation contains the exact quote bytes in this artifact.
+        raw = _list_fixture(_OPERATIVE_LIST.replace("42 §:n", "42 <b>§:n</b>") + _PROVENANCE)
+        assert raw.count(_REPEATED_MEMBER.encode()) == 1
+        # Acquire and parse the altered artifact itself; inline markup is flattened.
+        original = raw
+    else:
+        note = f"<note><i>muutetaan</i> {tail}</note>"
+        raw = _list_fixture(tail.replace("57 §", "58 §"), outside_formula=note)
+        assert raw.count(tail.encode()) == 1
+    assert _project_subsection_witness(
+        raw=raw, parser_input=original, statute_id="2020/1", op_index=1, section="42", subsection="2",
+    ) is None
+
+
+def test_repeated_operative_list_member_refuses_a_second_matching_parser_run() -> None:
+    tail = _OPERATIVE_LIST + _PROVENANCE
+    raw = _list_fixture(tail).replace(
+        b"<blockContainer>", f"<p>muutetaan {tail} </p><blockContainer>".encode(), 1,
+    )
+    # The first witness belongs to the formula-level run, not the block below it.
+    assert _project_subsection_witness(
+        raw=raw, parser_input=raw, statute_id="2020/1", op_index=1, section="42", subsection="2",
+    ) is None
+
+
+@pytest.mark.skipif(not _FINLEX_ARCHIVE.exists(), reason="frozen Finlex archive unavailable")
+def test_2021_730_operative_list_member_projects_before_its_citation_repeat() -> None:
+    from lawvm.corpus_store import get_corpus_store
+
+    raw = get_corpus_store(readonly=True).read_source("2021/730")
+    assert raw is not None
+    assert hashlib.sha256(raw).hexdigest() == "3935dfdf3b1678086d658be94a1a9cec2f92a58573bd5a7e5b33b63a9e9dcf9d"
+    anchor = _project_subsection_witness(
+        raw=raw, parser_input=raw, statute_id="2021/730", op_index=3, section="26a", subsection="1",
+    )
+    assert anchor is not None
+    assert anchor.byte_offset == 4175
+    quoted = "26 a §:n 1 momentti".encode()
+    assert raw[anchor.byte_offset:anchor.byte_offset + anchor.byte_len] == raw[4275:4275 + len(quoted)] == quoted
+    assert anchor.quote_hash == "sha256:" + hashlib.sha256(quoted).hexdigest()
 
 
 def test_repeated_clause_can_be_anchored_after_unique_content_context() -> None:

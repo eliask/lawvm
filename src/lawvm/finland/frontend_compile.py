@@ -289,6 +289,8 @@ from lawvm.finland.metadata import (
     _temporary_section_expiry_overrides,
     _parse_section_list_labels,
     _normalize_fi_parse_text,
+    _metadata_is_supported_formula,
+    _metadata_source_xml_path,
     parse_whole_law_validity,
     get_johtolause,
 )
@@ -8389,6 +8391,109 @@ def _amendment_tree_metadata(
     )
 
 
+def _cited_operative_list_context_span(
+    evidence: ClauseParserEvidenceTape, start: int, end: int, clause_text: str,
+) -> tuple[int, int] | None:
+    """Find an interior substitution list member repeated in attached provenance."""
+    tokens = evidence.parser_tokens
+    if (
+        start == 0 or end == len(tokens)
+        or tokens[start - 1].cat not in {"COMMA", "CONJ"}
+        or tokens[end].cat not in {"COMMA", "CONJ"}
+    ):
+        return None
+    head = next(
+        (i for i in range(start - 1, -1, -1) if tokens[i].cat == "VERB" or tokens[i].char_start < 0),
+        None,
+    )
+    if head is None or head + 2 >= start:
+        return None
+    verb = tokens[head]
+    if verb.cat != "VERB" or verb.text != "muutetaan":
+        return None
+    boundary = next(
+        (i for i in range(end, len(tokens)) if tokens[i].cat == "VERB" or tokens[i].char_start < 0),
+        len(tokens),
+    )
+    if not end + 1 < boundary < len(tokens) or tokens[boundary].cat != "PROVENANCE_SPAN":
+        return None
+
+    text = evidence.parser_text
+    after_provenance = next(
+        (token.char_start for token in tokens[boundary + 1:] if token.char_start >= 0),
+        len(text),
+    )
+    if clause_text not in text[tokens[boundary - 1].char_end:after_provenance]:
+        return None
+    # Verify the complete byte run after the verb, including the other members
+    # and the provenance itself. The next parser verb belongs to the next run.
+    context_end = next(
+        (token.char_start for token in tokens[boundary + 1:] if token.cat == "VERB"),
+        len(text),
+    )
+    return tokens[head + 1].char_start, context_end
+
+
+def _source_anchor_for_cited_operative_list(
+    *, source_artifact_id: str, source_bytes: bytes, context_text: str,
+    member_prefix: str, clause_text: str,
+) -> SourceAnchor | None:
+    """Bind the exact context to the text tail of one operative XML verb."""
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandSourceOccurrenceError,
+        extract_xml_physical_spans,
+    )
+
+    context = context_text.encode("utf-8")
+    if context not in source_bytes:
+        return None
+    try:
+        tree = parse_corpus_xml(source_bytes)
+    except etree.XMLSyntaxError:
+        return None
+    formulas = cast(list[etree._Element], tree.xpath("//*[local-name()='formula' and @name='enactingClause']"))
+    if len(formulas) != 1 or not _metadata_is_supported_formula(formulas[0]):
+        return None
+    blocks = cast(list[etree._Element], formulas[0].xpath(
+        "./*[local-name()='blockContainer']/*[local-name()='block' and @name='substitutions']"
+    ))
+    if len(blocks) != 1 or len(blocks[0]) != 1 or (blocks[0].text or "").strip():
+        return None
+    verb = blocks[0][0]
+    if (
+        not isinstance(verb.tag, str) or etree.QName(verb).localname != "i"
+        or len(verb) or (verb.text or "").strip() != "muutetaan"
+        or (verb.tail or "").strip() != context_text
+    ):
+        return None
+    try:
+        spans = extract_xml_physical_spans(
+            source_bytes, xml_paths=frozenset({_metadata_source_xml_path(verb)}),
+        )
+    except FinlandSourceOccurrenceError:
+        return None
+    if len(spans) != 1:
+        return None
+    (span,) = spans
+    tail_start = span.byte_offset + span.byte_len
+    while source_bytes[tail_start:tail_start + 1] in (b" ", b"\t", b"\r", b"\n"):
+        tail_start += 1
+    if not source_bytes.startswith(context, tail_start):
+        return None
+
+    offset = tail_start + len(member_prefix.encode("utf-8"))
+    member = clause_text.encode("utf-8")
+    quote = source_bytes[offset:offset + len(member)]
+    if quote != member:
+        return None
+    return SourceAnchor(
+        source_artifact_id=source_artifact_id,
+        byte_offset=offset,
+        byte_len=len(quote),
+        quote_hash="sha256:" + hashlib.sha256(quote).hexdigest(),
+    )
+
+
 def _source_anchor_from_parse_witness_uncached(
     *,
     source_artifact_id: str,
@@ -8399,17 +8504,12 @@ def _source_anchor_from_parse_witness_uncached(
     """Project one typed parser span onto a unique raw-source byte span.
 
     ``ParseWitness.source_span`` is already owned by the canonical clause
-    parser.  This helper merely maps its token coordinates back to the parser's
-    normalized character tape and asks :func:`compute_source_anchor` to certify
-    the verbatim bytes.  When the clause is repeated, the only recovery is a
-    fixed parser-owned citation context immediately before the witness.  That
-    context is projected from the raw parser token (with its closing citation
-    punctuation removed because the XML citation wrapper owns it) and passed to
-    :func:`compute_source_anchor_after_unique_context`; it is not a raw-text
-    search window.  The helper deliberately refuses missing/sentinel/interior
-    invalid token offsets, out-of-range spans, and ambiguous or non-contiguous
-    source text.  In particular, it must never normalize the raw artifact or
-    invent an anchor across XML markup.
+    parser. Map its token coordinates back to the parser's normalized character
+    tape and verify the exact bytes in the artifact. A list member repeated in
+    its attached provenance first requires an exact operative XML text tail;
+    a unique quote alone could be the citation. Other repeated quotes may use
+    the immediately preceding parser-owned citation context. None of these
+    routes projects an anchor across XML markup.
     """
     if (
         type(source_artifact_id) is not str
@@ -8452,9 +8552,27 @@ def _source_anchor_from_parse_witness_uncached(
         or char_end > len(parser_evidence.parser_text)
     ):
         return None
-    clause_text = parser_evidence.parser_text[char_start:char_end]
+    parser_text = parser_evidence.parser_text
+    clause_text = parser_text[char_start:char_end]
     if not clause_text:
         return None
+    if parse_witness.rule_id == "fi.section_ref" and parser_text.find(clause_text, char_end) >= 0:
+        context_span = _cited_operative_list_context_span(parser_evidence, start, end, clause_text)
+        if context_span is not None:
+            context_start, context_end = context_span
+            if not 0 <= context_start <= char_start < char_end <= context_end <= len(parser_text):
+                return None
+            context_text = parser_text[context_start:context_end].rstrip()
+            if parser_text.find(context_text) != context_start or parser_text.find(context_text, context_start + 1) >= 0:
+                return None
+            # A failed contextual proof cannot fall through to the citation.
+            return _source_anchor_for_cited_operative_list(
+                source_artifact_id=source_artifact_id,
+                source_bytes=source_bytes,
+                context_text=context_text,
+                member_prefix=parser_text[context_start:char_start],
+                clause_text=clause_text,
+            )
     anchor = compute_source_anchor(
         source_artifact_id=source_artifact_id,
         raw_bytes=source_bytes,
