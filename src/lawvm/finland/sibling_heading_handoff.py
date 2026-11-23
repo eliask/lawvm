@@ -35,6 +35,16 @@ class SiblingHeadingInstruction:
     order: InsertOrder
 
 
+def retains_first_lowered_occurrence(before: LegalOperation, after: LegalOperation) -> bool:
+    """Join occurrence custody without requiring unchanged normalized values."""
+    return (
+        before.sequence == after.sequence
+        and before.parse_witness is not None
+        and before.parse_witness is after.parse_witness
+        and before.producer_occurrence_derivation is after.producer_occurrence_derivation
+    )
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SiblingHeadingOffer:
     placement: SiblingHeadingInstruction

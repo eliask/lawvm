@@ -37,6 +37,8 @@ from lawvm.finland.metadata import FinlandOperativeClauseSelection
 from lawvm.finland.sibling_heading_handoff import (
     SiblingHeadingOffer,
     propose_sibling_heading_offers,
+    retains_first_lowered_occurrence,
+    same_act_sibling_headings,
 )
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState
@@ -191,6 +193,18 @@ class ProcessFrontendNormalizationContext:
         findings = phase_result.findings()
         normalized_ops = tuple(phase_result.output)
         original_product = original_legal_operation_products[0]
+        if checked_clause is not None:
+            placements = same_act_sibling_headings(self.parse_result, original_product.operations)
+            if placements:
+                # Offer the sibling in its own lane. Keep the entire first
+                # lowering; the partition must account for every exclusion.
+                normalized_ops = tuple(
+                    op for op in normalized_ops
+                    if op.lo is None or not any(
+                        retains_first_lowered_occurrence(placement.instruction, op.lo)
+                        for placement in placements
+                    )
+                )
         operation_value_roots = tuple(_amendment_op_value_root(op) for op in normalized_ops)
         if capture_out is not None and context is not None:
             capture_out.append(

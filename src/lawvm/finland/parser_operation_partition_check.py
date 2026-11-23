@@ -132,6 +132,7 @@ from lawvm.finland.sibling_heading_handoff import (
     SiblingHeadingOffer,
     check_sibling_heading_revision,
     checked_withheld_sibling_heading,
+    retains_first_lowered_occurrence,
     same_act_sibling_headings,
     source_sibling_pair,
 )
@@ -589,6 +590,8 @@ class ParserOperationOutsideFamilyAgreement:
     original_operations: tuple[LegalOperation, ...]
     normalized_operations: tuple[AmendmentOp, ...]
     normalized_operation_value_roots: tuple[str, ...]
+    checked_withheld_sibling_headings: tuple[CheckedWithheldSiblingHeading, ...] = ()
+    sibling_heading_findings: tuple[ParserOperationPartitionCheckFinding, ...] = ()
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -1556,7 +1559,10 @@ def check_parser_operation_partition(
         findings.append(ParserOperationPartitionCheckFinding(code=code, subject=subject, detail=detail))
 
     def sibling_finding(code: ParserOperationPartitionCheckCode, subject: str, detail: str) -> None:
-        sibling_findings.append(ParserOperationPartitionCheckFinding(code=code, subject=subject, detail=detail))
+        finding = ParserOperationPartitionCheckFinding(code=code, subject=subject, detail=detail)
+        sibling_findings.append(finding)
+        if code is not ParserOperationPartitionCheckCode.WITHHELD_SIBLING_HEADING:
+            findings.append(finding)
 
     parsed = inputs.parse_result
     stage = inputs.normalization
@@ -1757,8 +1763,6 @@ def check_parser_operation_partition(
                     checked_siblings.append(checked_withheld_sibling_heading(offer, pair, inputs.raw_source_bytes))
                     sibling_finding(ParserOperationPartitionCheckCode.WITHHELD_SIBLING_HEADING, subject,
                                     f"checked source cross-heading and same-act section insertion; replay withheld. {excerpt}")
-        # Only disagreement() exposes this evidence. The legacy partition still
-        # decides eligibility, so an internal handoff cannot reroute replay.
     annex_originals = tuple(op for op in original if _has_annex_target(op))
     withheld = stage.withheld_annex_effects
     # Check before any whole-source Outside forwarding, including sources
@@ -2005,12 +2009,48 @@ def check_parser_operation_partition(
     if denominator.unit_count == 0:
         reject(ParserOperationPartitionCheckCode.UNSUPPORTED_TERMINAL, "denominator", "a present source with no units requires an owned benign disposition")
         return disagreement()
+    complete_outside = _complete_all_outside_population(
+        denominator=denominator, receiving=receiving_check, eligibility=eligibility_check, inputs=inputs,
+    )
+    if checked_siblings:
+        if not complete_outside or checked_withheld:
+            reject(ParserOperationPartitionCheckCode.UNSUPPORTED_TERMINAL, "sibling heading",
+                   "sibling withholding requires complete Outside membership with no other withheld effects")
+            return disagreement()
+        withheld_ids = {id(row.offer.placement.instruction) for row in checked_siblings}
+        executable = tuple((index, op) for index, op in enumerate(original) if id(op) not in withheld_ids)
+        if len(withheld_ids) != len(checked_siblings) or len(executable) != len(normalized) or any(
+            type(after.lo) is not LegalOperation or not retains_first_lowered_occurrence(before, after.lo)
+            for (_, before), after in zip(executable, normalized, strict=True)
+        ):
+            reject(ParserOperationPartitionCheckCode.POPULATION, "operations",
+                   "expected one distinct normalized occurrence per original, except each checked sibling heading")
+            return disagreement()
+        # The anchor was checked against the source bytes. Independently check
+        # its executable offer, including every Insert expanded from its witness.
+        anchors = tuple(row.offer.placement.anchor_insertion for row in checked_siblings)
+        for index, ((original_index, before), after) in enumerate(zip(executable, normalized, strict=True)):
+            if before.action is not StructuralAction.INSERT or not any(
+                before.parse_witness == anchor.parse_witness for anchor in anchors
+            ):
+                continue
+            expected = _partition_conversion(inputs, before, parser_evidence, original_index)
+            lo = after.lo
+            if (
+                expected is None or type(lo) is not LegalOperation or lo.payload is not before.payload
+                or captured_roots[index] != _amendment_op_value_root(expected)
+                or not has_captured_operation(index, after)
+            ):
+                reject(ParserOperationPartitionCheckCode.NORMALIZED_OPERATION, f"normalized_operations[{index}]",
+                       f"the sibling anchor's Insert group differs from its checked source occurrence or capture. "
+                       f"{_instruction_excerpt(before, parser_evidence)}")
+        if findings:
+            return disagreement()
+        scope_context_used = True  # The Insert checks consumed producer custody bound to this context.
     # Each Outside predicate forwards the whole ordinary stream. A withheld
-    # source must stay on the blocking path through occurrence checks below.
+    # annex must stay on the blocking path through occurrence checks below.
     if not checked_withheld and (
-        _complete_all_outside_population(
-            denominator=denominator, receiving=receiving_check, eligibility=eligibility_check, inputs=inputs,
-        )
+        complete_outside
         or _outside_only_forward_without_selected_family(
             denominator=denominator, eligibility=eligibility_check, normalized=normalized,
         )
@@ -2026,6 +2066,7 @@ def check_parser_operation_partition(
             if (
                 before.action is StructuralAction.HEADING_REPLACE
                 and before.target.path and before.target.path[-1][0] == "section"
+                and not any(before is row.offer.placement.instruction for row in checked_siblings)
             ):
                 remaining_headings.add(original_index)
             steps = insert_host_steps(before)
@@ -2035,15 +2076,14 @@ def check_parser_operation_partition(
         has_scoped_original = any(
             kind in _PART_CHAPTER_KINDS for op in original for kind, _ in op.target.path
         )
-        normalization_witness_used = False
+        normalization_witness_used = bool(checked_siblings)
         for index, after in enumerate(normalized):
             lo = after.lo
             offered_target = lo.target if lo is not None else None
             offered_scoped = _has_part_chapter_scope(offered_target, after.target_selector)
             matches = tuple(
                 (original_index, before) for original_index, before in original_by_sequence.get(lo.sequence, ())
-                if lo.parse_witness is before.parse_witness
-                and lo.producer_occurrence_derivation is before.producer_occurrence_derivation
+                if retains_first_lowered_occurrence(before, lo)
             ) if (
                 type(lo) is LegalOperation
                 and type(lo.parse_witness) is ParseWitness
@@ -2159,6 +2199,8 @@ def check_parser_operation_partition(
             original_operations=original,
             normalized_operations=normalized,
             normalized_operation_value_roots=captured_roots,
+            checked_withheld_sibling_headings=tuple(checked_siblings),
+            sibling_heading_findings=tuple(sibling_findings),
         )
     if original_check.lowering_diagnostics:
         reject(ParserOperationPartitionCheckCode.ORIGINAL_PRODUCT, "original_product.lowering_diagnostics", "diagnostics require owned correspondence before selected-unit exclusion")

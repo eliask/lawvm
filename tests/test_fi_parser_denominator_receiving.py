@@ -23,7 +23,7 @@ from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.temporal import TemporalEvent, TemporalScope
-from lawvm.core.write_receipt import receipt_address_string
+from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.finland.process_result_builder import (
     FinlandProcessPhaseResult,
     ProcessAmendmentSinks,
@@ -42,6 +42,7 @@ from lawvm.finland import (
     process_pipeline,
 )
 from lawvm.finland.apply_events import ApplyMutationEvent
+from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpResult,
@@ -358,6 +359,7 @@ def _run_process(
     state: ReplayState | None = None,
     parent_source_slot: FinlandParentSourcePlanSlot | None = None,
     normalization_capture_out: list[FrontendNormalizationCapture] | None = None,
+    write_receipts_out: list[WriteReceipt] | None = None,
 ) -> _ProcessRun:
     corpus = get_corpus()
     parent_xml = corpus.read_source(parent_id)
@@ -386,6 +388,7 @@ def _run_process(
         lo_ops_out=legal_operations,
         failed_ops_out=failed_operations,
         mutation_events_out=mutation_events,
+        write_receipts_out=write_receipts_out,
         temporal_events_out=history_temporal_events,
         draft_candidate_accounts_out=draft_candidate_accounts_out,
         draft_candidate_population_qualifications_out=(
@@ -631,6 +634,8 @@ def _with_staged_source_bytes(staged: SourceReadResult, data: bytes) -> SourceRe
         ("cross-heading", ParserOperationPartitionCheckCode.WITHHELD_SIBLING_HEADING),
         ("section 40", ParserOperationPartitionCheckCode.SIBLING_HEADING_ANCHOR),
         ("section title", ParserOperationPartitionCheckCode.SIBLING_HEADING_PAYLOAD),
+        ("missing", ParserOperationPartitionCheckCode.SIBLING_HEADING_BINDING),
+        ("malformed", ParserOperationPartitionCheckCode.SIBLING_HEADING_BINDING),
     ],
 )
 def test_archived_same_act_sibling_heading_is_checked_but_withheld(
@@ -641,6 +646,10 @@ def test_archived_same_act_sibling_heading_is_checked_but_withheld(
     offer_candidates = process_frontend_normalization.propose_sibling_heading_offers
     if variant != "cross-heading":
         def offer_counterexample(*args: Any) -> tuple[SiblingHeadingOffer, ...]:
+            if variant == "missing":
+                return ()
+            if variant == "malformed":
+                return (cast(SiblingHeadingOffer, object()),)
             (offer,) = offer_candidates(*args)
             if variant == "section 40":
                 (section_40,) = [op for op in args[1] if op.action is StructuralAction.INSERT
@@ -664,23 +673,39 @@ def test_archived_same_act_sibling_heading_is_checked_but_withheld(
     def forbid_ordinary_apply(*args: Any, **kwargs: Any) -> ReplayState:
         pytest.fail("the ordinary fold can reach both the facet and implicit section-insert writers")
 
-    monkeypatch.setattr(process_pipeline, "_apply_ops_to_tree_typed", forbid_ordinary_apply)
-    run = _run_process("2019/183", "2009/1599", strict_profile=strict)
+    attempted: list[ResolvedOp] = []
+    apply = process_pipeline._apply_ops_to_tree_typed
+
+    def observe_apply(request: ApplyOpsRequest, sinks: ApplyOpsSinks) -> ReplayState:
+        attempted.extend(request.resolved)
+        return apply(request, sinks)
+
+    if variant != "cross-heading":
+        monkeypatch.setattr(process_pipeline, "_apply_ops_to_tree_typed", forbid_ordinary_apply)
+    else:
+        monkeypatch.setattr(process_pipeline, "_apply_ops_to_tree_typed", observe_apply)
+    receipts: list[WriteReceipt] = []
+    run = _run_process("2019/183", "2009/1599", strict_profile=strict, write_receipts_out=receipts)
     result = run.surface.result
     assert type(result) is FinlandProcessPhaseResult
     (partition,) = result.parser_operation_partition_results
-    assert type(partition) is ParserOperationPartitionDisagreement
+    if variant == "cross-heading":
+        assert type(partition) is ParserOperationOutsideFamilyAgreement, partition.findings
+    else:
+        assert type(partition) is ParserOperationPartitionDisagreement
     (finding,) = partition.sibling_heading_findings
     assert finding.code is expected_code
-    assert finding.subject == "before chapter:6/section:39"
-    assert "39 §:n edelle uusi väliotsikko" in finding.detail
-    assert not run.surface.mutation_events
-    assert not any(("section", "39") in op.target.path for op in run.surface.legal_operations)
+    if variant not in {"missing", "malformed"}:
+        assert finding.subject == "before chapter:6/section:39"
+        assert "39 §:n edelle uusi väliotsikko" in finding.detail
     assert "Purkaminen ja uusrakentaminen" not in irnode_to_text(result.output.ir)
-    assert "ELAB.STRICT_REJECTED_OPERATION" in strict_fail_reasons_from_finding_ledger(
-        strict, compiled_ops=(), canonical_ops=(), failures=(), findings=result.findings(),
-    )
     if variant != "cross-heading":
+        assert not run.surface.mutation_events
+        assert not receipts
+        assert not any(("section", "39") in op.target.path for op in run.surface.legal_operations)
+        assert "ELAB.STRICT_REJECTED_OPERATION" in strict_fail_reasons_from_finding_ledger(
+            strict, compiled_ops=(), canonical_ops=(), failures=(), findings=result.findings(),
+        )
         assert not partition.checked_withheld_sibling_headings
         return
 
@@ -701,6 +726,30 @@ def test_archived_same_act_sibling_heading_is_checked_but_withheld(
     assert checked.chapter.local_name == "chapter" and checked.anchor.local_name == "section"
     assert checked.anchor.xml_path[:-1] == checked.chapter.xml_path == checked.offer.payload.xml_path[:-1]
     assert raw[end:checked.anchor.byte_offset].strip() == b""
+
+    targets = tuple(LegalAddress(path=(("chapter", "6"), ("section", str(n)))) for n in range(38, 46))
+    assert len(partition.normalized_operations) + 1 == len(partition.original_operations) == 20
+    assert partition.normalized_operations is inputs.normalization.ops
+    assert tuple(op.target for op in original[10:18]) == targets
+    assert tuple(op.resolved_target_address for op in attempted if op.resolved_target_address in targets) == targets
+    (attempt,) = [op for op in attempted if op.resolved_target_address == targets[1]]
+    assert attempt.op.op_type is OpType.INSERT
+    assert attempt.cross_ir is None
+    assert not any(op.target_norm == "39" and op.resolved_target_address != targets[1] for op in attempted)
+    assert not any(op.target == original[18].target for op in run.surface.legal_operations)
+    assert any(f.kind == "ELAB.PRECEDING_CROSS_HEADING_UNCLAIMED_CONTEXT" and f.detail["target_norm"] == "39"
+               for f in result.findings())
+    (live_section_path,) = section_paths_for_label(result.output.provision_index, "39")
+    assert live_section_path[-2:] == (("chapter", "6"), ("section", "39"))
+    live_section = tree_ops.resolve(result.output.ir, live_section_path)
+    assert live_section is not None
+    assert "Päätös purkamisesta ja uusrakentamisesta" in irnode_to_text(live_section)
+    canonical_path = (("part", "3"), ("chapter", "6"), ("section", "39"))
+    assert any(receipt.op_id == attempt.op_id and receipt.landed_primary_path == canonical_path
+               for receipt in receipts), (
+        attempt.op_id, live_section_path,
+        [(receipt.op_id, receipt.action, receipt.landed_primary_path) for receipt in receipts],
+    )
 
     # Counterfactual controls on a scratch tree. These are the two writes the
     # ordinary apply boundary just excluded, not a live anchor qualification.
@@ -738,6 +787,67 @@ def test_archived_same_act_sibling_heading_is_checked_but_withheld(
     updated_section = tree_ops.resolve(leaked_title.ir, section_path)
     assert updated_section is not None
     assert any(child.kind is IRNodeKind.HEADING and child.text == cross_text for child in updated_section.children)
+
+
+@pytest.mark.parametrize(("alteration", "subject"), (
+    ("missing member", "operations"),
+    ("retargeted member", "normalized_operations[12]"),
+    ("restored title", "operations"),
+))
+def test_archived_sibling_partition_refuses_changed_executable_offer(
+    monkeypatch: pytest.MonkeyPatch, alteration: str, subject: str,
+) -> None:
+    normalize = ProcessFrontendNormalizationContext.run
+
+    def changed_offer(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+        stage = normalize(self)
+        ops = list(stage.ops)
+        match alteration:
+            case "missing member":
+                del ops[12]
+            case "retargeted member":
+                original = ops[12].lo
+                assert original is not None
+                target = LegalAddress(path=(("chapter", "6"), ("section", "46")))
+                lo = dataclasses.replace(original, target=target)
+                ops[12] = dataclasses.replace(
+                    ops[12], lo=lo, target_selector=TargetSelectorCodecV1.from_legacy(_lo_target_record(lo)),
+                )
+            case "restored title":
+                (offer,) = stage.sibling_heading_offers
+                (title,) = AmendmentOp.from_lo(offer.placement.instruction, 18)
+                ops.insert(18, title)
+            case _:
+                raise AssertionError(alteration)
+        roots = tuple(map(_amendment_op_value_root, ops))
+        # Even a producer that captured the retargeted offer cannot establish
+        # that it corresponds to the independently reconstructed source member.
+        if alteration == "retargeted member":
+            capture_out = self.normalization_capture_out
+            assert capture_out is not None
+            (capture,) = capture_out
+            capture_out[0] = dataclasses.replace(
+                capture, operation_occurrences=tuple(op.lo if op.lo is not None else op for op in ops),
+                operation_value_roots=roots,
+            )
+        return dataclasses.replace(stage, ops=tuple(ops), normalized_operation_value_roots=roots)
+
+    def forbid_apply(*args: Any, **kwargs: Any) -> ReplayState:
+        pytest.fail("replay accepted a mixed or incomplete sibling partition")
+
+    monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", changed_offer)
+    monkeypatch.setattr(process_pipeline, "_apply_ops_to_tree_typed", forbid_apply)
+    run = _run_process("2019/183", "2009/1599", strict_profile=StrictProfile(name="strict"))
+    (partition,) = run.surface.result.parser_operation_partition_results
+    assert type(partition) is ParserOperationPartitionDisagreement
+    (finding,) = partition.findings
+    assert finding.subject == subject
+    assert finding.code is (
+        ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+        if alteration == "retargeted member" else ParserOperationPartitionCheckCode.POPULATION
+    )
+    assert len(partition.checked_withheld_sibling_headings) == 1
+    assert not run.surface.mutation_events
 
 
 def test_archived_composed_enacting_clause_preserves_roles_and_blocks_unsupported_effects() -> None:
