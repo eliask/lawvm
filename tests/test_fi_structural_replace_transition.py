@@ -297,6 +297,88 @@ def _root(tree: IRNode) -> str:
     return ImmutableIRStateSnapshot(exclusively_owned_root=tree).snapshot_root
 
 
+def test_archived_checked_wave_installs_the_written_occurrences(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present")
+    from lawvm.core.phase_result import PhaseResult
+    from lawvm.finland import process_pipeline
+    from lawvm.finland._receipt_path_norm import _qualify_canonical_receipt_storage_path
+    from lawvm.finland.replay_entrypoint import (
+        FinlandParentCompositionReceivingOutcomeRefusal,
+        replay_xml,
+    )
+    from lawvm.finland.replay_request import ReplayXmlRequest
+    from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
+
+    cited_path = (("part", "2"), ("chapter", "4"), ("section", "26a"))
+    written_path = (("part", "2"), ("chapter", "6"), ("section", "56"))
+    inserted: list[IRNode] = []
+    installed: list[tuple[ReplayState, FinlandProcessPhaseResult]] = []
+
+    def observe(
+        request: ProcessAmendmentRequest, sinks: ProcessAmendmentSinks | None = None,
+    ) -> PhaseResult[ReplayState]:
+        result = process_muutoslaki(request, sinks)
+        if request.amendment_id == "2017/590":
+            assert type(result) is FinlandProcessPhaseResult
+            (evidence,) = result.composition_process_evidence
+            (member,) = (
+                member for member in evidence.applied_members
+                if member.write_receipt is not None
+                and member.write_receipt.created_paths == (cited_path,)
+            )
+            assert member.full_tree_after is not None
+            storage = _qualify_canonical_receipt_storage_path(member.full_tree_after, cited_path)
+            assert storage is not None
+            inserted.append(resolve_required(member.full_tree_after, storage))
+        elif request.amendment_id == "2019/236":
+            assert type(result) is FinlandProcessPhaseResult
+            installed.append((request.state, result))
+        return result
+
+    monkeypatch.setattr(process_pipeline, "process_muutoslaki", observe)
+    try:
+        replay_xml(request=ReplayXmlRequest(
+            parent_id="2013/588", as_of="2021-07-31", mode="legal_pit", quiet=True,
+            strict_profile=FINLAND_INGESTION_V1,
+        ))
+    except FinlandParentCompositionReceivingOutcomeRefusal:
+        # The local installation is observable even when parent receiving refuses.
+        pass
+
+    (original,) = inserted
+    ((before, result),) = installed
+    after = result.output
+    path = _qualify_canonical_receipt_storage_path(before.ir, cited_path)
+    assert path is not None
+    assert resolve_required(before.ir, path) is original
+    assert resolve_required(after.ir, path) is original
+
+    (wave,) = result.checked_transition_history_evidence
+    bodies = wave.ingress.transition_bodies
+    assert bodies is not None
+    account = bodies.consumer_result
+    assert type(account) is FinlandStructuralReplaceConsumerAccount
+    assert account.covered_target_paths == (written_path,)
+    (computation,) = bodies.checked_population.population.computations
+    witness = computation.live_witness
+    assert witness is not None and type(computation.result) is TransitionApplied
+    assert witness.audit.audit_status == "clean"
+    assert witness.receipt.declared_footprint == (witness.native_mutation_path,)
+    assert computation.result.outcome.receipt_root == structural_replace_receipt_root(witness.receipt)
+    assert after.ir == account.folded_state.to_ir_node()
+
+    # The section number has the same value, but the enclosing section was
+    # replaced as a unit. That number belongs to the new payload occurrence.
+    number_path = (*witness.native_mutation_path, ("num", ""))
+    old_number = resolve_required(before.ir, number_path)
+    new_number = resolve_required(after.ir, number_path)
+    assert new_number == old_number
+    assert new_number is not old_number
+
+
 @pytest.mark.parametrize(
     ("parent_id", "amendment_id", "stop_before", "as_of", "instant", "path"),
     [

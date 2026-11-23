@@ -1766,7 +1766,10 @@ def _build_finland_structural_replace_transition(
             resolved=resolved_path,
         )
     native_path = native_target.native_path
-    before_tree = before_snapshot.to_ir_node()
+    # The snapshot checks the value; the witnessed write must start from the
+    # captured immutable tree to carry its untouched occurrences forward.
+    assert immediate_state is not None
+    before_tree = immediate_state
     try:
         selected_node = resolve_required(before_tree, native_path)
         selected_snapshot = ImmutableIRStateSnapshot(
@@ -2342,7 +2345,7 @@ def _build_finland_structural_replace_transition(
         detail="admitted Replace structural transition sealed; account evidence is nonauthorizing",
         after_state_root=after_root,
         after_node_count=after_count,
-        next_state=after_snapshot.to_ir_node(),
+        next_state=write.tree,
         receipt_root=receipt_root,
         audit_root=audit_root,
         audit_status=write.audit.audit_status,

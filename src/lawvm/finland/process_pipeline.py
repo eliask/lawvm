@@ -6669,9 +6669,11 @@ def _process_muutoslaki_resolved_body(
                     structural_replace_consumer_account.folded_state.snapshot_root
                     != before_root
                 ):
-                    state = state.with_ir(
-                        structural_replace_consumer_account.folded_state.to_ir_node()
-                    )
+                    # The consumer check bound this fold's snapshot to the
+                    # agreed account. Install the witnessed tree itself so
+                    # disjoint occurrences survive the copy-on-write wave.
+                    assert fold_state is not None
+                    state = state.with_ir(fold_state)
                 else:
                     # Benign no-write fold: keep serving revision unchanged.
                     # Selected-family ops were already excluded by partition.
