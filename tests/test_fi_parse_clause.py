@@ -1930,6 +1930,31 @@ def test_parse_clause_owns_item_scoped_target_version_construction() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("amendment_id", "affected_id", "section", "construction"),
+    [
+        # 87 §:ään … uusi 5 momentti: the preceding §3 item list is a sibling.
+        pytest.param("2023/497", "2013/588", "87", TargetVersionConstruction.GENERIC, id="section-host"),
+        # 4 §:n 2 kohtaan … uusi i alakohta: the illative host is item 2.
+        pytest.param("2014/692", "2013/870", "4", TargetVersionConstruction.ITEM_SCOPED, id="item-host"),
+    ],
+)
+def test_archived_insert_citation_follows_the_illative_host(
+    amendment_id: str, affected_id: str, section: str, construction: TargetVersionConstruction,
+) -> None:
+    from lawvm.core.xml_parse import parse_corpus_xml
+    from lawvm.finland.corpus import get_corpus
+    from lawvm.finland.metadata import get_johtolause_from_tree
+
+    source = get_corpus().read_source(amendment_id)
+    assert source is not None
+    clause = get_johtolause_from_tree(parse_corpus_xml(source))
+    result = parse_clause(clause, statute_id=affected_id)
+
+    [binding] = [binding for binding in result.target_version_bindings if binding.target_labels == (section,)]
+    assert binding.construction is construction
+
+
 def test_parse_clause_preserves_plural_chain_and_subsection_bindings() -> None:
     result = parse_clause(
         "muutetaan Finanssivalvonnasta annetun lain (878/2008) 65 b § ja "
