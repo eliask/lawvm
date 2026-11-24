@@ -1774,6 +1774,101 @@ def test_archived_section_host_insert_checks_cited_version_provenance(
         assert block.blocking and not run.surface.mutation_events
 
 
+@pytest.mark.parametrize(("alteration", "diagnostic"), (
+    (None, None),
+    ("wrong-citation", "differs from the checked Insert section citation"),
+    ("ambiguous-citation", "differs from the checked section host"),
+    ("wrong-host", "differs from the checked section host"),
+    ("dependency", "differs from the checked section host"),
+    ("date", "differs from the checked section host"),
+))
+def test_archived_single_citation_insert_requires_exact_correspondence(
+    monkeypatch: pytest.MonkeyPatch, alteration: str | None, diagnostic: str | None,
+) -> None:
+    from lawvm.core.ir import TargetVersionDependency
+    from lawvm.finland import parser_operation_partition_check
+    from lawvm.finland.johtolause.lexicon import Token
+    from lawvm.finland.johtolause.surface_model import SurfaceTargetVersionBinding
+    from lawvm.finland.source_language import FI_TARGET_VERSION_BINDING_RULE_ID
+
+    target = LegalAddress(path=(
+        ("part", "1"), ("chapter", "1"), ("section", "3"), ("subsection", "1"), ("item", "27a"),
+    ))
+    apply = process_pipeline._apply_ops_to_tree_typed
+    apply_requests: list[ApplyOpsRequest] = []
+
+    def observe_apply(request: ApplyOpsRequest, sinks: ApplyOpsSinks) -> ReplayState:
+        apply_requests.append(request)
+        return apply(request, sinks)
+
+    monkeypatch.setattr(process_pipeline, "_apply_ops_to_tree_typed", observe_apply)
+    if alteration == "ambiguous-citation":
+        extract = parser_operation_partition_check.extract_target_version_bindings
+
+        def ambiguous(tokens: list[Token]) -> tuple[SurfaceTargetVersionBinding, ...]:
+            bindings = extract(tokens)
+            (section_citation,) = (binding for binding in bindings if "3" in binding.target_labels)
+            # Supply a second typed binding at the independent receiver. Leave the
+            # archived acquisition and its original, singleton offer untouched.
+            return (*bindings, dataclasses.replace(
+                section_citation, cited_statute_id="2017/590", cited_statute_chain=("2017/590",),
+            ))
+
+        monkeypatch.setattr(parser_operation_partition_check, "extract_target_version_bindings", ambiguous)
+    elif alteration is not None:
+        normalize = ProcessFrontendNormalizationContext.run
+
+        def alter(self: ProcessFrontendNormalizationContext) -> FrontendNormalizationResult:
+            stage = normalize(self)
+            offered = copy.copy(stage.ops[8])
+            lo = offered.lo
+            assert lo is not None and lo.target == target and lo.source is not None
+            assert offered.target_version_statute_id == "2014/1430" and lo.target_version_dependency is None
+            if alteration == "wrong-citation":
+                offered.target_version_statute_id = "2017/590"
+            elif alteration == "wrong-host":
+                offered.lo = dataclasses.replace(lo, target=LegalAddress(path=(("part", "2"), *target.path[1:])))
+                offered.target_selector = TargetSelectorCodecV1.from_legacy(_lo_target_record(offered.lo))
+            elif alteration == "dependency":
+                offered.lo = dataclasses.replace(lo, target_version_dependency=TargetVersionDependency(
+                    source_statute_id="2014/1430", target=LegalAddress(path=target.path[:3]),
+                    rule_id=FI_TARGET_VERSION_BINDING_RULE_ID, source_span=(1, 2),
+                ))
+            else:
+                assert alteration == "date"
+                offered.lo = dataclasses.replace(lo, source=dataclasses.replace(lo.source, effective="2019-02-02"))
+            ops = (*stage.ops[:8], offered, *stage.ops[9:])
+            return dataclasses.replace(
+                stage, ops=ops, normalized_operation_value_roots=tuple(_amendment_op_value_root(op) for op in ops),
+            )
+
+        monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", alter)
+
+    run = _run_process("2019/108", "2013/588")
+    (receiving,) = run.receiving
+    assert type(receiving) is FinlandParserDenominatorReceivingAgreement
+    assert type(run.surface.result) is FinlandProcessPhaseResult
+    (partition,) = run.surface.result.parser_operation_partition_results
+    if diagnostic is None:
+        assert type(partition) is ParserOperationOutsideFamilyAgreement
+        offered = partition.normalized_operations[8]
+        lo = offered.lo
+        assert lo is not None and lo.action is StructuralAction.INSERT and lo.target == target
+        assert offered.target_version_statute_id == "2014/1430" and lo.target_version_dependency is None
+        assert lo.source is not None and lo.source.effective == "2019-02-01"
+        (request,) = apply_requests
+        assert any(op is offered for op in request.ops)
+        assert any(resolved.op_id == "op_8" for resolved in request.resolved)
+    else:
+        assert type(partition) is ParserOperationPartitionDisagreement
+        (finding,) = partition.findings
+        assert finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+        assert finding.subject == "normalized_operations[8]" and diagnostic in finding.detail
+        (block,) = (f for f in run.surface.result.findings() if f.stage == "parser_operation_partition")
+        assert block.blocking and block.detail["strict_disposition"] == "block"
+        assert not apply_requests and not run.surface.legal_operations and not run.surface.mutation_events
+
+
 @pytest.mark.usefixtures("part_chapter_insert_host")
 def test_strict_outside_dispatch_blocks_missing_insert_after_normalization_capture(
     monkeypatch: pytest.MonkeyPatch,

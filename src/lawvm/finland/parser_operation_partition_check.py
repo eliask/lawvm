@@ -1319,11 +1319,11 @@ def _binds_checked_source_revision(
     )
 
 
-def _checked_insert_chain_citation(
+def _checked_insert_section_citation(
     before: LegalOperation,
     inputs: ParserOperationPartitionInputs,
 ) -> str | None:
-    """Prove a section-wide predecessor chain from the already checked acquisition."""
+    """Prove the source-last citation of a unique section-wide predecessor binding."""
     section = _norm_num_token(before.target.path[0][1])
     tokens = prepare_clause_parser_evidence(inputs.acquired_clause_text).raw_tokens
     bindings = tuple(
@@ -1335,7 +1335,7 @@ def _checked_insert_chain_citation(
         return None
     (binding,) = bindings
     if (
-        len(binding.cited_statute_chain) < 2
+        not binding.cited_statute_chain
         or binding.target_subsection_labels
         or binding.language is not TargetVersionLanguage.UNSPECIFIED
         or binding.construction is not TargetVersionConstruction.GENERIC
@@ -1995,7 +1995,7 @@ def check_parser_operation_partition(
             after.target_version_statute_id is not None
             and after.target_version_statute_id != expected.target_version_statute_id
         ):
-            cited_id = _checked_insert_chain_citation(before, inputs)
+            cited_id = _checked_insert_section_citation(before, inputs)
             if cited_id is not None:
                 if after.target_version_statute_id != cited_id:
                     return "the offered predecessor citation differs from the checked Insert section citation"
