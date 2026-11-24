@@ -690,7 +690,9 @@ def test_archived_same_act_sibling_heading_is_checked_but_withheld(
     assert type(result) is FinlandProcessPhaseResult
     (partition,) = result.parser_operation_partition_results
     if variant == "cross-heading":
-        assert type(partition) is ParserOperationOutsideFamilyAgreement, partition.findings
+        assert type(partition) is ParserOperationOutsideFamilyAgreement, (
+            partition.findings if type(partition) is ParserOperationPartitionDisagreement else type(partition)
+        )
     else:
         assert type(partition) is ParserOperationPartitionDisagreement
     (finding,) = partition.sibling_heading_findings
@@ -699,7 +701,7 @@ def test_archived_same_act_sibling_heading_is_checked_but_withheld(
         assert finding.subject == "before chapter:6/section:39"
         assert "39 §:n edelle uusi väliotsikko" in finding.detail
     assert "Purkaminen ja uusrakentaminen" not in irnode_to_text(result.output.ir)
-    if variant != "cross-heading":
+    if type(partition) is ParserOperationPartitionDisagreement:
         assert not run.surface.mutation_events
         assert not receipts
         assert not any(("section", "39") in op.target.path for op in run.surface.legal_operations)
@@ -838,7 +840,9 @@ def test_archived_sibling_partition_refuses_changed_executable_offer(
     monkeypatch.setattr(ProcessFrontendNormalizationContext, "run", changed_offer)
     monkeypatch.setattr(process_pipeline, "_apply_ops_to_tree_typed", forbid_apply)
     run = _run_process("2019/183", "2009/1599", strict_profile=StrictProfile(name="strict"))
-    (partition,) = run.surface.result.parser_operation_partition_results
+    result = run.surface.result
+    assert type(result) is FinlandProcessPhaseResult
+    (partition,) = result.parser_operation_partition_results
     assert type(partition) is ParserOperationPartitionDisagreement
     (finding,) = partition.findings
     assert finding.subject == subject
