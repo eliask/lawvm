@@ -9,6 +9,7 @@ frontiers before lowering amendment Acts.
 
 import json
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 from collections.abc import Mapping
@@ -168,6 +169,10 @@ def diff_source_documents(
     )
 
 
+class NZVersionDiffInputError(RuntimeError):
+    """The requested pair of archived XML witnesses could not be selected."""
+
+
 def diff_archived_versions(
     *,
     db_path: Path,
@@ -175,28 +180,36 @@ def diff_archived_versions(
     before_version_id: str = "",
     after_version_id: str = "",
 ) -> NZVersionDiff:
+    for side, version_id in (("before", before_version_id), ("after", after_version_id)):
+        if version_id and version_id.rpartition("_en_")[0] != work_id:
+            raise NZVersionDiffInputError(f"{side} version {version_id!r} does not belong to work {work_id!r}")
+
     archive = open_farchive(db_path)
     try:
         if not after_version_id:
             after_version_id, after_locator = latest_xml_locator_for_work(archive, work_id)
         else:
             after_locator = _xml_locator_for_version(archive, after_version_id)
+        after_bytes = archive.get(after_locator) if after_locator else None
+        if after_bytes is None:
+            if not after_version_id:
+                raise NZVersionDiffInputError(f"no archived XML version for work {work_id!r}")
+            raise NZVersionDiffInputError(f"after XML version {after_version_id!r} is not archived")
+
         if not before_version_id:
-            before_version_id, before_locator = _previous_xml_version_for_work(
-                archive,
-                work_id=work_id,
-                after_version_id=after_version_id,
-            )
+            previous = previous_archived_xml_version_for_work(archive, work_id=work_id, after_version_id=after_version_id)
+            if previous is None:
+                raise NZVersionDiffInputError(
+                    f"no earlier archived XML version for {after_version_id!r}; use --list-versions to inspect the archive"
+                )
+            before_version_id, before_locator = previous.version_id, previous.xml_locator
         else:
             before_locator = _xml_locator_for_version(archive, before_version_id)
         before_bytes = archive.get(before_locator) if before_locator else None
-        after_bytes = archive.get(after_locator) if after_locator else None
+        if before_bytes is None:
+            raise NZVersionDiffInputError(f"before XML version {before_version_id!r} is not archived")
     finally:
         archive.close()
-    if not before_version_id or not before_locator or before_bytes is None:
-        raise RuntimeError("before XML version is not archived")
-    if not after_version_id or not after_locator or after_bytes is None:
-        raise RuntimeError("after XML version is not archived")
     return diff_source_documents(
         parse_nz_source_document(before_bytes, xml_locator=before_locator, version_id=before_version_id),
         parse_nz_source_document(after_bytes, xml_locator=after_locator, version_id=after_version_id),
@@ -250,42 +263,21 @@ def _diff_change(correspondence: NZSourceNodeCorrespondence) -> NZNodeChange | N
     return None
 
 
-def _previous_xml_version_for_work(
-    archive: Any,
-    *,
-    work_id: str,
-    after_version_id: str,
-) -> tuple[str, str]:
-    previous = previous_archived_xml_version_for_work(
-        archive,
-        work_id=work_id,
-        after_version_id=after_version_id,
-    )
-    if previous is None:
-        return "", ""
-    return previous.version_id, previous.xml_locator
-
-
 def previous_archived_xml_version_for_work(
     archive: Any,
     *,
     work_id: str,
     after_version_id: str,
 ) -> NZArchivedVersion | None:
-    """Return the preceding archived XML witness for a version.
+    """Return the preceding archived XML witness, if the named version has one.
 
     This uses archive version inventory order only. It is not a legal temporal
     precedence rule and must not be treated as amendment-effect proof.
     """
-
     versions = archived_xml_versions_for_work(archive, work_id)
-    if not versions:
-        return None
-    for index, version in enumerate(versions):
-        if version.version_id == after_version_id and index + 1 < len(versions):
-            return versions[index + 1]
-    if len(versions) > 1:
-        return versions[1]
+    for after, before in pairwise(versions):
+        if after.version_id == after_version_id:
+            return before
     return None
 
 
@@ -469,12 +461,15 @@ def main(args: Any) -> None:
             print(f"... {len(versions) - args.limit} more")
         return
 
-    diff = diff_archived_versions(
-        db_path=Path(args.db),
-        work_id=args.work_id,
-        before_version_id=args.before_version_id or "",
-        after_version_id=args.after_version_id or "",
-    )
+    try:
+        diff = diff_archived_versions(
+            db_path=Path(args.db),
+            work_id=args.work_id,
+            before_version_id=args.before_version_id or "",
+            after_version_id=args.after_version_id or "",
+        )
+    except NZVersionDiffInputError as exc:
+        raise SystemExit(f"nz-corpus version-diff: {exc}") from exc
     if args.json:
         print(json.dumps(diff.to_jsonable(), ensure_ascii=False, indent=2))
         return

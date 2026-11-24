@@ -1,4 +1,11 @@
 import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from lawvm.corpus_store import resolve_farchive_path
+from lawvm.runtime_frame_reserve import cli_main
 
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.new_zealand.version_diff import (
@@ -168,6 +175,10 @@ def test_previous_archived_xml_version_for_work_uses_inventory_order() -> None:
 
     assert previous is not None
     assert previous.version_id == older
+    assert previous_archived_xml_version_for_work(archive, work_id=work_id, after_version_id=older) is None
+    assert previous_archived_xml_version_for_work(
+        archive, work_id=work_id, after_version_id="act_public_1957_87_en_2025-01-01"
+    ) is None
 
 
 def test_archived_xml_version_date_window_is_source_version_bracket_only() -> None:
@@ -314,3 +325,57 @@ def test_nz_version_diff_cli_parse_list_versions() -> None:
     assert args.list_versions is True
     assert args.version_date == "2025-06-01"
     assert args.change_window is True
+
+
+@pytest.fixture
+def nz_archive_path() -> Path:
+    path, _ = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")
+    if not path.exists():
+        pytest.skip("NZ farchive is not available")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("version_args", "diagnostic"),
+    [
+        (("--after-version-id", "act_public_2005_87_en_2007-09-03"), "no earlier archived XML version"),
+        (("--after-version-id", "act_public_2005_87_en_2016-01-01"), "after XML version .* is not archived"),
+        (
+            ("--before-version-id", "act_public_2009_38_en_2012-02-13", "--after-version-id", "act_public_2005_87_en_2017-03-01"),
+            "before version .* does not belong to",
+        ),
+        (("--after-version-id", "act_public_2009_38_en_2012-02-13"), "after version .* does not belong to"),
+    ],
+    ids=["oldest", "missing-after", "foreign-before", "foreign-after"],
+)
+def test_nz_version_diff_cli_rejects_unbound_pair(
+    nz_archive_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    version_args: tuple[str, ...],
+    diagnostic: str,
+) -> None:
+    monkeypatch.setattr(sys, "argv", [
+        "lawvm", "nz-corpus", "version-diff", "--db", str(nz_archive_path),
+        "--work-id", "act_public_2005_87", "--json", *version_args,
+    ])
+
+    with pytest.raises(SystemExit, match=diagnostic):
+        cli_main()
+    assert capsys.readouterr().out == ""
+
+
+def test_nz_version_diff_cli_uses_predecessor_of_explicit_nonlatest_version(
+    nz_archive_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys, "argv", [
+        "lawvm", "nz-corpus", "version-diff", "--db", str(nz_archive_path),
+        "--work-id", "act_public_2005_87", "--json", "--after-version-id", "act_public_2005_87_en_2017-03-01",
+    ])
+
+    cli_main()
+
+    summary = json.loads(capsys.readouterr().out)["summary"]
+    assert summary["before_version_id"] == "act_public_2005_87_en_2007-09-03"
+    assert summary["after_version_id"] == "act_public_2005_87_en_2017-03-01"
+    assert summary["change_counts"]["changed"] > 0
