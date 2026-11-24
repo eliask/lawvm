@@ -1930,6 +1930,38 @@ def test_parse_clause_owns_item_scoped_target_version_construction() -> None:
     )
 
 
+def test_insert_citation_binds_only_the_immediate_subsection_host() -> None:
+    from lawvm.finland.frontend_compile import (
+        _attach_target_version_selectors,
+        extract_johtolause_legal_ops_from_parse_result,
+    )
+    from lawvm.finland.ops import AmendmentOp
+
+    result = parse_clause(
+        "lisätään 5 §:n 1 momenttiin uusi 2 kohta, 6 a §:n 3 momenttiin, "
+        "sellaisena kuin se on osaksi laissa 123/2019, uusi 4 kohta ja "
+        "6 a §:n 2 momenttiin uusi 7 kohta seuraavasti:"
+    )
+    [binding] = result.target_version_bindings
+    assert binding.construction is TargetVersionConstruction.GENERIC
+    assert binding.target_labels == ("6a",)
+    assert binding.target_subsection_labels == ("3",)
+    ops = [
+        op
+        for index, lo in enumerate(extract_johtolause_legal_ops_from_parse_result(result))
+        for op in AmendmentOp.from_lo(lo, index)
+    ]
+    bound, findings = _attach_target_version_selectors(
+        ops, parse_result=result, amendment_id="2020/57", source_language_witness=None,
+    )
+    assert not findings
+    assert {str(op.lo.target): op.target_version_statute_id for op in bound if op.lo is not None} == {
+        "section:5/subsection:1/item:2": None,
+        "section:6a/subsection:3/item:4": "2019/123",
+        "section:6a/subsection:2/item:7": None,
+    }
+
+
 @pytest.mark.parametrize(
     ("amendment_id", "affected_id", "section", "construction"),
     [

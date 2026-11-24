@@ -587,9 +587,23 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
                 )
                 target_subsection_labels = ()
             anaphoric = not target_labels
+            subsection_insert_host = False
             if anaphoric:
                 target_labels = _previous_section_labels_for_provenance(tokens, target_end)
-                target_subsection_labels = ()
+                subsection_insert_host = (
+                    len(target_labels) == 1
+                    and span_end < n and tokens[span_end].cat == "UUSI"
+                    and target_end >= 4
+                    and tokens[target_end - 3].cat == "PYKALA"
+                    and tokens[target_end - 3].case == "GEN"
+                    and tokens[target_end - 2].cat == "NUM"
+                    and tokens[target_end - 1].cat == "MOMENTTI"
+                    and tokens[target_end - 1].case == "ILL"
+                )
+                # In “N §:n K momenttiin, sellaisena kuin se on …, uusi …”,
+                # the citation belongs to K, not an item in an earlier sibling.
+                if subsection_insert_host:
+                    target_subsection_labels = (tokens[target_end - 2].text,)
             if target_labels:
                 cited_statute_chain = tuple(
                     _normalize_cited_statute_id(tokens[chain_index].text)
@@ -603,7 +617,11 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
                             labels_start,
                             cite_index,
                         ),
-                        construction=target_version_construction(target_end, anaphoric=anaphoric),
+                        construction=(
+                            TargetVersionConstruction.GENERIC
+                            if subsection_insert_host
+                            else target_version_construction(target_end, anaphoric=anaphoric)
+                        ),
                         witness=SurfaceWitness(
                             rule_id=FI_TARGET_VERSION_BINDING_RULE_ID,
                             source_span=(labels_start, cite_index + 1),
