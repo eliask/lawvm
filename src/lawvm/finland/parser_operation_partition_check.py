@@ -1320,13 +1320,14 @@ def _binds_checked_source_revision(
     )
 
 
-def _checked_insert_citation(
+def _checked_insert_host_citation(
     before: LegalOperation,
     tape: ClauseParserEvidenceTape,
     *,
     amendment_id: str,
-) -> str | None:
-    """Read a unique predecessor binding inside the first-lowered Add occurrence."""
+    section_host: LegalAddress,
+) -> TargetVersionDependency | None:
+    """Reconstruct the predecessor citation inside the first-lowered Add occurrence."""
     witness = before.parse_witness
     if witness is None or witness.source_span is None:
         return None
@@ -1346,7 +1347,13 @@ def _checked_insert_citation(
     last = tape.parser_tokens[end - 1].char_end
     if not 0 <= first < last <= len(tape.parser_text):
         return None
-    tokens = [token for token in tape.raw_tokens if first <= token.char_start < token.char_end <= last]
+    raw_window = [
+        (index, token) for index, token in enumerate(tape.raw_tokens)
+        if first <= token.char_start < token.char_end <= last
+    ]
+    if not raw_window or raw_window[-1][0] - raw_window[0][0] + 1 != len(raw_window):
+        return None
+    tokens = [token for _, token in raw_window]
     bindings = extract_target_version_bindings(tokens)
     if len(bindings) != 1:
         return None
@@ -1360,10 +1367,10 @@ def _checked_insert_citation(
         or binding.construction is not TargetVersionConstruction.GENERIC
     ):
         return None
-    span = binding.witness.source_span if binding.witness is not None else None
-    if span is None:
+    witness = binding.witness
+    if witness is None or witness.source_span is None:
         return None
-    cite_start, cite_end = span
+    cite_start, cite_end = witness.source_span
     # An anaphor qualifies the immediately preceding illative host. An explicit
     # target inside the provenance can be less precise in the general scanner's
     # result, so it cannot prove this relation even if its section label matches.
@@ -1385,7 +1392,18 @@ def _checked_insert_citation(
         or binding.target_subsection_labels != (_norm_num_token(path[1][1]),)
     ):
         return None
-    return _canonical_target_version_statute_id(binding.cited_statute_chain[-1], amendment_id=amendment_id)
+    cited_id = _canonical_target_version_statute_id(binding.cited_statute_chain[-1], amendment_id=amendment_id)
+    if cited_id is None:
+        return None
+    # The extractor used an occurrence-local window; the dependency uses
+    # half-open indices into the whole raw tape.
+    raw_start = raw_window[0][0]
+    return TargetVersionDependency(
+        source_statute_id=cited_id,
+        target=section_host,
+        rule_id=witness.rule_id,
+        source_span=(raw_start + cite_start, raw_start + cite_end),
+    )
 
 
 def _heading_normalization_disagreement(
@@ -2040,18 +2058,27 @@ def check_parser_operation_partition(
             return "the Insert evidence does not bind the checked clause and acquired revision"
         if proven_scope is None:
             return "the original Insert has no unique section host in the immutable base and live input"
-        if (
+        dependency_changed = lo.target_version_dependency != expected_lo.target_version_dependency
+        if dependency_changed and tuple(kind for kind, _ in before.target.path) != ("section", "subsection"):
+            return "the Insert offer differs from the checked section host, target, selector or operation"
+        if dependency_changed or (
             after.target_version_statute_id is not None
             and after.target_version_statute_id != expected.target_version_statute_id
         ):
             tape = checked_insert_citation_tape()
-            cited_id = _checked_insert_citation(before, tape, amendment_id=inputs.affecting_work_id) if tape else None
-            if cited_id is None:
+            citation = _checked_insert_host_citation(
+                before, tape, amendment_id=inputs.affecting_work_id,
+                section_host=LegalAddress(path=(*proven_scope, before.target.path[0])),
+            ) if tape is not None else None
+            if citation is None:
                 return "the offered predecessor citation has no unique binding on the checked Insert occurrence"
-            if after.target_version_statute_id != cited_id:
+            if after.target_version_statute_id != citation.source_statute_id:
                 return "the offered predecessor citation differs from the checked Insert occurrence citation"
-            # The scalar citation proves provenance only. Compare the LO dependency and date unchanged.
-            expected = replace(expected, target_version_statute_id=cited_id)
+            if dependency_changed:
+                if lo.target_version_dependency != citation:
+                    return "the offered predecessor dependency differs from the checked Insert occurrence citation and section host"
+                expected_lo = replace(expected_lo, target_version_dependency=citation)
+            expected = replace(expected, lo=expected_lo, target_version_statute_id=citation.source_statute_id)
         admitted = _admit_named_chapter_scope_enrichment(
             expected=expected,
             expected_lo=expected_lo,

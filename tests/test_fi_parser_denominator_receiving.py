@@ -1717,7 +1717,7 @@ def test_outside_forwarding_checks_full_insert_host_with_caller_capture(monkeypa
 @pytest.mark.parametrize(("alteration", "diagnostic"), (
     (None, None),
     ("wrong-host", "differs from the checked section host"),
-    ("wrong-citation", "differs from the checked Insert section citation"),
+    ("wrong-citation", "differs from the checked Insert occurrence citation"),
 ))
 def test_archived_section_host_insert_checks_cited_version_provenance(
     monkeypatch: pytest.MonkeyPatch, alteration: str | None, diagnostic: str | None,
@@ -1776,8 +1776,8 @@ def test_archived_section_host_insert_checks_cited_version_provenance(
 
 @pytest.mark.parametrize(("alteration", "diagnostic"), (
     (None, None),
-    ("wrong-citation", "differs from the checked Insert section citation"),
-    ("ambiguous-citation", "differs from the checked section host"),
+    ("wrong-citation", "differs from the checked Insert occurrence citation"),
+    ("ambiguous-citation", "has no unique binding on the checked Insert occurrence"),
     ("wrong-host", "differs from the checked section host"),
     ("dependency", "differs from the checked section host"),
     ("date", "differs from the checked section host"),

@@ -374,6 +374,99 @@ def test_2025_933_strict_insert_refuses_other_citation_bindings(
     assert block.detail["rule_id"] == "fi.parser_operation_partition.v1"
 
 
+@pytest.mark.parametrize("alteration", ["honest", "occurrence", "host", "dependency-host", "predecessor", "span"])
+def test_2025_1383_insert_dependency_binds_to_exact_source_and_host(
+    monkeypatch: pytest.MonkeyPatch, alteration: str,
+) -> None:
+    from hashlib import sha256
+
+    from lawvm.core.ir import TargetVersionDependency
+    from lawvm.finland.corpus import get_corpus
+    from lawvm.finland.parser_operation_partition import ParserOperationPartitionProposal, propose_parser_operation_partition
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        ParserOperationPartitionCheckCode,
+        ParserOperationPartitionDisagreement,
+        ParserOperationPartitionInputs,
+        ParserOperationPartitionResult,
+    )
+    from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
+    from tests.test_fi_parser_denominator_eligibility import _farchive_available, _run_process
+
+    if not _farchive_available():
+        pytest.skip("configured archive required for 2025/1383")
+
+    raw = get_corpus().read_source("2025/1383")
+    assert raw is not None
+    assert sha256(raw).hexdigest() == "c148956ea58740ed747070fb17c375352427641cd9ab8974aedf53b962385079"
+    host = LegalAddress(path=(("part", "2"), ("chapter", "4"), ("section", "19")))
+    wrong_host = LegalAddress(path=(("part", "3"), *host.path[1:]))
+    dependency = TargetVersionDependency(
+        source_statute_id="2025/933", target=host, rule_id="fi.target_version_binding", source_span=(8, 18),
+    )
+    check = process_pipeline.check_parser_operation_partition
+
+    def check_offer(
+        *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal,
+        producer_capture: FrontendNormalizationCapture | None,
+    ) -> ParserOperationPartitionResult:
+        normalization = inputs.normalization
+        renumber, offer = normalization.ops
+        lo = offer.lo
+        assert lo is not None and lo.action is StructuralAction.INSERT and lo.parse_witness is not None
+        assert lo.target == LegalAddress(path=(*host.path, ("subsection", "3")))
+        assert lo.target_version_dependency == dependency and offer.target_version_statute_id == "2025/933"
+        if alteration == "honest":
+            return check(inputs=inputs, proposal=proposal, producer_capture=producer_capture)
+
+        if alteration == "occurrence":
+            changed_lo = replace(lo, parse_witness=replace(lo.parse_witness))
+        elif alteration == "host":
+            changed_lo = replace(lo, target=LegalAddress(path=(*wrong_host.path, lo.target.path[-1])))
+        else:
+            changed_dependency = {
+                "dependency-host": replace(dependency, target=wrong_host),
+                "predecessor": replace(dependency, source_statute_id="2025/201"),
+                "span": replace(dependency, source_span=(9, 18)),
+            }[alteration]
+            changed_lo = replace(lo, target_version_dependency=changed_dependency)
+        changed = replace(
+            offer, lo=changed_lo, target_selector=TargetSelectorCodecV1.from_legacy(_lo_target_record(changed_lo)),
+        )
+        ops = (renumber, changed)
+        roots = (normalization.normalized_operation_value_roots[0], frontend_compile._amendment_op_value_root(changed))
+        assert producer_capture is not None
+        # Let the altered normalization attest to its own value, not to its source correspondence.
+        capture = replace(
+            producer_capture, operation_occurrences=(producer_capture.operation_occurrences[0], changed_lo),
+            operation_value_roots=roots,
+        )
+        inputs = replace(inputs, normalization_capture=capture, normalization=replace(
+            normalization, ops=ops, normalized_operation_value_roots=roots,
+        ))
+        proposal = propose_parser_operation_partition(
+            parse_result=inputs.parse_result, original_product=normalization.original_legal_operation_product,
+            normalized_operations=ops,
+        )
+        return check(inputs=inputs, proposal=proposal, producer_capture=capture)
+
+    monkeypatch.setattr(process_pipeline, "check_parser_operation_partition", check_offer)
+    run = _run_process("2025/1383", "2013/588")
+    assert type(run.result) is FinlandProcessPhaseResult
+    [partition] = run.result.parser_operation_partition_results
+    if alteration == "honest":
+        assert type(partition) is ParserOperationOutsideFamilyAgreement, partition
+        assert not partition.authorizes_mutation
+    else:
+        assert type(partition) is ParserOperationPartitionDisagreement
+        assert (ParserOperationPartitionCheckCode.NORMALIZED_OPERATION, "normalized_operations[1]") in {
+            (finding.code, finding.subject) for finding in partition.findings
+        }
+        assert run.result.output.revision == 0
+        [block] = [finding for finding in run.result.findings() if finding.stage == "parser_operation_partition"]
+        assert block.kind == "ELAB.STRICT_REJECTED_OPERATION" and block.blocking
+
+
 @pytest.mark.parametrize("alteration", ["honest", "wrong-host", "wrong-citation"])
 def test_2023_497_insert_checks_section_host_and_citation(
     monkeypatch: pytest.MonkeyPatch, alteration: str,
