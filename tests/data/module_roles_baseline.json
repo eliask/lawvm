@@ -6,9 +6,9 @@
     "test_only_live": 86
   },
   "replay_counts": {
-    "exercised": 241,
+    "exercised": 242,
     "cold": 417,
-    "in_scope": 658
+    "in_scope": 659
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -637,7 +637,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 468,
+    "module_count": 469,
     "post_snapshot_cold_additions": {
       "lawvm.finland.selected_legal_state_projection": {
         "reason": "Added 2026-11-15 as the public selected-value projection owner shared by replay_products and the CLI. replay-all does not call the projection; the tools layer does.",
@@ -801,6 +801,12 @@
         "coverage_command": "systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=0 bash /tmp/native_tip_8g.sh .venv/bin/python -m coverage run --data-file=/tmp/native_v3_final.coverage --source=lawvm.finland.sparse_source_lo_transport,lawvm.finland.sparse_emission_projection -m pytest -n 0 -q tests/test_fi_sparse_source_lo_transport.py tests/test_fi_sparse_emission_projection.py tests/test_fi_unassigned_sparse_emission.py tests/test_core_timeline_projected_sparse.py tests/test_fi_sparse_projection_commitments.py",
         "coverage_artifact_sha256": "4ac0b5cc929eb5fc92094623c6be21de072a4711ab2e251e43e12626936ccb08",
         "added_on": "2026-10-21"
+      },
+      "lawvm.finland.sibling_heading_handoff": {
+        "reason": "Measured through the production single-amendment process for archived 2019/183 against 2009/1599 in legal_pit mode. Both focused tests executed offer construction and checked withholding; the coverage is targeted, not from the pinned full-corpus census.",
+        "coverage_command": "mkdir -p .tmp && printf '[run]\\ndynamic_context = test_function\\n' > .tmp/fi-sibling-heading-coverage.ini && LAWVM_TRANSPARENT_CACHE_ONLY=1 uv run --frozen --offline coverage run --rcfile=.tmp/fi-sibling-heading-coverage.ini --data-file=.tmp/fi-sibling-heading.coverage --include='*/sibling_heading_handoff.py' -m pytest -n 0 -v tests/test_fi_parser_denominator_receiving.py::test_archived_same_act_sibling_heading_is_checked_but_withheld tests/test_fi_parser_denominator_receiving.py::test_archived_sibling_partition_refuses_changed_executable_offer",
+        "coverage_artifact_sha256": "a245a8a061c6193cd98caa0edd4cc2d94cf6689fbba793150bcc973cef9259a8",
+        "added_on": "2026-11-24"
       }
     },
     "refresh_command": "Run eight disjoint single-process coverage shards: UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-coverage-final-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-final-combined; emit /tmp/lawvm-replay-coverage-final.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
@@ -1364,6 +1370,7 @@
     "lawvm.finland.section_resolver": false,
     "lawvm.finland.section_text_extractor": false,
     "lawvm.finland.selected_legal_state_projection": false,
+    "lawvm.finland.sibling_heading_handoff": true,
     "lawvm.finland.source_adjudication": true,
     "lawvm.finland.source_compilation_plan": false,
     "lawvm.finland.source_compilation_plan.amendment_vertical_unavailable": false,
