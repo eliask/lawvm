@@ -11,6 +11,7 @@ import json
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 from collections.abc import Mapping
 
@@ -148,24 +149,44 @@ class NZVersionDiff:
         }
 
 
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _NZVersionDiffProjection:
+    diff: NZVersionDiff
+    # Links terminal rows to their own source occurrence, not to the other capture.
+    ambiguous_by_row: Mapping[int, NZSourceNodeCorrespondence]
+
+
 def diff_source_documents(
     before: NZSourceDocument,
     after: NZSourceDocument,
 ) -> NZVersionDiff:
+    return _project_source_diff(before, after).diff
+
+
+def _project_source_diff(
+    before: NZSourceDocument,
+    after: NZSourceDocument,
+) -> _NZVersionDiffProjection:
     correspondences = correspond_nz_source_documents(before, after)
     changes: list[NZNodeChange] = []
+    ambiguous_by_row: dict[int, NZSourceNodeCorrespondence] = {}
     for correspondence in correspondences:
         change = _diff_change(correspondence)
         if change is not None:
+            if correspondence.pairing == "ambiguous":
+                ambiguous_by_row[len(changes)] = correspondence
             changes.append(change)
-    return NZVersionDiff(
-        before_version_id=before.version_id,
-        after_version_id=after.version_id,
-        before_xml_locator=before.xml_locator,
-        after_xml_locator=after.xml_locator,
-        changes=tuple(changes),
-        order_inverted=any(item.order_inverted for item in correspondences),
-        correspondence_complete=all(item.pairing != "ambiguous" for item in correspondences),
+    return _NZVersionDiffProjection(
+        diff=NZVersionDiff(
+            before_version_id=before.version_id,
+            after_version_id=after.version_id,
+            before_xml_locator=before.xml_locator,
+            after_xml_locator=after.xml_locator,
+            changes=tuple(changes),
+            order_inverted=any(item.order_inverted for item in correspondences),
+            correspondence_complete=all(item.pairing != "ambiguous" for item in correspondences),
+        ),
+        ambiguous_by_row=MappingProxyType(ambiguous_by_row),
     )
 
 
@@ -180,6 +201,21 @@ def diff_archived_versions(
     before_version_id: str = "",
     after_version_id: str = "",
 ) -> NZVersionDiff:
+    return _project_archived_diff(
+        db_path=db_path,
+        work_id=work_id,
+        before_version_id=before_version_id,
+        after_version_id=after_version_id,
+    ).diff
+
+
+def _project_archived_diff(
+    *,
+    db_path: Path,
+    work_id: str,
+    before_version_id: str,
+    after_version_id: str,
+) -> _NZVersionDiffProjection:
     for side, version_id in (("before", before_version_id), ("after", after_version_id)):
         if version_id and version_id.rpartition("_en_")[0] != work_id:
             raise NZVersionDiffInputError(f"{side} version {version_id!r} does not belong to work {work_id!r}")
@@ -210,7 +246,7 @@ def diff_archived_versions(
             raise NZVersionDiffInputError(f"before XML version {before_version_id!r} is not archived")
     finally:
         archive.close()
-    return diff_source_documents(
+    return _project_source_diff(
         parse_nz_source_document(before_bytes, xml_locator=before_locator, version_id=before_version_id),
         parse_nz_source_document(after_bytes, xml_locator=after_locator, version_id=after_version_id),
     )
@@ -462,7 +498,7 @@ def main(args: Any) -> None:
         return
 
     try:
-        diff = diff_archived_versions(
+        projection = _project_archived_diff(
             db_path=Path(args.db),
             work_id=args.work_id,
             before_version_id=args.before_version_id or "",
@@ -470,6 +506,7 @@ def main(args: Any) -> None:
         )
     except NZVersionDiffInputError as exc:
         raise SystemExit(f"nz-corpus version-diff: {exc}") from exc
+    diff = projection.diff
     if args.json:
         print(json.dumps(diff.to_jsonable(), ensure_ascii=False, indent=2))
         return
@@ -480,10 +517,17 @@ def main(args: Any) -> None:
         f"correspondence_complete={diff.correspondence_complete} "
         f"order_inverted={diff.order_inverted}"
     )
-    for change in diff.changes[: args.limit]:
-        print(
+    for index, change in enumerate(diff.changes[: args.limit]):
+        row = (
             f"{change.change_type}\t{'/'.join(change.path)}\t"
             f"{change.before_heading or '-'} -> {change.after_heading or '-'}"
         )
+        witness = projection.ambiguous_by_row.get(index)
+        if witness is not None:
+            if witness.left is not None:
+                row += f"\tbefore_xml_path={witness.left.xml_path}"
+            elif witness.right is not None:
+                row += f"\tafter_xml_path={witness.right.xml_path}"
+        print(row)
     if len(diff.changes) > args.limit:
         print(f"... {len(diff.changes) - args.limit} more")

@@ -28,6 +28,9 @@ class _FakeArchive:
         prefix = pattern[:-1] if pattern.endswith("%") else pattern
         return sorted(locator for locator in self.rows if locator.startswith(prefix))
 
+    def close(self) -> None:
+        pass
+
 
 def test_diff_source_documents_reports_added_removed_changed_nodes() -> None:
     before_xml = b"""\
@@ -379,3 +382,71 @@ def test_nz_version_diff_cli_uses_predecessor_of_explicit_nonlatest_version(
     assert summary["before_version_id"] == "act_public_2005_87_en_2007-09-03"
     assert summary["after_version_id"] == "act_public_2005_87_en_2017-03-01"
     assert summary["change_counts"]["changed"] > 0
+
+
+def test_nz_version_diff_cli_keeps_ambiguity_on_its_own_side(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    work_id = "act_public_1957_87"
+    before = f"{work_id}_en_2025-04-05"
+    after = f"{work_id}_en_2026-04-05"
+    before_xml = b"""<act><body>
+      <prov id="known"><label>1</label><heading>Old</heading></prov>
+      <prov><label>1</label><heading>First</heading></prov>
+      <prov><label>1</label><heading>Second</heading></prov>
+    </body></act>"""
+    after_xml = b"""<act><body>
+      <prov><label>1</label><heading>Second</heading></prov>
+      <prov id="known"><label>1</label><heading>New</heading></prov>
+      <prov><label>1</label><heading>First</heading></prov>
+    </body></act>"""
+    captures = {}
+    for version, xml in ((before, before_xml), (after, after_xml)):
+        locator = f"https://www.legislation.govt.nz/act/public/1957/87/en/{version.rsplit('_', 1)[1]}.xml"
+        captures[f"https://api.legislation.govt.nz/v0/versions/{version}/"] = json.dumps(
+            {"version_id": version, "formats": [{"type": "xml", "url": locator}]},
+        ).encode()
+        captures[locator] = xml
+    monkeypatch.setattr("lawvm.new_zealand.version_diff.open_farchive", lambda _: _FakeArchive(captures))
+    monkeypatch.setattr(sys, "argv", [
+        "lawvm", "nz-corpus", "version-diff", "--work-id", work_id,
+        "--before-version-id", before, "--after-version-id", after,
+    ])
+
+    cli_main()
+
+    _, *rows = capsys.readouterr().out.splitlines()
+    assert set(rows) == {
+        "changed\tprov:1\tOld -> New",
+        "ambiguous\tprov:1\tFirst -> -\tbefore_xml_path=/act/body/prov[2]",
+        "ambiguous\tprov:1\tSecond -> -\tbefore_xml_path=/act/body/prov[3]",
+        "ambiguous\tprov:1\t- -> Second\tafter_xml_path=/act/body/prov[1]",
+        "ambiguous\tprov:1\t- -> First\tafter_xml_path=/act/body/prov[3]",
+    }
+
+
+def test_nz_version_diff_cli_locates_ambiguous_schedule_payloads(
+    nz_archive_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys, "argv", [
+        "lawvm", "nz-corpus", "version-diff", "--db", str(nz_archive_path),
+        "--work-id", "act_public_2005_87", "--limit", "250",
+        "--before-version-id", "act_public_2005_87_en_2007-09-03",
+        "--after-version-id", "act_public_2005_87_en_2017-03-01",
+    ])
+
+    cli_main()
+
+    summary, *rows = capsys.readouterr().out.splitlines()
+    assert "correspondence_complete=False" in summary
+    # These two in-capture locations name quotes under the authored headings for
+    # clause 17 and clause 27(1), respectively. Neither quote has its own XML id.
+    quotes = [row for row in rows if row.startswith("ambiguous\tschedule:1/subprov:1A\t")]
+    assert len(quotes) == 4
+    assert {row.split("\t")[-1] for row in quotes} == {
+        f"{side}_xml_path=/act/schedule.group/schedule[1]/schedule.misc/para[{paragraph}]/amend/subprov[{child}]"
+        for side in ("before", "after")
+        for paragraph, child in ((16, 1), (22, 2))
+    }
+    schedule, = [row for row in rows if row.startswith("changed\tschedule:1\t")]
+    assert "xml_path=" not in schedule
