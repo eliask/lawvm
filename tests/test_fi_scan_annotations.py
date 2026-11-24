@@ -793,6 +793,22 @@ def test_extract_target_version_bindings_plural_chain_and_subsection_targets() -
     ]
 
 
+def test_insert_host_citation_does_not_inherit_an_earlier_item_target() -> None:
+    from lawvm.finland.source_language import TargetVersionConstruction
+
+    tokens = tokenize(
+        "lisätään 4 §:ään, sellaisena kuin se on laissa 18/2020, uusi 2 kohta, "
+        "8 a §:ään, sellaisena kuin se on osaksi laeissa 31/2018 ja 42/2021, "
+        "uusi 3 momentti seuraavasti:"
+    )
+    first, second = extract_target_version_bindings(tokens)
+    assert first.target_labels == ("4",)
+    assert second.target_labels == ("8a",)
+    assert second.construction is TargetVersionConstruction.GENERIC
+    assert second.target_subsection_labels == ()
+    assert second.cited_statute_chain == ("2018/31", "2021/42")
+
+
 def test_target_version_binding_does_not_absorb_earlier_numbers_or_sections() -> None:
     tokens = tokenize(
         "muutetaan 1 §:n 2 momentti, 2 §:n 1 momentti ja 6 §:n 2 momentin "

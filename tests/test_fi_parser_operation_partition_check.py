@@ -222,10 +222,84 @@ def test_2023_497_descendant_scope_at_operation_partition(
         finding.subject for finding in result.findings
         if finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
     }
-    # This act also has an Insert disagreement. Qualify only these replacements.
     assert subjects & {f"normalized_operations[{index}]" for index in expected} == (
         {"normalized_operations[31]"} if wrong_scope_offer else set()
     ), result.findings
+
+
+@pytest.mark.parametrize("alteration", ["honest", "wrong-host", "wrong-citation"])
+def test_2023_497_insert_checks_section_host_and_citation(
+    monkeypatch: pytest.MonkeyPatch, alteration: str,
+) -> None:
+    from lawvm.finland.parser_operation_partition import (
+        ParserOperationPartitionProposal,
+        propose_parser_operation_partition,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        ParserOperationPartitionCheckCode,
+        ParserOperationPartitionDisagreement,
+        ParserOperationPartitionInputs,
+        ParserOperationPartitionResult,
+    )
+    from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
+    from tests.test_fi_parser_denominator_eligibility import _run_process
+
+    check = process_pipeline.check_parser_operation_partition
+    target = LegalAddress(path=(("part", "5"), ("chapter", "13"), ("section", "87"), ("subsection", "5")))
+    index = 72
+
+    def check_offer(
+        *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal,
+        producer_capture: FrontendNormalizationCapture | None,
+    ) -> ParserOperationPartitionResult:
+        normalization = inputs.normalization
+        offer = normalization.ops[index]
+        assert offer.lo is not None and offer.lo.target == target
+        assert offer.lo.action is StructuralAction.INSERT
+        assert offer.target_version_statute_id == "2022/695" and offer.lo.target_version_dependency is None
+        if alteration != "honest":
+            if alteration == "wrong-host":
+                wrong = replace(offer.lo, target=replace(target, path=(("part", "3"), *target.path[1:])))
+                changed = replace(
+                    offer, lo=wrong, target_selector=TargetSelectorCodecV1.from_legacy(_lo_target_record(wrong)),
+                )
+            else:
+                # This act is cited, but it is not the source-last citation.
+                changed = replace(offer, target_version_statute_id="2019/108")
+            ops = (*normalization.ops[:index], changed, *normalization.ops[index + 1:])
+            roots = normalization.normalized_operation_value_roots
+            roots = (*roots[:index], frontend_compile._amendment_op_value_root(changed), *roots[index + 1:])
+            inputs = replace(inputs, normalization=replace(
+                normalization, ops=ops, normalized_operation_value_roots=roots,
+            ))
+            proposal = propose_parser_operation_partition(
+                parse_result=inputs.parse_result,
+                original_product=normalization.original_legal_operation_product,
+                normalized_operations=ops,
+            )
+        return check(inputs=inputs, proposal=proposal, producer_capture=producer_capture)
+
+    monkeypatch.setattr(process_pipeline, "check_parser_operation_partition", check_offer)
+    run = _run_process("2023/497", "2013/588")
+    assert type(run.result) is FinlandProcessPhaseResult
+    (partition,) = run.result.parser_operation_partition_results
+    if alteration == "honest":
+        assert type(partition) is ParserOperationOutsideFamilyAgreement, type(partition).__name__
+        assert partition.normalized_operations[index].target_version_statute_id == "2022/695"
+        return
+
+    assert type(partition) is ParserOperationPartitionDisagreement
+    (finding,) = partition.findings
+    assert finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+    assert finding.subject == "normalized_operations[72]"
+    if alteration == "wrong-host":
+        assert "differs from the checked section host" in finding.detail
+    else:
+        assert "differs from the checked Insert section citation" in finding.detail
+    (block,) = (finding for finding in run.result.findings() if finding.stage == "parser_operation_partition")
+    assert block.kind == "ELAB.STRICT_REJECTED_OPERATION" and block.blocking
+    assert block.detail["rule_id"] == "fi.parser_operation_partition.v1"
 
 
 def test_real_non_section_outside_residual_preserves_ordinary_insert(

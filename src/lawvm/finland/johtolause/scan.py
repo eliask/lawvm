@@ -473,11 +473,8 @@ def _target_version_subsection_target(
     return (section_label,), tuple(subsections)
 
 
-def _previous_section_labels_for_provenance(tokens: list[Token], provenance_start: int) -> tuple[str, ...]:
-    """Return the immediately preceding section batch for a provenance anaphor."""
-    end = provenance_start
-    while end > 0 and tokens[end - 1].cat == "COMMA":
-        end -= 1
+def _previous_section_labels_for_provenance(tokens: list[Token], end: int) -> tuple[str, ...]:
+    """Return the section batch ending before the provenance separator."""
     if end <= 0:
         return ()
 
@@ -512,15 +509,22 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
         TargetVersionConstruction,
     )
 
-    def target_version_construction(provenance_index: int) -> TargetVersionConstruction:
+    def target_version_construction(target_end: int, *, anaphoric: bool) -> TargetVersionConstruction:
         """Classify the structural target immediately owning a provenance cue."""
 
-        start = provenance_index - 1
+        if anaphoric and target_end > 0:
+            host = tokens[target_end - 1]
+            if host.cat == "PYKALA" and host.case == "ILL":
+                # An explicit section host starts a new insertion target. A
+                # preceding sibling's item list does not qualify its citation.
+                return TargetVersionConstruction.GENERIC
+
+        start = target_end - 1
         while start >= 0 and tokens[start].cat not in {"VERB", "END"}:
             start -= 1
         if any(
             token.cat == "KOHTA"
-            for token in tokens[start + 1 : provenance_index]
+            for token in tokens[start + 1 : target_end]
         ):
             return TargetVersionConstruction.ITEM_SCOPED
         return TargetVersionConstruction.GENERIC
@@ -553,6 +557,10 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
             j += 1
         span_end = j
 
+        target_end = i
+        while target_end > 0 and tokens[target_end - 1].cat == "COMMA":
+            target_end -= 1
+
         k = i + 1
         while k < span_end:
             labels_start = k
@@ -578,8 +586,9 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
                     k,
                 )
                 target_subsection_labels = ()
-            if not target_labels:
-                target_labels = _previous_section_labels_for_provenance(tokens, i)
+            anaphoric = not target_labels
+            if anaphoric:
+                target_labels = _previous_section_labels_for_provenance(tokens, target_end)
                 target_subsection_labels = ()
             if target_labels:
                 cited_statute_chain = tuple(
@@ -594,7 +603,7 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
                             labels_start,
                             cite_index,
                         ),
-                        construction=target_version_construction(i),
+                        construction=target_version_construction(target_end, anaphoric=anaphoric),
                         witness=SurfaceWitness(
                             rule_id=FI_TARGET_VERSION_BINDING_RULE_ID,
                             source_span=(labels_start, cite_index + 1),
