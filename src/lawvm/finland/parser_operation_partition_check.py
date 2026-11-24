@@ -8,6 +8,7 @@ import hashlib
 from copy import copy
 from dataclasses import dataclass, replace
 from enum import Enum
+from functools import cache
 from typing import TYPE_CHECKING, ClassVar, cast, final
 
 from lawvm.core.clause_ast import ClauseAstLoweringDiagnostic
@@ -1319,31 +1320,72 @@ def _binds_checked_source_revision(
     )
 
 
-def _checked_insert_section_citation(
+def _checked_insert_citation(
     before: LegalOperation,
-    inputs: ParserOperationPartitionInputs,
+    tape: ClauseParserEvidenceTape,
+    *,
+    amendment_id: str,
 ) -> str | None:
-    """Prove the source-last citation of a unique section-wide predecessor binding."""
-    section = _norm_num_token(before.target.path[0][1])
-    tokens = prepare_clause_parser_evidence(inputs.acquired_clause_text).raw_tokens
-    bindings = tuple(
-        binding
-        for binding in extract_target_version_bindings(tokens)
-        if section in binding.target_labels
-    )
+    """Read a unique predecessor binding inside the first-lowered Add occurrence."""
+    witness = before.parse_witness
+    if witness is None or witness.source_span is None:
+        return None
+    start, end = witness.source_span
+    if not 0 < start < end <= len(tape.parser_tokens):
+        return None
+    governor = next((
+        token for token in reversed(tape.parser_tokens[:start])
+        if token.cat in {"VERB", "END", "END_SENTINEL_SPAN"}
+    ), None)
+    if governor is None or governor.verb_code is not SourceVerb.LISATA:
+        return None
+
+    # The parser collapses the provenance into a synthetic token with no offsets.
+    # The physical endpoints of the exact Add still bracket the source citation.
+    first = tape.parser_tokens[start].char_start
+    last = tape.parser_tokens[end - 1].char_end
+    if not 0 <= first < last <= len(tape.parser_text):
+        return None
+    tokens = [token for token in tape.raw_tokens if first <= token.char_start < token.char_end <= last]
+    bindings = extract_target_version_bindings(tokens)
     if len(bindings) != 1:
         return None
     (binding,) = bindings
+    path = before.target.path
     if (
-        not binding.cited_statute_chain
-        or binding.target_subsection_labels
+        binding.target_labels != (_norm_num_token(path[0][1]),)
+        or not binding.cited_statute_chain
+        or len(binding.cited_statute_chain) != sum(token.cat == "CITE" for token in tokens)
         or binding.language is not TargetVersionLanguage.UNSPECIFIED
         or binding.construction is not TargetVersionConstruction.GENERIC
     ):
         return None
-    return _canonical_target_version_statute_id(
-        binding.cited_statute_chain[-1], amendment_id=inputs.affecting_work_id,
-    )
+    span = binding.witness.source_span if binding.witness is not None else None
+    if span is None:
+        return None
+    cite_start, cite_end = span
+    # An anaphor qualifies the immediately preceding illative host. An explicit
+    # target inside the provenance can be less precise in the general scanner's
+    # result, so it cannot prove this relation even if its section label matches.
+    if (
+        cite_start < 2 or tokens[cite_start - 1].cat != "PROV"
+        or any(token.cat not in {"WORD", "CITE", "PUNCT", "COMMA", "CONJ"} for token in tokens[cite_start:cite_end])
+    ):
+        return None
+    host = next((token for token in reversed(tokens[:cite_start - 1]) if token.cat != "COMMA"), None)
+    child = next((token for token in tokens[cite_end:] if token.cat != "COMMA"), None)
+    if host is None or host.case != "ILL" or child is None or child.cat != "UUSI":
+        return None
+    if host.cat == "PYKALA":
+        if binding.target_subsection_labels:
+            return None
+    elif (
+        host.cat != "MOMENTTI"
+        or tuple(kind for kind, _ in path) != ("section", "subsection", "item")
+        or binding.target_subsection_labels != (_norm_num_token(path[1][1]),)
+    ):
+        return None
+    return _canonical_target_version_statute_id(binding.cited_statute_chain[-1], amendment_id=amendment_id)
 
 
 def _heading_normalization_disagreement(
@@ -1967,6 +2009,13 @@ def check_parser_operation_partition(
             or any(step.kind == "part" for step in (*after.target_selector.scope.path, *after.target_selector.relative_path))
         )
 
+    @cache
+    def checked_insert_citation_tape() -> ClauseParserEvidenceTape | None:
+        tape = prepare_clause_parser_evidence(inputs.acquired_clause_text)
+        if tape.parser_text != parser_evidence.parser_text or tape.parser_tokens != parser_evidence.parser_tokens:
+            return None
+        return tape
+
     def insert_host_disagreement(
         original_index: int, before: LegalOperation, after: AmendmentOp,
         proven_scope: tuple[tuple[str, str], ...] | None,
@@ -1995,13 +2044,14 @@ def check_parser_operation_partition(
             after.target_version_statute_id is not None
             and after.target_version_statute_id != expected.target_version_statute_id
         ):
-            cited_id = _checked_insert_section_citation(before, inputs)
-            if cited_id is not None:
-                if after.target_version_statute_id != cited_id:
-                    return "the offered predecessor citation differs from the checked Insert section citation"
-                # The scalar citation establishes provenance only. The existing
-                # comparison still refuses any change to the LO dependency or date.
-                expected = replace(expected, target_version_statute_id=cited_id)
+            tape = checked_insert_citation_tape()
+            cited_id = _checked_insert_citation(before, tape, amendment_id=inputs.affecting_work_id) if tape else None
+            if cited_id is None:
+                return "the offered predecessor citation has no unique binding on the checked Insert occurrence"
+            if after.target_version_statute_id != cited_id:
+                return "the offered predecessor citation differs from the checked Insert occurrence citation"
+            # The scalar citation proves provenance only. Compare the LO dependency and date unchanged.
+            expected = replace(expected, target_version_statute_id=cited_id)
         admitted = _admit_named_chapter_scope_enrichment(
             expected=expected,
             expected_lo=expected_lo,

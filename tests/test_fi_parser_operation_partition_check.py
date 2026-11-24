@@ -227,40 +227,151 @@ def test_2023_497_descendant_scope_at_operation_partition(
     ), result.findings
 
 
-def test_2025_933_insert_citation_retains_its_subsection_host() -> None:
+@pytest.mark.parametrize("omit_sidecar", [False, True], ids=("archived", "without-citation-sidecar"))
+def test_2025_933_insert_citations_agree_at_strict_partition(
+    monkeypatch: pytest.MonkeyPatch, omit_sidecar: bool,
+) -> None:
+    from lawvm.finland.parser_operation_partition import ParserOperationPartitionProposal
     from lawvm.finland.parser_operation_partition_check import (
-        ParserOperationPartitionCheckCode,
-        ParserOperationPartitionDisagreement,
+        ParserOperationOutsideFamilyAgreement,
+        ParserOperationPartitionInputs,
+        ParserOperationPartitionResult,
     )
     from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
-    from lawvm.finland.source_language import TargetVersionConstruction
     from tests.test_fi_parser_denominator_eligibility import _farchive_available, _run_process
 
     if not _farchive_available():
         pytest.skip("configured archive required for 2025/933")
 
+    if omit_sidecar:
+        check = process_pipeline.check_parser_operation_partition
+
+        def without_bindings(
+            *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal,
+            producer_capture: FrontendNormalizationCapture | None,
+        ) -> ParserOperationPartitionResult:
+            assert inputs.parse_result.target_version_bindings
+            parsed = replace(inputs.parse_result, target_version_bindings=())
+            return check(
+                inputs=replace(inputs, parse_result=parsed, normalization=replace(inputs.normalization, parse_result=parsed)),
+                proposal=replace(proposal, parse_result=parsed),
+                producer_capture=producer_capture,
+            )
+
+        monkeypatch.setattr(process_pipeline, "check_parser_operation_partition", without_bindings)
+
+    run = _run_process("2025/933", "2013/588")
+    assert type(run.result) is FinlandProcessPhaseResult
+    [partition] = run.result.parser_operation_partition_results
+    assert type(partition) is ParserOperationOutsideFamilyAgreement, partition
+    assert partition.authorizes_mutation is False
+    assert tuple(
+        (str(op.lo.target), op.target_version_statute_id, op.lo.target_version_dependency)
+        for op in partition.normalized_operations
+        if op.lo is not None and op.lo.action is StructuralAction.INSERT and op.target_version_statute_id is not None
+    ) == (
+        ("part:2/chapter:2/section:4/subsection:3", "2021/730", None),
+        ("part:2/chapter:3/section:13/subsection:2/item:2b", "2025/201", None),
+    )
+
+
+@pytest.mark.parametrize(("old_text", "new_text", "section", "diagnostic"), (
+    pytest.param(
+        "osaksi laissa 730/2021, uusi 3 momentti",
+        "osaksi laissa 731/2021, uusi 3 momentti",
+        "4", "differs from the checked Insert occurrence citation", id="neighboring-replace",
+    ),
+    pytest.param(
+        "osaksi laissa 201/2025, uusi 2 b kohta",
+        "13 §:n 1 momentti on laissa 201/2025, uusi 2 b kohta",
+        "13", "has no unique binding on the checked Insert occurrence", id="sibling-subsection",
+    ),
+    pytest.param(
+        "osaksi laissa 730/2021, uusi 3 momentti",
+        "osaksi laissa 730/2021 ja laissa 731/2021, uusi 3 momentti",
+        "4", "has no unique binding on the checked Insert occurrence", id="competing-binding",
+    ),
+))
+def test_2025_933_strict_insert_refuses_other_citation_bindings(
+    monkeypatch: pytest.MonkeyPatch, old_text: str, new_text: str, section: str, diagnostic: str,
+) -> None:
+    from lawvm.finland.corpus import get_corpus
+    from lawvm.finland.parser_operation_partition import (
+        ParserOperationPartitionProposal,
+        propose_parser_operation_partition,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionCheckCode,
+        ParserOperationPartitionDisagreement,
+        ParserOperationPartitionInputs,
+        ParserOperationPartitionResult,
+    )
+    from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from tests.test_fi_parser_denominator_eligibility import _farchive_available, _run_process
+
+    if not _farchive_available():
+        pytest.skip("configured archive required for the 2025/933 hostile variants")
+
+    corpus = get_corpus()
+    assert isinstance(corpus, TransparentCorpusStore)
+    read = corpus._read_source_bytes
+
+    def read_variant(sid: str, lang: str = "fin") -> bytes | None:
+        data = read(sid, lang)
+        if sid != "2025/933" or lang != "fin":
+            return data
+        assert data is not None and data.count(old_text.encode()) == 1
+        return data.replace(old_text.encode(), new_text.encode())
+
+    monkeypatch.setattr(corpus, "_read_source_bytes", read_variant)
+    check = process_pipeline.check_parser_operation_partition
+
+    def offer_citation(
+        *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal,
+        producer_capture: FrontendNormalizationCapture | None,
+    ) -> ParserOperationPartitionResult:
+        assert new_text in inputs.acquired_clause_text
+        assert producer_capture is not None
+        normalization = inputs.normalization
+        target = {
+            "4": "part:2/chapter:2/section:4/subsection:3",
+            "13": "part:2/chapter:3/section:13/subsection:2/item:2b",
+        }[section]
+        [(index, offer)] = [
+            (index, op) for index, op in enumerate(normalization.ops)
+            if op.lo is not None and op.lo.action is StructuralAction.INSERT and str(op.lo.target) == target
+        ]
+        changed = replace(offer, target_version_statute_id={"4": "2021/730", "13": "2025/201"}[section])
+        ops = (*normalization.ops[:index], changed, *normalization.ops[index + 1:])
+        roots = normalization.normalized_operation_value_roots
+        roots = (*roots[:index], frontend_compile._amendment_op_value_root(changed), *roots[index + 1:])
+        # Even a matching capture of the offered value cannot prove source attachment.
+        capture = replace(producer_capture, operation_value_roots=roots)
+        inputs = replace(inputs, normalization_capture=capture, normalization=replace(
+            normalization, ops=ops, normalized_operation_value_roots=roots,
+        ))
+        proposal = propose_parser_operation_partition(
+            parse_result=inputs.parse_result,
+            original_product=normalization.original_legal_operation_product,
+            normalized_operations=ops,
+        )
+        result = check(inputs=inputs, proposal=proposal, producer_capture=capture)
+        assert type(result) is ParserOperationPartitionDisagreement
+        [finding] = result.findings
+        assert finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+        assert finding.subject == f"normalized_operations[{index}]"
+        assert diagnostic in finding.detail
+        return result
+
+    monkeypatch.setattr(process_pipeline, "check_parser_operation_partition", offer_citation)
     run = _run_process("2025/933", "2013/588")
     assert type(run.result) is FinlandProcessPhaseResult
     [partition] = run.result.parser_operation_partition_results
     assert type(partition) is ParserOperationPartitionDisagreement
-    inputs = partition.evidence.inputs
-    [binding] = [binding for binding in inputs.parse_result.target_version_bindings if binding.target_labels == ("13",)]
-    assert binding.target_subsection_labels == ("2",)
-    assert binding.construction is TargetVersionConstruction.GENERIC
-    assert binding.cited_statute_chain == ("2025/201",)
-    [(index, offer)] = [
-        (index, op) for index, op in enumerate(inputs.normalization.ops)
-        if op.lo is not None and op.lo.action is StructuralAction.INSERT
-        and str(op.lo.target) == "part:2/chapter:3/section:13/subsection:2/item:2b"
-    ]
-    assert offer.target_version_statute_id == "2025/201"
-    assert offer.lo is not None and offer.lo.target_version_dependency is None
-    # A subsection citation is still outside the section-only Insert proof.
-    assert any(
-        finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
-        and finding.subject == f"normalized_operations[{index}]"
-        for finding in partition.findings
-    )
+    [block] = [finding for finding in run.result.findings() if finding.stage == "parser_operation_partition"]
+    assert block.kind == "ELAB.STRICT_REJECTED_OPERATION" and block.blocking
+    assert block.detail["rule_id"] == "fi.parser_operation_partition.v1"
 
 
 @pytest.mark.parametrize("alteration", ["honest", "wrong-host", "wrong-citation"])
@@ -332,7 +443,7 @@ def test_2023_497_insert_checks_section_host_and_citation(
     if alteration == "wrong-host":
         assert "differs from the checked section host" in finding.detail
     else:
-        assert "differs from the checked Insert section citation" in finding.detail
+        assert "differs from the checked Insert occurrence citation" in finding.detail
     (block,) = (finding for finding in run.result.findings() if finding.stage == "parser_operation_partition")
     assert block.kind == "ELAB.STRICT_REJECTED_OPERATION" and block.blocking
     assert block.detail["rule_id"] == "fi.parser_operation_partition.v1"
