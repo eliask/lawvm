@@ -39,6 +39,7 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceWitness,
     TargetKind,
     VerbKind,
+    is_coordinated_chapter_heading,
 )
 from lawvm.finland.source_verb import SourceVerb
 
@@ -3203,6 +3204,8 @@ def _extract_chapter_from_nodes(nodes: list[SurfaceNode], current: str, verb: So
                 # sub_refs contain structural descendants (which _chapter_ref
                 # never produces, but guard defensively).
                 if all(sr.facet and not sr.momentti and not sr.item for sr in node.sub_refs):
+                    if is_coordinated_chapter_heading(node, nodes):
+                        continue
                     return node.label
                 return ""
             if node.chapter:

@@ -511,10 +511,10 @@ def test_transport_momentti_normalizations_do_not_widen(text: str) -> None:
     ("clause", "chapter", "section"),
     [
         ("muutetaan II osan ja 5 luvun otsikko, 15 luvun 2 §", "15", "2"),
-        ("muutetaan II osan ja 5 a luvun otsikko, 10 §", "5a", "10"),
+        ("muutetaan II osan ja 5 a luvun otsikko, 10 §", "", "10"),
     ],
 )
-def test_totality_keeps_coordinated_heading_part_local(
+def test_totality_keeps_coordinated_heading_scope_local(
     clause: str, chapter: str, section: str
 ) -> None:
     from lawvm.finland.johtolause.totality import PARSE_TOTALITY_FULL
@@ -523,6 +523,30 @@ def test_totality_keeps_coordinated_heading_part_local(
     assert not result.parse_totality_residuals
     [section_op] = [op for op in result.parsed_ops if op.kind == "P"]
     assert (section_op.part, section_op.chapter, section_op.number) == ("", chapter, section)
+
+
+@pytest.mark.parametrize("grammar_primary", ["1", "0"])
+@pytest.mark.parametrize("section_scope", ["", "7 luvun ", "9 luvun "])
+def test_coordinated_headings_do_not_scope_independent_subsections(
+    monkeypatch: pytest.MonkeyPatch, grammar_primary: str, section_scope: str
+) -> None:
+    from lawvm.core.semantic_types import FacetKind, StructuralAction
+    from lawvm.finland.johtolause import extract_legal_ops_from_parse_result
+    from lawvm.finland.johtolause.totality import PARSE_TOTALITY_FULL
+
+    monkeypatch.setenv("LAWVM_FI_NEW_PARSER", grammar_primary)
+    clause = f"muutetaan III osan ja 7 luvun otsikko, {section_scope}67 §:n 2 ja 3 momentti"
+    result = parse_clause(clause, totality_policy=PARSE_TOTALITY_FULL)
+    assert result.parser_lane == ("grammar_owned" if grammar_primary == "1" else "old_parser_forced")
+    assert not result.parse_totality_residuals
+    ops = extract_legal_ops_from_parse_result(result)
+    prefix = (("chapter", section_scope[0]),) if section_scope else ()
+    assert [(op.action, op.target.path, op.target.special) for op in ops] == [
+        (StructuralAction.HEADING_REPLACE, (("part", "III"),), FacetKind.HEADING),
+        (StructuralAction.HEADING_REPLACE, (("part", "III"), ("chapter", "7")), FacetKind.HEADING),
+        (StructuralAction.REPLACE, (*prefix, ("section", "67"), ("subsection", "2")), None),
+        (StructuralAction.REPLACE, (*prefix, ("section", "67"), ("subsection", "3")), None),
+    ]
 
 
 def test_totality_preserves_prior_part_past_coordinated_heading() -> None:
@@ -550,6 +574,7 @@ def test_totality_preserves_prior_part_past_coordinated_heading() -> None:
 
 
 def test_totality_accounts_2023_497_after_coordinated_part_and_chapter_heading() -> None:
+    from lawvm.finland.johtolause import extract_legal_ops_from_parse_result
     from lawvm.core.xml_parse import parse_corpus_xml
     from lawvm.finland.corpus import get_corpus
     from lawvm.finland.johtolause.totality import (
@@ -567,7 +592,15 @@ def test_totality_accounts_2023_497_after_coordinated_part_and_chapter_heading()
     assert len(result.parsed_ops) == 74
     assert not result.parse_totality_residuals
     [section_86] = [op for op in result.parsed_ops if op.kind == "P" and op.number == "86"]
-    assert (section_86.part, section_86.chapter) == ("", "7")
+    assert (section_86.part, section_86.chapter) == ("", "")
+    ops = extract_legal_ops_from_parse_result(result)
+    assert [str(op.target) for op in ops[29:33]] == [
+        "part:III/heading",
+        "part:III/chapter:7/heading",
+        "section:67/subsection:2",
+        "section:67/subsection:3",
+    ]
+    assert str(ops[37].target) == "section:93/subsection:4"
 
     # A real omitted operation remains visible to the independent raw account.
     missing = evaluate_parse_totality(

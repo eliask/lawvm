@@ -760,6 +760,24 @@ class SurfaceDescendantCoordination:
 SurfaceNode = SurfaceTargetRef | SurfaceScopeBlock | SurfaceInsertion | SurfaceBackRef | SurfaceHeadingPlacement | SurfaceMoveTail | SurfaceRenumberTail | SurfaceMetaClause | SurfaceTextAmend | SurfaceValiotsikkoRef | SurfaceDescendantCoordination | SurfaceCrossVerbMoveTail | SurfaceRelabelFromContext
 
 
+def is_coordinated_chapter_heading(
+    target: SurfaceTargetRef, nodes: list[SurfaceNode]
+) -> bool:
+    """Whether the chapter heading belongs to a local part/chapter heading pair."""
+    if target.witness is None or target.witness.source_span is None:
+        return False
+    start, end = target.witness.source_span
+    return any(
+        isinstance(node, SurfaceTargetRef)
+        and node.kind is TargetKind.PART
+        and node.label == target.part
+        and node.witness is not None
+        and node.witness.rule_id == "fi.coordinated_part_chapter_heading_ref"
+        and node.witness.source_span is not None
+        and node.witness.source_span[0] < start < end <= node.witness.source_span[1]
+        for node in nodes
+    )
+
 # ---------------------------------------------------------------------------
 # Top-level clause types
 # ---------------------------------------------------------------------------

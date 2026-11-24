@@ -647,14 +647,13 @@ def _governing_section_host(
 @dataclass(frozen=True, slots=True)
 class _CoordinatedHeadingScope:
     part: str
-    chapter: str
     start: int
 
 
 def _coordinated_heading_scope(
     tokens: list[Token], chapter_idx: int
 ) -> _CoordinatedHeadingScope | None:
-    """Read part and chapter in a raw ``N osan ja M luvun otsikko`` pair."""
+    """Locate a raw ``N osan ja M luvun otsikko`` pair and its part label."""
 
     if (
         chapter_idx < 4
@@ -665,9 +664,7 @@ def _coordinated_heading_scope(
     ):
         return None
     label_idx = chapter_idx - 1
-    suffix = ""
     if tokens[label_idx].cat == "LETTER":
-        suffix = tokens[label_idx].text
         label_idx -= 1
     if tokens[label_idx].cat != "NUM":
         return None
@@ -687,7 +684,6 @@ def _coordinated_heading_scope(
         return None
     return _CoordinatedHeadingScope(
         part=_normalize(tokens[sep_idx - 1].text),
-        chapter=_normalize(tokens[label_idx].text + suffix),
         start=sep_idx - 1,
     )
 
@@ -717,7 +713,6 @@ def _section_host_from_num_index(
     chapter = ""
     part = ""
     explicit_part = False
-    chapter_from_coordinated_heading = False
     if prefix_idx >= 1 and _raw_container_kind(tokens[prefix_idx]) == "part":
         part = _normalize(tokens[prefix_idx - 1].text)
         prefix_idx -= 2
@@ -752,8 +747,8 @@ def _section_host_from_num_index(
         # A coordinated later section inherits an earlier explicit container:
         # ``II osan 10 luvun 1 § ... ja 2 §``. Require an intervening prior §
         # before accepting the nearest earlier LUKU so a chapter-like phrase in
-        # a statute title cannot become target scope by proximity alone. A
-        # coordinated heading already identifies a chapter without a prior §.
+        # a statute title cannot become target scope by proximity alone. Skip
+        # coordinated part/chapter headings: neither heading governs a §.
         saw_prior_section = False
         cursor = prefix_idx
         while cursor >= 0 and tokens[cursor].cat not in ("VERB", "END"):
@@ -761,12 +756,9 @@ def _section_host_from_num_index(
                 saw_prior_section = True
             elif _raw_container_kind(tokens[cursor]) == "chapter":
                 heading_scope = _coordinated_heading_scope(tokens, cursor)
-                if heading_scope is not None and not _earlier_section_part(
-                    tokens, heading_scope.start - 1
-                ):
-                    chapter = heading_scope.chapter
-                    chapter_from_coordinated_heading = True
-                    break
+                if heading_scope is not None:
+                    cursor = heading_scope.start - 1
+                    continue
                 if saw_prior_section and cursor >= 1 and tokens[cursor - 1].cat == "NUM":
                     chapter = _normalize(tokens[cursor - 1].text)
                     prefix_idx = cursor - 2
@@ -774,7 +766,7 @@ def _section_host_from_num_index(
             cursor -= 1
     if prefix_idx >= 1 and _raw_container_kind(tokens[prefix_idx]) == "part":
         part = _normalize(tokens[prefix_idx - 1].text)
-    elif chapter and not chapter_from_coordinated_heading:
+    elif chapter:
         part = _earlier_section_part(tokens, prefix_idx)
     return SectionHostKey(part=part, chapter=chapter, section=section)
 

@@ -142,6 +142,92 @@ def _capture_real_product(
     )
 
 
+@pytest.mark.parametrize("wrong_scope_offer", [False, True], ids=("base-live", "chapter-seven"))
+def test_2023_497_descendant_scope_at_operation_partition(
+    monkeypatch: pytest.MonkeyPatch, wrong_scope_offer: bool,
+) -> None:
+    from lawvm.finland.parser_operation_partition import (
+        ParserOperationPartitionProposal,
+        propose_parser_operation_partition,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        ParserOperationPartitionCheckCode,
+        ParserOperationPartitionDisagreement,
+        ParserOperationPartitionInputs,
+        ParserOperationPartitionResult,
+    )
+    from tests.test_fi_parser_denominator_eligibility import _run_process
+
+    expected = {
+        31: "part:3/chapter:9/section:67/subsection:2",
+        32: "part:3/chapter:9/section:67/subsection:3",
+        37: "part:5/chapter:13/section:93/subsection:4",
+    }
+    results: list[ParserOperationPartitionResult] = []
+    real_check = process_pipeline.check_parser_operation_partition
+
+    def observe(
+        *, inputs: ParserOperationPartitionInputs, proposal: ParserOperationPartitionProposal,
+        producer_capture: FrontendNormalizationCapture | None,
+    ) -> ParserOperationPartitionResult:
+        normalization = inputs.normalization
+        for index, target in expected.items():
+            original = normalization.original_legal_operation_product.operations[index]
+            offered = normalization.ops[index]
+            assert str(original.target) == target.split("/", 2)[2]
+            assert offered.lo is not None
+            assert str(offered.lo.target) == target
+            assert offered.scope_confidence is not None
+            assert offered.scope_confidence.source is ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY
+        if wrong_scope_offer:
+            offer = normalization.ops[31]
+            assert offer.lo is not None and offer.scope_confidence is not None
+            confidence = replace(offer.scope_confidence, resolved_chapter="7")
+            wrong = replace(
+                offer.lo,
+                target=LegalAddress(path=(
+                    ("part", "3"), ("chapter", "7"), ("section", "67"), ("subsection", "2"),
+                )),
+                scope_confidence=confidence,
+            )
+            changed = replace(
+                offer, lo=wrong, scope_confidence=confidence,
+                target_selector=TargetSelectorCodecV1.from_legacy(_lo_target_record(wrong)),
+            )
+            operations = (*normalization.ops[:31], changed, *normalization.ops[32:])
+            # Keep offer roots coherent so the scope relation, not the stale-root guard, refuses it.
+            roots = normalization.normalized_operation_value_roots
+            roots = (*roots[:31], frontend_compile._amendment_op_value_root(changed), *roots[32:])
+            inputs = replace(inputs, normalization=replace(
+                normalization, ops=operations, normalized_operation_value_roots=roots,
+            ))
+            proposal = propose_parser_operation_partition(
+                parse_result=inputs.parse_result,
+                original_product=normalization.original_legal_operation_product,
+                normalized_operations=operations,
+            )
+        result = real_check(inputs=inputs, proposal=proposal, producer_capture=producer_capture)
+        results.append(result)
+        return result
+
+    monkeypatch.setattr(process_pipeline, "check_parser_operation_partition", observe)
+    _run_process("2023/497", "2013/588")
+    [result] = results
+    if type(result) is ParserOperationOutsideFamilyAgreement:
+        assert not wrong_scope_offer
+        return
+    assert type(result) is ParserOperationPartitionDisagreement
+    subjects = {
+        finding.subject for finding in result.findings
+        if finding.code is ParserOperationPartitionCheckCode.NORMALIZED_OPERATION
+    }
+    # This act also has an Insert disagreement. Qualify only these replacements.
+    assert subjects & {f"normalized_operations[{index}]" for index in expected} == (
+        {"normalized_operations[31]"} if wrong_scope_offer else set()
+    ), result.findings
+
+
 def test_real_non_section_outside_residual_preserves_ordinary_insert(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

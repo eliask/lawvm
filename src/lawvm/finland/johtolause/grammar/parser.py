@@ -127,6 +127,7 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceWitness,
     TargetKind,
     VerbKind,
+    is_coordinated_chapter_heading,
 )
 from lawvm.finland.source_verb import SourceVerb
 
@@ -4224,8 +4225,8 @@ def _extract_chapter(
     also propagates to a following bare batch in the same verb group; and a
     container CHAPTER target propagates its *label* as scope onto a following
     bare section list, mirroring the old extractor: a whole-chapter target only
-    for replace / renumber verbs (M / S, not K / L), a chapter-heading target
-    (facet-only sub-refs) always.
+    for replace / renumber verbs (M / S, not K / L). A chapter heading in a
+    coordinated part/chapter heading pair names a facet, not running scope.
     """
     for node in reversed(nodes):
         if isinstance(node, SurfaceInsertion) and node.chapter:
@@ -4236,6 +4237,8 @@ def _extract_chapter(
                     return node.label
                 return current
             if all(sr.facet and not sr.momentti for sr in node.sub_refs):
+                if is_coordinated_chapter_heading(node, nodes):
+                    continue
                 # Facet-only chapter heading OR a letter-labelled intra-chapter
                 # subheading (HEADING facet carrying its letter in ``item``):
                 # both scope the following bare section list to this chapter.
