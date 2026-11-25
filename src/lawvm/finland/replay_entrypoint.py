@@ -565,6 +565,12 @@ def replay_xml(
                 lo_ops_out=capture_sinks.legal_operations,
                 failed_ops_out=capture_sinks.failed_ops,
                 strict_profile=strict_profile,
+                _ordinary_cli_bound_amendment_policy=(
+                    replay_call._ordinary_cli_bound_amendment_policy
+                    and build_full_products
+                    and not as_of
+                    and not stop_before
+                ),
                 logger=logger,
                 checkpoint_callback=effective_checkpoint_callback,
                 signal_buffers=signals,

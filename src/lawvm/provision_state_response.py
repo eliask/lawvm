@@ -170,6 +170,7 @@ async def _main(args: Any) -> None:
             territory=args.territory,
             include_ir=args.include_ir,
             status_stream=sys.stderr,
+            _ordinary_cli_bound_amendment_policy=True,
         )
     except FinlandParentCompositionReceivingOutcomeRefusal as refusal:
         disagreement = refusal.finland_disagreement

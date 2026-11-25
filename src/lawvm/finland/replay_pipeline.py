@@ -2074,6 +2074,7 @@ def execute_replay_plan(
     capture_ordinary_candidate_dossiers: bool = False,
     retain_history_composition_process_evidence: bool = False,
     _parent_source_formula_routes: tuple["_ReplayParentSourceFormulaRoute", ...] = (),
+    _ordinary_cli_bound_amendment_policy: bool = False,
 ) -> ReplayState:
     """Execute the replay fold for a prepared plan."""
     if type(retain_history_composition_process_evidence) is not bool:
@@ -3025,6 +3026,50 @@ def execute_replay_plan(
             amendment_id=mid,
             parent_id=plan.parent_id,
         )
+        amendment_strict_profile = strict_profile
+        work_binding = plan.ctx.work_identity_binding
+        if (
+            _ordinary_cli_bound_amendment_policy
+            and strict_profile is None
+            and plan.replay_mode == "official_consolidation"
+            and plan.expression_lane is None
+            and parent_slot is not None
+            and work_binding is not None
+            and compiler_source_handoff is not None
+        ):
+            from lawvm.finland.compiler_source_selection.requirement import (
+                FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0,
+            )
+            from lawvm.finland.compiler_source_selection.universe import (
+                reviewed_farchive_content_commitment,
+            )
+            from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
+
+            selection = compiler_source_handoff.selection_computation
+            selected_input = compiler_source_handoff.staged_admission.input_computation.input
+            if (
+                selection.requirement_set == FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0
+                and selection.selected_set is not None
+                and selected_input is not None
+            ):
+                use = selected_input.selected_use
+                (requirement,) = FI_AMENDMENT_INSTRUCTION_W3A_PRIMARY_V0.requirements
+                reviewed_revision = reviewed_farchive_content_commitment(
+                    selection.requirement_set.claim.tip_pin, requirement.work_binding_amending,
+                )
+                # Same admitted bytes and selected use that this invocation receives.
+                # The original and all history/value checks run on their existing paths.
+                if (
+                    selection.selected_set.selected_uses == (use,)
+                    and use.requirement_id == requirement.requirement_id
+                    and mid == parent_slot.source_work_id == requirement.work_binding_amending
+                    and use.selected_amendment_id == use.work_binding_amending == mid
+                    and plan.parent_id == parent_slot.source_parent_id == requirement.work_binding_affected
+                    and use.work_binding_affected == work_binding.engine_work_id == plan.parent_id
+                    and reviewed_revision == (use.content_digest, use.selected_revision_id)
+                    and selected_input.content_digest_matches_selected_use()
+                ):
+                    amendment_strict_profile = FINLAND_INGESTION_V1
         from lawvm.finland.subsection_context_account import SparseReplacementReplayPrefix
 
         def capture_sparse_replay_prefix(
@@ -3048,7 +3093,7 @@ def execute_replay_plan(
                 ctx=plan.ctx,
                 replay_mode=plan.replay_mode,
                 parent_id=plan.parent_id,
-                strict_profile=strict_profile,
+                strict_profile=amendment_strict_profile,
                 chapter_seed_skip=chapter_seed_skip,
                 corpus=corpus,
                 future_repeals=future_repeals if future_repeals else None,

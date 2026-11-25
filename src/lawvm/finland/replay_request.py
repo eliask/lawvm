@@ -151,6 +151,8 @@ class ReplayXmlRequest:
     transparent_family_expected_binding: (
         "TransparentFamilyAssemblyBinding | None"
     ) = None
+    # Review-only i16040 caller intent; evaluated on the bound amendment input.
+    _ordinary_cli_bound_amendment_policy: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,6 +272,7 @@ class ResolvedReplayXmlCall:
     transparent_family_expected_binding: (
         "TransparentFamilyAssemblyBinding | None"
     ) = None
+    _ordinary_cli_bound_amendment_policy: bool = False
 
 
 def _callable_accepts_typed_replay_call(fn: Callable[..., Any]) -> bool:
@@ -539,6 +542,7 @@ def resolve_replay_xml_request(
         mode=request.mode,
         stop_before=request.stop_before,
         strict_profile=request.strict_profile,
+        _ordinary_cli_bound_amendment_policy=request._ordinary_cli_bound_amendment_policy,
         corpus=request.corpus,
         quiet=request.quiet,
         build_full_products=request.build_full_products,

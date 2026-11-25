@@ -91,6 +91,7 @@ def resolve_provision_state(
     territory: str | None = None,
     include_ir: bool = False,
     status_stream: TextIO | None = None,
+    _ordinary_cli_bound_amendment_policy: bool = False,
 ) -> dict[str, Any]:
     """Resolve one PIT provision state into the stable seam JSON shape."""
 
@@ -131,6 +132,7 @@ def resolve_provision_state(
     runtime = compile_provision_state_runtime(
         statute_id=statute_id,
         status_stream=status_stream,
+        _ordinary_cli_bound_amendment_policy=_ordinary_cli_bound_amendment_policy,
     )
     return runtime.resolve(
         provision=provision,
@@ -149,6 +151,7 @@ def compile_provision_state_runtime(
     checked_transition_history_input: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None,
+    _ordinary_cli_bound_amendment_policy: bool = False,
 ) -> ProvisionStateRuntime:
     """Replay one FI statute into a reusable provision-state read model."""
 
@@ -170,6 +173,7 @@ def compile_provision_state_runtime(
             parent_id=statute_id,
             quiet=True,
             checked_transition_history_input=checked_transition_history_input,
+            _ordinary_cli_bound_amendment_policy=_ordinary_cli_bound_amendment_policy,
         ),
         sinks=ReplayXmlSinks(
             replay_meta_out=replay_meta,
