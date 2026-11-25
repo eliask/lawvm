@@ -157,18 +157,41 @@ def main(args: Any) -> None:
 
 
 async def _main(args: Any) -> None:
+    from lawvm.finland.replay_entrypoint import FinlandParentCompositionReceivingOutcomeRefusal
     from lawvm.provision_state import resolve_provision_state
 
-    payload = resolve_provision_state(
-        statute_id=args.statute_id,
-        jurisdiction=args.jurisdiction,
-        provision=args.provision,
-        as_of=args.as_of,
-        query_type=args.query_type,
-        territory=args.territory,
-        include_ir=args.include_ir,
-        status_stream=sys.stderr,
-    )
+    try:
+        payload = resolve_provision_state(
+            statute_id=args.statute_id,
+            jurisdiction=args.jurisdiction,
+            provision=args.provision,
+            as_of=args.as_of,
+            query_type=args.query_type,
+            territory=args.territory,
+            include_ir=args.include_ir,
+            status_stream=sys.stderr,
+        )
+    except FinlandParentCompositionReceivingOutcomeRefusal as refusal:
+        disagreement = refusal.finland_disagreement
+        primary_code = disagreement.findings[0].code.value
+        print(
+            f"ERROR: lawvm provision-state: replay refused for {args.statute_id} "
+            f"{args.provision} as of {args.as_of} ({primary_code}).",
+            file=sys.stderr,
+        )
+        # The receiver's paths address its submitted candidate, not the plan.
+        # Report only terminals cited by a finding, using their own identities.
+        terminal_paths = {finding.path.partition(".")[0] for finding in disagreement.findings}
+        sources = dict.fromkeys(
+            f"{terminal.source_work_id} ({terminal.terminal_kind.value})"
+            for index, terminal in enumerate(disagreement.candidate.source_terminals)
+            if f"source_terminals[{index}]" in terminal_paths
+        )
+        if sources:
+            print("Sources cited by replay checks: " + ", ".join(sources), file=sys.stderr)
+        else:
+            print("Source attribution unavailable for this refusal.", file=sys.stderr)
+        raise SystemExit(1) from None
     _emit_cli_diagnostic(payload, stream=sys.stderr)
     print(json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2))
     if payload.get("provision_status") in {
