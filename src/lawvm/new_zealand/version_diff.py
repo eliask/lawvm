@@ -2,8 +2,8 @@
 
 This is an oracle/witness comparison layer, not amendment replay. It compares
 two parsed consolidated XML versions and reports which source paths were added,
-removed, changed, or left unmatched when a duplicate xml id does not determine
-a pair. Later replay work can use this to approximate effect
+removed, changed, or left unmatched when available source identity does not
+establish a pair. Later replay work can use this to approximate effect
 frontiers before lowering amendment Acts.
 """
 
@@ -23,7 +23,11 @@ from lawvm.core.source_version_window import (
 from lawvm.new_zealand.acquisition import open_farchive
 from lawvm.new_zealand.agreement import NZSourceNodeCorrespondence, correspond_nz_source_documents
 from lawvm.new_zealand.dependencies import latest_xml_locator_for_work
-from lawvm.new_zealand.source_tree import NZSourceDocument, NZSourceNode, parse_nz_source_document
+from lawvm.new_zealand.source_tree import (
+    NZSourceDocument,
+    NZSourceNode,
+    parse_nz_archived_diff_source,
+)
 
 @dataclass(frozen=True)
 class NZNodeChange:
@@ -160,14 +164,14 @@ def diff_source_documents(
     before: NZSourceDocument,
     after: NZSourceDocument,
 ) -> NZVersionDiff:
-    return _project_source_diff(before, after).diff
+    return _project_source_diff(before, after, correspond_nz_source_documents(before, after)).diff
 
 
 def _project_source_diff(
     before: NZSourceDocument,
     after: NZSourceDocument,
+    correspondences: tuple[NZSourceNodeCorrespondence, ...],
 ) -> _NZVersionDiffProjection:
-    correspondences = correspond_nz_source_documents(before, after)
     changes: list[NZNodeChange] = []
     ambiguous_by_row: dict[int, NZSourceNodeCorrespondence] = {}
     for correspondence in correspondences:
@@ -253,10 +257,9 @@ def _project_archived_diff(
             f"before version {before_version_id!r} is newer than after version {after_version_id!r}; "
             "pass the older version to --before-version-id"
         )
-    return _project_source_diff(
-        parse_nz_source_document(before_bytes, xml_locator=before_locator, version_id=before_version_id),
-        parse_nz_source_document(after_bytes, xml_locator=after_locator, version_id=after_version_id),
-    )
+    before = parse_nz_archived_diff_source(before_bytes, xml_locator=before_locator, version_id=before_version_id)
+    after = parse_nz_archived_diff_source(after_bytes, xml_locator=after_locator, version_id=after_version_id)
+    return _project_source_diff(before.document, after.document, correspond_nz_source_documents(before, after))
 
 
 def _node_changed(before: NZSourceNode, after: NZSourceNode) -> bool:

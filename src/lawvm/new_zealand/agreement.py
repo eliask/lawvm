@@ -8,6 +8,7 @@ blocked rather than treating source-vs-source comparison as replay success.
 """
 
 import json
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -20,7 +21,13 @@ from lawvm.core.agreement_residual import (
 )
 from lawvm.core.source_path_index import duplicate_preserving_source_path_index
 from lawvm.new_zealand.acquisition import open_farchive
-from lawvm.new_zealand.source_tree import NZSourceDocument, NZSourceNode, parse_nz_source_document
+from lawvm.new_zealand.source_tree import (
+    NZArchivedDiffSource,
+    NZSchedulePayloadAnchor,
+    NZSourceDocument,
+    NZSourceNode,
+    parse_nz_source_document,
+)
 
 # Status -> AgreementResidual status. ``exact`` rows agree; a present/present
 # divergence or a present/absent topology gap is a residual; the text-exact
@@ -437,10 +444,11 @@ class NZSourceNodeCorrespondence:
 
     A path that is unique on each side pairs by that path. Inside a duplicate
     path, a nonempty xml id that occurs once in both original groups may pair.
-    Text is not a pairing key. A remainder that is still nonempty on both
-    sides is one ambiguous group, including a residual one-to-one. ``order_inverted``
-    marks an identity pair whose relative document order conflicts with another
-    identity pair. It is not itself a match.
+    Archive comparisons can also pair anonymous quotes in a unique slot under
+    the same publisher-identified schedule heading. Text is not a pairing key.
+    A two-sided remainder is ambiguous, including a residual one-to-one.
+    ``order_inverted`` marks an identity pair whose relative document order
+    conflicts with another identity pair. It is not itself a match.
     """
 
     path: tuple[str, ...]
@@ -452,13 +460,17 @@ class NZSourceNodeCorrespondence:
 
 
 def correspond_nz_source_documents(
-    left: NZSourceDocument,
-    right: NZSourceDocument,
+    left: NZSourceDocument | NZArchivedDiffSource,
+    right: NZSourceDocument | NZArchivedDiffSource,
 ) -> tuple[NZSourceNodeCorrespondence, ...]:
     """Pair parsed nodes without collapsing duplicate source paths or xml ids."""
 
-    left_by_path = _index_source_nodes(left)
-    right_by_path = _index_source_nodes(right)
+    left_doc = left.document if isinstance(left, NZArchivedDiffSource) else left
+    right_doc = right.document if isinstance(right, NZArchivedDiffSource) else right
+    left_anchors = left.schedule_payload_anchors if isinstance(left, NZArchivedDiffSource) else None
+    right_anchors = right.schedule_payload_anchors if isinstance(right, NZArchivedDiffSource) else None
+    left_by_path = _index_source_nodes(left_doc)
+    right_by_path = _index_source_nodes(right_doc)
     correspondences: list[NZSourceNodeCorrespondence] = []
     for path in sorted(set(left_by_path) | set(right_by_path)):
         correspondences.extend(
@@ -466,9 +478,11 @@ def correspond_nz_source_documents(
                 path,
                 left_by_path.get(path, ()),
                 right_by_path.get(path, ()),
+                left_anchors,
+                right_anchors,
             )
         )
-    return _annotate_identity_order(left, right, tuple(correspondences))
+    return _annotate_identity_order(left_doc, right_doc, tuple(correspondences))
 
 
 def _agreement_row(correspondence: NZSourceNodeCorrespondence) -> NZAgreementRow:
@@ -515,6 +529,8 @@ def _correspond_source_path(
     path: tuple[str, ...],
     left_items: tuple[_IndexedSourceNode, ...],
     right_items: tuple[_IndexedSourceNode, ...],
+    left_anchors: Mapping[str, NZSchedulePayloadAnchor] | None,
+    right_anchors: Mapping[str, NZSchedulePayloadAnchor] | None,
 ) -> tuple[NZSourceNodeCorrespondence, ...]:
     if len(left_items) <= 1 and len(right_items) <= 1:
         rows = (
@@ -527,17 +543,37 @@ def _correspond_source_path(
         )
         return rows
 
-    left_singletons = _singleton_xml_ids(left_items)
-    right_singletons = _singleton_xml_ids(right_items)
     used_left: set[int] = set()
     used_right: set[int] = set()
     rows_list: list[NZSourceNodeCorrespondence] = []
-    for xml_id in sorted(set(left_singletons) & set(right_singletons)):
-        left_item = left_singletons[xml_id]
-        right_item = right_singletons[xml_id]
-        rows_list.append(_correspondence(path, left_item, right_item, "paired"))
-        used_left.add(left_item[0])
-        used_right.add(right_item[0])
+
+    def pair_by[Key](
+        left_key: Callable[[NZSourceNode], Key | None],
+        right_key: Callable[[NZSourceNode], Key | None],
+        *,
+        anonymous_only: bool = False,
+    ) -> None:
+        # Both singleton indexes use the original groups, not the remainder.
+        left_singletons = _singletons_by(left_items, left_key)
+        right_singletons = _singletons_by(right_items, right_key)
+        for key in left_singletons.keys() & right_singletons.keys():
+            left_item = left_singletons[key]
+            right_item = right_singletons[key]
+            if anonymous_only and (left_item[1].xml_id or right_item[1].xml_id):
+                continue
+            rows_list.append(_correspondence(path, left_item, right_item, "paired"))
+            used_left.add(left_item[0])
+            used_right.add(right_item[0])
+
+    pair_by(_source_xml_id, _source_xml_id)
+    if left_anchors and right_anchors:
+        # The original group supplies the quoted label; paths are used here
+        # only within each capture to read its publisher heading anchor.
+        pair_by(
+            lambda node: left_anchors.get(node.xml_path) if node.label else None,
+            lambda node: right_anchors.get(node.xml_path) if node.label else None,
+            anonymous_only=True,
+        )
 
     remaining_left = tuple(item for item in left_items if item[0] not in used_left)
     remaining_right = tuple(item for item in right_items if item[0] not in used_right)
@@ -547,18 +583,25 @@ def _correspond_source_path(
     return tuple(rows_list)
 
 
-def _singleton_xml_ids(
-    items: tuple[_IndexedSourceNode, ...],
-) -> dict[str, _IndexedSourceNode]:
-    counts: dict[str, int] = {}
-    first: dict[str, _IndexedSourceNode] = {}
+def _source_xml_id(node: NZSourceNode) -> str | None:
+    return node.xml_id or None
+
+
+def _singletons_by[Key](
+    items: tuple[_IndexedSourceNode, ...], key_of: Callable[[NZSourceNode], Key | None],
+) -> dict[Key, _IndexedSourceNode]:
+    singletons: dict[Key, _IndexedSourceNode] = {}
+    repeated: set[Key] = set()
     for item in items:
-        xml_id = item[1].xml_id
-        if not xml_id:
+        key = key_of(item[1])
+        if key is None or key in repeated:
             continue
-        counts[xml_id] = counts.get(xml_id, 0) + 1
-        first.setdefault(xml_id, item)
-    return {xml_id: item for xml_id, item in first.items() if counts[xml_id] == 1}
+        if key in singletons:
+            repeated.add(key)
+            del singletons[key]
+        else:
+            singletons[key] = item
+    return singletons
 
 
 def _correspond_unresolved_remainder(

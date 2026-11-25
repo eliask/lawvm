@@ -9,12 +9,12 @@ from final text.
 import json
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, cast
-from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.core.regex_safety import compile_classifier_regex
 
@@ -269,6 +269,64 @@ class NZSourceDocument:
         return payload
 
 
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class NZSchedulePayloadAnchor:
+    """Publisher identifiers of the schedule and the heading governing a quote."""
+
+    schedule_id: str
+    heading_id: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class NZArchivedDiffSource:
+    """Transient comparison input from one archived XML root, with its own evidence."""
+    document: NZSourceDocument
+    # Capture-local XML paths connect the anchors to nodes of this document only.
+    schedule_payload_anchors: Mapping[str, NZSchedulePayloadAnchor]
+
+
+def parse_nz_archived_diff_source(
+    xml_bytes: bytes, *, xml_locator: str, version_id: str,
+) -> NZArchivedDiffSource:
+    root = parse_corpus_xml(xml_bytes)
+    return NZArchivedDiffSource(
+        document=_parse_nz_source_root(root, xml_bytes=xml_bytes, xml_locator=xml_locator, version_id=version_id),
+        schedule_payload_anchors=MappingProxyType(_schedule_payload_anchors(root)),
+    )
+
+
+def _schedule_payload_anchors(root: etree._Element) -> dict[str, NZSchedulePayloadAnchor]:
+    """Read direct subprovision quotes in flat, head5-delimited schedule blocks.
+
+    Only a run of direct paragraphs belongs to a heading. Another element
+    ends the run, even if the next heading has no usable ID. Retain identified
+    quotes as well as anonymous ones so the matcher can count competitors.
+    """
+    anchors: dict[str, NZSchedulePayloadAnchor] = {}
+    for schedule in root.iterfind("./{*}schedule.group/{*}schedule"):
+        schedule_id = schedule.get("id")
+        if not schedule_id:
+            continue
+        for misc in schedule.iterchildren("{*}schedule.misc"):
+            anchor: NZSchedulePayloadAnchor | None = None
+            for element in misc.iterchildren(tag="*"):
+                kind = _localname_of_tag(element.tag)
+                if kind != "para":
+                    heading_id = element.get("id") if kind == "head5" else None
+                    anchor = NZSchedulePayloadAnchor(schedule_id=schedule_id, heading_id=heading_id) if heading_id else None
+                elif anchor is not None:
+                    for quote in element.iterfind("./{*}amend/{*}subprov"):
+                        anchors[_element_source_key(quote)] = anchor
+    if not anchors:
+        return anchors
+    id_counts = Counter(element.get("id") for element in root.iterfind(".//*[@id]"))
+    id_counts[root.get("id")] += 1
+    return {
+        path: anchor for path, anchor in anchors.items()
+        if id_counts[anchor.schedule_id] == id_counts[anchor.heading_id] == 1
+    }
+
+
 def parse_nz_source_document(
     xml_bytes: bytes,
     *,
@@ -299,7 +357,14 @@ def _parse_nz_source_document_uncached(
     xml_locator: str = "",
     version_id: str = "",
 ) -> NZSourceDocument:
-    root = parse_corpus_xml(xml_bytes)
+    return _parse_nz_source_root(
+        parse_corpus_xml(xml_bytes), xml_bytes=xml_bytes, xml_locator=xml_locator, version_id=version_id,
+    )
+
+
+def _parse_nz_source_root(
+    root: etree._Element, *, xml_bytes: bytes, xml_locator: str, version_id: str,
+) -> NZSourceDocument:
     metadata = _document_metadata(root)
     nodes: list[NZSourceNode] = []
     document_history: list[NZHistoryWitness] = []

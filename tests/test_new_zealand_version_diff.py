@@ -464,28 +464,80 @@ def test_nz_version_diff_cli_keeps_ambiguity_on_its_own_side(
     }
 
 
-def test_nz_version_diff_cli_locates_ambiguous_schedule_payloads(
+@pytest.mark.parametrize("case", ["unique-slot", "competing-slot", "reused-heading-id"])
+def test_nz_version_diff_cli_matches_anonymous_schedule_quotes_by_heading(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str,
+) -> None:
+    work_id = "act_public_1957_87"
+    before = f"{work_id}_en_2025-04-05"
+    after = f"{work_id}_en_2026-04-05"
+
+    def block(heading_id: str, text: str) -> str:
+        # Both publisher headings have the same caption. The competing quote
+        # has a node ID, so ID matching can consume it but must not erase the
+        # original multiplicity of the slot under heading A.
+        competitor = '<subprov id="known"><label>4</label><para><text>Same</text></para></subprov>'
+        extra = competitor if case == "competing-slot" and heading_id == "A" else ""
+        return (
+            f'<head5 id="{heading_id}"><emphasis>Clause 3</emphasis></head5>'
+            f'<para><text>Add:</text><amend><subprov><label>4</label><heading>{text}</heading></subprov>'
+            f'{extra}</amend></para>'
+        )
+
+    reused_heading = '<head5 id="A"><emphasis>Another clause</emphasis></head5>' if case == "reused-heading-id" else ""
+    captures = {}
+    for version, blocks in (
+        (before, block("A", "Same") + block("B", "Old")),
+        (after, block("B", "New") + block("A", "Same") + reused_heading),
+    ):
+        locator = f"https://www.legislation.govt.nz/act/public/1957/87/en/{version.rsplit('_', 1)[1]}.xml"
+        captures[f"https://api.legislation.govt.nz/v0/versions/{version}/"] = json.dumps(
+            {"version_id": version, "formats": [{"type": "xml", "url": locator}]},
+        ).encode()
+        captures[locator] = (
+            '<act><schedule.group><schedule id="S"><label>1</label><schedule.misc>'
+            f'{blocks}</schedule.misc></schedule></schedule.group></act>'
+        ).encode()
+    monkeypatch.setattr("lawvm.new_zealand.version_diff.open_farchive", lambda _: _FakeArchive(captures))
+    monkeypatch.setattr(sys, "argv", [
+        "lawvm", "nz-corpus", "version-diff", "--work-id", work_id,
+        "--before-version-id", before, "--after-version-id", after,
+    ])
+
+    cli_main()
+
+    summary, *rows = capsys.readouterr().out.splitlines()
+    quote_rows = [row for row in rows if "\tschedule:1/subprov:4\t" in row]
+    changed = "changed\tschedule:1/subprov:4\tOld -> New"
+    if case == "unique-slot":
+        assert quote_rows == [changed]
+        assert "correspondence_complete=True" in summary
+    else:
+        prefix = "/act/schedule.group/schedule/schedule.misc"
+        index = "[1]" if case == "competing-slot" else ""
+        assert sorted(quote_rows) == sorted([
+            changed,
+            f"ambiguous\tschedule:1/subprov:4\tSame -> -\tbefore_xml_path={prefix}/para[1]/amend/subprov{index}",
+            f"ambiguous\tschedule:1/subprov:4\t- -> Same\tafter_xml_path={prefix}/para[2]/amend/subprov{index}",
+        ])
+        assert "correspondence_complete=False" in summary
+
+
+def test_nz_version_diff_cli_pairs_archived_schedule_quotes(
     nz_archive_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(sys, "argv", [
         "lawvm", "nz-corpus", "version-diff", "--db", str(nz_archive_path),
-        "--work-id", "act_public_2005_87", "--limit", "250",
+        "--work-id", "act_public_2005_87", "--json",
         "--before-version-id", "act_public_2005_87_en_2007-09-03",
         "--after-version-id", "act_public_2005_87_en_2017-03-01",
     ])
 
     cli_main()
 
-    summary, *rows = capsys.readouterr().out.splitlines()
-    assert "correspondence_complete=False" in summary
-    # These two in-capture locations name quotes under the authored headings for
-    # clause 17 and clause 27(1), respectively. Neither quote has its own XML id.
-    quotes = [row for row in rows if row.startswith("ambiguous\tschedule:1/subprov:1A\t")]
-    assert len(quotes) == 4
-    assert {row.split("\t")[-1] for row in quotes} == {
-        f"{side}_xml_path=/act/schedule.group/schedule[1]/schedule.misc/para[{paragraph}]/amend/subprov[{child}]"
-        for side in ("before", "after")
-        for paragraph, child in ((16, 1), (22, 2))
-    }
-    schedule, = [row for row in rows if row.startswith("changed\tschedule:1\t")]
-    assert "xml_path=" not in schedule
+    report = json.loads(capsys.readouterr().out)
+    # Clause 3, Clause 10 and Clause 23 each own one unchanged quoted (4).
+    # The surrounding schedule still changed, so there must be a schedule row.
+    assert not any(row["path"] == ["schedule:1", "subprov:4"] for row in report["changes"])
+    schedule, = (row for row in report["changes"] if row["path"] == ["schedule:1"])
+    assert schedule["change_type"] == "changed"
