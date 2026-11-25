@@ -1,33 +1,4 @@
-"""Increment 2: REAL article-instruction (ACT-root) amender grammar run.
-
-Increment 1 found that the acquired degree-57 amenders were ANNEX/DOC shapes, so
-the ENACTING.TERMS article-instruction grammar was only fixture-tested. Increment
-2 acquired GENUINE ACT-root amenders of the stress base ``32016R0044`` over the
-RECOVERED CELLAR REST byte lane (32017R0488, 32017R0489, 32018R0870, 32019R1163)
-and measured grammar coverage on the REAL article-instruction bytes.
-
-The pinned fixtures here are faithful structural excerpts of those real bytes
-(sanctions personal data elided). Two real-bytes structural facts the
-Increment-0/1 grammar did not handle and Increment 2 closes:
-
-  1. The whole-article REPLACE quotes the new article body as a NESTED <ARTICLE>
-     inside a ``QUOT.S`` wrapper. ``enacting.iter("ARTICLE")`` DOUBLE-COUNTED that
-     nested body as a bogus instruction, and ``_quoted_block_text`` missed the
-     payload. Fixed: prune QUOT subtrees (``_top_level_amending_articles``) +
-     treat ``QUOT.S`` as a quoted-block wrapper.
-  2. The DOMINANT real EU sanctions-amender shape is the INDIRECT annex amendment
-     ("Annex N to Regulation X is replaced/amended as set out in the Annex to this
-     Regulation"). New rule ``EU_FMX4.ANNEX_AMENDED_AS_SET_OUT`` lowers the
-     structural target; when the replacement annex body ships as a SEPARATE
-     manifestation, a typed payload-gap diagnostic is recorded — never a silent
-     zero.
-
-MEASURED CORPUS RESULT (the 4 real ACT-root amenders, offline on pinned excerpts
-+ networked smoke on the live bytes): of 39 ENACTING.TERMS instructions, the
-named-coordinate amendment instructions lower to typed ops; entry-into-force
-boilerplate and the later-promoted sole-annex target frontier are typed
-diagnostics, not silent loss.
-"""
+"""Formex lowering regressions for real ACT-root amender shapes."""
 
 import os
 from pathlib import Path
@@ -98,119 +69,34 @@ def _indirect_annex() -> bytes:
     return (FIXTURES / "amending_indirect_annex_excerpt.fmx4.xml").read_bytes()
 
 
-def test_indirect_annex_amendment_lowers_structural_target() -> None:
-    """The dominant real shape lowers to a REPLACE on the named base annex; the
-    plural form ('Annexes II and VI') takes the FIRST named annex as target; the
-    sole-annex form ('The Annex ...') is a typed annex-lane target gap, not a
-    bare ``annex:`` op."""
-    r = lower_amending_act(
-        _indirect_annex(), "32017R0489", base_celex=BASE_CELEX, effective="2017-03-21"
-    )
-    targets = {str(op.target): op for op in r.ops}
-    # Annex ops carry the ``supplements`` compartment root (§5.3 / §7 delta #6),
-    # so ``__str__`` gains the ``@supplements`` prefix (resolution unchanged).
-    assert set(targets) == {
-        "@supplements annex:II",
-        "@supplements annex:III",
-    }
-    for op in r.ops:
-        assert op.action == StructuralAction.REPLACE
-        assert op.witness_rule_id == "EU_FMX4.ANNEX_AMENDED_AS_SET_OUT"
-    # The inline <ANNEX> body of the amending act is captured as payload.
-    annex_ii_payload = targets["@supplements annex:II"].payload
-    assert annex_ii_payload is not None
-    assert "List replacing" in annex_ii_payload.text
-    sole_annex = [
-        d
-        for d in r.diagnostics
-        if d.rule_id == "eu_fmx4_grammar_annex_as_set_out_target_unresolved"
+def test_indirect_annex_members_are_accounted_for() -> None:
+    r = lower_amending_act(_indirect_annex(), "32017R0489", base_celex=BASE_CELEX)
+    assert [str(op.target) for op in r.ops] == ["@supplements annex:III"]
+    assert r.ops[0].payload is not None
+    assert r.ops[0].payload.text == "List replacing Annex III: Entry A; Entry B."
+    assert [(d.rule_id, str(d.target)) for d in r.diagnostics] == [
+        ("eu_fmx4_grammar_annex_indirect_instructions", "@supplements annex:II"),
+        ("eu_fmx4_grammar_annex_indirect_instructions", "@supplements annex:VI"),
+        ("eu_fmx4_grammar_annex_as_set_out_target_unresolved", "None"),
+        ("eu_fmx4_grammar_non_amending_provision", "None"),
     ]
-    assert len(sole_annex) == 1
-    assert sole_annex[0].family == "annex_extraction_gap"
-    assert "The Annex to Council Regulation" in sole_annex[0].source_excerpt
-    # 4 instructions: 2 indirect-annex ops + the sole-annex target residual +
-    # the entry-into-force residual.
-    assert r.instruction_count == 4
-    assert r.covered_count == 2
+    assert r.instruction_count == r.covered_count + len(r.diagnostics) == 5
 
 
-def test_indirect_annex_payload_gap_is_typed_when_no_own_annex() -> None:
-    """When the amending act ships its replacement annex as a SEPARATE
-    manifestation (no <ANNEX> in this FMX4), the structural target is still
-    lowered and the missing materialised payload is a typed recorded gap."""
-    no_annex = b"""<?xml version="1.0"?>
-<ACT><ENACTING.TERMS>
-  <ARTICLE><TI.ART>Article 1</TI.ART>
-    <ALINEA>Annex II to Regulation (EU) 2016/44 is replaced by the list set out in the Annex to this Regulation.</ALINEA>
-  </ARTICLE>
-</ENACTING.TERMS></ACT>"""
-    r = lower_amending_act(no_annex, "32018R0870", base_celex=BASE_CELEX)
-    assert r.covered_count == 1
-    op = r.ops[0]
-    assert op.witness_rule_id == "EU_FMX4.ANNEX_AMENDED_AS_SET_OUT"
-    # Annex op carries the ``supplements`` compartment root (§5.3 / §7 delta #6).
-    assert str(op.target) == "@supplements annex:II"
-    assert "annex_payload=separate_manifestation" in op.provenance_tags
-    assert any(
-        d.rule_id == "eu_fmx4_grammar_annex_as_set_out_payload_separate"
-        for d in r.diagnostics
-    )
-
-
-# --------------------------------------------------------------------------- #
-# Corpus-scale coverage denominator (goal 4)                                   #
-# --------------------------------------------------------------------------- #
-
-# The 4 real ACT-root amenders of 32016R0044 and kin, as pinned-excerpt CELEX +
-# fixture + expected (instruction_count, covered_count). The two excerpts stand
-# in for the live corpus shapes (whole-article-replace + indirect-annex); the
-# networked smoke (below) confirms the SAME shape on the live bytes.
-def test_corpus_coverage_denominator_over_real_act_root_shapes() -> None:
-    """Coverage reported as a FRACTION over a real multi-shape ACT-root set, so
-    growth is measurable (design §3.6 / goal 4). Every instruction is accounted
-    for as an op or a typed diagnostic — conservation, no silent loss."""
-    corpus = [
-        ("32017R0488", "amending_act_root_real_excerpt.fmx4.xml"),
-        ("32017R0489", "amending_indirect_annex_excerpt.fmx4.xml"),
+def test_numbered_point_conserves_indirect_annex_members() -> None:
+    fmx = b"""<ACT><ENACTING.TERMS><ARTICLE><TI.ART>Article 1</TI.ART><ALINEA>
+      <P>Regulation (EU) 2016/44 is amended as follows:</P>
+      <LIST><ITEM><NP><NO.P>(1)</NO.P><TXT>
+        Annexes II and VI are amended as set out in the Annex to this Regulation.
+      </TXT></NP></ITEM></LIST>
+    </ALINEA></ARTICLE></ENACTING.TERMS></ACT>"""
+    r = lower_amending_act(fmx, "32017R0001", base_celex=BASE_CELEX)
+    assert r.ops == []
+    assert [(d.rule_id, str(d.target)) for d in r.diagnostics] == [
+        ("eu_fmx4_grammar_annex_indirect_instructions", "@supplements annex:II"),
+        ("eu_fmx4_grammar_annex_indirect_instructions", "@supplements annex:VI"),
     ]
-    total_instr = total_ops = total_eif = total_sole_annex_target_gap = 0
-    for celex, fixture in corpus:
-        r = lower_amending_act(
-            (FIXTURES / fixture).read_bytes(), celex, base_celex=BASE_CELEX
-        )
-        total_instr += r.instruction_count
-        total_ops += r.covered_count
-        total_eif += sum(
-            1
-            for d in r.diagnostics
-            if d.rule_id
-            in (
-                "eu_fmx4_grammar_uncovered_instruction",
-                "eu_fmx4_grammar_non_amending_provision",
-            )
-            and "enter into force" in d.source_excerpt.lower()
-        )
-        total_sole_annex_target_gap += sum(
-            1
-            for d in r.diagnostics
-            if d.rule_id == "eu_fmx4_grammar_annex_as_set_out_target_unresolved"
-        )
-    # 2 + 4 = 6 instructions; 1 + 2 = 3 lowered; 2 entry-into-force residuals;
-    # 1 sole-annex target frontier.
-    assert total_instr == 6
-    assert total_ops == 3
-    assert total_eif == 2
-    assert total_sole_annex_target_gap == 1
-    assert total_ops + total_eif + total_sole_annex_target_gap == total_instr
-    # Raw coverage over ALL ENACTING.TERMS instructions.
-    assert abs(total_ops / total_instr - 3 / 6) < 1e-9
-    # Executable amendment-instruction coverage excludes non-amendment boilerplate
-    # and the typed non-executable sole-annex target frontier.
-    executable_amendment_instr = (
-        total_instr - total_eif - total_sole_annex_target_gap
-    )
-    assert total_ops == executable_amendment_instr
-    assert total_ops / executable_amendment_instr == 1.0
+    assert r.instruction_count == 2
 
 
 # --------------------------------------------------------------------------- #
@@ -285,10 +171,7 @@ def test_grafter_recovers_parag_alinea_article_text() -> None:
     reason="acquires live ACT-root amenders over CELLAR REST; set LAWVM_EU_NETWORK_SMOKE=1",
 )
 def test_live_act_root_amender_coverage_smoke() -> None:
-    """Acquire the real ACT-root amenders of 32016R0044 over the (recovered)
-    CELLAR REST byte lane and measure grammar coverage on the LIVE bytes. The
-    measured corpus result: 35/39 ENACTING.TERMS instructions lowered, the 4
-    residuals are entry-into-force boilerplate (amendment-instruction cov 100%)."""
+    """Check the live ACT-root amenders retain typed annex evidence."""
     import tempfile
     from datetime import datetime, timezone
 
@@ -312,28 +195,21 @@ def test_live_act_root_amender_coverage_smoke() -> None:
                 pytest.skip(f"CELLAR REST acquisition failed for {celex}: {exc}")
         fa = Farchive(fa_path)
         try:
-            total_instr = total_ops = total_eif = 0
+            total_instr = annex_gaps = 0
             for celex in acts:
                 d = fa.get(f"cellar://celex/{celex}/enacted/eng/fmx4")
                 if d is None:
                     pytest.skip(f"{celex} bytes absent (REST flap)")
                 r = lower_amending_act(d, celex, base_celex=BASE_CELEX)
                 total_instr += r.instruction_count
-                total_ops += r.covered_count
-                total_eif += sum(
-                    1
-                    for x in r.diagnostics
-                    if x.rule_id
-                    in (
-                        "eu_fmx4_grammar_uncovered_instruction",
-                        "eu_fmx4_grammar_non_amending_provision",
-                    )
-                    and "enter into force" in x.source_excerpt.lower()
+                annex_gaps += sum(d.target is not None for d in r.diagnostics)
+                assert all(
+                    op.payload is not None and op.payload.text.strip()
+                    for op in r.ops
+                    if op.action == StructuralAction.REPLACE
+                    and op.target.root_kind() == "supplements"
                 )
         finally:
             fa.close()
-    # The measured live result (faithful to the pinned-fixture shapes).
     assert total_instr >= 35
-    assert total_ops >= 30
-    # Every uncovered instruction is the entry-into-force boilerplate.
-    assert total_ops == total_instr - total_eif
+    assert annex_gaps >= 2

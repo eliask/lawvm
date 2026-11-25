@@ -332,6 +332,34 @@ def test_annex_replace_resolves_against_supplements_and_applies() -> None:
     }
 
 
+def test_annex_replace_requires_body_text_and_accepts_text_in_children() -> None:
+    baseline = _statute_with_annexes()
+    empty = _annex_replace_op(op_id="empty", sequence=1, annex_label="II", text="  ")
+    structured = _annex_replace_op(op_id="structured", sequence=2, annex_label="III", text="")
+    structured = replace(
+        structured,
+        payload=IRNode(
+            kind=_ANNEX_KIND,
+            label="III",
+            children=(IRNode(kind=IRNodeKind.P, text="Replacement paragraph."),),
+        ),
+    )
+    findings: list[CompileAdjudication] = []
+
+    replay = apply_eu_ops_conserved(baseline, [empty, structured], adjudications_out=findings)
+
+    assert replay.statute.supplements[0] == baseline.supplements[0]
+    assert replay.statute.supplements[1] == structured.payload
+    assert replay.applied_ops == (structured,)
+    assert [(item.item, item.reason_code) for item in replay.skipped_items] == [
+        (empty, EU_REPLAY_TEXT_PAYLOAD_MISSING)
+    ]
+    assert [(finding.op_id, finding.kind, finding.blocking) for finding in findings] == [
+        ("empty", EU_REPLAY_TEXT_PAYLOAD_MISSING, True)
+    ]
+    assert apply_eu_ops(baseline, [empty]).supplements == baseline.supplements
+
+
 def test_annex_repeal_resolves_against_supplements_and_removes() -> None:
     """An ``annex:III`` REPEAL resolves against supplements and removes it."""
     baseline = _statute_with_annexes()

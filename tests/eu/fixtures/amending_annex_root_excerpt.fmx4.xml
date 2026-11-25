@@ -27,7 +27,7 @@
         <TBL>
           <CORPUS>
             <ROW><CELL>Name</CELL><CELL>Reasons</CELL></ROW>
-            <ROW><CELL>16.</CELL><CELL><P>A listed person (identifying detail elided).</P></CELL></ROW>
+            <ROW><CELL><QUOT.START CODE="2018" ID="QS0002" REF.END="QE0002"/>16.<QUOT.END ID="QE0002" REF.START="QS0002"/></CELL><CELL><P>A listed person (identifying detail elided).</P></CELL></ROW>
           </CORPUS>
         </TBL>
       </GR.SEQ>

@@ -34,7 +34,7 @@ from lawvm.core.filter_result import (
 from lawvm.core.invariant_profiles import CORE_REPLAY_DELTA_MINIMAL_FAMILIES
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.semantic_types import IRNodeKind, legacy_text_action_value
-from lawvm.core.ir_helpers import kind_str, structural_subtree_hash
+from lawvm.core.ir_helpers import irnode_to_text, kind_str, structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath, TreePaths, diff_ir_paths_identity_pruned
 from lawvm.core.temporal import TemporalEvent
 from lawvm.core.timeline import (
@@ -726,7 +726,11 @@ def apply_eu_ops(
             return matches[0] if len(matches) == 1 else None
 
         if action == StructuralAction.REPLACE.value:
-            if op.payload is None:
+            if op.payload is None or (
+                len(path_steps) == 1
+                and path_steps[0][0] == "annex"
+                and not irnode_to_text(op.payload).strip()
+            ):
                 # θ: (REPLACE, payload_missing) — table-sourced Reject (§2.3).
                 disposition = EU_TOTALIZATION_TABLE.lookup(
                     StructuralAction.REPLACE, FailureClass.PAYLOAD_MISSING
@@ -735,7 +739,11 @@ def apply_eu_ops(
                 _append_eu_replay_adjudication(
                     adjudications_out,
                     kind=disposition.code,
-                    message="EU replay skipped replace: payload missing.",
+                    message=(
+                        "EU replay skipped whole-annex replace: payload has no body text."
+                        if op.payload is not None
+                        else "EU replay skipped replace: payload missing."
+                    ),
                     op=op,
                     detail={"action": "replace", "target": str(target)},
                 )

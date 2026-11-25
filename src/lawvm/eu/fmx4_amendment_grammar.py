@@ -68,11 +68,9 @@ residuals (each a new ``witness_rule_id``):
     ``eu_replay_unsupported_action`` skip today — the move is visible to
     ordering/conflict detection and the destination is recorded, not dropped.
 
-Increment 3 also threads SEPARATE-annex payloads (Goal 2): the indirect-annex
-shape accepts an optional ``resolve_separate_annex`` resolver that materialises a
-replacement annex shipped as a distinct manifestation; when it returns text the
-payload is real (``annex_payload=separate_resolved``) rather than the
-Increment-2 recorded gap.
+An indirect whole-annex replacement can use a separately captured Formex ANNEX.
+Each named target must bind to its own replacement body. Indirect amendments
+that refer to instructions inside an annex remain extraction gaps.
 
 Increment 4 ADDS the OMNIBUS MULTI-POINT (NP) instruction lane (#221 backlog #1):
 the dominant real EU amender shape — *"Regulation (EU) No X is amended as
@@ -148,14 +146,18 @@ class AmendmentGrammarDiagnostic:
     reason: str
     source_excerpt: str
     family: str = "extraction_gap"
+    target: LegalAddress | None = None
 
     def to_dict(self) -> dict[str, str]:
-        return {
+        row = {
             "rule_id": self.rule_id,
             "reason": self.reason,
             "source_excerpt": self.source_excerpt,
             "family": self.family,
         }
+        if self.target is not None:
+            row["target"] = str(self.target)
+        return row
 
 
 @dataclass
@@ -165,7 +167,7 @@ class LoweringResult:
     amending_celex: str
     ops: list[LegalOperation] = field(default_factory=list)
     diagnostics: list[AmendmentGrammarDiagnostic] = field(default_factory=list)
-    instruction_count: int = 0  # the coverage denominator
+    instruction_count: int = 0  # named indirect-annex members count individually
 
     @property
     def covered_count(self) -> int:
@@ -332,20 +334,26 @@ _RE_ANNEX_REPLACE = compile_classifier_regex(
     classifier_id="eu.fmx4.annex_replace",
     enable_prefilter=True,
 )
-# Increment 2 (real-bytes long-tail): the dominant real EU sanctions-amender shape
-# is the INDIRECT annex amendment — *"Annex N to Regulation (EU) … is replaced by
-# the list set out in the Annex to this Regulation"* and the multi-annex plural
-# *"Annexes II and VI … are amended as set out in the Annex to this Regulation"*.
-# The replacement payload is NOT a QUOT block in the instruction prose; it lives in
-# the amending act's OWN ``<ANNEX>`` body (often a SEPARATE manifestation). The
-# first named annex number is the structural target in the BASE coordinate system.
-_RE_ANNEX_AS_SET_OUT = re.compile(
-    r"\b(?:(?:the\s+)?Annex(?:es)?\s+(?P<num>[IVXLCDM]+|\d+[a-z]?)\b"
-    r"|the\s+(?P<sole>Annex)\b)"
-    r".*?\b(?:is|are)\s+(?:replaced|amended)\b"
-    r".*?\bset\s+out\s+in\s+the\s+Annex\b",
-    re.I | re.S,
+# The source clause names the targets. A separate annex supplies their content
+# or the instructions for editing them, according to the verb in the clause.
+_RE_ANNEX_AS_SET_OUT = compile_classifier_regex(
+    r"^(?:the )?(?P<subject>Annex(?:es)?)(?P<coordinate_clause>[^;:.]{0,220}?)"
+    r" (?:is|are) (?P<verb>replaced|amended)"
+    r" (?:by the (?:list|text) |as )?set out in the Annex to this Regulation\.?$",
+    re.I,
+    classifier_id="eu.fmx4.annex_as_set_out",
+    enable_prefilter=True,
 )
+_RE_ANNEX_TARGET_CITATION = compile_classifier_regex(
+    r" (?:to|of) (?:Council |Commission )?(?:Implementing |Delegated )?"
+    r"(?:Regulation|Directive|Decision) "
+    r"(?:\((?:EU|EC|EEC|CFSP|EU, Euratom|Euratom)\) )?(?:No )?"
+    r"[0-9]{1,4}/[0-9]{1,4}(?:/(?:EU|EC|EEC))?$",
+    re.I,
+    classifier_id="eu.fmx4.annex_target_citation",
+    enable_prefilter=True,
+)
+_RE_ANNEX_COORDINATE = re.compile(r"(?:[IVXLCDM]{1,8}|\d{1,4}[A-Z]?)", re.I)
 
 # The instruments an amendment instruction can NAME as its target: "Regulation
 # (EU) 2022/2309", "Council Regulation (EC) No 1210/2003", "Directive
@@ -1432,18 +1440,29 @@ def _np_payloads_for_labels(
     return None  # plural target with an unsplittable payload — typed residual
 
 
+def _annex_body(annex: ET.Element) -> str:
+    """Read content from the bound ANNEX occurrence, excluding its heading."""
+    parts: list[str] = []
+    for child in annex:
+        if child.tag in {"BIB.INSTANCE", "TITLE", "TI", "TI.DOC", "QUOT.START", "QUOT.END"}:
+            continue
+        if child.tag not in {"CONTENTS", "GR.SEQ", "P", "LIST", "ALINEA", "TBL", "QUOT", "QUOT.S"}:
+            # A partial body cannot replace a whole annex.
+            return ""
+        text = _all_text(child)
+        if text:
+            parts.append(text)
+    return " ".join(parts)
+
+
 def _own_annex_payload(
-    own_annexes: list[ET.Element] | None, label: str
+    own_annexes: list[ET.Element] | None, label: str | None
 ) -> str:
-    """The amender's OWN annex body named ``label`` ('' = the sole annex)."""
-    annexes = list(own_annexes or ())
+    """Read an explicitly named annex or the uniquely referenced sole annex."""
+    annexes = own_annexes or []
     if label:
-        for a in annexes:
-            if (_annex_number_from_title(a) or "").casefold() == label.casefold():
-                return _quoted_block_text(a) or _all_text(a)
-    if len(annexes) == 1:
-        return _quoted_block_text(annexes[0]) or _all_text(annexes[0])
-    return ""
+        annexes = [a for a in annexes if _annex_number_from_title(a) == label.upper()]
+    return _annex_body(annexes[0]) if len(annexes) == 1 else ""
 
 
 def _lower_np_leaf(
@@ -1750,13 +1769,14 @@ def _lower_np_leaf(
                     rule_id="eu_fmx4_grammar_annex_as_set_out_payload_separate",
                     reason=(
                         "NP annex replace names its payload annex but the body "
-                        "is not in this manifestation — structural target "
-                        "lowered, materialised payload is a recorded gap"
+                        "is missing, empty or ambiguous"
                     ),
                     source_excerpt=raw,
                     family="annex_payload_gap",
+                    target=LegalAddress(path=(("annex", num),), root="supplements"),
                 )
             )
+            return []
         return [
             _mk(
                 StructuralAction.REPLACE,
@@ -1765,11 +1785,7 @@ def _lower_np_leaf(
                 "EU_FMX4.ANNEX_AMENDED_AS_SET_OUT",
                 "whole_annex_replace",
                 root="supplements",
-                extra_tags=(
-                    "annex_payload=inline"
-                    if payload_text
-                    else "annex_payload=separate_manifestation",
-                ),
+                extra_tags=("annex_payload=inline",),
             )
         ]
     m = (
@@ -1858,7 +1874,8 @@ def _lower_np_instructions(
     effective: str,
     enacted: str,
     result: LoweringResult,
-    own_annexes: list[ET.Element] | None,
+    own_annexes: list[ET.Element],
+    resolve_separate_annex: Callable[[str, str], bytes | None] | None,
     depth: int = 0,
 ) -> None:
     """Lower each NP sub-instruction of an omnibus article (recursing nests)."""
@@ -1897,6 +1914,7 @@ def _lower_np_instructions(
                     enacted=enacted,
                     result=result,
                     own_annexes=own_annexes,
+                    resolve_separate_annex=resolve_separate_annex,
                     depth=depth + 1,
                 )
                 continue
@@ -1922,6 +1940,17 @@ def _lower_np_instructions(
             continue
         result.instruction_count += 1
         src = _source(amending_celex, base_celex, effective, enacted, raw)
+        indirect_annex = _RE_ANNEX_AS_SET_OUT.fullmatch(rem) if not ctx else None
+        if indirect_annex is not None:
+            _lower_indirect_annex(
+                indirect_annex,
+                op_ids=lambda _index, _plural: op_ids(),
+                source=src,
+                own_annexes=own_annexes,
+                resolve_separate_annex=resolve_separate_annex,
+                result=result,
+            )
+            continue
         ops = _lower_np_leaf(
             rem,
             ctx,
@@ -1959,7 +1988,7 @@ def lower_amending_act(
     base_celex: str = "",
     effective: str = "",
     enacted: str = "",
-    resolve_separate_annex: Callable[[str, str], str | None] | None = None,
+    resolve_separate_annex: Callable[[str, str], bytes | None] | None = None,
 ) -> LoweringResult:
     """Lower one amending act's FMX4 enacting terms into typed LegalOperations.
 
@@ -1967,7 +1996,8 @@ def lower_amending_act(
     ----------
     fmx4_bytes:
         The amending act's Formex (FMX4) XML bytes (the ACT root, or an envelope
-        containing it). Each ENACTING.TERMS ARTICLE is one amendment instruction.
+        containing it). Coverage counts each named indirect-annex member
+        separately, including members whose replacement is withheld.
     amending_celex:
         CELEX of the amending act (the op source statute_id).
     effective / enacted:
@@ -1975,14 +2005,9 @@ def lower_amending_act(
         ``OperationSource`` so ``order_ops``' temporal key sorts these ops in
         legal-chronological order.
     resolve_separate_annex:
-        Increment 3 (Goal 2 — separate-annex payloads). Optional resolver
-        ``resolve_separate_annex(amending_celex, annex_label) -> annex_text``
-        invoked for the indirect-annex shape when the replacement annex ships as a
-        SEPARATE manifestation (absent from this main FMX4). When it returns text,
-        that materialised payload is threaded into the op (provenance
-        ``annex_payload=separate_resolved``) instead of leaving a recorded gap.
-        Returning ``None`` (resolver can't materialise it either) preserves the
-        Increment-2 typed gap. NEVER fetches on its own — the caller owns the lane.
+        Optional source lookup by amending CELEX and named annex coordinate.
+        It returns the captured bytes of a single Formex ANNEX manifestation,
+        or None if unavailable. The ANNEX must identify its own coordinate.
     """
     result = LoweringResult(amending_celex=amending_celex)
     try:
@@ -2106,6 +2131,7 @@ def lower_amending_act(
                 enacted=enacted,
                 result=result,
                 own_annexes=own_annexes,
+                resolve_separate_annex=resolve_separate_annex,
             )
             continue
         # Numberless whole-article INSERT ("The following article is inserted
@@ -2197,6 +2223,43 @@ def lower_amending_act(
             )
             continue
         result.instruction_count += 1
+        flat = " ".join(instr.split())
+        raw = flat[:400]
+        # Cross-target guard FIRST (before any pattern can match): an omnibus
+        # instruction naming a different instrument than the base must never lower
+        # into the base's coordinate system (see :func:`_foreign_target_instrument`).
+        foreign = _foreign_target_instrument(instr, base_celex)
+        if foreign:
+            result.diagnostics.append(
+                AmendmentGrammarDiagnostic(
+                    rule_id="eu_fmx4_grammar_foreign_target_instruction",
+                    reason=(
+                        f"instruction names instrument {foreign!r} as its amendment "
+                        f"target, which is not the base act {base_celex}; omnibus "
+                        "cross-target instruction suppressed (applying it to this "
+                        "base would be misapplication, not coverage)"
+                    ),
+                    source_excerpt=raw,
+                    family="foreign_target",
+                )
+            )
+            continue
+
+        indirect_annex = _RE_ANNEX_AS_SET_OUT.fullmatch(flat)
+        if indirect_annex is not None:
+            _lower_indirect_annex(
+                indirect_annex,
+                op_ids=lambda index, plural, _seq=seq: (
+                    f"{amending_celex}-{_seq}.{index}" if plural else f"{amending_celex}-{_seq}",
+                    _seq,
+                ),
+                source=_source(amending_celex, base_celex, effective, enacted, raw),
+                own_annexes=own_annexes,
+                resolve_separate_annex=resolve_separate_annex,
+                result=result,
+            )
+            continue
+
         pre_diag_count = len(result.diagnostics)
         op = _lower_one_instruction(
             instr,
@@ -2207,8 +2270,6 @@ def lower_amending_act(
             effective=effective,
             enacted=enacted,
             diagnostics=result.diagnostics,
-            own_annexes=own_annexes,
-            resolve_separate_annex=resolve_separate_annex,
         )
         if op is not None:
             result.ops.append(op)
@@ -2270,19 +2331,110 @@ def _source(
 
 
 def _annex_number_from_title(annex_el: ET.Element) -> str | None:
-    """Extract the annex roman/arabic number from an ANNEX-root manifestation.
-
-    The real new-annex form titles itself ``ANNEX III`` (the annex of the BASE
-    act it replaces) in the leading ``TI``/``P``. Return the bare number (``III``)
-    so the op targets ``(annex, III)`` in the base coordinate system.
-    """
-    for node in annex_el.iter("*"):
-        if _local(node.tag).upper() in ("TI", "P"):
-            txt = _all_text(node)
-            m = re.match(r"\s*ANNEX\s+([IVXLCDM]+|\d+[a-z]?)\b", txt, re.I)
-            if m:
-                return m.group(1).upper()
+    """Read the coordinate from the annex's heading, never from body prose."""
+    for path in ("TITLE/TI", "TI", "TI.DOC"):
+        heading = annex_el.find(path)
+        if heading is None:
+            continue
+        words = _all_text(heading).upper().split()
+        if len(words) == 2 and words[0] == "ANNEX" and _RE_ANNEX_COORDINATE.fullmatch(words[1]):
+            return words[1]
     return None
+
+
+def _lower_indirect_annex(
+    match: re.Match[str],
+    *,
+    op_ids: Callable[[int, bool], tuple[str, int]],
+    source: OperationSource,
+    own_annexes: list[ET.Element],
+    resolve_separate_annex: Callable[[str, str], bytes | None] | None,
+    result: LoweringResult,
+) -> None:
+    clause = match["coordinate_clause"]
+    citation = _RE_ANNEX_TARGET_CITATION.search(clause)
+    label_text = clause[:citation.start()] if citation else clause
+    labels = _parse_label_list(label_text.lower()) or []
+    labels = [label.upper() for label in labels]
+    plural = match["subject"].lower() == "annexes"
+    if (
+        not label_text.startswith(" ")
+        or not labels
+        or plural != (len(labels) > 1)
+        or len(set(labels)) != len(labels)
+        or any(not _RE_ANNEX_COORDINATE.fullmatch(label) for label in labels)
+    ):
+        result.diagnostics.append(
+            AmendmentGrammarDiagnostic(
+                rule_id="eu_fmx4_grammar_annex_as_set_out_target_unresolved",
+                reason="indirect annex amendment has no unambiguous numbered target list",
+                source_excerpt=source.raw_text,
+                family="annex_extraction_gap",
+            )
+        )
+        return
+
+    result.instruction_count += len(labels) - 1
+    for index, label in enumerate(labels, 1):
+        target = LegalAddress(path=(("annex", label),), root="supplements")
+        if match["verb"].lower() == "amended":
+            result.diagnostics.append(
+                AmendmentGrammarDiagnostic(
+                    rule_id="eu_fmx4_grammar_annex_indirect_instructions",
+                    reason=f"writes to {target} require compiling the instructions in the referenced annex",
+                    source_excerpt=source.raw_text,
+                    family="annex_extraction_gap",
+                    target=target,
+                )
+            )
+            continue
+
+        # The singular reference owns a sole unnumbered occurrence. A plural
+        # target requires independent numbered occurrences, regardless of order.
+        candidates = [a for a in own_annexes if _annex_number_from_title(a) == label]
+        if not plural and not candidates and len(own_annexes) == 1:
+            only = own_annexes[0]
+            heading = only.find("TITLE/TI")
+            if heading is not None and _all_text(heading).upper() == "ANNEX":
+                candidates = [only]
+        origin = "inline"
+        if not candidates and resolve_separate_annex is not None:
+            captured = resolve_separate_annex(source.statute_id, label)
+            if captured:
+                try:
+                    annex = cast(ET.Element, parse_corpus_xml(captured))
+                except etree.XMLSyntaxError:
+                    annex = None
+                if annex is not None and annex.tag == "ANNEX" and _annex_number_from_title(annex) == label:
+                    candidates = [annex]
+                    origin = "separate_resolved"
+
+        body = _annex_body(candidates[0]) if len(candidates) == 1 else ""
+        if not body:
+            result.diagnostics.append(
+                AmendmentGrammarDiagnostic(
+                    rule_id="eu_fmx4_grammar_annex_as_set_out_payload_separate",
+                    reason=f"{target} has no unique nonempty replacement annex with a matching source coordinate",
+                    source_excerpt=source.raw_text,
+                    family="annex_payload_gap",
+                    target=target,
+                )
+            )
+            continue
+
+        op_id, sequence = op_ids(index, plural)
+        result.ops.append(
+            LegalOperation(
+                op_id=op_id,
+                sequence=sequence,
+                action=StructuralAction.REPLACE,
+                target=target,
+                payload=_payload_node(IRNodeKind.SCHEDULE, label, body),
+                source=source,
+                witness_rule_id="EU_FMX4.ANNEX_AMENDED_AS_SET_OUT",
+                provenance_tags=("ir_apply_class=whole_annex_replace", f"annex_payload={origin}"),
+            )
+        )
 
 
 def _lower_annex_root(
@@ -2302,7 +2454,6 @@ def _lower_annex_root(
     """
     result.instruction_count += 1
     annex_num = _annex_number_from_title(annex_el)
-    block = _quoted_block_text(annex_el) or _all_text(annex_el)
     raw = " ".join(_all_text(annex_el).split())[:400]
     if annex_num is None:
         # An ANNEX-root body that IS a base-annex instruction sequence ("The
@@ -2345,6 +2496,19 @@ def _lower_annex_root(
             )
         )
         return
+    block = _annex_body(annex_el)
+    target = LegalAddress(path=(("annex", annex_num),), root="supplements")
+    if not block:
+        result.diagnostics.append(
+            AmendmentGrammarDiagnostic(
+                rule_id="eu_fmx4_grammar_annex_as_set_out_payload_separate",
+                reason=f"{target} has an annex heading but no replacement body",
+                source_excerpt=raw,
+                family="annex_payload_gap",
+                target=target,
+            )
+        )
+        return
     src = _source(amending_celex, base_celex, effective, enacted, raw)
     result.ops.append(
         LegalOperation(
@@ -2357,7 +2521,7 @@ def _lower_annex_root(
             # ordinary root-selected resolution: the EU materializer dispatches to
             # the ``supplements`` lane off ``root_kind()`` instead of the retired
             # inline ``path_steps[0][0] == "annex"`` sniff.
-            target=LegalAddress(path=(("annex", annex_num),), root="supplements"),
+            target=target,
             payload=_payload_node(IRNodeKind.SCHEDULE, annex_num, block),
             source=src,
             witness_rule_id="EU_FMX4.ANNEX_ROOT_REPLACE",
@@ -2376,31 +2540,9 @@ def _lower_one_instruction(
     effective: str,
     enacted: str,
     diagnostics: list[AmendmentGrammarDiagnostic],
-    own_annexes: list[ET.Element] | None = None,
-    resolve_separate_annex: Callable[[str, str], str | None] | None = None,
 ) -> LegalOperation | None:
     raw = " ".join(instr.split())[:400]
     src = _source(amending_celex, base_celex, effective, enacted, raw)
-
-    # Cross-target guard FIRST (before any pattern can match): an omnibus
-    # instruction naming a different instrument than the base must never lower
-    # into the base's coordinate system (see :func:`_foreign_target_instrument`).
-    foreign = _foreign_target_instrument(instr, base_celex)
-    if foreign:
-        diagnostics.append(
-            AmendmentGrammarDiagnostic(
-                rule_id="eu_fmx4_grammar_foreign_target_instruction",
-                reason=(
-                    f"instruction names instrument {foreign!r} as its amendment "
-                    f"target, which is not the base act {base_celex}; omnibus "
-                    "cross-target instruction suppressed (applying it to this "
-                    "base would be misapplication, not coverage)"
-                ),
-                source_excerpt=raw,
-                family="foreign_target",
-            )
-        )
-        return None
 
     # Order matters (most specific first). Point-level edits are checked before
     # paragraph- and whole-article rules so "in Article N, point (b) ..." is not
@@ -2632,84 +2774,6 @@ def _lower_one_instruction(
             source=src,
             witness_rule_id="EU_FMX4.ARTICLE_RENUMBER",
             provenance_tags=tags,
-        )
-
-    # Indirect annex amendment ("Annex N to Regulation X is replaced/amended as set
-    # out in the Annex to this Regulation") — the DOMINANT real EU sanctions-amender
-    # shape (32017R0489, 32018R0870, and 31/33 instructions of 32019R1163). Checked
-    # BEFORE the direct _RE_ANNEX_REPLACE, which would otherwise partial-match the
-    # "is replaced" verb and look for a (non-existent) inline QUOT block. The payload
-    # is the amending act's OWN <ANNEX> body; when that annex ships as a SEPARATE
-    # manifestation (not in this main FMX4), the op is still lowered with a typed
-    # payload-gap note — the STRUCTURAL effect (which base annex is replaced) is
-    # recoverable; only the materialised replacement text is the recorded gap.
-    m = _RE_ANNEX_AS_SET_OUT.search(instr)
-    if m:
-        # Numbered ("Annex III …") has an executable base-annex coordinate. The
-        # sole form ("The Annex …") does not: resolving a bare annex to "the
-        # base's single annex" would be target invention at lowering time, so it
-        # remains an annex-lane extraction frontier instead of minting
-        # ``@supplements annex:``.
-        annex_num = (m.group("num") or "").upper()
-        if not annex_num:
-            diagnostics.append(
-                AmendmentGrammarDiagnostic(
-                    rule_id="eu_fmx4_grammar_annex_as_set_out_target_unresolved",
-                    reason=(
-                        "indirect annex amendment uses the sole-annex form "
-                        "('the Annex ... as set out in the Annex to this "
-                        "Regulation') without a numbered base-annex coordinate; "
-                        "not lowered to a bare annex target"
-                    ),
-                    source_excerpt=raw,
-                    family="annex_extraction_gap",
-                )
-            )
-            return None
-        annex_payload = (
-            " ".join(_all_text(a) for a in own_annexes) if own_annexes else ""
-        )
-        payload_origin = "inline" if annex_payload else ""
-        # Increment 3 (Goal 2): when the replacement annex ships as a SEPARATE
-        # manifestation (no inline <ANNEX>), try the caller-supplied resolver to
-        # MATERIALISE that separate payload before falling back to the typed gap.
-        if not annex_payload and resolve_separate_annex is not None:
-            resolved = resolve_separate_annex(amending_celex, annex_num)
-            if resolved:
-                annex_payload = " ".join(resolved.split())
-                payload_origin = "separate_resolved"
-        if not annex_payload:
-            payload_origin = "separate_manifestation"
-            diagnostics.append(
-                AmendmentGrammarDiagnostic(
-                    rule_id="eu_fmx4_grammar_annex_as_set_out_payload_separate",
-                    reason=(
-                        "indirect annex amendment ('as set out in the Annex to "
-                        "this Regulation') names the target annex but its "
-                        "replacement body ships as a separate ANNEX manifestation "
-                        "absent from this main FMX4 and no resolver materialised "
-                        "it — structural target lowered, materialised payload is a "
-                        "recorded gap"
-                    ),
-                    source_excerpt=raw,
-                    family="annex_payload_gap",
-                )
-            )
-        path = (("annex", annex_num),)
-        return LegalOperation(
-            op_id=f"{amending_celex}-{seq}",
-            sequence=seq,
-            action=StructuralAction.REPLACE,
-            # ``root="supplements"`` — the annex compartment root (§5.3 / §7
-            # delta #6); see the ANNEX_ROOT_REPLACE mint above.
-            target=LegalAddress(path=path, root="supplements"),
-            payload=_payload_node(IRNodeKind.SCHEDULE, annex_num, annex_payload),
-            source=src,
-            witness_rule_id="EU_FMX4.ANNEX_AMENDED_AS_SET_OUT",
-            provenance_tags=(
-                "ir_apply_class=whole_annex_replace",
-                "annex_payload=" + payload_origin,
-            ),
         )
 
     # Annex replace ("Annex II is replaced by the following: '<block>'").

@@ -181,6 +181,12 @@ def test_real_statute_replay_vs_oracle_bench_frozen() -> None:
     (CONS.ACT/CONS.DOC shape) carries Articles 1 and 6; the replay carries Article
     6 and Annex III. The comparison is fully accounted and never repaired."""
     replayed = _real_replayed_pit()
+    annex = replayed.body.children[1]
+    assert annex.label == "III"
+    assert annex.text == (
+        "List of natural and legal persons referred to in Article 6(2) "
+        "A. PERSONS Name Reasons 16. A listed person (identifying detail elided)."
+    )
     before6 = _section_text(replayed, "6")
 
     comparison = build_consolidation_oracle(

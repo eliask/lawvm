@@ -1,29 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Increment 2 pinned fixture: the DOMINANT real EU sanctions-amender long-tail
-  shape — the INDIRECT annex amendment. Faithful structural excerpt of the bytes
-  acquired from CELLAR for 32017R0489 / 32018R0870 / 32019R1163 (all amend
-  32016R0044 and kin). The instruction names the target annex of the BASE act and
-  defers the replacement body to "the Annex to this Regulation":
-
-    * "Annexes II and VI ... are amended as set out in the Annex to this Regulation"
-      (plural — the FIRST named annex is the structural target)
-    * "Annex II ... is replaced by the list set out in the Annex to this Regulation"
-    * "The Annex to Regulation X is replaced by the list set out in the Annex ..."
-      (sole-annex form — no number; typed as an annex-lane target gap, not an
-      executable bare annex target)
-    * the entry-into-force boilerplate (out-of-scope typed residual)
-
-  Every instruction cites the BASE act (Regulation (EU) 2016/44): since the
-  omnibus cross-target guard (eu_fmx4_grammar_foreign_target_instruction), an
-  instruction naming a DIFFERENT instrument is typed-skipped, never lowered onto
-  this base — the guard's own coverage lives in test_eu_fmx4_amendment_grammar.
-
-  The replacement annex BODY frequently ships as a SEPARATE manifestation (absent
-  from this main FMX4): the grammar lowers the STRUCTURAL target and records a
-  typed payload-gap (eu_fmx4_grammar_annex_as_set_out_payload_separate) — never a
-  silent zero. Here we include an inline <ANNEX> for one instruction so BOTH the
-  inline-payload and separate-manifestation paths are exercised.
+  Article 1 follows the archived wording of 32017R0489. The other articles
+  exercise nearby singular-replacement, unaddressable, and final-clause forms.
+  The synthetic sole annex supplies the replacement expressly named in Article 2.
 -->
 <ACT>
   <TITLE><TI>Council Regulation amending the Annexes of Regulation (EU) 2016/44</TI></TITLE>
@@ -47,6 +26,6 @@
   </ENACTING.TERMS>
   <ANNEX>
     <TITLE><TI><P>ANNEX</P></TI></TITLE>
-    <CONTENTS><GR.SEQ><P>List replacing the named base annexes: Entry A; Entry B.</P></GR.SEQ></CONTENTS>
+    <CONTENTS><GR.SEQ><P>List replacing Annex III: Entry A; Entry B.</P></GR.SEQ></CONTENTS>
   </ANNEX>
 </ACT>

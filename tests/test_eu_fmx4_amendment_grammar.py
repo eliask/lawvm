@@ -192,13 +192,11 @@ def test_annex_root_without_number_diagnosed() -> None:
 
 
 def test_indirect_annex_as_set_out_lowered_increment2() -> None:
-    """Increment 2 real long-tail: 'Annex N to Regulation X is replaced/amended as
-    set out in the Annex to this Regulation' → REPLACE on the named base annex,
-    payload from the amending act's own <ANNEX>."""
+    """An express singular replacement can own the sole unnumbered annex."""
     fmx = b"""<?xml version="1.0"?>
 <ACT><ENACTING.TERMS>
   <ARTICLE><TI.ART>Article 1</TI.ART>
-    <ALINEA>Annex II to Regulation (EU) 2016/44 is amended as set out in the Annex to this Regulation.</ALINEA>
+    <ALINEA>Annex II to Regulation (EU) 2016/44 is replaced as set out in the Annex to this Regulation.</ALINEA>
   </ARTICLE>
 </ENACTING.TERMS>
 <ANNEX><TITLE><TI><P>ANNEX</P></TI></TITLE><CONTENTS><P>New list.</P></CONTENTS></ANNEX>

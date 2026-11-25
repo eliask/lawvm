@@ -1,5 +1,8 @@
 """EU replay pipeline-focused regression tests."""
+from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource, StructuralAction
@@ -1325,59 +1328,132 @@ def test_grafter_lifts_annex_coordinate_onto_label() -> None:
     assert labels == ["II", "III"]
 
 
-def test_end_to_end_indirect_annex_amendment_resolves_and_applies() -> None:
-    """Full path: real indirect-annex amender bytes → ``lower_amending_act`` →
-    ``apply_eu_ops_conserved`` against an inline-annex base. The named-annex ops
-    (``annex:II``/``annex:III``) RESOLVE and APPLY against supplements; the
-    sole-annex form is now owned in grammar as a typed annex-lane target gap, so
-    it never reaches replay as an executable ``annex:`` op.
+def _annex_formex(label: str, body: str) -> bytes:
+    return (
+        f"<ANNEX><TITLE><TI>ANNEX {label}</TI></TITLE>"
+        f"<CONTENTS><GR.SEQ><P>{body}</P></GR.SEQ></CONTENTS></ANNEX>"
+    ).encode()
 
-    Before the annex-root fix all named annex ops resolved as
-    ``eu_replay_target_not_found`` (0/2 applied); after, 2/2 apply — the delta
-    the assessment's blocker #2 targeted."""
-    from pathlib import Path
+
+def _annex_baseline() -> IRStatute:
+    return _parse_fmx(
+        b"<ACT><TITLE><TI>Base</TI></TITLE>"
+        b"<ENACTING.TERMS><ARTICLE><TI.ART>Article 1</TI.ART><P>Body.</P>"
+        b"</ARTICLE></ENACTING.TERMS>"
+        + _annex_formex("II", "Original II.")
+        + _annex_formex("VI", "Original VI.")
+        + b"</ACT>",
+        "32016R0044",
+    )
+
+
+def test_archived_indirect_annex_0489_preserves_both_base_annexes() -> None:
+    from farchive import Farchive
 
     from lawvm.eu.fmx4_amendment_grammar import lower_amending_act
     from lawvm.eu.pipeline import apply_eu_ops_conserved
 
-    base_fmx = (
-        b'<?xml version="1.0"?>'
-        b"<ACT><TITLE><TI>Base</TI></TITLE>"
-        b"<ENACTING.TERMS><ARTICLE><TI.ART>Article 1</TI.ART>"
-        b"<PARAG><ALINEA>x</ALINEA></PARAG></ARTICLE></ENACTING.TERMS>"
-        b'<ANNEX IDENTIFIER="II"><TITLE><TI>ANNEX II</TI></TITLE><P>Original II</P></ANNEX>'
-        b"<ANNEX><TITLE><TI>ANNEX III</TI></TITLE><P>Original III</P></ANNEX>"
-        b"</ACT>"
+    archive_path = Path(__file__).resolve().parents[1] / "data" / "eu_cellar.farchive"
+    if not archive_path.is_file():
+        pytest.skip("EU Formex archive is unavailable")
+    with Farchive(str(archive_path), readonly=True) as archive:
+        act = archive.get("cellar://celex/32017R0489/enacted/eng/fmx4")
+    if act is None:
+        pytest.skip("Archived 32017R0489 Formex is unavailable")
+
+    base = _annex_baseline()
+    lowering = lower_amending_act(act, "32017R0489", base_celex="32016R0044")
+    replay = apply_eu_ops_conserved(base, lowering.ops)
+    assert [(node.label, node.text) for node in replay.statute.supplements] == [
+        ("II", "Original II."),
+        ("VI", "Original VI."),
+    ]
+    assert lowering.ops == []
+    assert [
+        (str(d.target), d.source_excerpt)
+        for d in lowering.diagnostics
+        if d.rule_id == "eu_fmx4_grammar_annex_indirect_instructions"
+    ] == [
+        (f"@supplements annex:{label}",
+         "Annexes II and VI to Regulation (EU) 2016/44 are amended as set out "
+         "in the Annex to this Regulation.")
+        for label in ("II", "VI")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("capture", "expected_writes"),
+    [
+        ("inline-reversed", ("II", "VI")),
+        ("separate", ("II", "VI")),
+        ("swapped", ()),
+        ("missing", ("II",)),
+        ("duplicate", ("VI",)),
+        ("empty", ("II",)),
+    ],
+)
+@pytest.mark.parametrize("numbered_point", [False, True], ids=["article", "point"])
+def test_plural_annex_replacement_requires_a_body_bound_to_each_member(
+    capture: str, expected_writes: tuple[str, ...], numbered_point: bool
+) -> None:
+    from lawvm.eu.eu_ordering import order_eu_ops
+    from lawvm.eu.fmx4_amendment_grammar import lower_amending_act
+    from lawvm.eu.pipeline import apply_eu_ops_conserved
+
+    annex_ii = _annex_formex("II", "Replacement II.")
+    annex_vi = _annex_formex("VI", "Replacement VI.")
+    inline = {
+        "inline-reversed": annex_vi + annex_ii,
+        "duplicate": annex_ii + annex_ii + annex_vi,
+    }.get(capture, b"")
+    separate = {
+        "separate": {"II": annex_ii, "VI": annex_vi},
+        "swapped": {"II": annex_vi, "VI": annex_ii},
+        "missing": {"II": annex_ii},
+        "empty": {"II": annex_ii, "VI": _annex_formex("VI", "  ")},
+    }.get(capture, {})
+
+    def resolve(celex: str, label: str) -> bytes | None:
+        assert celex == "32017R0001"
+        return separate.get(label)
+
+    clause = (
+        b"Annexes II and VI to Regulation (EU) 2016/44 are replaced as set out "
+        b"in the Annex to this Regulation."
     )
-    base = _parse_fmx(base_fmx, "32016R0044")
-
-    fixture = Path(__file__).parent / "eu" / "fixtures" / "amending_indirect_annex_excerpt.fmx4.xml"
-    r = lower_amending_act(fixture.read_bytes(), "32017R0489", base_celex="32016R0044")
-    ops = list(r.ops)
-    # Annex ops now carry the ``supplements`` compartment root (§5.3 / §7 delta
-    # #6), so their rendered address gains the ``@supplements`` prefix. The
-    # RESOLUTION/DISPOSITION is byte-identical — only ``__str__`` changed.
-    assert {str(op.target) for op in ops} == {
-        "@supplements annex:II",
-        "@supplements annex:III",
-    }
-    assert any(
-        d.rule_id == "eu_fmx4_grammar_annex_as_set_out_target_unresolved"
-        for d in r.diagnostics
+    if numbered_point:
+        clause = (
+            b"<P>Regulation (EU) 2016/44 is amended as follows:</P>"
+            b"<LIST><ITEM><NP><NO.P>(1)</NO.P><TXT>"
+            + clause
+            + b"</TXT></NP></ITEM></LIST>"
+        )
+    act = (
+        b"<ACT><ENACTING.TERMS><ARTICLE><TI.ART>Article 1</TI.ART><ALINEA>"
+        + clause
+        + b"</ALINEA></ARTICLE></ENACTING.TERMS>"
+        + inline
+        + b"</ACT>"
     )
-
-    result = apply_eu_ops_conserved(base, ops)
-
-    applied_targets = {str(o.target) for o in result.filter_result.accepted_items}
-    rejected = {
-        str(i.item.target): i.reason_code for i in result.filter_result.rejected_items
-    }
-    assert applied_targets == {"@supplements annex:II", "@supplements annex:III"}
-    assert rejected == {}
-    # Both named annexes now carry the replacement body in supplements.
-    supp = {s.label: (s.text or "") for s in result.statute.supplements}
-    assert "List replacing" in supp["II"]
-    assert "List replacing" in supp["III"]
+    base = _annex_baseline()
+    lowering = lower_amending_act(
+        act, "32017R0001", base_celex=base.statute_id, resolve_separate_annex=resolve
+    )
+    replay = apply_eu_ops_conserved(base, order_eu_ops(lowering.ops).ops)
+    assert tuple(str(op.target) for op in replay.applied_ops) == tuple(
+        f"@supplements annex:{label}" for label in expected_writes
+    )
+    assert not replay.skipped_items
+    assert [(node.label, node.text) for node in replay.statute.supplements] == [
+        (label, f"Replacement {label}." if label in expected_writes else f"Original {label}.")
+        for label in ("II", "VI")
+    ]
+    assert [(d.rule_id, str(d.target)) for d in lowering.diagnostics] == [
+        ("eu_fmx4_grammar_annex_as_set_out_payload_separate", f"@supplements annex:{label}")
+        for label in ("II", "VI")
+        if label not in expected_writes
+    ]
+    assert lowering.instruction_count == lowering.covered_count + len(lowering.diagnostics) == 2
 
 
 def test_annex_context_np_insert_resolves_against_supplements() -> None:

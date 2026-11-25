@@ -621,6 +621,8 @@ class EUIRGrafter:
                 cnode = self._parse_structural_node(child, eid or parent_eid)
                 if cnode:
                     children.append(cnode)
+            elif kind == "annex" and child.tag in ("CONTENTS", "GR.SEQ"):
+                text_parts.append(_element_text(child))
             elif child.tag in ("P", "LIST", "ALINEA"):
                 # Mixed content container. ALINEA is the real FMX4 paragraph-body
                 # wrapper: a <PARAG> holds <NO.PARAG> + <ALINEA>, and the ALINEA

@@ -622,9 +622,12 @@ def test_separate_annex_resolver_materialises_payload() -> None:
     ``separate_resolved`` provenance tag — the Increment-2 gap is closed."""
     seen: list[tuple[str, str]] = []
 
-    def resolver(celex: str, label: str) -> str | None:
+    def resolver(celex: str, label: str) -> bytes:
         seen.append((celex, label))
-        return "List replacing Annex II: Entry X; Entry Y."
+        return (
+            b"<ANNEX><TITLE><TI>ANNEX II</TI></TITLE>"
+            b"<CONTENTS><P>List replacing Annex II: Entry X; Entry Y.</P></CONTENTS></ANNEX>"
+        )
 
     r = lower_amending_act(
         _INDIRECT_NO_ANNEX,
@@ -657,9 +660,8 @@ def test_separate_annex_resolver_none_preserves_typed_gap() -> None:
         base_celex=BASE_CELEX,
         resolve_separate_annex=lambda c, lbl: None,
     )
-    op = r.ops[0]
-    assert "annex_payload=separate_manifestation" in op.provenance_tags
-    assert (op.payload.text if op.payload else "") == ""
+    assert r.ops == []
+    assert str(r.diagnostics[0].target) == "@supplements annex:II"
     assert any(
         d.rule_id == "eu_fmx4_grammar_annex_as_set_out_payload_separate"
         for d in r.diagnostics
@@ -667,9 +669,10 @@ def test_separate_annex_resolver_none_preserves_typed_gap() -> None:
 
 
 def test_separate_annex_no_resolver_is_increment2_behaviour() -> None:
-    """Absent a resolver, the Increment-2 behaviour is unchanged (typed gap)."""
+    """An unavailable separate manifestation withholds replacement."""
     r = lower_amending_act(_INDIRECT_NO_ANNEX, "32018R0870", base_celex=BASE_CELEX)
-    assert "annex_payload=separate_manifestation" in r.ops[0].provenance_tags
+    assert r.ops == []
+    assert str(r.diagnostics[0].target) == "@supplements annex:II"
     assert any(
         d.rule_id == "eu_fmx4_grammar_annex_as_set_out_payload_separate"
         for d in r.diagnostics
