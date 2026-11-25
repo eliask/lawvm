@@ -1348,6 +1348,46 @@ def _annex_baseline() -> IRStatute:
 
 
 @pytest.mark.parametrize(
+    ("payload_label", "payload_reference", "applies"),
+    [
+        ("II", "the Annex", False),
+        ("VI", "the Annex", True),
+        ("II", "Annex II", True),
+        ("", "the Annex", True),
+    ],
+)
+def test_point_annex_replacement_binds_the_source_coordinate(
+    payload_label: str, payload_reference: str, applies: bool
+) -> None:
+    from lawvm.eu.fmx4_amendment_grammar import lower_amending_act
+    from lawvm.eu.pipeline import apply_eu_ops_conserved
+
+    act = f"""<ACT><ENACTING.TERMS><ARTICLE><TI.ART>Article 1</TI.ART><ALINEA>
+      <P>Regulation (EU) 2016/44 is amended as follows:</P>
+      <LIST><ITEM><NP><NO.P>(1)</NO.P><TXT>
+        Annex VI is replaced by the text in {payload_reference} to this Regulation.
+      </TXT></NP></ITEM></LIST>
+      </ALINEA></ARTICLE></ENACTING.TERMS>""".encode()
+    act += _annex_formex(payload_label, "Replacement VI.") + b"</ACT>"
+    base = _annex_baseline()
+    lowered = lower_amending_act(act, "32017R0001", base_celex=base.statute_id)
+    replay = apply_eu_ops_conserved(base, lowered.ops)
+
+    assert [str(op.target) for op in replay.applied_ops] == (
+        ["@supplements annex:VI"] if applies else []
+    )
+    assert [(node.label, node.text) for node in replay.statute.supplements] == [
+        ("II", "Original II."),
+        ("VI", "Replacement VI." if applies else "Original VI."),
+    ]
+    assert [(d.rule_id, str(d.target)) for d in lowered.diagnostics] == (
+        [] if applies else [
+            ("eu_fmx4_grammar_annex_as_set_out_payload_separate", "@supplements annex:VI")
+        ]
+    )
+
+
+@pytest.mark.parametrize(
     ("other_clause", "numbered_point", "withheld"),
     [
         pytest.param("", False, (), id="single-reference"),

@@ -1467,13 +1467,24 @@ def _annex_body(annex: ET.Element) -> str:
 
 
 def _own_annex_payload(
-    own_annexes: list[ET.Element] | None, label: str | None, *, shared_unnumbered_annex: bool
+    own_annexes: list[ET.Element] | None,
+    explicit_label: str | None,
+    target_label: str,
+    *,
+    shared_unnumbered_annex: bool,
 ) -> str:
-    """Read an explicitly named annex or the uniquely referenced sole annex."""
+    """Bind an explicit source label or check the sole annex against the target."""
     annexes = own_annexes or []
-    if label:
-        annexes = [a for a in annexes if _annex_number_from_title(a) == label.upper()]
-    elif shared_unnumbered_annex:
+    if explicit_label:
+        annexes = [a for a in annexes if _annex_number_from_title(a) == explicit_label.upper()]
+    elif len(annexes) == 1:
+        annex = annexes[0]
+        number = _annex_number_from_title(annex)
+        if number != target_label and (
+            number is not None or shared_unnumbered_annex or not _has_unnumbered_annex_title(annex)
+        ):
+            return ""
+    else:
         return ""
     return _annex_body(annexes[0]) if len(annexes) == 1 else ""
 
@@ -1777,15 +1788,15 @@ def _lower_np_leaf(
     if m:
         num = m.group("num").upper()
         payload_text = _own_annex_payload(
-            own_annexes, m.group("own"), shared_unnumbered_annex=shared_unnumbered_annex
+            own_annexes, m.group("own"), num, shared_unnumbered_annex=shared_unnumbered_annex
         )
         if not payload_text:
             diagnostics.append(
                 AmendmentGrammarDiagnostic(
                     rule_id="eu_fmx4_grammar_annex_as_set_out_payload_separate",
                     reason=(
-                        "NP annex replace names its payload annex but the body "
-                        "is missing, empty or ambiguous"
+                        "NP annex replace has no unique nonempty payload annex "
+                        "with a matching source coordinate"
                     ),
                     source_excerpt=raw,
                     family="annex_payload_gap",
@@ -1811,9 +1822,9 @@ def _lower_np_leaf(
     )
     if m:
         num = m.group("num").upper()
-        own = m.groupdict().get("own") or ""
+        own = m.groupdict().get("own")
         payload_text = _own_annex_payload(
-            own_annexes, own, shared_unnumbered_annex=shared_unnumbered_annex
+            own_annexes, own, num, shared_unnumbered_annex=shared_unnumbered_annex
         )
         if not payload_text:
             diagnostics.append(
@@ -2388,6 +2399,11 @@ def _annex_number_from_title(annex_el: ET.Element) -> str | None:
     return None
 
 
+def _has_unnumbered_annex_title(annex: ET.Element) -> bool:
+    heading = annex.find("TITLE/TI")
+    return heading is not None and _all_text(heading).upper() == "ANNEX"
+
+
 def _lower_indirect_annex(
     match: re.Match[str],
     *,
@@ -2452,8 +2468,7 @@ def _lower_indirect_annex(
         candidates = [a for a in own_annexes if _annex_number_from_title(a) == label]
         if not plural and not candidates and len(own_annexes) == 1:
             only = own_annexes[0]
-            heading = only.find("TITLE/TI")
-            if heading is not None and _all_text(heading).upper() == "ANNEX":
+            if _annex_number_from_title(only) is None and _has_unnumbered_annex_title(only):
                 candidates = [only]
         origin = "inline"
         if not candidates and resolve_separate_annex is not None:
