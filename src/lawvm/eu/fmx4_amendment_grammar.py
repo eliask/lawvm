@@ -344,6 +344,17 @@ _RE_ANNEX_AS_SET_OUT = compile_classifier_regex(
     classifier_id="eu.fmx4.annex_as_set_out",
     enable_prefilter=True,
 )
+_RE_OWN_ANNEX_REFERENCE = compile_classifier_regex(
+    r"\bthe\s+Annex\s+to\s+this\s+Regulation\b",
+    re.I,
+    classifier_id="eu_fmx4_own_annex_reference",
+)
+_RE_OWN_ANNEX_INTEGRAL_PART = compile_classifier_regex(
+    r"the\s+Annex\s+to\s+this\s+Regulation\s+(?:forms|shall\s+form)\s+"
+    r"an\s+integral\s+part\s+(?:of\s+(?:it|this\s+Regulation)|thereof)\s*\.?",
+    re.I,
+    classifier_id="eu_fmx4_own_annex_integral_part",
+)
 _RE_ANNEX_TARGET_CITATION = compile_classifier_regex(
     r" (?:to|of) (?:Council |Commission )?(?:Implementing |Delegated )?"
     r"(?:Regulation|Directive|Decision) "
@@ -1456,12 +1467,14 @@ def _annex_body(annex: ET.Element) -> str:
 
 
 def _own_annex_payload(
-    own_annexes: list[ET.Element] | None, label: str | None
+    own_annexes: list[ET.Element] | None, label: str | None, *, shared_unnumbered_annex: bool
 ) -> str:
     """Read an explicitly named annex or the uniquely referenced sole annex."""
     annexes = own_annexes or []
     if label:
         annexes = [a for a in annexes if _annex_number_from_title(a) == label.upper()]
+    elif shared_unnumbered_annex:
+        return ""
     return _annex_body(annexes[0]) if len(annexes) == 1 else ""
 
 
@@ -1475,6 +1488,7 @@ def _lower_np_leaf(
     src: OperationSource,
     diagnostics: list[AmendmentGrammarDiagnostic],
     own_annexes: list[ET.Element] | None,
+    shared_unnumbered_annex: bool,
 ) -> list[LegalOperation] | None:
     """Lower ONE leaf NP verb clause against its context path.
 
@@ -1762,7 +1776,9 @@ def _lower_np_leaf(
     m = _RE_NPL_ANNEX_REPLACED_BY_TEXT.match(rem)
     if m:
         num = m.group("num").upper()
-        payload_text = _own_annex_payload(own_annexes, m.group("own"))
+        payload_text = _own_annex_payload(
+            own_annexes, m.group("own"), shared_unnumbered_annex=shared_unnumbered_annex
+        )
         if not payload_text:
             diagnostics.append(
                 AmendmentGrammarDiagnostic(
@@ -1796,7 +1812,9 @@ def _lower_np_leaf(
     if m:
         num = m.group("num").upper()
         own = m.groupdict().get("own") or ""
-        payload_text = _own_annex_payload(own_annexes, own)
+        payload_text = _own_annex_payload(
+            own_annexes, own, shared_unnumbered_annex=shared_unnumbered_annex
+        )
         if not payload_text:
             diagnostics.append(
                 AmendmentGrammarDiagnostic(
@@ -1875,6 +1893,7 @@ def _lower_np_instructions(
     enacted: str,
     result: LoweringResult,
     own_annexes: list[ET.Element],
+    shared_unnumbered_annex: bool,
     resolve_separate_annex: Callable[[str, str], bytes | None] | None,
     depth: int = 0,
 ) -> None:
@@ -1914,6 +1933,7 @@ def _lower_np_instructions(
                     enacted=enacted,
                     result=result,
                     own_annexes=own_annexes,
+                    shared_unnumbered_annex=shared_unnumbered_annex,
                     resolve_separate_annex=resolve_separate_annex,
                     depth=depth + 1,
                 )
@@ -1947,6 +1967,7 @@ def _lower_np_instructions(
                 op_ids=lambda _index, _plural: op_ids(),
                 source=src,
                 own_annexes=own_annexes,
+                shared_unnumbered_annex=shared_unnumbered_annex,
                 resolve_separate_annex=resolve_separate_annex,
                 result=result,
             )
@@ -1960,6 +1981,7 @@ def _lower_np_instructions(
             src=src,
             diagnostics=result.diagnostics,
             own_annexes=own_annexes,
+            shared_unnumbered_annex=shared_unnumbered_annex,
         )
         if ops is None:
             result.diagnostics.append(
@@ -1979,6 +2001,21 @@ def _lower_np_instructions(
             )
         else:
             result.ops.extend(ops)
+
+
+def _has_competing_own_annex_references(articles: list[ET.Element]) -> bool:
+    """Find competing references before filtering instructions by base or lane."""
+    references = 0
+    for article in articles:
+        # Keep numbered points in this quote-free census so each reference is
+        # seen once, including references in instructions that cannot lower.
+        prose = _np_prose(article, keep_child_nps=True)
+        if _RE_OWN_ANNEX_INTEGRAL_PART.fullmatch(prose):
+            continue
+        references += sum(1 for _ in _RE_OWN_ANNEX_REFERENCE.finditer(prose))
+        if references > 1:
+            return True
+    return False
 
 
 def lower_amending_act(
@@ -2079,9 +2116,15 @@ def lower_amending_act(
     # The amending act's OWN <ANNEX> bodies (if any) are the payload for the
     # "amended/replaced as set out in the Annex to this Regulation" indirect form.
     own_annexes = root.findall("ANNEX")
+    articles = _top_level_amending_articles(enacting)
+    shared_unnumbered_annex = (
+        len(own_annexes) == 1
+        and _annex_number_from_title(own_annexes[0]) is None
+        and _has_competing_own_annex_references(articles)
+    )
 
     seq = 0
-    for article in _top_level_amending_articles(enacting):
+    for article in articles:
         seq += 1
         instr = _instruction_text(article)
         nps = _top_level_nps(article)
@@ -2131,6 +2174,7 @@ def lower_amending_act(
                 enacted=enacted,
                 result=result,
                 own_annexes=own_annexes,
+                shared_unnumbered_annex=shared_unnumbered_annex,
                 resolve_separate_annex=resolve_separate_annex,
             )
             continue
@@ -2255,6 +2299,7 @@ def lower_amending_act(
                 ),
                 source=_source(amending_celex, base_celex, effective, enacted, raw),
                 own_annexes=own_annexes,
+                shared_unnumbered_annex=shared_unnumbered_annex,
                 resolve_separate_annex=resolve_separate_annex,
                 result=result,
             )
@@ -2309,6 +2354,7 @@ def lower_amending_act(
             src=_source(amending_celex, base_celex, effective, enacted, flat[:400]),
             diagnostics=leaf_diags,
             own_annexes=own_annexes,
+            shared_unnumbered_annex=shared_unnumbered_annex,
         )
         if leaf_ops is None:
             continue  # the classic uncovered diagnostic stands
@@ -2348,6 +2394,7 @@ def _lower_indirect_annex(
     op_ids: Callable[[int, bool], tuple[str, int]],
     source: OperationSource,
     own_annexes: list[ET.Element],
+    shared_unnumbered_annex: bool,
     resolve_separate_annex: Callable[[str, str], bytes | None] | None,
     result: LoweringResult,
 ) -> None:
@@ -2377,6 +2424,17 @@ def _lower_indirect_annex(
     result.instruction_count += len(labels) - 1
     for index, label in enumerate(labels, 1):
         target = LegalAddress(path=(("annex", label),), root="supplements")
+        if shared_unnumbered_annex:
+            result.diagnostics.append(
+                AmendmentGrammarDiagnostic(
+                    rule_id="eu_fmx4_grammar_annex_as_set_out_payload_separate",
+                    reason="multiple instructions refer to the amending act's unnumbered annex",
+                    source_excerpt=source.raw_text,
+                    family="annex_payload_gap",
+                    target=target,
+                )
+            )
+            continue
         if match["verb"].lower() == "amended":
             result.diagnostics.append(
                 AmendmentGrammarDiagnostic(
@@ -2389,8 +2447,8 @@ def _lower_indirect_annex(
             )
             continue
 
-        # The singular reference owns a sole unnumbered occurrence. A plural
-        # target requires independent numbered occurrences, regardless of order.
+        # A sole unnumbered occurrence needs an exclusive singular reference.
+        # A plural target requires independent numbered occurrences.
         candidates = [a for a in own_annexes if _annex_number_from_title(a) == label]
         if not plural and not candidates and len(own_annexes) == 1:
             only = own_annexes[0]

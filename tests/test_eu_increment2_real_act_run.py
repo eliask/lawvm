@@ -69,14 +69,13 @@ def _indirect_annex() -> bytes:
     return (FIXTURES / "amending_indirect_annex_excerpt.fmx4.xml").read_bytes()
 
 
-def test_indirect_annex_members_are_accounted_for() -> None:
+def test_indirect_annex_members_are_accounted_for_when_they_share_one_annex() -> None:
     r = lower_amending_act(_indirect_annex(), "32017R0489", base_celex=BASE_CELEX)
-    assert [str(op.target) for op in r.ops] == ["@supplements annex:III"]
-    assert r.ops[0].payload is not None
-    assert r.ops[0].payload.text == "List replacing Annex III: Entry A; Entry B."
+    assert r.ops == []
     assert [(d.rule_id, str(d.target)) for d in r.diagnostics] == [
-        ("eu_fmx4_grammar_annex_indirect_instructions", "@supplements annex:II"),
-        ("eu_fmx4_grammar_annex_indirect_instructions", "@supplements annex:VI"),
+        ("eu_fmx4_grammar_annex_as_set_out_payload_separate", "@supplements annex:II"),
+        ("eu_fmx4_grammar_annex_as_set_out_payload_separate", "@supplements annex:VI"),
+        ("eu_fmx4_grammar_annex_as_set_out_payload_separate", "@supplements annex:III"),
         ("eu_fmx4_grammar_annex_as_set_out_target_unresolved", "None"),
         ("eu_fmx4_grammar_non_amending_provision", "None"),
     ]

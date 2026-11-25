@@ -2,7 +2,8 @@
 <!--
   Article 1 follows the archived wording of 32017R0489. The other articles
   exercise nearby singular-replacement, unaddressable, and final-clause forms.
-  The synthetic sole annex supplies the replacement expressly named in Article 2.
+  All three instructions refer to the same synthetic unnumbered annex, whose
+  body cannot be assigned wholesale to any one target.
 -->
 <ACT>
   <TITLE><TI>Council Regulation amending the Annexes of Regulation (EU) 2016/44</TI></TITLE>
@@ -26,6 +27,6 @@
   </ENACTING.TERMS>
   <ANNEX>
     <TITLE><TI><P>ANNEX</P></TI></TITLE>
-    <CONTENTS><GR.SEQ><P>List replacing Annex III: Entry A; Entry B.</P></GR.SEQ></CONTENTS>
+    <CONTENTS><GR.SEQ><P>Material for the amendments in Articles 1 to 3.</P></GR.SEQ></CONTENTS>
   </ANNEX>
 </ACT>

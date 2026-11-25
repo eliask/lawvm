@@ -8,9 +8,9 @@
   annex number (ANNEX III). The amendment instruction is "Annex III is replaced
   by the following: <this body>".
 
-  This is a STRUCTURAL excerpt (the real act's CONTENTS carries a long sanctions
-  listing of named persons; that personal data is elided here — only the shape is
-  pinned). Increment 1 lowers this to EU_FMX4.ANNEX_ROOT_REPLACE → annex:III.
+  The table row is synthetic and omits identifying details. Its nested
+  QUOT.START/END pair exercises the quotation structure observed in the
+  archived source and tests that replay retains the surrounding annex body.
 -->
 <ANNEX>
   <BIB.INSTANCE>

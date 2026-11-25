@@ -1347,6 +1347,111 @@ def _annex_baseline() -> IRStatute:
     )
 
 
+@pytest.mark.parametrize(
+    ("other_clause", "numbered_point", "withheld"),
+    [
+        pytest.param("", False, (), id="single-reference"),
+        pytest.param(
+            "The Annex to this Regulation forms an integral part of this Regulation.",
+            False,
+            (),
+            id="single-reference-with-subject-mention",
+        ),
+        pytest.param(
+            "Annex VI is amended as set out in the Annex to this Regulation.",
+            True,
+            ("II", "VI"),
+            id="shared-article-and-point",
+        ),
+        pytest.param(
+            "Annex VI is replaced by the text in the Annex to this Regulation.",
+            True,
+            ("II", "VI"),
+            id="shared-with-point-text-replacement",
+        ),
+        pytest.param(
+            "Annex VI to Regulation (EU) 2016/45 is amended as set out in the Annex to this Regulation.",
+            True,
+            ("II",),
+            id="shared-with-foreign-target",
+        ),
+        pytest.param(
+            "Annex VI shall be modified as set out in the Annex to this Regulation.",
+            False,
+            ("II",),
+            id="shared-with-unsupported-article",
+        ),
+        pytest.param(
+            "Annex VI shall be modified as set out in the Annex to this Regulation.",
+            True,
+            ("II",),
+            id="shared-with-unsupported-point",
+        ),
+        pytest.param(
+            "Annex VI is replaced by text drawn from the Annex to this Regulation.",
+            False,
+            ("II",),
+            id="shared-with-text-drawn-from-annex",
+        ),
+        pytest.param(
+            "Annex VI shall be revised using the Annex to this Regulation.",
+            True,
+            ("II",),
+            id="shared-with-using-annex",
+        ),
+        pytest.param(
+            "The Annex to this Regulation shall replace Annex VI.",
+            False,
+            ("II",),
+            id="shared-with-annex-as-operative-subject",
+        ),
+    ],
+)
+def test_unnumbered_replacement_annex_requires_a_single_reference(
+    other_clause: str, numbered_point: bool, withheld: tuple[str, ...]
+) -> None:
+    from lawvm.eu.fmx4_amendment_grammar import lower_amending_act
+    from lawvm.eu.pipeline import apply_eu_ops_conserved
+
+    if numbered_point:
+        other_clause = (
+            "<P>Regulation (EU) 2016/44 is amended as follows:</P>"
+            f"<LIST><ITEM><NP><NO.P>(1)</NO.P><TXT>{other_clause}</TXT></NP></ITEM></LIST>"
+        )
+    other_article = (
+        f"<ARTICLE><TI.ART>Article 2</TI.ART><ALINEA>{other_clause}</ALINEA></ARTICLE>"
+        if other_clause
+        else ""
+    )
+    act = f"""<ACT><ENACTING.TERMS>
+      <ARTICLE><TI.ART>Article 1</TI.ART>
+        <ALINEA>Annex II is replaced as set out in the Annex to this Regulation.</ALINEA>
+      </ARTICLE>
+      {other_article}
+      <ARTICLE><TI.ART>Article 3</TI.ART>
+        <ALINEA><QUOT.S>Annex VI is amended as set out in the Annex to this Regulation.</QUOT.S></ALINEA>
+      </ARTICLE>
+    </ENACTING.TERMS><ANNEX><TITLE><TI>ANNEX</TI></TITLE>
+      <CONTENTS><GR.SEQ><P>Replacement II.</P></GR.SEQ></CONTENTS>
+    </ANNEX></ACT>""".encode()
+    base = _annex_baseline()
+    lowered = lower_amending_act(act, "32017R0001", base_celex=base.statute_id)
+    replay = apply_eu_ops_conserved(base, lowered.ops)
+
+    assert [str(op.target) for op in replay.applied_ops] == (
+        [] if withheld else ["@supplements annex:II"]
+    )
+    assert [(node.label, node.text) for node in replay.statute.supplements] == [
+        ("II", "Original II." if withheld else "Replacement II."),
+        ("VI", "Original VI."),
+    ]
+    assert [
+        str(diagnostic.target)
+        for diagnostic in lowered.diagnostics
+        if diagnostic.rule_id == "eu_fmx4_grammar_annex_as_set_out_payload_separate"
+    ] == [f"@supplements annex:{label}" for label in withheld]
+
+
 def test_archived_indirect_annex_0489_preserves_both_base_annexes() -> None:
     from farchive import Farchive
 
