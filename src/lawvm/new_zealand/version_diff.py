@@ -246,6 +246,13 @@ def _project_archived_diff(
             raise NZVersionDiffInputError(f"before XML version {before_version_id!r} is not archived")
     finally:
         archive.close()
+
+    # Use archive inventory order, including any same-date revision suffix.
+    if _version_date_from_version_id(before_version_id) > _version_date_from_version_id(after_version_id):
+        raise NZVersionDiffInputError(
+            f"before version {before_version_id!r} is newer than after version {after_version_id!r}; "
+            "pass the older version to --before-version-id"
+        )
     return _project_source_diff(
         parse_nz_source_document(before_bytes, xml_locator=before_locator, version_id=before_version_id),
         parse_nz_source_document(after_bytes, xml_locator=after_locator, version_id=after_version_id),

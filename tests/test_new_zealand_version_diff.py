@@ -330,6 +330,41 @@ def test_nz_version_diff_cli_parse_list_versions() -> None:
     assert args.change_window is True
 
 
+@pytest.mark.parametrize("reverse", [False, True], ids=["ordered", "reversed"])
+def test_nz_version_diff_cli_orders_same_date_revisions(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], reverse: bool,
+) -> None:
+    work_id = "act_public_1957_87"
+    older = f"{work_id}_en_2026-04-05"
+    newer = f"{older}B"
+    captures = {}
+    for version, xml in (
+        (older, b"<act><body/></act>"),
+        (newer, b'<act><body><prov id="S1"><label>1</label></prov></body></act>'),
+    ):
+        locator = f"https://www.legislation.govt.nz/act/public/1957/87/en/{version.rsplit('_', 1)[1]}.xml"
+        captures[f"https://api.legislation.govt.nz/v0/versions/{version}/"] = json.dumps(
+            {"version_id": version, "formats": [{"type": "xml", "url": locator}]},
+        ).encode()
+        captures[locator] = xml
+    monkeypatch.setattr("lawvm.new_zealand.version_diff.open_farchive", lambda _: _FakeArchive(captures))
+    monkeypatch.setattr(sys, "argv", [
+        "lawvm", "nz-corpus", "version-diff", "--work-id", work_id, "--json",
+        "--before-version-id", newer if reverse else older,
+        *(("--after-version-id", older) if reverse else ()),
+    ])
+
+    if reverse:
+        with pytest.raises(SystemExit, match="before version .* is newer than after version"):
+            cli_main()
+        assert capsys.readouterr().out == ""
+    else:
+        cli_main()
+        summary = json.loads(capsys.readouterr().out)["summary"]
+        assert summary["after_version_id"] == newer
+        assert summary["change_counts"] == {"added": 1}
+
+
 @pytest.fixture
 def nz_archive_path() -> Path:
     path, _ = resolve_farchive_path("nz_legislation.farchive", explicit_env="LAWVM_NZ_FARCHIVE_DB")
@@ -348,10 +383,14 @@ def nz_archive_path() -> Path:
             "before version .* does not belong to",
         ),
         (("--after-version-id", "act_public_2009_38_en_2012-02-13"), "after version .* does not belong to"),
+        (
+            ("--before-version-id", "act_public_2005_87_en_2017-03-01", "--after-version-id", "act_public_2005_87_en_2007-09-03"),
+            "before version .*2017-03-01.* is newer than after version .*2007-09-03",
+        ),
     ],
-    ids=["oldest", "missing-after", "foreign-before", "foreign-after"],
+    ids=["oldest", "missing-after", "foreign-before", "foreign-after", "reversed"],
 )
-def test_nz_version_diff_cli_rejects_unbound_pair(
+def test_nz_version_diff_cli_rejects_invalid_pair(
     nz_archive_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
