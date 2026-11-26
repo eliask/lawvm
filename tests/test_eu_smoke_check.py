@@ -565,6 +565,49 @@ def test_formex_amender_reaches_cli_and_dated_replay(monkeypatch, tmp_path, caps
         assert result.ops[0].target == LegalAddress(path=(("article", "2"),))
 
 
+def test_formex_annex_replacement_reaches_dated_replay(monkeypatch, tmp_path, capsys) -> None:
+    smoke = _load_smoke_module()
+    base = smoke._BASELINE_FORMEX.replace(
+        b"</ACT>",
+        b"<ANNEX><TITLE><TI>ANNEX II</TI></TITLE><CONTENTS><P>Original II.</P></CONTENTS></ANNEX>"
+        b"<ANNEX><TITLE><TI>ANNEX VI</TI></TITLE><CONTENTS><P>Original VI.</P></CONTENTS></ANNEX></ACT>",
+    )
+    amender = b"""<ACT><ENACTING.TERMS><ARTICLE><TI.ART>Article 1</TI.ART><ALINEA>
+      <P>Regulation (EU) 2016/44 is amended as follows:</P>
+      <LIST><ITEM><NP><NO.P>(1)</NO.P>
+        <TXT>Annex VI is replaced by the text in Annex II to this Regulation.</TXT>
+      </NP></ITEM></LIST>
+    </ALINEA></ARTICLE></ENACTING.TERMS>
+    <ANNEX><TITLE><TI>ANNEX II</TI></TITLE><CONTENTS><P>New text for VI.</P></CONTENTS></ANNEX></ACT>"""
+    _offline_cellar(monkeypatch, _BASE, base, amender_payload=amender)
+
+    _run_replay_cli(_BASE, tmp_path)
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ops"] == 1
+    assert payload["adjudication_kinds"] == {"missing_operation_date": 1}
+
+    annex_vi = LegalAddress(path=(("annex", "VI"),), root="supplements")
+    event = TemporalEvent(
+        event_id="annex-application",
+        kind="commence",
+        scope=TemporalScope(target_statute=_BASE, exact_addresses=(annex_vi,)),
+        target_operation=TemporalOperationSelector(
+            source_statute=_AMENDER, operation_id=f"{_AMENDER}-1.1",
+        ),
+        effective="2017-02-01",
+    )
+    replay = pipeline.EUReplayPipeline(cache_dir=tmp_path)
+    for date, expected in [("2017-01-31", "Original VI."), ("2017-02-01", "New text for VI.")]:
+        result = replay.replay_statute(_BASE, cutoff_date=date, temporal_events=(event,))
+        assert result.error is None
+        assert [op.target for op in result.ops] == [annex_vi]
+        assert result.replayed is not None
+        assert result.replayed.body == result.baseline.body
+        assert [(node.label, node.text) for node in result.replayed.supplements] == [
+            ("II", "Original II."), ("VI", expected),
+        ]
+
+
 def test_selected_formex_without_operations_is_refused(monkeypatch, tmp_path) -> None:
     smoke = _load_smoke_module()
     fetched = _offline_cellar(monkeypatch, _BASE, smoke._BASELINE_FORMEX, amender_payload=smoke._BASELINE_FORMEX)

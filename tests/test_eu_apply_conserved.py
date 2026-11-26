@@ -412,6 +412,10 @@ def test_mixed_annex_and_body_ops_partition_correctly() -> None:
     rejected = {i.item.op_id for i in result.filter_result.rejected_items}
     assert accepted == {"eu-annex-II", "eu-sec-1"}
     assert rejected == {"eu-annex-missing"}
+    assert result.bound_targets == {
+        "eu-annex-II": LegalAddress(path=(("annex", "II"),), root="supplements"),
+        "eu-sec-1": LegalAddress(path=(("section", "1"),)),
+    }
     # Both lanes landed: annex II in supplements, section 1 in body.
     assert {s.label: s.text for s in result.statute.supplements}["II"] == "New II"
     assert result.statute.body.children[0].text == "New Article 1"

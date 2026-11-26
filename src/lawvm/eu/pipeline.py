@@ -1071,10 +1071,12 @@ def apply_eu_ops(
             source_statute=op.source.statute_id if op.source is not None else "",
         )
         body = applied_result.new_state
+        # The seam measures body changes. A supplements write still has a
+        # resolved target that the timeline compiler needs.
+        if _eu_op_applied and bound_targets_out is not None:
+            assert bound_target is not None
+            bound_targets_out[op.op_id] = bound_target
         if applied_result.applied:
-            if bound_targets_out is not None:
-                assert bound_target is not None
-                bound_targets_out[op.op_id] = bound_target
             # ``target``/``action`` were set by the materializer's dispatch for
             # this op; the audits read them (and ``pre_op_body``) exactly as the
             # prior inline fold did inside each applied branch.
