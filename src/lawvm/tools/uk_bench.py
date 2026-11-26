@@ -7151,8 +7151,12 @@ def _load_run(label: str, *, include_diagnostics: bool = True) -> list[_BenchRes
                 # A raw fallback can occupy the CSV's score column.
                 commencement_score = -1.0
             elif has_raw_score_col:
-                # score column = commencement score; raw_score column = raw EID score
-                commencement_score = float(row["score"])
+                # score column = commencement score when commenced EIDs exist;
+                # with n_commenced_eids == 0 the row fell back to raw score.
+                if "n_commenced_eids" in row and n_commenced_eids == 0:
+                    commencement_score = -1.0
+                else:
+                    commencement_score = float(row["score"])
             else:
                 cs_raw = row.get("commencement_score", "")
                 commencement_score = float(cs_raw) if cs_raw else -1.0
@@ -7597,10 +7601,10 @@ def _primary_score_mode(
 def _compare_enacted_lens(result: _BenchResult) -> str:
     outcome = result.manifest_outcome
     if outcome is not None and outcome.enacted_lens:
-        return outcome.enacted_lens
+        return "in-force" if outcome.enacted_lens == "in-force" else "unfiltered"
     if result.replay_commencement_score >= 0.0 or result.commencement_score >= 0.0:
         return "in-force"
-    return "unfiltered-fallback"
+    return "unfiltered"
 
 
 def _compare_primary_score_slot(result: _BenchResult) -> str:

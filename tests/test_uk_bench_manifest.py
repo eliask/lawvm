@@ -611,6 +611,60 @@ def test_saved_manifest_compare_refuses_cross_lens_replay_and_allows_mixed_commo
     assert "ERROR: baseline mixes replay-primary rows" in shared_mixed_err
     assert "Average:" not in shared_mixed_err
 
+    # Writer -> loader -> comparator roundtrip: a legacy commencement CSV with
+    # n_commenced_eids=0 (raw fallback under a raw_score column) must not masquerade
+    # as in-force against a manifest in-force run, while two --no-commencement runs match.
+    legacy_commenced = uk_bench._BenchResult(
+        statute_id="ukpga/1999/1",
+        act_type="ukpga",
+        year=1999,
+        n_effects=1,
+        n_enacted_eids=2,
+        n_oracle_eids=2,
+        n_common=2,
+        score=0.80,
+        commencement_score=0.80,
+        n_commenced_eids=2,
+        bench_status="OK",
+    )
+    legacy_fallback = uk_bench._BenchResult(
+        statute_id=_SID,
+        act_type="ukpga",
+        year=2000,
+        n_effects=1,
+        n_enacted_eids=2,
+        n_oracle_eids=1,
+        n_common=1,
+        score=0.50,
+        commencement_score=-1.0,
+        n_commenced_eids=0,
+        bench_status="OK",
+    )
+    uk_bench._save_results([legacy_commenced, legacy_fallback], "legacy-writer-fallback")
+    capsys.readouterr()
+
+    monkeypatch.setattr(sys, "argv", [*cli_args, "--compare", "legacy-writer-fallback", "base-inforce"])
+    cli.main()
+    fallback_refused = capsys.readouterr().out
+    assert f"ERROR: incompatible comparison lanes across common statutes ({_SID} (raw/unfiltered vs commencement/in-force))" in fallback_refused
+    assert "Average:" not in fallback_refused
+
+    uk_bench._save_results([legacy_fallback], "legacy-writer-unfiltered")
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", [
+        *cli_args, "--manifest", str(manifest), "--db", str(archive_path),
+        "--no-commencement", "--label", "manifest-nocomm", "--parallel", "1",
+    ])
+    cli.main()
+    capsys.readouterr()
+
+    monkeypatch.setattr(sys, "argv", [*cli_args, "--compare", "legacy-writer-unfiltered", "manifest-nocomm"])
+    cli.main()
+    both_unfiltered = capsys.readouterr().out
+    assert "ERROR:" not in both_unfiltered
+    assert "Common statutes: 1" in both_unfiltered
+    assert "Average: 50.0% -> 100.0%" in both_unfiltered
+
 
 def test_selected_capture_parses_pages_in_numbered_order(tmp_path: Path) -> None:
     third = _FIRST + "&page=3"
