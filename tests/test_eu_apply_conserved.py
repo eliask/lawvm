@@ -11,15 +11,18 @@ from types import SimpleNamespace
 
 import pytest
 
+from lawvm.core.apply_seam import apply_op
 from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.semantic_types import IRNodeKind
 
 _ANNEX_KIND = IRNodeKind.ANNEX
 from lawvm.core.write_receipt import WriteReceipt
+from lawvm.eu import pipeline
 from lawvm.eu.pipeline import (
     EU_REPLAY_TARGET_NOT_FOUND,
     EU_REPLAY_TEXT_PAYLOAD_MISSING,
+    EUApplyInvariantError,
     EUApplyResult,
     apply_eu_ops,
     apply_eu_ops_conserved,
@@ -49,6 +52,38 @@ def _replace_op(*, op_id: str, sequence: int, section_label: str, text: str, sou
         payload=IRNode(kind=IRNodeKind.SECTION, label=section_label, text=text),
         source=OperationSource(statute_id=source_id),
     )
+
+
+def test_apply_eu_ops_clears_binding_before_seam_block(monkeypatch) -> None:
+    applied = _replace_op(op_id="applied", sequence=1, section_label="1", text="replacement")
+    blocked = replace(applied, op_id="blocked", sequence=2, payload=None)
+
+    def block_incomplete(state, op, *, profile, **kwargs):
+        if op.op_id == blocked.op_id:
+            profile = replace(profile, closure_mode="block")
+        result = apply_op(state, op, profile=profile, **kwargs)
+        if op.op_id == blocked.op_id:
+            assert result.invariant_account.closure_status == "blocked"
+        return result
+
+    monkeypatch.setattr(pipeline, "apply_op", block_incomplete)
+    bound_targets: dict[str, LegalAddress] = {}
+    result = apply_eu_ops(_baseline_statute(), [applied, blocked], bound_targets_out=bound_targets)
+
+    assert bound_targets == {"applied": applied.target}
+    assert result.body.children[0].text == "replacement"
+
+
+def test_apply_eu_ops_refuses_write_without_binding(monkeypatch) -> None:
+    op = _replace_op(op_id="unbound", sequence=1, section_label="1", text="replacement")
+
+    def report_unbound_write(state, operation, *, profile, **kwargs):
+        result = apply_op(state, operation, profile=profile, **kwargs)
+        return replace(result, applied=True)
+
+    monkeypatch.setattr(pipeline, "apply_op", report_unbound_write)
+    with pytest.raises(EUApplyInvariantError, match="'unbound' has no bound target"):
+        apply_eu_ops(_baseline_statute(), [replace(op, payload=None)])
 
 
 def test_apply_eu_ops_conserved_partitions_accepted_and_skipped() -> None:

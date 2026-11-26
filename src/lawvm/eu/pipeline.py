@@ -159,6 +159,10 @@ EU_REPLAY_PARENT_NOT_FOUND = "eu_replay_parent_not_found"
 EU_REPLAY_INSERT_PARENT_SCOPE_UNRESOLVED = "eu_replay_insert_parent_scope_unresolved"
 EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE = "eu_replay_regex_residual_non_executable"
 
+
+class EUApplyInvariantError(RuntimeError):
+    """An EU apply attempt returned an inconsistent result."""
+
 # Discovery/fetch failures, and a nonempty source that yielded no operations.
 # An empty list or empty text with one of these rules is not "no affecting
 # acts" and is not a successful replay. ``eu_replay_empty_operative_extraction``
@@ -572,10 +576,8 @@ def apply_eu_ops(
     def _eu_materialize_one(
         before_body: IRNode, op: LegalOperation
     ) -> MaterializeResult[IRNode]:
-        nonlocal body, supplements, applied, skipped, target, action, _eu_op_applied, bound_target
+        nonlocal body, applied, skipped, target, action
         body = before_body
-        _eu_op_applied = False
-        bound_target = None
         target = _map_address(op.target)
         path_steps = list(target.path)
         action = legacy_text_action_value(op)
@@ -602,10 +604,9 @@ def apply_eu_ops(
             nonlocal applied, _eu_op_applied, bound_target
             applied += 1
             _eu_op_applied = True
-            if bound_targets_out is not None:
-                bound_target = LegalAddress(
-                    path=path, special=target.special, root="supplements" if lane == "supplements" else None,
-                )
+            bound_target = LegalAddress(
+                path=path, special=target.special, root="supplements" if lane == "supplements" else None,
+            )
 
         # ── Annex compartment-root resolution scope (§5.3 / §7 delta #6). ─────
         # WHICH address root the op targets is a property of the ADDRESS
@@ -1062,6 +1063,8 @@ def apply_eu_ops(
     # landed write, reading the ``pre_op_body`` snapshot).
     # ────────────────────────────────────────────────────────────────────────
     for op in ops:
+        _eu_op_applied = False
+        bound_target = None
         pre_op_body = body
         applied_result: AppliedOp[IRNode] = apply_op(
             body,
@@ -1073,9 +1076,11 @@ def apply_eu_ops(
         body = applied_result.new_state
         # The seam measures body changes. A supplements write still has a
         # resolved target that the timeline compiler needs.
-        if _eu_op_applied and bound_targets_out is not None:
-            assert bound_target is not None
-            bound_targets_out[op.op_id] = bound_target
+        if applied_result.applied or _eu_op_applied:
+            if bound_target is None:
+                raise EUApplyInvariantError(f"Applied EU operation {op.op_id!r} has no bound target")
+            if bound_targets_out is not None:
+                bound_targets_out[op.op_id] = bound_target
         if applied_result.applied:
             # ``target``/``action`` were set by the materializer's dispatch for
             # this op; the audits read them (and ``pre_op_body``) exactly as the
