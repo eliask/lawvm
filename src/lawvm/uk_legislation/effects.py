@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.http_identity import LAWVM_USER_AGENT
 from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.substrate.hashes import is_sha256_identifier
 from lawvm.uk_legislation.affecting_class import (
     _UK_AFFECTING_URI_SLUG_RE,
     affecting_class_slug,
@@ -270,8 +271,10 @@ class UKEffectFeedPageRevision:
     sha256: str
 
     def __post_init__(self) -> None:
-        if not self.locator or len(self.sha256) != 64 or any(
-            char not in "0123456789abcdef" for char in self.sha256
+        if (
+            type(self.locator) is not str or not self.locator.strip()
+            or type(self.sha256) is not str or len(self.sha256) != 64
+            or not is_sha256_identifier(self.sha256)
         ):
             raise ValueError("each effect feed page requires a URL and a lowercase SHA-256")
 
@@ -281,6 +284,12 @@ class UKEffectFeedCapture:
     """Exact page revisions, with the first locator selecting the query family."""
 
     pages: tuple[UKEffectFeedPageRevision, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.pages) is not tuple or any(
+            type(page) is not UKEffectFeedPageRevision for page in self.pages
+        ):
+            raise TypeError("effect feed capture requires a tuple of page revisions")
 
     def page_revisions(self) -> tuple[dict[str, str], ...]:
         return tuple({"locator": page.locator, "sha256": page.sha256} for page in self.pages)
@@ -327,6 +336,12 @@ class UKEffectFeedGenerationCertificate:
             raise TypeError("effect generation certificate payload flag must be bool")
         if type(self.invalid_payload_source_preview) is not str:
             raise TypeError("effect generation certificate source preview must be text")
+        if self.capture is not None and type(self.capture) is not UKEffectFeedCapture:
+            raise TypeError("effect generation certificate capture must be a UKEffectFeedCapture")
+        if self.declared_result_count is not None and (
+            type(self.declared_result_count) is not int or self.declared_result_count < 0
+        ):
+            raise ValueError("effect generation certificate result count must be non-negative")
         for field_name in (
             "observed_pages",
             "missing_pages",
@@ -335,6 +350,7 @@ class UKEffectFeedGenerationCertificate:
             "missing_payload_pages",
             "invalid_payload_locators",
             "conflicting_page_count_locators",
+            "capture_errors",
         ):
             values = getattr(self, field_name)
             if type(values) is not tuple:
@@ -359,6 +375,14 @@ class UKEffectFeedGenerationCertificate:
                 raise ValueError(
                     f"effect generation certificate {field_name} must contain text"
                 )
+        if self.capture is None and (self.declared_result_count is not None or self.capture_errors):
+            raise ValueError("effect generation certificate requires a capture for capture evidence")
+        if self.capture is not None and not self.capture_errors and (
+            not self.capture.pages or self.declared_result_count is None
+        ):
+            raise ValueError(
+                "effect generation certificate requires an error for an empty capture or missing result count"
+            )
 
     @property
     def complete(self) -> bool:
@@ -1129,6 +1153,7 @@ def _check_effect_feed_capture(
     roots: dict[str, ET._Element],
     page_digests: dict[str, str],
     declared_page_count: int | None,
+    invalid_locators: set[str],
 ) -> tuple[int | None, tuple[str, ...]]:
     if not capture.pages:
         return None, ("no exact effect feed page revisions were declared",)
@@ -1141,8 +1166,8 @@ def _check_effect_feed_capture(
         if first_root is not None else None
     )
     errors: list[str] = []
-    if page_digests.keys() - {revision.locator for revision in capture.pages}:
-        errors.append("the archive page set contains an unpinned locator")
+    if family is None:
+        invalid_locators.add(first)
     if family is None or _effect_feed_page_number(first) != 1:
         errors.append(f"the first locator does not select page one of the affected feed ({first})")
     if declared_results is None:
@@ -1152,6 +1177,7 @@ def _check_effect_feed_capture(
     for revision in capture.pages:
         locator = revision.locator
         if _effect_feed_query(locator, statute_id) != family:
+            invalid_locators.add(locator)
             errors.append(f"locator is outside the selected query family ({locator})")
         if page_digests.get(locator) != revision.sha256:
             errors.append(f"pinned page revision is missing or does not match the archive ({locator})")
@@ -1167,8 +1193,6 @@ def _check_effect_feed_capture(
             or _feed_nonnegative_int(root.findtext(f"{_LEG}page")) != page
         ):
             errors.append(f"page number does not match the declared sequence ({locator})")
-        if _feed_nonnegative_int(root.findtext(f"{_LEG}totalPages")) != declared_page_count:
-            errors.append(f"totalPages does not match page one ({locator})")
         if _feed_nonnegative_int(root.findtext(f"{_OPENSEARCH}totalResults")) != declared_results:
             errors.append(f"totalResults does not match page one ({locator})")
 
@@ -1180,13 +1204,12 @@ def _check_effect_feed_capture(
             try:
                 next_locator = (
                     urljoin(locator, next_links[0])
-                    if len(next_links) == 1 and next_links[0] else ""
+                    if len(next_links) == 1 else ""
                 )
             except ValueError:
                 next_locator = ""
             if (
-                not next_locator
-                or _effect_feed_query(next_locator, statute_id) != family
+                _effect_feed_query(next_locator, statute_id) != family
                 or _effect_feed_page_number(next_locator) != page + 1
             ):
                 errors.append(f"next link does not select the next page in the same query family ({locator})")
@@ -1224,11 +1247,11 @@ def _certify_effect_feed_generation(
     rows before the effect parser can hand them to replay.
     """
     numbered_rows: list[tuple[str, int, bytes | None]] = []
-    invalid_locators: list[str] = []
+    invalid_locators: set[str] = set()
     for locator, data in rows:
         page_number = _effect_feed_page_number(locator)
         if page_number is None:
-            invalid_locators.append(locator)
+            invalid_locators.add(locator)
             continue
         numbered_rows.append((locator, page_number, data))
 
@@ -1243,8 +1266,9 @@ def _certify_effect_feed_generation(
             roots[page_one_locator] = page_one_root
     page_one_payload_valid = page_one_root is not None
 
+    page_count_path = f"{_LEG}totalPages" if capture is not None else f".//{_LEG}totalPages"
     declared_page_count = (
-        _feed_nonnegative_int(page_one_root.findtext(f".//{_LEG}totalPages"))
+        _feed_nonnegative_int(page_one_root.findtext(page_count_path))
         if page_one_root is not None
         else None
     )
@@ -1301,8 +1325,8 @@ def _certify_effect_feed_generation(
                     invalid_payload_source_preview = _effects_feed_source_preview(data)
                 continue
             roots[locator] = root
-            page_count = _feed_nonnegative_int(root.findtext(f".//{_LEG}totalPages"))
-            if page_count is not None and page_count != declared_page_count:
+            page_count = _feed_nonnegative_int(root.findtext(page_count_path))
+            if page_count != declared_page_count and (capture is not None or page_count is not None):
                 conflicting_page_count_locators.append(locator)
 
     declared_results, capture_errors = (
@@ -1312,6 +1336,7 @@ def _certify_effect_feed_generation(
             roots,
             {locator: sha256(data).hexdigest() for locator, data in rows if data},
             declared_page_count,
+            invalid_locators,
         )
         if capture is not None else (None, ())
     )
@@ -1622,15 +1647,28 @@ def load_effects_for_statute_from_archive(
 
     if capture is not None and not generation.complete:
         if parse_rejections_out is not None:
+            rule_id = UK_EFFECT_FEED_GENERATION_INCOMPLETE_RULE_ID
             reason = "The selected UK effect feed capture is incomplete or inconsistent."
-            if generation.missing_pages:
+            if generation.duplicate_pages or generation.invalid_locators or (
+                generation.page_one_locator is None and generation.observed_pages
+            ):
+                rule_id = UK_EFFECT_FEED_GENERATION_AMBIGUOUS_RULE_ID
+                reason = "The selected UK effect feed capture has duplicate or invalid page locators, or no page-one locator."
+                if generation.capture_errors:
+                    reason += f" {generation.capture_errors[0]}"
+            elif generation.page_one_payload_valid and generation.declared_page_count is None:
+                rule_id = UK_EFFECT_FEED_GENERATION_PAGE_COUNT_MISSING_RULE_ID
+                reason = "The selected UK effect feed page one did not declare a valid totalPages."
+            elif generation.missing_pages:
                 missing = ", ".join(str(page) for page in generation.missing_pages)
                 reason = f"The selected UK effect feed capture is missing pages {missing}."
+            elif generation.conflicting_page_count_locators:
+                reason = "The selected UK effect feed capture has pages whose totalPages does not match page one."
             elif generation.capture_errors:
                 reason = generation.capture_errors[0]
             parse_rejections_out.append(
                 _uk_effect_feed_diagnostic(
-                    rule_id=UK_EFFECT_FEED_GENERATION_INCOMPLETE_RULE_ID,
+                    rule_id=rule_id,
                     phase="acquisition",
                     reason=reason,
                     blocking=True,
@@ -1644,6 +1682,7 @@ def load_effects_for_statute_from_archive(
                     invalid_locators=generation.invalid_locators,
                     missing_payload_pages=generation.missing_payload_pages,
                     invalid_payload_locators=generation.invalid_payload_locators,
+                    conflicting_page_count_locators=generation.conflicting_page_count_locators,
                     capture_errors=generation.capture_errors,
                     page_revisions=capture.page_revisions(),
                     source_preview=generation.invalid_payload_source_preview,

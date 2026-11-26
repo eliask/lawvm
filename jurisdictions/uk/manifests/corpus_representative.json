@@ -17,8 +17,8 @@
         {"url": "https://www.legislation.gov.uk/changes/affected/ukpga/1998/42/data.feed?results-count=50&sort=modified&page=2", "sha256": "b49ace7a80a94d38efd5e88efbc867c620a0a5ea601a778bb8bcec049fb80540"}
       ],
       "artifacts": [
-        {"url": "https://www.legislation.gov.uk/ukpga/1998/42/enacted/data.xml", "path": "jurisdictions/uk/data/raw/ukpga/1998/42/enacted/data.xml"},
-        {"url": "https://www.legislation.gov.uk/ukpga/1998/42/data.xml", "path": "jurisdictions/uk/data/raw/ukpga/1998/42/current/data.xml"},
+        {"url": "https://www.legislation.gov.uk/ukpga/1998/42/enacted/data.xml", "path": "jurisdictions/uk/data/raw/ukpga/1998/42/enacted/data.xml", "sha256": "ef15a6ecaa1be3604ffe81903b855f54ef77360c28a2e143a8e3210cc001c769"},
+        {"url": "https://www.legislation.gov.uk/ukpga/1998/42/data.xml", "path": "jurisdictions/uk/data/raw/ukpga/1998/42/current/data.xml", "sha256": "2e6e7744504fa42e37d85fed323a8385b05359a18a8052b069b4cebcddfab6ff"},
         {"url": "https://www.legislation.gov.uk/changes/affected/ukpga/1998/42/data.feed", "path": "jurisdictions/uk/data/raw/effects/affected/ukpga/1998/42/data.feed"}
       ]
     },
@@ -35,8 +35,8 @@
         {"url": "https://www.legislation.gov.uk/changes/affected/ukpga/1972/68/data.feed?results-count=50&sort=modified&page=3", "sha256": "b55a0db8eb3dd009ac3e05a123979d5ccbfa2d25c20e3c3ed858df0f39f0584f"}
       ],
       "artifacts": [
-        {"url": "https://www.legislation.gov.uk/ukpga/1972/68/enacted/data.xml", "path": "jurisdictions/uk/data/raw/ukpga/1972/68/enacted/data.xml"},
-        {"url": "https://www.legislation.gov.uk/ukpga/1972/68/data.xml", "path": "jurisdictions/uk/data/raw/ukpga/1972/68/current/data.xml"},
+        {"url": "https://www.legislation.gov.uk/ukpga/1972/68/enacted/data.xml", "path": "jurisdictions/uk/data/raw/ukpga/1972/68/enacted/data.xml", "sha256": "b7415f6aa7d01dda531f93bd25e53bdfb40cd451021ca57679f405f94489227b"},
+        {"url": "https://www.legislation.gov.uk/ukpga/1972/68/data.xml", "path": "jurisdictions/uk/data/raw/ukpga/1972/68/current/data.xml", "sha256": "026960ae02c72c88649d38f09600299b2c560134e0615578d47342ed06dec98e"},
         {"url": "https://www.legislation.gov.uk/changes/affected/ukpga/1972/68/data.feed", "path": "jurisdictions/uk/data/raw/effects/affected/ukpga/1972/68/data.feed"}
       ]
     },
@@ -51,8 +51,8 @@
         {"url": "https://www.legislation.gov.uk/changes/affected/uksi/2020/350/data.feed", "sha256": "4c653b8af1245661c652325477171b226c395afbf8048ee181524114e338c919"}
       ],
       "artifacts": [
-        {"url": "https://www.legislation.gov.uk/uksi/2020/350/made/data.xml", "path": "jurisdictions/uk/data/raw/uksi/2020/350/enacted/data.xml"},
-        {"url": "https://www.legislation.gov.uk/uksi/2020/350/data.xml", "path": "jurisdictions/uk/data/raw/uksi/2020/350/current/data.xml"},
+        {"url": "https://www.legislation.gov.uk/uksi/2020/350/made/data.xml", "path": "jurisdictions/uk/data/raw/uksi/2020/350/enacted/data.xml", "sha256": "a1caf4e891a8af5a8b17724c3484d934444e721c627a545b506068ad0f877c44"},
+        {"url": "https://www.legislation.gov.uk/uksi/2020/350/data.xml", "path": "jurisdictions/uk/data/raw/uksi/2020/350/current/data.xml", "sha256": "08356f77a458cf42b3f71b60f82613dfc9c5aafdb1fc8b2cd056f03e3d543cfe"},
         {"url": "https://www.legislation.gov.uk/changes/affected/uksi/2020/350/data.feed", "path": "jurisdictions/uk/data/raw/effects/affected/uksi/2020/350/data.feed"}
       ]
     },
@@ -68,8 +68,8 @@
         {"url": "https://www.legislation.gov.uk/changes/affected/asp/2000/6/data.feed?results-count=50&sort=modified&page=2", "sha256": "9d6ca0829399e24f709300ed23c1c81c786ad0f0e06ff1da864133405e494f0b"}
       ],
       "artifacts": [
-        {"url": "https://www.legislation.gov.uk/asp/2000/6/enacted/data.xml", "path": "jurisdictions/uk/data/raw/asp/2000/6/enacted/data.xml"},
-        {"url": "https://www.legislation.gov.uk/asp/2000/6/data.xml", "path": "jurisdictions/uk/data/raw/asp/2000/6/current/data.xml"},
+        {"url": "https://www.legislation.gov.uk/asp/2000/6/enacted/data.xml", "path": "jurisdictions/uk/data/raw/asp/2000/6/enacted/data.xml", "sha256": "f79608ffd4ec219f576a31194d624076b983f4284dbc10a2d19987befd3d5e3d"},
+        {"url": "https://www.legislation.gov.uk/asp/2000/6/data.xml", "path": "jurisdictions/uk/data/raw/asp/2000/6/current/data.xml", "sha256": "1e17854786e5909362c4ee5d41ac5a4c765295d1a807105544547569b0fc7a1d"},
         {"url": "https://www.legislation.gov.uk/changes/affected/asp/2000/6/data.feed", "path": "jurisdictions/uk/data/raw/effects/affected/asp/2000/6/data.feed"}
       ]
     },
@@ -86,8 +86,8 @@
         {"url": "https://www.legislation.gov.uk/changes/affected/asc/2020/1/data.feed?results-count=50&sort=modified&page=3", "sha256": "a7be0a8d94ee8f72d9822b177635a31338c6417e9822e3513bc6a4127b2f97b5"}
       ],
       "artifacts": [
-        {"url": "https://www.legislation.gov.uk/asc/2020/1/enacted/data.xml", "path": "jurisdictions/uk/data/raw/asc/2020/1/enacted/data.xml"},
-        {"url": "https://www.legislation.gov.uk/asc/2020/1/data.xml", "path": "jurisdictions/uk/data/raw/asc/2020/1/current/data.xml"},
+        {"url": "https://www.legislation.gov.uk/asc/2020/1/enacted/data.xml", "path": "jurisdictions/uk/data/raw/asc/2020/1/enacted/data.xml", "sha256": "b64a6ead50061e3c674f032d803e9ae20c13c057d212128df57b9c9629957a44"},
+        {"url": "https://www.legislation.gov.uk/asc/2020/1/data.xml", "path": "jurisdictions/uk/data/raw/asc/2020/1/current/data.xml", "sha256": "fc28d540661a7c07ce3180410f5a319d3cedf736acc21682cf1fb0008526a8eb"},
         {"url": "https://www.legislation.gov.uk/changes/affected/asc/2020/1/data.feed", "path": "jurisdictions/uk/data/raw/effects/affected/asc/2020/1/data.feed"}
       ]
     },
@@ -102,8 +102,8 @@
         {"url": "https://www.legislation.gov.uk/changes/affected/nia/2000/1/data.feed?results-count=50&sort=modified", "sha256": "3f35eac0853496593c8ab1040d85c10247ae7214c6c7da9bab391fbf03175035"}
       ],
       "artifacts": [
-        {"url": "https://www.legislation.gov.uk/nia/2000/1/enacted/data.xml", "path": "jurisdictions/uk/data/raw/nia/2000/1/enacted/data.xml"},
-        {"url": "https://www.legislation.gov.uk/nia/2000/1/data.xml", "path": "jurisdictions/uk/data/raw/nia/2000/1/current/data.xml"},
+        {"url": "https://www.legislation.gov.uk/nia/2000/1/enacted/data.xml", "path": "jurisdictions/uk/data/raw/nia/2000/1/enacted/data.xml", "sha256": "db430f5c75a3b3f2fde13803d33737d2828449d3bc264daf7348c65b53a505d9"},
+        {"url": "https://www.legislation.gov.uk/nia/2000/1/data.xml", "path": "jurisdictions/uk/data/raw/nia/2000/1/current/data.xml", "sha256": "12f7c21f923b9580f4d8d0177caa087a39b42ba7e8ccecc2da7abfbb436c7dbe"},
         {"url": "https://www.legislation.gov.uk/changes/affected/nia/2000/1/data.feed", "path": "jurisdictions/uk/data/raw/effects/affected/nia/2000/1/data.feed"}
       ]
     },
@@ -118,8 +118,8 @@
         {"url": "https://www.legislation.gov.uk/changes/affected/eur/2016/679/data.feed", "sha256": "60a559febfe3fa0393ecf7638efecf89d81134e8c474ab96817c4a0e7cd36788"}
       ],
       "artifacts": [
-        {"url": "https://www.legislation.gov.uk/eur/2016/679/enacted/data.xml", "path": "jurisdictions/uk/data/raw/eur/2016/679/enacted/data.xml"},
-        {"url": "https://www.legislation.gov.uk/eur/2016/679/data.xml", "path": "jurisdictions/uk/data/raw/eur/2016/679/current/data.xml"},
+        {"url": "https://www.legislation.gov.uk/eur/2016/679/enacted/data.xml", "path": "jurisdictions/uk/data/raw/eur/2016/679/enacted/data.xml", "sha256": "598c4b2059ca2076c20f453db41ebedc65fb29fed6ea9a21117884406c53fd0a"},
+        {"url": "https://www.legislation.gov.uk/eur/2016/679/data.xml", "path": "jurisdictions/uk/data/raw/eur/2016/679/current/data.xml", "sha256": "894de702b34af5d2a164dd0de02e087d6ec404b08160c7d046365bb43500d01c"},
         {"url": "https://www.legislation.gov.uk/changes/affected/eur/2016/679/data.feed", "path": "jurisdictions/uk/data/raw/effects/affected/eur/2016/679/data.feed"}
       ]
     }

@@ -932,6 +932,10 @@ def build_effect_feed_account(
     normalized_rows = tuple(
         sorted(feed_rows, key=lambda item: (_page_number(item[0]), item[0]))
     )
+    if capture is not None and sorted(locator for locator, _ in normalized_rows) != sorted(
+        page.locator for page in capture.pages
+    ):
+        raise ValueError("effect feed account rows must match the declared capture locators")
     response_map = page_responses or {}
     witnesses = tuple(convergence_witnesses)
     if any(type(item) is not str or not item for item in witnesses):

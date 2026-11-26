@@ -2,14 +2,18 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 from farchive import Farchive
 
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.tools import cli, uk_bench
+from lawvm.uk_legislation import uk_amendment_replay
 from lawvm.uk_legislation.effects import (
+    UK_EFFECT_FEED_GENERATION_AMBIGUOUS_RULE_ID,
     UK_EFFECT_FEED_GENERATION_INCOMPLETE_RULE_ID,
+    UK_EFFECT_FEED_GENERATION_PAGE_COUNT_MISSING_RULE_ID,
     UKEffectFeedCapture,
     UKEffectFeedPageRevision,
     load_effects_for_statute_from_archive,
@@ -26,6 +30,9 @@ _SID = "ukpga/2000/1"
 _BARE = f"{_LEG}/changes/affected/{_SID}/data.feed"
 _FIRST = _BARE + "?results-count=50&sort=modified"
 _SECOND = _FIRST + "&page=2"
+_THIRD = _FIRST + "&page=3"
+_ORIGINAL = f"{_LEG}/{_SID}/enacted/data.xml"
+_CURRENT = f"{_LEG}/{_SID}/data.xml"
 _CLML = b"""<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
   <Primary><Body><P1 id="section-1"><Pnumber>1</Pnumber>
     <P1para><Text>Provision text.</Text></P1para>
@@ -35,101 +42,298 @@ _CLML = b"""<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legisla
 
 def _feed(
     page: int, pages: int, total: int, effect_id: str = "", *, next_query: str = "",
+    extra_entries: str = "", extra_next_query: str = "",
 ) -> bytes:
     entry = f'<entry><ukm:Effect EffectId="{effect_id}"/></entry>' if effect_id else ""
-    next_link = f'<link rel="next" href="{next_query.replace("&", "&amp;")}"/>' if next_query else ""
+    next_links = "".join(
+        f'<link rel="next" href="{query.replace("&", "&amp;")}"/>'
+        for query in (next_query, extra_next_query) if query
+    )
     return f"""<feed xmlns="http://www.w3.org/2005/Atom"
         xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation"
         xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata"
         xmlns:os="http://a9.com/-/spec/opensearch/1.1/">
       <leg:page>{page}</leg:page><leg:totalPages>{pages}</leg:totalPages>
-      <os:totalResults>{total}</os:totalResults>{next_link}{entry}
+      <os:totalResults>{total}</os:totalResults>{next_links}{entry}{extra_entries}
     </feed>""".encode()
 
 
-@pytest.mark.parametrize(
-    ("violation", "detail"),
-    [
-        ("missing", "missing pages 2"),
-        ("wrong-link", "next link"),
-        ("wrong-page", "page number does not match"),
-        ("wrong-total", "totalResults does not match"),
-        ("duplicate", "duplicate effect ID"),
-        ("unbound-revision", "pinned page revision is missing"),
-    ],
-)
-def test_manifest_refuses_bad_capture_before_replay(
-    tmp_path, monkeypatch, capsys, violation, detail,
-) -> None:
-    db = tmp_path / "archive.farchive"
-    original = f"{_LEG}/{_SID}/enacted/data.xml"
-    current = f"{_LEG}/{_SID}/data.xml"
-    with Farchive(db) as archive:
-        archive.store(original, _CLML)
-        archive.store(current, _CLML)
-        first = archive.store(
-            _FIRST, _feed(1, 2, 2, "one", next_query=_SECOND if violation != "wrong-link" else _FIRST),
-        )
-        second = archive.store(
-            _SECOND if violation != "unbound-revision" else _BARE,
-            _feed(
-                1 if violation == "wrong-page" else 2, 2, 3 if violation == "wrong-total" else 2,
-                "one" if violation == "duplicate" else "two",
-            ),
-        )
-    pages = [{"url": _FIRST, "sha256": first}]
-    if violation != "missing":
-        pages.append({"url": _SECOND, "sha256": second})
+def _base_xml_pins(archive: Farchive, *, observed_at: datetime | None = None) -> list[dict[str, str]]:
+    return [
+        {"url": url, "sha256": archive.store(url, _CLML, observed_at=observed_at)}
+        for url in (_ORIGINAL, _CURRENT)
+    ]
+
+
+def _manifest_args(
+    tmp_path: Path,
+    *,
+    artifacts: list[dict[str, str]],
+    pages: list[dict[str, str]],
+) -> list[str]:
     manifest = tmp_path / "manifest.json"
     manifest.write_text(json.dumps({"sources": [{
         "id": _SID,
-        "artifacts": [{"url": original}, {"url": current}],
+        "artifacts": artifacts,
         "effect_feed_capture": pages,
-    }]}))
-    monkeypatch.setattr(sys, "argv", [
-        "lawvm", "bench", "-j", "uk", "--manifest", str(manifest), "--db", str(db),
-        "--replay", "--source-first-candidate", "--no-save", "--parallel", "1",
-    ])
+    }]}), encoding="utf-8")
+    return [
+        "lawvm", "bench", "-j", "uk", "--manifest", str(manifest),
+        "--db", str(tmp_path / "archive.farchive"), "--no-save", "--parallel", "1",
+    ]
+
+
+_PAGE_ONE = (_FIRST, _feed(1, 2, 2, "one", next_query=_SECOND))
+_PAGE_TWO = (_SECOND, _feed(2, 2, 2, "two"))
+_BASE_PAIR = (_PAGE_ONE, _PAGE_TWO)
+
+
+@pytest.mark.parametrize(
+    ("published", "detail", "rule"),
+    [
+        pytest.param((_PAGE_ONE,), "missing pages 2", None, id="missing"),
+        pytest.param(
+            ((_FIRST, _feed(1, 2, 2, "one", next_query=_FIRST)), _PAGE_TWO),
+            "next link", None, id="next-page-number",
+        ),
+        pytest.param(
+            ((_FIRST, _feed(1, 2, 2, "one", next_query=_BARE + "?page=2")), _PAGE_TWO),
+            "next link", None, id="next-query-family",
+        ),
+        pytest.param(
+            ((_FIRST, _feed(1, 2, 2, "one", next_query=_SECOND, extra_next_query=_SECOND)), _PAGE_TWO),
+            "next link", None, id="multiple-next-links",
+        ),
+        pytest.param(
+            ((_BARE, _feed(1, 2, 2, "one", next_query=_BARE + "?page=2")), _PAGE_TWO),
+            "locator is outside the selected query family", UK_EFFECT_FEED_GENERATION_AMBIGUOUS_RULE_ID,
+            id="mixed-query-family",
+        ),
+        pytest.param((_PAGE_TWO, _PAGE_ONE), "first locator does not select page one", None, id="page-two-first"),
+        pytest.param(
+            ((_FIRST.replace("/2000/1/", "/2000/2/"), _feed(1, 1, 1, "one")),),
+            "first locator does not select page one", UK_EFFECT_FEED_GENERATION_AMBIGUOUS_RULE_ID,
+            id="wrong-statute-locator",
+        ),
+        pytest.param(
+            ((_FIRST, _PAGE_ONE[1].replace(b"<feed ", b'<other:feed xmlns:other="urn:other" ')
+              .replace(b"</feed>", b"</other:feed>")), _PAGE_TWO),
+            "page payload is not an Atom feed", None, id="not-atom",
+        ),
+        pytest.param(
+            (_PAGE_ONE, (_SECOND, _feed(1, 2, 2, "two"))),
+            "page number does not match", None, id="page-number",
+        ),
+        pytest.param(
+            (*_BASE_PAIR, (_THIRD, _feed(3, 2, 2))),
+            "page number does not match", None, id="page-outside-sequence",
+        ),
+        pytest.param(
+            (_PAGE_ONE, (_SECOND, _feed(2, 3, 2, "two"))),
+            "totalPages does not match page one", None, id="total-pages",
+        ),
+        pytest.param(
+            (_PAGE_ONE, (_SECOND, _feed(2, 2, 3, "two"))),
+            "totalResults does not match page one", None, id="total-results",
+        ),
+        pytest.param(
+            (_PAGE_ONE, (_SECOND, _feed(2, 2, 2, "two", next_query=_THIRD))),
+            "final page advertises a next link", None, id="final-next",
+        ),
+        pytest.param(
+            (_PAGE_ONE, (_SECOND, _feed(2, 2, 2, "one"))),
+            "duplicate effect ID", None, id="duplicate-id",
+        ),
+        pytest.param(
+            (_PAGE_ONE, (_SECOND, _feed(2, 2, 2, "two", extra_entries="<entry/>"))),
+            "entry must contain one effect with a valid ID", None, id="missing-effect",
+        ),
+        pytest.param(
+            (_PAGE_ONE, (_SECOND, _feed(2, 2, 2, " ", extra_entries='<entry><ukm:Effect EffectId="two"/></entry>'))),
+            "entry must contain one effect with a valid ID", None, id="blank-effect-id",
+        ),
+        pytest.param(
+            (_PAGE_ONE, (_SECOND, _feed(2, 2, 2, extra_entries=(
+                '<entry><ukm:Effect EffectId="two"/><ukm:Effect EffectId="also-two"/></entry>'
+            )))),
+            "entry must contain one effect with a valid ID", None, id="multiple-effects",
+        ),
+        pytest.param(
+            ((_FIRST, _feed(1, 2, 3, "one", next_query=_SECOND)), (_SECOND, _feed(2, 2, 3, "two"))),
+            "declares 3 results but the capture has 2 unique effect IDs", None, id="unique-count",
+        ),
+        pytest.param(
+            ((_FIRST, _feed(1, 0, 1, "one")),),
+            "zero-page feed must declare zero results", None, id="nonempty-zero-page",
+        ),
+        pytest.param(
+            ((_FIRST, _feed(1, 1, 1, "one").replace(b"<os:totalResults>1</os:totalResults>", b"")),),
+            "did not declare a valid totalResults", None, id="missing-total-results",
+        ),
+        pytest.param(
+            ((_FIRST, _feed(1, 1, 1, "one").replace(b"<leg:totalPages>1</leg:totalPages>", b"")),),
+            "did not declare a valid totalPages", UK_EFFECT_FEED_GENERATION_PAGE_COUNT_MISSING_RULE_ID,
+            id="missing-total-pages",
+        ),
+        pytest.param(
+            (*_BASE_PAIR, (_FIRST + "&page=1", _PAGE_ONE[1])),
+            "duplicate or invalid page locators", UK_EFFECT_FEED_GENERATION_AMBIGUOUS_RULE_ID, id="duplicate-page",
+        ),
+        pytest.param(
+            (*_BASE_PAIR, (_FIRST + "&page=invalid", _PAGE_TWO[1])),
+            "duplicate or invalid page locators", UK_EFFECT_FEED_GENERATION_AMBIGUOUS_RULE_ID, id="invalid-page",
+        ),
+        pytest.param((), "no exact effect feed page revisions", None, id="empty-capture"),
+    ],
+)
+def test_manifest_refuses_bad_capture_before_replay(tmp_path, monkeypatch, capsys, published, detail, rule) -> None:
+    with Farchive(tmp_path / "archive.farchive") as archive:
+        artifacts = _base_xml_pins(archive)
+        # Keep an unpinned page two available for the missing-page control.
+        archive.store(*_PAGE_TWO)
+        pages = [{"url": url, "sha256": archive.store(url, body)} for url, body in published]
+    args = _manifest_args(tmp_path, artifacts=artifacts, pages=pages)
+    monkeypatch.setattr(sys, "argv", [*args, "--replay", "--source-first-candidate"])
 
     cli.main()
 
     out = capsys.readouterr().out
     assert "declared=1 scored=0 withheld=1" in out
     assert detail in out.split(f"{_SID} [ukpga] withheld:")[1]
+    assert f"Effect-feed rejection rules: {rule or UK_EFFECT_FEED_GENERATION_INCOMPLETE_RULE_ID}=1" in out
+
+
+def test_manifest_refuses_revision_bound_only_to_another_locator(tmp_path, monkeypatch, capsys) -> None:
+    with Farchive(tmp_path / "archive.farchive") as archive:
+        artifacts = _base_xml_pins(archive)
+        first = archive.store(*_PAGE_ONE)
+        wrong_locator = archive.store(_BARE, _PAGE_TWO[1])
+    args = _manifest_args(tmp_path, artifacts=artifacts, pages=[
+        {"url": _FIRST, "sha256": first}, {"url": _SECOND, "sha256": wrong_locator},
+    ])
+    monkeypatch.setattr(sys, "argv", [*args, "--replay", "--source-first-candidate"])
+
+    cli.main()
+
+    out = capsys.readouterr().out
+    assert "declared=1 scored=0 withheld=1" in out
+    assert "pinned page revision is missing" in out.split(f"{_SID} [ukpga] withheld:")[1]
 
 
 def test_empty_pinned_capture_reaches_replay_after_archive_refresh(tmp_path, monkeypatch, capsys) -> None:
-    db = tmp_path / "archive.farchive"
-    original = f"{_LEG}/{_SID}/enacted/data.xml"
-    current = f"{_LEG}/{_SID}/data.xml"
-    with Farchive(db) as archive:
-        archive.store(original, _CLML)
-        archive.store(current, _CLML)
+    with Farchive(tmp_path / "archive.farchive") as archive:
+        artifacts = _base_xml_pins(archive)
         pinned = archive.store(
             _FIRST, _feed(1, 0, 0), observed_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         )
         archive.store(
-            _FIRST, _feed(1, 2, 2, "new", next_query=_SECOND),
+            _FIRST, _feed(1, 1, 1, extra_entries=(
+                '<entry><ukm:Effect EffectId="new" Type="words substituted" Applied="true" '
+                'AffectedURI="http://www.legislation.gov.uk/id/ukpga/2000/1" AffectedProvisions="s. 1" '
+                'AffectingURI="http://www.legislation.gov.uk/id/ukpga/2001/1" '
+                'AffectingProvisions="s. 1"/></entry>'
+            )),
             observed_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
         )
-        archive.store(_BARE, _feed(1, 1, 1, "other"))
-    manifest = tmp_path / "manifest.json"
-    manifest.write_text(json.dumps({"sources": [{
-        "id": _SID,
-        "artifacts": [{"url": original}, {"url": current}],
-        "effect_feed_capture": [{"url": _FIRST, "sha256": pinned}],
-    }]}))
-    monkeypatch.setattr(sys, "argv", [
-        "lawvm", "bench", "-j", "uk", "--manifest", str(manifest), "--db", str(db),
-        "--replay", "--source-first-candidate", "--require-source-closure",
-        "--no-save", "--parallel", "1",
-    ])
+        assert [e.effect_id for e in load_effects_for_statute_from_archive(_SID, archive)] == ["new"]
+    args = _manifest_args(tmp_path, artifacts=artifacts, pages=[{"url": _FIRST, "sha256": pinned}])
+    monkeypatch.setattr(sys, "argv", [*args, "--replay", "--source-first-candidate", "--require-source-closure"])
+
+    preloaded_effect_ids = []
+    reloaded_effect_ids = []
+    compile_ops = uk_amendment_replay.UKReplayPipeline.compile_ops_for_statute
+
+    def record_compile_input(pipeline, *args: Any, **kwargs: Any) -> Any:
+        effects = kwargs["preloaded_effects"]
+        if effects is not None:
+            preloaded_effect_ids.append(tuple(effect.effect_id for effect in effects))
+        return compile_ops(pipeline, *args, **kwargs)
+
+    def record_compile_reload(*args: Any, **kwargs: Any) -> Any:
+        effects = load_effects_for_statute_from_archive(*args, **kwargs)
+        reloaded_effect_ids.extend(effect.effect_id for effect in effects)
+        return effects
+
+    monkeypatch.setattr(uk_amendment_replay.UKReplayPipeline, "compile_ops_for_statute", record_compile_input)
+    monkeypatch.setattr(uk_amendment_replay, "load_effects_for_statute_from_archive", record_compile_reload)
 
     cli.main()
 
     out = capsys.readouterr().out
     assert "statuses={'not_required': 1}" in out
     assert "declared=1 scored=1 withheld=0" in out
+    assert preloaded_effect_ids == [()]
+    assert reloaded_effect_ids == []
+
+
+@pytest.mark.parametrize(("locator", "side"), [(_ORIGINAL, "enacted"), (_CURRENT, "oracle")])
+def test_manifest_base_xml_refresh_fails_source_closure(tmp_path, monkeypatch, capsys, locator, side) -> None:
+    with Farchive(tmp_path / "archive.farchive") as archive:
+        artifacts = _base_xml_pins(archive, observed_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
+        archive.store(
+            locator, _CLML.replace(b"Provision text.", b"Changed provision text."),
+            observed_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
+        )
+        pinned = archive.store(_FIRST, _feed(1, 0, 0))
+    args = _manifest_args(tmp_path, artifacts=artifacts, pages=[{"url": _FIRST, "sha256": pinned}])
+    replay_args = [*args, "--replay", "--source-first-candidate"]
+    monkeypatch.setattr(sys, "argv", [*replay_args, "--require-source-closure"])
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    assert exc.value.code == 2
+    gate = capsys.readouterr()
+    assert f"{side}_source_hash_mismatch" in gate.err
+    assert "Source-closure gate: PASS" not in gate.out
+    monkeypatch.setattr(sys, "argv", replay_args)
+
+    cli.main()
+
+    out = capsys.readouterr().out
+    assert "declared=1 scored=0 withheld=1" in out
+    assert f"revision mismatch in archive ({locator})" in out
+
+
+def test_manifest_routes_json_only_through_manifest_flag(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(sys, "argv", [
+        "lawvm", "bench", "-j", "uk", "--corpus", str(tmp_path / "manifest.json"),
+    ])
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    assert exc.value.code == 2
+    assert "use --manifest" in capsys.readouterr().err
+
+
+def test_enacted_manifest_reports_capture_refusal_and_unfiltered_fallback(tmp_path, monkeypatch, capsys) -> None:
+    with Farchive(tmp_path / "archive.farchive") as archive:
+        artifacts = _base_xml_pins(archive)
+        pinned = archive.store(*_PAGE_ONE)
+    args = _manifest_args(tmp_path, artifacts=artifacts, pages=[{"url": _FIRST, "sha256": pinned}])
+    monkeypatch.setattr(sys, "argv", args)
+
+    cli.main()
+
+    out = capsys.readouterr().out
+    assert "No enacted comparisons were available." in out
+    assert "Enacted comparison summary" not in out
+    assert "Scored OK: 0" in out
+    assert "declared=1 scored=0 withheld=1" in out
+    assert (
+        f"{_SID} [ukpga] withheld: The selected UK effect feed capture is missing pages 2."
+        " (unfiltered fallback enacted EID score 100.0%)"
+    ) in out
+
+    monkeypatch.setattr(sys, "argv", [*args, "--no-commencement"])
+
+    cli.main()
+
+    out = capsys.readouterr().out
+    assert "Enacted comparison summary (unfiltered EIDs)" in out
+    assert "declared=1 scored=1 withheld=0" in out
+    assert f"{_SID} [ukpga] scored (enacted EIDs: unfiltered) — effect feed unavailable" in out
 
 
 def test_selected_capture_parses_pages_in_numbered_order(tmp_path: Path) -> None:
@@ -200,7 +404,7 @@ def test_human_rights_act_rejects_bare_85_result_page_mixed_with_sorted_86_resul
         assert load_effects_for_statute_from_archive(
             sid, archive, capture=mixed_capture, parse_rejections_out=rows,
         ) == []
-    assert rows[0]["rule_id"] == UK_EFFECT_FEED_GENERATION_INCOMPLETE_RULE_ID
+    assert rows[0]["rule_id"] == UK_EFFECT_FEED_GENERATION_AMBIGUOUS_RULE_ID
     assert rows[0]["strict_disposition"] == "block"
     assert rows[0]["observed_pages"] == (1, 2)
     assert rows[0]["missing_pages"] == ()

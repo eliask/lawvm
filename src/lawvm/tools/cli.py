@@ -2824,11 +2824,11 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
     bench_p.add_argument(
         "--corpus",
-        metavar="PATH",
+        metavar="CSV_PATH",
         help=(
             "path to corpus CSV (default: data/finland/bench_corpus.csv; with "
             "--lang sv: data/finland/bench_corpus_sv.csv; fallback: "
-            ".tmp/batch_test_list.csv); UK also accepts a JSON source manifest"
+            ".tmp/batch_test_list.csv)"
         ),
     )
     bench_p.add_argument(

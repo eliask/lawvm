@@ -18,7 +18,7 @@ from lawvm.uk_legislation.effect_feed_account import (
     build_effect_feed_account,
 )
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
-from lawvm.uk_legislation.effects import UKEffectDuplicateIdGroup
+from lawvm.uk_legislation.effects import UKEffectDuplicateIdGroup, UKEffectFeedCapture
 
 def _feed(
     *,
@@ -85,6 +85,47 @@ def test_effect_generation_certificate_rejects_invalid_page_witness() -> None:
     )
     with pytest.raises(ValueError, match="must contain positive pages"):
         replace(account.generation, observed_pages=(0,))
+
+
+@pytest.mark.parametrize(
+    ("changes", "error", "detail"),
+    [
+        ({"capture": {}}, TypeError, "capture must be a UKEffectFeedCapture"),
+        ({"declared_result_count": True}, ValueError, "result count must be non-negative"),
+        (
+            {"capture": UKEffectFeedCapture(()), "capture_errors": ["missing"]},
+            TypeError, "capture_errors must be a tuple",
+        ),
+        (
+            {"capture": UKEffectFeedCapture(()), "capture_errors": (" ",)},
+            ValueError, "capture_errors must contain text",
+        ),
+        ({"declared_result_count": 1}, ValueError, "requires a capture for capture evidence"),
+        ({"capture": UKEffectFeedCapture(())}, ValueError, "requires an error for an empty capture"),
+    ],
+)
+def test_effect_generation_certificate_validates_capture_evidence(changes, error, detail) -> None:
+    account = build_effect_feed_account(
+        "ukpga/2020/17",
+        (("https://example.test/data.feed", _feed(total_pages="1", effect_id="one")),),
+    )
+    with pytest.raises(error, match=detail):
+        replace(account.generation, **changes)
+
+
+@pytest.mark.parametrize("pages", [[], ({},)])
+def test_effect_feed_capture_requires_typed_immutable_page_revisions(pages) -> None:
+    with pytest.raises(TypeError, match="requires a tuple of page revisions"):
+        UKEffectFeedCapture(pages=pages)
+
+
+def test_effect_feed_account_rejects_rows_outside_declared_capture() -> None:
+    with pytest.raises(ValueError, match="rows must match the declared capture locators"):
+        build_effect_feed_account(
+            "ukpga/2020/17",
+            (("https://example.test/data.feed", _feed(total_pages="1", effect_id="one")),),
+            capture=UKEffectFeedCapture(()),
+        )
 
 
 def test_convergent_result_rejects_untyped_attempts_and_findings() -> None:

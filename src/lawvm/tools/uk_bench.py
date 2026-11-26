@@ -56,6 +56,7 @@ from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import is_zombie
+from lawvm.substrate.hashes import is_sha256_identifier
 from lawvm.replay_adjudication import CompileAdjudication
 from farchive import Farchive
 from lawvm.uk_legislation.canonicalize import canonicalize_compare_eid
@@ -759,6 +760,14 @@ def _source_sha256(blob: bytes | None) -> str:
     if blob is None:
         return ""
     return hashlib.sha256(blob).hexdigest()
+
+
+def _bench_base_xml_state(blob: bytes | None, expected_sha256: str = "") -> tuple[str, int, str]:
+    status, size = _source_state(blob)
+    sha256 = _source_sha256(blob)
+    if status == "available" and expected_sha256 and sha256 != expected_sha256:
+        status = "revision_mismatch"
+    return status, size, sha256
 
 
 def _archive_locator_has_dated_observation(archive: Farchive, url: str) -> bool:
@@ -1829,7 +1838,7 @@ class _BenchRunAccumulator:
             kind: [] for kind in self.replay_adjudication_sample_kinds
         }
 
-    def feed(self, r: _BenchResult) -> None:
+    def feed(self, r: _BenchResult, *, include_scores: bool = True) -> None:
         report_row: _BenchResult | None = None
 
         def _report_row() -> _BenchResult:
@@ -1950,7 +1959,7 @@ class _BenchRunAccumulator:
         self.residual_claim_kind_counts[r.uk_residual_claim_kind or "unknown"] += 1
         self.uk_residual_section_claims_total += r.uk_residual_section_claim_count
 
-        if r.bench_status == "OK" and r.n_oracle_eids > 0:
+        if include_scores and r.bench_status == "OK" and r.n_oracle_eids > 0:
             self.ok_count += 1
 
             p_score = _bench_primary_score(r, has_commencement=self.has_commencement)
@@ -2007,7 +2016,7 @@ class _BenchRunAccumulator:
             if r.n_effect_rows > 0:
                 self.with_effect_rows_count += 1
 
-        if r.replay_score >= 0.0:
+        if include_scores and r.replay_score >= 0.0:
             self.total_ops += max(r.n_ops, 0)
             if r.core_benchmark:
                 self.core_total_ops += max(r.n_ops, 0)
@@ -2149,6 +2158,15 @@ def _load_effect_row_counts(
     )
 
 
+def _effect_feed_rejection_reason(observations: Sequence[Mapping[str, Any]]) -> str:
+    return next(
+        (str(obs.get("reason") or "The selected UK effect feed capture was rejected.")
+         for obs in observations
+         if is_blocking_compile_record(CompileRecord.from_mapping(obs))),
+        "",
+    )
+
+
 def _score_statute(
     entry: dict[str, Any],
     archive: Farchive,
@@ -2270,11 +2288,13 @@ def _score_statute(
         _mark_phase("effect_counts")
 
         enacted_bytes = archive.get(enacted_url)
-        enacted_source_status, enacted_source_size = _source_state(enacted_bytes)
-        enacted_source_sha256 = _source_sha256(enacted_bytes)
+        enacted_source_status, enacted_source_size, enacted_source_sha256 = _bench_base_xml_state(
+            enacted_bytes, entry["enacted_source_sha256"] if capture is not None else "",
+        )
         oracle_bytes = archive.get(current_url)
-        oracle_source_status, oracle_source_size = _source_state(oracle_bytes)
-        oracle_source_sha256 = _source_sha256(oracle_bytes)
+        oracle_source_status, oracle_source_size, oracle_source_sha256 = _bench_base_xml_state(
+            oracle_bytes, entry["oracle_source_sha256"] if capture is not None else "",
+        )
         _mark_phase("source_load")
         if enacted_source_status != "available":
             return _BenchResult(
@@ -2493,15 +2513,11 @@ def _score_statute(
         blocking_lowering_rejection_count = 0
         blocking_lowering_rejection_rule_counts: dict[str, int] = {}
         replayed_ir = None  # may be set below if do_replay succeeds
-        capture_error = ""
-        if capture is not None and effect_feed_rejection_count:
-            capture_error = next(
-                (str(obs["reason"]) for obs in effect_feed_observations
-                 if obs.get("reason") and is_blocking_compile_record(CompileRecord.from_mapping(obs))),
-                "The selected UK effect feed capture was rejected.",
-            )
-            if do_replay:
-                replay_error = capture_error
+        capture_error = (
+            _effect_feed_rejection_reason(effect_feed_observations) if capture is not None else ""
+        )
+        if do_replay and capture_error:
+            replay_error = capture_error
 
         uk_replay_regime_fields = _uk_bench_replay_regime_result_fields(
             enacted_only=not do_replay,
@@ -5339,15 +5355,17 @@ def _print_report(
         else:
             print(f"  {t:<8} N={acc.type_counts[t]:5d}  avg={a:.1%}  perfect={p}")
 
+    rank_by_commencement = has_commencement and acc.has_commencement
+
     def _primary_score_for_row(r: _BenchResult) -> float:
-        return _bench_primary_score(r, has_commencement=has_commencement)
+        return _bench_primary_score(r, has_commencement=rank_by_commencement)
 
     def _primary_replay_score_for_row(r: _BenchResult) -> float:
-        return _bench_primary_replay_score(r, has_commencement=has_commencement)
+        return _bench_primary_replay_score(r, has_commencement=rank_by_commencement)
 
     def _score_fragment_for_row(r: _BenchResult) -> str:
         primary = _primary_score_for_row(r)
-        if has_commencement and r.commencement_score >= 0.0:
+        if rank_by_commencement and r.commencement_score >= 0.0:
             return f"score={primary:.1%} raw={r.score:.1%}"
         return f"score={primary:.1%}"
 
@@ -5355,12 +5373,14 @@ def _print_report(
         primary_replay = _primary_replay_score_for_row(r)
         if primary_replay < 0.0:
             return ""
-        if has_commencement and r.replay_commencement_score >= 0.0:
+        if rank_by_commencement and r.replay_commencement_score >= 0.0:
             return f"  replay={primary_replay:.1%} raw_replay={r.replay_score:.1%} ops={r.n_ops}"
         return f"  replay={primary_replay:.1%} ops={r.n_ops}"
 
     # Worst rows: separate core replay frontier from non-core structural/no-truth rows.
-    worst_score_label = "commenced EID score" if has_commencement else "EID score"
+    worst_score_label = "EID score"
+    if has_commencement:
+        worst_score_label = "commenced EID score" if rank_by_commencement else "unfiltered EID score"
     worst_core = [r for r in acc.worst_core if _primary_score_for_row(r) < 1.0]
     if worst_core:
         print(f"\nWorst {len(worst_core)} core rows (by {worst_score_label}):")
@@ -5376,7 +5396,11 @@ def _print_report(
             print(base)
             print(_source_line(r))
 
-    worst_replay_score_label = "replay commenced EID score" if has_commencement else "replay EID score"
+    worst_replay_score_label = "replay EID score"
+    if has_commencement:
+        worst_replay_score_label = (
+            "replay commenced EID score" if rank_by_commencement else "unfiltered replay EID score"
+        )
     if acc.worst_replay_core:
         print(f"\nWorst {len(acc.worst_replay_core)} core replay rows (by {worst_replay_score_label}):")
         for r in acc.worst_replay_core:
@@ -5402,8 +5426,8 @@ def _print_report(
             )
             print(_source_line(r))
 
-    _print_slowest_rows(acc, has_commencement=has_commencement)
-    _print_highest_rss_rows(acc, has_commencement=has_commencement)
+    _print_slowest_rows(acc, has_commencement=rank_by_commencement)
+    _print_highest_rss_rows(acc, has_commencement=rank_by_commencement)
 
 
 def _print_summary_only_report(acc: _BenchRunAccumulator) -> None:
@@ -8131,6 +8155,13 @@ def _load_corpus_manifest(path: Path) -> list[dict[str, Any]]:
         ]
         if len(originals) != 1 or urls.count(current_url) != 1:
             raise ValueError(f"{statute_id} must declare one enacted or made XML and one current XML")
+        base_hashes = {
+            artifact["url"]: artifact.get("sha256")
+            for artifact in artifacts if artifact["url"] in {originals[0], current_url}
+        }
+        for url, digest in base_hashes.items():
+            if not isinstance(digest, str) or len(digest) != 64 or not is_sha256_identifier(digest):
+                raise ValueError(f"{statute_id} must pin a lowercase SHA-256 for {url}")
 
         pages = source.get("effect_feed_capture", [])
         if not isinstance(pages, list) or any(
@@ -8151,6 +8182,8 @@ def _load_corpus_manifest(path: Path) -> list[dict[str, Any]]:
             "statute_id": statute_id,
             "enacted_url": originals[0],
             "current_url": current_url,
+            "enacted_source_sha256": base_hashes[originals[0]],
+            "oracle_source_sha256": base_hashes[current_url],
         })
         entry["manifest_effect_feed_capture"] = capture
         entry["n_effects"] = entry["n_effect_feed_pages"] = len(capture.pages)
@@ -8179,15 +8212,16 @@ def _load_corpus(
             ("oracle", "current_url", "has_consolidated"),
         ):
             blob = archive.get(entry[url_key])
-            status, size = _source_state(blob)
+            status, size, _ = _bench_base_xml_state(blob, entry[f"{side}_source_sha256"])
             entry[present_key] = status == "available"
             entry[f"{side}_source_status"] = status
             entry[f"{side}_source_size"] = size
-            entry[f"{side}_source_sha256"] = _source_sha256(blob)
     return entries
 
 
-def _manifest_withheld_reason(result: _BenchResult, *, do_replay: bool) -> str:
+def _manifest_withheld_reason(
+    result: _BenchResult, *, do_replay: bool, do_commencement: bool,
+) -> str:
     missing = []
     for name, status, url in (
         ("enacted or made XML", result.enacted_source_status, result.enacted_source_url),
@@ -8201,9 +8235,19 @@ def _manifest_withheld_reason(result: _BenchResult, *, do_replay: bool) -> str:
         return result.error or result.bench_status
     if result.n_oracle_eids == 0:
         return "current XML has no comparable provision IDs"
-    if do_replay and result.replay_score < 0:
-        return result.replay_error or "replay score unavailable"
+    if do_replay:
+        return (result.replay_error or "replay score unavailable") if result.replay_score < 0 else ""
+    if do_commencement and result.commencement_error:
+        return result.commencement_error
     return ""
+
+
+def _manifest_enacted_lens(result: _BenchResult, *, do_commencement: bool) -> str:
+    if result.bench_status != "OK" or not result.n_oracle_eids:
+        return ""
+    if not do_commencement:
+        return "unfiltered"
+    return "in-force" if result.commencement_score >= 0.0 else "unfiltered fallback"
 
 
 def _effect_bucket(entry: dict[str, object]) -> str:
@@ -8619,7 +8663,8 @@ def main(args) -> None:
         print("error: choose either --manifest or --corpus", file=sys.stderr)
         sys.exit(2)
     if corpus_path is not None and corpus_path.suffix.lower() == ".json":
-        manifest_path, corpus_path = corpus_path, None
+        print("error: use --manifest for a UK source manifest. --corpus takes CSV.", file=sys.stderr)
+        sys.exit(2)
 
     types_arg = getattr(args, "types", None)
     types_filter = frozenset(types_arg) if types_arg else _DEFAULT_TYPES
@@ -9018,9 +9063,9 @@ def main(args) -> None:
         has_commencement_error=do_commencement,
     )
     if manifest_path is not None:
-        headers += ["manifest_disposition", "manifest_withheld_reason"]
+        headers += ["manifest_disposition", "manifest_withheld_reason", "manifest_enacted_lens"]
     acc = _BenchRunAccumulator(
-        has_commencement=do_commencement,
+        has_commencement=do_commencement and manifest_path is None,
         replay_adjudication_sample_kinds=replay_adjudication_sample_kinds,
         replay_adjudication_sample_limit=replay_adjudication_sample_limit,
     )
@@ -9092,22 +9137,40 @@ def main(args) -> None:
     run_kwargs["progress_start"] = _print_row_start
 
     unit_results: "list[BenchUnitResult]" = []
-    manifest_outcomes: dict[str, str] = {}
+    manifest_results: "dict[str, list[BenchUnitResult]]" = {}
+    manifest_outcomes: dict[str, tuple[bool, str]] = {}
     accounting_gate_failures: list[UKEffectAccountingGateFailure] = []
     guard_liveness_failures: list[UKGuardLivenessGateFailure] = []
     try:
         for r in _run_bench(corpus, archive, **run_kwargs):
             manifest_reason = ""
+            enacted_lens = ""
             if manifest_path is not None:
-                manifest_reason = _manifest_withheld_reason(r, do_replay=do_replay)
-                manifest_outcomes[r.statute_id] = manifest_reason
-            acc.feed(r)
-            # Collect the contract result per row (a small frozen dataclass) so
-            # the unified summary can be rendered without retaining the heavy
-            # _BenchResult rows (which are del'd below for memory discipline).
-            unit_results.append(
-                uk_bench_unit_result(r, has_commencement=do_commencement)
-            )
+                manifest_reason = _manifest_withheld_reason(
+                    r, do_replay=do_replay, do_commencement=do_commencement,
+                )
+                enacted_lens = _manifest_enacted_lens(r, do_commencement=do_commencement)
+                if enacted_lens and not manifest_reason:
+                    manifest_results.setdefault(enacted_lens, []).append(
+                        uk_bench_unit_result(r, has_commencement=enacted_lens == "in-force")
+                    )
+                disposition = f"withheld: {manifest_reason}" if manifest_reason else "scored"
+                if enacted_lens and manifest_reason:
+                    score = _bench_primary_score(r, has_commencement=enacted_lens == "in-force")
+                    disposition += f" ({enacted_lens} enacted EID score {score:.1%})"
+                elif enacted_lens:
+                    disposition += f" (enacted EIDs: {enacted_lens})"
+                if not manifest_reason and enacted_lens == "unfiltered fallback":
+                    detail = r.commencement_error or "No comparable in-force provision IDs."
+                    disposition += f" — {detail}"
+                if not manifest_reason and not do_commencement and not do_replay:
+                    capture_error = _effect_feed_rejection_reason(r.effect_feed_observations)
+                    if capture_error:
+                        disposition += f" — effect feed unavailable: {capture_error}"
+                manifest_outcomes[r.statute_id] = bool(manifest_reason), disposition
+            else:
+                unit_results.append(uk_bench_unit_result(r, has_commencement=do_commencement))
+            acc.feed(r, include_scores=not manifest_reason)
             if r.effect_accounting_violation_count:
                 accounting_gate_failures.append(
                     UKEffectAccountingGateFailure(
@@ -9188,7 +9251,7 @@ def main(args) -> None:
                     has_commencement_error=do_commencement,
                 )
                 if manifest_path is not None:
-                    csv_row.extend(("withheld" if manifest_reason else "scored", manifest_reason))
+                    csv_row.extend(("withheld" if manifest_reason else "scored", manifest_reason, enacted_lens))
                 csv_writer.writerow(csv_row)
 
                 w_rows = _get_score_witness_dict_rows(r, label)
@@ -9250,10 +9313,16 @@ def main(args) -> None:
     from lawvm.core.bench_aggregate import render_summary
 
     print()
-    if manifest_path is not None and do_replay:
-        print("Enacted comparison summary")
-    for line in render_summary(unit_results, label, jurisdiction="uk"):
-        print(line)
+    if manifest_path is None:
+        for line in render_summary(unit_results, label, jurisdiction="uk"):
+            print(line)
+    else:
+        for lens in sorted(manifest_results):
+            print(f"Enacted comparison summary ({lens} EIDs)")
+            for line in render_summary(manifest_results[lens], label, jurisdiction="uk"):
+                print(line)
+        if not manifest_results:
+            print("No enacted comparisons were available.")
 
     if replay_adjudication_sample_kinds:
         _print_report(
@@ -9278,15 +9347,14 @@ def main(args) -> None:
             manifest_mode = "oracle-aligned replay"
         else:
             manifest_mode = "custom replay, oracle alignment disabled"
-        withheld = sum(bool(reason) for reason in manifest_outcomes.values())
+        withheld = sum(is_withheld for is_withheld, _ in manifest_outcomes.values())
         print(
             f"\nUK manifest cohort ({manifest_mode}): "
             f"declared={len(corpus)} scored={len(corpus) - withheld} withheld={withheld}"
         )
         for entry in corpus:
             statute_id = entry["statute_id"]
-            reason = manifest_outcomes[statute_id]
-            disposition = f"withheld: {reason}" if reason else "scored"
+            _, disposition = manifest_outcomes[statute_id]
             print(f"  {statute_id} [{entry['type']}] {disposition}")
 
     if require_effect_accounting:
