@@ -6607,11 +6607,18 @@ def _save_results(results: list[_BenchResult], label: str) -> None:
     out_path = _BENCH_DIR / f"{label}.csv"
 
     has_replay = any(
-        r.replay_score >= 0.0 or r.n_ops != 0 or r.replay_error or r.replay_adjudication_count
+        r.replay_score >= 0.0
+        or r.replay_commencement_score >= 0.0
+        or r.n_ops != 0
+        or r.replay_error
+        or r.replay_adjudication_count
         for r in results
     )
     has_text = any(r.text_score >= 0.0 for r in results)
-    has_commencement = any(r.commencement_score >= 0.0 for r in results)
+    has_commencement = any(
+        r.commencement_score >= 0.0 or r.replay_commencement_score >= 0.0
+        for r in results
+    )
     has_commencement_error = any(r.commencement_error for r in results)
 
     with open(out_path, "w", newline="", encoding="utf-8") as f:
