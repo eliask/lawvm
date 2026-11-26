@@ -624,6 +624,32 @@ def test_formex_consolidation_cannot_be_the_replay_baseline(monkeypatch, tmp_pat
     assert fetched == [(_BASE, "fmx4")]
 
 
+def test_formex_consolidation_cannot_supply_amending_operations(monkeypatch, tmp_path) -> None:
+    smoke = _load_smoke_module()
+    base = smoke._BASELINE_FORMEX.replace(
+        b"</ACT>",
+        b"<ANNEX><TITLE><TI>ANNEX VI</TI></TITLE><CONTENTS><P>Enacted text.</P></CONTENTS></ANNEX></ACT>",
+    )
+    # A numbered annex could otherwise take the standalone annex extraction path.
+    consolidation = (
+        b"<CONS.ACT><CONS.DOC><ANNEX><TITLE><TI>ANNEX VI</TI></TITLE>"
+        b"<CONTENTS><P>Consolidated text.</P></CONTENTS></ANNEX></CONS.DOC></CONS.ACT>"
+    )
+    fetched = _offline_cellar(monkeypatch, _BASE, base, amender_payload=consolidation)
+    rule = "eu_fmx4_grammar_consolidation_not_amending_act"
+
+    result = pipeline.EUReplayPipeline(cache_dir=tmp_path).replay_statute(_BASE)
+    assert fetched == [(_BASE, "fmx4"), (_AMENDER, "fmx4")]
+    assert result.ops == []
+    assert result.replayed is None
+    assert result.timelines is None
+    (finding,) = [row for row in result.adjudications if row.kind == rule]
+    assert (finding.source_statute, finding.phase, finding.blocking) == (_AMENDER, "extraction", True)
+    assert finding.detail["detail"] == {"source_excerpt": "CONS.ACT"}
+    with pytest.raises(RuntimeError, match=rule):
+        _run_replay_cli(_BASE, tmp_path)
+
+
 def test_formex_amender_with_unresolved_instruction_refuses_partial_replay(monkeypatch, tmp_path) -> None:
     smoke = _load_smoke_module()
     data = _REPLACEMENT_FORMEX.replace(
