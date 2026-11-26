@@ -101,6 +101,7 @@ def _retarget_instruction_element_to_target(
         "P3": "paragraph",
         "Subparagraph": "subparagraph",
         "P4": "subparagraph",
+        "P5": "item",
     }
     _STRUCTURAL_KIND_RANK = {
         "section": 0,

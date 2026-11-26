@@ -381,6 +381,31 @@ def _is_sibling_group_family(groups: list[str]) -> bool:
     )
 
 
+def _is_non_roman_lettered_label(label: str) -> bool:
+    return _looks_like_lettered_item_label(label) and not _looks_like_roman_subitem_label(label)
+
+
+def _split_adjacent_fifth_level_items(prefix: str, groups: list[str]) -> list[str]:
+    """Keep alphabetic leaves under their letter / Roman parent chain."""
+    first_leaf = len(groups)
+    while first_leaf > 1 and _is_non_roman_lettered_label(groups[first_leaf - 1]):
+        first_leaf -= 1
+    if first_leaf < 2 or first_leaf == len(groups):
+        return []
+    outer, roman = groups[first_leaf - 2 : first_leaf]
+    if (
+        not _is_non_roman_lettered_label(outer)
+        or not _looks_like_roman_subitem_label(roman)
+        or _shared_roman_to_arabic(roman) is None
+    ):
+        return []
+    leaves = groups[first_leaf:]
+    if len(leaves) > 1 and not _is_sibling_group_family(leaves):
+        return []
+    parent = prefix + "".join(f"({group})" for group in groups[:first_leaf])
+    return [f"{parent}({leaf})" for leaf in leaves]
+
+
 def _expand_parenthesized_range(prefix: str, start_str: str, end_str: str) -> list[str] | None:
     raw_start_str = start_str
     raw_end_str = end_str
@@ -540,6 +565,10 @@ def _split_metadata_provisions(prov_str: str) -> list[str]:
         if adjacent_group_m:
             prefix = adjacent_group_m.group(1)
             all_groups = _TARGET_PAREN_GROUP_RE.findall(adjacent_group_m.group(2))
+            fifth_level_items = _split_adjacent_fifth_level_items(prefix, all_groups)
+            if fifth_level_items:
+                all_parts.extend(fifth_level_items)
+                continue
             if len(all_groups) >= 2:
                 if _is_sibling_group_family(all_groups) and not (
                     len(all_groups) == 2

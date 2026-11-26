@@ -62,7 +62,7 @@ from lawvm.uk_legislation.source_parent_payloads import (
 )
 from lawvm.uk_legislation.target_anchors import _target_anchor_eid
 from lawvm.uk_legislation.target_parser import _parse_affected_target
-from lawvm.uk_legislation.uk_grafter import _parse_p2
+from lawvm.uk_legislation.uk_grafter import _parse_numbered_provision
 from lawvm.uk_legislation.witness_builders import (
     _uk_insertion_anchor_witness,
     _uk_target_expansion_witness,
@@ -2528,7 +2528,7 @@ def lower_uk_after_section_subsection_range_insert_block_amendment(
     for index, label in enumerate(expected_labels):
         payload_el = payload_by_label[label]
         payload_node = _strip_payload_leading_label(
-            _parse_p2(
+            _parse_numbered_provision(
                 payload_el,
                 "body",
                 force_active=True,

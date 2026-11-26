@@ -47,9 +47,7 @@ from lawvm.uk_legislation.uk_grafter import (
     _clean_num,
     _parse_chapter,
     _parse_p1group,
-    _parse_p2,
-    _parse_p3,
-    _parse_p4,
+    _parse_numbered_provision,
     _parse_part,
     _parse_pblock,
     _parse_schedule_single,
@@ -1408,16 +1406,8 @@ def _parse_structural_payload_element(
         return _parse_section(
             actual_el, parse_context, force_active=True, pit_date=None, is_eur=is_eur
         ).to_jsonable_dict()
-    if tag in ("Subsection", "P2"):
-        return _parse_p2(
-            actual_el, parse_context or "body", force_active=True, pit_date=None, is_eur=is_eur
-        ).to_jsonable_dict()
-    if tag == "P3":
-        return _parse_p3(
-            actual_el, parse_context or "body", force_active=True, pit_date=None, is_eur=is_eur
-        ).to_jsonable_dict()
-    if tag == "P4":
-        return _parse_p4(
+    if tag in _NUMBERED_PROVISION_PAYLOAD_TAGS:
+        return _parse_numbered_provision(
             actual_el, parse_context or "body", force_active=True, pit_date=None, is_eur=is_eur
         ).to_jsonable_dict()
     if tag == "Schedule":
@@ -1427,6 +1417,7 @@ def _parse_structural_payload_element(
     return None
 
 
+_NUMBERED_PROVISION_PAYLOAD_TAGS = ("Subsection", "P2", "P3", "P4", "P5")
 _STRUCTURAL_PAYLOAD_TAGS = {
     "Part",
     "Chapter",
@@ -1437,9 +1428,6 @@ _STRUCTURAL_PAYLOAD_TAGS = {
     "P1",
     "Article",
     "Rule",
-    "Subsection",
-    "P2",
-    "P3",
-    "P4",
+    *_NUMBERED_PROVISION_PAYLOAD_TAGS,
     "Schedule",
 }

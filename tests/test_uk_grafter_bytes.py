@@ -1,6 +1,8 @@
 from lxml import etree as ET
 from typing import Any, cast
 
+import pytest
+
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import ir_statute_from_dict
 from lawvm.core.semantic_types import IRNodeKind
@@ -44,6 +46,69 @@ _XML = b"""<?xml version="1.0" encoding="UTF-8"?>
   </Schedules>
 </Legislation>
 """
+
+
+@pytest.mark.parametrize(
+    ("statute", "eid", "text"),
+    [
+        ("ukpga/2021/11", "schedule-13-paragraph-46-b-ii-a", "eligible for discretionary release"),
+        ("ukpga/2022/3", "schedule-2-paragraph-10-g-i-a", "individuals involved in the management"),
+    ],
+)
+def test_archived_fifth_level_schedule_provision_keeps_source_identity(statute, eid, text) -> None:
+    from farchive import Farchive
+
+    from lawvm.corpus_store import resolve_farchive_path
+    from lawvm.core.xml_parse import parse_corpus_xml
+
+    path, *_ = resolve_farchive_path("uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB")
+    if not path.is_file():
+        pytest.skip("UK legislation archive unavailable")
+    with Farchive(str(path), readonly=True) as archive:
+        data = archive.get(f"https://www.legislation.gov.uk/{statute}/enacted/data.xml")
+    assert data is not None
+    root = parse_corpus_xml(data)
+    assert any(element.get("id") == eid for element in root.iter("{*}P5"))
+    ir = parse_uk_statute_ir_bytes(data, statute_id=statute)
+
+    def walk(node):
+        yield node
+        for child in node.children:
+            yield from walk(child)
+
+    parent_id = eid.rsplit("-", 1)[0]
+    parent = next(node for schedule in ir.supplements for node in walk(schedule) if node.attrs.get("id") == parent_id)
+    assert [node.label for node in parent.children] == ["a", "b"]
+    assert parent.children[0].attrs["id"] == eid
+    assert parent.children[0].kind == IRNodeKind.ITEM
+    assert text in parent.children[0].text
+    assert text not in parent.text
+
+
+@pytest.mark.parametrize("date", ["2025-12-31", "2026-01-01"])
+def test_fifth_level_child_is_visible_only_from_its_start_date(date) -> None:
+    source = b"""
+      <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+        <Body><P1><Pnumber>1</Pnumber><P1para><P2><Pnumber>1</Pnumber><P2para>
+          <P3><Pnumber>b</Pnumber><P3para><P4><Pnumber>ii</Pnumber><P4para>
+            <Text>Parent text.</Text>
+            <P5 RestrictStartDate="2026-01-01"><Pnumber>a</Pnumber>
+              <P5para><Text>Child text.</Text></P5para>
+            </P5>
+          </P4para></P4></P3para></P3>
+        </P2para></P2></P1para></P1></Body>
+      </Legislation>
+    """
+    statute = parse_uk_statute_ir_bytes(source, statute_id="ukpga/2025/1", pit_date=date)
+    node = statute.body
+    for label in ("1", "1", "b", "ii"):
+        assert len(node.children) == 1
+        node = node.children[0]
+        assert node.label == label
+    assert node.text == "Parent text."
+    assert [(child.label, child.text) for child in node.children] == (
+        [("a", "Child text.")] if date == "2026-01-01" else []
+    )
 
 
 def test_clean_num_handles_fused_container_prefixes() -> None:

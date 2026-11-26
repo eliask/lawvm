@@ -127,6 +127,7 @@ _EID_TRANSPARENT_TAGS: frozenset[str] = frozenset(
         "p2para",
         "p3para",
         "p4para",
+        "p5para",
         "schedules",
         "schedulebody",
         "pnumber",
@@ -151,6 +152,7 @@ _ZOMBIE_LOCAL_TEXT_STRUCTURAL_TAGS: frozenset[str] = frozenset(
         "p2",
         "p3",
         "p4",
+        "p5",
         "subsection",
         "paragraph",
         "schedule",
@@ -199,20 +201,28 @@ def _text_content(el: ET._Element | None) -> str:
 _PROVISION_NUM_TAGS: frozenset[str] = frozenset({"pnumber", "number"})
 
 
-def _leaf_provision_text(el: ET._Element | None) -> str:
+def _leaf_provision_text(el: ET._Element | None, omitted: set[ET._Element] | None = None) -> str:
     """Collect a leaf provision's text without its own ``Pnumber``/``Number``.
 
     Mirrors ``_text_content`` (``itertext`` traversal, edge-stripped) but drops
     the text of the direct-child ``Pnumber``/``Number`` element — the visible
     provision number — which is already captured as the node ``label``.  Without
-    this, leaf provisions (``P1``/``P2``/``P3``/``P4`` with no structural
-    children) embed ``"<num>\n\n<body>"`` in the body text, duplicating the
-    label that the rewrite/amended parse path already keeps clean.  Only the
-    provision's OWN number is dropped (a direct child), never numbers that are
-    genuine body content deeper in the subtree.
+    this, a leaf embeds its number in its body, duplicating its label.
+    Omitted structural children have already been excluded by the parser.
     """
     if el is None:
         return ""
+
+    def _visible_text(node: ET._Element) -> list[str]:
+        if not isinstance(node.tag, str) or (omitted is not None and node in omitted):
+            return []
+        parts = [node.text] if node.text else []
+        for child in node:
+            parts.extend(_visible_text(child))
+            if child.tail:
+                parts.append(child.tail)
+        return parts
+
     parts: list[str] = []
     if el.text:
         parts.append(el.text)
@@ -223,7 +233,7 @@ def _leaf_provision_text(el: ET._Element | None) -> str:
             if child.tail:
                 parts.append(child.tail)
             continue
-        parts.append("".join(str(_t) for _t in child.itertext()))
+        parts.extend(_visible_text(child) if omitted else (str(t) for t in child.itertext()))
         if child.tail:
             parts.append(child.tail)
     return "".join(parts).strip()
@@ -389,6 +399,7 @@ def _local_structural_text(el: ET._Element) -> str:
         "p2group",
         "p3group",
         "p4group",
+        "p5group",
         "section",
         "p1",
         "article",
@@ -398,6 +409,7 @@ def _local_structural_text(el: ET._Element) -> str:
         "p2",
         "p3",
         "p4",
+        "p5",
         "subsection",
         "paragraph",
         "schedule",
@@ -486,6 +498,7 @@ def _post_child_local_text_tail(el: ET._Element) -> str:
         "p2group",
         "p3group",
         "p4group",
+        "p5group",
         "section",
         "p1",
         "article",
@@ -495,6 +508,7 @@ def _post_child_local_text_tail(el: ET._Element) -> str:
         "p2",
         "p3",
         "p4",
+        "p5",
         "subsection",
         "paragraph",
         "schedule",
@@ -503,7 +517,7 @@ def _post_child_local_text_tail(el: ET._Element) -> str:
         "unorderedlist",
     }
     transparent_skip = {"pnumber", "number", "title", "commentaryref"}
-    transparent_containers = {"p1para", "p2para", "p3para", "p4para"}
+    transparent_containers = {"p1para", "p2para", "p3para", "p4para", "p5para"}
     structural_text_skip = {tag.lower() for tag in _EDITORIAL_TAGS - _VISIBLE_INLINE_TEXT_TAGS}
 
     def _collect(node: ET._Element) -> list[str]:
@@ -704,7 +718,9 @@ _UK_SCHEDULE_ENTRY_BLOCKING_TAGS = frozenset(
         "p3",
         "p3group",
         "p4",
+        "p5",
         "p4group",
+        "p5group",
         "pblock",
         "section",
         "table",
@@ -1314,7 +1330,7 @@ def _get_kind(tag: str, context: str = "body", is_eur: bool = False) -> str:
             return "paragraph"
         if t in ("p2", "subparagraph"):
             return "subparagraph"
-        if t in ("p3", "p4"):
+        if t in ("p3", "p4", "p5"):
             return "item"
     if t in ("p1", "section", "article", "rule", "conventionrights"):
         return "section"
@@ -1324,9 +1340,11 @@ def _get_kind(tag: str, context: str = "body", is_eur: bool = False) -> str:
         return "paragraph"
     if t in ("p4", "subparagraph", "subpoint"):
         return "subparagraph"
+    if t == "p5":
+        return "item"
     if t == "p1group":
         return "p1group"
-    if t in ("p2group", "p3group", "p4group"):
+    if t in ("p2group", "p3group", "p4group", "p5group"):
         return "pgroup"
     if t in ("pblock", "eusection"):
         return "crossheading"
@@ -1644,7 +1662,10 @@ def _local_content_is_dot_or_space_only(el: ET._Element) -> bool:
     return _walk(el) and saw_dot
 
 
-def _parse_children(parent_el, context, force_active=False, pit_date=None, is_eur=False) -> list[IRNode]:
+def _parse_children(
+    parent_el, context, force_active=False, pit_date=None, is_eur=False,
+    *, omitted: set[ET._Element] | None = None,
+) -> list[IRNode]:
     children: list[IRNode] = []
     schedule_entry_ordinal = 1
     structural_tags = (
@@ -1655,6 +1676,7 @@ def _parse_children(parent_el, context, force_active=False, pit_date=None, is_eu
         "P2group",
         "P3group",
         "P4group",
+        "P5group",
         "P1",
         "Section",
         "Article",
@@ -1665,6 +1687,7 @@ def _parse_children(parent_el, context, force_active=False, pit_date=None, is_eu
         "P2",
         "P3",
         "P4",
+        "P5",
         "Schedule",
         "Table",
         "table",
@@ -1679,18 +1702,14 @@ def _parse_children(parent_el, context, force_active=False, pit_date=None, is_eu
             node = _parse_chapter(child, context, force_active, pit_date, is_eur)
         elif ct == "P1group":
             node = _parse_p1group(child, context, force_active, pit_date, is_eur)
-        elif ct in ("P2group", "P3group", "P4group"):
+        elif ct in ("P2group", "P3group", "P4group", "P5group"):
             node = _parse_pgroup(child, context, force_active, pit_date, is_eur)
         elif ct in ("P1", "Section", "Article", "Rule", "EUSection", "ConventionRights"):
             node = _parse_section(child, context, force_active, pit_date, is_eur)
         elif ct == "Pblock":
             node = _parse_pblock(child, context, force_active, pit_date, is_eur)
-        elif ct == "P2":
-            node = _parse_p2(child, context, force_active, pit_date, is_eur)
-        elif ct == "P3":
-            node = _parse_p3(child, context, force_active, pit_date, is_eur)
-        elif ct == "P4":
-            node = _parse_p4(child, context, force_active, pit_date, is_eur)
+        elif ct in ("P2", "P3", "P4", "P5"):
+            node = _parse_numbered_provision(child, context, force_active, pit_date, is_eur)
         elif ct == "Schedule":
             node = _parse_schedule_single(child, context, force_active, pit_date, is_eur)
         elif ct in ("Table", "table"):
@@ -1755,10 +1774,14 @@ def _parse_children(parent_el, context, force_active=False, pit_date=None, is_eu
             # We do NOT extend its children into the parent unless it's a transparent wrapper
             if node:
                 children.append(node)
+            elif omitted is not None:
+                omitted.add(child)
         else:
             # Recurse for transparent containers
             if ct not in ("Pnumber", "Number", "Title", "CommentaryRef", "BlockAmendment"):
-                children.extend(_parse_children(child, context, force_active, pit_date, is_eur))
+                children.extend(
+                    _parse_children(child, context, force_active, pit_date, is_eur, omitted=omitted)
+                )
     return _disambiguate_duplicate_labels(children, parent_el, context)
 
 
@@ -2000,23 +2023,7 @@ def _parse_section(el, context, force_active=False, pit_date=None, is_eur=False)
     return _build_provisioned_node(el, kind, num, context, force_active, pit_date, is_eur)
 
 
-def _parse_p2(el, context, force_active=False, pit_date=None, is_eur=False):
-    if _is_zombie(el, force_active, pit_date):
-        return None
-    num = _extract_num(el.find(f"./{{{_LEG_NS}}}Pnumber"))
-    kind = _get_kind(_tag(el), context, is_eur)
-    return _build_provisioned_node(el, kind, num, context, force_active, pit_date, is_eur)
-
-
-def _parse_p3(el, context, force_active=False, pit_date=None, is_eur=False):
-    if _is_zombie(el, force_active, pit_date):
-        return None
-    num = _extract_num(el.find(f"./{{{_LEG_NS}}}Pnumber"))
-    kind = _get_kind(_tag(el), context, is_eur)
-    return _build_provisioned_node(el, kind, num, context, force_active, pit_date, is_eur)
-
-
-def _parse_p4(el, context, force_active=False, pit_date=None, is_eur=False):
+def _parse_numbered_provision(el, context, force_active=False, pit_date=None, is_eur=False):
     if _is_zombie(el, force_active, pit_date):
         return None
     num = _extract_num(el.find(f"./{{{_LEG_NS}}}Pnumber"))
@@ -2033,23 +2040,15 @@ def _build_provisioned_node(
     pit_date: str | None,
     is_eur: bool,
 ) -> IRNode:
-    """Build a section-like ``IRNode`` from ``el`` (P1/P2/P3/P4/Section/Article/...).
-
-    Replacement for the four near-identical ``_parse_section``/``_parse_p2``/
-    ``_parse_p3``/``_parse_p4`` bodies that previously shared a
-    ``UKMutableNode`` + ``_add_attrs`` + ``node.children = _parse_children()``
-    + conditional ``node.text = …`` / ``node.attrs["uk_post_child_text_tail"] = …``
-    pattern.  Computes attrs / text / children up front and constructs the
-    ``IRNode`` ONCE (string ``kind`` coerced to ``IRNodeKind`` via
-    ``uk_ir_node_kind``), so no in-place mutation occurs during parsing.
-    """
+    """Build a provision from its local text, children and source identity."""
     attrs = _collect_source_attrs(el)
     if _has_local_definition_unordered_list(el):
         attrs["source_definition_list_class"] = "Definition"
         attrs["source_definition_list_rule_id"] = _UK_SOURCE_DEFINITION_LIST_MARKER_RULE_ID
-    children = _parse_children(el, context, force_active, pit_date, is_eur)
+    omitted: set[ET._Element] | None = set() if pit_date and not force_active else None
+    children = _parse_children(el, context, force_active, pit_date, is_eur, omitted=omitted)
     if not children:
-        text = _leaf_provision_text(el)
+        text = _leaf_provision_text(el, omitted)
     else:
         text = _local_structural_text(el)
         post_child_tail = _post_child_local_text_tail(el)

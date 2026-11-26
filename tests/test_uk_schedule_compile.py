@@ -6382,6 +6382,18 @@ def test_split_metadata_nested_lettered_then_roman_schedule_item_stays_nested() 
     ]
 
 
+@pytest.mark.parametrize("roman", ["i", "ii"])
+def test_split_metadata_keeps_fifth_level_item_and_expands_its_sibling_list(roman: str) -> None:
+    parent = f"Sch. 3 para. 33A(b)({roman})"
+    assert _split_metadata_provisions(f"{parent}(a)") == [
+        f"{parent}(a)",
+    ]
+    assert _split_metadata_provisions(f"{parent}(a)(b)") == [
+        f"{parent}(a)",
+        f"{parent}(b)",
+    ]
+
+
 def test_split_metadata_nested_lettered_then_unrelated_alpha_suffix_stays_nested() -> None:
     assert _split_metadata_provisions("Sch. 9 para. 128(6)(a)(zi)") == [
         "Sch. 9 para. 128(6)(a)(zi)",

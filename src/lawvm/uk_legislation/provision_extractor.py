@@ -671,6 +671,7 @@ def _select_extracted_match(
                             "P2",
                             "P3",
                             "P4",
+                            "P5",
                             "P1group",
                             "Pblock",
                             "Section",
