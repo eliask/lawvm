@@ -153,8 +153,11 @@ def test_structural_crossheading_insert_production_observation_remains_unchecked
     assert len(receipts) == 1
     assert receipts[0].op_id == operation.op_id
     assert receipts[0].bound_target_path == receipts[0].landed_primary_path
-    assert receipts[0].bound_target_path[-1] == ("section", "253")
-    assert receipts[0].created_paths == (receipts[0].bound_target_path,)
+    anchor_path = (("lawvm_root", "body"), ("section", "253"))
+    assert receipts[0].bound_target_path == anchor_path
+    chapter_path = (("lawvm_root", "body"), ("part", "10"), ("chapter", "2"))
+    assert receipts[0].created_paths == (chapter_path,)
+    assert capture.snapshot.observed_paths == (chapter_path,)
     assert receipts[0].pre_hashes == receipts[0].post_hashes
     receipt_capture = capture_operation_observation(
         operation,
@@ -163,8 +166,22 @@ def test_structural_crossheading_insert_production_observation_remains_unchecked
         receipt=receipts[0],
     )
     assert receipt_capture.check.status is OperationAccountCheckStatus.UNCHECKABLE
+    assert receipt_capture.snapshot.audit_status == "clean"
+    assert {residual.code for residual in receipt_capture.check.residuals} == {
+        OperationAccountCheckCode.IDENTITY_UNRESOLVED,
+    }
+
+    anchor_only_receipt = replace(receipts[0], created_paths=(anchor_path,))
+    anchor_only_capture = capture_operation_observation(
+        operation,
+        before,
+        after,
+        receipt=anchor_only_receipt,
+    )
+    assert anchor_only_capture.snapshot.observed_paths == (chapter_path,)
+    assert anchor_only_capture.check.status is OperationAccountCheckStatus.UNCHECKABLE
     assert OperationAccountCheckCode.AUDIT_VIOLATION in {
-        residual.code for residual in receipt_capture.check.residuals
+        residual.code for residual in anchor_only_capture.check.residuals
     }
     resolved_rows = [
         row
@@ -184,7 +201,7 @@ def test_structural_crossheading_insert_production_observation_remains_unchecked
         IRNodeKind.SECTION,
     ]
     assert parent.children[0].text == _CROSSHEADING_TEXT
-    assert parent.children[1].label == "253"
+    assert parent.children[1:] == before.body.children[0].children[0].children
     assert canonical_state_head(before) != canonical_state_head(after)
 
 
@@ -411,7 +428,9 @@ def test_real_structural_crossheading_occurrence_records_current_stop_evidence()
             assert receipts[0].op_id == operation.op_id
             assert receipts[0].bound_target_path == receipts[0].landed_primary_path
             assert receipts[0].bound_target_path[-1] == ("section", "253")
-            assert receipts[0].created_paths == (receipts[0].bound_target_path,)
+            chapter_path = (("lawvm_root", "body"), ("part", "PART 10"), ("chapter", "CHAPTER 2"))
+            assert receipts[0].created_paths == (chapter_path,)
+            assert capture.snapshot.observed_paths == (chapter_path,)
             assert receipts[0].pre_hashes == receipts[0].post_hashes
             receipt_capture = capture_operation_observation(
                 operation,
@@ -420,8 +439,9 @@ def test_real_structural_crossheading_occurrence_records_current_stop_evidence()
                 receipt=receipts[0],
             )
             assert receipt_capture.check.status is OperationAccountCheckStatus.UNCHECKABLE
-            assert OperationAccountCheckCode.AUDIT_VIOLATION in {
-                residual.code for residual in receipt_capture.check.residuals
+            assert receipt_capture.snapshot.audit_status == "clean"
+            assert {residual.code for residual in receipt_capture.check.residuals} == {
+                OperationAccountCheckCode.IDENTITY_UNRESOLVED,
             }
             assert len(snapshots) == 1
             assert capture.snapshot.before_state_head == canonical_state_head(before)

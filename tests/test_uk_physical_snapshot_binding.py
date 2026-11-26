@@ -452,14 +452,14 @@ def test_real_ukpga_2020_17_top_level_schedule_inserts_have_timeline_rows(
         for version in timelines[paragraph_1a].versions
     )
 
-    # The enacted Schedule 13 is seeded at the legacy rootless timeline waist,
-    # while the replay snapshot is explicitly supplements-rooted.  The core
-    # alias seam must bind that exact rooted replacement without broadening to
-    # another schedule or dropping the new PART children.
+    # The numeric replacement target binds to the owned supplements address
+    # and supplies both Parts of Schedule 13.
     schedule_13_part_1 = LegalAddress(
+        root="supplements",
         path=(("schedule", "SCHEDULE 13"), ("part", "PART 1")),
     )
     schedule_13_part_2 = LegalAddress(
+        root="supplements",
         path=(("schedule", "SCHEDULE 13"), ("part", "PART 2")),
     )
     for address in (schedule_13_part_1, schedule_13_part_2):

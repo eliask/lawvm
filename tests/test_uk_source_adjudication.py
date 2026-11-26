@@ -7258,9 +7258,19 @@ def test_normalize_uk_replay_compare_eids_handles_source_container_ordinal_drift
         },
     )
 
-    assert replayed == oracle
-    assert "part-2-chapter-1" in replayed
-    assert "schedule-1-paragraph-1" in replayed
+    assert replayed == {
+        "part-2",
+        "part-2-chapter-1",
+        "schedule-1-paragraph-1",
+        "schedule-2-part-1",
+    }
+    assert oracle == replayed | {"part-1", "schedule-1"}
+
+    numbered, bare = normalize_uk_replay_compare_eids(
+        {"part-1", "schedule-1"}, {"part", "schedule"}
+    )
+    assert numbered == {"part-1", "schedule-1"}
+    assert bare == {"part", "schedule"}
 
 
 def test_normalize_uk_replay_compare_eids_handles_fused_chapter_container_label() -> None:

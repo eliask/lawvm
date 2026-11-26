@@ -427,24 +427,21 @@ def test_uk_apply_seam_conserved_emit_receipts_surfaces_explained_receipts() -> 
         _insert("c", 3, "8"),
     ]
     conserved = replay_uk_ops_conserved(_statute(), ops, emit_receipts=True)
-    assert conserved.write_receipts, "conserved wrapper produced no receipts under emit_receipts"
-    assert len(conserved.write_audits) == len(conserved.write_receipts)
-    for r in conserved.write_receipts:
-        assert r.divergence_explained, f"receipt {r.op_id} has unexplained divergence"
-        assert r.declared_footprint, f"receipt {r.op_id} has empty footprint"
-    assert [audit.op_id for audit in conserved.write_audits] == [
-        receipt.op_id for receipt in conserved.write_receipts
-    ]
-    assert {audit.audit_status for audit in conserved.write_audits} == {
-        "clean",
-        "qualified",
-    }
-    # The RENUMBER receipt carries the named migration rule owning its relabel.
-    renumber_receipts = [r for r in conserved.write_receipts if r.action == "renumber"]
-    for r in renumber_receipts:
-        assert "uk_section_renumber_relabel" in r.migration_rule_ids, (
-            f"RENUMBER receipt {r.op_id} missing the named relabel rule"
-        )
+    body = (("lawvm_root", "body"),)
+    footprints = {"a": (body + (("section", "5"),),), "b": (body,), "c": (body,)}
+    assert [receipt.op_id for receipt in conserved.write_receipts] == list(footprints)
+    assert [audit.op_id for audit in conserved.write_audits] == list(footprints)
+    for receipt, audit in zip(conserved.write_receipts, conserved.write_audits, strict=True):
+        assert receipt.divergence_explained
+        assert receipt.declared_footprint == footprints[receipt.op_id]
+        assert audit.observed_changed_paths == audit.receipt_declared_paths == footprints[audit.op_id]
+        assert audit.audit_status == "clean"
+
+    renumber = conserved.write_receipts[1]
+    assert renumber.action == "renumber"
+    assert renumber.bound_target_path == body + (("section", "6"),)
+    assert renumber.landed_primary_path == body + (("section", "9"),)
+    assert renumber.migration_rule_ids == ("uk_section_renumber_relabel",)
 
 
 def test_uk_missing_leaf_replace_recovery_declared_to_boundary() -> None:

@@ -39,7 +39,7 @@ def test_align_uk_replay_to_oracle_reports_eid_grounding() -> None:
     result = align_uk_replay_to_oracle_with_report(
         statute,
         eid_map={"body:section-1": "section-1"},
-        text_map={},
+        text_map={"section-1": "1 a section 1 a subsection"},
     )
 
     aligned_section = result.statute.body.children[0]
@@ -73,6 +73,15 @@ def test_align_uk_replay_to_oracle_reports_eid_grounding() -> None:
     assert result.report.changes[0].match_method == "flat"
     assert result.report.changes[0].match_key == "flat:body:section-1"
 
+    without_text = align_uk_replay_to_oracle_with_report(
+        statute,
+        eid_map={"body:section-1": "section-1"},
+        text_map={},
+    )
+    assert "eId" not in without_text.statute.body.children[0].attrs
+    assert without_text.report.oracle_assigned_count == 0
+    assert without_text.report.changes[0].match_method == "local_fallback_suppressed"
+
 
 def test_pipeline_apply_ops_runs_oracle_alignment_when_enabled(tmp_path) -> None:
     statute = IRStatute(
@@ -96,7 +105,7 @@ def test_pipeline_apply_ops_runs_oracle_alignment_when_enabled(tmp_path) -> None
         statute,
         [],
         eid_map={"body:section-1": "section-1"},
-        text_map={},
+        text_map={"section-1": "1 a section"},
         allow_oracle_alignment=True,
         oracle_alignment_events_out=events,
     )
@@ -159,9 +168,9 @@ def test_oracle_alignment_uses_definition_ordered_list_child_label(tmp_path) -> 
         eid_map={
             "body:section-17": "section-17",
             "body:section-17:subsection-3": "section-17-3",
-            "body:section-17:subsection-3:paragraph-a": "section-17-3-a",
+            "body:section-17:subsection-3:item-a": "section-17-3-a",
         },
-        text_map={},
+        text_map={"section-17-3-a": "a any map plan graph or drawing"},
         allow_oracle_alignment=True,
         oracle_alignment_events_out=events,
     )
@@ -172,7 +181,7 @@ def test_oracle_alignment_uses_definition_ordered_list_child_label(tmp_path) -> 
     assert any(
         event["after_eid"] == "section-17-3-a"
         and event["match_method"] == "flat"
-        and event["match_key"] == "flat:body:section-17:subsection-3:paragraph-a"
+        and event["match_key"] == "flat:body:section-17:subsection-3:item-a"
         for event in events
     )
 

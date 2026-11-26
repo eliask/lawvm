@@ -80994,18 +80994,31 @@ def test_executor_does_not_report_preexisting_invariant_as_replay_violation() ->
     )
     adjudications: list = []
     executor: Any = UKReplayExecutor(statute, adjudications_out=adjudications)
-
-    executor.apply_op(
-        LegalOperation(
-            op_id="uk_test_preexisting_invariant_not_reblamed",
-            sequence=1,
-            action=StructuralAction.TEXT_PATCH,
-            target=LegalAddress(path=(("section", "14"), ("subsection", "4"), ("paragraph", "a"))),
-            text_patch=_replace_patch("First paragraph", "Updated paragraph"),
-            source=OperationSource(statute_id="uk_test", title="Test Source"),
-        )
+    target = LegalAddress(
+        root="body",
+        path=(("section", "14"), ("subsection", "4"), ("paragraph", "a")),
+    )
+    op = LegalOperation(
+        op_id="uk_test_preexisting_invariant_not_reblamed",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=target,
+        text_patch=_replace_patch("First paragraph", "Updated paragraph"),
+        source=OperationSource(statute_id="uk_test", title="Test Source"),
     )
 
+    executor.apply_op(op)
+
+    assert executor.statute == statute
+    assert "uk_replay_target_ambiguous_direct_sibling" in {adj.kind for adj in adjudications}
+
+    adjudications.clear()
+    executor.apply_op(dc_replace(op, target=dc_replace(target, ordinals=((2, 1),))))
+
+    first, second = executor.statute.body.children[0].children[0].children
+    assert first.attrs["eId"] == "section-14-4-a-1"
+    assert first.text == "Updated paragraph text."
+    assert second == statute.body.children[0].children[0].children[1]
     assert [adj.kind for adj in adjudications] == []
 
 
@@ -81936,18 +81949,28 @@ def test_executor_rescans_repeal_when_existing_scoped_violation_may_clear(
         "_collect_duplicate_order_invariant_records",
         collect_after_repeal,
     )
-    executor.apply_op(
-        LegalOperation(
-            op_id="uk_test_dirty_repeal_rescans_invariants",
-            sequence=1,
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(path=(("section", "1"),)),
-            source=OperationSource(statute_id="uk_test", title="Test Source"),
-        )
+    target = LegalAddress(root="body", path=(("section", "1"),))
+    op = LegalOperation(
+        op_id="uk_test_dirty_repeal_rescans_invariants",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=target,
+        source=OperationSource(statute_id="uk_test", title="Test Source"),
     )
 
+    executor.apply_op(op)
+
+    assert executor.statute == statute
+    assert calls == 0
+    assert "uk_replay_target_ambiguous_direct_sibling" in {
+        adj.kind for adj in executor.adjudications_out
+    }
+
+    executor.adjudications_out.clear()
+    executor.apply_op(dc_replace(op, target=dc_replace(target, ordinals=((0, 1),))))
+
     assert calls == 1
-    assert [child.label for child in executor.statute.body.children] == ["1"]
+    assert executor.statute.body.children == (statute.body.children[1],)
     assert executor.adjudications_out == []
 
 
