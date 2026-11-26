@@ -582,6 +582,35 @@ def test_saved_manifest_compare_refuses_cross_lens_replay_and_allows_mixed_commo
     assert "Common statutes: 1" in mixed_ok
     assert "Average: 100.0% -> 100.0%" in mixed_ok
 
+    legacy_fields = [
+        name for name in fieldnames
+        if name not in {"manifest_disposition", "manifest_withheld_reason", "manifest_enacted_lens", "raw_score"}
+    ]
+    all_legacy_fields = list(dict.fromkeys([*legacy_fields, "replay_score", "replay_commencement_score"]))
+    legacy_common_replay = {k: v for k, v in replay_inforce[0].items() if k in set(all_legacy_fields)}
+    legacy_extra_raw = {k: v for k, v in extra_raw.items() if k in set(all_legacy_fields)}
+    legacy_extra_raw.update({"score": "0.50", "replay_score": "", "replay_commencement_score": ""})
+    with (tmp_path / "runs" / "legacy-mixed-replay.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=all_legacy_fields)
+        writer.writeheader()
+        writer.writerows([legacy_common_replay, legacy_extra_raw])
+
+    monkeypatch.setattr(sys, "argv", [*cli_args, "--compare", "legacy-mixed-replay", "replay-inforce"])
+    cli.main()
+    legacy_ok = capsys.readouterr().out
+    assert "ERROR:" not in legacy_ok
+    assert "Score mode: mixed replay/raw -> replay-primary" in legacy_ok
+    assert "Common statutes: 1" in legacy_ok
+    assert "Average: 90.0% -> 90.0%" in legacy_ok
+
+    manifest_extra_raw = dict(extra_raw, replay_score="", replay_commencement_score="")
+    _write_run("manifest-with-extra-raw", [dict(replay_inforce[0]), manifest_extra_raw])
+    monkeypatch.setattr(sys, "argv", [*cli_args, "--compare", "legacy-mixed-replay", "manifest-with-extra-raw"])
+    cli.main()
+    shared_mixed_err = capsys.readouterr().out
+    assert "ERROR: baseline mixes replay-primary rows" in shared_mixed_err
+    assert "Average:" not in shared_mixed_err
+
 
 def test_selected_capture_parses_pages_in_numbered_order(tmp_path: Path) -> None:
     third = _FIRST + "&page=3"

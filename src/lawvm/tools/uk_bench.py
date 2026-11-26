@@ -7749,31 +7749,36 @@ def _compare_runs(label_a: str, label_b: str, *, summary_only: bool = False) -> 
     if label_b != label_a:
         _print_saved_manifest_cohort(label_b, results_b)
 
-    if score_mode_a == "mixed replay/raw" or score_mode_b == "mixed replay/raw":
-        if score_mode_a == "mixed replay/raw":
-            print(
-                "ERROR: baseline mixes replay-primary rows with fallback raw/"
-                "commencement rows; compare would silently average different score lanes"
-            )
-            examples = _missing_replay_examples(scored_a)
-            if examples:
-                print(f"  Missing baseline replay-primary examples: {examples}")
-        if score_mode_b == "mixed replay/raw":
-            print(
-                "ERROR: current mixes replay-primary rows with fallback raw/"
-                "commencement rows; compare would silently average different score lanes"
-            )
-            examples = _missing_replay_examples(scored_b)
-            if examples:
-                print(f"  Missing current replay-primary examples: {examples}")
-        return
-
     a = _primary_scores(scored_a)
     b = _primary_scores(scored_b)
     common = set(a) & set(b)
     manifest_compare = any(r.manifest_outcome is not None for r in results_a) or any(
         r.manifest_outcome is not None for r in results_b
     )
+    check_a = [results_by_id_a[sid] for sid in sorted(common)] if manifest_compare else scored_a
+    check_b = [results_by_id_b[sid] for sid in sorted(common)] if manifest_compare else scored_b
+    check_mode_a = _primary_score_mode(check_a, replay_primary=True) if check_a else "none"
+    check_mode_b = _primary_score_mode(check_b, replay_primary=True) if check_b else "none"
+
+    if check_mode_a == "mixed replay/raw" or check_mode_b == "mixed replay/raw":
+        if check_mode_a == "mixed replay/raw":
+            print(
+                "ERROR: baseline mixes replay-primary rows with fallback raw/"
+                "commencement rows; compare would silently average different score lanes"
+            )
+            examples = _missing_replay_examples(check_a)
+            if examples:
+                print(f"  Missing baseline replay-primary examples: {examples}")
+        if check_mode_b == "mixed replay/raw":
+            print(
+                "ERROR: current mixes replay-primary rows with fallback raw/"
+                "commencement rows; compare would silently average different score lanes"
+            )
+            examples = _missing_replay_examples(check_b)
+            if examples:
+                print(f"  Missing current replay-primary examples: {examples}")
+        return
+
     if manifest_compare:
         lane_mismatches = []
         for sid in sorted(common):
