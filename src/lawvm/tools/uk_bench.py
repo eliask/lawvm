@@ -7602,7 +7602,7 @@ def _compare_enacted_lens(result: _BenchResult) -> str:
     outcome = result.manifest_outcome
     if outcome is not None and outcome.enacted_lens:
         return "in-force" if outcome.enacted_lens == "in-force" else "unfiltered"
-    if result.replay_commencement_score >= 0.0 or result.commencement_score >= 0.0:
+    if result.commencement_score >= 0.0:
         return "in-force"
     return "unfiltered"
 
@@ -7618,7 +7618,12 @@ def _compare_primary_score_slot(result: _BenchResult) -> str:
 
 
 def _compare_score_lane(result: _BenchResult) -> tuple[str, str]:
-    return (_compare_primary_score_slot(result), _compare_enacted_lens(result))
+    slot = _compare_primary_score_slot(result)
+    if slot == "replay-commencement":
+        return (slot, "in-force")
+    if slot == "replay-raw":
+        return (slot, "unfiltered")
+    return (slot, _compare_enacted_lens(result))
 
 
 def _compare_runs(label_a: str, label_b: str, *, summary_only: bool = False) -> None:

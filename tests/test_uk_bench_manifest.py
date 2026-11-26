@@ -560,9 +560,68 @@ def test_saved_manifest_compare_refuses_cross_lens_replay_and_allows_mixed_commo
     cli.main()
     replay_mismatch = capsys.readouterr().out
     assert "ERROR: incompatible comparison lanes across common statutes" in replay_mismatch
-    assert f"{_SID} (replay-commencement/in-force vs replay-raw/in-force)" in replay_mismatch
+    assert f"{_SID} (replay-commencement/in-force vs replay-raw/unfiltered)" in replay_mismatch
     assert "Average:" not in replay_mismatch
     assert "Improved:" not in replay_mismatch
+
+    # Same score row (n_commenced_eids=0 enacted fallback + positive replay_commencement_score)
+    # encoded in both legacy and manifest CSVs must compare cleanly as replay-commencement/in-force.
+    replay_comm_other = uk_bench._BenchResult(
+        statute_id="ukpga/1999/1",
+        act_type="ukpga",
+        year=1999,
+        n_effects=1,
+        n_enacted_eids=2,
+        n_oracle_eids=2,
+        n_common=2,
+        score=0.80,
+        commencement_score=0.80,
+        n_commenced_eids=2,
+        replay_score=0.80,
+        replay_commencement_score=0.80,
+        bench_status="OK",
+    )
+    replay_comm_zero_enacted_legacy = uk_bench._BenchResult(
+        statute_id=_SID,
+        act_type="ukpga",
+        year=2000,
+        n_effects=1,
+        n_enacted_eids=2,
+        n_oracle_eids=1,
+        n_common=1,
+        score=0.50,
+        commencement_score=-1.0,
+        n_commenced_eids=0,
+        replay_score=0.75,
+        replay_commencement_score=0.85,
+        bench_status="OK",
+    )
+    uk_bench._save_results([replay_comm_other, replay_comm_zero_enacted_legacy], "legacy-replay-comm-zero-enacted")
+    capsys.readouterr()
+    _write_run(
+        "manifest-replay-comm-zero-enacted",
+        [
+            dict(
+                base_rows[0],
+                score="0.5000",
+                raw_score="0.5000",
+                n_commenced_eids="0",
+                replay_score="0.7500",
+                replay_commencement_score="0.8500",
+                manifest_enacted_lens="unfiltered fallback",
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [*cli_args, "--compare", "legacy-replay-comm-zero-enacted", "manifest-replay-comm-zero-enacted"],
+    )
+    cli.main()
+    replay_comm_same = capsys.readouterr().out
+    assert "ERROR:" not in replay_comm_same
+    assert "Common statutes: 1" in replay_comm_same
+    assert "Average: 85.0% -> 85.0%" in replay_comm_same
 
     extra_raw = dict(
         base_rows[0],
