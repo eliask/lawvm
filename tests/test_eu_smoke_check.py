@@ -6,7 +6,9 @@ import json
 import sys
 import pytest
 
+from lawvm.core.apply_seam import apply_op
 from lawvm.core.ir import LegalAddress
+from lawvm.core.mutation_boundary_proof import PerOpMutationBoundaryAudit
 from lawvm.core.temporal import TemporalEvent, TemporalOperationSelector, TemporalScope
 from lawvm.eu import cellar, pipeline
 from lawvm.tools import eu_replay
@@ -596,9 +598,30 @@ def test_formex_annex_replacement_reaches_dated_replay(monkeypatch, tmp_path, ca
         ),
         effective="2017-02-01",
     )
-    replay = pipeline.EUReplayPipeline(cache_dir=tmp_path)
+    observed = []
+
+    def capture_apply(state, op, **kwargs):
+        result = apply_op(state, op, **kwargs)
+        observed.append((op.target, result))
+        return result
+
+    # Supply the existing typed date input at the CLI's replay boundary.
+    # Capture that same run's statute since the CLI prints a summary.
+    replay_statute = pipeline.EUReplayPipeline.replay_statute
+    replays = []
+
+    def replay_with_application_date(self, celex, *, cutoff_date):
+        result = replay_statute(self, celex, cutoff_date=cutoff_date, temporal_events=(event,))
+        replays.append(result)
+        return result
+
+    monkeypatch.setattr(pipeline, "apply_op", capture_apply)
+    monkeypatch.setattr(pipeline.EUReplayPipeline, "replay_statute", replay_with_application_date)
     for date, expected in [("2017-01-31", "Original VI."), ("2017-02-01", "New text for VI.")]:
-        result = replay.replay_statute(_BASE, cutoff_date=date, temporal_events=(event,))
+        _run_replay_cli(_BASE, tmp_path, pit_date=date)
+        payload = json.loads(capsys.readouterr().out)
+        assert (payload["ops"], payload["adjudication_kinds"]) == (1, {})
+        result = replays.pop()
         assert result.error is None
         assert [op.target for op in result.ops] == [annex_vi]
         assert result.replayed is not None
@@ -606,6 +629,30 @@ def test_formex_annex_replacement_reaches_dated_replay(monkeypatch, tmp_path, ca
         assert [(node.label, node.text) for node in result.replayed.supplements] == [
             ("II", "Original II."), ("VI", expected),
         ]
+        (bound_target, applied), = observed
+        observed.clear()
+        assert bound_target == annex_vi
+        assert applied.applied
+        account = applied.invariant_account
+        assert account.authorization_assessment_status == "positive_assessment"
+        assert account.mutation_boundary_status == "proved"
+        proof = account.mutation_boundary_proof
+        assert isinstance(proof, PerOpMutationBoundaryAudit)
+        # Formex lowers the payload as a schedule. A key-changing replacement
+        # is observed at the parent by the shared tree metric.
+        assert proof.verdict.changed_paths == ("lawvm_root:supplements",)
+
+    _offline_cellar(monkeypatch, _BASE, base)
+    _run_replay_cli(_BASE, tmp_path / "control", pit_date="2017-02-01")
+    payload = json.loads(capsys.readouterr().out)
+    assert (payload["ops"], payload["adjudication_kinds"]) == (0, {})
+    control = replays.pop()
+    assert observed == []
+    assert control.replayed is not None
+    assert control.replayed.body == control.baseline.body
+    assert [(node.label, node.text) for node in control.replayed.supplements] == [
+        ("II", "Original II."), ("VI", "Original VI."),
+    ]
 
 
 def test_selected_formex_without_operations_is_refused(monkeypatch, tmp_path) -> None:

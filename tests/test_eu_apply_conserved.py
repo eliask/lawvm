@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from lawvm.core.apply_seam import apply_op
+from lawvm.core.apply_seam import OPERATION_CLOSURE_REQUIRED_FINDING_CODE, apply_op
 from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.semantic_types import IRNodeKind
@@ -56,7 +56,7 @@ def _replace_op(*, op_id: str, sequence: int, section_label: str, text: str, sou
 
 def test_apply_eu_ops_clears_binding_before_seam_block(monkeypatch) -> None:
     applied = _replace_op(op_id="applied", sequence=1, section_label="1", text="replacement")
-    blocked = replace(applied, op_id="blocked", sequence=2, payload=None)
+    blocked = _replace_op(op_id="blocked", sequence=2, section_label="2", text="withheld replacement")
 
     def block_incomplete(state, op, *, profile, **kwargs):
         if op.op_id == blocked.op_id:
@@ -67,11 +67,14 @@ def test_apply_eu_ops_clears_binding_before_seam_block(monkeypatch) -> None:
         return result
 
     monkeypatch.setattr(pipeline, "apply_op", block_incomplete)
-    bound_targets: dict[str, LegalAddress] = {}
-    result = apply_eu_ops(_baseline_statute(), [applied, blocked], bound_targets_out=bound_targets)
+    result = apply_eu_ops_conserved(_baseline_statute(), [applied, blocked])
 
-    assert bound_targets == {"applied": applied.target}
-    assert result.body.children[0].text == "replacement"
+    assert result.bound_targets == {"applied": applied.target}
+    assert result.applied_ops == (applied,)
+    (rejected,) = result.skipped_items
+    assert rejected.item == blocked
+    assert rejected.reason_code == OPERATION_CLOSURE_REQUIRED_FINDING_CODE
+    assert [node.text for node in result.statute.body.children] == ["replacement", "Section 2"]
 
 
 def test_apply_eu_ops_refuses_write_without_binding(monkeypatch) -> None:
@@ -365,6 +368,28 @@ def test_annex_replace_resolves_against_supplements_and_applies() -> None:
         "II": "Original Annex II",
         "III": "Original Annex III",
     }
+
+
+def test_annex_write_leaves_body_invariants_to_body_writes() -> None:
+    baseline = _statute_with_annexes()
+    (section,) = baseline.body.children
+    duplicate = replace(section, text="Another provision with the same label")
+    baseline = replace(baseline, body=replace(baseline.body, children=(section, duplicate)))
+    annex = _annex_replace_op(op_id="annex", sequence=1, annex_label="II", text="Replacement Annex II")
+    body = LegalOperation(
+        op_id="body",
+        sequence=2,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "2"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="Another section"),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    result = apply_eu_ops_conserved(baseline, [annex, body], adjudications_out=adjudications)
+
+    assert result.applied_ops == (annex, body)
+    (violation,) = [a for a in adjudications if a.kind == "eu_replay_tree_invariant_violation"]
+    assert violation.op_id == body.op_id
 
 
 def test_annex_replace_requires_body_text_and_accepts_text_in_children() -> None:

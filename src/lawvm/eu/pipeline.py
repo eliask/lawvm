@@ -18,7 +18,7 @@ from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
 from lawvm.core.apply_seam import (
-    AppliedOp,
+    IR_STATUTE_PATH_METRIC,
     ApplyProfile,
     MaterializeResult,
     apply_op,
@@ -162,6 +162,7 @@ EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE = "eu_replay_regex_residual_non_executab
 
 class EUApplyInvariantError(RuntimeError):
     """An EU apply attempt returned an inconsistent result."""
+
 
 # Discovery/fetch failures, and a nonempty source that yielded no operations.
 # An empty list or empty text with one of these rules is not "no affecting
@@ -464,31 +465,11 @@ def apply_eu_ops(
     Returns:
         A new IRStatute with all applicable operations applied.
     """
-    # The shared IR is frozen; build a new tree only when applying ops.
-    body = base.body
-    # EU annexes are grafted into ``IRStatute.supplements`` (a flat list of
-    # top-level ``annex`` IRNodes), NOT into ``body`` — see ``eu/grafter.py``
-    # (``root.findall("ANNEX") → supplements``). ``annex:*`` ops therefore cannot
-    # resolve against ``body``; they resolve against a synthetic BODY-kind
-    # container wrapping ``supplements`` (built on demand from this running
-    # list). Mutated back through ``_write_supplements`` and threaded to the
-    # returned ``IRStatute``. Kept as a running ``list`` so REPLACE/REPEAL on an
-    # annex compose across ops in input order, exactly as ``body`` mutations do.
-    supplements: list[IRNode] = list(base.supplements)
+    state = base
     applied = 0
     skipped = 0
-    # Per-op landed flag set by the materializer's dispatch (the seam reads the
-    # body-identity ``new_state is not base_state`` signal, but EU also needs an
-    # explicit flag because the post-apply side-channel audits below run only on
-    # a landed write — mirrors SE/EE's ``_*_op_applied`` carrier).
     _eu_op_applied = False
     bound_target: LegalAddress | None = None
-    # The mapped target/action of the op currently being dispatched, surfaced
-    # from the materializer so the fold's post-apply audits (which read
-    # ``action``/``target`` in their detail payloads, verbatim from the prior
-    # inline fold) see the same values the dispatch did.
-    target: LegalAddress = LegalAddress(path=())
-    action: object = ""
     seen_invariant_violations: set[str] = set()
     seen_duplication_warnings: set[tuple[tuple[str, object], ...]] = set()
     replay_tree_invariant_families = CORE_REPLAY_DELTA_MINIMAL_FAMILIES
@@ -497,7 +478,7 @@ def apply_eu_ops(
         return tuple(sorted(warning.items()))
 
     def _record_invariant_violations(op: LegalOperation, target: LegalAddress) -> None:
-        for violation in tree_ops.iter_tree_invariant_violations(body, families=replay_tree_invariant_families):
+        for violation in tree_ops.iter_tree_invariant_violations(state.body, families=replay_tree_invariant_families):
             if violation.message in seen_invariant_violations:
                 continue
             violation_detail = violation.to_dict()
@@ -507,7 +488,7 @@ def apply_eu_ops(
                 message="EU replay violated order/duplication tree invariant after applying an op.",
                 op=op,
                 detail={
-                    "action": str(action),
+                    "action": legacy_text_action_value(op),
                     "target": str(target),
                     "violation": violation.message,
                     "invariant_kind": violation_detail["kind"],
@@ -518,7 +499,7 @@ def apply_eu_ops(
             seen_invariant_violations.add(violation.message)
 
     def _record_new_duplication_warnings(
-        before_body,
+        before_body: IRNode,
         op: LegalOperation,
         target: LegalAddress,
     ) -> None:
@@ -527,7 +508,7 @@ def apply_eu_ops(
         before_warnings = {
             _duplication_warning_key(warning) for warning in tree_ops.find_text_duplication_warnings(before_body)
         }
-        for warning in tree_ops.find_text_duplication_warnings(body):
+        for warning in tree_ops.find_text_duplication_warnings(state.body):
             warning_key = _duplication_warning_key(warning)
             if warning_key in before_warnings or warning_key in seen_duplication_warnings:
                 continue
@@ -543,7 +524,7 @@ def apply_eu_ops(
                         rule_id="text_duplication_warning",
                         phase="apply_op",
                         blocking=False,
-                        action=str(action),
+                        action=legacy_text_action_value(op),
                         target=str(target),
                         detail=warning,
                     ),
@@ -551,34 +532,11 @@ def apply_eu_ops(
             )
             seen_duplication_warnings.add(warning_key)
 
-    # ── EU materializer (Wave 4, design §3.1/§3.5). ──────────────────────────
-    # The per-op tree dispatch — EU's inline REPLACE/REPEAL/INSERT tree_ops CoW
-    # (and the verbatim text_replace/text_repeal/renumber/unknown skip lanes)
-    # IS the EU :class:`Materializer`. It is a thin closure over the prior
-    # inline fold body: each prior ``continue`` is now a bare ``return`` and
-    # the prior ``applied += 1`` is mirrored by ``_mark_applied()`` (which both
-    # increments EU's ``applied`` counter and sets the per-op landed flag the
-    # materializer returns). The ``continue`` → ``return`` rewrite is purely
-    # control-flow; the mutation semantics — and therefore the materialized
-    # body, the ``applied``/``skipped`` counters, and every skip adjudication —
-    # are byte-identical. text_replace/text_repeal/renumber REMAIN skipped
-    # exactly as today (the ``eu_replay_unsupported_action`` lane), and ops
-    # apply in the input (Cellar-discovery) order with NO reordering.
-    #
-    # EU-SPECIFIC vs SEAM-OWNED. The post-apply per-op side-channel audits
-    # (``_record_invariant_violations`` / ``_record_new_duplication_warnings``)
-    # are WHOLE-STATUTE audits run per-op, not the universal per-op apply step;
-    # they stay in the fold below (run only on a landed write, reading the
-    # ``pre_op_body`` snapshot), keeping their adjudication output byte-identical.
-    # The seam owns the (here-disabled) receipt/coverage outputs and the
-    # boundary gate (``off``; EU runs no per-op mutation-boundary probe today,
-    # so the gate is genuinely absent — byte-identical to the prior fold).
-    def _eu_materialize_one(
-        before_body: IRNode, op: LegalOperation
-    ) -> MaterializeResult[IRNode]:
-        nonlocal body, applied, skipped, target, action
-        body = before_body
-        target = _map_address(op.target)
+    def _supplements_tree(statute: IRStatute) -> IRNode:
+        return tree_ops.with_children(statute.body, statute.supplements)
+
+    def _bind_target(op: LegalOperation, target: LegalAddress) -> LegalAddress | None:
+        body = state.body
         path_steps = list(target.path)
         action = legacy_text_action_value(op)
 
@@ -597,50 +555,16 @@ def apply_eu_ops(
                     "reason_code": EU_OPS_PARSER_REGEX_RESIDUAL,
                 },
             )
-            skipped += 1
-            return MaterializeResult(new_state=body, applied=False)
+            return None
 
-        def _mark_applied(path: TreePath, lane: str) -> None:
-            nonlocal applied, _eu_op_applied, bound_target
-            applied += 1
-            _eu_op_applied = True
-            bound_target = LegalAddress(
+        # Formex annexes normally live in supplements. Preserve the existing
+        # body-first binding for baselines that place annexes inline.
+        annex_rooted = target.root_kind() == "supplements"
+
+        def _bound_address(path: TreePath, lane: str) -> LegalAddress:
+            return LegalAddress(
                 path=path, special=target.special, root="supplements" if lane == "supplements" else None,
             )
-
-        # ── Annex compartment-root resolution scope (§5.3 / §7 delta #6). ─────
-        # WHICH address root the op targets is a property of the ADDRESS
-        # (``op.target.root_kind()``), not a leaf-kind sniff on the path. A
-        # ``supplements``-rooted target (the EU annex compartment, stamped at the
-        # fmx4/ops_parser mint sites, mirroring the SE bilaga) resolves in the
-        # annex compartment; everything else resolves against the statute
-        # ``body``. This retires the former inline ``path_steps[0][0] == "annex"``
-        # sniff that re-derived the compartment from the outermost path kind — the
-        # only ``supplements``-rooted ops EU mints are exactly the whole-annex ops
-        # whose address had ``annex`` as the first path step, and every body op
-        # carries ``root=None``, so the op→lane partition is byte-identical.
-        #
-        # An annex-rooted target may still resolve in EITHER lane: some frontends
-        # carry the annex INLINE in ``body`` (a top-level ``annex`` body child),
-        # but the EU grafter places annexes in ``IRStatute.supplements`` (a flat
-        # list of top-level annex IRNodes). ``_resolve_annex_target`` tries
-        # ``body`` FIRST — byte-identical to the pre-compartment behaviour, so any
-        # body-hosted annex keeps resolving exactly as before — then falls back to
-        # ``supplements``. Supplements are wrapped in a synthetic BODY-kind
-        # container so ``replace_at`` / ``remove_at`` on a unique full path
-        # apply byte-identically, then
-        # ``.children`` is unwrapped back to the running supplements list.
-        # Non-annex (``root=None``) targets take the unchanged ``body``-only path,
-        # so the conserved partition and every non-annex byte stay exactly as
-        # before.
-        annex_rooted = op.target.root_kind() == "supplements"
-
-        def _supplements_container() -> IRNode:
-            return tree_ops.with_children(base.body, list(supplements))
-
-        def _write_supplements(container: IRNode) -> None:
-            nonlocal supplements
-            supplements = list(container.children)
 
         def _locate_full_target() -> tuple[str, TreePath | None, str]:
             """Unique full address, or absent/ambiguous. Annex prefers body, then supplements."""
@@ -663,7 +587,7 @@ def apply_eu_ops(
             if len(body_matches) > 1:
                 return "body", None, "ambiguous"
             found_path, status = _status(
-                _eu_full_target_matches(_supplements_container(), path_steps)
+                _eu_full_target_matches(_supplements_tree(state), path_steps)
             )
             return "supplements", found_path, status
 
@@ -671,8 +595,7 @@ def apply_eu_ops(
             verb: str,
             structural: StructuralAction,
             match_status: str,
-        ) -> MaterializeResult[IRNode]:
-            nonlocal skipped
+        ) -> None:
             if match_status == "ambiguous":
                 _append_eu_replay_adjudication(
                     adjudications_out,
@@ -697,8 +620,6 @@ def apply_eu_ops(
                     op=op,
                     detail={"action": verb, "target": str(target)},
                 )
-            skipped += 1
-            return MaterializeResult(new_state=body, applied=False)
 
         def _resolve_insert_parent_path(
             parent_path: list[tuple[str, str]],
@@ -762,8 +683,7 @@ def apply_eu_ops(
                     op=op,
                     detail={"action": "replace", "target": str(target)},
                 )
-                skipped += 1
-                return MaterializeResult(new_state=body, applied=False)
+                return None
             # An empty target label (e.g. the sole-annex indirect form "The Annex
             # to Regulation X is replaced ..." which the FMX4 grammar lowers to
             # ``annex:`` with no coordinate) is an UNRESOLVABLE target, not a
@@ -792,20 +712,14 @@ def apply_eu_ops(
                         "reason_code": "empty_target_label",
                     },
                 )
-                skipped += 1
-                return MaterializeResult(new_state=body, applied=False)
+                return None
             # Full address only. Annex-rooted targets try body, then supplements.
             # Ambiguous or partial paths are rejected, not a first leaf hit.
             lane, found, status = _locate_full_target()
             if found is None:
-                return _reject_unbound_target("replace", StructuralAction.REPLACE, status)
-            if lane == "supplements":
-                _write_supplements(
-                    tree_ops.replace_at(_supplements_container(), found, op.payload)
-                )
-            else:
-                body = tree_ops.replace_at(body, found, op.payload)
-            _mark_applied(found, lane)
+                _reject_unbound_target("replace", StructuralAction.REPLACE, status)
+                return None
+            return _bound_address(found, lane)
 
         elif action == StructuralAction.REPEAL.value:
             # Empty target label ⇒ unresolvable target, not a crash (see the
@@ -829,16 +743,12 @@ def apply_eu_ops(
                         "reason_code": "empty_target_label",
                     },
                 )
-                skipped += 1
-                return MaterializeResult(new_state=body, applied=False)
+                return None
             lane, found, status = _locate_full_target()
             if found is None:
-                return _reject_unbound_target("repeal", StructuralAction.REPEAL, status)
-            if lane == "supplements":
-                _write_supplements(tree_ops.remove_at(_supplements_container(), found))
-            else:
-                body = tree_ops.remove_at(body, found)
-            _mark_applied(found, lane)
+                _reject_unbound_target("repeal", StructuralAction.REPEAL, status)
+                return None
+            return _bound_address(found, lane)
 
         elif action == StructuralAction.INSERT.value:
             if op.payload is None:
@@ -854,8 +764,7 @@ def apply_eu_ops(
                     op=op,
                     detail={"action": "insert", "target": str(target)},
                 )
-                skipped += 1
-                return MaterializeResult(new_state=body, applied=False)
+                return None
             # For insert, the target address specifies where to insert.
             # The parent is target minus the last path element.
             if len(path_steps) > 1:
@@ -866,13 +775,13 @@ def apply_eu_ops(
                 resolved_parent_path = _resolve_insert_parent_path(parent_path, body)
                 if resolved_parent_path is None and annex_rooted:
                     resolved_parent_path = _resolve_insert_parent_path(
-                        parent_path, _supplements_container()
+                        parent_path, _supplements_tree(state)
                     )
                     if resolved_parent_path is not None:
                         parent_lane = "supplements"
                 if resolved_parent_path is None:
                     parent_candidate_container = (
-                        _supplements_container() if annex_rooted else body
+                        _supplements_tree(state) if annex_rooted else body
                     )
                     unscoped_parent_candidates = tree_ops.find_all(
                         parent_candidate_container, parent_kind, parent_label
@@ -905,8 +814,7 @@ def apply_eu_ops(
                                 ],
                             },
                         )
-                        skipped += 1
-                        return MaterializeResult(new_state=body, applied=False)
+                        return None
                     # θ: (INSERT, parent_unresolved) — table-sourced Reject (§2.3).
                     disposition = EU_TOTALIZATION_TABLE.lookup(
                         StructuralAction.INSERT, FailureClass.PARENT_UNRESOLVED
@@ -925,20 +833,11 @@ def apply_eu_ops(
                             "parent_path": [f"{kind}:{label}" for kind, label in parent_path],
                         },
                     )
-                    skipped += 1
-                    return MaterializeResult(new_state=body, applied=False)
+                    return None
             else:
                 resolved_parent_path = ()  # insert at body level
                 parent_lane = "supplements" if annex_rooted else "body"
-            if parent_lane == "supplements":
-                _write_supplements(
-                    tree_ops.insert_sorted(
-                        _supplements_container(), resolved_parent_path, op.payload
-                    )
-                )
-            else:
-                body = tree_ops.insert_sorted(body, resolved_parent_path, op.payload)
-            _mark_applied(
+            return _bound_address(
                 (*resolved_parent_path, (kind_str(op.payload.kind), op.payload.label or "")),
                 parent_lane,
             )
@@ -973,8 +872,7 @@ def apply_eu_ops(
                 op=op,
                 detail=skip_detail,
             )
-            skipped += 1
-            return MaterializeResult(new_state=body, applied=False)
+            return None
 
         elif action == "unknown":
             # θ: (META, unknown_action) — an unrecognized action; table-sourced
@@ -990,8 +888,7 @@ def apply_eu_ops(
                 op=op,
                 detail={"target": str(target)},
             )
-            skipped += 1
-            return MaterializeResult(new_state=body, applied=False)
+            return None
 
         else:
             # θ: (META, unknown_action) — an unrecognized action; table-sourced
@@ -1007,100 +904,93 @@ def apply_eu_ops(
                 op=op,
                 detail={"action": str(action), "target": str(target)},
             )
-            skipped += 1
-            return MaterializeResult(new_state=body, applied=False)
+            return None
 
-        return MaterializeResult(new_state=body, applied=_eu_op_applied)
+    def _eu_materialize_one(before: IRStatute, op: LegalOperation) -> MaterializeResult[IRStatute]:
+        nonlocal _eu_op_applied
+        if bound_target is None:
+            return MaterializeResult(new_state=before, applied=False)
 
-    # ── EU apply profile (Wave 4, design §3.1). ──────────────────────────────
-    # ``boundary_mode="off"``: EU runs no per-op mutation-boundary probe today,
-    # so the gate is genuinely absent — byte-identical to the prior fold.
-    # ``emit_receipts``/``emit_coverage`` are False on the bare fold: the
-    # additive per-op receipt lane is produced by the dedicated
-    # ``eu_replay_write_receipts`` / ``apply_eu_ops_conserved(emit_receipts=True)``
-    # callers, so the bare ``apply_eu_ops`` result (the materialized IRStatute +
-    # the ``eu_replay_*_op_count`` metadata) stays byte-identical (no new
-    # artifacts). ``receipt_helper_prefix="apply_eu_ops"`` +
-    # ``renumber_migration_rule_ids=("eu_renumber_relabel",)`` make the
-    # seam-synthesized receipt byte-identical to EU's existing
-    # ``_eu_emit_one_op_receipt`` if a future caller routes receipts through the
-    # seam (proven additive in ``tests/test_eu_apply_seam_parallel_run.py``).
-    # ── EU EV-05 authorization resolver (this task). ─────────────────────────
-    # ``authorization_resolver`` mints/reads a real ``ExecutionAuthorization``
-    # proof from each op's amending-act CELEX (``_eu_execution_authorization``) so
-    # the EV-05 observe gate goes QUIET for every op whose authorizing act is known
-    # (the real grammar-lowered + Cellar-re-stamped ops) and fires only on the
-    # genuinely unauthorized residue (the ``EUOpsParser`` compat-stub ops carrying
-    # the ``"unknown"`` source sentinel). It is OBSERVE-only: the seam routes the
-    # EV-05 witness to ``AppliedOp.observations`` (never production ``findings`` /
-    # adjudications), so EU's materialized statute + every skip adjudication stay
-    # byte-identical. EU is NOT flipped to block on the gate — that is a future
-    # measure-then-promote step. AM-01 is intentionally NOT wired: EU lands ONLY
-    # grammar-recognized ops (each with an explicit ``witness_rule_id``); its
-    # typed residuals / uncovered-instruction shapes are DIAGNOSTICS that never
-    # become landed ops, so there is no Parsed-vs-Recovered population ON landed
-    # ops for the AM-01 gate to measure (unlike EE's ``scope_confidence`` rungs).
-    eu_apply_profile: ApplyProfile[IRNode] = ApplyProfile(
+        in_supplements = op.target.root_kind() == "supplements"
+        tree = _supplements_tree(before) if in_supplements else before.body
+        if op.action == StructuralAction.REPEAL:
+            updated = tree_ops.remove_at_required(tree, op.target.path)
+        elif op.payload is None:
+            raise EUApplyInvariantError(f"Bound EU operation {op.op_id!r} has no payload")
+        elif op.action == StructuralAction.REPLACE:
+            updated = tree_ops.replace_at_required(tree, op.target.path, op.payload)
+        elif op.action == StructuralAction.INSERT:
+            updated = tree_ops.insert_sorted_required(tree, op.target.path[:-1], op.payload)
+        else:
+            raise EUApplyInvariantError(f"Bound EU operation {op.op_id!r} has unsupported action {op.action}")
+
+        _eu_op_applied = True
+        candidate = (
+            replace(before, supplements=updated.children)
+            if in_supplements
+            else replace(before, body=updated)
+        )
+        return MaterializeResult(new_state=candidate)
+
+    # The seam observes the full statute. Keep its findings in the observe lane.
+    eu_apply_profile = ApplyProfile(
         jurisdiction="eu",
         materializer=_eu_materialize_one,
+        region_metric=IR_STATUTE_PATH_METRIC,
         boundary_mode="off",
         emit_receipts=False,
         emit_coverage=False,
-        renumber_migration_rule_ids=("eu_renumber_relabel",),
-        receipt_helper_prefix="apply_eu_ops",
         authorization_resolver=_eu_execution_authorization,
         phase_local_admission_validator=default_phase_local_admission,
         phase_local_admission_mode="observe",
     )
-
-    # ── Seam loop (design §3.1): apply each op through the unified per-op
-    # kernel. The EU materializer carries the substantive REPLACE/REPEAL/INSERT
-    # dispatch (and the skip lanes + ``applied``/``skipped`` counters via
-    # closures); the seam owns the ``applied`` derivation and the (here-disabled)
-    # receipt/coverage outputs. There is NO ordering: ops feed in Cellar-discovery
-    # order (the input order), so the seam loop preserves it byte-for-byte. The
-    # post-apply per-op side-channel audits stay in the fold (run only on a
-    # landed write, reading the ``pre_op_body`` snapshot).
-    # ────────────────────────────────────────────────────────────────────────
     for op in ops:
         _eu_op_applied = False
-        bound_target = None
-        pre_op_body = body
-        applied_result: AppliedOp[IRNode] = apply_op(
-            body,
-            op,
+        target = _map_address(op.target)
+        bound_target = _bind_target(op, target)
+        bound_op = replace(op, target=bound_target) if bound_target is not None else op
+        pre_op_body = state.body
+        applied_result = apply_op(
+            state,
+            bound_op,
             provenance=op.source,
             profile=eu_apply_profile,
             source_statute=op.source.statute_id if op.source is not None else "",
         )
-        body = applied_result.new_state
-        # The seam measures body changes. A supplements write still has a
-        # resolved target that the timeline compiler needs.
-        if applied_result.applied or _eu_op_applied:
+        state = applied_result.new_state
+        # Preserve an idempotent, bound amendment for compilation across dates.
+        if applied_result.applied or (
+            _eu_op_applied and not applied_result.invariant_account.invariant_rejection_codes
+        ):
             if bound_target is None:
                 raise EUApplyInvariantError(f"Applied EU operation {op.op_id!r} has no bound target")
             if bound_targets_out is not None:
                 bound_targets_out[op.op_id] = bound_target
-        if applied_result.applied:
-            # ``target``/``action`` were set by the materializer's dispatch for
-            # this op; the audits read them (and ``pre_op_body``) exactly as the
-            # prior inline fold did inside each applied branch.
+            applied += 1
+        else:
+            skipped += 1
+            if bound_target is not None and adjudications_out is not None:
+                adjudications_out.extend(
+                    CompileAdjudication(
+                        kind=str(finding.kind),
+                        message=str(finding.detail.get("message") or applied_result.outcome.subtype),
+                        source_statute=str(finding.source_statute or ""),
+                        blocking=finding.blocking,
+                        phase="apply",
+                        op_id=op.op_id,
+                        detail=finding.detail,
+                    )
+                    for finding in applied_result.findings
+                )
+
+        if applied_result.applied and state.body is not pre_op_body:
             _record_invariant_violations(op, target)
             _record_new_duplication_warnings(pre_op_body, op, target)
 
-    metadata = dict(base.metadata)
+    metadata = dict(state.metadata)
     metadata["eu_replay_applied_op_count"] = applied
     metadata["eu_replay_skipped_op_count"] = skipped
-
-    return IRStatute(
-        statute_id=base.statute_id,
-        title=base.title,
-        body=body,
-        # ``supplements`` is the running annex list, mutated in place by any
-        # applied ``annex:*`` REPLACE/REPEAL (else identical to ``base``'s).
-        supplements=list(supplements),
-        metadata=metadata,
-    )
+    return replace(state, metadata=metadata)
 
 
 # ---------------------------------------------------------------------------
@@ -1138,15 +1028,7 @@ class EUApplyResult:
     full replay pipeline outputs (baseline, timelines, temporal_events).
     ``EUApplyResult`` is the per-apply-fold receipt only.
 
-    Post-apply adjudications (``eu_replay_tree_invariant_violation`` and
-    ``text_duplication_warning``) are emitted by the bare variant AFTER an op
-    was applied — they record findings about the resulting body, not a skip
-    of the op. They are intentionally NOT in
-    :data:`_EU_SKIP_ADJUDICATION_KINDS`; only the genuine per-op skip kinds
-    (``eu_replay_text_payload_missing`` / ``eu_replay_target_not_found`` /
-    ``eu_replay_parent_not_found`` / ``eu_replay_insert_parent_scope_unresolved``
-    / ``eu_replay_unsupported_action`` / ``eu_replay_unknown_action``) mark an
-    op as rejected.
+    The accepted partition is determined by the apply fold's exported bindings.
 
     The optional ``write_receipts`` field carries per-op landed-write receipts
     (AGENTS.md §2.3 + notes/APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md §4) when
@@ -1175,26 +1057,6 @@ class EUApplyResult:
     @property
     def skipped_items(self) -> tuple["RejectedItem[LegalOperation]", ...]:
         return self.filter_result.rejected_items
-
-
-# Per-op skip adjudication kinds emitted by :func:`apply_eu_ops`. Each is
-# emitted ONLY at a per-op skip path that emits an adjudication and then
-# ``continue``s (the op is NOT applied). Post-apply findings
-# (``eu_replay_tree_invariant_violation``, ``text_duplication_warning``) are
-# emitted AFTER an op was applied — they are observations about the resulting
-# body, not skips — and are intentionally excluded from this set.
-_EU_SKIP_ADJUDICATION_KINDS = frozenset(
-    {
-        EU_REPLAY_TEXT_PAYLOAD_MISSING,
-        EU_REPLAY_TARGET_NOT_FOUND,
-        EU_REPLAY_TARGET_PATH_AMBIGUOUS,
-        EU_REPLAY_PARENT_NOT_FOUND,
-        EU_REPLAY_INSERT_PARENT_SCOPE_UNRESOLVED,
-        EU_REPLAY_UNSUPPORTED_ACTION,
-        EU_REPLAY_UNKNOWN_ACTION,
-        EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE,
-    }
-)
 
 
 def apply_eu_ops_conserved(
@@ -1277,6 +1139,7 @@ def apply_eu_ops_conserved(
     adjudications: list[CompileAdjudication] = (
         adjudications_out if adjudications_out is not None else []
     )
+    adjudication_start = len(adjudications)
     bound_targets: dict[str, LegalAddress] = {}
     applied_statute = apply_eu_ops(
         base,
@@ -1284,34 +1147,23 @@ def apply_eu_ops_conserved(
         adjudications_out=adjudications,
         bound_targets_out=bound_targets,
     )
-    # Partition: an op is REJECTED iff its op_id appears on a per-op SKIP
-    # adjudication. Post-apply findings (eu_replay_tree_invariant_violation,
-    # text_duplication_warning) record observations after an op WAS applied
-    # and must NOT mark their op as rejected. See
-    # ``_EU_SKIP_ADJUDICATION_KINDS`` above.
-    skipped_op_ids = {
-        a.op_id
-        for a in adjudications
-        if a.op_id and a.kind in _EU_SKIP_ADJUDICATION_KINDS
-    }
+    # Use the bindings admitted for this fold. Adjudications supply the reason
+    # for a withheld operation and can include findings on admitted operations.
+    apply_adjudications: dict[str, CompileAdjudication] = {}
+    for adjudication in adjudications[adjudication_start:]:
+        apply_adjudications.setdefault(adjudication.op_id, adjudication)
     accepted: list[LegalOperation] = []
     rejected: list[RejectedItem[LegalOperation]] = []
     for op in ops_list:
-        if op.op_id in skipped_op_ids:
-            matching = [a for a in adjudications if a.op_id == op.op_id and a.kind in _EU_SKIP_ADJUDICATION_KINDS]
-            reason = matching[0].message if matching else "EU replay op skipped without a typed reason."
-            # θ strict default (§2.3): the synthesized reason_code for a skip with
-            # no recognized reason is the table's default disposition code. This
-            # arm is defensive (an op_id in ``skipped_op_ids`` always has a
-            # matching skip adjudication), so it is byte-identical to the prior
-            # ``eu_replay_skipped_unspecified`` literal.
-            assert isinstance(EU_TOTALIZATION_TABLE.default, Reject)
-            reason_code = matching[0].kind if matching else EU_TOTALIZATION_TABLE.default.code
+        if op.op_id not in bound_targets:
+            matching = apply_adjudications.get(op.op_id)
+            if matching is None:
+                raise EUApplyInvariantError(f"Withheld EU operation {op.op_id!r} has no adjudication")
             rejected.append(
                 RejectedItem(
                     item=op,
-                    reason=reason,
-                    reason_code=reason_code,
+                    reason=matching.message,
+                    reason_code=matching.kind,
                     blocking=False,
                 )
             )
