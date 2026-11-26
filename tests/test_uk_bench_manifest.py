@@ -445,6 +445,69 @@ def test_saved_manifest_keeps_commencement_score_and_withheld_disposition(
     assert withheld_line in compare
 
 
+def test_saved_manifest_compare_refuses_cross_lens_and_compares_same_lens(
+    tmp_path, monkeypatch, capsys,
+) -> None:
+    manifest = tmp_path / "manifest.json"
+    archive_path = tmp_path / "archive.farchive"
+    commencement = _feed(1, 1, 1, extra_entries=(
+        '<entry><ukm:Effect EffectId="commence-one" Type="coming into force" Applied="true" '
+        'AffectedProvisions="s. 1"><ukm:InForceDates><ukm:InForce Date="2000-07-01" '
+        'Applied="true"/></ukm:InForceDates></ukm:Effect></entry>'
+    ))
+    extra_section = b'<P1 id="section-2"><Pnumber>2</Pnumber><P1para><Text>Second provision.</Text></P1para></P1>'
+    with Farchive(archive_path) as archive:
+        artifacts = [
+            {"url": url, "sha256": archive.store(url, body)}
+            for url, body in (
+                (f"{_LEG}/{_SID}/enacted/data.xml", _CLML.replace(b"</Body>", extra_section + b"</Body>")),
+                (f"{_LEG}/{_SID}/data.xml", _CLML),
+            )
+        ]
+        pages = [{"url": _FIRST, "sha256": archive.store(_FIRST, commencement)}]
+    manifest.write_text(json.dumps({
+        "sources": [{"id": _SID, "artifacts": artifacts, "effect_feed_capture": pages}],
+    }), encoding="utf-8")
+
+    monkeypatch.setattr(uk_bench, "_BENCH_DIR", tmp_path / "runs")
+    monkeypatch.setattr(uk_bench, "_HISTORY_CSV", tmp_path / "history.csv")
+    cli_args = ["lawvm", "bench", "-j", "uk"]
+    monkeypatch.setattr(sys, "argv", [
+        *cli_args, "--manifest", str(manifest), "--db", str(archive_path),
+        "--no-commencement", "--label", "raw-baseline", "--parallel", "1",
+    ])
+    cli.main()
+    capsys.readouterr()
+
+    monkeypatch.setattr(sys, "argv", [
+        *cli_args, "--manifest", str(manifest), "--db", str(archive_path),
+        "--label", "inforce-current", "--parallel", "1",
+    ])
+    cli.main()
+    capsys.readouterr()
+
+    monkeypatch.setattr(sys, "argv", [
+        *cli_args, "--manifest", str(manifest), "--db", str(archive_path),
+        "--label", "inforce-second", "--parallel", "1",
+    ])
+    cli.main()
+    capsys.readouterr()
+
+    monkeypatch.setattr(sys, "argv", [*cli_args, "--compare", "raw-baseline", "inforce-current"])
+    cli.main()
+    cross_lens = capsys.readouterr().out
+    assert "ERROR:" in cross_lens
+    assert "Average:" not in cross_lens
+    assert "Improved:" not in cross_lens
+
+    monkeypatch.setattr(sys, "argv", [*cli_args, "--compare", "inforce-current", "inforce-second"])
+    cli.main()
+    same_lens = capsys.readouterr().out
+    assert "ERROR:" not in same_lens
+    assert "Average: 100.0% -> 100.0%" in same_lens
+    assert "Common statutes: 1" in same_lens
+
+
 def test_selected_capture_parses_pages_in_numbered_order(tmp_path: Path) -> None:
     third = _FIRST + "&page=3"
     with Farchive(tmp_path / "archive.farchive") as archive:

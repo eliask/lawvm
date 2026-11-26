@@ -7594,6 +7594,15 @@ def _primary_score_mode(
     return "mixed"
 
 
+def _compare_enacted_lens(result: _BenchResult) -> str:
+    outcome = result.manifest_outcome
+    if outcome is not None and outcome.enacted_lens:
+        return outcome.enacted_lens
+    if result.replay_commencement_score >= 0.0 or result.commencement_score >= 0.0:
+        return "in-force"
+    return "unfiltered-fallback"
+
+
 def _compare_runs(label_a: str, label_b: str, *, summary_only: bool = False) -> None:
     def _primary_scores(results: list[_BenchResult]) -> dict[str, float]:
         return {r.statute_id: _bench_compare_primary_score(r) for r in results}
@@ -7748,6 +7757,27 @@ def _compare_runs(label_a: str, label_b: str, *, summary_only: bool = False) -> 
     a = _primary_scores(scored_a)
     b = _primary_scores(scored_b)
     common = set(a) & set(b)
+    manifest_compare = any(r.manifest_outcome is not None for r in results_a) or any(
+        r.manifest_outcome is not None for r in results_b
+    )
+    if manifest_compare:
+        if scored_a and scored_b and score_mode_a != score_mode_b:
+            print(
+                f"ERROR: incompatible score modes ({score_mode_a} vs {score_mode_b}); "
+                "refusing cross-lens diff"
+            )
+            return
+        lens_mismatches = [
+            f"{sid} ({_compare_enacted_lens(results_by_id_a[sid])} vs {_compare_enacted_lens(results_by_id_b[sid])})"
+            for sid in sorted(common)
+            if _compare_enacted_lens(results_by_id_a[sid]) != _compare_enacted_lens(results_by_id_b[sid])
+        ]
+        if lens_mismatches:
+            print(
+                "ERROR: incompatible enacted lenses across compared runs "
+                f"({', '.join(lens_mismatches[:5])}); refusing cross-lens diff"
+            )
+            return
     only_a = set(a) - set(b)
     only_b = set(b) - set(a)
 
