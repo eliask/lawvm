@@ -7603,6 +7603,20 @@ def _compare_enacted_lens(result: _BenchResult) -> str:
     return "unfiltered-fallback"
 
 
+def _compare_primary_score_slot(result: _BenchResult) -> str:
+    if result.replay_commencement_score >= 0.0:
+        return "replay-commencement"
+    if result.replay_score >= 0.0:
+        return "replay-raw"
+    if result.commencement_score >= 0.0:
+        return "commencement"
+    return "raw"
+
+
+def _compare_score_lane(result: _BenchResult) -> tuple[str, str]:
+    return (_compare_primary_score_slot(result), _compare_enacted_lens(result))
+
+
 def _compare_runs(label_a: str, label_b: str, *, summary_only: bool = False) -> None:
     def _primary_scores(results: list[_BenchResult]) -> dict[str, float]:
         return {r.statute_id: _bench_compare_primary_score(r) for r in results}
@@ -7761,21 +7775,18 @@ def _compare_runs(label_a: str, label_b: str, *, summary_only: bool = False) -> 
         r.manifest_outcome is not None for r in results_b
     )
     if manifest_compare:
-        if scored_a and scored_b and score_mode_a != score_mode_b:
+        lane_mismatches = []
+        for sid in sorted(common):
+            left_lane = _compare_score_lane(results_by_id_a[sid])
+            right_lane = _compare_score_lane(results_by_id_b[sid])
+            if left_lane != right_lane:
+                lane_mismatches.append(
+                    f"{sid} ({left_lane[0]}/{left_lane[1]} vs {right_lane[0]}/{right_lane[1]})"
+                )
+        if lane_mismatches:
             print(
-                f"ERROR: incompatible score modes ({score_mode_a} vs {score_mode_b}); "
-                "refusing cross-lens diff"
-            )
-            return
-        lens_mismatches = [
-            f"{sid} ({_compare_enacted_lens(results_by_id_a[sid])} vs {_compare_enacted_lens(results_by_id_b[sid])})"
-            for sid in sorted(common)
-            if _compare_enacted_lens(results_by_id_a[sid]) != _compare_enacted_lens(results_by_id_b[sid])
-        ]
-        if lens_mismatches:
-            print(
-                "ERROR: incompatible enacted lenses across compared runs "
-                f"({', '.join(lens_mismatches[:5])}); refusing cross-lens diff"
+                "ERROR: incompatible comparison lanes across common statutes "
+                f"({', '.join(lane_mismatches[:5])}); refusing cross-lens diff"
             )
             return
     only_a = set(a) - set(b)

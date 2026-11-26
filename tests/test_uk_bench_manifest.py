@@ -508,6 +508,81 @@ def test_saved_manifest_compare_refuses_cross_lens_and_compares_same_lens(
     assert "Common statutes: 1" in same_lens
 
 
+def test_saved_manifest_compare_refuses_cross_lens_replay_and_allows_mixed_common_lanes(
+    tmp_path, monkeypatch, capsys,
+) -> None:
+    manifest = tmp_path / "manifest.json"
+    archive_path = tmp_path / "archive.farchive"
+    commencement = _feed(1, 1, 1, extra_entries=(
+        '<entry><ukm:Effect EffectId="commence-one" Type="coming into force" Applied="true" '
+        'AffectedProvisions="s. 1"><ukm:InForceDates><ukm:InForce Date="2000-07-01" '
+        'Applied="true"/></ukm:InForceDates></ukm:Effect></entry>'
+    ))
+    with Farchive(archive_path) as archive:
+        artifacts = [
+            {"url": url, "sha256": archive.store(url, _CLML)}
+            for url in (f"{_LEG}/{_SID}/enacted/data.xml", f"{_LEG}/{_SID}/data.xml")
+        ]
+        pages = [{"url": _FIRST, "sha256": archive.store(_FIRST, commencement)}]
+    manifest.write_text(json.dumps({
+        "sources": [{"id": _SID, "artifacts": artifacts, "effect_feed_capture": pages}],
+    }), encoding="utf-8")
+
+    monkeypatch.setattr(uk_bench, "_BENCH_DIR", tmp_path / "runs")
+    monkeypatch.setattr(uk_bench, "_HISTORY_CSV", tmp_path / "history.csv")
+    cli_args = ["lawvm", "bench", "-j", "uk"]
+    monkeypatch.setattr(sys, "argv", [
+        *cli_args, "--manifest", str(manifest), "--db", str(archive_path),
+        "--label", "base-inforce", "--parallel", "1",
+    ])
+    cli.main()
+    capsys.readouterr()
+
+    base_csv = tmp_path / "runs" / "base-inforce.csv"
+    with base_csv.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        fieldnames = list(reader.fieldnames or [])
+        base_rows = list(reader)
+
+    def _write_run(label: str, rows: list[dict[str, str]]) -> None:
+        all_fields = list(dict.fromkeys([*fieldnames, *(key for row in rows for key in row)]))
+        with (tmp_path / "runs" / f"{label}.csv").open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=all_fields)
+            writer.writeheader()
+            writer.writerows(rows)
+
+    replay_inforce = [dict(base_rows[0], replay_score="0.80", replay_commencement_score="0.90", manifest_enacted_lens="in-force")]
+    replay_raw = [dict(base_rows[0], replay_score="0.75", replay_commencement_score="", manifest_enacted_lens="in-force")]
+    _write_run("replay-inforce", replay_inforce)
+    _write_run("replay-raw", replay_raw)
+
+    monkeypatch.setattr(sys, "argv", [*cli_args, "--compare", "replay-inforce", "replay-raw"])
+    cli.main()
+    replay_mismatch = capsys.readouterr().out
+    assert "ERROR: incompatible comparison lanes across common statutes" in replay_mismatch
+    assert f"{_SID} (replay-commencement/in-force vs replay-raw/in-force)" in replay_mismatch
+    assert "Average:" not in replay_mismatch
+    assert "Improved:" not in replay_mismatch
+
+    extra_raw = dict(
+        base_rows[0],
+        statute_id="ukpga/1999/1",
+        score="0.50",
+        raw_score="0.50",
+        n_commenced_eids="0",
+        manifest_enacted_lens="unfiltered fallback",
+    )
+    _write_run("mixed-inforce", [dict(base_rows[0]), extra_raw])
+
+    monkeypatch.setattr(sys, "argv", [*cli_args, "--compare", "mixed-inforce", "base-inforce"])
+    cli.main()
+    mixed_ok = capsys.readouterr().out
+    assert "ERROR:" not in mixed_ok
+    assert "Score mode: mixed -> commencement" in mixed_ok
+    assert "Common statutes: 1" in mixed_ok
+    assert "Average: 100.0% -> 100.0%" in mixed_ok
+
+
 def test_selected_capture_parses_pages_in_numbered_order(tmp_path: Path) -> None:
     third = _FIRST + "&page=3"
     with Farchive(tmp_path / "archive.farchive") as archive:
