@@ -2,13 +2,14 @@
 
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from lawvm.core.phase_result import PhaseResult
 from lawvm.corpus_store import get_corpus_store
-from lawvm.finland import amendment_index, process_pipeline
+from lawvm.finland import amendment_index, process_pipeline, replay_entrypoint
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.statute import ReplayState
@@ -18,6 +19,10 @@ from lawvm.finland.transparent_direct_section_family_assembly import (
 )
 from lawvm.finland.transparent_store import TransparentCorpusStore
 from lawvm.runtime_frame_reserve import cli_main
+
+_AMENDMENT_URI = "finlex://sd/2026/87/fin/main.xml"
+_AMENDMENT_DIGEST = "5945a7a544d7a9db67c4099a4712539d13c034eda8a5a1e23abefe8c2e3a23ae"
+_SECTION_4_STATE_HASH = "30e0d968ffb7acb2854a51c6206d916701d5748b7002dbcb5360b7f95dc71995"
 
 
 @pytest.fixture
@@ -60,22 +65,113 @@ def _dated_section(monkeypatch: pytest.MonkeyPatch, statute: str, section: str, 
 
 
 @pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize(
+    ("section", "state_hash"),
+    [
+        ("section:3", "98fee88db8a4fc3122cdee38efe1f97498dfc7776dafe9f4033c82e07592888b"),
+        ("section:4", _SECTION_4_STATE_HASH),
+    ],
+)
 def test_bound_cli_selects_amended_section(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     process_requests: list[ProcessAmendmentRequest],
+    section: str,
+    state_hash: str,
 ) -> None:
-    _dated_section(monkeypatch, "2023/127", "section:4", "2026-01-26")
+    _dated_section(monkeypatch, "2023/127", section, "2026-01-26")
     (request,) = process_requests
     assert request.strict_profile is FINLAND_INGESTION_V1
     assert request.amendment_id == "2026/87"
     emitted = json.loads(capsys.readouterr().out)
     assert emitted["provision_status"] == "selected"
     assert emitted["version"]["effective"] == "2026-01-26"
-    assert emitted["resolved_address"]["text"] == "section:4"
-    text = emitted["text"]["rendered"]
-    assert "enintään 25 prosenttia" in text and "1384/2022" not in text
+    assert emitted["resolved_address"]["text"] == section
+    if section == "section:4":
+        text = emitted["text"]["rendered"]
+        assert "enintään 25 prosenttia" in text and "1384/2022" not in text
     assert emitted["materialization_integrity"]["value_disposition"] == "equal_no_substitution"
+    assert emitted["source"] is None
+    assert emitted["version"]["enacted"] == ""
+    assert emitted["selection"]["certificate"]["selected_enacted"] == ""
+    assert emitted["hashes"]["derived_state_hash"] == state_hash
+    assert emitted["source_locator_status"] == "canonical_document_locator"
+    locator = emitted["source_locator"]
+    assert locator["document_uri"] == _AMENDMENT_URI
+    assert locator["artifact_digest"] == locator["detail"]["artifact_digest"] == _AMENDMENT_DIGEST
+    assert locator["artifact_digest_algorithm"] == "sha256"
+    assert locator["detail"]["precision"] == "document"
+    assert {"structural_path", "xpath", "char_span", "byte_span", "quote_hash"}.isdisjoint(locator)
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+@pytest.mark.parametrize("defect", ["sibling", "duplicate", "missing_read", "changed_revision"])
+def test_bound_cli_withholds_unmatched_installed_write_locator(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    defect: str,
+) -> None:
+    receive = replay_entrypoint._receive_installed_checked_replace_writes
+
+    def crosswire(receiving, parent_check, source_reads):
+        writes = receive(receiving, parent_check, source_reads)
+        assert isinstance(writes, tuple)
+        section3, section4 = sorted(writes, key=lambda write: str(write.output.address))
+        assert str(section3.output.address) == "section:3"
+        assert str(section4.output.address) == "section:4"
+        assert section3.source_read is section4.source_read
+        if defect == "sibling":
+            return (section3,)
+        if defect == "duplicate":
+            return (*writes, section4)
+        if defect == "missing_read":
+            # An equal read copied from outside the replay's read population.
+            return (section3, replace(section4, source_read=replace(section4.source_read)))
+        changed_occurrence = replace(
+            section4.source_occurrence,
+            source_revision_id="sha256:" + "0" * 64,
+            physical_occurrence_id="",
+        )
+        return (section3, replace(section4, source_occurrence=changed_occurrence))
+
+    monkeypatch.setattr(replay_entrypoint, "_receive_installed_checked_replace_writes", crosswire)
+    _dated_section(monkeypatch, "2023/127", "section:4", "2026-01-26")
+    emitted = json.loads(capsys.readouterr().out)
+    assert emitted["provision_status"] == "selected"
+    assert emitted["hashes"]["derived_state_hash"] == _SECTION_4_STATE_HASH
+    assert emitted["source"] is None
+    assert emitted["source_locator"] is None
+    assert emitted["source_locator_status"] == "unavailable_no_source"
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_bound_cli_keeps_day_before_base_locator(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _dated_section(monkeypatch, "2023/127", "section:4", "2026-01-25")
+    emitted = json.loads(capsys.readouterr().out)
+    assert emitted["provision_status"] == "selected"
+    assert emitted["version"]["enacted"] == "2023-01-26"
+    assert emitted["source_locator_status"] == "canonical_document_locator"
+    locator = emitted["source_locator"]
+    assert locator["document_uri"] == "finlex://sd/2023/127/fin/main.xml"
+    assert locator["artifact_kind"] == "base_statute_xml"
+    assert locator["byte_span"] == [6863, 7921]
+
+
+@pytest.mark.usefixtures("frozen_finlex")
+def test_bound_cli_withholds_locator_without_selected_compiler_source(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _dated_section(monkeypatch, "2022/368", "section:1", "2023-01-01")
+    emitted = json.loads(capsys.readouterr().out)
+    assert emitted["provision_status"] == "selected"
+    assert emitted["version"]["effective"] == "2023-01-01"
+    assert emitted["source"] is None
+    assert emitted["source_locator"] is None
+    assert emitted["source_locator_status"] == "unavailable_no_source"
 
 
 @pytest.mark.usefixtures("frozen_finlex")

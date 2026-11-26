@@ -5669,7 +5669,11 @@ def _source_custody_setup(monkeypatch, tmp_path):
     master = SimpleNamespace(
         title="Source custody fixture", timelines=timelines, findings=(), migration_events=(),
         ctx=SimpleNamespace(base_ir=_section("A provision duty.")),
-        products=SimpleNamespace(absence_admission_context=None, required_effect_influence_account=None),
+        products=SimpleNamespace(
+            absence_admission_context=None, required_effect_influence_account=None,
+            _installed_checked_replace_writes=None, verified_parent_receiving_subject=None,
+        ),
+        source_read_results=(),
     )
     monkeypatch.setattr("lawvm.finland.replay_request.call_replay_xml", lambda *_args, **_kwargs: master)
     return path, sources

@@ -80,6 +80,8 @@ SCHEMA = "lawvm.provision_state.v1"
 SPEC_VERSION = "0.4"
 DUMP_SCHEMA = "lawvm.dump.v1"
 
+type CommittedSourceLocatorProvider = Callable[[LegalAddress, ProvisionVersion], SourceLocator | None]
+
 _FI_PROSE_SECTION_RE = re.compile(r"^\s{0,16}(?P<number>\d{1,6})\s{0,8}(?P<letter>[A-Za-z])?\s{0,8}§\s{0,16}$")
 _FI_HYBRID_SECTION_RE = re.compile(
     r"^\s{0,16}section\s{0,8}:\s{0,8}(?P<number>\d{1,6})\s{0,8}(?P<letter>[A-Za-z])?\s{0,8}§\s{0,16}$"
@@ -277,6 +279,7 @@ def build_provision_state_response(
     temporal_schedule_deltas: tuple[TemporalScheduleDelta, ...] = (),
     findings: tuple[Finding, ...] = (),
     source_xml_provider: Callable[[str], bytes | None] | None = None,
+    committed_source_locator_provider: CommittedSourceLocatorProvider | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
     required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
 ) -> dict[str, Any]:
@@ -480,6 +483,7 @@ def build_provision_state_response(
         temporal_schedule_deltas=temporal_schedule_deltas,
         findings=findings,
         source_xml_provider=source_xml_provider,
+        committed_source_locator_provider=committed_source_locator_provider,
         admission_context=admission_context,
         required_effect_influence_account=required_effect_influence_account,
     )
@@ -1877,6 +1881,7 @@ def _selected_response(
     temporal_schedule_deltas: tuple[TemporalScheduleDelta, ...] = (),
     findings: tuple[Finding, ...] = (),
     source_xml_provider: Callable[[str], bytes | None] | None = None,
+    committed_source_locator_provider: CommittedSourceLocatorProvider | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
     required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
 ) -> dict[str, Any]:
@@ -2014,6 +2019,7 @@ def _selected_response(
             address=address,
             version=payload_version,
             source_xml_provider=source_xml_provider,
+            committed_source_locator_provider=committed_source_locator_provider,
         ),
         "engine": _engine_payload(),
     }
@@ -3446,19 +3452,19 @@ def _source_locator_payload(
     address: LegalAddress,
     version: ProvisionVersion | None,
     source_xml_provider: Callable[[str], bytes | None] | None = None,
+    committed_source_locator_provider: CommittedSourceLocatorProvider | None = None,
 ) -> dict[str, Any] | None:
-    # Exact committed-contribution provenance is not a base statute locator.
-    # Without an adequate OperationSource, withhold rather than invent a
-    # base or amendment locator/span from affecting_work_id.
+    if jurisdiction != "fi":
+        return None
     if (
         version is not None
         and type(version.replay_origin) is CommittedContributionWriteOrigin
-        and (
-            version.source is None
-            or not version.source.statute_id
-        )
+        and (version.source is None or not version.source.statute_id)
     ):
-        return None
+        if committed_source_locator_provider is None:
+            return None
+        locator = committed_source_locator_provider(address, version)
+        return locator.to_dict() if locator is not None else None
     source_sid = statute_id
     artifact_kind = "base_statute_xml"
     locator_status = "base_statute_locator"
@@ -3467,8 +3473,6 @@ def _source_locator_payload(
         source_sid = version.source.statute_id
         artifact_kind = "operation_source_statute_xml"
         locator_status = "operation_source_locator"
-    if jurisdiction != "fi":
-        return None
     target_xpath = _finlex_target_xpath_candidate(address)
     source_xpath = target_xpath if artifact_kind == "base_statute_xml" else ""
     xpath_status = (

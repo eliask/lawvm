@@ -47,6 +47,7 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
 )
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.ir import (
+    CommittedContributionWriteOrigin,
     IRNode,
     IRStatute,
     LegalAddress,
@@ -62,6 +63,7 @@ from lawvm.core.invariant_profiles import project_tree_invariant_dicts
 from lawvm.core.invariant_detectors import run_label_normalization_collision_detector
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.source_locator import SourceLocator
 from lawvm.core.temporal import (
     FIXED_DATE_KIND,
     ActivationRule,
@@ -1301,6 +1303,75 @@ def _receive_installed_checked_replace_writes(
     if outputs:
         return _InstalledCheckedReplaceDisagreement(detail="Core finish has unmatched checked contributions")
     return tuple(installed)
+
+
+def checked_replace_source_locator_provider(
+    products: ReplayProducts,
+    source_reads: tuple["SourceReadResult", ...],
+) -> Callable[[LegalAddress, ProvisionVersion], SourceLocator | None] | None:
+    """Bind dated lookups to the checked writes and consumed XML of this replay."""
+    from lawvm.core.source_read_result import SourceReadProduced
+    from lawvm.core.timeline_occurrence import _provision_version_root
+
+    writes = products._installed_checked_replace_writes
+    receiving = products.verified_parent_receiving_subject
+    if not isinstance(writes, tuple) or not writes or receiving is None:
+        return None
+    output_ids = {
+        id(row) for row in receiving.compiled.finish_bundle.produced_version_population.rows
+    }
+    read_ids = {id(read) for read in source_reads}
+
+    def locate(address: LegalAddress, version: ProvisionVersion) -> SourceLocator | None:
+        origin = version.replay_origin
+        if type(origin) is not CommittedContributionWriteOrigin:
+            return None
+        version_root = _provision_version_root(version)
+        matches = [
+            write for write in writes
+            if write.output.address == address
+            and write.output.output_key.final_version_root == version_root
+            and write.output.final_version.replay_origin == origin
+            and write.terminal.transition_instant == version.effective
+        ]
+        if len(matches) != 1:
+            return None
+        (write,) = matches
+        read = write.source_read
+        uri = read.claim.locator
+        if (
+            id(write.output) not in output_ids
+            or id(read) not in read_ids
+            or type(read.value) is not SourceReadProduced
+            or uri is None
+            or read.claim.request_id != origin.affecting_work_id
+        ):
+            return None
+        digest = hashlib.sha256(read.value.data).hexdigest()
+        if write.source_occurrence.source_revision_id != f"sha256:{digest}":
+            return None
+        source_sid = read.claim.request_id
+        return SourceLocator(
+            jurisdiction="fi",
+            artifact_kind="amendment_source_statute_xml",
+            source_id=f"finlex:amendment_source_statute_xml:{source_sid}",
+            document_uri=uri,
+            statute_id=source_sid,
+            artifact_digest=digest,
+            artifact_digest_algorithm="sha256",
+            normalization_policy="finlex_statute_document_locator.v1",
+            detail={
+                "locator_status": "amendment_document_locator",
+                "document_locator_status": "canonical_finlex_document_uri",
+                "precision": "document",
+                "artifact_digest": digest,
+                "artifact_digest_algorithm": "sha256",
+                "artifact_digest_status": "source_xml_bytes_sha256",
+                "hash_role": "excluded_from_derived_state_hash",
+            },
+        )
+
+    return locate
 
 
 def aggregate_structural_stage(

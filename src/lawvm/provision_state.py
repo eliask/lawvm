@@ -15,6 +15,7 @@ from lawvm.core.timeline_results import (
     TimelineRequiredEffectInfluenceAccount,
 )
 from lawvm.provision_state_response import (
+    CommittedSourceLocatorProvider,
     build_provision_state_response,
     invalid_query_payload,
     invalid_provision_selector_payload,
@@ -39,6 +40,7 @@ class ProvisionStateRuntime:
     findings: tuple[Finding, ...]
     source_xml_provider: Callable[[str], bytes | None]
     required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None
+    committed_source_locator_provider: CommittedSourceLocatorProvider | None = None
 
     def resolve(
         self,
@@ -76,6 +78,7 @@ class ProvisionStateRuntime:
             temporal_schedule_deltas=self.temporal_schedule_deltas,
             findings=self.findings,
             source_xml_provider=self.source_xml_provider,
+            committed_source_locator_provider=self.committed_source_locator_provider,
             admission_context=self.absence_admission_context,
             required_effect_influence_account=self.required_effect_influence_account,
         )
@@ -156,6 +159,7 @@ def compile_provision_state_runtime(
     """Replay one FI statute into a reusable provision-state read model."""
 
     from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_products import checked_replace_source_locator_provider
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
     from lawvm.finland.statute_id import engine_statute_id
     from lawvm.timeline_integrity import (
@@ -215,6 +219,9 @@ def compile_provision_state_runtime(
         temporal_schedule_deltas=scheduled.deltas,
         findings=tuple(getattr(master, "findings", ()) or ()),
         source_xml_provider=source_xml_provider,
+        committed_source_locator_provider=checked_replace_source_locator_provider(
+            master.products, master.source_read_results,
+        ),
         required_effect_influence_account=(
             master.products.required_effect_influence_account
         ),

@@ -128,6 +128,13 @@ matching `detail.artifact_digest*` fields. This digest identifies the exact
 source artifact used for locator/span footing. It is provenance only and is not
 part of `derived_state_hash`.
 
+For Finnish committed contributions without an `OperationSource` locator,
+`source_locator` may identify the amendment XML at `detail.precision="document"`.
+The selected full address, intrinsic version root, committed origin and
+effective instant must match exactly one installed write in the same replay.
+The locator carries the URI and SHA-256 of the consumed archive revision.
+This projection omits XPath and spans.
+
 For Finland base-statute versions, `source_locator.xpath` MAY contain a
 deterministic Finlex AKN structural XPath candidate derived from the resolved
 `LegalAddress`. The corresponding status is
