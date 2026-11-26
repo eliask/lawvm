@@ -747,14 +747,6 @@ def _zip_graft_bytes(
     )
 
 
-def _is_consolidation_tree(root: ET.Element[str]) -> bool:
-    if root.tag in ("CONS.ACT", "CONS.DOC"):
-        return True
-    return (
-        root.find(".//CONS.ACT") is not None or root.find(".//CONS.DOC") is not None
-    )
-
-
 def _admit_formex_root(
     root: ET.Element[str], *, admission: _FormexAdmission
 ) -> tuple[ET.Element[str], str]:
@@ -765,7 +757,7 @@ def _admit_formex_root(
     """
     if root.tag == "ACT":
         return root, "act"
-    if _is_consolidation_tree(root):
+    if cellar.is_formex_consolidation(root.tag, (element.tag for element in root.iter())):
         if admission != "oracle":
             raise ValueError(
                 f"Refusing to graft consolidation root {root.tag!r} as the "

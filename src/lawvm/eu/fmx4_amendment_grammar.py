@@ -133,6 +133,7 @@ from lawvm.core.semantic_types import (
     TextPatchKindEnum,
 )
 from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.eu.cellar import is_formex_consolidation
 
 # ---------------------------------------------------------------------------
 # Typed diagnostic + result carriers
@@ -2072,9 +2073,7 @@ def lower_amending_act(
         return result
 
     root_tag = _local(root.tag)
-    if root_tag in {"CONS.ACT", "CONS.DOC"} or (
-        root_tag != "ACT" and any(root.find(f".//{tag}") is not None for tag in ("CONS.ACT", "CONS.DOC"))
-    ):
+    if is_formex_consolidation(root_tag, (element.tag for element in root.iter())):
         result.diagnostics.append(
             AmendmentGrammarDiagnostic(
                 rule_id="eu_fmx4_grammar_consolidation_not_amending_act",

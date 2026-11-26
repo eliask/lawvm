@@ -6,6 +6,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from io import BytesIO
@@ -646,6 +647,13 @@ _CONSOLIDATION_ROOT_TAGS = frozenset({"CONS.ACT", "CONS.DOC"})
 _ENVELOPE_ROOT_TAGS = frozenset({"DOC", "PUBLICATION"})
 
 
+def is_formex_consolidation(root_tag: str, descendant_tags: Iterable[str] = ()) -> bool:
+    """Recognize consolidation roots, including those under an envelope."""
+    return root_tag in _CONSOLIDATION_ROOT_TAGS or (
+        root_tag != "ACT" and any(tag in _CONSOLIDATION_ROOT_TAGS for tag in descendant_tags)
+    )
+
+
 def classify_formex_root(root_tag: str) -> FormexMemberRole:
     """Classify one Formex root. ``CONS.ACT`` / ``CONS.DOC`` are not an act."""
     if root_tag == "ACT":
@@ -654,7 +662,7 @@ def classify_formex_root(root_tag: str) -> FormexMemberRole:
         return FormexMemberRole.ANNEX
     if root_tag in _ENVELOPE_ROOT_TAGS:
         return FormexMemberRole.ENVELOPE
-    if root_tag in _CONSOLIDATION_ROOT_TAGS:
+    if is_formex_consolidation(root_tag):
         return FormexMemberRole.CONSOLIDATION
     return FormexMemberRole.UNRESOLVED
 

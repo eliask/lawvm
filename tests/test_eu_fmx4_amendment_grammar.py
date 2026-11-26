@@ -156,6 +156,20 @@ def test_doc_root_with_embedded_act_is_lowered() -> None:
     assert str(r.ops[0].target) == "article:5"
 
 
+def test_doc_envelope_with_consolidation_cannot_lower_an_annex() -> None:
+    doc = b"""<DOC><CONS.ACT><CONS.DOC>
+      <ANNEX><TITLE><TI>ANNEX III</TI></TITLE>
+        <CONTENTS><P>Consolidated text.</P></CONTENTS>
+      </ANNEX>
+    </CONS.DOC></CONS.ACT></DOC>"""
+    result = lower_amending_act(doc, AMENDING_CELEX, base_celex="32016R0044")
+
+    assert result.ops == []
+    (diagnostic,) = result.diagnostics
+    assert diagnostic.rule_id == "eu_fmx4_grammar_consolidation_not_amending_act"
+    assert diagnostic.source_excerpt == "DOC"
+
+
 def test_annex_root_lowered_as_whole_annex_replace() -> None:
     """Increment 1 goal 4: the ANNEX-rooted new-annex manifestation (the real
     degree-57 amending-act shape — 32016R0466 etc.) lowers to a WHOLE-ANNEX
