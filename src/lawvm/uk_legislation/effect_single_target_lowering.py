@@ -109,6 +109,7 @@ from lawvm.uk_legislation.xml_helpers import _tag, _text_content
 _MIXED_BODY_HEADING_SPLIT_RULE_ID = (
     "uk_effect_mixed_body_heading_substitution_split_text_patch"
 )
+_UNBOUND_FIFTH_LEVEL_PAYLOAD_REJECTED_RULE_ID = "uk_effect_unbound_fifth_level_payload_rejected"
 
 class _SingleLoweringResult(Protocol):
     @property
@@ -1156,7 +1157,7 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
     if structural_payload.unbound_p5 and curr_action in ("insert", "replace"):
         _append_uk_effect_lowering_rejection(
             lowering_rejections_out,
-            rule_id="uk_effect_unbound_fifth_level_payload_rejected",
+            rule_id=_UNBOUND_FIFTH_LEVEL_PAYLOAD_REJECTED_RULE_ID,
             family="payload_normalization",
             reason_code="no_unique_p5_payload_at_target",
             reason="No unique quoted P5 payload binds to the affected provision. The source text cannot supply a structural fallback.",

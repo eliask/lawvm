@@ -128,16 +128,22 @@ def test_omitted_numbered_child_text_does_not_leak_into_parent(child_level: int,
     )
 
 
-@pytest.mark.parametrize("date", [None, "2026-01-01"])
-@pytest.mark.parametrize("dots", [". . .", "…"])
-def test_dotted_parent_remains_visible_with_live_p5_child(date: str | None, dots: str) -> None:
-    statute = parse_uk_statute_ir_bytes(
-        _numbered_provision_tree(5, dots), statute_id="ukpga/2025/1", pit_date=date,
+@pytest.mark.parametrize("date", [None, "2025-12-31", "2026-01-01"])
+def test_dotted_p4_visibility_tracks_its_p5_child(date: str | None) -> None:
+    source = _numbered_provision_tree(5, ". . .").replace(
+        b"<P3para>", b"<P3para><Text>Enclosing paragraph.</Text>",
     )
-    parent = statute.body
-    for label in ("1", "1", "b", "ii"):
-        (parent,) = parent.children
-        assert parent.label == label
+    statute = parse_uk_statute_ir_bytes(source, statute_id="ukpga/2025/1", pit_date=date)
+    paragraph = statute.body
+    for label in ("1", "1", "b"):
+        (paragraph,) = paragraph.children
+        assert paragraph.label == label
+    assert paragraph.text == "Enclosing paragraph."
+    if date == "2025-12-31":
+        assert paragraph.children == ()
+        return
+    (parent,) = paragraph.children
+    assert parent.label == "ii"
     assert [(child.label, child.text) for child in parent.children] == [("a", "Child text.")]
 
 

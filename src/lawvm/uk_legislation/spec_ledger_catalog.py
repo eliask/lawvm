@@ -129,6 +129,10 @@ _UK_RULE_SPECS: dict[str, str] = {
         "When a source-owned cross-heading rewrite targets the heading facet of a section nested under a structurally inserted cross-heading, replay follows the exact inserted sibling under the resolved parent and records the heading-sibling recovery instead of mutating the section heading.",
     "uk_effect_child_qualified_final_word_omission_target_refined":
         "A child-qualified final-word omission narrows the mutation target to the explicitly named child occurrence rather than allowing a parent-level omission to consume adjacent children.",
+    "uk_effect_adjacent_letter_roman_target_classified":
+        "A compact UK letter/Roman reference records its sibling or nested reading. Quoted numbered payloads can resolve competing structural readings, and conflicting evidence withholds the affected targets.",
+    "uk_effect_unbound_fifth_level_payload_rejected":
+        "An insertion or replacement with unbound P5 evidence is rejected at the structural lowering boundary. A typed word edit may still lower when the source supports it.",
     "uk_effect_source_parent_definition_child_at_end_text_insertion_patch":
         "When a source row explicitly inserts words at the end of a named definition child, lowering scopes the append to that definition term and child label and refines replay to the containing section.",
     "uk_effect_source_parent_definition_range_to_end_text_patch":
