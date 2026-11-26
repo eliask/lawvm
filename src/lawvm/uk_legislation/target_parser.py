@@ -1,4 +1,6 @@
 """Affected-target parsing for UK effects metadata."""
+from collections.abc import Callable
+from dataclasses import dataclass
 from functools import lru_cache
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -385,25 +387,82 @@ def _is_non_roman_lettered_label(label: str) -> bool:
     return _looks_like_lettered_item_label(label) and not _looks_like_roman_subitem_label(label)
 
 
-def _split_adjacent_fifth_level_items(prefix: str, groups: list[str]) -> list[str]:
-    """Keep alphabetic leaves under their letter / Roman parent chain."""
+UK_ADJACENT_LETTER_ROMAN_TARGET_RULE_ID = "uk_effect_adjacent_letter_roman_target_classified"
+
+
+@dataclass(frozen=True, slots=True)
+class UKAdjacentLetterRomanTargetDecision:
+    source_ref: str
+    target_refs: tuple[str, ...]
+    reason_code: str
+    nested_alternative_refs: tuple[str, ...] = ()
+
+
+def _are_consecutive_letters(labels: list[str]) -> bool:
+    return all(
+        len(label) == 1 and _looks_like_lettered_item_label(label) for label in labels
+    ) and all(
+        ord(right.lower()) == ord(left.lower()) + 1
+        for left, right in zip(labels, labels[1:], strict=False)
+    )
+
+
+def _classify_adjacent_letter_roman_targets(
+    source_ref: str, prefix: str, groups: list[str],
+) -> UKAdjacentLetterRomanTargetDecision | None:
+    """Interpret the compact letter/Roman form before generic sibling splitting."""
+    if len(groups) < 3:
+        return None
+
+    first_alpha = len(groups) - 1
+    while first_alpha and _are_consecutive_letters(groups[first_alpha - 1:first_alpha + 1]):
+        first_alpha -= 1
+    consecutive_suffix = groups[first_alpha:]
+    if len(consecutive_suffix) >= 3 and any(
+        _looks_like_roman_subitem_label(label) for label in consecutive_suffix
+    ):
+        parent = prefix + "".join(f"({group})" for group in groups[:first_alpha])
+        roman_index = first_alpha + int(not _looks_like_roman_subitem_label(groups[first_alpha]))
+        nested_alternative_refs: tuple[str, ...] = ()
+        if (
+            roman_index > 0
+            and _is_non_roman_lettered_label(groups[roman_index - 1])
+            and _looks_like_roman_subitem_label(groups[roman_index])
+        ):
+            nested_parent = prefix + "".join(f"({group})" for group in groups[:roman_index + 1])
+            nested_alternative_refs = tuple(
+                f"{nested_parent}({label})" for label in groups[roman_index + 1:]
+            )
+        return UKAdjacentLetterRomanTargetDecision(
+            source_ref, tuple(f"{parent}({label})" for label in consecutive_suffix),
+            "consecutive_letter_siblings", nested_alternative_refs,
+        )
+
     first_leaf = len(groups)
     while first_leaf > 1 and _is_non_roman_lettered_label(groups[first_leaf - 1]):
         first_leaf -= 1
     if first_leaf < 2 or first_leaf == len(groups):
-        return []
+        return None
     outer, roman = groups[first_leaf - 2 : first_leaf]
     if (
         not _is_non_roman_lettered_label(outer)
         or not _looks_like_roman_subitem_label(roman)
         or _shared_roman_to_arabic(roman) is None
     ):
-        return []
+        return None
     leaves = groups[first_leaf:]
+    if len(groups) == 3 and _are_consecutive_letters([outer, *leaves]):
+        return UKAdjacentLetterRomanTargetDecision(
+            source_ref, (f"{prefix}({outer})({roman})", f"{prefix}({leaves[0]})"),
+            "mixed_sibling_shorthand", (source_ref,),
+        )
     if len(leaves) > 1 and not _is_sibling_group_family(leaves):
-        return []
+        return None
     parent = prefix + "".join(f"({group})" for group in groups[:first_leaf])
-    return [f"{parent}({leaf})" for leaf in leaves]
+    return UKAdjacentLetterRomanTargetDecision(
+        source_ref, tuple(f"{parent}({leaf})" for leaf in leaves),
+        "nested_fifth_level_items",
+    )
 
 
 def _expand_parenthesized_range(prefix: str, start_str: str, end_str: str) -> list[str] | None:
@@ -488,7 +547,14 @@ def _expand_parenthesized_range(prefix: str, start_str: str, end_str: str) -> li
     return None
 
 
-def _split_metadata_provisions(prov_str: str) -> list[str]:
+def _split_metadata_provisions(
+    prov_str: str,
+    *,
+    adjacent_decisions_out: list[UKAdjacentLetterRomanTargetDecision] | None = None,
+    reconcile_adjacent_decision: (
+        Callable[[UKAdjacentLetterRomanTargetDecision], UKAdjacentLetterRomanTargetDecision] | None
+    ) = None,
+) -> list[str]:
     if not prov_str:
         return []
 
@@ -565,9 +631,13 @@ def _split_metadata_provisions(prov_str: str) -> list[str]:
         if adjacent_group_m:
             prefix = adjacent_group_m.group(1)
             all_groups = _TARGET_PAREN_GROUP_RE.findall(adjacent_group_m.group(2))
-            fifth_level_items = _split_adjacent_fifth_level_items(prefix, all_groups)
-            if fifth_level_items:
-                all_parts.extend(fifth_level_items)
+            adjacent_decision = _classify_adjacent_letter_roman_targets(p, prefix, all_groups)
+            if adjacent_decision is not None:
+                if reconcile_adjacent_decision is not None and adjacent_decision.nested_alternative_refs:
+                    adjacent_decision = reconcile_adjacent_decision(adjacent_decision)
+                all_parts.extend(adjacent_decision.target_refs)
+                if adjacent_decisions_out is not None:
+                    adjacent_decisions_out.append(adjacent_decision)
                 continue
             if len(all_groups) >= 2:
                 if _is_sibling_group_family(all_groups) and not (

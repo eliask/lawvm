@@ -1,6 +1,7 @@
 """Payload normalization observations for UK effect lowering."""
 
 from dataclasses import dataclass, replace as dc_replace
+from enum import StrEnum
 from lxml import etree as ET
 from lawvm.core.regex_safety import compile_classifier_regex
 from typing import Any
@@ -16,6 +17,7 @@ from lawvm.uk_legislation.addressing import (
     _addr_leaf_kind,
     _addr_leaf_label,
 )
+from lawvm.uk_legislation.canonicalize import uk_kind_matches
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.effect_payload_rejections import (
     reject_body_section_replace_with_unmatched_schedule_payload,
@@ -33,6 +35,7 @@ from lawvm.uk_legislation.payload_identity import (
 from lawvm.uk_legislation.source_payload_elaboration import (
     _retarget_instruction_element_to_target,
     _source_payload_matches_target_leaf,
+    _trailing_subordinate_owner,
     _with_trailing_subordinate_siblings,
 )
 from lawvm.uk_legislation.source_payload_helpers import (
@@ -45,6 +48,7 @@ from lawvm.uk_legislation.source_payload_helpers import (
 from lawvm.uk_legislation.uk_grafter import (
     _LEG_NS,
     _clean_num,
+    _get_kind,
     _parse_chapter,
     _parse_p1group,
     _parse_numbered_provision,
@@ -603,6 +607,7 @@ class UKStructuralPayloadExtraction:
     actual_el: ET._Element | None
     flat_p1para_schedule_insert_lowered: bool
     source_structural_payload_matches_target: bool
+    unbound_p5: bool = False
 
 
 @dataclass(frozen=True)
@@ -925,6 +930,7 @@ def extract_uk_structural_payload_ir(
     actual_el: ET._Element | None = None
     flat_p1para_schedule_insert_lowered = False
     source_structural_payload_matches_target = False
+    unbound_p5 = False
     if extracted_el is None:
         return UKStructuralPayloadExtraction(
             content_ir=content_ir,
@@ -966,17 +972,18 @@ def extract_uk_structural_payload_ir(
             payload_match_target=payload_match_target,
         )
     if content_ir is None and actual_el is None:
-        actual_el = _find_matching_structural_payload_element(
+        actual_el, unbound_p5 = _find_matching_structural_payload_element(
             extracted_el=extracted_el,
             payload_match_target=payload_match_target,
         )
 
-    if content_ir is None and actual_el is None:
+    if content_ir is None and actual_el is None and not unbound_p5:
         actual_el = _extracted_element_as_payload(
             extracted_el=extracted_el,
             payload_match_target=payload_match_target,
             extracted_text=extracted_text,
         )
+        unbound_p5 = unbound_p5 or (actual_el is None and _tag(extracted_el) == "P5")
     elif content_ir is None and actual_el is not None and actual_el is not extracted_el:
         actual_el = _with_trailing_subordinate_siblings(actual_el, extracted_el)
 
@@ -1060,6 +1067,7 @@ def extract_uk_structural_payload_ir(
         actual_el=actual_el,
         flat_p1para_schedule_insert_lowered=flat_p1para_schedule_insert_lowered,
         source_structural_payload_matches_target=source_structural_payload_matches_target,
+        unbound_p5=actual_el is None and unbound_p5,
     )
 
 
@@ -1341,23 +1349,88 @@ def _find_matching_structural_payload_element(
     *,
     extracted_el: ET._Element,
     payload_match_target: LegalAddress,
-) -> ET._Element | None:
+) -> tuple[ET._Element | None, bool]:
+    target_num = _addr_leaf_label(payload_match_target)
+    p5_target = _numbered_payload_target_level(payload_match_target) == 5
+    shallower_match: ET._Element | None = None
+    p5_match: ET._Element | None = None
+    unbound_p5 = False
     for am in extracted_el.iter():
-        if _tag(am) not in ("BlockAmendment", "InlineAmendment"):
+        if _tag(am) not in _AMENDMENT_PAYLOAD_CONTAINERS:
             continue
         for child in am.iter():
             ct = _tag(child)
             if ct not in _STRUCTURAL_PAYLOAD_TAGS:
                 continue
-            c_num = _direct_structural_num(child)
-            target_num = _addr_leaf_label(payload_match_target)
             matches, _quoted_label_normalized, _ = _quoted_structural_payload_label_match(
-                c_num,
+                _direct_structural_num(child),
                 target_num or "",
             )
-            if matches:
-                return _with_trailing_subordinate_siblings(child, am)
-    return None
+            if ct == "P5":
+                if matches and p5_target and _p5_quote_ancestry_matches(child, payload_match_target, am):
+                    if p5_match is not None:
+                        return None, True
+                    p5_match = child
+                else:
+                    unbound_p5 = True
+            elif not matches:
+                continue
+            elif not p5_target:
+                return _with_trailing_subordinate_siblings(child, am), False
+            elif shallower_match is None:
+                shallower_match = _with_trailing_subordinate_siblings(child, am)
+    if p5_match is not None:
+        return p5_match, False
+    if p5_target and unbound_p5:
+        return None, True
+    return shallower_match, unbound_p5
+
+
+def _numbered_payload_target_level(target: LegalAddress) -> int:
+    owner_kind = "paragraph" if _is_schedule_target(target) else "section"
+    owner = next(
+        (index for index, (kind, _) in enumerate(target.path) if kind == owner_kind),
+        len(target.path),
+    )
+    if owner == len(target.path):
+        return 0
+    descendants = target.path[owner + 1:]
+    # A lettered provision may follow P1 directly, omitting the P2 subunit.
+    return 1 + len(descendants) + int(bool(descendants and descendants[0][0] in {"item", "paragraph"}))
+
+
+def _p5_quote_ancestry_matches(
+    element: ET._Element, target: LegalAddress, container: ET._Element | None = None,
+) -> bool:
+    """Match numbered owners within one quote and exclude embedded instructions."""
+    ancestor_steps = iter(reversed(target.path[:-1]))
+    context = _addr_container(target)
+    found_quote = False
+    current = element
+    while True:
+        flat_owner = _trailing_subordinate_owner(current) if not found_quote else None
+        ancestor = flat_owner if flat_owner is not None else current.getparent()
+        if ancestor is None:
+            return found_quote
+        current = ancestor
+        tag = _tag(ancestor)
+        if tag in _AMENDMENT_PAYLOAD_CONTAINERS:
+            if found_quote or (container is not None and ancestor is not container):
+                return False
+            found_quote = True
+        if found_quote:
+            continue
+        if tag in _NUMBERED_PROVISION_PAYLOAD_TAGS or tag in {"P1", "Section", "Part", "Chapter", "Schedule"}:
+            target_step = next(ancestor_steps, None)
+            if target_step is None or not uk_kind_matches(
+                node_kind=_get_kind(tag, context), target_kind=target_step[0],
+            ):
+                return False
+            matches, _, _ = _quoted_structural_payload_label_match(
+                _direct_structural_num(ancestor), target_step[1],
+            )
+            if not matches:
+                return False
 
 
 def _extracted_element_as_payload(
@@ -1366,10 +1439,18 @@ def _extracted_element_as_payload(
     payload_match_target: LegalAddress,
     extracted_text: str | None,
 ) -> ET._Element | None:
-    if _tag(extracted_el) not in _STRUCTURAL_PAYLOAD_TAGS:
+    tag = _tag(extracted_el)
+    if tag not in _STRUCTURAL_PAYLOAD_TAGS:
         return None
     target_num = _addr_leaf_label(payload_match_target)
     extracted_num = _direct_structural_num(extracted_el)
+    if tag == "P5":
+        matches, _, _ = _quoted_structural_payload_label_match(extracted_num, target_num or "")
+        if matches and _numbered_payload_target_level(payload_match_target) == 5 and _p5_quote_ancestry_matches(
+            extracted_el, payload_match_target,
+        ):
+            return extracted_el
+        return None
     if not target_num or _clean_num(extracted_num) == _clean_num(target_num):
         return extracted_el
     return _retarget_instruction_element_to_target(
@@ -1377,6 +1458,27 @@ def _extracted_element_as_payload(
         payload_match_target,
         extracted_text,
     )
+
+
+class UKQuotedPayloadBinding(StrEnum):
+    ABSENT = "absent"
+    BOUND = "bound"
+    CONFLICTING = "conflicting"
+
+
+def quoted_numbered_payload_binding(extracted_el: ET._Element, target: LegalAddress) -> UKQuotedPayloadBinding:
+    if _tag(extracted_el) == "P5":
+        candidate = _extracted_element_as_payload(
+            extracted_el=extracted_el, payload_match_target=target, extracted_text=None,
+        )
+        unbound = candidate is None
+    else:
+        candidate, unbound = _find_matching_structural_payload_element(
+            extracted_el=extracted_el, payload_match_target=target,
+        )
+    if candidate is not None and _tag(candidate) == f"P{_numbered_payload_target_level(target)}":
+        return UKQuotedPayloadBinding.BOUND
+    return UKQuotedPayloadBinding.CONFLICTING if unbound else UKQuotedPayloadBinding.ABSENT
 
 
 def _parse_structural_payload_element(
@@ -1417,6 +1519,7 @@ def _parse_structural_payload_element(
     return None
 
 
+_AMENDMENT_PAYLOAD_CONTAINERS = frozenset({"BlockAmendment", "InlineAmendment"})
 _NUMBERED_PROVISION_PAYLOAD_TAGS = ("Subsection", "P2", "P3", "P4", "P5")
 _STRUCTURAL_PAYLOAD_TAGS = {
     "Part",

@@ -259,6 +259,7 @@ _UK_SOURCE_PAYLOAD_TAG_KIND = {
     "P2": "subsection",
     "P3": "paragraph",
     "P4": "subparagraph",
+    "P5": "item",
 }
 
 _UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_REF_RE = compile_classifier_regex(

@@ -14,6 +14,10 @@ from lawvm.uk_legislation.addressing import (
     _uk_canonicalize_eid_letter_case,
 )
 from lawvm.uk_legislation.effects import UKEffectRecord, _COMMENCEMENT_EFFECT_TYPES
+from lawvm.uk_legislation.effect_payload_normalization import (
+    UKQuotedPayloadBinding,
+    quoted_numbered_payload_binding,
+)
 from lawvm.uk_legislation.effect_lowering_tail import (
     append_no_targets_rejection,
     append_source_parent_at_end_added_observation,
@@ -91,7 +95,12 @@ from lawvm.uk_legislation.substitution_metadata import (
     UKSourceLabelChangingSubstitution,
     _source_replaced_sibling_count_from_substitution_text,
 )
-from lawvm.uk_legislation.target_parser import _parse_affected_target, _split_metadata_provisions
+from lawvm.uk_legislation.target_parser import (
+    UK_ADJACENT_LETTER_ROMAN_TARGET_RULE_ID,
+    UKAdjacentLetterRomanTargetDecision,
+    _parse_affected_target,
+    _split_metadata_provisions,
+)
 from lawvm.uk_legislation.witness_builders import (
     _uk_effect_witness,
     _uk_extraction_witness,
@@ -425,7 +434,56 @@ def _prepare_effect_target_prelude(
     lowering_rejections_out: list[dict[str, Any]] | None,
 ) -> _EffectTargetPrelude | None:
     raw_affected_provisions = effect.affected_provisions
-    targets_str = _split_metadata_provisions(effect.affected_provisions)
+    adjacent_decisions: list[UKAdjacentLetterRomanTargetDecision] = []
+
+    def reconcile_adjacent_decision(
+        decision: UKAdjacentLetterRomanTargetDecision,
+    ) -> UKAdjacentLetterRomanTargetDecision:
+        if extracted_el is None or action not in ("insert", "replace") or _is_uk_word_level_effect_type(effect_type):
+            return decision
+        nested_bindings = tuple(
+            quoted_numbered_payload_binding(extracted_el, _parse_affected_target(ref))
+            for ref in decision.nested_alternative_refs
+        )
+        if all(binding is UKQuotedPayloadBinding.ABSENT for binding in nested_bindings):
+            return decision
+        nested_bound = all(binding is UKQuotedPayloadBinding.BOUND for binding in nested_bindings)
+        siblings_bound = all(
+            quoted_numbered_payload_binding(extracted_el, _parse_affected_target(ref)) is UKQuotedPayloadBinding.BOUND
+            for ref in decision.target_refs
+        )
+        if nested_bound and not siblings_bound:
+            return dc_replace(decision, target_refs=decision.nested_alternative_refs, reason_code="quoted_fifth_level_item")
+        if siblings_bound and not nested_bound:
+            return decision
+        return dc_replace(decision, target_refs=(), reason_code="conflicting_quoted_target_interpretations")
+
+    targets_str = _split_metadata_provisions(
+        raw_affected_provisions,
+        adjacent_decisions_out=adjacent_decisions,
+        reconcile_adjacent_decision=reconcile_adjacent_decision,
+    )
+    for decision in adjacent_decisions:
+        emit = _append_uk_effect_lowering_observation if decision.target_refs else _append_uk_effect_lowering_rejection
+        emit(
+            lowering_rejections_out,
+            rule_id=UK_ADJACENT_LETTER_ROMAN_TARGET_RULE_ID,
+            family="target_shape_normalization",
+            reason_code=decision.reason_code,
+            reason=(
+                "A compact adjacent letter/Roman reference was classified using its labels and quoted payload when available."
+                if decision.target_refs else
+                "The quotation does not establish one interpretation of the compact adjacent letter/Roman reference."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "source_target_ref": decision.source_ref,
+                "interpreted_target_refs": list(decision.target_refs),
+                "strict_disposition": "record" if decision.target_refs else "block",
+            },
+        )
     original_targets_str = list(targets_str)
     append_heading_facet_range_expansion_observation(
         effect=effect,

@@ -68,7 +68,10 @@ from lawvm.uk_legislation.heading_facets import (
     _CROSSHEADING_BEFORE_ANCHOR_REPLACEMENT_RULE,
     _is_heading_only_ref,
 )
-from lawvm.uk_legislation.lowering_records import _append_uk_effect_lowering_observation
+from lawvm.uk_legislation.lowering_records import (
+    _append_uk_effect_lowering_observation,
+    _append_uk_effect_lowering_rejection,
+)
 from lawvm.uk_legislation.nlp_parser import (
     UK_MIXED_BODY_HEADING_INSERT_SPLIT_RULE_ID,
     parse_fragment_substitution_typed,
@@ -820,7 +823,7 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
     ):
         return unchanged
 
-    if content_ir is None:
+    if content_ir is None and not structural_payload.unbound_p5:
         content_ir = infer_source_payload_from_target(
             target=target,
             extracted_text=extracted_text,
@@ -1149,6 +1152,20 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
     op_text_occurrence = text_fragment_lowering.op_text_occurrence
     op_text_end_occurrence = text_fragment_lowering.op_text_end_occurrence
     unlowered_overlap_reason = text_fragment_lowering.unlowered_overlap_reason
+
+    if structural_payload.unbound_p5 and curr_action in ("insert", "replace"):
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id="uk_effect_unbound_fifth_level_payload_rejected",
+            family="payload_normalization",
+            reason_code="no_unique_p5_payload_at_target",
+            reason="No unique quoted P5 payload binds to the affected provision. The source text cannot supply a structural fallback.",
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={"target_ref": t_str, "strict_disposition": "block"},
+        )
+        return unchanged
 
     if not curr_action:
         return _EffectTargetLoweringResult(

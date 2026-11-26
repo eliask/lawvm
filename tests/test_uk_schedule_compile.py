@@ -6369,10 +6369,22 @@ def test_split_metadata_repeated_anchor_keeps_shared_schedule_stem() -> None:
     ]
 
 
-def test_split_metadata_mixed_nested_schedule_sibling_shorthand() -> None:
-    assert _split_metadata_provisions("Sch. 7 para. 10(4)(a)(5)") == [
-        "Sch. 7 para. 10(4)(a)",
-        "Sch. 7 para. 10(5)",
+@pytest.mark.parametrize(("suffix", "first", "second"), [
+    ("(4)(a)(5)", "(4)(a)", "(5)"),
+    ("(a)(ii)(b)", "(a)(ii)", "(b)"),
+])
+def test_split_metadata_mixed_nested_schedule_sibling_shorthand(suffix, first, second) -> None:
+    assert _split_metadata_provisions(f"Sch. 7 para. 10{suffix}") == [
+        f"Sch. 7 para. 10{first}",
+        f"Sch. 7 para. 10{second}",
+    ]
+
+
+@pytest.mark.parametrize("letters", ["hij", "ghijk", "uvw", "uvwx", "wxy"])
+def test_split_metadata_consecutive_paragraph_siblings_with_roman_letter(letters: str) -> None:
+    suffix = "".join(f"({letter})" for letter in letters)
+    assert _split_metadata_provisions(f"s. 5(1){suffix}") == [
+        f"s. 5(1)({letter})" for letter in letters
     ]
 
 

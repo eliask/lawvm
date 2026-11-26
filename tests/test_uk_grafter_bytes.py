@@ -85,30 +85,60 @@ def test_archived_fifth_level_schedule_provision_keeps_source_identity(statute, 
     assert text not in parent.text
 
 
+_PROVISION_LABELS = ("1", "1", "b", "ii", "a")
+
+
+def _numbered_provision_tree(
+    child_level: int, parent_text: str, *, child_start: str = "2026-01-01",
+) -> bytes:
+    child_label = _PROVISION_LABELS[child_level - 1]
+    provision = (
+        f'<P{child_level} RestrictStartDate="{child_start}"><Pnumber>{child_label}</Pnumber>'
+        f'<P{child_level}para><Text>Child text.</Text></P{child_level}para></P{child_level}>'
+    )
+    if child_level == 1:
+        # Use a numbered parent to exercise exclusion of an omitted P1.
+        provision = f"<P1><Pnumber>2</Pnumber><P1para><Text>{parent_text}</Text>{provision}</P1para></P1>"
+    for level in range(child_level - 1, 0, -1):
+        local_text = f"<Text>{parent_text}</Text>" if level == child_level - 1 else ""
+        provision = (
+            f"<P{level}><Pnumber>{_PROVISION_LABELS[level - 1]}</Pnumber>"
+            f"<P{level}para>{local_text}{provision}</P{level}para></P{level}>"
+        )
+    return (
+        '<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">'
+        f"<Body>{provision}</Body></Legislation>"
+    ).encode()
+
+
+@pytest.mark.parametrize("child_level", [1, 2, 3, 4, 5])
 @pytest.mark.parametrize("date", ["2025-12-31", "2026-01-01"])
-def test_fifth_level_child_is_visible_only_from_its_start_date(date) -> None:
-    source = b"""
-      <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
-        <Body><P1><Pnumber>1</Pnumber><P1para><P2><Pnumber>1</Pnumber><P2para>
-          <P3><Pnumber>b</Pnumber><P3para><P4><Pnumber>ii</Pnumber><P4para>
-            <Text>Parent text.</Text>
-            <P5 RestrictStartDate="2026-01-01"><Pnumber>a</Pnumber>
-              <P5para><Text>Child text.</Text></P5para>
-            </P5>
-          </P4para></P4></P3para></P3>
-        </P2para></P2></P1para></P1></Body>
-      </Legislation>
-    """
-    statute = parse_uk_statute_ir_bytes(source, statute_id="ukpga/2025/1", pit_date=date)
+def test_omitted_numbered_child_text_does_not_leak_into_parent(child_level: int, date: str) -> None:
+    statute = parse_uk_statute_ir_bytes(
+        _numbered_provision_tree(child_level, "Parent text."), statute_id="ukpga/2025/1", pit_date=date,
+    )
     node = statute.body
-    for label in ("1", "1", "b", "ii"):
+    for label in _PROVISION_LABELS[:child_level - 1] or ("2",):
         assert len(node.children) == 1
         node = node.children[0]
         assert node.label == label
     assert node.text == "Parent text."
     assert [(child.label, child.text) for child in node.children] == (
-        [("a", "Child text.")] if date == "2026-01-01" else []
+        [(_PROVISION_LABELS[child_level - 1], "Child text.")] if date == "2026-01-01" else []
     )
+
+
+@pytest.mark.parametrize("date", [None, "2026-01-01"])
+@pytest.mark.parametrize("dots", [". . .", "…"])
+def test_dotted_parent_remains_visible_with_live_p5_child(date: str | None, dots: str) -> None:
+    statute = parse_uk_statute_ir_bytes(
+        _numbered_provision_tree(5, dots), statute_id="ukpga/2025/1", pit_date=date,
+    )
+    parent = statute.body
+    for label in ("1", "1", "b", "ii"):
+        (parent,) = parent.children
+        assert parent.label == label
+    assert [(child.label, child.text) for child in parent.children] == [("a", "Child text.")]
 
 
 def test_clean_num_handles_fused_container_prefixes() -> None:

@@ -5,8 +5,8 @@ A consolidated UK affecting-act XML (``/data.xml`` rather than
 around quoted substitution bodies, lifting the quoted ``<P2>`` as a direct
 sibling of the real numbered subsections inside the inserted section payload.
 The quoted P2 carries a curly-quote ``<Pnumber>`` (no alphanumerics), so
-``_parse_p2`` records it as a structural subsection with an empty/quote-only
-label.  The duplicate-label disambiguator was then renaming it ``\u201c-1`` /
+``_parse_numbered_provision`` records it as a structural subsection with an
+empty/quote-only label.  The duplicate-label disambiguator was then renaming it ``\u201c-1`` /
 ``\u201c-2`` which the shared core label normalizer (``_norm``) strips to
 ``1`` / ``2`` -- colliding with the real numbered subsections of the same
 parent and firing a monotone ``label_normalization_collision`` violation

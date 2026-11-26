@@ -56,7 +56,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, cast
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.ir import IRNode, IRStatute
@@ -159,6 +159,7 @@ _ZOMBIE_LOCAL_TEXT_STRUCTURAL_TAGS: frozenset[str] = frozenset(
     }
 )
 _ZOMBIE_LOCAL_TEXT_SKIP_TAGS: frozenset[str] = frozenset({"pnumber", "number", "title", "commentaryref"})
+_NUMBERED_PROVISION_WRAPPER_TAGS = frozenset({"p1para", "p2para", "p3para", "p4para", "p5para"})
 _ORACLE_ALL_DESCENDANTS_ZOMBIE_RULE_ID = (
     "uk_oracle_all_structural_descendants_zombie_elided"
 )
@@ -517,7 +518,6 @@ def _post_child_local_text_tail(el: ET._Element) -> str:
         "unorderedlist",
     }
     transparent_skip = {"pnumber", "number", "title", "commentaryref"}
-    transparent_containers = {"p1para", "p2para", "p3para", "p4para", "p5para"}
     structural_text_skip = {tag.lower() for tag in _EDITORIAL_TAGS - _VISIBLE_INLINE_TEXT_TAGS}
 
     def _collect(node: ET._Element) -> list[str]:
@@ -528,7 +528,7 @@ def _post_child_local_text_tail(el: ET._Element) -> str:
             if tag in structural:
                 seen_structural = True
                 continue
-            if tag in transparent_containers:
+            if tag in _NUMBERED_PROVISION_WRAPPER_TAGS:
                 nested = _collect(child)
                 if nested:
                     parts.extend(nested)
@@ -1537,6 +1537,16 @@ def _record_visible_number_eid_alias(
     )
 
 
+def _zombie_structural_children(el: ET._Element) -> Iterator[ET._Element]:
+    """Yield the structural frontier through numbered text wrappers."""
+    for child in el:
+        tag = _tag(child).lower()
+        if tag in _ZOMBIE_LOCAL_TEXT_STRUCTURAL_TAGS:
+            yield child
+        elif tag in _NUMBERED_PROVISION_WRAPPER_TAGS:
+            yield from _zombie_structural_children(child)
+
+
 def _is_zombie(el: ET._Element, force_active: bool = False, pit_date: str | None = None) -> bool:
     if force_active:
         return False
@@ -1556,14 +1566,9 @@ def _is_zombie(el: ET._Element, force_active: bool = False, pit_date: str | None
             return True
 
     if _local_content_is_dot_or_space_only(el):
-        has_active = False
-        for child in el:
-            if _tag(child).lower() in _ZOMBIE_LOCAL_TEXT_STRUCTURAL_TAGS:
-                if not _is_zombie(child, False, pit_date):
-                    has_active = True
-                    break
-        if not has_active:
-            return True
+        return not any(
+            not _is_zombie(child, False, pit_date) for child in _zombie_structural_children(el)
+        )
 
     # A container can carry ordinary heading/number text while every legal
     # descendant is already a repealed shell.  The local-dot test above cannot
@@ -1571,20 +1576,10 @@ def _is_zombie(el: ET._Element, force_active: bool = False, pit_date: str | None
     # repealed Pblocks), so do the same narrow descendant proof explicitly.
     # This is a source-projection classification only: it removes no live
     # descendant and never grants replay authority.
-    structural_children = tuple(
-        child
-        for child in el
-        if _tag(child).lower() in _ZOMBIE_LOCAL_TEXT_STRUCTURAL_TAGS
+    return (
+        _local_nonstructural_content_is_label_only(el)
+        and _all_structural_descendants_zombie(el, pit_date=pit_date)
     )
-    if (
-        structural_children
-        and _local_nonstructural_content_is_label_only(el)
-        and all(
-            _is_zombie(child, False, pit_date) for child in structural_children
-        )
-    ):
-        return True
-    return False
 
 
 def _local_nonstructural_content_is_label_only(el: ET._Element) -> bool:
@@ -1621,11 +1616,7 @@ def _all_structural_descendants_zombie(
     changing the existing boolean helper's API.
     """
 
-    structural_children = tuple(
-        child
-        for child in el
-        if _tag(child).lower() in _ZOMBIE_LOCAL_TEXT_STRUCTURAL_TAGS
-    )
+    structural_children = tuple(_zombie_structural_children(el))
     return bool(structural_children) and all(
         _is_zombie(child, False, pit_date) for child in structural_children
     )

@@ -446,41 +446,58 @@ def _extract_crossheading_payload_from_extracted(
     return IRNode(kind=IRNodeKind.CROSSHEADING, label=None, text=title, children=())
 
 
+_TRAILING_NUMBERED_LEVEL = {"P1": 1, "P2": 2, "P3": 3, "P4": 4, "P5": 5}
+_BETWEEN_SUBORDINATE_TAGS = frozenset({"CommentaryRef", "Commentary"})
+
+
+def _trailing_subordinate_owner(element: ET._Element) -> ET._Element | None:
+    """Observe the closest numbered owner, including when P2 is absent."""
+    parent = element.getparent()
+    if parent is None or _tag(parent) not in {"BlockAmendment", "InlineAmendment"}:
+        return None
+    level = _TRAILING_NUMBERED_LEVEL.get(_tag(element))
+    if level is None:
+        return None
+    for sibling in element.itersiblings(preceding=True):
+        sibling_tag = _tag(sibling)
+        sibling_level = _TRAILING_NUMBERED_LEVEL.get(sibling_tag, 0)
+        if sibling_level >= level or sibling_tag in _BETWEEN_SUBORDINATE_TAGS:
+            continue
+        return sibling if sibling_level else None
+    return None
+
+
 def _with_trailing_subordinate_siblings(
     actual_el: ET._Element,
     amendment_container: ET._Element | None,
 ) -> ET._Element:
     """Attach direct trailing subordinate siblings for block-amendment payloads.
 
-    Some affecting-act extracts encode a replaced paragraph as a `P3` followed by
-    sibling `P4` nodes rather than nested children. For payload compilation we
-    want those subordinate rows preserved under the selected parent payload.
+    Some affecting-act extracts encode subordinate rows as siblings of their
+    numbered provision inside the quote. Preserve those rows under the payload
+    that owns them.
     """
     if amendment_container is None or _tag(amendment_container) not in {"BlockAmendment", "InlineAmendment"}:
         return actual_el
-    tag = _tag(actual_el)
-    subordinate_tag = {"P2": "P3", "P3": "P4"}.get(tag)
-    if subordinate_tag is None:
-        return actual_el
-    children = list(amendment_container)
-    try:
-        idx = children.index(actual_el)
-    except ValueError:
+    level = _TRAILING_NUMBERED_LEVEL.get(_tag(actual_el))
+    if level not in (2, 3, 4) or actual_el.getparent() is not amendment_container:
         return actual_el
     trailing = []
-    for sibling in children[idx + 1 :]:
+    for sibling in actual_el.itersiblings():
         sibling_tag = _tag(sibling)
-        if sibling_tag == subordinate_tag:
-            trailing.append(_clone_element(sibling))
+        if sibling_tag in _BETWEEN_SUBORDINATE_TAGS:
             continue
-        if sibling_tag in {"CommentaryRef", "Commentary"}:
-            continue
-        break
+        sibling_level = _TRAILING_NUMBERED_LEVEL.get(sibling_tag, 0)
+        if sibling_level == level + 1:
+            trailing.append(sibling)
+        elif sibling_level <= level:
+            break
     if not trailing:
         return actual_el
     clone = _clone_element(actual_el)
     for sibling in trailing:
-        clone.append(sibling)
+        child = _with_trailing_subordinate_siblings(sibling, amendment_container)
+        clone.append(_clone_element(child) if child is sibling else child)
     return clone
 
 
