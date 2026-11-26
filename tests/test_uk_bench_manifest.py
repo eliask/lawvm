@@ -1,6 +1,8 @@
+import csv
 import json
 import sys
 from datetime import datetime, timezone
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -334,6 +336,113 @@ def test_enacted_manifest_reports_capture_refusal_and_unfiltered_fallback(tmp_pa
     assert "Enacted comparison summary (unfiltered EIDs)" in out
     assert "declared=1 scored=1 withheld=0" in out
     assert f"{_SID} [ukpga] scored (enacted EIDs: unfiltered) — effect feed unavailable" in out
+
+
+@pytest.mark.parametrize("has_lens_column", [True, False], ids=["current-csv", "earlier-csv"])
+def test_saved_manifest_keeps_commencement_score_and_withheld_disposition(
+    tmp_path, monkeypatch, capsys, has_lens_column,
+) -> None:
+    withheld_id = "ukpga/2000/2"
+    withheld_query = _FIRST.replace(_SID, withheld_id)
+    withheld_feed = _feed(1, 2, 2, "only-page-one", next_query=_SECOND.replace(_SID, withheld_id))
+    commencement = _feed(1, 1, 1, extra_entries=(
+        '<entry><ukm:Effect EffectId="commence-one" Type="coming into force" Applied="true" '
+        'AffectedProvisions="s. 1"><ukm:InForceDates><ukm:InForce Date="2000-07-01" '
+        'Applied="true"/></ukm:InForceDates></ukm:Effect></entry>'
+    ))
+    extra_section = b'<P1 id="section-2"><Pnumber>2</Pnumber><P1para><Text>Second provision.</Text></P1para></P1>'
+    manifest = tmp_path / "manifest.json"
+    archive_path = tmp_path / "archive.farchive"
+    with Farchive(archive_path) as archive:
+        sources = []
+        for statute_id, enacted, current, feed, query in (
+            (_SID, _CLML.replace(b"</Body>", extra_section + b"</Body>"), _CLML, commencement, _FIRST),
+            (
+                withheld_id, _CLML, _CLML.replace(b'section-1"><Pnumber>1', b'section-3"><Pnumber>3'),
+                withheld_feed, withheld_query,
+            ),
+        ):
+            artifacts = [
+                {"url": url, "sha256": archive.store(url, body)}
+                for url, body in (
+                    (f"{_LEG}/{statute_id}/enacted/data.xml", enacted),
+                    (f"{_LEG}/{statute_id}/data.xml", current),
+                )
+            ]
+            sources.append({
+                "id": statute_id,
+                "artifacts": artifacts,
+                "effect_feed_capture": [{"url": query, "sha256": archive.store(query, feed)}],
+            })
+    manifest.write_text(json.dumps({"sources": sources}), encoding="utf-8")
+
+    monkeypatch.setattr(uk_bench, "_BENCH_DIR", tmp_path / "runs")
+    monkeypatch.setattr(uk_bench, "_HISTORY_CSV", tmp_path / "history.csv")
+    cli_args = ["lawvm", "bench", "-j", "uk"]
+    monkeypatch.setattr(sys, "argv", [
+        *cli_args, "--manifest", str(manifest), "--db", str(archive_path),
+        "--label", "manifest-roundtrip", "--parallel", "1",
+    ])
+    cli.main()
+    live = capsys.readouterr().out
+    assert "declared=2 scored=1 withheld=1" in live
+    withheld_line = (
+        f"  {withheld_id} [ukpga] withheld: The selected UK effect feed capture is missing pages 2."
+        " (unfiltered fallback enacted EID score 0.0%)"
+    )
+    assert withheld_line in live
+    diagnostic_rows = [
+        json.loads(line)
+        for line in uk_bench._bench_diagnostics_path("manifest-roundtrip").read_text(encoding="utf-8").splitlines()
+    ]
+    rejection = next(
+        row["record"] for row in diagnostic_rows
+        if row["statute_id"] == withheld_id and row["diagnostic_lane"] == "effect_feed"
+    )
+    assert rejection["missing_pages"] == [2]
+    assert rejection["page_revisions"] == [{
+        "locator": withheld_query,
+        "sha256": sha256(withheld_feed).hexdigest(),
+    }]
+
+    monkeypatch.setattr(sys, "argv", [*cli_args, "--history"])
+    cli.main()
+    history = capsys.readouterr().out
+    assert "manifest-roundtrip: score=100.0% mode=commencement ok=1/2" in history
+    assert "perfect=1 raw=50.0%" in history
+
+    if not has_lens_column:
+        run_csv = tmp_path / "runs" / "manifest-roundtrip.csv"
+        with run_csv.open(newline="", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        for row in rows:
+            del row["manifest_enacted_lens"]
+        with run_csv.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+
+    monkeypatch.setattr(sys, "argv", [*cli_args, "--show", "manifest-roundtrip"])
+    cli.main()
+    show = capsys.readouterr().out
+    assert "Total: 2, Scored OK: 1" in show
+    assert "declared=2 scored=1 withheld=1" in show
+    assert "Enacted comparison summary (in-force EIDs)" in show
+    assert "Enacted comparison summary (unfiltered fallback EIDs)" not in show
+    assert "Worst 1 core rows (by unfiltered EID score):" in show
+    worst_rows = show.split("Worst 1 core rows", 1)[1].split("\n\n", 1)[0]
+    assert f"{_SID} " in worst_rows
+    assert withheld_id not in worst_rows
+    assert show.count(withheld_line) == 1
+
+    monkeypatch.setattr(sys, "argv", [*cli_args, "--compare", "manifest-roundtrip", "manifest-roundtrip"])
+    cli.main()
+    compare = capsys.readouterr().out
+    assert "Score mode: commencement -> commencement" in compare
+    assert "Common statutes: 1" in compare
+    assert "Average: 100.0% -> 100.0%" in compare
+    assert "declared=2 scored=1 withheld=1" in compare
+    assert withheld_line in compare
 
 
 def test_selected_capture_parses_pages_in_numbered_order(tmp_path: Path) -> None:

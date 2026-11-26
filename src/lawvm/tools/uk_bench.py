@@ -51,6 +51,7 @@ if TYPE_CHECKING:
 
 import Levenshtein
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -1337,6 +1338,12 @@ def _coerce_effect_row_counts(value: _EffectRowCounts | tuple[Any, ...]) -> _Eff
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _ManifestBenchOutcome:
+    enacted_lens: str
+    withheld_reason: str
+
+
 @dataclass
 class _BenchResult:
     statute_id: str
@@ -1452,6 +1459,11 @@ class _BenchResult:
     duration_s: float = 0.0
     process_maxrss_kb: int = 0
     phase_timings: dict[str, float] = field(default_factory=dict)
+    manifest_outcome: _ManifestBenchOutcome | None = None
+
+    @property
+    def score_withheld(self) -> bool:
+        return self.manifest_outcome is not None and bool(self.manifest_outcome.withheld_reason)
 
 
 # ---------------------------------------------------------------------------
@@ -1838,7 +1850,7 @@ class _BenchRunAccumulator:
             kind: [] for kind in self.replay_adjudication_sample_kinds
         }
 
-    def feed(self, r: _BenchResult, *, include_scores: bool = True) -> None:
+    def feed(self, r: _BenchResult) -> None:
         report_row: _BenchResult | None = None
 
         def _report_row() -> _BenchResult:
@@ -1959,11 +1971,12 @@ class _BenchRunAccumulator:
         self.residual_claim_kind_counts[r.uk_residual_claim_kind or "unknown"] += 1
         self.uk_residual_section_claims_total += r.uk_residual_section_claim_count
 
-        if include_scores and r.bench_status == "OK" and r.n_oracle_eids > 0:
+        if not r.score_withheld and r.bench_status == "OK" and r.n_oracle_eids > 0:
             self.ok_count += 1
 
-            p_score = _bench_primary_score(r, has_commencement=self.has_commencement)
-            self.primary_scores.append(p_score)
+            # History selects the same per-row lens that its score mode describes.
+            # The report's ranking may instead use the unfiltered score throughout.
+            self.primary_scores.append(_bench_primary_score(r, has_commencement=True))
             self.raw_scores.append(r.score)
 
             if r.core_benchmark:
@@ -2016,7 +2029,7 @@ class _BenchRunAccumulator:
             if r.n_effect_rows > 0:
                 self.with_effect_rows_count += 1
 
-        if include_scores and r.replay_score >= 0.0:
+        if not r.score_withheld and r.replay_score >= 0.0:
             self.total_ops += max(r.n_ops, 0)
             if r.core_benchmark:
                 self.core_total_ops += max(r.n_ops, 0)
@@ -4680,7 +4693,10 @@ def _print_report(
         acc = results
     else:
         acc = _BenchRunAccumulator(
-            has_commencement=any(r.commencement_score >= 0.0 for r in results if r.bench_status == "OK" and r.n_oracle_eids > 0),
+            has_commencement=(
+                not any(r.manifest_outcome is not None for r in results)
+                and any(r.commencement_score >= 0.0 for r in results if r.bench_status == "OK" and r.n_oracle_eids > 0)
+            ),
             replay_adjudication_sample_kinds=replay_adjudication_sample_kinds,
             replay_adjudication_sample_limit=replay_adjudication_sample_limit,
         )
@@ -5651,7 +5667,7 @@ def _bench_diagnostic_rows_for_result(result: _BenchResult, label: str) -> list[
                 "rule_id": rule_id,
                 "replay_adjudication_bucket": replay_adjudication_bucket,
                 "blocking": _diagnostic_row_blocking(lane, record),
-                "record": dict(record),
+                "record": to_wire_jsonable(dict(record)),
             }
         )
 
@@ -7055,8 +7071,31 @@ def _load_run(label: str, *, include_diagnostics: bool = True) -> list[_BenchRes
     results = []
     with open(path, encoding="utf-8") as f:
         reader = csv.DictReader(f)
+        has_raw_score_col = "raw_score" in (reader.fieldnames or [])
         for row in reader:
             statute_id = row["statute_id"]
+            n_commenced_eids = int(row.get("n_commenced_eids") or "0")
+            manifest_outcome = None
+            if "manifest_disposition" in row:
+                disposition = row["manifest_disposition"]
+                reason = row["manifest_withheld_reason"]
+                if "manifest_enacted_lens" in row:
+                    lens = row["manifest_enacted_lens"]
+                elif row["bench_status"] != "OK" or int(row["n_oracle_eids"]) == 0:
+                    lens = ""
+                elif has_raw_score_col:
+                    # Earlier manifest CSVs wrote the count but omitted the lens.
+                    lens = "in-force" if n_commenced_eids > 0 else "unfiltered fallback"
+                else:
+                    lens = "unfiltered"
+                if (
+                    disposition not in {"scored", "withheld"}
+                    or reason is None
+                    or bool(reason) != (disposition == "withheld")
+                    or lens not in {"", "in-force", "unfiltered", "unfiltered fallback"}
+                ):
+                    raise ValueError(f"Invalid manifest outcome in {path} for {statute_id}")
+                manifest_outcome = _ManifestBenchOutcome(lens, reason)
             diagnostic_rows = diagnostic_rows_by_statute.get(statute_id, {})
             rs_raw = row.get("replay_score", "")
             replay_score = float(rs_raw) if rs_raw else -1.0
@@ -7108,15 +7147,15 @@ def _load_run(label: str, *, include_diagnostics: bool = True) -> list[_BenchRes
             # 'commencement_score' column does not exist in the CSV — the save/load
             # convention is: score=commencement, raw_score=raw EID score when
             # commencement was active.
-            has_raw_score_col = "raw_score" in (reader.fieldnames or [])
-            if has_raw_score_col:
+            if manifest_outcome is not None and manifest_outcome.enacted_lens != "in-force":
+                # A raw fallback can occupy the CSV's score column.
+                commencement_score = -1.0
+            elif has_raw_score_col:
                 # score column = commencement score; raw_score column = raw EID score
                 commencement_score = float(row["score"])
             else:
                 cs_raw = row.get("commencement_score", "")
                 commencement_score = float(cs_raw) if cs_raw else -1.0
-            n_commenced_raw = row.get("n_commenced_eids", "0")
-            n_commenced_eids = int(n_commenced_raw) if n_commenced_raw else 0
             rcs_raw = row.get("replay_commencement_score", "")
             replay_commencement_score = float(rcs_raw) if rcs_raw else -1.0
             # When raw_score column is present, r.score holds the raw EID score
@@ -7456,6 +7495,7 @@ def _load_run(label: str, *, include_diagnostics: bool = True) -> list[_BenchRes
                     duration_s=duration_s,
                     process_maxrss_kb=process_maxrss_kb,
                     phase_timings=phase_timings,
+                    manifest_outcome=manifest_outcome,
                 )
             )
     return results
@@ -7480,6 +7520,15 @@ def _show_run(
         label,
         include_diagnostics=include_diagnostics,
     )
+    manifest_scores: "dict[str, list[BenchUnitResult]]" = {}
+    if any(r.manifest_outcome is not None for r in results):
+        for r in results:
+            outcome = r.manifest_outcome
+            if outcome is not None and outcome.enacted_lens and not r.score_withheld:
+                manifest_scores.setdefault(outcome.enacted_lens, []).append(
+                    uk_bench_unit_result(r, has_commencement=outcome.enacted_lens == "in-force")
+                )
+        _print_manifest_score_summaries(manifest_scores, label)
     _print_report(
         results,
         label,
@@ -7487,6 +7536,7 @@ def _show_run(
         replay_adjudication_sample_limit=replay_adjudication_sample_limit,
         summary_only=summary_only,
     )
+    _print_saved_manifest_cohort(label, results)
     if phase_timings and not summary_only:
         _print_phase_timing_rows(results)
     score_witness_path = _score_witness_path(label)
@@ -7646,8 +7696,10 @@ def _compare_runs(label_a: str, label_b: str, *, summary_only: bool = False) -> 
 
     results_a = _load_run(label_a, include_diagnostics=False)
     results_b = _load_run(label_b, include_diagnostics=False)
-    score_mode_a = _primary_score_mode(results_a, replay_primary=True)
-    score_mode_b = _primary_score_mode(results_b, replay_primary=True)
+    scored_a = [r for r in results_a if not r.score_withheld]
+    scored_b = [r for r in results_b if not r.score_withheld]
+    score_mode_a = _primary_score_mode(scored_a, replay_primary=True) if scored_a or not results_a else "none"
+    score_mode_b = _primary_score_mode(scored_b, replay_primary=True) if scored_b or not results_b else "none"
     score_witness_path_a = _score_witness_path(label_a)
     score_witness_path_b = _score_witness_path(label_b)
     score_witness_count_a = _count_csv_data_rows(score_witness_path_a)
@@ -7668,15 +7720,19 @@ def _compare_runs(label_a: str, label_b: str, *, summary_only: bool = False) -> 
         ][:5]
         return ", ".join(examples)
 
+    print(f"\n=== UK Bench Compare: {label_a} -> {label_b} ===")
+    print(f"Score mode: {score_mode_a} -> {score_mode_b}")
+    _print_saved_manifest_cohort(label_a, results_a)
+    if label_b != label_a:
+        _print_saved_manifest_cohort(label_b, results_b)
+
     if score_mode_a == "mixed replay/raw" or score_mode_b == "mixed replay/raw":
-        print(f"\n=== UK Bench Compare: {label_a} -> {label_b} ===")
-        print(f"Score mode: {score_mode_a} -> {score_mode_b}")
         if score_mode_a == "mixed replay/raw":
             print(
                 "ERROR: baseline mixes replay-primary rows with fallback raw/"
                 "commencement rows; compare would silently average different score lanes"
             )
-            examples = _missing_replay_examples(results_a)
+            examples = _missing_replay_examples(scored_a)
             if examples:
                 print(f"  Missing baseline replay-primary examples: {examples}")
         if score_mode_b == "mixed replay/raw":
@@ -7684,13 +7740,13 @@ def _compare_runs(label_a: str, label_b: str, *, summary_only: bool = False) -> 
                 "ERROR: current mixes replay-primary rows with fallback raw/"
                 "commencement rows; compare would silently average different score lanes"
             )
-            examples = _missing_replay_examples(results_b)
+            examples = _missing_replay_examples(scored_b)
             if examples:
                 print(f"  Missing current replay-primary examples: {examples}")
         return
 
-    a = _primary_scores(results_a)
-    b = _primary_scores(results_b)
+    a = _primary_scores(scored_a)
+    b = _primary_scores(scored_b)
     common = set(a) & set(b)
     only_a = set(a) - set(b)
     only_b = set(b) - set(a)
@@ -7700,11 +7756,12 @@ def _compare_runs(label_a: str, label_b: str, *, summary_only: bool = False) -> 
 
     avg_a = sum(a[k] for k in common) / len(common) if common else 0
     avg_b = sum(b[k] for k in common) / len(common) if common else 0
+    average_line = f"Average: {avg_a:.1%} -> {avg_b:.1%} ({avg_b - avg_a:+.1%})"
+    if not common and any(r.manifest_outcome is not None for results in (results_a, results_b) for r in results):
+        average_line = "Average unavailable (no common scored statutes)"
     only_label_a = f"{label_a} (left)" if label_a == label_b else label_a
     only_label_b = f"{label_b} (right)" if label_a == label_b else label_b
 
-    print(f"\n=== UK Bench Compare: {label_a} -> {label_b} ===")
-    print(f"Score mode: {score_mode_a} -> {score_mode_b}")
     print(f"Common statutes: {len(common)}")
     print(f"Only in {only_label_a}: {len(only_a)}")
     print(f"Only in {only_label_b}: {len(only_b)}")
@@ -7746,7 +7803,7 @@ def _compare_runs(label_a: str, label_b: str, *, summary_only: bool = False) -> 
             f"replay_adjudications={_sum_field(results_a, 'replay_adjudication_count')}"
             f"->{_sum_field(results_b, 'replay_adjudication_count')}"
         )
-        print(f"Average: {avg_a:.1%} -> {avg_b:.1%} ({avg_b - avg_a:+.1%})")
+        print(average_line)
         print(f"Improved: {len(improved)}, Regressed: {len(regressed)}")
         return
     print(f"Row statuses: {_status_counts(results_a, 'bench_status')} -> {_status_counts(results_b, 'bench_status')}")
@@ -7923,7 +7980,7 @@ def _compare_runs(label_a: str, label_b: str, *, summary_only: bool = False) -> 
         phase_delta_summary = _format_phase_delta_summary(phases_a, phases_b)
         if phase_delta_summary:
             print(f"Phase timing deltas: {phase_delta_summary}")
-    print(f"Average: {avg_a:.1%} -> {avg_b:.1%} ({avg_b - avg_a:+.1%})")
+    print(average_line)
     print(f"Improved: {len(improved)}, Regressed: {len(regressed)}")
 
     if regressed:
@@ -8248,6 +8305,51 @@ def _manifest_enacted_lens(result: _BenchResult, *, do_commencement: bool) -> st
     if not do_commencement:
         return "unfiltered"
     return "in-force" if result.commencement_score >= 0.0 else "unfiltered fallback"
+
+
+def _format_manifest_outcome(result: _BenchResult, outcome: _ManifestBenchOutcome) -> str:
+    lens = outcome.enacted_lens
+    disposition = f"withheld: {outcome.withheld_reason}" if outcome.withheld_reason else "scored"
+    if lens and outcome.withheld_reason:
+        score = _bench_primary_score(result, has_commencement=lens == "in-force")
+        disposition += f" ({lens} enacted EID score {score:.1%})"
+    elif lens:
+        disposition += f" (enacted EIDs: {lens})"
+        if lens == "unfiltered fallback":
+            disposition += f" — {result.commencement_error or 'No comparable in-force provision IDs.'}"
+    return f"  {result.statute_id} [{result.act_type}] {disposition}"
+
+
+def _print_manifest_cohort(mode: str, outcomes: Sequence[tuple[bool, str]]) -> None:
+    withheld = sum(is_withheld for is_withheld, _ in outcomes)
+    print(
+        f"\nUK manifest cohort ({mode}): "
+        f"declared={len(outcomes)} scored={len(outcomes) - withheld} withheld={withheld}"
+    )
+    for _, row in outcomes:
+        print(row)
+
+
+def _print_saved_manifest_cohort(label: str, results: Sequence[_BenchResult]) -> None:
+    outcomes = [
+        (r.score_withheld, _format_manifest_outcome(r, r.manifest_outcome))
+        for r in results if r.manifest_outcome is not None
+    ]
+    if outcomes:
+        _print_manifest_cohort(f"saved run {label}", outcomes)
+
+
+def _print_manifest_score_summaries(
+    scores: "Mapping[str, list[BenchUnitResult]]", label: str,
+) -> None:
+    from lawvm.core.bench_aggregate import render_summary
+
+    for lens in sorted(scores):
+        print(f"Enacted comparison summary ({lens} EIDs)")
+        for line in render_summary(scores[lens], label, jurisdiction="uk"):
+            print(line)
+    if not scores:
+        print("No enacted comparisons were available.")
 
 
 def _effect_bucket(entry: dict[str, object]) -> str:
@@ -9150,27 +9252,20 @@ def main(args) -> None:
                     r, do_replay=do_replay, do_commencement=do_commencement,
                 )
                 enacted_lens = _manifest_enacted_lens(r, do_commencement=do_commencement)
+                r.manifest_outcome = _ManifestBenchOutcome(enacted_lens, manifest_reason)
                 if enacted_lens and not manifest_reason:
                     manifest_results.setdefault(enacted_lens, []).append(
                         uk_bench_unit_result(r, has_commencement=enacted_lens == "in-force")
                     )
-                disposition = f"withheld: {manifest_reason}" if manifest_reason else "scored"
-                if enacted_lens and manifest_reason:
-                    score = _bench_primary_score(r, has_commencement=enacted_lens == "in-force")
-                    disposition += f" ({enacted_lens} enacted EID score {score:.1%})"
-                elif enacted_lens:
-                    disposition += f" (enacted EIDs: {enacted_lens})"
-                if not manifest_reason and enacted_lens == "unfiltered fallback":
-                    detail = r.commencement_error or "No comparable in-force provision IDs."
-                    disposition += f" — {detail}"
+                disposition = _format_manifest_outcome(r, r.manifest_outcome)
                 if not manifest_reason and not do_commencement and not do_replay:
                     capture_error = _effect_feed_rejection_reason(r.effect_feed_observations)
                     if capture_error:
                         disposition += f" — effect feed unavailable: {capture_error}"
-                manifest_outcomes[r.statute_id] = bool(manifest_reason), disposition
+                manifest_outcomes[r.statute_id] = r.score_withheld, disposition
             else:
                 unit_results.append(uk_bench_unit_result(r, has_commencement=do_commencement))
-            acc.feed(r, include_scores=not manifest_reason)
+            acc.feed(r)
             if r.effect_accounting_violation_count:
                 accounting_gate_failures.append(
                     UKEffectAccountingGateFailure(
@@ -9317,12 +9412,7 @@ def main(args) -> None:
         for line in render_summary(unit_results, label, jurisdiction="uk"):
             print(line)
     else:
-        for lens in sorted(manifest_results):
-            print(f"Enacted comparison summary ({lens} EIDs)")
-            for line in render_summary(manifest_results[lens], label, jurisdiction="uk"):
-                print(line)
-        if not manifest_results:
-            print("No enacted comparisons were available.")
+        _print_manifest_score_summaries(manifest_results, label)
 
     if replay_adjudication_sample_kinds:
         _print_report(
@@ -9347,15 +9437,9 @@ def main(args) -> None:
             manifest_mode = "oracle-aligned replay"
         else:
             manifest_mode = "custom replay, oracle alignment disabled"
-        withheld = sum(is_withheld for is_withheld, _ in manifest_outcomes.values())
-        print(
-            f"\nUK manifest cohort ({manifest_mode}): "
-            f"declared={len(corpus)} scored={len(corpus) - withheld} withheld={withheld}"
+        _print_manifest_cohort(
+            manifest_mode, [manifest_outcomes[entry["statute_id"]] for entry in corpus],
         )
-        for entry in corpus:
-            statute_id = entry["statute_id"]
-            _, disposition = manifest_outcomes[statute_id]
-            print(f"  {statute_id} [{entry['type']}] {disposition}")
 
     if require_effect_accounting:
         if accounting_gate_failures:
