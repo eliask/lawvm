@@ -140,6 +140,8 @@ def test_verb_only_repeal_string_does_not_repeal_when_only_regex_residual_exists
 
 def test_verb_only_repeal_fetched_as_text_does_not_repeal(monkeypatch, tmp_path) -> None:
     (tmp_path / "32000R0000_baseline.xhtml").write_text("<dummy/>")
+    amendment = tmp_path / "32000R0001_amendment.xhtml"
+    amendment.write_text("<html><p>Article 1 is repealed.</p></html>")
     monkeypatch.setattr(
         EUReplayPipeline,
         "discover_affecting_acts",
@@ -147,8 +149,8 @@ def test_verb_only_repeal_fetched_as_text_does_not_repeal(monkeypatch, tmp_path)
     )
     monkeypatch.setattr(
         EUReplayPipeline,
-        "fetch_amendment_text",
-        lambda _self, _celex: "Article 1 is repealed.",
+        "_fetch_source",
+        lambda _self, _celex, _role: amendment,
     )
     monkeypatch.setattr(
         "lawvm.eu.pipeline.parse_eu_regulation_ir",

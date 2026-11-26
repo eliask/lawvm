@@ -477,6 +477,7 @@ def test_replay_statute_routes_apply_through_conserved_wrapper(monkeypatch, tmp_
     ):
         return SimpleNamespace(
             timelines="timelines",
+            issues=(),
             absence_admission_context=None,
             required_effect_influence_account=None,
         )
@@ -598,6 +599,7 @@ def test_replay_statute_withholds_same_moment_conflicts_before_apply_and_timelin
         timeline_inputs.append([op.op_id for op in ops])
         return SimpleNamespace(
             timelines="timelines",
+            issues=(),
             absence_admission_context=None,
             required_effect_influence_account=None,
         )
@@ -769,6 +771,7 @@ def test_replay_statute_propagates_partial_adjudications_on_apply_raise(
         "lawvm.eu.pipeline._compile_eu_timelines",
         lambda *a, **kw: SimpleNamespace(
             timelines="timelines",
+            issues=(),
             absence_admission_context=None,
             required_effect_influence_account=None,
         ),

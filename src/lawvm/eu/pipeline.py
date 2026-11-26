@@ -12,7 +12,10 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, cast
+from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile
 
 from lawvm.core.apply_seam import (
     AppliedOp,
@@ -21,6 +24,7 @@ from lawvm.core.apply_seam import (
     apply_op,
     default_phase_local_admission,
 )
+from lawvm.core.archive_safety import ArchiveMemberTooLarge
 from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.filter_result import (
@@ -72,12 +76,14 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.replay_lints import build_text_duplication_findings
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.eu.eu_ordering import order_eu_ops
+from lawvm.eu.fmx4_amendment_grammar import lower_amending_act
 from lawvm.eu.grafter import parse_eu_regulation_ir
 from lawvm.eu.ops_parser import (
     EU_OPS_PARSER_REGEX_RESIDUAL,
     EUOpsParser,
     EUOpsParserDiagnostic,
 )
+from lawvm.eu import cellar
 from lawvm.eu.cellar import NoticeRequest, _request_notice
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.quirks_disposition import QuirksDisposition, coerce_quirks_disposition
@@ -432,6 +438,8 @@ def apply_eu_ops(
     base: IRStatute,
     ops: list[LegalOperation],
     adjudications_out: list[CompileAdjudication] | None = None,
+    *,
+    bound_targets_out: dict[str, LegalAddress] | None = None,
 ) -> IRStatute:
     """Apply compiled LegalOperations to an EU baseline IRStatute.
 
@@ -470,6 +478,7 @@ def apply_eu_ops(
     # explicit flag because the post-apply side-channel audits below run only on
     # a landed write — mirrors SE/EE's ``_*_op_applied`` carrier).
     _eu_op_applied = False
+    bound_target: LegalAddress | None = None
     # The mapped target/action of the op currently being dispatched, surfaced
     # from the materializer so the fold's post-apply audits (which read
     # ``action``/``target`` in their detail payloads, verbatim from the prior
@@ -563,9 +572,10 @@ def apply_eu_ops(
     def _eu_materialize_one(
         before_body: IRNode, op: LegalOperation
     ) -> MaterializeResult[IRNode]:
-        nonlocal body, supplements, applied, skipped, target, action, _eu_op_applied
+        nonlocal body, supplements, applied, skipped, target, action, _eu_op_applied, bound_target
         body = before_body
         _eu_op_applied = False
+        bound_target = None
         target = _map_address(op.target)
         path_steps = list(target.path)
         action = legacy_text_action_value(op)
@@ -588,10 +598,14 @@ def apply_eu_ops(
             skipped += 1
             return MaterializeResult(new_state=body, applied=False)
 
-        def _mark_applied() -> None:
-            nonlocal applied, _eu_op_applied
+        def _mark_applied(path: TreePath, lane: str) -> None:
+            nonlocal applied, _eu_op_applied, bound_target
             applied += 1
             _eu_op_applied = True
+            if bound_targets_out is not None:
+                bound_target = LegalAddress(
+                    path=path, special=target.special, root="supplements" if lane == "supplements" else None,
+                )
 
         # ── Annex compartment-root resolution scope (§5.3 / §7 delta #6). ─────
         # WHICH address root the op targets is a property of the ADDRESS
@@ -790,7 +804,7 @@ def apply_eu_ops(
                 )
             else:
                 body = tree_ops.replace_at(body, found, op.payload)
-            _mark_applied()
+            _mark_applied(found, lane)
 
         elif action == StructuralAction.REPEAL.value:
             # Empty target label ⇒ unresolvable target, not a crash (see the
@@ -823,7 +837,7 @@ def apply_eu_ops(
                 _write_supplements(tree_ops.remove_at(_supplements_container(), found))
             else:
                 body = tree_ops.remove_at(body, found)
-            _mark_applied()
+            _mark_applied(found, lane)
 
         elif action == StructuralAction.INSERT.value:
             if op.payload is None:
@@ -923,7 +937,10 @@ def apply_eu_ops(
                 )
             else:
                 body = tree_ops.insert_sorted(body, resolved_parent_path, op.payload)
-            _mark_applied()
+            _mark_applied(
+                (*resolved_parent_path, (kind_str(op.payload.kind), op.payload.label or "")),
+                parent_lane,
+            )
 
         elif action in ("text_replace", "text_repeal", "renumber"):
             # Not yet supported for EU pipeline. For a RENUMBER, the lowered op
@@ -1055,6 +1072,9 @@ def apply_eu_ops(
         )
         body = applied_result.new_state
         if applied_result.applied:
+            if bound_targets_out is not None:
+                assert bound_target is not None
+                bound_targets_out[op.op_id] = bound_target
             # ``target``/``action`` were set by the materializer's dispatch for
             # this op; the audits read them (and ``pre_op_body``) exactly as the
             # prior inline fold did inside each applied branch.
@@ -1133,6 +1153,7 @@ class EUApplyResult:
     statute: IRStatute
     filter_result: "FilterResult[LegalOperation]"
     conservation_report: "FilterConservationReport"
+    bound_targets: Mapping[str, LegalAddress]
     write_receipts: tuple["WriteReceipt", ...] = ()
 
     def __post_init__(self) -> None:
@@ -1249,10 +1270,12 @@ def apply_eu_ops_conserved(
     adjudications: list[CompileAdjudication] = (
         adjudications_out if adjudications_out is not None else []
     )
+    bound_targets: dict[str, LegalAddress] = {}
     applied_statute = apply_eu_ops(
         base,
         ops_list,
         adjudications_out=adjudications,
+        bound_targets_out=bound_targets,
     )
     # Partition: an op is REJECTED iff its op_id appears on a per-op SKIP
     # adjudication. Post-apply findings (eu_replay_tree_invariant_violation,
@@ -1326,6 +1349,7 @@ def apply_eu_ops_conserved(
         statute=applied_statute,
         filter_result=filter_result,
         conservation_report=assert_filter_result_conservation(ops_list, filter_result),
+        bound_targets=MappingProxyType(bound_targets),
         write_receipts=write_receipts,
     )
 
@@ -1621,6 +1645,11 @@ def _eu_pipeline_diagnostic_from_cellar_row(celex: str, row: dict[str, Any]) -> 
     )
 
 
+def _xhtml_amendment_text(data: bytes) -> str:
+    text = re.sub(r"<[^>]+>", " ", data.decode("utf-8", errors="replace"))
+    return text.replace("&lsquo;", "'").replace("&rsquo;", "'").replace("&nbsp;", " ")
+
+
 class EUReplayPipeline:
     def __init__(self, cache_dir: Path = Path(".cache/eu_replay")):
         self.cache_dir = cache_dir
@@ -1717,14 +1746,14 @@ class EUReplayPipeline:
             return []
 
     def fetch_amendment_text(self, celex: str) -> str:
-        """Fetch the XHTML manifestation of an amending act and extract its amendment text.
+        """Read the legacy XHTML amendment prose."""
+        source = self._fetch_source(celex, "amendment", "xhtml")
+        return _xhtml_amendment_text(source.read_bytes()) if source is not None else ""
 
-        On exception this returns ``""`` and records ``eu_amendment_text_fetch_failed``.
-        That empty string is a failure carrier, not an empty amendment. ``replay_statute``
-        must not turn it into a replayed statute.
-        """
-        from lawvm.eu.cellar import select_manifestation_option, _request_url
-
+    def _fetch_source(
+        self, celex: str, role: str, format_preference: str | tuple[str, ...] = ("fmx4", "xhtml"),
+    ) -> Path | None:
+        """Fetch one advertised English manifestation, preserving its markup."""
         try:
             notice_path = self.cache_dir / f"{celex.replace('/', '_')}_tree.xml"
             if not notice_path.exists():
@@ -1734,40 +1763,49 @@ class EUReplayPipeline:
                 data, _ = _request_notice(notice)
                 notice_path.write_bytes(data)
 
-            amendment_path = self.cache_dir / f"{celex.replace('/', '_')}_amendment.xhtml"
             manifestation_diagnostics: list[dict[str, Any]] = []
-            option = select_manifestation_option(
+            option = cellar.select_manifestation_option(
                 notice_path,
                 language="ENG",
-                manifestation_type="xhtml",
+                manifestation_type=format_preference,
                 diagnostics_out=manifestation_diagnostics,
             )
             for diagnostic in manifestation_diagnostics:
                 self.diagnostics.append(_eu_pipeline_diagnostic_from_cellar_row(celex, diagnostic))
             item_uri = option["items"][0]["uri"]["value"] if option["items"] else option["manifestation_uri"]["value"]
             if not item_uri:
-                raise ValueError(f"No URI found for amendment {celex}")
+                raise ValueError(f"No publication URI found for {celex}")
 
+            fmt = option["manifestation_type"].lower()
             if "/cellar/" in item_uri and "." not in item_uri.split("/")[-1]:
-                item_uri += "?format=xhtml"
+                item_uri += f"?format={fmt}"
 
-            print(f"DEBUG: Fetching amendment from {item_uri}")
-            data, _ = _request_url(item_uri, accept="application/xhtml+xml,text/html")
-            amendment_path.write_bytes(data)
-            text = data.decode("utf-8", errors="replace")
-            text = re.sub(r"<[^>]+>", " ", text)
-            text = text.replace("&lsquo;", "'").replace("&rsquo;", "'").replace("&nbsp;", " ")
-            return text
+            accept = "application/xml,application/zip" if fmt == "fmx4" else "application/xhtml+xml,text/html"
+            data, _ = cellar._request_url(item_uri, accept=accept)
+            if not data.strip():
+                self.diagnostics.append(
+                    EUPipelineDiagnostic(
+                        rule_id="eu_amendment_text_empty",
+                        family="source_pathology",
+                        phase="acquisition",
+                        reason=f"The selected EU {role} manifestation is empty.",
+                        celex=celex,
+                        exception_type="not_applicable",
+                    )
+                )
+                return None
+            source_path = self.cache_dir / f"{celex.replace('/', '_')}_{role}.{fmt}"
+            source_path.write_bytes(data)
+            return source_path
         except Exception as e:
             self._record_diagnostic(
                 rule_id="eu_amendment_text_fetch_failed",
                 celex=celex,
                 phase="acquisition",
-                reason="EU amendment text fetch failed; replay cannot distinguish this from an empty amendment text without the diagnostic",
+                reason=f"Could not fetch the selected EU {role} manifestation: {e}",
                 exc=e,
             )
-            print(f"Error fetching amendment {celex}: {e}")
-            return ""
+            return None
 
     def _record_diagnostic(
         self,
@@ -1794,6 +1832,7 @@ class EUReplayPipeline:
             diagnostic
             for diagnostic in self.diagnostics
             if diagnostic.rule_id in EU_ACQUISITION_FAILURE_RULES
+            or (diagnostic.phase == "extraction" and diagnostic.blocking)
         ]
 
     def _acquired_adjudications(self) -> list[CompileAdjudication]:
@@ -1831,105 +1870,84 @@ class EUReplayPipeline:
             error=f"EU replay acquisition failed: {rule_ids}",
         )
 
-    def compile_ops_for_statute(self, celex: str) -> list[LegalOperation]:
-        """Fetch affecting acts and compile their amendment text into LegalOperations.
-
-        Regex hits stay on the ops as non-executable residuals. This method does
-        not call ``lower_amending_act``: that lowerer needs FMX4 bytes, and this
-        lane only holds tag-stripped text.
-        """
-        try:
-            affecting_acts = self.discover_affecting_acts(celex)
-        except Exception as exc:
-            self._record_diagnostic(
-                rule_id="eu_affecting_discovery_failed",
-                celex=celex,
-                phase="acquisition",
-                reason=(
-                    "EU Cellar affecting-act discovery failed; replay cannot distinguish this "
-                    "from no affecting acts without the diagnostic"
-                ),
-                exc=exc,
-            )
-            affecting_acts = []
-        all_ops: list[LegalOperation] = []
-        self.parser_diagnostics = []
-
-        for act_celex in affecting_acts:
-            diagnostics_before_fetch = len(self.diagnostics)
-            try:
-                text = self.fetch_amendment_text(act_celex)
-            except Exception as exc:
-                self._record_diagnostic(
-                    rule_id="eu_amendment_text_fetch_failed",
+    def _compile_formex(self, data: bytes, act_celex: str, base_celex: str) -> list[LegalOperation]:
+        if cellar.looks_like_zip(data):
+            extracted = cellar.extract_primary_formex_from_zip(data, archive_hint=act_celex)
+            if extracted is None or not extracted.primary_xml:
+                raise BadZipFile("The Formex ZIP has no enacted ACT member.")
+            if sum(member.role == cellar.FormexMemberRole.ACT for member in extracted.occurrences) != 1:
+                raise BadZipFile("The Formex ZIP contains multiple ACT members.")
+            data = extracted.primary_xml
+        lowering = lower_amending_act(data, act_celex, base_celex=base_celex)
+        for diagnostic in lowering.diagnostics:
+            benign = diagnostic.family in {"non_amending_provision", "foreign_target"}
+            self.diagnostics.append(
+                EUPipelineDiagnostic(
+                    rule_id=diagnostic.rule_id,
+                    family=diagnostic.family,
+                    phase="extraction",
+                    reason=diagnostic.reason,
                     celex=act_celex,
-                    phase="acquisition",
-                    reason=(
-                        "EU amendment text fetch failed; replay cannot distinguish this from an "
-                        "empty amendment text without the diagnostic"
-                    ),
-                    exc=exc,
+                    exception_type="not_applicable",
+                    blocking=not benign,
+                    strict_disposition="record" if benign else "block",
+                    detail={"source_excerpt": diagnostic.source_excerpt[:400]}
+                    | ({"target": str(diagnostic.target)} if diagnostic.target is not None else {}),
                 )
-                text = ""
-            if text:
-                ops = self.parser.extract_ops(text)
-                self.parser_diagnostics.extend(
-                    (act_celex, diagnostic)
-                    for diagnostic in getattr(self.parser, "diagnostics", ())
-                )
-                if not ops:
-                    # Nonempty selected source, empty operative list. Do not
-                    # fall through and apply that empty programme as success.
-                    self.diagnostics.append(
-                        EUPipelineDiagnostic(
-                            rule_id="eu_replay_empty_operative_extraction",
-                            family="extraction_gap",
-                            phase="extraction",
-                            reason=(
-                                "EU affecting-act source was nonempty but extraction yielded an empty "
-                                "operative list; replay must not apply that empty programme as a complete statute."
-                            ),
-                            celex=act_celex,
-                            exception_type="not_applicable",
-                            detail={
-                                "source_excerpt": " ".join(text.split())[:400],
-                            },
-                        )
-                    )
-                    continue
-                for op in ops:
-                    # EUOpsParser mints op_ids on a per-CALL counter with no CELEX
-                    # prefix (``eu-compat-{n}-{i}`` / ``corrigenda-{n}``), so two
-                    # affecting acts each restart at 1 and collide. The conserved
-                    # partition (apply_eu_ops_conserved) keys on op_id and rejects
-                    # duplicates, which would block live replay of any base act with
-                    # 2+ affecting acts. discover_affecting_acts returns a SET, so
-                    # act_celex is unique across this loop; prefixing the (per-act
-                    # unique) op_id with it makes the assembled op_id globally unique
-                    # and the accepted/rejected partition provably bijective.
-                    all_ops.append(
+            )
+        return lowering.ops
+
+    def compile_ops_for_statute(self, celex: str) -> list[LegalOperation]:
+        """Compile Formex enacting terms or the advertised legacy XHTML prose."""
+        affecting_acts = self.discover_affecting_acts(celex)
+        self.parser_diagnostics = []
+        all_ops: list[LegalOperation] = []
+        for act_celex in affecting_acts:
+            source = self._fetch_source(act_celex, "amendment")
+            if source is None:
+                continue
+            try:
+                data = source.read_bytes()
+                if source.suffix == ".fmx4":
+                    ops = self._compile_formex(data, act_celex, celex)
+                    excerpt = data[:400].decode("utf-8", errors="replace")
+                else:
+                    prose = _xhtml_amendment_text(data)
+                    ops = [
                         replace(
                             op,
                             op_id=f"{act_celex}-{op.op_id}",
                             source=OperationSource(statute_id=act_celex),
                         )
+                        for op in self.parser.extract_ops(prose)
+                    ]
+                    self.parser_diagnostics.extend(
+                        (act_celex, diagnostic) for diagnostic in self.parser.diagnostics
                     )
+                    excerpt = " ".join(prose.split())[:400]
+            except (ArchiveMemberTooLarge, BadZipFile, OSError) as exc:
+                self._record_diagnostic(
+                    rule_id="eu_amendment_text_fetch_failed",
+                    celex=act_celex,
+                    phase="acquisition",
+                    reason=f"Could not read the selected EU amendment manifestation: {exc}",
+                    exc=exc,
+                )
+                continue
+            if ops:
+                all_ops.extend(ops)
             else:
-                if len(self.diagnostics) == diagnostics_before_fetch:
-                    self.diagnostics.append(
-                        EUPipelineDiagnostic(
-                            rule_id="eu_amendment_text_empty",
-                            family="source_pathology",
-                            phase="acquisition",
-                            reason=(
-                                "EU affecting act produced empty amendment text; replay cannot treat the "
-                                "discovered source lane as if it had no operative content."
-                            ),
-                            celex=act_celex,
-                            exception_type="not_applicable",
-                        )
+                self.diagnostics.append(
+                    EUPipelineDiagnostic(
+                        rule_id="eu_replay_empty_operative_extraction",
+                        family="extraction_gap",
+                        phase="extraction",
+                        reason="The selected EU affecting act yielded no operative operations.",
+                        celex=act_celex,
+                        exception_type="not_applicable",
+                        detail={"source_excerpt": excerpt},
                     )
-
+                )
         return all_ops
 
     def replay_statute(
@@ -1941,73 +1959,39 @@ class EUReplayPipeline:
             TimelineCheckedTransitionHistoryInputAccount | None
         ) = None,
     ) -> EUReplayResult:
-        """Parse baseline, compile ops, apply them, and build timelines.
-
-        Returns an EUReplayResult with:
-          - baseline: the parsed base statute (unamended)
-          - ops: the ordered LegalOperations from affecting acts
-          - replayed: the statute after applying typed ops, or None when
-            discovery or fetch failed, a nonempty affecting-act source
-            yielded no operative operations, or every compiled op was a
-            verb-regex residual
-          - timelines: compiled ProvisionTimelines for PIT queries
-          - error: set for acquisition failure, apply failure, and a
-            residual-only programme (``eu_replay_regex_residual_non_executable``)
-
-        ``lower_amending_act`` is not called. This lane does not hold FMX4
-        bytes, so that lowerer is not the executable path here. Verb-regex
-        ops stay residuals: ``apply_eu_ops`` refuses them, and a programme
-        that contains only those residuals is not a successful replay.
-        """
+        """Graft the enacted source, compile affecting acts and materialize timelines."""
         self.diagnostics = []
         self.parser_diagnostics = []
-        baseline_path = self.cache_dir / f"{celex.replace('/', '_')}_baseline.xhtml"
-        if not baseline_path.exists():
+        stem = celex.replace("/", "_")
+        baseline_path = next(
+            (path for fmt in ("fmx4", "xhtml")
+             if (path := self.cache_dir / f"{stem}_baseline.{fmt}").exists()),
+            None,
+        )
+        if baseline_path is None:
+            baseline_path = self._fetch_source(celex, "baseline")
+
+        baseline = IRStatute(statute_id=celex, title="", body=IRNode(kind=IRNodeKind.BODY))
+        if baseline_path is not None:
             try:
-                baseline_text = self.fetch_amendment_text(celex)
-            except Exception as exc:
+                baseline = parse_eu_regulation_ir(baseline_path, celex=celex)
+            except (ArchiveMemberTooLarge, BadZipFile, OSError, ParseError, ValueError) as exc:
                 self._record_diagnostic(
                     rule_id="eu_amendment_text_fetch_failed",
                     celex=celex,
                     phase="acquisition",
-                    reason=(
-                        "EU amendment text fetch failed; replay cannot distinguish this from an "
-                        "empty amendment text without the diagnostic"
-                    ),
+                    reason=f"Could not graft the selected EU baseline: {exc}",
                     exc=exc,
                 )
-                baseline_text = ""
-            if self._acquisition_failures() or not baseline_text.strip():
-                if not self._acquisition_failures():
-                    self.diagnostics.append(
-                        EUPipelineDiagnostic(
-                            rule_id="eu_amendment_text_empty",
-                            family="source_pathology",
-                            phase="acquisition",
-                            reason=(
-                                "EU baseline fetch produced empty text; replay cannot treat that "
-                                "as a parsed unamended statute."
-                            ),
-                            celex=celex,
-                            exception_type="not_applicable",
-                        )
-                    )
-                shell = IRStatute(
-                    statute_id=celex,
-                    title="",
-                    body=IRNode(kind=IRNodeKind.BODY),
-                )
-                return self._blocked_acquisition_result(
-                    celex=celex,
-                    baseline=shell,
-                    ops=[],
-                    cutoff_date=cutoff_date,
-                    temporal_events=temporal_events,
-                    adjudications=self._acquired_adjudications(),
-                )
-            baseline_path.write_text(baseline_text)
-
-        baseline = parse_eu_regulation_ir(baseline_path, celex=celex)
+        if self._acquisition_failures():
+            return self._blocked_acquisition_result(
+                celex=celex,
+                baseline=baseline,
+                ops=[],
+                cutoff_date=cutoff_date,
+                temporal_events=temporal_events,
+                adjudications=self._acquired_adjudications(),
+            )
 
         compiled_ops = self.compile_ops_for_statute(celex)
         adjudications = self._acquired_adjudications()
@@ -2151,10 +2135,32 @@ class EUReplayPipeline:
         # Compile timelines and materialize PIT
         compiled_timelines = _compile_eu_timelines(
             baseline,
-            ops,
+            [replace(op, target=apply_result.bound_targets[op.op_id]) for op in ops],
             temporal_events=temporal_events,
             checked_transition_history_input=checked_transition_history_input,
         )
+        undated = [issue for issue in compiled_timelines.issues if issue.kind == "missing_operation_date"]
+        adjudications.extend(
+            CompileAdjudication(
+                kind=issue.kind,
+                message=f"No application date is established for the amendment to {issue.address}.",
+                source_statute=issue.source_statute,
+                phase="timeline",
+                blocking=True,
+            )
+            for issue in undated
+        )
+        if cutoff_date is not None and undated:
+            return EUReplayResult(
+                celex=celex,
+                baseline=baseline,
+                ops=ops,
+                cutoff_date=cutoff_date,
+                adjudications=adjudications,
+                temporal_events=temporal_events,
+                apply_filter_result=apply_filter_result,
+                error="EU replay cannot answer a dated query without the amending operations' application dates.",
+            )
         timelines_value = compiled_timelines.timelines
         absence_admission_context = compiled_timelines.absence_admission_context
         timelines = (

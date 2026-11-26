@@ -33,11 +33,13 @@ def test_two_verb_regex_acts_are_not_a_successful_replay(monkeypatch, tmp_path) 
         lambda _self, _celex: list(_ACTS),
     )
 
-    def fetch(_self, celex: str) -> str:
+    def fetch(_self, celex: str, role: str):
         assert celex in _ACTS
-        return "Article 1 is repealed." if celex == _ACTS[0] else "Article 2 is replaced."
+        path = tmp_path / f"{celex}.xhtml"
+        path.write_text("Article 1 is repealed." if celex == _ACTS[0] else "Article 2 is replaced.")
+        return path
 
-    monkeypatch.setattr(EUReplayPipeline, "fetch_amendment_text", fetch)
+    monkeypatch.setattr(EUReplayPipeline, "_fetch_source", fetch)
     monkeypatch.setattr(
         "lawvm.eu.pipeline.parse_eu_regulation_ir",
         lambda _path, celex: _article_statute(),

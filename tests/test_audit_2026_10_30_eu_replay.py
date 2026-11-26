@@ -32,7 +32,16 @@ def _prepare(monkeypatch, tmp_path, *, acts: list[str], fetch) -> None:
         "discover_affecting_acts",
         lambda _self, _celex: list(acts),
     )
-    monkeypatch.setattr(EUReplayPipeline, "fetch_amendment_text", fetch)
+    monkeypatch.setattr("lawvm.eu.pipeline._request_notice", lambda _notice: (b"<notice/>", {}))
+    monkeypatch.setattr(
+        "lawvm.eu.cellar.select_manifestation_option",
+        lambda *args, **kwargs: {
+            "manifestation_type": "xhtml",
+            "items": [],
+            "manifestation_uri": {"value": "https://offline.local/amendment.xhtml"},
+        },
+    )
+    monkeypatch.setattr("lawvm.eu.cellar._request_url", lambda url, accept: (fetch().encode(), {}))
     monkeypatch.setattr(
         "lawvm.eu.pipeline.parse_eu_regulation_ir",
         lambda _path, celex: _article_statute(),
@@ -57,7 +66,7 @@ def _forbid_apply(monkeypatch) -> None:
 
 
 def test_unavailable_affecting_act_is_not_a_complete_replay(monkeypatch, tmp_path) -> None:
-    def fail_fetch(_self, _celex):
+    def fail_fetch():
         raise RuntimeError("cellar down")
 
     _prepare(monkeypatch, tmp_path, acts=[_ACT], fetch=fail_fetch)
@@ -80,7 +89,7 @@ def test_unavailable_affecting_act_is_not_a_complete_replay(monkeypatch, tmp_pat
 
 
 def test_empty_fetch_is_not_a_complete_replay(monkeypatch, tmp_path) -> None:
-    _prepare(monkeypatch, tmp_path, acts=[_ACT], fetch=lambda _self, _celex: "")
+    _prepare(monkeypatch, tmp_path, acts=[_ACT], fetch=lambda: "")
     _forbid_apply(monkeypatch)
 
     result = EUReplayPipeline(cache_dir=tmp_path).replay_statute(_CELEX)
@@ -97,7 +106,7 @@ def test_nonempty_source_with_empty_operative_list_is_not_a_complete_replay(
     monkeypatch, tmp_path
 ) -> None:
     source = "This Regulation concerns administrative cooperation and enters into force today."
-    _prepare(monkeypatch, tmp_path, acts=[_ACT], fetch=lambda _self, _celex: source)
+    _prepare(monkeypatch, tmp_path, acts=[_ACT], fetch=lambda: source)
     _forbid_apply(monkeypatch)
 
     result = EUReplayPipeline(cache_dir=tmp_path).replay_statute(_CELEX)
@@ -123,7 +132,7 @@ def test_unsupported_verb_with_no_ops_is_not_a_complete_replay(monkeypatch, tmp_
         monkeypatch,
         tmp_path,
         acts=[_ACT],
-        fetch=lambda _self, _celex: "Article 1 shall expire.",
+        fetch=lambda: "Article 1 shall expire.",
     )
     _forbid_apply(monkeypatch)
 
@@ -169,7 +178,7 @@ def test_regex_residual_only_is_not_a_successful_replay(monkeypatch, tmp_path) -
         monkeypatch,
         tmp_path,
         acts=[_ACT],
-        fetch=lambda _self, _celex: "Article 1 is repealed.",
+        fetch=lambda: "Article 1 is repealed.",
     )
 
     result = EUReplayPipeline(cache_dir=tmp_path).replay_statute(_CELEX)
@@ -190,7 +199,7 @@ def test_regex_residual_only_is_not_a_successful_replay(monkeypatch, tmp_path) -
 
 
 def test_no_affecting_acts_still_reconstructs_the_baseline(monkeypatch, tmp_path, capsys) -> None:
-    _prepare(monkeypatch, tmp_path, acts=[], fetch=lambda _self, _celex: "unused")
+    _prepare(monkeypatch, tmp_path, acts=[], fetch=lambda: "unused")
 
     result = EUReplayPipeline(cache_dir=tmp_path).replay_statute(_CELEX)
 

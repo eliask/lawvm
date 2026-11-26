@@ -14,31 +14,15 @@ from lawvm.tools.eu_replay import main as eu_replay_main
 import lawvm.eu.cellar as eu_cellar
 import lawvm.eu.pipeline as eu_pipeline
 
-_BASELINE_XHTML = """\
-<html><body>
-  <p class="oj-ti-art">Article 1</p>
-  <p>Article 1 baseline text.</p>
-  <p class="oj-ti-art">Article 2</p>
-  <p>Article 2 baseline text.</p>
-</body></html>
+_BASELINE_FORMEX = b"""<ACT><TITLE><TI>Offline replay example</TI></TITLE>
+  <ENACTING.TERMS>
+    <DIVISION><TITLE><TI>CHAPTER I</TI><STI>General provisions</STI></TITLE>
+      <ARTICLE><TI.ART>Article 1</TI.ART><P>Article 1 baseline text.</P></ARTICLE>
+      <ARTICLE><TI.ART>Article 2</TI.ART><P>Article 2 baseline text.</P></ARTICLE>
+    </DIVISION>
+  </ENACTING.TERMS>
+</ACT>
 """
-
-_AMENDMENT_XHTML = """\
-<html><body>
-  <p class="oj-ti-art">Article 1</p>
-  <p>Article 1 amendment text.</p>
-</body></html>
-"""
-
-_DISCOVERY_XML = """\
-<TREE>
-  <AMENDED_BY_WORK>
-    <URI><IDENTIFIER>32016R0679M1</IDENTIFIER></URI>
-  </AMENDED_BY_WORK>
-  <AMENDED_BY_WORK>
-    <URI><IDENTIFIER>32016R0679M1</IDENTIFIER></URI>
-  </AMENDED_BY_WORK>
-</TREE>"""
 
 _VALID_FORMATS = ("text", "json", "markdown")
 
@@ -127,56 +111,30 @@ def _validate_text_output(raw: str) -> None:
             raise AssertionError("text output missing Kinds section")
 
 
-class _NoopEUOpsParser:
-    """Offline-safe parser that intentionally emits no ops."""
-
-    def __init__(self, *_args: object, **_kwargs: object) -> None:
-        pass
-
-    def extract_ops(self, _text: str) -> list[dict[str, Any]]:
-        return []
-
-
-def _celex_from_notice_path(path: Path) -> str:
-    stem = path.stem
-    if stem.endswith("_tree"):
-        return stem[:-5]
-    if stem.endswith("_baseline"):
-        return stem[:-9]
-    return stem
+def _manifestation_notice(celex: str, formats: tuple[str, ...], relations: str = "") -> bytes:
+    urls = {fmt: f"https://offline.local/{celex}.{fmt}" for fmt in formats}
+    links = "".join(
+        f"<EXPRESSION_MANIFESTED_BY_MANIFESTATION><URI><VALUE>{url}</VALUE></URI>"
+        "</EXPRESSION_MANIFESTED_BY_MANIFESTATION>"
+        for url in urls.values()
+    )
+    manifestations = "".join(
+        f'<MANIFESTATION manifestation-type="{fmt}"><URI><VALUE>{url}</VALUE></URI></MANIFESTATION>'
+        for fmt, url in urls.items()
+    )
+    return (
+        f"<TREE>{relations}<EXPRESSION><LANG>eng</LANG>{links}</EXPRESSION>{manifestations}</TREE>"
+    ).encode()
 
 
 def _fake_request_notice(notice: Any) -> tuple[bytes, dict[str, Any]]:
-    if notice.celex == "32016R0679":
-        return _DISCOVERY_XML.encode("utf-8"), {"offline": True}
-    return _BASELINE_XHTML.encode("utf-8"), {"offline": True}
-
-
-def _fake_select_manifestation_option(
-    _path: Path,
-    language: str,
-    manifestation_type: str,
-    **_kwargs: object,
-) -> dict[str, Any]:
-    if language != "ENG":
-        raise ValueError(f"Expected ENG manifestation language, got {language}")
-    if manifestation_type != "xhtml":
-        raise ValueError(f"Expected xhtml manifestation, got {manifestation_type}")
-
-    celex = _celex_from_notice_path(_path)
-    url = f"https://offline.local/{celex}.xhtml"
-    return {
-        "items": [{"uri": {"value": url}}],
-        "manifestation_uri": {"value": url},
-    }
+    return _manifestation_notice(notice.celex, ("fmx4",)), {"offline": True}
 
 
 def _fake_request_url(url: str, accept: str | None = None) -> tuple[bytes, dict[str, Any]]:
-    if "32016R0679M1" in url:
-        return _AMENDMENT_XHTML.encode("utf-8"), {"offline": True}
-    if "32016R0679" in url:
-        return _BASELINE_XHTML.encode("utf-8"), {"offline": True}
-    raise ValueError(f"unexpected offline URL: {url}")
+    if not url.startswith("https://offline.local/") or not url.endswith(".fmx4"):
+        raise ValueError(f"unexpected offline URL: {url}")
+    return _BASELINE_FORMEX, {"offline": True}
 
 
 def _validate_payload(payload: dict[str, Any]) -> None:
@@ -230,17 +188,13 @@ def _run_eu_replay_capture(
         raise ValueError(f"unsupported output format: {output_format!r}")
 
     old_request_notice = eu_pipeline._request_notice
-    old_select_manifestation_option = eu_cellar.select_manifestation_option
     old_request_url = eu_cellar._request_url
-    old_ops_parser = eu_pipeline.EUOpsParser
     pipeline_patch = cast(Any, eu_pipeline)
     cellar_patch = cast(Any, eu_cellar)
 
     try:
         pipeline_patch._request_notice = _fake_request_notice
-        cellar_patch.select_manifestation_option = _fake_select_manifestation_option
         cellar_patch._request_url = _fake_request_url
-        pipeline_patch.EUOpsParser = _NoopEUOpsParser
 
         args = argparse.Namespace(
             command="eu-replay",
@@ -256,9 +210,7 @@ def _run_eu_replay_capture(
         return capture.getvalue()
     finally:
         pipeline_patch._request_notice = old_request_notice
-        cellar_patch.select_manifestation_option = old_select_manifestation_option
         cellar_patch._request_url = old_request_url
-        pipeline_patch.EUOpsParser = old_ops_parser
 
 
 def run_offline_smoke(

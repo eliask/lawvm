@@ -33,15 +33,19 @@ class _StubParser:
         return [_colliding_op(text)]
 
 
-def test_compile_ops_for_statute_prefixes_opids_with_affecting_celex(monkeypatch) -> None:
+def test_compile_ops_for_statute_prefixes_opids_with_affecting_celex(monkeypatch, tmp_path) -> None:
     pipe = EUReplayPipeline.__new__(EUReplayPipeline)
     pipe.diagnostics = []
     pipe.parser_diagnostics = []
     object.__setattr__(pipe, "parser", _StubParser())
     # Two distinct affecting acts, each yielding the same raw op_id "eu-compat-1-0".
     monkeypatch.setattr(pipe, "discover_affecting_acts", lambda celex: ["32001R0001", "32002R0002"])
-    # fetch_amendment_text returns the section label the stub parser targets.
-    monkeypatch.setattr(pipe, "fetch_amendment_text", lambda celex: "1" if celex == "32001R0001" else "2")
+    def source(celex: str, role: str):
+        path = tmp_path / f"{celex}.xhtml"
+        path.write_text("1" if celex == "32001R0001" else "2")
+        return path
+
+    monkeypatch.setattr(pipe, "_fetch_source", source)
 
     ops = pipe.compile_ops_for_statute("32000R0000")
 

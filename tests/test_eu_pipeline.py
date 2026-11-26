@@ -114,6 +114,7 @@ def test_fetch_amendment_text_strips_html_and_entities(monkeypatch, tmp_path) ->
         assert language == "ENG"
         assert manifestation_type == "xhtml"
         return {
+            "manifestation_type": "xhtml",
             "items": [{"uri": {"value": "http://example.com/eu.xhtml"}}],
             "manifestation_uri": {"value": "http://example.com/fallback.xhtml"},
         }
@@ -173,9 +174,20 @@ def test_compile_ops_records_empty_affecting_act_text(monkeypatch, tmp_path) -> 
         lambda _self, celex: ["32000R0001"],
     )
     monkeypatch.setattr(
-        EUReplayPipeline,
-        "fetch_amendment_text",
-        lambda _self, celex: "",
+        "lawvm.eu.pipeline._request_notice",
+        lambda notice: (b"<tree/>", {}),
+    )
+    monkeypatch.setattr(
+        "lawvm.eu.cellar.select_manifestation_option",
+        lambda *args, **kwargs: {
+            "manifestation_type": "xhtml",
+            "items": [],
+            "manifestation_uri": {"value": "https://offline.local/amender.xhtml"},
+        },
+    )
+    monkeypatch.setattr(
+        "lawvm.eu.cellar._request_url",
+        lambda url, accept: (b"", {}),
     )
 
     ops = pipeline.compile_ops_for_statute("32000R0000")
@@ -202,7 +214,7 @@ def test_compile_ops_does_not_duplicate_empty_text_after_fetch_failure(monkeypat
         lambda _self, celex: ["32000R0001"],
     )
 
-    def fake_fetch_amendment_text(self: EUReplayPipeline, celex: str) -> str:
+    def fake_fetch_source(self: EUReplayPipeline, celex: str, role: str) -> None:
         self._record_diagnostic(
             rule_id="eu_amendment_text_fetch_failed",
             celex=celex,
@@ -210,9 +222,9 @@ def test_compile_ops_does_not_duplicate_empty_text_after_fetch_failure(monkeypat
             reason="simulated fetch failure",
             exc=RuntimeError("network down"),
         )
-        return ""
+        return None
 
-    monkeypatch.setattr(EUReplayPipeline, "fetch_amendment_text", fake_fetch_amendment_text)
+    monkeypatch.setattr(EUReplayPipeline, "_fetch_source", fake_fetch_source)
 
     ops = pipeline.compile_ops_for_statute("32000R0000")
 
@@ -762,6 +774,7 @@ def test_replay_statute_collects_eu_adjudications(monkeypatch, tmp_path) -> None
     ):
         return SimpleNamespace(
             timelines="timelines",
+            issues=(),
             absence_admission_context=None,
             required_effect_influence_account=None,
         )
@@ -814,6 +827,7 @@ def test_replay_statute_projects_pipeline_diagnostics_to_adjudications(monkeypat
     ):
         return SimpleNamespace(
             timelines="timelines",
+            issues=(),
             absence_admission_context=None,
             required_effect_influence_account=None,
         )
@@ -903,9 +917,11 @@ def test_replay_statute_projects_parser_diagnostics_to_adjudications(monkeypatch
         assert celex == "32000R0000"
         return ["32000R0001"]
 
-    def fake_fetch_amendment_text(self: EUReplayPipeline, celex: str):
+    def fake_fetch_source(self: EUReplayPipeline, celex: str, role: str):
         assert celex == "32000R0001"
-        return "The first sentence is replaced by the following text."
+        path = self.cache_dir / "amendment.xhtml"
+        path.write_text("The first sentence is replaced by the following text.")
+        return path
 
     def fake_parse_eu_regulation_ir(_path: object, celex: str) -> IRStatute:
         assert celex == "32000R0000"
@@ -917,6 +933,7 @@ def test_replay_statute_projects_parser_diagnostics_to_adjudications(monkeypatch
         assert ops == []
         return SimpleNamespace(
             timelines="timelines",
+            issues=(),
             absence_admission_context=None,
             required_effect_influence_account=None,
         )
@@ -925,7 +942,7 @@ def test_replay_statute_projects_parser_diagnostics_to_adjudications(monkeypatch
         return base
 
     monkeypatch.setattr(EUReplayPipeline, "discover_affecting_acts", fake_discover_affecting_acts)
-    monkeypatch.setattr(EUReplayPipeline, "fetch_amendment_text", fake_fetch_amendment_text)
+    monkeypatch.setattr(EUReplayPipeline, "_fetch_source", fake_fetch_source)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
     monkeypatch.setattr("lawvm.eu.pipeline._compile_eu_timelines", fake_compile_timelines)
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", fake_materialize_pit)
@@ -954,9 +971,11 @@ def test_replay_statute_projects_unsupported_parser_action_to_adjudications(monk
         assert celex == "32000R0000"
         return ["32000R0001"]
 
-    def fake_fetch_amendment_text(self: EUReplayPipeline, celex: str):
+    def fake_fetch_source(self: EUReplayPipeline, celex: str, role: str):
         assert celex == "32000R0001"
-        return "Article 4 is renumbered as Article 5."
+        path = self.cache_dir / "amendment.xhtml"
+        path.write_text("Article 4 is renumbered as Article 5.")
+        return path
 
     def fake_parse_eu_regulation_ir(_path: object, celex: str) -> IRStatute:
         assert celex == "32000R0000"
@@ -968,6 +987,7 @@ def test_replay_statute_projects_unsupported_parser_action_to_adjudications(monk
         assert ops == []
         return SimpleNamespace(
             timelines="timelines",
+            issues=(),
             absence_admission_context=None,
             required_effect_influence_account=None,
         )
@@ -976,7 +996,7 @@ def test_replay_statute_projects_unsupported_parser_action_to_adjudications(monk
         return base
 
     monkeypatch.setattr(EUReplayPipeline, "discover_affecting_acts", fake_discover_affecting_acts)
-    monkeypatch.setattr(EUReplayPipeline, "fetch_amendment_text", fake_fetch_amendment_text)
+    monkeypatch.setattr(EUReplayPipeline, "_fetch_source", fake_fetch_source)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
     monkeypatch.setattr("lawvm.eu.pipeline._compile_eu_timelines", fake_compile_timelines)
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", fake_materialize_pit)
@@ -1006,9 +1026,11 @@ def test_replay_statute_projects_unknown_operative_parser_segment_to_adjudicatio
         assert celex == "32000R0000"
         return ["32000R0001"]
 
-    def fake_fetch_amendment_text(self: EUReplayPipeline, celex: str):
+    def fake_fetch_source(self: EUReplayPipeline, celex: str, role: str):
         assert celex == "32000R0001"
-        return "Article 4 is modified as follows."
+        path = self.cache_dir / "amendment.xhtml"
+        path.write_text("Article 4 is modified as follows.")
+        return path
 
     def fake_parse_eu_regulation_ir(_path: object, celex: str) -> IRStatute:
         assert celex == "32000R0000"
@@ -1020,6 +1042,7 @@ def test_replay_statute_projects_unknown_operative_parser_segment_to_adjudicatio
         assert ops == []
         return SimpleNamespace(
             timelines="timelines",
+            issues=(),
             absence_admission_context=None,
             required_effect_influence_account=None,
         )
@@ -1028,7 +1051,7 @@ def test_replay_statute_projects_unknown_operative_parser_segment_to_adjudicatio
         return base
 
     monkeypatch.setattr(EUReplayPipeline, "discover_affecting_acts", fake_discover_affecting_acts)
-    monkeypatch.setattr(EUReplayPipeline, "fetch_amendment_text", fake_fetch_amendment_text)
+    monkeypatch.setattr(EUReplayPipeline, "_fetch_source", fake_fetch_source)
     monkeypatch.setattr("lawvm.eu.pipeline.parse_eu_regulation_ir", fake_parse_eu_regulation_ir)
     monkeypatch.setattr("lawvm.eu.pipeline._compile_eu_timelines", fake_compile_timelines)
     monkeypatch.setattr("lawvm.eu.pipeline.materialize_pit", fake_materialize_pit)
@@ -1140,6 +1163,7 @@ def test_replay_statute_collects_text_duplication_adjudications(monkeypatch, tmp
     ):
         return SimpleNamespace(
             timelines="timelines",
+            issues=(),
             absence_admission_context=None,
             required_effect_influence_account=None,
         )
@@ -1208,6 +1232,7 @@ def test_replay_statute_collects_apply_step_and_phase_duplication_adjudications(
     ):
         return SimpleNamespace(
             timelines="timelines",
+            issues=(),
             absence_admission_context=None,
             required_effect_influence_account=None,
         )
@@ -1267,6 +1292,7 @@ def test_replay_statute_threads_temporal_events_into_compile_timelines(
         seen["temporal_events"] = temporal_events
         return SimpleNamespace(
             timelines="timelines",
+            issues=(),
             absence_admission_context=None,
             required_effect_influence_account=None,
         )

@@ -3936,6 +3936,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # generic tooling.
     "scripts/us_bench.py": ("us_federal",),
     "scripts/test_shard.py": ("tools_audit_release",),
+    "scripts/eu_replay_smoke_check.py": ("eu",),
     "scripts/import_poland_eli.py": ("poland",),
     "scripts/acquire_poland_source_stack.py": ("poland",),
     "scripts/census_poland_sources.py": ("poland",),

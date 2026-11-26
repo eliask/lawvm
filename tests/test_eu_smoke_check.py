@@ -1,8 +1,15 @@
 from pathlib import Path
+from argparse import Namespace
 from types import SimpleNamespace
 import importlib.util
+import json
 import sys
 import pytest
+
+from lawvm.core.ir import LegalAddress
+from lawvm.core.temporal import TemporalEvent, TemporalOperationSelector, TemporalScope
+from lawvm.eu import cellar, pipeline
+from lawvm.tools import eu_replay
 
 def _load_smoke_module():
     module_path = Path(__file__).resolve().parents[1] / "scripts" / "eu_replay_smoke_check.py"
@@ -466,6 +473,7 @@ def test_run_offline_smoke_returns_expected_contract(tmp_path) -> None:
 
     assert payload["celex"] == "32016R0679"
     assert payload["ops"] == 0
+    assert payload["timelines"] == 4
     assert payload["adjudications"] >= 0
     assert "adjudication_kinds" in payload
     assert set(payload.keys()) >= {
@@ -476,6 +484,196 @@ def test_run_offline_smoke_returns_expected_contract(tmp_path) -> None:
         "text_duplication_phases",
         "adjudications_data",
     }
+
+
+_BASE = "32016R0044"
+_AMENDER = "32017R0001"
+_REPLACEMENT_FORMEX = b"""<ACT><ENACTING.TERMS>
+  <ARTICLE><TI.ART>Article 1</TI.ART><ALINEA>
+    <P>Article 2 of Regulation (EU) 2016/44 is replaced by the following:</P>
+    <QUOT.S><P>Replacement text for Article 2.</P></QUOT.S>
+  </ALINEA></ARTICLE>
+</ENACTING.TERMS></ACT>"""
+_CORRIGENDUM_XHTML = b"<html><body><p>Article 2 is replaced.</p></body></html>"
+
+
+def _offline_cellar(
+    monkeypatch, base, base_payload, *, amender=_AMENDER, amender_payload=None, formats=("xhtml", "fmx4"),
+):
+    smoke = _load_smoke_module()
+    relations = (
+        f"<AMENDED_BY_WORK><URI><IDENTIFIER>{amender}</IDENTIFIER></URI></AMENDED_BY_WORK>"
+        if amender_payload is not None else ""
+    )
+
+    def notice(request):
+        return smoke._manifestation_notice(
+            request.celex, formats, relations if request.celex == base else "",
+        ), {}
+
+    fetched = []
+
+    def fetch(url, *, accept):
+        celex, fmt = url.rsplit("/", 1)[-1].split(".")
+        assert fmt == formats[-1]
+        fetched.append((celex, fmt))
+        assert celex in {base, amender}
+        return (base_payload if celex == base else amender_payload), {}
+
+    monkeypatch.setattr(pipeline, "_request_notice", notice)
+    monkeypatch.setattr(cellar, "_request_url", fetch)
+    return fetched
+
+
+def _run_replay_cli(celex, cache_dir, *, pit_date=None):
+    eu_replay.main(Namespace(celex=celex, cache_dir=str(cache_dir), format="json", pit_date=pit_date))
+
+
+def test_formex_amender_reaches_cli_and_dated_replay(monkeypatch, tmp_path, capsys) -> None:
+    smoke = _load_smoke_module()
+    fetched = _offline_cellar(monkeypatch, _BASE, smoke._BASELINE_FORMEX, amender_payload=_REPLACEMENT_FORMEX)
+    _run_replay_cli(_BASE, tmp_path)
+    payload = json.loads(capsys.readouterr().out)
+    assert fetched == [(_BASE, "fmx4"), (_AMENDER, "fmx4")]
+    assert payload["ops"] == 1
+    assert payload["adjudication_kinds"] == {"missing_operation_date": 1}
+    with pytest.raises(RuntimeError, match="cannot answer a dated query"):
+        _run_replay_cli(_BASE, tmp_path, pit_date="2017-02-01")
+
+    event = TemporalEvent(
+        event_id="application",
+        kind="commence",
+        scope=TemporalScope(target_statute=_BASE),
+        target_operation=TemporalOperationSelector(
+            source_statute=_AMENDER, operation_id=f"{_AMENDER}-1",
+        ),
+        effective="2017-02-01",
+    )
+    replay = pipeline.EUReplayPipeline(cache_dir=tmp_path)
+    for date, expected in [
+        ("2017-01-31", "Article 2 baseline text."),
+        ("2017-02-01", "Replacement text for Article 2."),
+    ]:
+        result = replay.replay_statute(_BASE, cutoff_date=date, temporal_events=(event,))
+        assert result.error is None
+        assert result.replayed is not None
+        chapter = result.replayed.body.children[0]
+        assert chapter.label == "CHAPTER I"
+        assert [(article.label, article.text) for article in chapter.children] == [
+            ("1", "Article 1 baseline text."), ("2", expected),
+        ]
+        assert result.ops[0].target == LegalAddress(path=(("article", "2"),))
+
+
+def test_selected_formex_without_operations_is_refused(monkeypatch, tmp_path) -> None:
+    smoke = _load_smoke_module()
+    fetched = _offline_cellar(monkeypatch, _BASE, smoke._BASELINE_FORMEX, amender_payload=smoke._BASELINE_FORMEX)
+    with pytest.raises(RuntimeError, match="eu_replay_empty_operative_extraction"):
+        _run_replay_cli(_BASE, tmp_path)
+    assert fetched == [(_BASE, "fmx4"), (_AMENDER, "fmx4")]
+
+
+def test_formex_consolidation_cannot_be_the_replay_baseline(monkeypatch, tmp_path) -> None:
+    fetched = _offline_cellar(monkeypatch, _BASE, b"<CONS.ACT><CONS.DOC/></CONS.ACT>")
+    result = pipeline.EUReplayPipeline(cache_dir=tmp_path).replay_statute(_BASE)
+    assert result.replayed is None
+    assert "Refusing to graft consolidation" in result.adjudications[0].message
+    assert fetched == [(_BASE, "fmx4")]
+
+
+def test_formex_amender_with_unresolved_instruction_refuses_partial_replay(monkeypatch, tmp_path) -> None:
+    smoke = _load_smoke_module()
+    data = _REPLACEMENT_FORMEX.replace(
+        b"</ENACTING.TERMS>",
+        b"<ARTICLE><TI.ART>Article 3</TI.ART><P>Article 1 is replaced by the following:</P></ARTICLE>"
+        b"</ENACTING.TERMS>",
+    )
+    _offline_cellar(monkeypatch, _BASE, smoke._BASELINE_FORMEX, amender_payload=data)
+    with pytest.raises(RuntimeError, match="eu_fmx4_grammar_replace_missing_quoted_block"):
+        _run_replay_cli(_BASE, tmp_path)
+
+
+def test_xhtml_only_baseline_and_residual_still_use_legacy_route(monkeypatch, tmp_path, capsys) -> None:
+    base = b'<html><body><p class="oj-ti-art">Article 2</p><p>Legacy baseline.</p></body></html>'
+    _offline_cellar(monkeypatch, _BASE, base, formats=("xhtml",))
+    _run_replay_cli(_BASE, tmp_path)
+    assert json.loads(capsys.readouterr().out)["timelines"] == 2
+
+    fetched = _offline_cellar(monkeypatch, _BASE, base, amender_payload=_CORRIGENDUM_XHTML, formats=("xhtml",))
+    with pytest.raises(RuntimeError, match="eu_replay_regex_residual_non_executable"):
+        _run_replay_cli(_BASE, tmp_path)
+    assert fetched == [(_AMENDER, "xhtml")]
+
+
+@pytest.mark.parametrize(
+    ("celex", "chapter", "section", "article"),
+    [
+        ("32016R0679", "CHAPTER III", "Section 1", "12"),
+        ("32024R1689", "CHAPTER III", "SECTION 1", "6"),
+    ],
+)
+def test_archived_formex_topology_reaches_replay(monkeypatch, tmp_path, celex, chapter, section, article) -> None:
+    from farchive import Farchive
+
+    path = Path("data/eu_cellar.farchive")
+    if not path.is_file():
+        pytest.skip("EU Formex archive unavailable")
+    with Farchive(str(path), readonly=True) as archive:
+        data = archive.get(f"cellar://celex/{celex}/enacted/eng/fmx4")
+    if data is None:
+        pytest.skip(f"Archived Formex unavailable for {celex}")
+    _offline_cellar(monkeypatch, celex, data)
+    result = pipeline.EUReplayPipeline(cache_dir=tmp_path).replay_statute(celex)
+    assert result.replayed is not None
+    third_chapter = next(node for node in result.replayed.body.children if node.label == chapter)
+    first_section = next(node for node in third_chapter.children if node.label == section)
+    assert first_section.children[0].label == article
+    assert first_section.attrs["heading"]
+
+
+def test_archived_formex_amendment_agrees_with_dated_consolidation(monkeypatch, tmp_path, capsys) -> None:
+    from farchive import Farchive
+
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.core.xml_parse import parse_corpus_xml
+
+    base_celex, amender_celex = "32010R1093", "32018R1717"
+    path = Path("data/eu_cellar.farchive")
+    if not path.is_file():
+        pytest.skip("EU Formex archive unavailable")
+    with Farchive(str(path), readonly=True) as archive:
+        base = archive.get(f"cellar://celex/{base_celex}/enacted/eng/fmx4")
+        amender = archive.get(f"cellar://celex/{amender_celex}/enacted/eng/fmx4")
+        consolidation = archive.get(f"cellar://celex/{base_celex}/20190330/eng/fmx4")
+    if not (base and amender and consolidation):
+        pytest.skip("Archived enacted, amending or consolidated Formex is unavailable")
+    _offline_cellar(monkeypatch, base_celex, base, amender=amender_celex, amender_payload=amender)
+    _run_replay_cli(base_celex, tmp_path)
+    assert json.loads(capsys.readouterr().out)["ops"] == 1
+
+    sentence = "The Authority shall have its seat in Paris, France."
+    source = parse_corpus_xml(amender)
+    assert "This Regulation shall apply from 30 March 2019" in " ".join(
+        " ".join(str(text) for text in source.itertext()).split()
+    )
+    oracle = parse_corpus_xml(consolidation)
+    oracle_article = next(
+        el for el in oracle.iter("ARTICLE") if "Article 7" == " ".join(str(el.findtext("TI.ART")).split())
+    )
+    assert sentence in " ".join("".join(str(text) for text in oracle_article.itertext()).split())
+    event = TemporalEvent(
+        event_id="application",
+        kind="commence",
+        scope=TemporalScope(target_statute=base_celex),
+        target_operation=TemporalOperationSelector(source_statute=amender_celex, operation_id="32018R1717-1"),
+        effective="2019-03-30",
+    )
+    result = pipeline.EUReplayPipeline(cache_dir=tmp_path).replay_statute(
+        base_celex, cutoff_date="2019-03-30", temporal_events=(event,),
+    )
+    assert result.replayed is not None
+    assert sentence in irnode_to_text(result.replayed.body)
+    assert sentence not in irnode_to_text(result.baseline.body)
 
 
 def test_run_offline_smoke_stabilizes_adjudication_summary(monkeypatch, tmp_path) -> None:

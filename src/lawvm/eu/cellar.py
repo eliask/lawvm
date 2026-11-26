@@ -447,15 +447,16 @@ def list_manifestation_options(
 def select_manifestation_option(
     tree_notice_path: Path,
     language: str,
-    manifestation_type: str,
+    manifestation_type: str | tuple[str, ...],
     diagnostics_out: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     want_language = language.upper()
-    want_type = manifestation_type.lower()
+    preferences = (manifestation_type,) if isinstance(manifestation_type, str) else manifestation_type
     options = list_manifestation_options(tree_notice_path, diagnostics_out=diagnostics_out)
-    for option in options:
-        if option["language"] == want_language and option["manifestation_type"].lower() == want_type:
-            return option
+    for fmt in preferences:
+        for option in options:
+            if option["language"] == want_language and option["manifestation_type"].lower() == fmt.lower():
+                return option
     raise ValueError(
         f"No manifestation found for language={language!r} format={manifestation_type!r} in {tree_notice_path}"
     )

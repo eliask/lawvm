@@ -61,8 +61,8 @@ _EU_RULE_SPECS: dict[str, str] = {
     "eu_affecting_discovery_failed": "An exception during EU Cellar affecting-act discovery is a typed acquisition diagnostic (with exception), not a silent empty list that conflates failure with no-affecting-acts.",
 
     # --- Amendment-text fetch -----------------------------------------------------------
-    "eu_amendment_text_fetch_failed": "An exception while fetching an EU amending act's XHTML manifestation is a typed acquisition diagnostic, not a silent empty text buffer that lets replay proceed against an empty amendment.",
-    "eu_amendment_text_empty": "An EU affecting act that produced empty amendment text without a prior fetch-failed diagnostic is a typed source-pathology (the discovered source lane is not an operative-content-free lane), not a silent no-content pass.",
+    "eu_amendment_text_fetch_failed": "A selected EU manifestation that could not be acquired or read yields a blocking acquisition diagnostic.",
+    "eu_amendment_text_empty": "An empty selected EU manifestation yields a blocking acquisition diagnostic.",
     "eu_replay_empty_operative_extraction": "A nonempty EU affecting-act source whose extraction yields no operative operations is a blocking failure, not a complete statute produced by applying an empty programme.",
 
     # --- FMX4 amendment grammar (structural-instruction recognition) --------------------
@@ -74,6 +74,7 @@ _EU_RULE_SPECS: dict[str, str] = {
     # that "this shape of amending source does not deterministically specify a
     # structural effect", surfaced as evidence rather than silently dropped.
     "eu_fmx4_grammar_not_xml": "EU amending-act bytes that do not parse as XML are a typed source-pathology diagnostic (with the parse error + byte excerpt), not a silent empty op stream.",
+    "eu_fmx4_grammar_consolidation_not_amending_act": "A Formex consolidation cannot supply an amending act's enacting terms.",
     "eu_fmx4_grammar_envelope_no_enacting_terms": "An EU manifestation whose root carries no ACT, no ANNEX and no enacting terms (a metadata-only publication envelope) yields a typed instruction-free residual, not a crash or a silent zero.",
     "eu_fmx4_grammar_no_enacting_terms": "An EU amending act with no ENACTING.TERMS element is a typed source-pathology diagnostic, not a silent no-instruction pass.",
     "eu_fmx4_grammar_annex_root_no_number": "An ANNEX-rooted EU manifestation that exposes no 'ANNEX <N>' title to resolve the target annex number is a typed extraction-gap diagnostic, not a silent whole-annex replace against an unknown target.",

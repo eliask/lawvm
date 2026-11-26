@@ -2072,6 +2072,18 @@ def lower_amending_act(
         return result
 
     root_tag = _local(root.tag)
+    if root_tag in {"CONS.ACT", "CONS.DOC"} or (
+        root_tag != "ACT" and any(root.find(f".//{tag}") is not None for tag in ("CONS.ACT", "CONS.DOC"))
+    ):
+        result.diagnostics.append(
+            AmendmentGrammarDiagnostic(
+                rule_id="eu_fmx4_grammar_consolidation_not_amending_act",
+                reason="A consolidation cannot supply an amending act's enacting terms.",
+                source_excerpt=root_tag,
+                family="source_pathology",
+            )
+        )
+        return result
     if root_tag != "ACT":
         act = root.find(".//ACT")
         if act is not None:

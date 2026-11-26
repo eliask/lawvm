@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.adjudication_evidence import adjudication_finding_evidence_rows
 
 if TYPE_CHECKING:
@@ -31,7 +32,7 @@ class _AdjudicationLike(Protocol):
 def _serialize_adjudication(adj: "CompileAdjudication | _AdjudicationLike") -> dict[str, Any]:
     detail = adj.detail
     if isinstance(detail, Mapping):
-        detail_payload = dict(detail)
+        detail_payload = to_wire_jsonable(detail)
     elif detail is None:
         detail_payload = {}
     else:

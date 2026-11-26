@@ -584,6 +584,8 @@ class EUIRGrafter:
             label_el = el.find("TI.ART")
             if label_el is not None:
                 label = _normalize_text(label_el.text or "").replace("Article", "").strip()
+        elif kind in ("division", "chapter"):
+            label = _element_text(el.find("TITLE/TI")) or None
         elif kind == "paragraph":
             # Real FMX4 numbers a <PARAG> with a <NO.PARAG> marker ("1.", "2.",
             # "5a." …) — the paragraph number lives in that marker, NOT inline in
@@ -657,6 +659,10 @@ class EUIRGrafter:
         attrs = {}
         if eid:
             attrs["eId"] = eid
+        if kind in ("division", "chapter"):
+            heading = _element_text(el.find("TITLE/STI"))
+            if heading:
+                attrs["heading"] = heading
 
         return IRNode(kind=IRNodeKind(kind), label=label, text=text, children=tuple(children), attrs=attrs)
 
