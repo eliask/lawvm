@@ -12,6 +12,10 @@
       "jurisdiction": "UK",
       "type": "Primary",
       "why": "Core benchmark for PIT similarity; complex schedule structure.",
+      "effect_feed_capture": [
+        {"url": "https://www.legislation.gov.uk/changes/affected/ukpga/1998/42/data.feed?results-count=50&sort=modified", "sha256": "f906d293c005684e5002ef4ed4312c3dfaae3c204fd8f12d9b0395ddb44c6627"},
+        {"url": "https://www.legislation.gov.uk/changes/affected/ukpga/1998/42/data.feed?results-count=50&sort=modified&page=2", "sha256": "b49ace7a80a94d38efd5e88efbc867c620a0a5ea601a778bb8bcec049fb80540"}
+      ],
       "artifacts": [
         {"url": "https://www.legislation.gov.uk/ukpga/1998/42/enacted/data.xml", "path": "jurisdictions/uk/data/raw/ukpga/1998/42/enacted/data.xml"},
         {"url": "https://www.legislation.gov.uk/ukpga/1998/42/data.xml", "path": "jurisdictions/uk/data/raw/ukpga/1998/42/current/data.xml"},
@@ -25,6 +29,11 @@
       "jurisdiction": "UK",
       "type": "Primary",
       "why": "Foundational historic act, now repealed; test case for 'repealed' status handling.",
+      "effect_feed_capture": [
+        {"url": "https://www.legislation.gov.uk/changes/affected/ukpga/1972/68/data.feed?results-count=50&sort=modified", "sha256": "9645e736cb3de3a9124395249557a41187f7e469519fbf5eac7ff681fe4fb2fe"},
+        {"url": "https://www.legislation.gov.uk/changes/affected/ukpga/1972/68/data.feed?results-count=50&sort=modified&page=2", "sha256": "7ac36b880c2c6b20f371497a2cceb8780e518becde3e2ead726dcd0d3bd5c883"},
+        {"url": "https://www.legislation.gov.uk/changes/affected/ukpga/1972/68/data.feed?results-count=50&sort=modified&page=3", "sha256": "b55a0db8eb3dd009ac3e05a123979d5ccbfa2d25c20e3c3ed858df0f39f0584f"}
+      ],
       "artifacts": [
         {"url": "https://www.legislation.gov.uk/ukpga/1972/68/enacted/data.xml", "path": "jurisdictions/uk/data/raw/ukpga/1972/68/enacted/data.xml"},
         {"url": "https://www.legislation.gov.uk/ukpga/1972/68/data.xml", "path": "jurisdictions/uk/data/raw/ukpga/1972/68/current/data.xml"},
@@ -38,6 +47,9 @@
       "jurisdiction": "England",
       "type": "Secondary",
       "why": "High-churn instrument with many rapid amendments; stress test for temporal resolution.",
+      "effect_feed_capture": [
+        {"url": "https://www.legislation.gov.uk/changes/affected/uksi/2020/350/data.feed", "sha256": "4c653b8af1245661c652325477171b226c395afbf8048ee181524114e338c919"}
+      ],
       "artifacts": [
         {"url": "https://www.legislation.gov.uk/uksi/2020/350/made/data.xml", "path": "jurisdictions/uk/data/raw/uksi/2020/350/enacted/data.xml"},
         {"url": "https://www.legislation.gov.uk/uksi/2020/350/data.xml", "path": "jurisdictions/uk/data/raw/uksi/2020/350/current/data.xml"},
@@ -51,6 +63,10 @@
       "jurisdiction": "Scotland",
       "type": "Primary",
       "why": "Example of devolved primary legislation from the early Holyrood era.",
+      "effect_feed_capture": [
+        {"url": "https://www.legislation.gov.uk/changes/affected/asp/2000/6/data.feed?results-count=50&sort=modified", "sha256": "2fe1dea6fa8b95ea834b85bdb372f29d8e6886528ed1ddd57f2dcb7680f84fc9"},
+        {"url": "https://www.legislation.gov.uk/changes/affected/asp/2000/6/data.feed?results-count=50&sort=modified&page=2", "sha256": "9d6ca0829399e24f709300ed23c1c81c786ad0f0e06ff1da864133405e494f0b"}
+      ],
       "artifacts": [
         {"url": "https://www.legislation.gov.uk/asp/2000/6/enacted/data.xml", "path": "jurisdictions/uk/data/raw/asp/2000/6/enacted/data.xml"},
         {"url": "https://www.legislation.gov.uk/asp/2000/6/data.xml", "path": "jurisdictions/uk/data/raw/asp/2000/6/current/data.xml"},
@@ -64,6 +80,11 @@
       "jurisdiction": "Wales",
       "type": "Primary",
       "why": "Recent Welsh primary legislation (Acts of Senedd Cymru).",
+      "effect_feed_capture": [
+        {"url": "https://www.legislation.gov.uk/changes/affected/asc/2020/1/data.feed?results-count=50&sort=modified", "sha256": "09cfe078d61369d9e189d479ef58f0c4752c7dd99bd9dda0ba0f488cd0c0ee7e"},
+        {"url": "https://www.legislation.gov.uk/changes/affected/asc/2020/1/data.feed?results-count=50&sort=modified&page=2", "sha256": "d7a7ee34d0421e825fb46f293f2bd08d3f1fc01c3305b0c4a1e4a7b203ac4676"},
+        {"url": "https://www.legislation.gov.uk/changes/affected/asc/2020/1/data.feed?results-count=50&sort=modified&page=3", "sha256": "a7be0a8d94ee8f72d9822b177635a31338c6417e9822e3513bc6a4127b2f97b5"}
+      ],
       "artifacts": [
         {"url": "https://www.legislation.gov.uk/asc/2020/1/enacted/data.xml", "path": "jurisdictions/uk/data/raw/asc/2020/1/enacted/data.xml"},
         {"url": "https://www.legislation.gov.uk/asc/2020/1/data.xml", "path": "jurisdictions/uk/data/raw/asc/2020/1/current/data.xml"},
@@ -77,6 +98,9 @@
       "jurisdiction": "Northern Ireland",
       "type": "Primary",
       "why": "Northern Ireland Assembly primary legislation.",
+      "effect_feed_capture": [
+        {"url": "https://www.legislation.gov.uk/changes/affected/nia/2000/1/data.feed?results-count=50&sort=modified", "sha256": "3f35eac0853496593c8ab1040d85c10247ae7214c6c7da9bab391fbf03175035"}
+      ],
       "artifacts": [
         {"url": "https://www.legislation.gov.uk/nia/2000/1/enacted/data.xml", "path": "jurisdictions/uk/data/raw/nia/2000/1/enacted/data.xml"},
         {"url": "https://www.legislation.gov.uk/nia/2000/1/data.xml", "path": "jurisdictions/uk/data/raw/nia/2000/1/current/data.xml"},
@@ -90,6 +114,9 @@
       "jurisdiction": "EU/UK",
       "type": "Regulation",
       "why": "High-impact EU-origin legislation with specialized structure (Articles/Paragraphs).",
+      "effect_feed_capture": [
+        {"url": "https://www.legislation.gov.uk/changes/affected/eur/2016/679/data.feed", "sha256": "60a559febfe3fa0393ecf7638efecf89d81134e8c474ab96817c4a0e7cd36788"}
+      ],
       "artifacts": [
         {"url": "https://www.legislation.gov.uk/eur/2016/679/enacted/data.xml", "path": "jurisdictions/uk/data/raw/eur/2016/679/enacted/data.xml"},
         {"url": "https://www.legislation.gov.uk/eur/2016/679/data.xml", "path": "jurisdictions/uk/data/raw/eur/2016/679/current/data.xml"},

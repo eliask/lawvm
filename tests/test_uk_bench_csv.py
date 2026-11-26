@@ -945,7 +945,7 @@ def test_uk_bench_score_statute_can_skip_text_similarity(monkeypatch) -> None:
         "extract_eid_map_bytes",
         lambda _data: {"eid_map": {"section-1": "section-1"}, "text_map": {"section-1": "oracle"}},
     )
-    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive: (0, 0, {}, 0, {}, ()))
+    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive, *, capture=None: (0, 0, {}, 0, {}, ()))
     monkeypatch.setattr(uk_bench, "_text_similarity_score", fail_text_score)
 
     result = uk_bench._score_statute(
@@ -1015,7 +1015,7 @@ def test_uk_bench_records_successful_commencement_filter_observations(monkeypatc
     monkeypatch.setattr(
         uk_bench,
         "_load_effect_row_counts",
-        lambda _sid, _archive: uk_bench._EffectRowCounts(
+        lambda _sid, _archive, *, capture=None: uk_bench._EffectRowCounts(
             1,
             0,
             {},
@@ -1080,7 +1080,7 @@ def test_uk_bench_score_witness_helper_is_bounded_and_deterministic() -> None:
 
 
 def test_uk_bench_effect_feed_rows_without_blocking_default_to_rejections(monkeypatch) -> None:
-    def fake_load_effects(statute_id, archive, *, parse_rejections_out=None):
+    def fake_load_effects(statute_id, archive, *, parse_rejections_out=None, capture=None):
         del archive
         assert statute_id == "ukpga/2000/1"
         assert parse_rejections_out is not None
@@ -1284,7 +1284,7 @@ def test_uk_bench_corpus_source_closure_summary_separates_affecting_xml(
     monkeypatch.setattr(
         uk_effects_model,
         "load_effects_for_statute_from_archive",
-        lambda statute_id, _archive, parse_rejections_out=None: effect_rows[statute_id],
+        lambda statute_id, _archive, *, parse_rejections_out=None, capture=None: effect_rows[statute_id],
     )
     monkeypatch.setattr(
         uk_effects_model,
@@ -4854,7 +4854,7 @@ def test_uk_bench_classifies_with_parsed_effect_rows_not_feed_pages(monkeypatch)
     oracle_map = {f"node-{i}": f"section-{i}" for i in range(1, 31)}
     monkeypatch.setattr(uk_bench, "parse_uk_statute_ir_bytes", lambda *args, **kwargs: enacted_ir)
     monkeypatch.setattr(uk_bench, "extract_eid_map_bytes", lambda _data: {"eid_map": oracle_map, "text_map": {}})
-    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive: (0, 0, {}, 0, {}, ()))
+    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive, *, capture=None: (0, 0, {}, 0, {}, ()))
 
     result = uk_bench._score_statute(
         {
@@ -4894,6 +4894,8 @@ def test_uk_bench_effect_feed_count_error_is_persisted(monkeypatch) -> None:
     def fail_effect_counts(
         _sid: str,
         _archive: object,
+        *,
+        capture=None,
     ) -> tuple[int, int, dict[str, int], int, dict[str, int], tuple[dict[str, object], ...]]:
         raise ValueError("bad effect feed")
 
@@ -4950,7 +4952,7 @@ def test_uk_bench_records_available_enacted_source_parse_failure(monkeypatch) ->
     def fail_enacted_parse(*args, **kwargs) -> IRStatute:
         raise ValueError("bad enacted XML")
 
-    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive: (0, 0, {}, 0, {}, ()))
+    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive, *, capture=None: (0, 0, {}, 0, {}, ()))
     monkeypatch.setattr(uk_bench, "parse_uk_statute_ir_bytes", fail_enacted_parse)
 
     result = uk_bench._score_statute(
@@ -4988,7 +4990,7 @@ def test_uk_bench_records_available_oracle_source_parse_failure(monkeypatch) -> 
         body=IRNode(kind=IRNodeKind.BODY, children=()),
     )
 
-    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive: (0, 0, {}, 0, {}, ()))
+    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive, *, capture=None: (0, 0, {}, 0, {}, ()))
     monkeypatch.setattr(uk_bench, "parse_uk_statute_ir_bytes", lambda *args, **kwargs: enacted_ir)
 
     def fail_oracle_parse(_data: bytes) -> dict[str, dict[str, str]]:
@@ -5028,7 +5030,7 @@ def test_uk_bench_records_unclassified_exception_as_typed_observation(monkeypatc
                 return b"<Legislation>" + (b"x" * 200) + b"</Legislation>"
             raise RuntimeError("archive backend failed")
 
-    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive: (0, 0, {}, 0, {}, ()))
+    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive, *, capture=None: (0, 0, {}, 0, {}, ()))
 
     result = uk_bench._score_statute(
         {
@@ -5641,7 +5643,7 @@ def test_uk_bench_classifies_too_small_oracle_source(monkeypatch) -> None:
                 return b"<xml>" + (b"x" * 200)
             return b"<short/>"
 
-    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive: (0, 0, {}, 0, {}, ()))
+    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive, *, capture=None: (0, 0, {}, 0, {}, ()))
 
     result = uk_bench._score_statute(
         {
@@ -5672,7 +5674,7 @@ def test_uk_bench_no_enacted_preserves_oracle_source_state(monkeypatch) -> None:
                 return b"<short/>"
             return b"<xml>" + (b"x" * 200)
 
-    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive: (0, 0, {}, 0, {}, ()))
+    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive, *, capture=None: (0, 0, {}, 0, {}, ()))
 
     result = uk_bench._score_statute(
         {
@@ -5704,7 +5706,7 @@ def test_uk_bench_classifies_multiple_choices_enacted_source(monkeypatch) -> Non
                 return b"HTTP 300 Multiple Choices"
             return b"<xml>" + (b"x" * 200)
 
-    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive: (0, 0, {}, 0, {}, ()))
+    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive, *, capture=None: (0, 0, {}, 0, {}, ()))
 
     result = uk_bench._score_statute(
         {
@@ -6032,7 +6034,7 @@ def test_uk_bench_replay_regime_threads_compile_and_skips_oracle_adapter(monkeyp
     monkeypatch.setattr(
         uk_bench,
         "_load_effect_row_counts",
-        lambda _sid, _archive: uk_bench._EffectRowCounts(
+        lambda _sid, _archive, *, capture=None: uk_bench._EffectRowCounts(
             1,
             0,
             {},
@@ -6361,7 +6363,7 @@ def test_uk_bench_score_statute_preserves_compile_diagnostics_on_replay_exceptio
         "extract_eid_map_bytes",
         lambda _data: {"eid_map": {"oracle-node": "section-1"}, "text_map": {}},
     )
-    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive: (1, 0, {}, 0, {}, ()))
+    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive, *, capture=None: (1, 0, {}, 0, {}, ()))
     monkeypatch.setattr(uk_amendment_replay, "UKReplayPipeline", FakePipeline)
 
     result = uk_bench._score_statute(
@@ -6483,7 +6485,7 @@ def test_uk_bench_commencement_error_preserves_effect_feed_parse_observations(
         "extract_eid_map_bytes",
         lambda _data: {"eid_map": {"oracle-node": "section-1"}, "text_map": {}},
     )
-    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive: (1, 0, {}, 0, {}, ()))
+    monkeypatch.setattr(uk_bench, "_load_effect_row_counts", lambda _sid, _archive, *, capture=None: (1, 0, {}, 0, {}, ()))
     monkeypatch.setattr(
         effects_mod,
         "load_effects_for_statute_from_archive",

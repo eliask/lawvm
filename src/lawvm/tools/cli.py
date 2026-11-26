@@ -2824,12 +2824,17 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
     bench_p.add_argument(
         "--corpus",
-        metavar="CSV_PATH",
+        metavar="PATH",
         help=(
             "path to corpus CSV (default: data/finland/bench_corpus.csv; with "
             "--lang sv: data/finland/bench_corpus_sv.csv; fallback: "
-            ".tmp/batch_test_list.csv)"
+            ".tmp/batch_test_list.csv); UK also accepts a JSON source manifest"
         ),
+    )
+    bench_p.add_argument(
+        "--manifest",
+        metavar="JSON_PATH",
+        help="[-j uk] score the complete cohort declared by a UK source manifest",
     )
     bench_p.add_argument(
         "--lang",
@@ -16674,6 +16679,8 @@ def _main_impl() -> None:
     elif args.command == "bench":
         j = getattr(args, "jurisdiction", "fi")
         _reject_uk_replay_regime_flags_for_non_uk(args, command="bench")
+        if j != "uk" and args.manifest is not None:
+            parser.error("bench --manifest requires -j uk")
         if j != "fi" and (
             bool(getattr(args, "allow_slow_replay", None))
             or bool(str(getattr(args, "slow_replay_justification", "") or "").strip())

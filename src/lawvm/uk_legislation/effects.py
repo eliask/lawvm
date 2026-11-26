@@ -1,13 +1,14 @@
 """UK legislation effect-feed records and acquisition helpers."""
 
 import re
+from hashlib import sha256
 from lawvm.core.regex_safety import compile_classifier_regex
 from lxml import etree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from lawvm.core.diagnostic_records import diagnostic_detail
@@ -24,10 +25,15 @@ from lawvm.uk_legislation.source_state import (
 )
 
 if TYPE_CHECKING:
+    from farchive import Farchive
     from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
 
 _LEG_BASE = "https://www.legislation.gov.uk"
 _USER_AGENT = LAWVM_USER_AGENT
+_ATOM = "{http://www.w3.org/2005/Atom}"
+_LEG = "{http://www.legislation.gov.uk/namespaces/legislation}"
+_UKM = "{http://www.legislation.gov.uk/namespaces/metadata}"
+_OPENSEARCH = "{http://a9.com/-/spec/opensearch/1.1/}"
 
 # Effect types that directly imply textual changes we can extract.
 STRUCTURAL_EFFECT_TYPES = frozenset(
@@ -62,10 +68,8 @@ _COMMENCEMENT_EFFECT_TYPES = frozenset(
     }
 )
 
-# Archive-backed feeds are immutable source history, so a page-one
-# ``totalPages`` declaration is the only authority we have for deciding which
-# numbered pages belong to one replayable generation.  Keep the residual rule
-# ids stable: they are consumed by strict mode, the evidence bundle, and the UK
+# Page one declares the expected page population for one generation.
+# Keep the residual rule ids stable for strict mode, the evidence bundle, and the UK
 # totality ledger.
 UK_EFFECT_FEED_GENERATION_PAGE_COUNT_MISSING_RULE_ID = (
     "uk_effect_feed_generation_page_count_missing_rejected"
@@ -261,6 +265,28 @@ class UKEffectsFeedAcquisitionError(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True)
+class UKEffectFeedPageRevision:
+    locator: str
+    sha256: str
+
+    def __post_init__(self) -> None:
+        if not self.locator or len(self.sha256) != 64 or any(
+            char not in "0123456789abcdef" for char in self.sha256
+        ):
+            raise ValueError("each effect feed page requires a URL and a lowercase SHA-256")
+
+
+@dataclass(frozen=True, slots=True)
+class UKEffectFeedCapture:
+    """Exact page revisions, with the first locator selecting the query family."""
+
+    pages: tuple[UKEffectFeedPageRevision, ...]
+
+    def page_revisions(self) -> tuple[dict[str, str], ...]:
+        return tuple({"locator": page.locator, "sha256": page.sha256} for page in self.pages)
+
+
+@dataclass(frozen=True, slots=True)
 class UKEffectFeedGenerationCertificate:
     """Evidence about whether archived effect pages form one generation.
 
@@ -282,6 +308,9 @@ class UKEffectFeedGenerationCertificate:
     conflicting_page_count_locators: tuple[str, ...]
     page_one_payload_valid: bool
     invalid_payload_source_preview: str
+    capture: UKEffectFeedCapture | None = None
+    declared_result_count: int | None = None
+    capture_errors: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.statute_id) is not str or not self.statute_id.strip():
@@ -343,6 +372,7 @@ class UKEffectFeedGenerationCertificate:
             and not self.missing_payload_pages
             and not self.invalid_payload_locators
             and not self.conflicting_page_count_locators
+            and not self.capture_errors
         )
 
 
@@ -1031,13 +1061,16 @@ def _deduplicate_effect_records(
 
 def _effect_feed_page_number(locator: str) -> int | None:
     """Return a feed locator's declared page number, defaulting to page one."""
-    values = parse_qs(urlsplit(locator).query, keep_blank_values=True).get("page")
+    try:
+        values = parse_qs(urlsplit(locator).query, keep_blank_values=True).get("page")
+    except ValueError:
+        return None
     if not values:
         return 1
-    if len(values) != 1 or not values[0].isdecimal():
+    page = _feed_nonnegative_int(values[0]) if len(values) == 1 else None
+    if not page:
         return None
-    page = int(values[0])
-    return page if page >= 1 else None
+    return page
 
 
 def _effect_feed_declared_page_count(data: bytes) -> int | None:
@@ -1049,18 +1082,139 @@ def _effect_feed_declared_page_count(data: bytes) -> int | None:
     root_name = str(root.tag).rsplit("}", 1)[-1].casefold()
     if root_name != "feed":
         return None
-    text = root.findtext(
-        ".//{http://www.legislation.gov.uk/namespaces/legislation}totalPages"
-    )
-    if not text or not text.strip().isdecimal():
+    return _feed_nonnegative_int(root.findtext(f".//{_LEG}totalPages"))
+
+
+def _feed_nonnegative_int(text: str | None) -> int | None:
+    value = (text or "").strip()
+    if not value.isascii() or not value.isdecimal():
         return None
-    page_count = int(text.strip())
-    return page_count if page_count >= 0 else None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
+def _effect_feed_query(
+    locator: str, statute_id: str,
+) -> tuple[tuple[str, str], ...] | None:
+    """Normalize a publisher feed query apart from its page parameter."""
+    try:
+        url = urlsplit(locator)
+    except ValueError:
+        return None
+    if (
+        url.scheme not in {"http", "https"}
+        or url.netloc != "www.legislation.gov.uk"
+        or url.path != f"/changes/affected/{statute_id}/data.feed"
+        or url.fragment
+    ):
+        return None
+    return tuple(sorted(
+        (key, value)
+        for key, value in parse_qsl(url.query, keep_blank_values=True)
+        if key != "page"
+    ))
+
+
+def _read_effect_feed_page(archive: "Farchive", page: UKEffectFeedPageRevision) -> bytes | None:
+    if not any(span.digest == page.sha256 for span in archive.history(page.locator)):
+        return None
+    return archive.read(page.sha256)
+
+
+def _check_effect_feed_capture(
+    statute_id: str,
+    capture: UKEffectFeedCapture,
+    roots: dict[str, ET._Element],
+    page_digests: dict[str, str],
+    declared_page_count: int | None,
+) -> tuple[int | None, tuple[str, ...]]:
+    if not capture.pages:
+        return None, ("no exact effect feed page revisions were declared",)
+
+    first = capture.pages[0].locator
+    family = _effect_feed_query(first, statute_id)
+    first_root = roots.get(first)
+    declared_results = (
+        _feed_nonnegative_int(first_root.findtext(f"{_OPENSEARCH}totalResults"))
+        if first_root is not None else None
+    )
+    errors: list[str] = []
+    if page_digests.keys() - {revision.locator for revision in capture.pages}:
+        errors.append("the archive page set contains an unpinned locator")
+    if family is None or _effect_feed_page_number(first) != 1:
+        errors.append(f"the first locator does not select page one of the affected feed ({first})")
+    if declared_results is None:
+        errors.append("page one did not declare a valid totalResults")
+    last_page = max(1, declared_page_count or 0)
+    seen_ids: set[str] = set()
+    for revision in capture.pages:
+        locator = revision.locator
+        if _effect_feed_query(locator, statute_id) != family:
+            errors.append(f"locator is outside the selected query family ({locator})")
+        if page_digests.get(locator) != revision.sha256:
+            errors.append(f"pinned page revision is missing or does not match the archive ({locator})")
+        root = roots.get(locator)
+        if root is None:
+            continue
+        if root.tag != f"{_ATOM}feed":
+            errors.append(f"page payload is not an Atom feed ({locator})")
+        page = _effect_feed_page_number(locator)
+        if (
+            page is None
+            or page > last_page
+            or _feed_nonnegative_int(root.findtext(f"{_LEG}page")) != page
+        ):
+            errors.append(f"page number does not match the declared sequence ({locator})")
+        if _feed_nonnegative_int(root.findtext(f"{_LEG}totalPages")) != declared_page_count:
+            errors.append(f"totalPages does not match page one ({locator})")
+        if _feed_nonnegative_int(root.findtext(f"{_OPENSEARCH}totalResults")) != declared_results:
+            errors.append(f"totalResults does not match page one ({locator})")
+
+        next_links = [
+            link.get("href", "") for link in root.findall(f"{_ATOM}link")
+            if link.get("rel") == "next"
+        ]
+        if page is not None and page < last_page:
+            try:
+                next_locator = (
+                    urljoin(locator, next_links[0])
+                    if len(next_links) == 1 and next_links[0] else ""
+                )
+            except ValueError:
+                next_locator = ""
+            if (
+                not next_locator
+                or _effect_feed_query(next_locator, statute_id) != family
+                or _effect_feed_page_number(next_locator) != page + 1
+            ):
+                errors.append(f"next link does not select the next page in the same query family ({locator})")
+        elif next_links:
+            errors.append(f"final page advertises a next link ({locator})")
+
+        for entry in root.findall(f"{_ATOM}entry"):
+            effects = entry.findall(f".//{_UKM}Effect")
+            effect_id = effects[0].get("EffectId", "") if len(effects) == 1 else ""
+            if not effect_id or effect_id != effect_id.strip():
+                errors.append(f"entry must contain one effect with a valid ID ({locator})")
+            elif effect_id in seen_ids:
+                errors.append(f"duplicate effect ID {effect_id} ({locator})")
+            else:
+                seen_ids.add(effect_id)
+
+    if declared_results is not None and len(seen_ids) != declared_results:
+        errors.append(f"page one declares {declared_results} results but the capture has {len(seen_ids)} unique effect IDs")
+    if declared_page_count == 0 and declared_results != 0:
+        errors.append("a zero-page feed must declare zero results")
+    return declared_results, tuple(errors)
 
 
 def _certify_effect_feed_generation(
     statute_id: str,
     rows: list[tuple[str, bytes | None]],
+    *,
+    capture: UKEffectFeedCapture | None = None,
 ) -> UKEffectFeedGenerationCertificate:
     """Build a source-only certificate for one archived feed generation.
 
@@ -1081,14 +1235,17 @@ def _certify_effect_feed_generation(
     page_one_rows = [row for row in numbered_rows if row[1] == 1]
     page_one_locator = page_one_rows[0][0] if len(page_one_rows) == 1 else None
     page_one_data = page_one_rows[0][2] if len(page_one_rows) == 1 else None
-    page_one_payload_valid = False
+    roots: dict[str, ET._Element] = {}
+    page_one_root = None
     if page_one_data:
-        _, page_one_payload_error = _parse_effects_feed_payload(page_one_data)
-        page_one_payload_valid = page_one_payload_error is None
+        page_one_root, _ = _parse_effects_feed_payload(page_one_data)
+        if page_one_locator is not None and page_one_root is not None:
+            roots[page_one_locator] = page_one_root
+    page_one_payload_valid = page_one_root is not None
 
     declared_page_count = (
-        _effect_feed_declared_page_count(page_one_data)
-        if page_one_payload_valid and page_one_data
+        _feed_nonnegative_int(page_one_root.findtext(f".//{_LEG}totalPages"))
+        if page_one_root is not None
         else None
     )
 
@@ -1132,19 +1289,32 @@ def _certify_effect_feed_generation(
         missing_payload_pages = tuple(sorted(set(missing_payload_pages) | {1}))
     if declared_page_count is not None:
         for locator, page_number, data in numbered_rows:
-            if page_number not in required_pages or not data:
+            if (page_number not in required_pages and capture is None) or not data:
                 continue
-            _, payload_error = _parse_effects_feed_payload(data)
-            if payload_error is not None:
+            root = roots.get(locator)
+            if root is None:
+                root, _ = _parse_effects_feed_payload(data)
+            if root is None:
                 if locator not in invalid_payload_locators:
                     invalid_payload_locators.append(locator)
                 if not invalid_payload_source_preview:
                     invalid_payload_source_preview = _effects_feed_source_preview(data)
                 continue
-            page_count = _effect_feed_declared_page_count(data)
+            roots[locator] = root
+            page_count = _feed_nonnegative_int(root.findtext(f".//{_LEG}totalPages"))
             if page_count is not None and page_count != declared_page_count:
                 conflicting_page_count_locators.append(locator)
 
+    declared_results, capture_errors = (
+        _check_effect_feed_capture(
+            statute_id,
+            capture,
+            roots,
+            {locator: sha256(data).hexdigest() for locator, data in rows if data},
+            declared_page_count,
+        )
+        if capture is not None else (None, ())
+    )
     return UKEffectFeedGenerationCertificate(
         statute_id=statute_id,
         page_one_locator=page_one_locator,
@@ -1158,6 +1328,9 @@ def _certify_effect_feed_generation(
         conflicting_page_count_locators=tuple(sorted(conflicting_page_count_locators)),
         page_one_payload_valid=page_one_payload_valid,
         invalid_payload_source_preview=invalid_payload_source_preview,
+        capture=capture,
+        declared_result_count=declared_results,
+        capture_errors=capture_errors,
     )
 
 
@@ -1394,10 +1567,14 @@ def load_effects_for_statute_from_archive(
     statute_id: str,
     archive: Any,
     *,
+    capture: UKEffectFeedCapture | None = None,
     parse_rejections_out: list[dict[str, Any]] | None = None,
     account_out: list["UKEffectFeedAccountHead"] | None = None,
 ) -> list[UKEffectRecord]:
     """Load effects for a statute from a Farchive.
+
+    A declared capture reads only its pinned locator revisions. An incomplete
+    capture withholds all effects even when other archive revisions exist.
 
     When ``account_out`` is supplied, append the immutable source-feed account
     for the same filtered page generation.  This is an additive evidence sink:
@@ -1406,36 +1583,33 @@ def load_effects_for_statute_from_archive(
     partial/ambiguous source remains visible instead of collapsing into an
     ordinary empty effect list.
     """
-    pattern = f"%/changes/affected/{statute_id}/%"
-    rows = archive._conn.execute(
-        "SELECT DISTINCT locator FROM locator_span WHERE locator LIKE ? ORDER BY locator",
-        (pattern,),
-    ).fetchall()
-
-    if not rows and parse_rejections_out is not None:
-        parse_rejections_out.append(
-            _uk_effect_feed_diagnostic(
-                rule_id="uk_effect_feed_pages_absent_recorded",
-                phase="acquisition",
-                reason="No UK effect feed page locators were present in the archive for this statute.",
-                blocking=False,
-                statute_id=statute_id,
-                feed_pattern=pattern,
+    if capture is None:
+        pattern = f"%/changes/affected/{statute_id}/%"
+        rows = archive._conn.execute(
+            "SELECT DISTINCT locator FROM locator_span WHERE locator LIKE ? ORDER BY locator",
+            (pattern,),
+        ).fetchall()
+        if not rows and parse_rejections_out is not None:
+            parse_rejections_out.append(
+                _uk_effect_feed_diagnostic(
+                    rule_id="uk_effect_feed_pages_absent_recorded",
+                    phase="acquisition",
+                    reason="No UK effect feed page locators were present in the archive for this statute.",
+                    blocking=False,
+                    statute_id=statute_id,
+                    feed_pattern=pattern,
+                )
             )
+        feed_rows = _filter_stale_effect_feed_rows(
+            statute_id,
+            [(url, archive.get(url)) for (url,) in rows],
+            parse_rejections_out=parse_rejections_out,
         )
+    else:
+        feed_rows = [(page.locator, _read_effect_feed_page(archive, page)) for page in capture.pages]
+        feed_rows.sort(key=lambda row: _effect_feed_page_number(row[0]) or 0)
 
-    feed_rows: list[tuple[str, bytes | None]] = []
-    for (url,) in rows:
-        data = archive.get(url)
-        feed_rows.append((url, data))
-
-    feed_rows = _filter_stale_effect_feed_rows(
-        statute_id,
-        feed_rows,
-        parse_rejections_out=parse_rejections_out,
-    )
-
-    generation = _certify_effect_feed_generation(statute_id, feed_rows)
+    generation = _certify_effect_feed_generation(statute_id, feed_rows, capture=capture)
 
     def _emit_account() -> None:
         if account_out is None:
@@ -1444,7 +1618,39 @@ def load_effects_for_statute_from_archive(
         # account module reuses the typed effect-feed parser owned here.
         from lawvm.uk_legislation.effect_feed_account import build_effect_feed_account
 
-        account_out.append(build_effect_feed_account(statute_id, feed_rows))
+        account_out.append(build_effect_feed_account(statute_id, feed_rows, capture=capture))
+
+    if capture is not None and not generation.complete:
+        if parse_rejections_out is not None:
+            reason = "The selected UK effect feed capture is incomplete or inconsistent."
+            if generation.missing_pages:
+                missing = ", ".join(str(page) for page in generation.missing_pages)
+                reason = f"The selected UK effect feed capture is missing pages {missing}."
+            elif generation.capture_errors:
+                reason = generation.capture_errors[0]
+            parse_rejections_out.append(
+                _uk_effect_feed_diagnostic(
+                    rule_id=UK_EFFECT_FEED_GENERATION_INCOMPLETE_RULE_ID,
+                    phase="acquisition",
+                    reason=reason,
+                    blocking=True,
+                    statute_id=statute_id,
+                    page_one_locator=capture.pages[0].locator if capture.pages else None,
+                    declared_total_pages=generation.declared_page_count,
+                    declared_total_results=generation.declared_result_count,
+                    observed_pages=generation.observed_pages,
+                    missing_pages=generation.missing_pages,
+                    duplicate_pages=generation.duplicate_pages,
+                    invalid_locators=generation.invalid_locators,
+                    missing_payload_pages=generation.missing_payload_pages,
+                    invalid_payload_locators=generation.invalid_payload_locators,
+                    capture_errors=generation.capture_errors,
+                    page_revisions=capture.page_revisions(),
+                    source_preview=generation.invalid_payload_source_preview,
+                )
+            )
+        _emit_account()
+        return []
 
     feed_bytes_list: list[bytes] = []
     feed_locators: list[str] = []

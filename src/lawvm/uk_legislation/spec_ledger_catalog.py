@@ -114,7 +114,7 @@ _UK_RULE_SPECS: dict[str, str] = {
     "uk_effect_feed_generation_ambiguous_rejected":
         "An archived UK effect feed page set with ambiguous, duplicate, or unparseable page locators is withheld rather than choosing a page history by iteration order.",
     "uk_effect_feed_generation_incomplete_rejected":
-        "An archived UK effect feed page set is withheld when any page declared by page one is absent, payload-missing, malformed, or carries a conflicting page-count witness.",
+        "An archived UK effect feed page set is withheld when any required page is absent, unreadable, malformed, or disagrees with the page count. A pinned capture also requires its exact locator revisions, one query family, sequential next links, matching result totals, and unique effect IDs.",
     "uk_effect_feed_duplicate_effect_id_deduplicated_recorded":
         "Semantically identical duplicate effect rows retain one deterministic source row and emit a nonblocking dedup receipt before lowering.",
     "uk_effect_feed_duplicate_effect_id_conflict_rejected":

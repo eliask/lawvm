@@ -21,6 +21,7 @@ from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.uk_legislation.effects import (
     UK_EFFECT_FEED_DUPLICATE_ID_CONFLICT_RULE_ID,
     UK_EFFECT_FEED_DUPLICATE_ID_DEDUP_RULE_ID,
+    UKEffectFeedCapture,
     UKEffectFeedGenerationCertificate,
     UKEffectRecord,
     _effect_feed_page_number,
@@ -482,6 +483,7 @@ class UKEffectFeedAccountHead:
             "statute_id": self.statute_id,
             "account_root": self.account_root,
             "complete": self.complete,
+            **_capture_evidence(self.generation),
             "page_witnesses": [
                 {
                     "locator": witness.locator,
@@ -809,6 +811,18 @@ def _occurrences_from_payload(
     return tuple(occurrences)
 
 
+def _capture_evidence(generation: UKEffectFeedGenerationCertificate) -> dict[str, object]:
+    if generation.capture is None:
+        return {}
+    return {
+        "capture": {
+            "page_revisions": generation.capture.page_revisions(),
+            "declared_result_count": generation.declared_result_count,
+            "errors": generation.capture_errors,
+        },
+    }
+
+
 def _account_root(
     *,
     statute_id: str,
@@ -889,6 +903,7 @@ def _account_root(
                 generation.conflicting_page_count_locators
             ),
             "page_one_payload_valid": generation.page_one_payload_valid,
+            **_capture_evidence(generation),
         },
         "parse_rejection_rules": list(parse_rejection_rules),
         "convergence_status": convergence_status.value,
@@ -902,6 +917,7 @@ def build_effect_feed_account(
     statute_id: str,
     feed_rows: Iterable[tuple[str, bytes | None]],
     *,
+    capture: UKEffectFeedCapture | None = None,
     page_responses: Mapping[str, UKEffectPageResponse] | None = None,
     convergence_status: UKEffectFeedConvergenceStatus = (
         UKEffectFeedConvergenceStatus.PINNED_OFFLINE
@@ -942,7 +958,9 @@ def build_effect_feed_account(
             ),
         )
     )
-    generation = _certify_effect_feed_generation(statute_id, list(normalized_rows))
+    generation = _certify_effect_feed_generation(
+        statute_id, list(normalized_rows), capture=capture,
+    )
     page_witnesses: list[UKEffectPageWitness] = []
     payloads: list[bytes] = []
     locators: list[str] = []

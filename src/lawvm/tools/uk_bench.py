@@ -12,6 +12,7 @@ Usage (from LawVM/):
     lawvm bench -j uk --label v1
     lawvm bench -j uk --label v2 --types ukpga asp
     lawvm bench -j uk --corpus data/uk/bench_corpus_smoke.csv --replay --no-save
+    lawvm bench -j uk --manifest jurisdictions/uk/manifests/corpus_representative.json --replay --source-first-candidate --no-save
     lawvm bench -j uk --label uk_full --replay --worker-max-tasks 50
     lawvm bench -j uk --statute ukpga/2000/1 --no-save
     lawvm bench -j uk --limit 1 --parallel 1 --no-save
@@ -46,7 +47,7 @@ from lawvm.core.regex_safety import compile_classifier_regex
 if TYPE_CHECKING:
     from lawvm.core.bench_contract import BenchUnitResult
     from lawvm.core.ir import IRStatute
-    from lawvm.uk_legislation.effects import UKEffectRecord
+    from lawvm.uk_legislation.effects import UKEffectFeedCapture, UKEffectRecord
 
 import Levenshtein
 
@@ -2114,6 +2115,8 @@ def _normalize_uk_bench_replay_regime(args: Any) -> UKReplayRegime:
 def _load_effect_row_counts(
     statute_id: str,
     archive: Farchive,
+    *,
+    capture: "UKEffectFeedCapture | None" = None,
 ) -> _EffectRowCounts:
     """Return parsed effect rows plus visible feed rejection/observation counts.
 
@@ -2128,6 +2131,7 @@ def _load_effect_row_counts(
         statute_id,
         archive,
         parse_rejections_out=feed_observations,
+        capture=capture,
     )
     blocking_observations = [
         obs for obs in feed_observations if is_blocking_compile_record(CompileRecord.from_mapping(obs))
@@ -2225,10 +2229,11 @@ def _score_statute(
             phase_timings[name] = phase_timings.get(name, 0.0) + seconds
         phase_t0 = time.perf_counter()
 
+    capture: UKEffectFeedCapture | None = entry.get("manifest_effect_feed_capture")
     try:
         try:
             effect_row_counts = _coerce_effect_row_counts(
-                _load_effect_row_counts(sid, archive)
+                _load_effect_row_counts(sid, archive, capture=capture)
             )
             n_effect_rows = effect_row_counts.n_effect_rows
             effect_feed_rejection_count = effect_row_counts.rejection_count
@@ -2488,6 +2493,16 @@ def _score_statute(
         blocking_lowering_rejection_count = 0
         blocking_lowering_rejection_rule_counts: dict[str, int] = {}
         replayed_ir = None  # may be set below if do_replay succeeds
+        capture_error = ""
+        if capture is not None and effect_feed_rejection_count:
+            capture_error = next(
+                (str(obs["reason"]) for obs in effect_feed_observations
+                 if obs.get("reason") and is_blocking_compile_record(CompileRecord.from_mapping(obs))),
+                "The selected UK effect feed capture was rejected.",
+            )
+            if do_replay:
+                replay_error = capture_error
+
         uk_replay_regime_fields = _uk_bench_replay_regime_result_fields(
             enacted_only=not do_replay,
             oracle_alignment_enabled=allow_oracle_alignment,
@@ -2496,9 +2511,10 @@ def _score_statute(
             allow_metadata_only_effects=allow_metadata_only_effects,
             applicability_mode=applicability_mode,
             authority_mode=authority_mode,
+            source_unavailable_reason="effects_feed_unavailable" if replay_error else "",
         )
 
-        if do_replay and repo_root is not None:
+        if do_replay and repo_root is not None and not replay_error:
             def _record_compile_diagnostics() -> None:
                 nonlocal effect_source_pathology_counts
                 nonlocal manual_compile_status_counts
@@ -2642,7 +2658,10 @@ def _score_statute(
                     lowering_rejections_out=lowering_rejections,
                     effect_diagnostics_out=effect_diagnostics,
                     compile_phase_timings_out=compile_phase_timings,
-                    preloaded_effects=parsed_effects_for_statute or None,
+                    preloaded_effects=(
+                        parsed_effects_for_statute if capture is not None
+                        else parsed_effects_for_statute or None
+                    ),
                     **manual_claim_kwargs,
                 )
                 if compile_phase_timings:
@@ -3002,14 +3021,16 @@ def _score_statute(
         commenced_replayed: set[str] = set()
         commenced_oracle_for_replay: set[str] = set()
 
-        if do_commencement:
+        if do_commencement and capture_error:
+            commencement_error = capture_error
+        elif do_commencement:
             commencement_feed_observations: list[dict[str, Any]] = []
             try:
                 from lawvm.uk_legislation.uk_amendment_replay import (
                     commencement_eid_set,
                 )
 
-                if parsed_effects_for_statute:
+                if capture is not None or parsed_effects_for_statute:
                     all_effects = list(effect_records_for_replay)
                 else:
                     from lawvm.uk_legislation.effects import (
@@ -4628,9 +4649,7 @@ def _print_report_legend(acc: "_BenchRunAccumulator") -> None:
             "  The enacted-baseline EID score measures amendment volume, not fidelity."
         )
     else:
-        print(
-            "  No --replay: numbers below are the ENACTED BASELINE only (amendment volume), NOT fidelity."
-        )
+        print("  The numbers below measure the enacted baseline. No replay scores are available.")
 
 
 def _print_report(
@@ -4691,7 +4710,7 @@ def _print_report(
     if acc.replayed_count > 0:
         print(f"Score mode: enacted baseline + replay ({acc.replayed_count} replayed rows)")
     else:
-        print("Score mode: enacted baseline only (pass --replay for amendment replay)")
+        print("Score mode: enacted baseline only (no replay scores available)")
     print(
         "Source status: "
         f"enacted={dict(sorted(acc.enacted_source_counts.items()))} "
@@ -8069,6 +8088,124 @@ def _load_corpus_csv(
     return entries
 
 
+def _load_corpus_manifest(path: Path) -> list[dict[str, Any]]:
+    """Read the declared population and its exact archive locators in source order."""
+    from lawvm.uk_legislation.effects import UKEffectFeedCapture, UKEffectFeedPageRevision
+
+    document: object = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(document, dict) or not isinstance(document.get("sources"), list):
+        raise ValueError("expected a JSON object with a sources array")
+
+    entries = []
+    seen: set[str] = set()
+    for index, source in enumerate(document["sources"], start=1):
+        statute_id = source.get("id") if isinstance(source, dict) else None
+        if not isinstance(statute_id, str) or not (
+            _UK_NUMERIC_SOURCE_ID_RE.fullmatch(statute_id)
+            or _UK_REGNAL_SOURCE_ID_RE.fullmatch(statute_id)
+        ):
+            raise ValueError(f"source {index} has an invalid statute id: {statute_id!r}")
+        if statute_id in seen:
+            raise ValueError(f"source {index} repeats {statute_id}")
+        seen.add(statute_id)
+
+        act_type, _ = _parse_uk_statute_id(statute_id)
+        if source.get("category", act_type) != act_type:
+            raise ValueError(f"{statute_id} has a category that differs from its statute id")
+
+        artifacts = source.get("artifacts")
+        if not isinstance(artifacts, list) or any(
+            not isinstance(artifact, dict) or not isinstance(artifact.get("url"), str)
+            for artifact in artifacts
+        ):
+            raise ValueError(f"{statute_id} must declare artifacts with URL strings")
+        urls = [artifact["url"] for artifact in artifacts]
+        current_url = f"{_LEG_BASE}/{statute_id}/data.xml"
+        originals = [
+            url
+            for url in urls
+            if url in {
+                f"{_LEG_BASE}/{statute_id}/enacted/data.xml",
+                f"{_LEG_BASE}/{statute_id}/made/data.xml",
+            }
+        ]
+        if len(originals) != 1 or urls.count(current_url) != 1:
+            raise ValueError(f"{statute_id} must declare one enacted or made XML and one current XML")
+
+        pages = source.get("effect_feed_capture", [])
+        if not isinstance(pages, list) or any(
+            not isinstance(page, dict)
+            or not isinstance(page.get("url"), str)
+            or not isinstance(page.get("sha256"), str)
+            for page in pages
+        ):
+            raise ValueError(f"{statute_id} must declare effect feed pages with URL and SHA-256 strings")
+        try:
+            capture = UKEffectFeedCapture(tuple(
+                UKEffectFeedPageRevision(page["url"], page["sha256"]) for page in pages
+            ))
+        except ValueError as exc:
+            raise ValueError(f"{statute_id}: {exc}") from exc
+
+        entry = _uk_corpus_entry_from_row({
+            "statute_id": statute_id,
+            "enacted_url": originals[0],
+            "current_url": current_url,
+        })
+        entry["manifest_effect_feed_capture"] = capture
+        entry["n_effects"] = entry["n_effect_feed_pages"] = len(capture.pages)
+        entries.append(entry)
+    return entries
+
+
+def _load_corpus(
+    *,
+    archive: Farchive | None,
+    types: frozenset[str],
+    corpus_path: Path | None,
+    manifest_path: Path | None,
+) -> list[dict[str, Any]]:
+    if manifest_path is None:
+        if corpus_path is None:
+            return _load_corpus_csv(types=types, archive=archive)
+        return _load_corpus_csv(types=types, archive=archive, corpus_csv=corpus_path)
+
+    entries = _load_corpus_manifest(manifest_path)
+    if archive is None:
+        return entries
+    for entry in entries:
+        for side, url_key, present_key in (
+            ("enacted", "enacted_url", "has_enacted"),
+            ("oracle", "current_url", "has_consolidated"),
+        ):
+            blob = archive.get(entry[url_key])
+            status, size = _source_state(blob)
+            entry[present_key] = status == "available"
+            entry[f"{side}_source_status"] = status
+            entry[f"{side}_source_size"] = size
+            entry[f"{side}_source_sha256"] = _source_sha256(blob)
+    return entries
+
+
+def _manifest_withheld_reason(result: _BenchResult, *, do_replay: bool) -> str:
+    missing = []
+    for name, status, url in (
+        ("enacted or made XML", result.enacted_source_status, result.enacted_source_url),
+        ("current XML", result.oracle_source_status, result.oracle_source_url),
+    ):
+        if url and status not in {"available", "unknown"}:
+            missing.append(f"{name} {status.replace('_', ' ')} in archive ({url})")
+    if missing:
+        return ", ".join(missing)
+    if result.bench_status != "OK":
+        return result.error or result.bench_status
+    if result.n_oracle_eids == 0:
+        return "current XML has no comparable provision IDs"
+    if do_replay and result.replay_score < 0:
+        return result.replay_error or "replay score unavailable"
+    return ""
+
+
 def _effect_bucket(entry: dict[str, object]) -> str:
     n_effects = _int_cell(entry.get("n_effect_feed_pages"), default=_int_cell(entry.get("n_effects"), default=0))
     if n_effects == 0:
@@ -8100,7 +8237,6 @@ def _corpus_source_closure_summary(
 ) -> dict[str, object]:
     from lawvm.uk_legislation.effects import (
         get_affecting_act_xml_from_archive,
-        load_effects_for_statute_from_archive,
         uk_effect_requires_affecting_source_for_replay,
     )
 
@@ -8121,23 +8257,20 @@ def _corpus_source_closure_summary(
         if not statute_id:
             row_closure_counts["missing_statute_id"] += 1
             continue
-        feed_observations: list[dict[str, Any]] = []
-        effects = load_effects_for_statute_from_archive(
-            statute_id,
-            archive,
-            parse_rejections_out=feed_observations,
-        )
-        effect_row_count += len(effects)
-        feed_observation_count += len(feed_observations)
-        for observation in feed_observations:
-            rule_id = str(observation.get("rule_id") or "unknown")
-            feed_observation_rule_counts[rule_id] += 1
-            if is_blocking_compile_record(CompileRecord.from_mapping(observation)):
-                feed_rejection_count += 1
-                feed_rejection_rule_counts[rule_id] += 1
+        capture = cast("UKEffectFeedCapture | None", entry.get("manifest_effect_feed_capture"))
+        feed = _load_effect_row_counts(statute_id, archive, capture=capture)
+        effect_row_count += feed.n_effect_rows
+        feed_observation_count += feed.observation_count
+        feed_rejection_count += feed.rejection_count
+        feed_observation_rule_counts.update(feed.observation_rule_counts)
+        feed_rejection_rule_counts.update(feed.rejection_rule_counts)
+        if capture is not None and feed.rejection_count:
+            row_closure_counts["effect_feed_rejected"] += 1
+            row_closure_statuses[statute_id] = "effect_feed_rejected"
+            continue
 
         required_act_ids: set[str] = set()
-        for effect in effects:
+        for effect in feed.effects:
             if not uk_effect_requires_affecting_source_for_replay(
                 effect,
                 applicability_mode=applicability_mode,
@@ -8291,7 +8424,9 @@ def _source_closure_gate_violations(
                         "affecting_source_observation_missing:" + act_id
                     )
         closure_status = str(closure_statuses.get(statute_id) or "")
-        if closure_status not in {"full", "not_required"}:
+        if closure_status == "effect_feed_rejected":
+            reasons.append("manifest_effect_feed_unavailable")
+        elif closure_status not in {"full", "not_required"}:
             reasons.append(
                 "affecting_source_closure_"
                 + (closure_status or "unknown")
@@ -8476,6 +8611,40 @@ def _curated_corpus_request(args: Any) -> _CuratedCorpusRequest:
 
 
 def main(args) -> None:
+    corpus_arg = getattr(args, "corpus", None)
+    corpus_path = Path(corpus_arg) if corpus_arg else None
+    manifest_arg = getattr(args, "manifest", None)
+    manifest_path = Path(manifest_arg) if manifest_arg else None
+    if manifest_path is not None and corpus_path is not None:
+        print("error: choose either --manifest or --corpus", file=sys.stderr)
+        sys.exit(2)
+    if corpus_path is not None and corpus_path.suffix.lower() == ".json":
+        manifest_path, corpus_path = corpus_path, None
+
+    types_arg = getattr(args, "types", None)
+    types_filter = frozenset(types_arg) if types_arg else _DEFAULT_TYPES
+    do_replay = getattr(args, "replay", False)
+    if manifest_path is not None:
+        conflicts = [
+            "--" + name.replace("_", "-")
+            for name in ("types", "min_year", "max_year", "statute", "limit")
+            if getattr(args, name, None) is not None
+        ] + [
+            "--" + name.replace("_", "-")
+            for name in ("corpus_csv", "curate_corpus", "curate_preset", "history", "show", "compare")
+            if getattr(args, name, False)
+        ]
+        if conflicts:
+            print(
+                "error: the manifest defines the complete cohort; incompatible options: "
+                + ", ".join(conflicts),
+                file=sys.stderr,
+            )
+            sys.exit(2)
+        if getattr(args, "uk_source_first_candidate", False) and not do_replay:
+            print("error: --source-first-candidate requires --replay for a manifest run", file=sys.stderr)
+            sys.exit(2)
+
     if args.history:
         if not _HISTORY_CSV.exists():
             print("No UK bench history yet. Run a bench first.")
@@ -8560,40 +8729,52 @@ def main(args) -> None:
         sys.exit(2)
 
     db_path = Path(args.db) if getattr(args, "db", None) else _DEFAULT_DB
-    if not db_path.exists():
+    archive = Farchive(db_path, readonly=True) if db_path.exists() else None
+    if archive is None and manifest_path is None:
         print(f"Archive not found: {db_path}", file=sys.stderr)
         print("Run: uv run lawvm uk-corpus all", file=sys.stderr)
         sys.exit(1)
 
-    archive = Farchive(db_path, readonly=True)
-
-    # Determine type filter
-    types_arg = getattr(args, "types", None)
-    types_filter: frozenset[str] | None = frozenset(types_arg) if types_arg else _DEFAULT_TYPES
-
     # --corpus-csv: build/refresh corpus CSV and exit
     if getattr(args, "corpus_csv", False):
+        assert archive is not None
         _build_corpus_csv(archive, types=types_filter)
         archive.close()
         return
 
-    if curated_corpus_request.output is not None and not getattr(args, "corpus", None):
+    if curated_corpus_request.output is not None and corpus_path is None:
+        assert archive is not None
         if not _default_corpus_has_source_status_fields():
             print("Default UK corpus lacks source-status fields; rebuilding before curation...")
             _build_corpus_csv(archive, types=types_filter)
 
     label = getattr(args, "label", None) or time.strftime("uk_%Y%m%d_%H%M")
 
-    # Load corpus (build default CSV if needed).  A custom --corpus path is a
-    # curated benchmark input, not an acquisition target.
-    corpus_arg = getattr(args, "corpus", None)
-    corpus_csv = Path(corpus_arg) if corpus_arg else None
-    print(f"Loading UK bench corpus (types: {sorted(types_filter or [])})...")
-    if corpus_csv is not None:
-        print(f"  Corpus path: {corpus_csv}")
-        corpus = _load_corpus_csv(types=types_filter, archive=archive, corpus_csv=corpus_csv)
+    if manifest_path is not None:
+        print(f"Loading UK bench manifest {manifest_path} (all declared types)...")
     else:
-        corpus = _load_corpus_csv(types=types_filter, archive=archive)
+        print(f"Loading UK bench corpus (types: {sorted(types_filter)})...")
+        if corpus_path is not None:
+            print(f"  Corpus path: {corpus_path}")
+    try:
+        corpus = _load_corpus(
+            archive=archive,
+            types=types_filter,
+            corpus_path=corpus_path,
+            manifest_path=manifest_path,
+        )
+    except (OSError, ValueError) as exc:
+        if archive is not None:
+            archive.close()
+        if manifest_path is None:
+            raise
+        print(f"error: cannot load UK bench manifest {manifest_path}: {exc}", file=sys.stderr)
+        sys.exit(2)
+    if archive is None:
+        print(f"UK manifest cohort: declared={len(corpus)} scored=0 withheld={len(corpus)}")
+        for entry in corpus:
+            print(f"  {entry['statute_id']} [{entry['type']}] withheld: archive not found ({db_path})")
+        sys.exit(1)
     print(f"  Corpus: {len(corpus)} statutes")
 
     if not corpus:
@@ -8703,7 +8884,6 @@ def main(args) -> None:
         corpus = corpus[:limit]
         print(f"  Limited to first {limit} statutes")
 
-    do_replay = getattr(args, "replay", False)
     replay_regime = _normalize_uk_bench_replay_regime(args)
     require_source_closure = bool(getattr(args, "require_source_closure", False))
     require_effect_accounting = bool(
@@ -8837,6 +9017,8 @@ def main(args) -> None:
         has_text=score_text,
         has_commencement_error=do_commencement,
     )
+    if manifest_path is not None:
+        headers += ["manifest_disposition", "manifest_withheld_reason"]
     acc = _BenchRunAccumulator(
         has_commencement=do_commencement,
         replay_adjudication_sample_kinds=replay_adjudication_sample_kinds,
@@ -8910,10 +9092,15 @@ def main(args) -> None:
     run_kwargs["progress_start"] = _print_row_start
 
     unit_results: "list[BenchUnitResult]" = []
+    manifest_outcomes: dict[str, str] = {}
     accounting_gate_failures: list[UKEffectAccountingGateFailure] = []
     guard_liveness_failures: list[UKGuardLivenessGateFailure] = []
     try:
         for r in _run_bench(corpus, archive, **run_kwargs):
+            manifest_reason = ""
+            if manifest_path is not None:
+                manifest_reason = _manifest_withheld_reason(r, do_replay=do_replay)
+                manifest_outcomes[r.statute_id] = manifest_reason
             acc.feed(r)
             # Collect the contract result per row (a small frozen dataclass) so
             # the unified summary can be rendered without retaining the heavy
@@ -8926,6 +9113,13 @@ def main(args) -> None:
                     UKEffectAccountingGateFailure(
                         statute_id=r.statute_id,
                         violations=tuple(r.effect_accounting_violations),
+                    )
+                )
+            elif require_effect_accounting and manifest_reason and r.replay_score < 0:
+                accounting_gate_failures.append(
+                    UKEffectAccountingGateFailure(
+                        statute_id=r.statute_id,
+                        violations=(manifest_reason,),
                     )
                 )
             if guard_liveness and not any(
@@ -8963,9 +9157,10 @@ def main(args) -> None:
 
             done = acc.total_count
 
-            score_fragment = _format_uk_bench_progress_score(
-                r,
-                has_commencement=do_commencement,
+            score_fragment = (
+                "withheld"
+                if manifest_reason
+                else _format_uk_bench_progress_score(r, has_commencement=do_commencement)
             )
             replay_fragment = (
                 _format_uk_bench_progress_replay(r, has_commencement=do_commencement)
@@ -8992,6 +9187,8 @@ def main(args) -> None:
                     has_text=score_text,
                     has_commencement_error=do_commencement,
                 )
+                if manifest_path is not None:
+                    csv_row.extend(("withheld" if manifest_reason else "scored", manifest_reason))
                 csv_writer.writerow(csv_row)
 
                 w_rows = _get_score_witness_dict_rows(r, label)
@@ -9053,6 +9250,8 @@ def main(args) -> None:
     from lawvm.core.bench_aggregate import render_summary
 
     print()
+    if manifest_path is not None and do_replay:
+        print("Enacted comparison summary")
     for line in render_summary(unit_results, label, jurisdiction="uk"):
         print(line)
 
@@ -9069,6 +9268,26 @@ def main(args) -> None:
 
     if getattr(args, "phase_timings", False) and not getattr(args, "summary_only", False):
         _print_phase_timing_rows(acc)
+
+    if manifest_path is not None:
+        if not do_replay:
+            manifest_mode = "enacted comparison"
+        elif replay_regime == UKReplayRegime.source_first():
+            manifest_mode = "source-first candidate replay"
+        elif replay_regime.allow_oracle_alignment:
+            manifest_mode = "oracle-aligned replay"
+        else:
+            manifest_mode = "custom replay, oracle alignment disabled"
+        withheld = sum(bool(reason) for reason in manifest_outcomes.values())
+        print(
+            f"\nUK manifest cohort ({manifest_mode}): "
+            f"declared={len(corpus)} scored={len(corpus) - withheld} withheld={withheld}"
+        )
+        for entry in corpus:
+            statute_id = entry["statute_id"]
+            reason = manifest_outcomes[statute_id]
+            disposition = f"withheld: {reason}" if reason else "scored"
+            print(f"  {statute_id} [{entry['type']}] {disposition}")
 
     if require_effect_accounting:
         if accounting_gate_failures:
