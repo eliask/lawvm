@@ -7,6 +7,7 @@ from lawvm.core.regex_safety import compile_classifier_regex
 EU_APPLY_RELIANCE_NONCLAIM = "eu_apply.apply.nonclaim.not_reliance_grade_legal_state_mutation.v1"
 
 
+import hashlib
 import re
 from collections import Counter
 from collections.abc import Mapping
@@ -16,6 +17,8 @@ from types import MappingProxyType
 from typing import Any, cast
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
+
+from lxml import etree
 
 from lawvm.core.apply_seam import (
     IR_STATUTE_PATH_METRIC,
@@ -75,6 +78,7 @@ from lawvm.eu.totalization_table import EU_TOTALIZATION_TABLE
 from lawvm.core.phase_result import Finding
 from lawvm.core.replay_lints import build_text_duplication_findings
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
+from lawvm.eu.eu_acquire import celex_locator
 from lawvm.eu.eu_ordering import order_eu_ops
 from lawvm.eu.fmx4_amendment_grammar import lower_amending_act
 from lawvm.eu.grafter import parse_eu_regulation_ir
@@ -83,6 +87,7 @@ from lawvm.eu.ops_parser import (
     EUOpsParser,
     EUOpsParserDiagnostic,
 )
+from lawvm.eu_lex.celex import is_well_formed_celex
 from lawvm.eu import cellar
 from lawvm.eu.cellar import NoticeRequest, _request_notice
 from lawvm.replay_adjudication import CompileAdjudication
@@ -178,6 +183,26 @@ EU_ACQUISITION_FAILURE_RULES = frozenset(
         "eu_amendment_text_empty",
         "eu_replay_empty_operative_extraction",
     }
+)
+# ---------------------------------------------------------------------------
+# Archive mode: enacted witnesses from a local EU Cellar archive
+# ---------------------------------------------------------------------------
+# The acquisition lane stores the enacted source witness for a CELEX under one
+# locator per format (:func:`lawvm.eu.eu_acquire.celex_locator`):
+# ``cellar://celex/{CELEX}/enacted/{language}/{format}``. Archive mode reads
+# exactly those locators. It never asks Cellar's manifestation selector, so a
+# date-slug consolidation cannot stand in for the enacted text, and it never
+# falls back to the network.
+EU_ARCHIVE_ENACTED_KEY = "enacted"
+EU_ARCHIVE_LANGUAGE = "eng"
+EU_ARCHIVE_LOCATOR_MISSING = "eu_archive_locator_missing"
+
+# FRBR tree-notice elements that carry an amending or correcting act. The act
+# identity is the ``SAMEAS`` link typed ``celex`` inside that element; the
+# relation's own Cellar UUID is a document handle, not an act identity.
+_EU_ARCHIVE_AMENDMENT_RELATION_TAGS = (
+    "RESOURCE_LEGAL_AMENDED_BY_RESOURCE_LEGAL",
+    "RESOURCE_LEGAL_CORRECTED_BY",
 )
 
 _EU_LABEL_NOISE = compile_classifier_regex(
@@ -1519,17 +1544,119 @@ def _xhtml_amendment_text(data: bytes) -> str:
     return text.replace("&lsquo;", "'").replace("&rsquo;", "'").replace("&nbsp;", " ")
 
 
+@dataclass(frozen=True, slots=True)
+class EUArchiveSourceSelection:
+    """One enacted source witness this pipeline selected from the archive."""
+
+    celex: str
+    role: str
+    """Baseline, discovery notice, or amendment witness."""
+    locator: str
+    byte_count: int
+    sha256: str
+
+
 class EUReplayPipeline:
-    def __init__(self, cache_dir: Path = Path(".cache/eu_replay")):
+    def __init__(
+        self,
+        cache_dir: Path = Path(".cache/eu_replay"),
+        *,
+        source_archive: Path | None = None,
+    ):
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         stanza_cache = self.cache_dir / "stanza_cache"
         self.parser = EUOpsParser(cache_dir=str(stanza_cache))
         self.diagnostics: list[EUPipelineDiagnostic] = []
         self.parser_diagnostics: list[tuple[str, EUOpsParserDiagnostic]] = []
+        # Explicit internal archive input, not a CLI flag or a schema. ``None``
+        # keeps the Cellar acquisition seam; a path points it at a local EU
+        # Cellar archive for offline acquisition.
+        self.source_archive = source_archive
+        # One record per enacted witness this pipeline selected, with the
+        # locator and digest of the bytes it read.
+        self.source_selections: list[EUArchiveSourceSelection] = []
+        self._archive_handle: Any | None = None
+
+    def close(self) -> None:
+        """Close the archive this pipeline opened in archive mode."""
+        handle, self._archive_handle = self._archive_handle, None
+        if handle is not None:
+            handle.close()
+
+    def _archive(self) -> Any:
+        if self.source_archive is None:
+            raise RuntimeError("archive mode is not enabled on this EU replay pipeline")
+        if self._archive_handle is None:
+            from farchive import Farchive
+
+            if not self.source_archive.is_file():
+                raise FileNotFoundError(str(self.source_archive))
+            self._archive_handle = Farchive(self.source_archive, readonly=True)
+        return self._archive_handle
+
+    def _read_archive_source(self, celex: str, fmt: str, *, role: str) -> bytes | None:
+        """Read one enacted English witness for ``celex`` from the local archive.
+
+        Exactly one locator is tried: the enacted manifestation the acquisition
+        lane stores for this CELEX and format. A missing locator is a typed
+        coverage gap naming that locator. No other format, date-slug
+        consolidation, or network fetch substitutes for the enacted bytes.
+        """
+        locator = celex_locator(celex, EU_ARCHIVE_ENACTED_KEY, EU_ARCHIVE_LANGUAGE, fmt)
+        data = self._archive().get(locator)
+        if data is None:
+            self.diagnostics.append(
+                EUPipelineDiagnostic(
+                    rule_id=EU_ARCHIVE_LOCATOR_MISSING,
+                    family="source_pathology",
+                    phase="acquisition",
+                    reason=f"The local EU Cellar archive holds no enacted English {fmt} witness at {locator}.",
+                    celex=celex,
+                    exception_type="missing_archive_locator",
+                    # A gap in this archive's coverage of one amending act does
+                    # not erase what the witnesses it does hold establish.
+                    blocking=False,
+                    strict_disposition="record",
+                    detail={"locator": locator, "role": role, "format": fmt},
+                )
+            )
+            return None
+        selection = EUArchiveSourceSelection(
+            celex=celex,
+            role=role,
+            locator=locator,
+            byte_count=len(data),
+            sha256=hashlib.sha256(data).hexdigest(),
+        )
+        if selection not in self.source_selections:
+            self.source_selections.append(selection)
+        return data
+
+    def _fetch_archive_source(
+        self,
+        celex: str,
+        role: str,
+        format_preference: str | tuple[str, ...],
+    ) -> Path | None:
+        """Materialize one enacted witness from the local archive.
+
+        The caller's format preference selects the locator instead of being
+        satisfied by whatever the archive happens to hold.
+        """
+        preferences = (format_preference,) if isinstance(format_preference, str) else format_preference
+        fmt = "fmx4" if "fmx4" in preferences else preferences[0]
+        data = self._read_archive_source(celex, fmt, role=role)
+        if data is None:
+            return None
+        source_path = self.cache_dir / f"{celex.replace('/', '_')}_{role}.{fmt}"
+        source_path.write_bytes(data)
+        return source_path
 
     def discover_affecting_acts(self, celex: str) -> list[str]:
         """Query Cellar for acts that modify or amend the given CELEX."""
+        if self.source_archive is not None:
+            return self._discover_affecting_acts_from_archive(celex)
         notice = NoticeRequest(celex=celex, notice_format="xml", notice_type="tree", decode_language="eng")
         try:
             data, meta = _request_notice(notice)
@@ -1562,41 +1689,21 @@ class EUReplayPipeline:
                         if candidate_celex:
                             if candidate_celex.startswith("0") or not candidate_celex[0].isdigit():
                                 self.diagnostics.append(
-                                    EUPipelineDiagnostic(
-                                        rule_id="eu_affecting_candidate_celex_rejected",
-                                        family="source_pathology",
-                                        phase="acquisition",
-                                        reason=(
-                                            "EU Cellar affecting-act candidate was rejected because its CELEX "
-                                            "identifier was not a usable affecting act ID."
-                                        ),
+                                    self._affecting_candidate_rejection(
                                         celex=celex,
-                                        exception_type="invalid_candidate_celex",
-                                        detail={
-                                            "candidate_celex": candidate_celex,
-                                            "relation_tag": tag,
-                                            "reason_code": "invalid_candidate_celex",
-                                        },
+                                        relation_tag=tag,
+                                        candidate_celex=candidate_celex,
+                                        reason_code="invalid_candidate_celex",
                                     )
                                 )
                                 continue
                             if candidate_celex == celex:
                                 self.diagnostics.append(
-                                    EUPipelineDiagnostic(
-                                        rule_id="eu_affecting_candidate_celex_rejected",
-                                        family="source_pathology",
-                                        phase="acquisition",
-                                        reason=(
-                                            "EU Cellar affecting-act candidate was rejected because it points "
-                                            "back to the affected act itself."
-                                        ),
+                                    self._affecting_candidate_rejection(
                                         celex=celex,
-                                        exception_type="self_reference_candidate",
-                                        detail={
-                                            "candidate_celex": candidate_celex,
-                                            "relation_tag": tag,
-                                            "reason_code": "self_reference_candidate",
-                                        },
+                                        relation_tag=tag,
+                                        candidate_celex=candidate_celex,
+                                        reason_code="self_reference_candidate",
                                     )
                                 )
                                 continue
@@ -1614,6 +1721,96 @@ class EUReplayPipeline:
             print(f"Error discovering affecting acts for {celex}: {e}")
             return []
 
+    def _affecting_candidate_rejection(
+        self,
+        *,
+        celex: str,
+        relation_tag: str,
+        candidate_celex: str,
+        reason_code: str,
+    ) -> EUPipelineDiagnostic:
+        """Typed rejection witness for one affecting-act candidate."""
+        reasons = {
+            "invalid_candidate_celex": (
+                "EU Cellar affecting-act candidate was rejected because its CELEX "
+                "identifier was not a usable affecting act ID."
+            ),
+            "self_reference_candidate": (
+                "EU Cellar affecting-act candidate was rejected because it points "
+                "back to the affected act itself."
+            ),
+        }
+        return EUPipelineDiagnostic(
+            rule_id="eu_affecting_candidate_celex_rejected",
+            family="source_pathology",
+            phase="acquisition",
+            reason=reasons[reason_code],
+            celex=celex,
+            exception_type=reason_code,
+            detail={
+                "candidate_celex": candidate_celex,
+                "relation_tag": relation_tag,
+                "reason_code": reason_code,
+            },
+        )
+
+    def _discover_affecting_acts_from_archive(self, celex: str) -> list[str]:
+        """Discover amending acts from the archived enacted FRBR tree notice.
+
+        Only the typed amendment relations carry an amending act identity: an
+        ``RESOURCE_LEGAL_AMENDED_BY_RESOURCE_LEGAL`` or
+        ``RESOURCE_LEGAL_CORRECTED_BY`` element whose ``SAMEAS`` link is typed
+        ``celex``. The relation's own Cellar UUID and its other links are not
+        act identities, and a date-slug consolidation is a different document.
+        """
+        data = self._read_archive_source(celex, "notice", role="discovery-notice")
+        if data is None:
+            return []
+        try:
+            root = parse_corpus_xml(data)
+        except (etree.XMLSyntaxError, ValueError) as e:
+            self._record_diagnostic(
+                rule_id="eu_affecting_discovery_failed",
+                celex=celex,
+                phase="acquisition",
+                reason="The archived EU tree notice is not parseable XML; affecting acts cannot be read from it",
+                exc=e,
+            )
+            return []
+
+        affecting_celexes: list[str] = []
+        for child in root.iter():
+            tag = str(child.tag)
+            if not any(keyword in tag for keyword in _EU_ARCHIVE_AMENDMENT_RELATION_TAGS):
+                continue
+            for uri_el in child.findall("./SAMEAS/URI"):
+                if (uri_el.findtext("TYPE") or "").strip().casefold() != "celex":
+                    continue
+                candidate_celex = (uri_el.findtext("IDENTIFIER") or "").strip()
+                if not is_well_formed_celex(candidate_celex):
+                    self.diagnostics.append(
+                        self._affecting_candidate_rejection(
+                            celex=celex,
+                            relation_tag=tag,
+                            candidate_celex=candidate_celex,
+                            reason_code="invalid_candidate_celex",
+                        )
+                    )
+                    continue
+                if candidate_celex == celex:
+                    self.diagnostics.append(
+                        self._affecting_candidate_rejection(
+                            celex=celex,
+                            relation_tag=tag,
+                            candidate_celex=candidate_celex,
+                            reason_code="self_reference_candidate",
+                        )
+                    )
+                    continue
+                affecting_celexes.append(candidate_celex)
+
+        return sorted(set(affecting_celexes))
+
     def fetch_amendment_text(self, celex: str) -> str:
         """Read the legacy XHTML amendment prose."""
         source = self._fetch_source(celex, "amendment", "xhtml")
@@ -1622,7 +1819,13 @@ class EUReplayPipeline:
     def _fetch_source(
         self, celex: str, role: str, format_preference: str | tuple[str, ...] = ("fmx4", "xhtml"),
     ) -> Path | None:
-        """Fetch one advertised English manifestation, preserving its markup."""
+        """Fetch one advertised English manifestation, preserving its markup.
+
+        Archive mode reads the enacted English Formex witness at this same seam
+        instead of asking Cellar: no notice is requested and nothing is fetched.
+        """
+        if self.source_archive is not None:
+            return self._fetch_archive_source(celex, role, format_preference)
         try:
             notice_path = self.cache_dir / f"{celex.replace('/', '_')}_tree.xml"
             if not notice_path.exists():

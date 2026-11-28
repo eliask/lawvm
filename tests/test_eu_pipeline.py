@@ -1665,3 +1665,193 @@ def test_annex_context_np_insert_resolves_against_supplements() -> None:
     assert [(child.kind, child.label, child.text) for child in annex_i.children] == [
         (IRNodeKind.ITEM, "9a", "9a. Potato spirit text.")
     ]
+
+
+# ---------------------------------------------------------------------------
+# Archive mode: enacted witnesses from a local EU Cellar archive
+# ---------------------------------------------------------------------------
+
+
+def _eu_cellar_archive_path() -> Path | None:
+    """The local EU Cellar archive, or ``None`` when this checkout lacks it."""
+    from lawvm.ingest.farchive_paths import resolve_farchive_path
+
+    path = resolve_farchive_path("eu_cellar.farchive", explicit_env="LAWVM_EU_FARCHIVE_DB")[0]
+    return path if path.is_file() else None
+
+
+def _require_archive(archive_path: Path | None) -> Path:
+    if archive_path is None:
+        pytest.skip("EU Cellar archive is unavailable; archive-mode acquisition is not corpus-qualified here")
+    return archive_path
+
+
+def _enacted_locator(celex: str, fmt: str) -> str:
+    from lawvm.eu.eu_acquire import celex_locator
+
+    return celex_locator(celex, "enacted", "eng", fmt)
+
+
+def _archived_witness(archive_path: Path, celex: str, fmt: str) -> bytes:
+    from farchive import Farchive
+
+    with Farchive(str(archive_path), readonly=True) as archive:
+        data = archive.get(_enacted_locator(celex, fmt))
+    assert data is not None, f"{_enacted_locator(celex, fmt)} is not archived"
+    return data
+
+
+def _write_archive(archive_path: Path, entries: dict[str, bytes]) -> Path:
+    from farchive import Farchive
+
+    with Farchive(str(archive_path)) as archive:
+        for locator, data in entries.items():
+            archive.store(locator, data)
+    return archive_path
+
+
+def _notice_without_amendment_relations(notice_xml: bytes) -> bytes:
+    """Drop the typed amendment relations from an archived FRBR tree notice."""
+    from lxml import etree
+
+    from lawvm.core.xml_parse import parse_corpus_xml
+
+    relation_tags = ("RESOURCE_LEGAL_AMENDED_BY_RESOURCE_LEGAL", "RESOURCE_LEGAL_CORRECTED_BY")
+    root = parse_corpus_xml(notice_xml)
+    parents = {child: parent for parent in root.iter() for child in parent}
+    removed = 0
+    for element in list(root.iter()):
+        if any(tag in str(element.tag) for tag in relation_tags):
+            parents[element].remove(element)
+            removed += 1
+    assert removed, "the archived base notice carries no amendment relation to remove"
+    return etree.tostring(root, encoding="utf-8")
+
+
+@pytest.fixture
+def archive_mode_refuses_network(monkeypatch):
+    """Archive mode must never reach Cellar or any URL."""
+    from lawvm.eu import cellar
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("archive-mode acquisition reached the network")
+
+    monkeypatch.setattr("lawvm.eu.pipeline._request_notice", refuse)
+    monkeypatch.setattr(cellar, "_request_url", refuse)
+    monkeypatch.setattr(cellar, "select_manifestation_option", refuse)
+    monkeypatch.setattr(cellar, "urlopen", refuse)
+
+
+def test_archive_mode_lowers_archived_body_amendment(tmp_path, archive_mode_refuses_network) -> None:
+    """Production path: enacted base and enacted amender, from the archive only."""
+    from lawvm.eu.grafter import parse_eu_regulation_ir
+
+    archive_path = _require_archive(_eu_cellar_archive_path())
+    base_celex = "32009R0754"
+    amender_celex = "32011R0057"
+
+    pipeline = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=archive_path)
+    try:
+        discovered = pipeline.discover_affecting_acts(base_celex)
+        ops = pipeline.compile_ops_for_statute(base_celex)
+        baseline_source = pipeline._fetch_source(base_celex, "baseline")
+        selections = {selection.locator: selection for selection in pipeline.source_selections}
+        missing = [d for d in pipeline.diagnostics if d.rule_id == "eu_archive_locator_missing"]
+    finally:
+        pipeline.close()
+
+    assert amender_celex in discovered
+    (witness,) = [op for op in ops if op.op_id == f"{amender_celex}-38"]
+    assert witness.action is StructuralAction.REPEAL
+    assert str(witness.target) == "article:1/point:h"
+    assert witness.witness_rule_id == "EU_FMX4.SUBART_POINT_REPEAL"
+    assert witness.payload is None
+    assert witness.source is not None
+    assert witness.source.statute_id == amender_celex
+
+    # Only enacted locators were read: no date-slug consolidation stood in.
+    for selection in selections.values():
+        fmt = "notice" if selection.role == "discovery-notice" else "fmx4"
+        assert selection.locator == _enacted_locator(selection.celex, fmt)
+
+    assert selections[_enacted_locator(base_celex, "notice")].sha256 == (
+        "be9523d20781017fc1dc6eed9e836f306ca585615dd828952a6a6b48ca897921"
+    )
+    amender_selection = selections[_enacted_locator(amender_celex, "fmx4")]
+    assert amender_selection.role == "amendment"
+    assert amender_selection.byte_count == 77183
+    assert amender_selection.sha256 == "2de0cab6e47b538f499186427e0a0f95bdd84872e73521db482c3f0e9ce1d390"
+    # Every discovered amender the archive holds an enacted Formex for was read.
+    assert missing == []
+
+    assert baseline_source is not None
+    assert selections[_enacted_locator(base_celex, "fmx4")].sha256 == (
+        "2d7d0debc5576a640de770f5b8a8d30421dbf0c6d58a13d14b119a661048c394"
+    )
+    enacted = parse_eu_regulation_ir(baseline_source, celex=base_celex)
+    (article_one,) = [
+        node for node in enacted.body.children if node.kind is IRNodeKind.SECTION and node.label == "1"
+    ]
+    # The enacted base carries points (a) and (b); the repeal names point (h).
+    assert [child.label for child in article_one.children if child.kind is IRNodeKind.ITEM] == ["a", "b"]
+
+
+def test_archive_mode_names_missing_amender_locator_and_emits_no_op(tmp_path, archive_mode_refuses_network) -> None:
+    archive_path = _require_archive(_eu_cellar_archive_path())
+    base_celex = "32009R0754"
+    amender_celex = "32011R0057"
+
+    partial_archive = _write_archive(
+        tmp_path / "partial.farchive",
+        {
+            _enacted_locator(base_celex, "notice"): _archived_witness(archive_path, base_celex, "notice"),
+            # Another manifestation of the amending act is archived; the enacted
+            # Formex that carries the instruction is not.
+            _enacted_locator(amender_celex, "notice"): _archived_witness(archive_path, amender_celex, "notice"),
+        },
+    )
+
+    pipeline = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=partial_archive)
+    try:
+        discovered = pipeline.discover_affecting_acts(base_celex)
+        ops = pipeline.compile_ops_for_statute(base_celex)
+        missing = [d for d in pipeline.diagnostics if d.rule_id == "eu_archive_locator_missing"]
+        selections = {selection.locator for selection in pipeline.source_selections}
+    finally:
+        pipeline.close()
+
+    assert amender_celex in discovered
+    assert ops == []
+    assert {diagnostic.detail["locator"] for diagnostic in missing} == {
+        _enacted_locator(celex, "fmx4") for celex in discovered
+    }
+    assert selections == {_enacted_locator(base_celex, "notice")}
+
+
+def test_archive_mode_does_not_discover_without_the_amendment_relation(tmp_path, archive_mode_refuses_network) -> None:
+    archive_path = _require_archive(_eu_cellar_archive_path())
+    base_celex = "32009R0754"
+    amender_celex = "32011R0057"
+
+    stripped_archive = _write_archive(
+        tmp_path / "stripped.farchive",
+        {
+            _enacted_locator(base_celex, "notice"): _notice_without_amendment_relations(
+                _archived_witness(archive_path, base_celex, "notice")
+            ),
+            # The amending act is archived; nothing in the notice names it.
+            _enacted_locator(amender_celex, "fmx4"): _archived_witness(archive_path, amender_celex, "fmx4"),
+        },
+    )
+
+    pipeline = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=stripped_archive)
+    try:
+        discovered = pipeline.discover_affecting_acts(base_celex)
+        ops = pipeline.compile_ops_for_statute(base_celex)
+        selections = {selection.locator for selection in pipeline.source_selections}
+    finally:
+        pipeline.close()
+
+    assert discovered == []
+    assert ops == []
+    assert selections == {_enacted_locator(base_celex, "notice")}
