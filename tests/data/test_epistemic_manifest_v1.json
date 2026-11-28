@@ -11904,18 +11904,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_section_keys.py::test_section_key_sort_text_orders_numerically_before_lexically",
-      "phase": "normalization",
-      "categories": [
-        "independent_semantic"
-      ],
-      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
-      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
-      "proposition": "the synthetic section-key case checks that section key sort text orders numerically before lexically",
-      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_fi_section_keys.py::test_normalize_address_filter_normalizes_roman_numerals_beyond_twenty",
       "phase": "normalization",
       "categories": [
@@ -32464,36 +32452,6 @@
       "source_or_reviewer": "E1 FI source-tool projection review by complexity-reduction/test-evidence",
       "proposition": "the CLI projection includes statute, address, selected kind, and numbered source XML without rewriting the source artifact",
       "independence": "user-facing projection only; output formatting cannot authorize legal state or replace parsed source facts",
-      "reviewed_on": "2026-08-15"
-    },
-    {
-      "test_id": "tests/test_fi_audit_verified_finlex_yaml.py::test_candidate_db_paths_prefers_local_default_first",
-      "phase": "source_pathology_authorization",
-      "categories": ["static_implementation_pin"],
-      "basis": "the audit helper's candidate ordering is pinned at the local publication-database boundary",
-      "source_or_reviewer": "E1 FI audit-tool path review by complexity-reduction/test-evidence",
-      "proposition": "the local default database path is the first and only candidate for the configured audit input",
-      "independence": "path-selection implementation contract; it does not infer source truth or authorize replay",
-      "reviewed_on": "2026-08-15"
-    },
-    {
-      "test_id": "tests/test_fi_audit_verified_finlex_yaml.py::test_resolve_db_path_falls_back_to_local_default",
-      "phase": "source_pathology_authorization",
-      "categories": ["independent_semantic"],
-      "basis": "the audit helper resolves a missing configured path through its named local fallback",
-      "source_or_reviewer": "E1 FI audit-tool path review by complexity-reduction/test-evidence",
-      "proposition": "path recovery remains explicit and bounded to the local default candidate rather than silently widening search",
-      "independence": "synthetic filesystem witness for a tool boundary; no legal target or replay state is inferred",
-      "reviewed_on": "2026-08-15"
-    },
-    {
-      "test_id": "tests/test_fi_audit_verified_finlex_yaml.py::test_resolve_db_path_errors_with_attempted_candidates",
-      "phase": "source_pathology_authorization",
-      "categories": ["production_path_liveness"],
-      "basis": "the audit helper fails loudly and reports the attempted paths when no publication database exists",
-      "source_or_reviewer": "E1 FI audit-tool path review by complexity-reduction/test-evidence",
-      "proposition": "missing audit input is a typed/user-visible failure rather than an empty or guessed publication source",
-      "independence": "negative production helper path with no source fallback; it preserves residual visibility and grants no authority",
       "reviewed_on": "2026-08-15"
     },
     {

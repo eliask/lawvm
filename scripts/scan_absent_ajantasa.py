@@ -7,21 +7,18 @@ Scans the statute-consolidated ZIP for statutes where:
 These are laws that ARE in force but have no readable consolidated text
 on Finlex. Citizens and lawyers cannot read these laws online.
 
-Outputs: CSV and optional SQLite table in the publication DB.
+Outputs: CSV.
 
 Run from LawVM/ dir:
     uv run python scripts/scan_absent_ajantasa.py
     uv run python scripts/scan_absent_ajantasa.py --output-csv .tmp/absent_ajantasa.csv
-    uv run python scripts/scan_absent_ajantasa.py --publication-db .tmp/finlex_errors_publication.db
 """
 import argparse
 import csv
 import re
-import sqlite3
 import sys
 import zipfile
 from collections import Counter
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -33,64 +30,6 @@ except ImportError:
 AbsentRow = dict[str, Any]
 CorrectionRow = dict[str, Any]
 CorrectionsByStatute = dict[str, CorrectionRow]
-
-_PUB_SCHEMA = """
-CREATE TABLE IF NOT EXISTS absent_ajantasa (
-    statute_id      TEXT PRIMARY KEY,
-    title           TEXT,
-    year            INTEGER,
-    type_statute    TEXT,
-    is_amended      INTEGER,
-    amendment_count INTEGER,
-    latest_amendment TEXT,
-    issued_date     TEXT,
-    finlex_url      TEXT,
-    alkup_url       TEXT,
-    stale_known     INTEGER DEFAULT 0,
-    stale_status    TEXT,
-    stale_status_fi TEXT,
-    stale_confidence TEXT,
-    stale_confidence_fi TEXT,
-    stale_mechanism  TEXT,
-    stale_mechanism_fi TEXT,
-    stale_notes      TEXT,
-    stale_summary_fi TEXT
-);
-
-CREATE TABLE IF NOT EXISTS absent_ajantasa_stats (
-    total_in_force_absent   INTEGER,
-    total_acts              INTEGER,
-    total_decrees           INTEGER,
-    total_decisions         INTEGER,
-    total_announcements     INTEGER,
-    total_other             INTEGER,
-    total_amended           INTEGER,
-    total_modern_amended    INTEGER,
-    total_stale_known       INTEGER,
-    total_metadata_corrections INTEGER,
-    scan_date               TEXT
-);
-
-CREATE TABLE IF NOT EXISTS metadata_corrections (
-    statute_id      TEXT PRIMARY KEY,
-    title           TEXT,
-    scope           TEXT,
-    status          TEXT,
-    status_fi       TEXT,
-    confidence      TEXT,
-    confidence_fi   TEXT,
-    mechanism       TEXT,
-    evidence_statute TEXT,
-    evidence_quote  TEXT,
-    expired_date    TEXT,
-    reasoning_evidence TEXT,
-    reasoning       TEXT,
-    validity        TEXT,
-    notes           TEXT
-);
-
-CREATE INDEX IF NOT EXISTS absent_ajantasa_year_amendment_idx ON absent_ajantasa(year DESC, amendment_count DESC);
-"""
 
 
 def _load_corrections(corrections_path: Path) -> CorrectionsByStatute:
@@ -375,86 +314,6 @@ def write_csv(results: list[AbsentRow], path: Path) -> None:
     print(f"Wrote {len(results)} rows to {path}")
 
 
-def write_publication_db(results: list[AbsentRow], db_path: Path,
-                         corrections: CorrectionsByStatute | None = None) -> None:
-    corrections = corrections or {}
-    con = sqlite3.connect(str(db_path))
-
-    # Drop and recreate
-    con.execute("DROP TABLE IF EXISTS absent_ajantasa")
-    con.execute("DROP TABLE IF EXISTS absent_ajantasa_stats")
-    con.execute("DROP TABLE IF EXISTS metadata_corrections")
-    con.executescript(_PUB_SCHEMA)
-
-    for r in results:
-        con.execute(
-            "INSERT OR REPLACE INTO absent_ajantasa "
-            "(statute_id, title, year, type_statute, is_amended, amendment_count, "
-            "latest_amendment, issued_date, finlex_url, alkup_url, "
-            "stale_known, stale_status, stale_status_fi, stale_confidence, "
-            "stale_confidence_fi, stale_mechanism, stale_mechanism_fi, "
-            "stale_notes, stale_summary_fi) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (r["statute_id"], r["title"], r["year"], r["type_statute"],
-             r["is_amended"], r["amendment_count"], r["latest_amendment"],
-             r["issued_date"], r["finlex_url"], r["alkup_url"],
-             r.get("stale_known", 0), r.get("stale_status", ""),
-             r.get("stale_status_fi", ""), r.get("stale_confidence", ""),
-             r.get("stale_confidence_fi", ""), r.get("stale_mechanism", ""),
-             r.get("stale_mechanism_fi", ""), r.get("stale_notes", ""),
-             r.get("stale_summary_fi", "")),
-        )
-
-    # Write metadata_corrections table
-    for sid, corr in corrections.items():
-        con.execute(
-            "INSERT OR REPLACE INTO metadata_corrections "
-            "(statute_id, title, scope, status, status_fi, confidence, "
-            "confidence_fi, mechanism, evidence_statute, evidence_quote, "
-            "expired_date, reasoning_evidence, reasoning, validity, notes) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-             sid,
-             corr.get("title", ""),
-             corr.get("scope", "stale_in_force"),
-             corr.get("status", corr.get("validity", "")),
-             corr.get("status_fi", _status_label_fi(corr.get("status", corr.get("validity", "")))),
-             corr.get("confidence", ""),
-             corr.get("confidence_fi", _confidence_label_fi(corr.get("confidence", ""))),
-             corr.get("mechanism", ""),
-             corr.get("evidence_statute", ""),
-             corr.get("evidence_quote", ""),
-             corr.get("expired_date", ""),
-             corr.get("reasoning_evidence", ""),
-             corr.get("reasoning", ""),
-             corr.get("validity", ""),
-             corr.get("notes", ""),
-            ),
-        )
-
-    acts = sum(1 for r in results if r["type_statute"] == "act")
-    decrees = sum(1 for r in results if r["type_statute"] == "decree")
-    decisions = sum(1 for r in results if r["type_statute"] == "decision")
-    announcements = sum(1 for r in results if r["type_statute"] == "announcement")
-    other = sum(1 for r in results if r["type_statute"] not in {"act", "decree", "decision", "announcement"})
-    amended = sum(1 for r in results if r["is_amended"])
-    modern_amended = sum(1 for r in results if r["is_amended"] and r["type_statute"] == "act" and r["year"] >= 1995)
-    stale = sum(1 for r in results if r.get("stale_known"))
-
-    con.execute(
-        "INSERT INTO absent_ajantasa_stats "
-        "(total_in_force_absent, total_acts, total_decrees, total_decisions, "
-        "total_announcements, total_other, total_amended, total_modern_amended, "
-        "total_stale_known, total_metadata_corrections, scan_date) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (len(results), acts, decrees, decisions, announcements, other, amended, modern_amended, stale, len(corrections),
-         datetime.now(timezone.utc).isoformat()),
-    )
-    con.commit()
-    con.close()
-    print(f"Added absent_ajantasa ({len(results)} rows) + metadata_corrections ({len(corrections)} rows) to {db_path}")
-
-
 def print_summary(results: list[AbsentRow]) -> None:
     by_type = Counter(r["type_statute"] for r in results)
     by_decade = Counter((r["year"] // 10) * 10 for r in results)
@@ -496,7 +355,6 @@ def main() -> None:
     )
     parser.add_argument("--min-year", type=int, default=0, help="Min year filter")
     parser.add_argument("--output-csv", help="Output CSV path")
-    parser.add_argument("--publication-db", help="Publication DB to add table to")
     parser.add_argument(
         "--corrections", default="data/finlex_metadata_corrections.yaml",
         help="Path to metadata corrections YAML",
@@ -522,9 +380,6 @@ def main() -> None:
 
     if args.output_csv:
         write_csv(results, Path(args.output_csv))
-
-    if args.publication_db:
-        write_publication_db(results, Path(args.publication_db), corrections)
 
 
 if __name__ == "__main__":

@@ -77,8 +77,7 @@ def compute_statute_section_comparisons(
     """Compute typed per-section semantic comparisons for one statute.
 
     Performs replay + oracle parse, extracts and reconciles section maps, and
-    calls ``build_semantic_support()`` for each section.  Does NOT read from
-    the publication DB.
+    calls ``build_semantic_support()`` for each section.
 
     Returns ``(sections, oracle_content_absent)`` where:
     - ``sections`` is a ``dict[section_key, StructuralSectionComparison]`` (may

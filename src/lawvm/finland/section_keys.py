@@ -897,30 +897,6 @@ def section_key_sort_key(key: str):
     return tuple(parts) or ((999999, (999999, key)),)
 
 
-def section_key_sort_text(key: str) -> str:
-    """Return a lexicographically sortable serialization of ``section_key_sort_key``.
-
-    SQLite cannot order by the Python tuple returned by :func:`section_key_sort_key`,
-    so publication code stores this string form alongside each error row.
-    """
-    if not key:
-        return "~"
-    parts: list[str] = []
-    for chunk in key.split("/"):
-        if ":" not in chunk:
-            continue
-        kind, label = chunk.split(":", 1)
-        kind_rank = _KIND_ORDER.get(kind, 99)
-        m = re.match(r"^(\d+)([a-zäöå]*)$", label)
-        if m:
-            num = int(m.group(1))
-            suffix = m.group(2)
-            parts.append(f"{kind_rank:02d}:{num:010d}:{suffix}")
-        else:
-            parts.append(f"{kind_rank:02d}:9999999999:{label.lower()}")
-    return "/".join(parts) if parts else "~"
-
-
 def display_section_key(key: str, el: etree._Element | None = None) -> str:
     if "/" not in key and isinstance(el, etree._Element):
         raw = _num_text(el) or leaf_section_label(key)

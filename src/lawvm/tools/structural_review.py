@@ -1,8 +1,7 @@
 """structural_review.py — Interactive structural diff review tool.
 
-Always computes semantic diffs live from farchive — never reads from the
-publication DB or its build caches.  For corpus-wide summaries, reads from
-the scan result file produced by ``--corpus-scan``.
+Always computes semantic diffs live from farchive.  For corpus-wide
+summaries, reads from the scan result file produced by ``--corpus-scan``.
 
 Iterates through sections with structural differences, showing semantic
 diff events and letting the user classify each as:
@@ -927,8 +926,7 @@ def compute_statute_section_comparisons(
     """Compute typed per-section semantic comparisons for one statute.
 
     Performs replay + oracle parse, extracts and reconciles section maps, and
-    calls ``build_semantic_support()`` for each section.  Does NOT read from
-    the publication DB.
+    calls ``build_semantic_support()`` for each section.
 
     Returns ``(sections, oracle_content_absent)`` where:
     - ``sections`` is a ``dict[section_key, StructuralSectionComparison]`` (may

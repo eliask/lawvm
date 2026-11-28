@@ -10,7 +10,6 @@ from lawvm.finland.section_keys import (
     section_key_from_target_dict,
     section_key_matches_filter,
     section_key_matches_label,
-    section_key_sort_text,
 )
 
 
@@ -77,11 +76,6 @@ def test_section_key_from_target_dict_uses_chapter_when_present() -> None:
         {"container": "section", "chapter": "9", "section": "4"}
     ) == "chapter:9/section:4"
     assert section_key_from_target_dict({"container": "section", "section": "4"}) == "section:4"
-
-
-def test_section_key_sort_text_orders_numerically_before_lexically() -> None:
-    assert section_key_sort_text("chapter:1/section:2") < section_key_sort_text("chapter:1/section:17")
-    assert section_key_sort_text("chapter:1/section:2") < section_key_sort_text("chapter:2/section:1")
 
 
 def test_normalize_address_filter_normalizes_roman_numerals_beyond_twenty() -> None:
