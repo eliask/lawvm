@@ -1,9 +1,9 @@
 """eu_ordering.py — EU date-of-application ordering profile.
 
-Today EU ordering is LEXICAL-by-CELEX (design §1.6): ``discover_affecting_acts``
-returns ``sorted(set(celexes))`` and ops carry no effective date, so
-``op_sort_date`` collapses to the empty string for every op. That makes
-same-moment detection vacuous and chronology unenforced.
+Archive mode threads the amending act's date-of-application from the archived
+relation (``ANNOTATION/START_OF_VALIDITY``); network discovery returns
+``sorted(set(celexes))`` without a date, so ops acquired that way sort under the
+empty string. Chronology is enforced wherever a source attests the date.
 
 This module supplies the EU :class:`OrderingProfile` whose ``temporal_key`` keys
 on ``OperationSource.effective`` — the amending act's DATE-OF-APPLICATION

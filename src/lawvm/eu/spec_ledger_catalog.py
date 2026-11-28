@@ -59,6 +59,9 @@ _EU_RULE_SPECS: dict[str, str] = {
     # --- Affecting-act discovery (cellar search) ---------------------------------------
     "eu_affecting_candidate_celex_rejected": "An EU Cellar affecting-act candidate whose CELEX is invalid (leading-zero / non-digit prefix) OR points back to the affected act itself is a typed source-pathology diagnostic, not a silent filter; the rejection is observable with the candidate CELEX and relation tag.",
     "eu_affecting_discovery_failed": "An exception during EU Cellar affecting-act discovery is a typed acquisition diagnostic (with exception), not a silent empty list that conflates failure with no-affecting-acts.",
+    "eu_archive_amendment_date_invalid": "An archived EU amendment relation whose START_OF_VALIDITY is not a calendar date is a typed source pathology; the operation keeps no application date rather than taking an unparseable value as a date.",
+    "eu_archive_amendment_date_ambiguous": "An amending act whose archived amendment relations attest different START_OF_VALIDITY values yields no single date-of-application; the operation keeps no date rather than taking one row's date as every operation's date.",
+    "eu_archive_locator_missing": "An enacted archive locator the local Cellar archive does not hold is a typed coverage gap naming that locator, not a substitution by another manifestation of the same act and not a network fetch.",
 
     # --- Amendment-text fetch -----------------------------------------------------------
     "eu_amendment_text_fetch_failed": "A selected EU manifestation that could not be acquired or read yields a blocking acquisition diagnostic.",

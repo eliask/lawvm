@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from lawvm.core.temporal import TemporalEvent, TemporalScope
+from lawvm.core.temporal import TemporalEvent, TemporalOperationSelector, TemporalScope
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.eu.ops_parser import EUOpsParser
@@ -1728,6 +1728,34 @@ def _notice_without_amendment_relations(notice_xml: bytes) -> bytes:
     return etree.tostring(root, encoding="utf-8")
 
 
+def _notice_without_relation_start_of_validity(notice_xml: bytes, relation_celex: str) -> bytes:
+    """Drop the START_OF_VALIDITY the notice attests for one amending act."""
+    from lxml import etree
+
+    from lawvm.core.xml_parse import parse_corpus_xml
+
+    root = parse_corpus_xml(notice_xml)
+    removed = 0
+    for element in root.iter():
+        if "RESOURCE_LEGAL_AMENDED_BY_RESOURCE_LEGAL" not in str(element.tag):
+            continue
+        sameas = {
+            (uri.findtext("IDENTIFIER") or "").strip()
+            for uri in element.findall("./SAMEAS/URI")
+            if (uri.findtext("TYPE") or "").strip().casefold() == "celex"
+        }
+        if relation_celex not in sameas:
+            continue
+        annotation = element.find("./ANNOTATION")
+        if annotation is None:
+            continue
+        for value in annotation.findall("./START_OF_VALIDITY"):
+            annotation.remove(value)
+            removed += 1
+    assert removed, "the archived amendment relation carries no START_OF_VALIDITY to remove"
+    return etree.tostring(root, encoding="utf-8")
+
+
 @pytest.fixture
 def archive_mode_refuses_network(monkeypatch):
     """Archive mode must never reach Cellar or any URL."""
@@ -1855,3 +1883,95 @@ def test_archive_mode_does_not_discover_without_the_amendment_relation(tmp_path,
     assert discovered == []
     assert ops == []
     assert selections == {_enacted_locator(base_celex, "notice")}
+
+
+def test_archive_mode_threads_relation_start_of_validity(tmp_path, archive_mode_refuses_network) -> None:
+    """The archived date-of-application reaches the op and replay enforces the boundary."""
+    archive_path = _require_archive(_eu_cellar_archive_path())
+    base_celex = "32007R1547"
+    amender_celex = "32010R1126"
+
+    pipeline = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=archive_path)
+    try:
+        ops = pipeline.compile_ops_for_statute(base_celex)
+        ambiguous = [
+            diagnostic
+            for diagnostic in pipeline.diagnostics
+            if diagnostic.rule_id == "eu_archive_amendment_date_ambiguous"
+        ]
+    finally:
+        pipeline.close()
+
+    (witness,) = [op for op in ops if op.op_id == f"{amender_celex}-1"]
+    assert witness.source is not None
+    assert witness.source.effective == "2012-01-01"
+    assert ambiguous == []
+
+    event = TemporalEvent(
+        event_id="archived-start-of-validity",
+        kind="commence",
+        scope=TemporalScope(target_statute=base_celex),
+        target_operation=TemporalOperationSelector(
+            source_statute=amender_celex, operation_id=f"{amender_celex}-1"
+        ),
+        effective=witness.source.effective,
+    )
+    expected = {
+        "2011-12-31": (
+            "The Republic of Cape Verde shall be removed from the list of beneficiaries of the "
+            "special arrangement for least developed countries in Annex I to Regulation (EC) "
+            "No 980/2005, with effect from 1 January 2011."
+        ),
+        "2012-01-01": (
+            "The Republic of Cape Verde shall be removed from the list of beneficiaries of the "
+            "special arrangement for the least-developed countries in Annex I to Regulation (EC) "
+            "No 732/2008, with effect from 1 January 2012 ."
+        ),
+    }
+    for cutoff, text in expected.items():
+        replay = EUReplayPipeline(cache_dir=tmp_path / cutoff, source_archive=archive_path)
+        try:
+            result = replay.replay_statute(base_celex, cutoff_date=cutoff, temporal_events=(event,))
+        finally:
+            replay.close()
+        assert result.error is None
+        assert result.replayed is not None
+        (article_one,) = [
+            node
+            for node in result.replayed.body.children
+            if node.kind is IRNodeKind.SECTION and node.label == "1"
+        ]
+        assert " ".join(article_one.text.split()) == text
+
+
+def test_archive_mode_does_not_invent_a_relation_date(tmp_path, archive_mode_refuses_network) -> None:
+    """Without the attested date the op stays undated and a dated query refuses."""
+    archive_path = _require_archive(_eu_cellar_archive_path())
+    base_celex = "32007R1547"
+    amender_celex = "32010R1126"
+
+    undated_archive = _write_archive(
+        tmp_path / "undated.farchive",
+        {
+            _enacted_locator(base_celex, "notice"): _notice_without_relation_start_of_validity(
+                _archived_witness(archive_path, base_celex, "notice"), amender_celex
+            ),
+            _enacted_locator(base_celex, "fmx4"): _archived_witness(archive_path, base_celex, "fmx4"),
+            _enacted_locator(amender_celex, "fmx4"): _archived_witness(archive_path, amender_celex, "fmx4"),
+        },
+    )
+
+    pipeline = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=undated_archive)
+    try:
+        ops = pipeline.compile_ops_for_statute(base_celex)
+        result = pipeline.replay_statute(base_celex, cutoff_date="2012-01-01")
+    finally:
+        pipeline.close()
+
+    (witness,) = [op for op in ops if op.op_id == f"{amender_celex}-1"]
+    assert witness.source is not None
+    assert witness.source.effective == ""
+    assert result.error == (
+        "EU replay cannot answer a dated query without the amending operations' application dates."
+    )
+    assert result.replayed is None
