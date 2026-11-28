@@ -411,7 +411,7 @@ class SubsectionReplacePreparationFrame:
     payload_completeness: PayloadCompletenessWitness | None = None
     captured_operation_source: OperationSource | None = None
     process_call_token: object | None = field(default=None, compare=False, repr=False)
-    historical_replay_prefix: "SparseReplacementReplayPrefix | None" = field(
+    historical_replay_prefix: SparseReplacementReplayPrefix | None = field(
         default=None, repr=False,
     )
     historical_cited_work_id: str | None = None
@@ -551,7 +551,7 @@ class SubsectionReplaceValidationFrame:
     captured_source_work_id: str
     captured_operation_source: OperationSource | None = None
     process_call_token: object | None = field(default=None, compare=False, repr=False)
-    historical_replay_prefix: "SparseReplacementReplayPrefix | None" = field(
+    historical_replay_prefix: SparseReplacementReplayPrefix | None = field(
         default=None, repr=False,
     )
 
@@ -1478,7 +1478,7 @@ def check_subsection_replace_context_preparation(
     normalization_witness_ids: tuple[str, ...] = (),
     process_call_token: object | None = None,
     captured_operation_source: OperationSource | None = None,
-    historical_replay_prefix: "SparseReplacementReplayPrefix | None" = None,
+    historical_replay_prefix: SparseReplacementReplayPrefix | None = None,
     historical_cited_work_id: str | None = None,
     group_op_count: int = 1,
     action_is_replace: bool = True,
@@ -3686,7 +3686,8 @@ def check_subsection_replace_context_transition(
 
     # Carried slots preserved outside the target.
     for slot in preparation.partition.carried_slots:
-        assert slot.live_canonical_path is not None
+        if slot.live_canonical_path is None:
+            raise AssertionError("invariant violated: slot.live_canonical_path is not None")
         for root, label in (
             (preparation.live_section, "L"),
             (before, "B"),
@@ -3934,7 +3935,7 @@ def build_validation_frame(
     validation_revision: int,
     source_rop: ResolvedOp,
     process_call_token: object | None,
-    historical_replay_prefix: "SparseReplacementReplayPrefix | None" = None,
+    historical_replay_prefix: SparseReplacementReplayPrefix | None = None,
 ) -> SubsectionReplaceValidationFrame | None:
     """Capture V beside the apply fold's before-state snapshot."""
     if source_rop.slot_assignment is None:

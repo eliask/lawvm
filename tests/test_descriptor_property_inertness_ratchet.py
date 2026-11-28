@@ -13,6 +13,7 @@ replaced with named projections / init=False fields.
 import argparse
 import json
 import sys
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -37,7 +38,16 @@ from scripts.inventory_descriptor_property_inertness import (  # noqa: E402
     scan_tree,
 )
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_descriptor_property_inertness_ratchet")
+
 _BASELINE_PATH = _REPO_ROOT / "tests/data/descriptor_property_inertness_baseline.json"
+
+
+@cache
+def _scan_tree_once():
+    """Scan the tree once per test session."""
+    return scan_tree(repo_root=_REPO_ROOT)
 
 
 def _synthetic_property(
@@ -67,7 +77,7 @@ def _synthetic_property(
 
 class TestDescriptorPropertyCurtain:
     def test_no_hard_zero_residuals(self) -> None:
-        _records, _cached, _desc, _joins, residuals = scan_tree(repo_root=_REPO_ROOT)
+        _records, _cached, _desc, _joins, residuals = _scan_tree_once()
         hard = hard_zero_residuals(residuals)
         assert hard == [], (
             "Hard-zero residuals must be empty. Found:\n"
@@ -75,7 +85,7 @@ class TestDescriptorPropertyCurtain:
         )
 
     def test_no_cached_property(self) -> None:
-        _records, cached, _desc, _joins, _residuals = scan_tree(repo_root=_REPO_ROOT)
+        _records, cached, _desc, _joins, _residuals = _scan_tree_once()
         hard = hard_zero_cached_property(cached)
         assert hard == [], (
             "cached_property is hard-zero in semantic profile:\n"
@@ -83,7 +93,7 @@ class TestDescriptorPropertyCurtain:
         )
 
     def test_no_custom_descriptor_methods(self) -> None:
-        _records, _cached, desc, _joins, _residuals = scan_tree(repo_root=_REPO_ROOT)
+        _records, _cached, desc, _joins, _residuals = _scan_tree_once()
         hard = hard_zero_custom_descriptors(desc)
         assert hard == [], (
             "custom __get__/__set__/__delete__ is hard-zero in semantic profile:\n"
@@ -96,13 +106,13 @@ class TestDescriptorPropertyCurtain:
             "`uv run python scripts/inventory_descriptor_property_inertness.py "
             "--update-baseline`."
         )
-        records, cached, desc, _joins, residuals = scan_tree(repo_root=_REPO_ROOT)
+        records, cached, desc, _joins, residuals = _scan_tree_once()
         baseline = load_baseline(_BASELINE_PATH)
         evaluate_against_baseline(records, cached, desc, residuals, baseline)
         assert len(bankable_property_keys(records)) >= 1
 
     def test_baseline_only_shrinks(self) -> None:
-        records, _cached, _desc, _joins, _residuals = scan_tree(repo_root=_REPO_ROOT)
+        records, _cached, _desc, _joins, _residuals = _scan_tree_once()
         baseline = load_baseline(_BASELINE_PATH)
         current = set(bankable_property_keys(records))
         banked_raw = baseline.get("banked_sites", [])
@@ -115,7 +125,7 @@ class TestDescriptorPropertyCurtain:
         )
 
     def test_protocol_properties_excluded_from_bank(self) -> None:
-        records, _cached, _desc, _joins, _residuals = scan_tree(repo_root=_REPO_ROOT)
+        records, _cached, _desc, _joins, _residuals = _scan_tree_once()
         protocol_keys = set(protocol_property_keys(records))
         banked = set(bankable_property_keys(records))
         overlap = sorted(protocol_keys & banked)

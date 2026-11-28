@@ -218,7 +218,7 @@ class _CompiledOpTargetScope:
     target_special: str
 
     @classmethod
-    def _from_row(cls, row: dict[str, object]) -> "_CompiledOpTargetScope":
+    def _from_row(cls, row: dict[str, object]) -> _CompiledOpTargetScope:
         scope = resolve_internal_target_scope(row)
         target_unit_kind = scope.target_unit_kind
         target_norm = scope.target_norm
@@ -245,7 +245,7 @@ class _ReplayObservationScope:
     target_chapter: str
 
     @classmethod
-    def _from_row(cls, row: dict[str, object]) -> "_ReplayObservationScope":
+    def _from_row(cls, row: dict[str, object]) -> _ReplayObservationScope:
         return cls(
             target_unit_kind=str(row.get("target_unit_kind") or ""),
             target_norm=str(row.get("target_norm") or ""),
@@ -262,7 +262,7 @@ class _ReplayElaborationObservation:
     detail: dict[str, object]
 
     @classmethod
-    def _from_row(cls, row: dict[str, object]) -> "_ReplayElaborationObservation":
+    def _from_row(cls, row: dict[str, object]) -> _ReplayElaborationObservation:
         return cls(
             kind=str(row.get("kind") or ""),
             stage=str(row.get("stage") or ""),
@@ -294,7 +294,7 @@ class _ReplaySparsePayloadLeftover:
     unassigned_slots: tuple[str, ...]
 
     @classmethod
-    def _from_row(cls, row: dict[str, object]) -> "_ReplaySparsePayloadLeftover":
+    def _from_row(cls, row: dict[str, object]) -> _ReplaySparsePayloadLeftover:
         raw_slots = row.get("unassigned_slots")
         return cls(
             source_statute=str(row.get("source_statute") or ""),
@@ -318,7 +318,7 @@ class _ReplaySparseSlotBinding:
     payload_slot_label: str
 
     @classmethod
-    def _from_row(cls, row: dict[str, object]) -> "_ReplaySparseSlotBinding":
+    def _from_row(cls, row: dict[str, object]) -> _ReplaySparseSlotBinding:
         slot_raw = row.get("payload_slot_index")
         return cls(
             source_statute=str(row.get("source_statute") or ""),

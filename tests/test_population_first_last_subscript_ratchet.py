@@ -9,6 +9,7 @@ Scanner: ``scripts/population_multiplicity_census.py``.
 Baseline: ``tests/data/population_first_last_subscript_baseline.json``.
 """
 
+import functools
 import json
 import sys
 from pathlib import Path
@@ -23,11 +24,23 @@ from scripts.population_multiplicity_census import (  # noqa: E402
     OBSERVATION_SHRINK_FAMILIES,
     POPULATION_FIRST_LAST_BASELINE_PATH,
     admit_exact_int_index,
-    population_first_last_site_keys,
+    population_first_last_site_keys as _scan_population_first_last_site_keys,
     write_population_first_last_baseline,
 )
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_population_first_last_subscript_ratchet")
+
 _BASELINE_PATH = POPULATION_FIRST_LAST_BASELINE_PATH
+
+
+@functools.cache
+def _site_keys_once() -> tuple[str, ...]:
+    return tuple(_scan_population_first_last_site_keys())
+
+
+def population_first_last_site_keys() -> list[str]:
+    return list(_site_keys_once())
 
 
 def _load_baseline() -> dict[str, object]:

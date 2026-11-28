@@ -882,7 +882,7 @@ def test_malformed_xml_typed_failure_direct_and_wrapper(
     )
     bad_staged = replace(
         honest.staged_result,
-        value=SourceReadProduced(bad_bytes),
+        value=SourceReadProduced(data=bad_bytes),
         account=replace(
             honest.staged_result.account,
             evidence=replace(

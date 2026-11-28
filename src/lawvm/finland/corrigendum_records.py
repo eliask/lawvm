@@ -3,6 +3,7 @@ import os
 import stat
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -141,7 +142,23 @@ def read_correction_jsonl(path: Path, *, effect: str) -> Iterator[tuple[str, obj
         yield f"line {line_no}", row
 
 
-def read_correction_yaml(path: Path, *, effect: str) -> object:
+# Every document shape ``yaml.safe_load`` can return; consumers admit the shape
+# they need (a list of mappings) and refuse the rest.
+YamlDocument = (
+    dict[object, object]
+    | list[object]
+    | set[object]
+    | str
+    | int
+    | float
+    | bool
+    | bytes
+    | date
+    | None
+)
+
+
+def read_correction_yaml(path: Path, *, effect: str) -> YamlDocument:
     """Decode one raw document; each consumer owns its record admission rules."""
     text = _read_required_input(path, effect=effect)
     # This try contains only the library decode call, with no repository code.

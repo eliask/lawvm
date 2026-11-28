@@ -589,12 +589,25 @@ def _selected_column_anchor_plans(
     )
 
 
+@lru_cache(maxsize=4)
+def _uk_table_deictic_that_pattern(token: str) -> re.Pattern[str]:
+    """Compile the source-local ``that Act``/``that Schedule`` matcher once per token."""
+    return compile_classifier_regex(
+        rf"\bthat\s+{token}\b",
+        flags=re.I,
+        classifier_id="uk_legislation.replay_table_geometry.uk_table_deictic_that_pattern",
+        enable_prefilter=False,
+    )
+
+
 @lru_cache(maxsize=128)
 def _uk_table_citation_prefix_pattern(stem: str) -> re.Pattern[str]:
     """Compile one bounded citation-prefix matcher per typed source stem."""
-    return re.compile(
+    return compile_classifier_regex(
         rf"(?<![A-Za-z0-9]){re.escape(stem)}(?=$|[\s().,;:])",
         flags=re.I,
+        classifier_id="uk_legislation.replay_table_geometry.uk_table_citation_prefix_pattern",
+        enable_prefilter=False,
     )
 
 
@@ -615,9 +628,11 @@ def _uk_table_cell_citation_prefix_matches(
 @lru_cache(maxsize=128)
 def _uk_table_source_anchor_prefix_pattern(relating: str) -> re.Pattern[str]:
     """Compile the bounded source anchor once for repeated table rows."""
-    return re.compile(
+    return compile_classifier_regex(
         rf"{re.escape(relating)}(?=$|[\s,.;:])",
         flags=re.I,
+        classifier_id="uk_legislation.replay_table_geometry.uk_table_source_anchor_prefix_pattern",
+        enable_prefilter=False,
     )
 
 
@@ -2933,13 +2948,9 @@ def _uk_table_cell_statutory_alias_candidates(
     deictic_kind = str(selector.get("source_deictic_antecedent_kind") or "").strip()
     if deictic_reference and deictic_kind in {"act", "schedule"}:
         deictic_token = "Act" if deictic_kind == "act" else "Schedule"
-        if re.search(rf"\bthat\s+{deictic_token}\b", source_text, flags=re.I):
-            direct = re.sub(
-                rf"\bthat\s+{deictic_token}\b",
-                deictic_reference,
-                source_text,
-                flags=re.I,
-            )
+        deictic_pattern = _uk_table_deictic_that_pattern(deictic_token)
+        if deictic_pattern.search(source_text):
+            direct = deictic_pattern.sub(deictic_reference, source_text)
             if direct != source_text:
                 candidates.append((direct, f"source_deictic_{deictic_kind}"))
             if deictic_kind == "act":
@@ -2950,7 +2961,7 @@ def _uk_table_cell_statutory_alias_candidates(
                 ):
                     candidates.append(
                         (
-                            re.sub(rf"\bthat\s+{deictic_token}\b", "ICTA", source_text, flags=re.I),
+                            deictic_pattern.sub("ICTA", source_text),
                             "source_deictic_icta_abbreviation",
                         )
                     )
@@ -2962,21 +2973,11 @@ def _uk_table_cell_statutory_alias_candidates(
                     candidates.extend(
                         [
                             (
-                                re.sub(
-                                    rf"\bthat\s+{deictic_token}\b",
-                                    "the 1992 Act",
-                                    source_text,
-                                    flags=re.I,
-                                ),
+                                deictic_pattern.sub("the 1992 Act", source_text),
                                 "source_deictic_1992_act_abbreviation",
                             ),
                         (
-                            re.sub(
-                                rf"\bthat\s+{deictic_token}\b",
-                                "TCGA 1992",
-                                source_text,
-                                flags=re.I,
-                            ),
+                            deictic_pattern.sub("TCGA 1992", source_text),
                             "source_deictic_tcga_abbreviation",
                         ),
                         ]

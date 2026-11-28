@@ -405,7 +405,7 @@ class FiOperationProjectionArtifact:
     def from_composite(
         cls,
         composite: FiCompositeOperationProjection,
-    ) -> "FiOperationProjectionArtifact":
+    ) -> FiOperationProjectionArtifact:
         if type(composite) is not FiCompositeOperationProjection:
             raise TypeError("composite must be exactly FiCompositeOperationProjection")
         return cls(
@@ -435,7 +435,7 @@ class FiOperationProjectionArtifact:
     def from_canonical_dict(
         cls,
         value: Mapping[str, JsonValue],
-    ) -> "FiOperationProjectionArtifact":
+    ) -> FiOperationProjectionArtifact:
         if type(value) is not dict:
             raise _block("FI operation projection artifact is not an exact dict")
         expected_keys = {

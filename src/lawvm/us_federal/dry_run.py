@@ -3347,11 +3347,11 @@ def _has_source_truncated_headingless_subsection_payload(
         payload_norm = _norm_editorial(payload.text)
         if payload_norm not in materialized_norm:
             continue
-        parent = re.escape(match.group("parent"))
-        child = re.escape(match.group("child"))
-        for oracle_parent in re.finditer(rf"(?<!\w){parent}\s+", oracle):
+        parent_pattern = _label_followed_by_space_pattern(match.group("parent"))
+        child_pattern = _label_followed_by_space_pattern(match.group("child"))
+        for oracle_parent in parent_pattern.finditer(oracle):
             remainder = oracle[oracle_parent.end() :]
-            oracle_child = re.search(rf"(?<!\w){child}\s+", remainder)
+            oracle_child = child_pattern.search(remainder)
             if oracle_child is None or oracle_child.start() == 0:
                 continue
             heading = remainder[: oracle_child.start()].strip()
@@ -8054,6 +8054,16 @@ def _renumber_destination_used_later(
     return False
 
 
+@lru_cache(maxsize=128)
+def _label_followed_by_space_pattern(label: str) -> re.Pattern[str]:
+    """Compile the ``<label>`` plus trailing-space matcher once per source label."""
+    return compile_classifier_regex(
+        rf"(?<!\w){re.escape(label)}\s+",
+        classifier_id="us.dry_run.label_followed_by_space",
+        enable_prefilter=False,
+    )
+
+
 @lru_cache(maxsize=512)
 def _word_boundary_pattern(match_text: str) -> re.Pattern[str]:
     """Compile and cache a word-boundary pattern for an alphabetic amendatory token.
@@ -8063,7 +8073,11 @@ def _word_boundary_pattern(match_text: str) -> re.Pattern[str]:
     small and repeats heavily across ops (``'or'``, ``'and'``, ``'shall'`` ...),
     so a bounded LRU cache is sound.
     """
-    return re.compile(rf"(?<!\w){re.escape(match_text)}(?!\w)")
+    return compile_classifier_regex(
+        rf"(?<!\w){re.escape(match_text)}(?!\w)",
+        classifier_id="us.dry_run.word_boundary_token",
+        enable_prefilter=False,
+    )
 
 
 def _token_in_text(text: str, match_text: str) -> bool:

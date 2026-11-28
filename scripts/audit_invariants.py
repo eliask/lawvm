@@ -21,7 +21,6 @@ from collections import Counter
 from pathlib import Path
 
 LAWVM_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(LAWVM_DIR / "src"))
 
 from lawvm.tools.audit_channels import invariants_channel_spec, run_audit_channel  # noqa: E402
 from lawvm.tools.fi_invariant_audit import (  # noqa: E402

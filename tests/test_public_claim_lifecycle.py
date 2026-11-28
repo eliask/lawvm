@@ -85,8 +85,8 @@ def test_event_and_ledger_roots_are_permutation_invariant() -> None:
     # root/permutation check.
     one = register_lifecycle_event(first)
     two = make_lifecycle_event(second, PublicClaimLifecycleStatus.ACTIVE, prior_events=(one,), evaluations=(first, second))
-    ordered = PublicClaimLifecycleLedger((first, second), (one, two))
-    permuted = PublicClaimLifecycleLedger((second, first), (two, one))
+    ordered = PublicClaimLifecycleLedger(evaluations=(first, second), events=(one, two))
+    permuted = PublicClaimLifecycleLedger(evaluations=(second, first), events=(two, one))
     assert ordered.event_root == permuted.event_root
     assert ordered.ledger_root == permuted.ledger_root
     assert derive_event_root((one, two)) == derive_event_root((two, one))
@@ -152,7 +152,7 @@ def test_non_dense_sequence_is_reported_without_silent_resequencing() -> None:
 def test_stale_head_and_tampered_event_are_residuals() -> None:
     evaluation = _evaluation()
     event = register_lifecycle_event(evaluation)
-    ledger = PublicClaimLifecycleLedger((evaluation,), (event,))
+    ledger = PublicClaimLifecycleLedger(evaluations=(evaluation,), events=(event,))
     stale = ledger.project(expected_head_root=_root("stale"))
     assert any(item.code is LifecycleResidualCode.STALE_HEAD for item in stale.residuals)
 

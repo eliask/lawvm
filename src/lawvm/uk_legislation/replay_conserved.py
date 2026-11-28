@@ -100,7 +100,7 @@ class UKApplyResult:
     statute: IRStatute
     filter_result: "FilterResult[LegalOperation]"
     conservation_report: FilterConservationReport
-    write_receipts: tuple["WriteReceipt", ...] = ()
+    write_receipts: tuple[WriteReceipt, ...] = ()
     write_audits: tuple[ObservedWriteAudit, ...] = ()
     migration_events: tuple[MigrationEvent, ...] = ()
     apply_terminals: tuple[UKApplyTerminal, ...] = ()
@@ -144,7 +144,7 @@ class UKApplyResult:
             raise TypeError("operation_account must be UKOperationAccountEvidence or None")
 
     @property
-    def applied_ops(self) -> tuple["LegalOperation", ...]:
+    def applied_ops(self) -> tuple[LegalOperation, ...]:
         return self.filter_result.accepted_items
 
     @property
@@ -154,7 +154,7 @@ class UKApplyResult:
 
 def replay_uk_ops_conserved(
     base: IRStatute,
-    ops: list[LegalOperation] | tuple["LegalOperation", ...],
+    ops: list[LegalOperation] | tuple[LegalOperation, ...],
     *,
     eid_map: dict[str, str] | None = None,
     text_map: dict[str, str] | None = None,
@@ -343,7 +343,8 @@ def replay_uk_ops_conserved(
         # descriptive adjudication, when ``adjudications_out`` is passed, carries
         # the owned ``uk_replay_target_not_found`` / ``uk_replay_*`` kind).
         no_write_disposition = UK_TOTALIZATION_TABLE.default
-        assert isinstance(no_write_disposition, Reject)
+        if not isinstance(no_write_disposition, Reject):
+            raise AssertionError("invariant violated: isinstance(no_write_disposition, Reject)")
         rejected.append(
             RejectedItem(
                 item=op,

@@ -76,7 +76,7 @@ class NOAmendmentIndex:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "NOAmendmentIndex":
+    def from_dict(cls, data: dict[str, Any]) -> NOAmendmentIndex:
         raw_entries = data.get("entries", [])
         entries = [
             NOAmendmentIndexEntry(

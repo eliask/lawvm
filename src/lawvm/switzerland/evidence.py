@@ -41,7 +41,7 @@ class CHEvidencePacket:
         admission: CHCrossLanguageOperationAdmission | None = None,
         replay: CHReplayResult | None = None,
         agreements: tuple[CHExpressionAgreement, ...] = (),
-    ) -> "CHEvidencePacket":
+    ) -> CHEvidencePacket:
         packet_id = leaf_hash(
             "ch_evidence_packet",
             {

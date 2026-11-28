@@ -38,7 +38,7 @@ class UncoveredRecoveryContext:
     johto_numbered_table_targets: dict[str, frozenset[str]]
 
     @classmethod
-    def empty(cls) -> "UncoveredRecoveryContext":
+    def empty(cls) -> UncoveredRecoveryContext:
         """Return a typed context for a preparation with no candidates.
 
         Coverage owns the decision that no candidate can enter the recovery

@@ -289,6 +289,7 @@ def elaborate_ee_exact_section_replace(
             "replacement payload carries typed sentence, subsection-scope, or rewrite metadata",
         )
 
+    # lawvm-regex: prefilter marker gate only; a miss rejects, and parse_section_payload is what admits the section node
     marker = _EE_SECTION_MARKER_RE.match(payload.text)
     if marker is None:
         return reject(

@@ -628,12 +628,11 @@ def _validate_edit_script_carrier(script: EditScript) -> None:
 def _assert_legal(body: dict[str, JsonValue]) -> dict[str, JsonValue]:
     """Guard: every edge MUST be matrix-legal (§25.3) before it leaves here."""
     reason = edge_authority_violation(body)
-    assert reason is None, (
-        "fi.derivation_edges produced a matrix-ILLEGAL edge "
+    if reason is not None:
+        raise AssertionError("fi.derivation_edges produced a matrix-ILLEGAL edge "
         f"(authority_plane={body.get('authority_plane')!r}, "
         f"verification_level={body.get('verification_level')!r}, "
-        f"effect_execution_authorization={body.get('effect_execution_authorization')!r}): {reason}"
-    )
+        f"effect_execution_authorization={body.get('effect_execution_authorization')!r}): {reason}")
     return body
 
 

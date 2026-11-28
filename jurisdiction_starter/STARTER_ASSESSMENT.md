@@ -46,24 +46,21 @@ a frontend author who follows it will produce honest artifacts. But they will
 exactly the drift the starter's AI_AGENT_PROTOCOL warns against ("forced to
 re-derive the architecture from exemplars and will drift").
 
-## The runtime piece is live — do NOT delete the directory
+## The runtime helper lives in the lawvm package
 
-`p5_runtime_scaffold.py` is not documentation. It is an importable runtime
-dependency of `python -m lawvm.tools.scaffold` (the `lawvm scaffold <jur>`
-generator), and it is covered by two passing test files:
+The blocked-P5 runtime helper is `src/lawvm/blocked_p5_scaffold.py`, not
+a file in this directory. `python -m lawvm.tools.scaffold` (the
+`lawvm scaffold <jur>` generator) and `lawvm.poland.starter` import it, so it
+ships with the installed package. It is covered by:
 
-- `tests/test_jurisdiction_starter_p5_runtime_scaffold.py`
-- `tests/test_scaffold_tool.py` (imports `jurisdiction_starter.p5_runtime_scaffold`)
+- `tests/test_blocked_p5_scaffold.py`
+- `tests/test_scaffold_tool.py`
 
-Both pass (9 tests). `ruff check` on the scaffold is clean. It imports cleanly
-and is self-contained (no core imports) — which is itself a minor tell: it
-predates the proof-surface core objects, so its blocked-P5 row shape is bespoke
-rather than a `frontend_phase_surface` / `EvidenceSurfaceReport`. That is
-acceptable for a transparency bridge, but a future cleanup could re-express it
-on the core objects.
-
-**Deleting `jurisdiction_starter/` would break `lawvm.tools.scaffold` and two
-tests.** Deletion is off the table on those grounds alone.
+This directory is documentation and example evidence rows only; nothing in
+`src/` imports from it. The helper predates the proof-surface core objects, so
+its blocked-P5 row shape is bespoke rather than a `frontend_phase_surface` /
+`EvidenceSurfaceReport`. That is acceptable for a transparency bridge, but a
+future cleanup could re-express it on the core objects.
 
 ## File-by-file verdict
 
@@ -81,7 +78,6 @@ tests.** Deletion is off the table on those grounds alone.
 | `TASK_CARD_TEMPLATE.md` | accurate | Generic, still valid. Keep. |
 | `REVIEW_CHECKLIST.md` | accurate but incomplete | Missing a dry-run/mutation-boundary check and a "reused core objects?" check. **Updated.** |
 | `AI_AGENT_PROTOCOL.md` | accurate | Still correct; its own warning ("re-derive architecture from exemplars and drift") is the exact failure the other stale files now risk. Keep. |
-| `p5_runtime_scaffold.py` | accurate, live, tested | Importable, ruff-clean, 9 passing tests, runtime dependency of `lawvm.tools.scaffold`. Keep. Optional future: re-express on core proof-surface objects. |
 | `examples/*.json(l)` | accurate | Example evidence surfaces still match the contracts they illustrate. Keep. |
 
 ## What is actively harmful (would mislead a new author)

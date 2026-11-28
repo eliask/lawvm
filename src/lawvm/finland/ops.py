@@ -98,7 +98,7 @@ FI_LETTERED_SUBSECTION_REPLACE_TRANSPORT_RULE_ID = (
 
 
 def _lettered_subsection_insert_transport_payload(
-    op: "AmendmentOp",
+    op: AmendmentOp,
     target: LegalAddress | None,
     muutos_ir: IRNode | None,
 ) -> IRNode | None:
@@ -144,7 +144,7 @@ def _lettered_subsection_insert_transport_payload(
 
 
 def _lettered_subsection_replace_transport_payload(
-    op: "AmendmentOp",
+    op: AmendmentOp,
     target: LegalAddress | None,
     muutos_ir: IRNode | None,
 ) -> IRNode | None:
@@ -322,7 +322,7 @@ class FinlandRepealPayloadError(ValueError):
     """
 
 
-def _payload_is_repeal_tombstone(payload: "IRNode") -> bool:
+def _payload_is_repeal_tombstone(payload: IRNode) -> bool:
     """Return True for the allowed FI repeal tombstone placeholder payload."""
     return payload.attrs.get("lawvm_repeal_placeholder") == "1"
 
@@ -394,7 +394,7 @@ def _derive_op_provenance(
     target_guessing_provenance_tags: tuple[str, ...],
     scope_provenance_tags: tuple[str, ...],
     witness_rule_id: str | None,
-    stamped_recognizers: frozenset["RecognizerId"] = frozenset(),
+    stamped_recognizers: frozenset[RecognizerId] = frozenset(),
 ) -> OpProvenance | None:
     """Derive the typed :class:`OpProvenance` from an op's recovery markers.
 
@@ -504,7 +504,7 @@ class ScopeConfidence(_CoreScopeConfidenceContract):
     resolved_chapter: str | None = None
     fallback_reason: SectionPathResolutionReason | None = None
 
-    def detached_scope_confidence(self) -> "ScopeConfidence":  # pep649-forward-ref: concrete self type
+    def detached_scope_confidence(self) -> ScopeConfidence:  # pep649-forward-ref: concrete self type
         """Reconstruct the Finland-local witness for durable core capture."""
 
         return ScopeConfidence(
@@ -819,7 +819,7 @@ def projection_scope_confidence(
 
 
 def projection_scope_confidence_for_op(
-    op: "AmendmentOp | ResolvedOp",
+    op: AmendmentOp | ResolvedOp,
 ) -> ScopeConfidence | None:
     """Return the projection/transport scope witness for an op shell."""
     if isinstance(op, AmendmentOp):
@@ -836,7 +836,7 @@ def projection_scope_confidence_for_op(
 
 
 def scope_authority_parity_for_op(
-    op: "AmendmentOp | ResolvedOp",
+    op: AmendmentOp | ResolvedOp,
 ) -> ScopeAuthorityParity:
     """Return runtime-vs-projection scope parity for one op shell."""
     runtime = runtime_scope_confidence_for_op(op)
@@ -912,7 +912,7 @@ def lo_with_move_destination(
 
 def move_destination_from_unit_kind(
     target: LegalAddress,
-    unit_kind: "TargetUnitKind | None",
+    unit_kind: TargetUnitKind | None,
 ) -> LegalAddress | None:
     """Build the neutral move-destination address for a chapter/part unit kind.
 
@@ -932,7 +932,7 @@ def move_destination_from_unit_kind(
 
 def move_unit_kind_from_destination(
     move_destination: LegalAddress | None,
-) -> "TargetUnitKind | None":
+) -> TargetUnitKind | None:
     """Recover the former ``move_clause_target_unit_kind`` from the address.
 
     Inverse of :func:`move_destination_from_unit_kind` at the read boundary:
@@ -1110,7 +1110,7 @@ class _TargetSelectorUnset:
     __slots__ = ()
 
 
-_TARGET_SELECTOR_UNSET: "_TargetSelectorUnset" = _TargetSelectorUnset()
+_TARGET_SELECTOR_UNSET: _TargetSelectorUnset = _TargetSelectorUnset()
 
 
 # Sentinel: ``AmendmentOp.__init__``'s ``provenance`` parameter was not
@@ -1124,7 +1124,7 @@ class _ProvenanceUnset:
     __slots__ = ()
 
 
-_PROVENANCE_UNSET: "_ProvenanceUnset" = _ProvenanceUnset()
+_PROVENANCE_UNSET: _ProvenanceUnset = _ProvenanceUnset()
 
 # Default selector for a bare ``AmendmentOp()`` (section focus, empty label,
 # unspecified scope) — matches the historical column defaults
@@ -1331,7 +1331,7 @@ def _lo_with_path_update(lo: _LegalOperation, target: LegalAddress | None = None
     )
 
 
-def temporary_signal_for_op(op: "AmendmentOp | ResolvedOp") -> bool:
+def temporary_signal_for_op(op: AmendmentOp | ResolvedOp) -> bool:
     """Return the temporary replay signal for one Finland op.
 
     The live temporary authority is carried through the replay-side temporal
@@ -1583,7 +1583,7 @@ class AmendmentOp:
     # markers -> provenance: once the markers are deleted (Step D) there is
     # nothing to re-derive from, so the carry is the sole mechanism. Excluded
     # from ``repr``/``compare`` so it does not perturb op identity/serialization.
-    _provenance: "OpProvenance | None | _ProvenanceUnset" = field(
+    _provenance: OpProvenance | None | _ProvenanceUnset = field(
         default=_PROVENANCE_UNSET, repr=False, compare=False
     )
     # M2 inversion carrier (private migration journal — NOT a public authority
@@ -1597,7 +1597,7 @@ class AmendmentOp:
     # nothing left to derive it from, so this stamp is the sole carrier. Consumed
     # ONLY by ``_derive_provenance_from_markers``; no apply/read site inspects it.
     # Excluded from ``repr``/``compare`` so it never perturbs op identity.
-    _stamped_recognizers: frozenset["RecognizerId"] = field(
+    _stamped_recognizers: frozenset[RecognizerId] = field(
         default=frozenset(), repr=False, compare=False
     )
     # M2 inversion carrier for the distinct ``fallback_provenance`` bit (the typed
@@ -1640,7 +1640,7 @@ class AmendmentOp:
             stamped_recognizers=self._stamped_recognizers,
         )
 
-    def stamp_recognizer(self, recognizer: "RecognizerId") -> None:
+    def stamp_recognizer(self, recognizer: RecognizerId) -> None:
         """Stamp a recovery recognizer directly into the durable provenance.
 
         The M2 inversion seam: a write site that today set a legacy recovery
@@ -1687,7 +1687,7 @@ class AmendmentOp:
         source_issue_date: dt.date | None,
         source_title: str,
         lo: _LegalOperation | None,
-    ) -> "AmendmentOp":
+    ) -> AmendmentOp:
         """Attach source metadata without re-projecting an unchanged target.
 
         The enrichment pass has already resolved the typed target and scope.
@@ -1740,7 +1740,7 @@ class AmendmentOp:
         target_item: str | None = None,
         target_subitem: str | None = None,
         target_special: str | None = None,
-        target_selector: "TargetSelector | _TargetSelectorUnset" = _TARGET_SELECTOR_UNSET,
+        target_selector: TargetSelector | _TargetSelectorUnset = _TARGET_SELECTOR_UNSET,
         named_row_targets: tuple[str, ...] = (),
         numbered_table_targets: tuple[str, ...] = (),
         move_clause_target_unit_kind: TargetUnitKind | None = None,
@@ -1762,8 +1762,8 @@ class AmendmentOp:
         temporal_activation: "ActivationRule | None" = None,
         preserve_explicit_heading_facet: bool = False,
         witness_rule_id: str | None = None,
-        _provenance: "OpProvenance | None | _ProvenanceUnset" = _PROVENANCE_UNSET,
-        _stamped_recognizers: frozenset["RecognizerId"] = frozenset(),
+        _provenance: OpProvenance | None | _ProvenanceUnset = _PROVENANCE_UNSET,
+        _stamped_recognizers: frozenset[RecognizerId] = frozenset(),
         _from_fallback: bool = False,
     ) -> None:
         explicit_selector = (
@@ -2119,7 +2119,7 @@ class AmendmentOp:
     def extract_law_level_text_patches(
         cls,
         lo_ops: list[_LegalOperation],
-    ) -> list["LawLevelTextPatch"]:
+    ) -> list[LawLevelTextPatch]:
         """Extract law-level text patches from LegalOperations.
 
         Law-level text patches have empty target paths and carry a text_patch
@@ -2129,7 +2129,7 @@ class AmendmentOp:
         Returns a list of LawLevelTextPatch objects.  The matching LOs are
         left in lo_ops (they are harmless in compile_timelines).
         """
-        patches: list["LawLevelTextPatch"] = []
+        patches: list[LawLevelTextPatch] = []
         for lo in lo_ops:
             if lo.target.path:
                 continue
@@ -2515,7 +2515,7 @@ class ResolvedOp:
     # ``replace`` carries the stamp, re-deriving only when the forwarded markers
     # on this construction would yield a different stamp. Excluded from
     # ``repr``/``compare``.
-    _provenance: "OpProvenance | None | _ProvenanceUnset" = field(
+    _provenance: OpProvenance | None | _ProvenanceUnset = field(
         default=_PROVENANCE_UNSET, repr=False, compare=False
     )
     # REPLACE-DURABLE M2 inversion carrier, forwarded from the inner ``op`` at
@@ -2523,7 +2523,7 @@ class ResolvedOp:
     # recognizers a write site stamped directly (in place of a deleted legacy
     # marker) fold into the derived provenance here too, so the late-waist stamp
     # stays in lockstep with the op's. Excluded from ``repr``/``compare``.
-    _stamped_recognizers: frozenset["RecognizerId"] = field(
+    _stamped_recognizers: frozenset[RecognizerId] = field(
         default=frozenset(), repr=False, compare=False
     )
     # M2 inversion carrier for the distinct ``fallback_provenance`` bit, forwarded
@@ -2567,7 +2567,7 @@ class ResolvedOp:
         return scope_authority_parity_for_op(self)
 
     @property
-    def resolved_target_scope_view(self) -> "ResolvedTargetScopeView":
+    def resolved_target_scope_view(self) -> ResolvedTargetScopeView:
         address = self.resolved_target_address
         section_label: str | None = None
         chapter_label: str | None = None
@@ -2630,7 +2630,7 @@ class ResolvedOp:
         )
 
     @property
-    def resolved_target_scope(self) -> "ResolvedTargetScopeView":
+    def resolved_target_scope(self) -> ResolvedTargetScopeView:
         """Return the effective late-waist target scope from resolved identity.
 
         Resolved target address is primary. Transitional late-waist fields are
@@ -2657,7 +2657,7 @@ class ResolvedOp:
         target_address: LegalAddress | None = None,
         destination_address: LegalAddress | None = None,
         source_descendant_scope_parse: "SourceDescendantScopeParse | None" = None,
-    ) -> "ResolvedOp":
+    ) -> ResolvedOp:
         """Build the late-waist Finland op from one compatibility-shell op."""
         # The lowering factory is the sole binding site for this grammar-owned
         # fact. Callers cannot inject a convenient result: it is parsed from the
@@ -3001,7 +3001,7 @@ class ResolvedOp:
         return resolved_special or target_special
 
     @property
-    def resolved_section_lookup_scope_view(self) -> "ResolvedSectionLookupScopeView":
+    def resolved_section_lookup_scope_view(self) -> ResolvedSectionLookupScopeView:
         """Return the neutral section lookup scope for state/path resolution."""
         return ResolvedSectionLookupScopeView(
             target_norm=self.resolved_target_label,
@@ -3100,7 +3100,7 @@ class ResolvedOp:
         return self.post_repeal_item_shift_effect
 
     @property
-    def resolved_group_key_view(self) -> "ResolvedGroupKeyView":
+    def resolved_group_key_view(self) -> ResolvedGroupKeyView:
         """Return the structural replay-group key from resolved target identity.
 
         Prefer the resolved target address once the late waist has it, because
@@ -3196,7 +3196,7 @@ class ResolvedOp:
             and self.effective_target_special is None
         )
 
-def _op_target_subsection_label(op: "AmendmentOp") -> str | None:
+def _op_target_subsection_label(op: AmendmentOp) -> str | None:
     """Return the AmendmentOp subsection coordinate as a bare structural label.
 
     ``FailedOp`` stores the subsection as a bare label so governance consumers
@@ -3278,7 +3278,7 @@ class FailedOp:
         target_part: str | None = None,
         target_subsection: str | None = None,
         target_item: str | None = None,
-    ) -> "FailedOp":
+    ) -> FailedOp:
         """Build a failed-op record from neutral structural scope."""
         return cls(
             amendment_id=amendment_id,
@@ -3753,7 +3753,8 @@ def _build_canonical_intent(rop: ResolvedOp) -> "CanonicalIntent | None":
 
             match op_type:
                 case OpType.REPLACE:
-                    assert payload is not None
+                    if payload is None:
+                        raise AssertionError("invariant violated: payload is not None")
                     return Replace(
                         kind=IntentKind.REPLACE,
                         target=target,
@@ -3801,7 +3802,8 @@ def _build_canonical_intent(rop: ResolvedOp) -> "CanonicalIntent | None":
 
             match op_type:
                 case OpType.REPLACE:
-                    assert payload is not None
+                    if payload is None:
+                        raise AssertionError("invariant violated: payload is not None")
                     return Replace(
                         kind=IntentKind.REPLACE,
                         target=target,
@@ -3864,7 +3866,8 @@ def _build_canonical_intent(rop: ResolvedOp) -> "CanonicalIntent | None":
 
         match op_type:
             case OpType.REPLACE:
-                assert payload is not None
+                if payload is None:
+                    raise AssertionError("invariant violated: payload is not None")
                 return Replace(
                     kind=IntentKind.REPLACE,
                     target=node_target,
@@ -3884,7 +3887,8 @@ def _build_canonical_intent(rop: ResolvedOp) -> "CanonicalIntent | None":
                     ),
                 )
             case OpType.INSERT:
-                assert payload is not None
+                if payload is None:
+                    raise AssertionError("invariant violated: payload is not None")
                 return Insert(
                     kind=IntentKind.INSERT,
                     target=node_target,

@@ -2790,7 +2790,7 @@ def _state_head(
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OperationOutcome:
     """Total, non-authorizing result emitted by the apply seam."""
 

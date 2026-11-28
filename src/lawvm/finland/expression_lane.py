@@ -1086,7 +1086,7 @@ class FinlandExpressionLane:
             raise TypeError("allow_missing_payload_source must be bool")
 
     @classmethod
-    def fi_johtolause_sv_body(cls) -> "FinlandExpressionLane":
+    def fi_johtolause_sv_body(cls) -> FinlandExpressionLane:
         return cls(
             operation_language=FinlandExpressionLanguage.FI,
             payload_language=FinlandExpressionLanguage.SV,
@@ -1099,7 +1099,7 @@ class FinlandExpressionLane:
         *,
         payload_language: FinlandExpressionLanguage,
         allow_missing_payload_source: bool = False,
-    ) -> "FinlandExpressionLane":
+    ) -> FinlandExpressionLane:
         """Pair FI operations with one exact Finlex payload expression.
 
         The language is explicit because the source/evidence seam is shared

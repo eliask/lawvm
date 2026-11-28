@@ -801,7 +801,8 @@ def serialized_provenance_from_bags(
             tier=dominant_tier(recognizer_ids),
         )
     )
-    assert serialized is not None  # recognizer_ids may be empty but bags are not
+    if serialized is None:  # recognizer_ids may be empty but bags are not
+        raise AssertionError("invariant violated: serialized is not None")
     # Preserve the supplied tag lists verbatim (covers out-of-namespace tags a
     # serialized consumer's own filter still keys on).
     serialized["bags"] = {

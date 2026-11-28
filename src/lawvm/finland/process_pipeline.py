@@ -1138,7 +1138,7 @@ def _raise_fixed_date_plan_route_block(
     detail: str,
     sealed_population: "FinlandStructuralReplaceTransitionPopulation | None" = None,
     consumer_blocked: "FinlandStructuralReplaceConsumerBlocked | None" = None,
-    history_evidence: "FinlandCheckedTransitionHistoryProcessEvidence | None" = None,
+    history_evidence: FinlandCheckedTransitionHistoryProcessEvidence | None = None,
 ) -> NoReturn:
     """Raise the one typed refusal used by the fixed-date route gate."""
 
@@ -1177,7 +1177,7 @@ def _raise_fixed_date_plan_route_block(
 
 def _retain_source_compilation_history_account(
     *,
-    result_builder: "ProcessResultBuilder",
+    result_builder: ProcessResultBuilder,
     expected_account: "TimelineCheckedTransitionHistoryInputAccount | None",
     proposed_account: "TimelineCheckedTransitionHistoryInputAccount | None",
     allow_replace: bool = False,
@@ -1289,7 +1289,7 @@ def _rebuild_and_adapt_eligible_pre_occurrence_source_compilation(
 def _build_checked_transition_history_process_evidence(
     *,
     checked_handoff: FinlandCheckedCompiledExactSectionReplace,
-    checked_plan: "FinlandCheckedActualEnactedFixedDatePlan",
+    checked_plan: FinlandCheckedActualEnactedFixedDatePlan,
     expected_source_wave: "TimelineHistoryCompositionExpectedWave",
     seal_result: "FinlandStructuralReplaceTransitionSealResult",
     transition_context: "FinlandStructuralReplaceTransitionContext",
@@ -3345,13 +3345,14 @@ def _process_muutoslaki_resolved_body(
                     project_fi_draft_promotion_dossier(result)
                 )
             else:
-                assert isinstance(
+                if not isinstance(
                     result,
                     (
                         FiRepeatedShadowRejected,
                         TransitionAccountPreflightResult,
                     ),
-                )
+                ):
+                    raise AssertionError("invariant violated: isinstance(result, (FiRepeatedShadowRejected, TransitionAccountPreflightResult))")
                 promotion_dossier_projection_results_out.append(result)
     draft_closed_label_sink_start = (
         len(draft_closed_label_accounts_out)
@@ -3596,7 +3597,7 @@ def _process_muutoslaki_resolved_body(
                 )
             draft_authorization_assessment_emitted = True
     draft_occurrence_result: "FiOccurrenceResult | None" = None
-    draft_parse_result: "ClauseParseResult | None" = None
+    draft_parse_result: ClauseParseResult | None = None
     draft_closed_label_result = None
     draft_label_verification_result = None
     draft_candidate_result = None
@@ -4769,7 +4770,7 @@ def _process_muutoslaki_resolved_body(
         and draft_sink_requested
         else PARSE_TOTALITY_SAMPLED
     )
-    def _parse_operative_formula() -> "ClauseParseResult":
+    def _parse_operative_formula() -> ClauseParseResult:
         # Canonical process parse is request-independent: one parse_clause
         # call with the same johto, statute_id, and totality_policy whether or
         # not a source-formula request is present. Standalone parser explicit
@@ -5571,9 +5572,8 @@ def _process_muutoslaki_resolved_body(
                     "strict_disposition": "block",
                 },
             )
-            assert type(parser_denominator_receiving_result) is (
-                FinlandParserDenominatorReceivingDisagreement
-            )
+            if type(parser_denominator_receiving_result) is not FinlandParserDenominatorReceivingDisagreement:
+                raise AssertionError("invariant violated: type(parser_denominator_receiving_result) is FinlandParserDenominatorReceivingDisagreement")
             custody = FiOriginalOperationCaptureRefusalCustody(
                 parse_result=canonical_parse_result,
                 operations=capture_refusal.operations,
@@ -5944,7 +5944,8 @@ def _process_muutoslaki_resolved_body(
         # those inputs only. When inputs failed or were omitted, withhold
         # population/compile entirely — do not restore predecessor meaning.
         if member_effect_inputs is not None:
-            assert call_member_effect_populations is not None
+            if call_member_effect_populations is None:
+                raise AssertionError("invariant violated: call_member_effect_populations is not None")
             population_from_unit_inputs = observe_finland_member_effect_population(
                 member_effect_inputs=member_effect_inputs,
                 source_model=source_model,
@@ -6170,15 +6171,20 @@ def _process_muutoslaki_resolved_body(
             )
             from lawvm.core.source_witness import SourceWitness as _SourceWitness
 
-            assert selected_binding is not None
+            if selected_binding is None:
+                raise AssertionError("invariant violated: selected_binding is not None")
             plan_account = selected_binding.amendment_vertical_plan_account
             plan_check = selected_binding.amendment_vertical_plan_check
             ready_gate = selected_binding.selected_handoff_ready
             handoff_bundle = selected_binding.selected_family_handoff_bundle
-            assert plan_account is not None
-            assert plan_check is not None
-            assert ready_gate is not None
-            assert handoff_bundle is not None
+            if plan_account is None:
+                raise AssertionError("invariant violated: plan_account is not None")
+            if plan_check is None:
+                raise AssertionError("invariant violated: plan_check is not None")
+            if ready_gate is None:
+                raise AssertionError("invariant violated: ready_gate is not None")
+            if handoff_bundle is None:
+                raise AssertionError("invariant violated: handoff_bundle is not None")
             req_id = (
                 handoff_bundle.selection_computation.requirement_set.requirements[
                     0
@@ -6364,10 +6370,14 @@ def _process_muutoslaki_resolved_body(
                 plan_check = selected_binding.amendment_vertical_plan_check
                 ready_gate = selected_binding.selected_handoff_ready
                 handoff_bundle = selected_binding.selected_family_handoff_bundle
-                assert plan_account is not None
-                assert plan_check is not None
-                assert ready_gate is not None
-                assert handoff_bundle is not None
+                if plan_account is None:
+                    raise AssertionError("invariant violated: plan_account is not None")
+                if plan_check is None:
+                    raise AssertionError("invariant violated: plan_check is not None")
+                if ready_gate is None:
+                    raise AssertionError("invariant violated: ready_gate is not None")
+                if handoff_bundle is None:
+                    raise AssertionError("invariant violated: handoff_bundle is not None")
                 req_id = (
                     handoff_bundle.selection_computation.requirement_set.requirements[
                         0
@@ -6672,7 +6682,8 @@ def _process_muutoslaki_resolved_body(
                     # The consumer check bound this fold's snapshot to the
                     # agreed account. Install the witnessed tree itself so
                     # disjoint occurrences survive the copy-on-write wave.
-                    assert fold_state is not None
+                    if fold_state is None:
+                        raise AssertionError("invariant violated: fold_state is not None")
                     state = state.with_ir(fold_state)
                 else:
                     # Benign no-write fold: keep serving revision unchanged.
@@ -6699,7 +6710,8 @@ def _process_muutoslaki_resolved_body(
         # compile_amendment_ops on the unit-owned selected path.
         resolved = []
     else:
-        assert compile_result is not None
+        if compile_result is None:
+            raise AssertionError("invariant violated: compile_result is not None")
         resolved = compile_result.output
     # Selected-family ResolvedOp exclusion is owned by eligibility→partition
     # typed unit-to-lowered-operation correspondence before compile. Ordinary
@@ -7066,7 +7078,8 @@ def _process_muutoslaki_resolved_body(
                     draft_authorization_assessment_emitted = True
 
     if original_operation_capture_refusal_active:
-        assert compile_result is not None
+        if compile_result is None:
+            raise AssertionError("invariant violated: compile_result is not None")
         refused_compile_temporal_events = (
             project_process_compile_signals_without_temporal_authority(
                 amendment_id=amendment_id,
@@ -7115,7 +7128,8 @@ def _process_muutoslaki_resolved_body(
                 process_findings=process_findings,
             )
         else:
-            assert compile_result is not None
+            if compile_result is None:
+                raise AssertionError("invariant violated: compile_result is not None")
             _run_process_stage(
                 "fi.process.compile_signals",
                 lambda: ProcessCompileSignalsContext(
@@ -7521,7 +7535,8 @@ def _process_muutoslaki_resolved_body(
             if not draft_main_fold_publications:
                 append_draft_main_fold_publication_terminal(prewrite_terminal)
         else:
-            assert type(prewrite_terminal) is FiLocalAdmissionRejected
+            if type(prewrite_terminal) is not FiLocalAdmissionRejected:
+                raise AssertionError("invariant violated: type(prewrite_terminal) is FiLocalAdmissionRejected")
             append_draft_admission_terminal(prewrite_terminal)
             append_draft_local_commit_terminal(prewrite_terminal)
             if not draft_main_fold_publications:
@@ -7655,7 +7670,8 @@ def _process_muutoslaki_resolved_body(
                 )
             )
         else:
-            assert type(observations[0]) is FiSectionApplyExecutionInput
+            if type(observations[0]) is not FiSectionApplyExecutionInput:
+                raise AssertionError("invariant violated: type(observations[0]) is FiSectionApplyExecutionInput")
             draft_candidate_apply_join_sink.append(
                 build_fi_draft_candidate_apply_join(
                     qualifications[0],
@@ -7802,10 +7818,12 @@ def _process_muutoslaki_resolved_body(
                         committed.admitted_attempt
                     )
                 else:
-                    assert type(committed) is FiLocalAdmissionRejected
+                    if type(committed) is not FiLocalAdmissionRejected:
+                        raise AssertionError("invariant violated: type(committed) is FiLocalAdmissionRejected")
                     append_draft_admission_terminal(committed)
         else:
-            assert draft_admitted_attempts_out is not None
+            if draft_admitted_attempts_out is None:
+                raise AssertionError("invariant violated: draft_admitted_attempts_out is not None")
             append_draft_admission_terminal(
                 try_admit_fi_draft_transition(
                     owner=process_call.draft_local_namespace_owner,

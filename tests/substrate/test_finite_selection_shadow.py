@@ -815,7 +815,7 @@ def _timeline_account_fixture():
         )
         return TimelineSelectionTimelineInput(
             address=target,
-            timeline=ProvisionTimeline(target, (base, amendment)),
+            timeline=ProvisionTimeline(address=target, versions=(base, amendment)),
             branch_id="actual",
             language_id="fi",
             timeline_context_root=context_root,
@@ -1072,8 +1072,8 @@ def test_population_relative_account_blocks_equal_rank_frontier() -> None:
     conflicting = replace(
         target,
         timeline=ProvisionTimeline(
-            target.address,
-            (
+            address=target.address,
+            versions=(
                 *target.timeline.versions,
                 ProvisionVersion(
                     effective="2026-01-26",

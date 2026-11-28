@@ -35,12 +35,16 @@ and the producerless-code set ratchet at zero. The two original debt items were:
 The ratchet still enforces both invariants: the gate fails if either grows, and
 demands the baseline be lowered if it ever shrinks again.
 """
+import functools
 import importlib.util
 import json
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_apply_decline_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_apply_declines.py"
@@ -56,6 +60,16 @@ def _load_inventory_module() -> Any:
 
 
 _INV = _load_inventory_module()
+
+
+@functools.cache
+def _scan_declines() -> dict[str, Any]:
+    return _INV.scan_apply_declines(_REPO_ROOT)
+
+
+@functools.cache
+def _scan_producers() -> dict[str, Any]:
+    return _INV.scan_pathology_code_producers(_REPO_ROOT)
 
 
 def _load_baseline() -> dict[str, Any]:
@@ -75,7 +89,7 @@ def _load_baseline() -> dict[str, Any]:
 class TestApplyDeclineRatchet:
     def test_no_new_unwitnessed_decline(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_apply_declines(_REPO_ROOT)
+        state = _scan_declines()
         baseline_counts: dict[str, int] = baseline["unwitnessed_counts"]
         current_counts: dict[str, int] = state["unwitnessed_counts"]
 
@@ -114,7 +128,7 @@ class TestApplyDeclineRatchet:
 
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_apply_declines(_REPO_ROOT)
+        state = _scan_declines()
         baseline_counts: dict[str, int] = baseline["unwitnessed_counts"]
         current_counts: dict[str, int] = state["unwitnessed_counts"]
 
@@ -141,7 +155,7 @@ class TestApplyDeclineRatchet:
 
     def test_total_unwitnessed_matches_baseline_invariant(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_apply_declines(_REPO_ROOT)
+        state = _scan_declines()
         assert baseline["total_unwitnessed"] == sum(
             baseline["unwitnessed_counts"].values()
         ), "Baseline total_unwitnessed is inconsistent with its per-file counts."
@@ -157,7 +171,7 @@ class TestApplyDeclineRatchet:
         line. Line-number assertions are noise: formatting or nearby edits should
         not make a legal-state accounting gate fail.
         """
-        state = _INV.scan_apply_declines(_REPO_ROOT)
+        state = _scan_declines()
         witnessed_by_function: dict[tuple[str, str], int] = {}
         for record in state["records"]:
             if record["status"] != "witnessed":
@@ -192,7 +206,7 @@ class TestApplyDeclineRatchet:
 class TestPathologyCodeProducerRatchet:
     def test_no_new_producerless_code(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_pathology_code_producers(_REPO_ROOT)
+        state = _scan_producers()
         allowed = set(baseline.get("producerless_codes", []))
         current = set(state["producerless_codes"])
         new_dead = sorted(current - allowed)
@@ -211,7 +225,7 @@ class TestPathologyCodeProducerRatchet:
 
     def test_producerless_set_only_shrinks(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_pathology_code_producers(_REPO_ROOT)
+        state = _scan_producers()
         allowed = set(baseline.get("producerless_codes", []))
         current = set(state["producerless_codes"])
         fixed = sorted(allowed - current)
@@ -229,7 +243,7 @@ class TestPathologyCodeProducerRatchet:
         """Defence in depth: every registered code NOT on the recorded-debt list
         must have >= 1 production emit site."""
         baseline = _load_baseline()
-        state = _INV.scan_pathology_code_producers(_REPO_ROOT)
+        state = _scan_producers()
         debt = set(baseline.get("producerless_codes", []))
         offenders = sorted(set(state["producerless_codes"]) - debt)
         assert offenders == [], (
@@ -243,6 +257,25 @@ class TestPathologyCodeProducerRatchet:
 # prove the gate actually catches a NEW un-witnessed decline, honors a witness
 # emit, and does not misclassify dispatch-None / real-IR-change returns.
 # ---------------------------------------------------------------------------
+
+
+class TestPathologyEmitSiteRecognition:
+    def test_conditional_code_argument_counts_both_branches(self, tmp_path: Path) -> None:
+        src_dir = tmp_path / _INV._SRC_SCAN_ROOT
+        src_dir.mkdir(parents=True)
+        (src_dir / "emit.py").write_text(
+            "def build(flag):\n"
+            "    return SourcePathology.from_scope(\n"
+            "        code=('CODE_A' if flag else 'CODE_B'),\n"
+            "    )\n"
+            "def other():\n"
+            "    return SourcePathology(code='CODE_C')\n"
+            "def dynamic(code):\n"
+            "    return SourcePathology(code=code)\n",
+            encoding="utf-8",
+        )
+        sites = _INV._pathology_emit_sites(tmp_path)
+        assert sorted(sites) == ["CODE_A", "CODE_B", "CODE_C"]
 
 
 class TestApplyDeclineGuardLiveness:
@@ -390,7 +423,7 @@ class TestApplyDeclineGuardLiveness:
         # End-to-end lock against the actual production function: the live
         # `_maybe_update_section_heading` (ReplayState param `result`, op param
         # `dispatch_op`, NO witness sink) must NOT appear in the scan records.
-        state = _INV.scan_apply_declines(_REPO_ROOT)
+        state = _scan_declines()
         offenders = [
             r for r in state["records"]
             if r["function"] == "_maybe_update_section_heading"
@@ -515,7 +548,7 @@ class TestApplyDeclineGuardLiveness:
         assert records[0]["status"] == "waived"
 
     def test_producer_scan_reports_known_codes(self) -> None:
-        state = _INV.scan_pathology_code_producers(_REPO_ROOT)
+        state = _scan_producers()
         assert state["registered_code_count"] >= 1
         # Codes that ARE constructed in production must not be producerless.
         assert "CONTAINER_OTSIKKO_PAYLOAD_ABSENT" not in state["producerless_codes"]

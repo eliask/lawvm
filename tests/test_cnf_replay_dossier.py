@@ -303,15 +303,15 @@ def test_real_fi_replay_product_reports_exact_cnf_prerequisites() -> None:
     assert atomic_result.authorizes_mutation is False
 
     policy = PublicClaimPolicy(
-        "lawvm.test.fi.cnf-dossier-policy:v0",
-        (evaluator,),
-        _hash("cnf-dossier-rules"),
-        manifest.manifest_root,
+        policy_id="lawvm.test.fi.cnf-dossier-policy:v0",
+        trusted_evaluators=(evaluator,),
+        rule_set_root=_hash("cnf-dossier-rules"),
+        claim_surface_manifest_root=manifest.manifest_root,
     )
     rule = PublicClaimRule(
-        manifest.manifest_root,
-        manifest.claims[0].claim_id,
-        manifest.claims[0].claim_body_hash,
+        manifest_root=manifest.manifest_root,
+        claim_id=manifest.claims[0].claim_id,
+        claim_body_hash=manifest.claims[0].claim_body_hash,
         required_atoms=(AtomicClaimKind.PROJECTION_DERIVATION_VERIFIED,),
         required_context_bindings=("jurisdiction", "work_id", "projection_root"),
     )

@@ -5,15 +5,14 @@ Mutation and admission stay at their existing semantic owners.
 """
 
 import bisect
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 import contextvars
 from functools import wraps
-from dataclasses import dataclass, field, replace as dc_replace
+from dataclasses import InitVar, dataclass, field, replace as dc_replace
 from enum import Enum, StrEnum
 import json
-from types import FunctionType, MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Concatenate, Literal, NamedTuple, Never, TypeIs, TypeVar, final
+from types import FunctionType, MappingProxyType, TracebackType
+from typing import TYPE_CHECKING, ClassVar, Concatenate, Literal, NamedTuple, Never, TypeVar, final
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineCompilationInputAccount, TimelineCompleteHistoryInputAccount, TimelineParentCompilerInputRelation
@@ -93,10 +92,6 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_address_projection,
     closed_source_anchor_projection,
 )
-
-
-def _is_exact_json_mapping(value: JsonValue) -> TypeIs[dict[str, JsonValue]]:
-    return type(value) is dict
 
 
 class TimelineInputPopulationKind(StrEnum):
@@ -3652,16 +3647,35 @@ _VERSION_ROOT_SCOPE: contextvars.ContextVar[_TimelineVersionRootScope | None] = 
 )
 
 
-@contextmanager
-def _entered_version_root_scope(
-    scope: _TimelineVersionRootScope | None,
-) -> Generator[None]:
-    """Install ``scope`` for one call; ``None`` runs the call unmemoized."""
+class _EnteredVersionRootScope:
+    """Install ``scope`` for one ``with`` block; ``None`` runs it unmemoized.
 
-    token = _VERSION_ROOT_SCOPE.set(scope)
-    try:
-        yield
-    finally:
+    ``__exit__`` restores the previous scope and never suppresses.
+    """
+
+    __slots__ = ("_scope", "_token")
+
+    def __init__(self, scope: _TimelineVersionRootScope | None) -> None:
+        self._scope = scope
+        self._token: (
+            contextvars.Token[_TimelineVersionRootScope | None] | None
+        ) = None
+
+    def __enter__(self) -> None:
+        if self._token is not None:
+            raise RuntimeError("version-root scope entered twice")
+        self._token = _VERSION_ROOT_SCOPE.set(self._scope)
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        token = self._token
+        if token is None:
+            raise RuntimeError("version-root scope exited before entry")
+        self._token = None
         _VERSION_ROOT_SCOPE.reset(token)
 
 
@@ -6348,13 +6362,13 @@ class TimelineOutputRootInventoryEntry:
 class _DecodedTimelineOutputRootInventory:
     """The three root preimages of one checked inventory, each decoded once."""
 
-    value_map: dict[str, JsonValue]
-    occurrence_mapping: dict[str, JsonValue]
-    output_account: dict[str, JsonValue]
+    value_map: Mapping[str, JsonValue]
+    occurrence_mapping: Mapping[str, JsonValue]
+    output_account: Mapping[str, JsonValue]
 
 
 def _decoded_timeline_output_root_inventory(
-    inventory: "TimelineOutputRootInventory",  # pep649-forward-ref: validator precedes carrier
+    inventory: TimelineOutputRootInventory,
     _entry_type: type[TimelineOutputRootInventoryEntry] = (
         TimelineOutputRootInventoryEntry
     ),
@@ -6523,7 +6537,7 @@ def _decoded_timeline_output_root_inventory(
 
 
 def _require_timeline_output_root_inventory(
-    inventory: "TimelineOutputRootInventory",  # pep649-forward-ref: validator precedes carrier
+    inventory: TimelineOutputRootInventory,
     _decoded_inventory: Callable[..., _DecodedTimelineOutputRootInventory] = (
         _decoded_timeline_output_root_inventory
     ),
@@ -6624,7 +6638,7 @@ class TimelineFrozenOutputAccount:
 
 
 def _require_timeline_frozen_output_product(
-    product: "TimelineFrozenOutputProduct",  # pep649-forward-ref: validator precedes carrier
+    product: TimelineFrozenOutputProduct,
     _decoded_inventory: Callable[..., _DecodedTimelineOutputRootInventory] = (
         _decoded_timeline_output_root_inventory
     ),
@@ -8511,7 +8525,7 @@ def _require_timeline_issue_semantic_detail_kind(
 
 
 def _timeline_diagnostic_primitive(
-    diagnostic: "TimelineIssue",  # pep649-forward-ref: avoid runtime import cycle
+    diagnostic: TimelineIssue,
     _project_address: Callable[[LegalAddress], JsonValue] = (
         _closed_address_projection_value
     ),
@@ -9025,7 +9039,7 @@ def _freeze_timeline_output_product(
                     )
                 for index, raw_row in enumerate(population_rows):
                     row_path = f"retained_unresolved_influences.rows[{index}]"
-                    if not _is_exact_json_mapping(raw_row):
+                    if not isinstance(raw_row, dict) or type(raw_row) is not dict:
                         raise ValueError(f"{row_path} must be an exact object")
                     wire_row = raw_row
                     if frozenset(wire_row) != frozenset(
@@ -9938,7 +9952,7 @@ class TimelineMapWorkspaceFinishBundle:
         never reads a workspace memo, even when called from a writer.
         """
 
-        with _entered_version_root_scope(None):
+        with _EnteredVersionRootScope(None):
             _require_consistency(self)
 
     def require_frozen_population_consistency(
@@ -9949,7 +9963,7 @@ class TimelineMapWorkspaceFinishBundle:
     ) -> None:
         """Join typed producer/output/enrichment populations to frozen sections."""
 
-        with _entered_version_root_scope(None):
+        with _EnteredVersionRootScope(None):
             _require_consistency(self)
 
     def __post_init__(
@@ -9982,21 +9996,18 @@ class TimelineMapWorkspaceFinishBundle:
 
 
 @final
-@dataclass(
-    frozen=True,
-    slots=True,
-    kw_only=True,
-    match_args=False,
-    init=False,
-    eq=False,
-)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _TimelineProducedRowDraft:
     """Immutable construction-local row facts with their derived roots.
 
     A draft is shared, never copied: an enrichment publishes a successor draft,
     and finish detaches only the containers that hold drafts. The stored key,
-    identity and row root are derived once here from the same fields; the
-    finished row carrier recomputes all three independently.
+    identity and row root are derived once in ``__post_init__`` from the same
+    fields; the finished row carrier recomputes all three independently.
+
+    Equality is the generated field equality, which compares whole versions.
+    Nothing on the landing path compares drafts with ``==``; the workspace
+    indexes them by ``id`` and the index totality check compares identity.
     """
 
     producer: (
@@ -10007,79 +10018,73 @@ class _TimelineProducedRowDraft:
     )
     output_role: TimelineProducedVersionOutputRole
     output_subject: TimelineProducedVersionOutputSubject
-    output_key: OutputKey
     address: LegalAddress
     initial_version: ProvisionVersion
     final_version: ProvisionVersion
-    enrichment_chain_root: str | None
-    row_identity: str
-    row_root: str
     occurrence_handle: int
+    enrichment_chain_root: str | None = None
+    output_key: OutputKey = field(init=False)
+    row_identity: str = field(init=False)
+    row_root: str = field(init=False)
 
-    def __init__(
+    # Derivation seams, captured at definition time. ``staticmethod`` keeps
+    # each default unbound when ``dataclasses.replace`` reads it back off the
+    # instance, so a successor re-derives key, identity and root from its own
+    # fields.
+    _compute_key: InitVar[Callable[..., OutputKey]] = staticmethod(
+        _compute_output_key
+    )
+    _cross_check_key: InitVar[Callable[..., None]] = staticmethod(
+        _validate_output_key_against_row_fields
+    )
+    _validate_version: InitVar[Callable[[ProvisionVersion], None]] = staticmethod(
+        _validate_final_version_carrier
+    )
+    _compute_identity: InitVar[Callable[..., str]] = staticmethod(
+        _compute_row_identity
+    )
+    _row_root: InitVar[Callable[..., str]] = staticmethod(_compute_row_root)
+
+    def __post_init__(
         self,
-        *,
-        producer: BaseVersionProducer
-        | OperationVersionProducer
-        | TemporalEventVersionProducer
-        | CommittedContributionVersionProducer,
-        output_role: TimelineProducedVersionOutputRole,
-        output_subject: TimelineProducedVersionOutputSubject,
-        address: LegalAddress,
-        initial_version: ProvisionVersion,
-        final_version: ProvisionVersion,
-        occurrence_handle: int,
-        enrichment_chain_root: str | None = None,
-        _compute_key: Callable[..., OutputKey] = _compute_output_key,
-        _cross_check_key: Callable[..., None] = (
-            _validate_output_key_against_row_fields
-        ),
-        _validate_version: Callable[[ProvisionVersion], None] = (
-            _validate_final_version_carrier
-        ),
-        _compute_identity: Callable[..., str] = _compute_row_identity,
-        _row_root: Callable[..., str] = _compute_row_root,
+        _compute_key: Callable[..., OutputKey],
+        _cross_check_key: Callable[..., None],
+        _validate_version: Callable[[ProvisionVersion], None],
+        _compute_identity: Callable[..., str],
+        _row_root: Callable[..., str],
     ) -> None:
-        _validate_version(initial_version)
-        _validate_version(final_version)
+        _validate_version(self.initial_version)
+        _validate_version(self.final_version)
         output_key = _compute_key(
-            producer=producer,
-            output_role=output_role,
-            output_subject=output_subject,
-            address=address,
-            final_version=final_version,
+            producer=self.producer,
+            output_role=self.output_role,
+            output_subject=self.output_subject,
+            address=self.address,
+            final_version=self.final_version,
         )
         _cross_check_key(
             output_key=output_key,
-            producer=producer,
-            output_role=output_role,
-            output_subject=output_subject,
-            address=address,
-            final_version=final_version,
+            producer=self.producer,
+            output_role=self.output_role,
+            output_subject=self.output_subject,
+            address=self.address,
+            final_version=self.final_version,
         )
         row_identity = _compute_identity(output_key=output_key)
         row_root = _row_root(
             row_identity=row_identity,
             output_key=output_key,
-            producer=producer,
-            output_role=output_role,
-            output_subject=output_subject,
-            address=address,
-            initial_version=initial_version,
-            final_version=final_version,
-            enrichment_chain_root=enrichment_chain_root,
+            producer=self.producer,
+            output_role=self.output_role,
+            output_subject=self.output_subject,
+            address=self.address,
+            initial_version=self.initial_version,
+            final_version=self.final_version,
+            enrichment_chain_root=self.enrichment_chain_root,
         )
-        object.__setattr__(self, "producer", producer)
-        object.__setattr__(self, "output_role", output_role)
-        object.__setattr__(self, "output_subject", output_subject)
         object.__setattr__(self, "output_key", output_key)
-        object.__setattr__(self, "address", address)
-        object.__setattr__(self, "initial_version", initial_version)
-        object.__setattr__(self, "final_version", final_version)
-        object.__setattr__(self, "enrichment_chain_root", enrichment_chain_root)
         object.__setattr__(self, "row_identity", row_identity)
         object.__setattr__(self, "row_root", row_root)
-        object.__setattr__(self, "occurrence_handle", occurrence_handle)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -10484,7 +10489,10 @@ def _require_workspace_production_join_totality(
     expected_draft_index = {
         draft.output_key.key_root: draft for draft in row_drafts
     }
-    if dict(draft_by_output_key_root) != expected_draft_index:
+    if len(draft_by_output_key_root) != len(expected_draft_index) or any(
+        draft_by_output_key_root.get(key_root) is not draft
+        for key_root, draft in expected_draft_index.items()
+    ):
         raise ValueError("workspace output-key draft index is stale")
     drafts_by_handle = {
         draft.occurrence_handle: draft for draft in row_drafts
@@ -10502,7 +10510,9 @@ def _require_workspace_production_join_totality(
             raise ValueError(
                 "workspace row does not match its exact active map occurrence"
             )
-    drafts_by_producer_root: dict[str, list[_TimelineProducedRowDraft]] = {}
+    drafts_by_producer_root: dict[str, list[_TimelineProducedRowDraft]] = {
+        root: [] for root in declared_by_root
+    }
     for draft in row_drafts:
         producer_root = draft.producer.producer_root
         if (
@@ -10512,21 +10522,20 @@ def _require_workspace_production_join_totality(
             raise ValueError(
                 "workspace row producer is outside the declared population"
             )
-        drafts_by_producer_root.setdefault(producer_root, []).append(draft)
+        drafts_by_producer_root[producer_root].append(draft)
 
     enrichment_roots = tuple(
         enrichment.enrichment_join_root for enrichment in enrichment_joins
     )
     if len(enrichment_roots) != len(set(enrichment_roots)):
         raise ValueError("workspace enrichment joins must be unique")
-    enrichment_roots_by_event_root: dict[str, list[str]] = {}
+    enrichment_roots_by_event_root: dict[str, list[str]] = {
+        root: [] for root in declared_by_root
+    }
     for enrichment in enrichment_joins:
         if type(enrichment) is not TimelineVersionEnrichmentJoin:
             raise TypeError("workspace enrichment joins must be exact")
         event_root = enrichment.temporal_event_producer_root
-        enrichment_roots_by_event_root.setdefault(event_root, []).append(
-            enrichment.enrichment_join_root
-        )
         creator_root = enrichment.creator_producer_root
         if (
             event_root not in declared_by_root
@@ -10541,6 +10550,9 @@ def _require_workspace_production_join_totality(
             raise ValueError(
                 "workspace enrichment creator is outside the declared population"
             )
+        enrichment_roots_by_event_root[event_root].append(
+            enrichment.enrichment_join_root
+        )
 
     for producer in declared:
         producer_root = producer.producer_root
@@ -10565,7 +10577,7 @@ def _require_workspace_production_join_totality(
             sorted(
                 (
                     (draft.row_identity, draft.row_root)
-                    for draft in drafts_by_producer_root.get(producer_root, ())
+                    for draft in drafts_by_producer_root[producer_root]
                 ),
                 key=lambda pair: pair[0],
             )
@@ -10581,7 +10593,7 @@ def _require_workspace_production_join_totality(
                 "production join output account does not match workspace rows"
             )
         producer_enrichment_roots = tuple(
-            sorted(enrichment_roots_by_event_root.get(producer_root, ()))
+            sorted(enrichment_roots_by_event_root[producer_root])
         )
         if (
             join.enrichment_join_roots != producer_enrichment_roots
@@ -10932,7 +10944,7 @@ class _TimelineMapWorkspaceState:
         handle_by_version_id: dict[int, tuple[int, ...]],
         declared_producers: TimelineDeclaredProducerPopulation | None,
         contribution_history_input_accounts: (  # pep649-forward-ref: TYPE_CHECKING import cycle with timeline_results
-            "tuple[TimelineCheckedTransitionHistoryInputAccount, ...] | None"
+            tuple[TimelineCheckedTransitionHistoryInputAccount, ...] | None
         ),
         history_composition_projection: dict[str, JsonValue] | None,
         history_composition_expectation: bytes | None,
@@ -11055,7 +11067,7 @@ def _within_version_root_scope[**P, R](
         *args: P.args,
         **kwargs: P.kwargs,
     ) -> R:
-        with _entered_version_root_scope(workspace._version_roots):
+        with _EnteredVersionRootScope(workspace._version_roots):
             return method(workspace, *args, **kwargs)
 
     return scoped
@@ -11236,7 +11248,7 @@ class TimelineMapWorkspace:
 
     def declare_contribution_zero_output_terminals(
         self,
-        account: "TimelineCheckedTransitionHistoryInputAccount",  # pep649-forward-ref: TYPE_CHECKING import cycle with timeline_results
+        account: TimelineCheckedTransitionHistoryInputAccount,
     ) -> None:
         """Join W1-4 rows to one already-accepted CORE-1 history account.
 

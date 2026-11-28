@@ -410,14 +410,14 @@ class _VtsParsedSource:
     syntax_error: etree.XMLSyntaxError | None
 
     @classmethod
-    def from_bytes(cls, xml_bytes: bytes) -> "_VtsParsedSource":
+    def from_bytes(cls, xml_bytes: bytes) -> _VtsParsedSource:
         try:
             return cls(tree=parse_corpus_xml(xml_bytes), syntax_error=None)
         except etree.XMLSyntaxError as exc:
             return cls(tree=None, syntax_error=exc)
 
     @classmethod
-    def from_tree(cls, tree: etree._Element) -> "_VtsParsedSource":
+    def from_tree(cls, tree: etree._Element) -> _VtsParsedSource:
         return cls(tree=tree, syntax_error=None)
 
 
@@ -1368,7 +1368,7 @@ def _vts_partition(
         for diag in source_diagnostics
     )
     return VtsRepealPartition(
-        FilterResult(accepted_items=tuple(ops)),
+        filter_result=FilterResult(accepted_items=tuple(ops)),
         residuals=residuals,
         skipped_targets=tuple(skipped_targets),
         source_diagnostics=tuple(source_diagnostics),

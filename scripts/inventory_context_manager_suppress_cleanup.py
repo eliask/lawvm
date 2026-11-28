@@ -80,7 +80,7 @@ class CmSuppressHit:
 
     @property
     def site_key(self) -> str:
-        return f"{self.path}:{self.line}:{self.kind}:{self.label}"
+        return f"{self.path}:{self.kind}:{self.label}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,7 +269,7 @@ def scan_source(
         return hits, CmSuppressResidual(
             kind="unknown_kind",
             module=module,
-            detail=unknown[0].site_key,
+            detail=f"{unknown[0].site_key} (line {unknown[0].line})",
             path=rel_path,
         )
     return hits, None
@@ -355,19 +355,21 @@ def evaluate_against_baseline(
     if hard_h:
         raise CmSuppressCleanupCurtainError(
             "Hard-zero CM suppress/cleanup sites:\n"
-            + "\n".join(f"  {h.site_key}" for h in hard_h)
+            + "\n".join(f"  {h.path}:{h.line} {h.kind} {h.label}" for h in hard_h)
         )
     banked_raw = baseline.get("banked_sites", [])
     if not isinstance(banked_raw, list):
         raise CmSuppressCleanupCurtainError("baseline banked_sites must be a list")
-    banked = {str(item) for item in banked_raw}
-    current = set(bankable_site_keys(hits))
-    new = sorted(current - banked)
+    # Keys omit the line so unrelated edits do not churn the baseline; compare
+    # as multisets so a second same-named site in one file is still new.
+    banked = Counter(str(item) for item in banked_raw)
+    current = Counter(bankable_site_keys(hits))
+    new = sorted((current - banked).elements())
     if new:
         raise CmSuppressCleanupCurtainError(
             "New unbanked context-manager sites:\n  " + "\n  ".join(new)
         )
-    stale = sorted(banked - current)
+    stale = sorted((banked - current).elements())
     if stale:
         raise CmSuppressCleanupCurtainError(
             "Baseline lists paid-down sites — shrink the baseline:\n  "
@@ -418,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
         "kind_counts": dict(sorted(Counter(h.kind for h in hits).items())),
         "hits": [asdict(h) for h in hits],
         "residuals": [asdict(r) for r in residuals],
-        "hard_zero": [h.site_key for h in hard_zero_hits(hits)],
+        "hard_zero": [f"{h.path}:{h.line}:{h.kind}:{h.label}" for h in hard_zero_hits(hits)],
         "bankable": bankable_site_keys(hits),
     }
     if args.json:

@@ -69,8 +69,8 @@ FINLAND_EXPRESSION_RULES: tuple[ExpressionRequirementRule, ...] = (
         requirement_effect=RequirementEffect.REQUIRE.value,
         languages=_FI_SV,
         match_predicates=(
-            WorkKindPredicate("act"),
-            EffectiveWithinPredicate(_CURRENT_CONSTITUTION_FROM, None),
+            WorkKindPredicate(value="act"),
+            EffectiveWithinPredicate(valid_from=_CURRENT_CONSTITUTION_FROM, valid_until=None),
         ),
         authority_citations=(
             _citation(
@@ -101,8 +101,8 @@ FINLAND_EXPRESSION_RULES: tuple[ExpressionRequirementRule, ...] = (
         requirement_effect=RequirementEffect.REQUIRE.value,
         languages=_FI_SV,
         match_predicates=(
-            WorkKindPredicate("act"),
-            EffectiveWithinPredicate(_1919_CONSTITUTION_FROM, _CURRENT_CONSTITUTION_FROM),
+            WorkKindPredicate(value="act"),
+            EffectiveWithinPredicate(valid_from=_1919_CONSTITUTION_FROM, valid_until=_CURRENT_CONSTITUTION_FROM),
         ),
         authority_citations=(
             _citation(
@@ -125,8 +125,8 @@ FINLAND_EXPRESSION_RULES: tuple[ExpressionRequirementRule, ...] = (
         requirement_effect=RequirementEffect.REQUIRE.value,
         languages=_FI_SV,
         match_predicates=(
-            WorkKindPredicate("government_proposal"),
-            EffectiveWithinPredicate(_CURRENT_CONSTITUTION_FROM, None),
+            WorkKindPredicate(value="government_proposal"),
+            EffectiveWithinPredicate(valid_from=_CURRENT_CONSTITUTION_FROM, valid_until=None),
         ),
         authority_citations=(
             _citation(
@@ -150,8 +150,8 @@ FINLAND_EXPRESSION_RULES: tuple[ExpressionRequirementRule, ...] = (
         requirement_effect=RequirementEffect.REQUIRE.value,
         languages=_FI_SV,
         match_predicates=(
-            WorkKindPredicate("government_proposal"),
-            EffectiveWithinPredicate(_1919_CONSTITUTION_FROM, _CURRENT_CONSTITUTION_FROM),
+            WorkKindPredicate(value="government_proposal"),
+            EffectiveWithinPredicate(valid_from=_1919_CONSTITUTION_FROM, valid_until=_CURRENT_CONSTITUTION_FROM),
         ),
         authority_citations=(
             _citation(
@@ -175,8 +175,8 @@ FINLAND_EXPRESSION_RULES: tuple[ExpressionRequirementRule, ...] = (
         requirement_effect=RequirementEffect.REQUIRE.value,
         languages=_FI_SV,
         match_predicates=(
-            WorkKindPredicate("act"),
-            EffectiveWithinPredicate(_CURRENT_CONSTITUTION_FROM, None),
+            WorkKindPredicate(value="act"),
+            EffectiveWithinPredicate(valid_from=_CURRENT_CONSTITUTION_FROM, valid_until=None),
         ),
         authority_citations=(
             _citation(

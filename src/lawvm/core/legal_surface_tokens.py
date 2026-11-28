@@ -32,7 +32,7 @@ TOKEN_CATEGORIES: frozenset[str] = frozenset(
     }
 )
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Token:
     """One lossless lexical unit with an EXACT span into the source text.
 
@@ -95,7 +95,7 @@ class TokenTape:
             prev_end = tok.char_end
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ClauseSpan:
     """One clause span over a source unit's text, with its enclosing sentence.
 
@@ -131,7 +131,7 @@ class ClauseSpan:
             raise ValueError("ClauseSpan.sentence_index must be >= 0")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SentenceSpan:
     """One sentence span over a source unit's text. Jurisdiction-NEUTRAL carrier.
 
@@ -225,7 +225,7 @@ class ClauseIndex:
                     f"[{sent.char_start},{sent.char_end}]"
                 )
 
-    def sentence_at(self, char_start: int, char_end: int) -> "SentenceSpan | _Ambiguous":  # pep649-forward-ref: runtime-name / icontract
+    def sentence_at(self, char_start: int, char_end: int) -> SentenceSpan | _Ambiguous:
         """Return the enclosing :class:`SentenceSpan` for a char span.
 
         A span fully inside one sentence returns that sentence. A span that
@@ -235,7 +235,7 @@ class ClauseIndex:
         """
         return self._locate(char_start, char_end, self.sentences)
 
-    def clause_at(self, char_start: int, char_end: int) -> "ClauseSpan | _Ambiguous":  # pep649-forward-ref: runtime-name / icontract
+    def clause_at(self, char_start: int, char_end: int) -> ClauseSpan | _Ambiguous:
         """Return the enclosing :class:`ClauseSpan` for a char span.
 
         Same contract as :meth:`sentence_at`: a span that crosses a clause
@@ -301,7 +301,7 @@ SEGMENT_KINDS: frozenset[str] = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StructuralSegment:
     """One structural segment over a source unit's text. Jurisdiction-NEUTRAL.
 
@@ -937,7 +937,7 @@ class MorphOverlay:
         """
         return token_index in self.analyzed_token_indices
 
-    def coverage(self) -> "MorphCoverage":  # pep649-forward-ref: runtime-name / icontract
+    def coverage(self) -> MorphCoverage:
         """Analyzed-vs-annotated census (the honest-by-accounting report)."""
         return MorphCoverage(
             total_tokens=self.total_tokens,

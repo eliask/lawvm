@@ -585,7 +585,7 @@ class LedgerAdapter:
     corpus_loaders: Mapping[str, Callable[[], list[str]]] = field(default_factory=dict)
     # Optional read-only spec-metadata sidecars (§3.5 S/P sort, §3.2(4) falsifier).
     # Default-empty so an adapter that wires neither behaves exactly as before.
-    roles: Mapping[str, "RuleRole"] = field(default_factory=dict)
+    roles: Mapping[str, RuleRole] = field(default_factory=dict)
     falsifiers: Mapping[str, str] = field(default_factory=dict)
 
 

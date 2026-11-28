@@ -283,16 +283,16 @@ class CheckedFinlandBaseOrigin:
     source_regime: "QualifiedFinnishOriginalRegime"
     legal_state_profile_premise: str
     title: str
-    sections: tuple["ConsumedOriginalSection | ConstructedOriginalSection", ...]
+    sections: tuple[ConsumedOriginalSection | ConstructedOriginalSection, ...]
     # Per section, every source element identifier the scope disposed as legal
     # contribution, in document order, with the parse kind that carries it.
-    section_identifiers: tuple[tuple["SourceElementIdentifier", ...], ...]
+    section_identifiers: tuple[tuple[SourceElementIdentifier, ...], ...]
     operative_attachments: tuple[()]
     programme: "FragmentProgrammeCheckedReference"
     source_owned_closure: "SourceOwnedProgrammeClosure"
     # Each present preface/preamble/conclusions compartment, bound to the
     # frozen syntax: evidence outside the value.
-    documentary_compartments: tuple["DocumentaryCompartmentEvidence", ...]
+    documentary_compartments: tuple[DocumentaryCompartmentEvidence, ...]
     origin_root: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -1550,7 +1550,8 @@ def _checked_finnish_base_origin(
     if len(bindings) != 1 or len(original.revision_syntax_bindings) != 1:
         return None
     syntax = bindings[0].syntax
-    assert syntax is not None
+    if syntax is None:
+        raise AssertionError("invariant violated: syntax is not None")
     titles = tuple(
         row.construction_ref for row in source_scope.source_dispositions
         if row.revision_id == regime.revision_id and row.channel == "element_text"
@@ -1560,7 +1561,8 @@ def _checked_finnish_base_origin(
     if len(titles) != 1:
         return None
     title = titles[0]
-    assert type(title) is WorkTitleEvidence
+    if type(title) is not WorkTitleEvidence:
+        raise AssertionError("invariant violated: type(title) is WorkTitleEvidence")
     received = composition.whole_work_original
     programme = received.checked_programme
     sections = received.sections
@@ -1878,7 +1880,7 @@ def _close_checked_base(
 
 
 def _checked_base_value(
-    received: "WholeWorkOriginalConsumption",
+    received: WholeWorkOriginalConsumption,
     *,
     request: OriginalSourceScopeRequest,
     replay_base: "IRStatute | None" = None,
@@ -2025,7 +2027,7 @@ def checked_base_legal_state_and_origin(
     source_scope: OriginalSourceScopeComputation,
     *,
     replay_base: "IRStatute | None" = None,
-) -> tuple["CheckedBaseLegalState | BaseOriginUnavailable", "CheckedFinlandBaseOrigin | None"]:
+) -> tuple["CheckedBaseLegalState | BaseOriginUnavailable", CheckedFinlandBaseOrigin | None]:
     """The base slot and the checked origin from one full-scope receipt."""
     from lawvm.core.selected_legal_state_cut import CheckedBaseLegalState
 
@@ -2325,7 +2327,7 @@ def _node_source_identifiers(node: IRNode) -> tuple[SourceElementIdentifier, ...
 
 
 def _checked_section_matches_base_node(
-    section: "ConsumedOriginalSection | ConstructedOriginalSection",
+    section: ConsumedOriginalSection | ConstructedOriginalSection,
     identifiers: tuple[SourceElementIdentifier, ...],
     node: IRNode,
 ) -> bool:
@@ -2510,7 +2512,7 @@ def _genesis_base_seed_crosswalk_root(
     member_population_root: str,
     base_statute_id: str,
     base_seed_address_root: str,
-    bindings: tuple["GenesisBaseSeedLocusBinding", ...],
+    bindings: tuple[GenesisBaseSeedLocusBinding, ...],
 ) -> str:
     return leaf_hash(
         _FI_GENESIS_BASE_SEED_CROSSWALK_DOMAIN,

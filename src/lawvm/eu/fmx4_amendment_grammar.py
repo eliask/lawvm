@@ -365,7 +365,12 @@ _RE_ANNEX_TARGET_CITATION = compile_classifier_regex(
     classifier_id="eu.fmx4.annex_target_citation",
     enable_prefilter=True,
 )
-_RE_ANNEX_COORDINATE = re.compile(r"(?:[IVXLCDM]{1,8}|\d{1,4}[A-Z]?)", re.I)
+_RE_ANNEX_COORDINATE = compile_classifier_regex(
+    r"(?:[IVXLCDM]{1,8}|\d{1,4}[A-Z]?)",
+    re.I,
+    classifier_id="eu.fmx4.annex_coordinate",
+    enable_prefilter=True,
+)
 
 # The instruments an amendment instruction can NAME as its target: "Regulation
 # (EU) 2022/2309", "Council Regulation (EC) No 1210/2003", "Directive

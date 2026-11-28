@@ -1618,7 +1618,8 @@ class RemoteService:
 
     def timeline(self, query: TimelineQuery) -> TimelineResult | ProjectedDetail:
         body = to_jsonable(query)
-        assert isinstance(body, dict)
+        if not isinstance(body, dict):
+            raise AssertionError("invariant violated: isinstance(body, dict)")
         payload = self._post("/v1/timeline/query", body)
         provided, note = _envelope_detail(payload)
         data = payload["data"]
@@ -1789,12 +1790,14 @@ class RemoteService:
 
     def structure(self, query: Any) -> dict[str, Any]:
         body = to_jsonable(query)
-        assert isinstance(body, dict)
+        if not isinstance(body, dict):
+            raise AssertionError("invariant violated: isinstance(body, dict)")
         return self._post("/v1/structure/query", body)["data"]
 
     def compare(self, query: Any) -> Mapping[str, Any] | ProjectedDetail:
         body = to_jsonable(query)
-        assert isinstance(body, dict)
+        if not isinstance(body, dict):
+            raise AssertionError("invariant violated: isinstance(body, dict)")
         payload = self._post("/v1/compare", body)
         provided, note = _envelope_detail(payload)
         data = payload["data"]
@@ -1822,7 +1825,8 @@ class RemoteService:
 
     def effect_set(self, query: Any) -> dict[str, Any]:
         body = to_jsonable(query)
-        assert isinstance(body, dict)
+        if not isinstance(body, dict):
+            raise AssertionError("invariant violated: isinstance(body, dict)")
         return self._post("/v1/effect-sets/resolve", body)["data"]
 
     def search(self, query: Any) -> Mapping[str, Any] | ProjectedDetail:
@@ -1832,7 +1836,8 @@ class RemoteService:
         bare data dict. Dropping the envelope would lose both.
         """
         body = to_jsonable(query)
-        assert isinstance(body, dict)
+        if not isinstance(body, dict):
+            raise AssertionError("invariant violated: isinstance(body, dict)")
         payload = self._post("/v1/search/diachronic", body)
         provided, note = _envelope_detail(payload)
         data = payload["data"]
@@ -1844,7 +1849,8 @@ class RemoteService:
 
     def events(self, query: Any) -> dict[str, Any]:
         body = to_jsonable(query)
-        assert isinstance(body, dict)
+        if not isinstance(body, dict):
+            raise AssertionError("invariant violated: isinstance(body, dict)")
         params = {
             k: v
             for k, v in body.items()

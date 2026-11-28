@@ -1101,7 +1101,7 @@ def classify_scope_migrations(
         )
         return same_wave_owner and not occupied_before_effective
 
-    for address in relevant_addresses:
+    for address in sorted(relevant_addresses, key=legal_address_sort_key):
         migrated_address = current_address_from_migration_events(
             address,
             migration_events,

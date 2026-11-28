@@ -13,10 +13,14 @@ are acceptable. Alias / expression receivers are not resolved as builtin.
 Baseline: ``tests/data/core_dict_get_guess_ratchet_baseline.json``.
 """
 import ast
+import functools
 import json
 from pathlib import Path
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_core_dict_get_guess_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = "tests/data/core_dict_get_guess_ratchet_baseline.json"
@@ -113,6 +117,12 @@ def scan_core_dict_get_guesses(repo_root: Path) -> dict[str, int]:
     return per_file
 
 
+@functools.cache
+def _live_counts() -> dict[str, int]:
+    """Live-tree counts, computed once per module and only read by tests."""
+    return scan_core_dict_get_guesses(_REPO_ROOT)
+
+
 def _load_baseline() -> dict[str, object]:
     path = _REPO_ROOT / _BASELINE_PATH
     assert path.exists(), (
@@ -132,7 +142,7 @@ class TestCoreDictGetGuessRatchet:
     def test_no_new_dict_get_literal_guess(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = scan_core_dict_get_guesses(_REPO_ROOT)
+        current = _live_counts()
         increases = [
             f"  {rel}: {count} literal-default .get call(s) (baseline {allowed.get(rel, 0)})"
             for rel, count in sorted(current.items())
@@ -150,7 +160,7 @@ class TestCoreDictGetGuessRatchet:
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = scan_core_dict_get_guesses(_REPO_ROOT)
+        current = _live_counts()
         decreases = [
             f"  {rel}: now {current.get(rel, 0)} (baseline {a})"
             for rel, a in sorted(allowed.items())
@@ -167,7 +177,7 @@ class TestCoreDictGetGuessRatchet:
     def test_total_is_consistent_upper_bound(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = scan_core_dict_get_guesses(_REPO_ROOT)
+        current = _live_counts()
         total = baseline["total_guess_gets"]
         assert isinstance(total, int)
         assert total == sum(allowed.values())

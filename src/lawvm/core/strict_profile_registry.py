@@ -35,12 +35,12 @@ from lawvm.core.compile_result import StrictProfile
 # package import time via ``register_default_strict_profile``. Registering
 # twice for a jurisdiction overwrites — a frontend owns its key (mirrors the
 # bench_comparator_registry / source_provider registry pattern).
-_FACTORIES: dict[str, Callable[[], "StrictProfile"]] = {}
+_FACTORIES: dict[str, Callable[[], StrictProfile]] = {}
 
 
 def register_default_strict_profile(
     jurisdiction: str,
-    factory: Callable[[], "StrictProfile"],
+    factory: Callable[[], StrictProfile],
 ) -> None:
     """Register *factory* as the canonical StrictProfile builder for *jurisdiction*.
 
@@ -93,7 +93,7 @@ def get_default_strict_profile(
 
 def get_default_strict_profile_factory(
     jurisdiction: str,
-) -> Callable[[], "StrictProfile"] | None:
+) -> Callable[[], StrictProfile] | None:
     """Return the registered factory callable for *jurisdiction*, or ``None``.
 
     Exposed for tests that want to assert that a frontend registration landed

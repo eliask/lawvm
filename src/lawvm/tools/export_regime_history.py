@@ -437,7 +437,7 @@ def _effect_spec(
     target_subjects = _parse_subjects(raw.get("target_subjects"), line_no, default_targets, "successor_work")
     claim_value = raw.get("claim")
     if claim_value is None:
-        claim = ClaimBoundary(_claim_axis(effect), _excluded_axes(effect))
+        claim = ClaimBoundary(maximum_axis=_claim_axis(effect), excluded_axes=_excluded_axes(effect))
     else:
         if not isinstance(claim_value, dict):
             raise StatuteFamilyExportError(f"edge JSONL line {line_no} effects[].claim must be an object")
@@ -452,7 +452,7 @@ def _effect_spec(
             raise StatuteFamilyExportError(f"edge JSONL line {line_no} effects[].claim.excluded_axes must be an array")
         try:
             excluded = tuple(RelationAxis(_required_text(value, "effects[].claim.excluded_axes[]", line_no)) for value in excluded_raw)
-            claim = ClaimBoundary(axis, excluded)
+            claim = ClaimBoundary(maximum_axis=axis, excluded_axes=excluded)
         except ValueError as exc:
             raise StatuteFamilyExportError(f"edge JSONL line {line_no} has an unknown excluded claim axis") from exc
     scope = raw.get("scope", "")
@@ -479,7 +479,7 @@ def _parse_subjects(
     default_role: str,
 ) -> tuple[TransitionSubject, ...]:
     if raw is None:
-        return tuple(TransitionSubject(work_id, default_role) for work_id in work_ids)
+        return tuple(TransitionSubject(work_id=work_id, role=default_role) for work_id in work_ids)
     if not isinstance(raw, list):
         raise StatuteFamilyExportError(f"edge JSONL line {line_no} effect subjects must be an array")
     subjects: list[TransitionSubject] = []
@@ -492,7 +492,7 @@ def _parse_subjects(
         address = item.get("address")
         if address is not None:
             address = _required_text(address, "effects[].subjects[].address", line_no)
-        subjects.append(TransitionSubject(work_id, role, address))
+        subjects.append(TransitionSubject(work_id=work_id, role=role, address=address))
     return tuple(subjects)
 
 
@@ -661,7 +661,7 @@ def _parse_assertion(
                 RelationAxis(_required_text(value, "comparison.assertions[].claim.excluded_axes[]", line_no))
                 for value in excluded_raw
             )
-            claim = ClaimBoundary(maximum_axis, excluded)
+            claim = ClaimBoundary(maximum_axis=maximum_axis, excluded_axes=excluded)
         except (ValueError, TypeError) as exc:
             raise StatuteFamilyExportError(f"edge JSONL line {line_no} comparison assertion claim axis is invalid") from exc
     return CrossWorkCorrespondenceAssertion(
@@ -691,7 +691,7 @@ def _parse_component_refs(
         work_id = _required_text(row.get("work_id"), f"comparison.{field}[].work_id", line_no)
         address = _required_text(row.get("address"), f"comparison.{field}[].address", line_no)
         snapshot_date = _parse_optional_date(row.get("snapshot_date"), line_no, f"comparison.{field}[].snapshot_date") or default_date
-        refs.append(ComponentSnapshotRef(work_id, address, snapshot_date))
+        refs.append(ComponentSnapshotRef(work_id=work_id, address=address, snapshot_date=snapshot_date))
     return tuple(refs)
 
 
@@ -703,7 +703,7 @@ def _parse_basis(row: dict[str, object], line_no: int) -> CorrespondenceBasis:
     score = row.get("score")
     if score is not None and (not isinstance(score, (float, int)) or isinstance(score, bool)):
         raise StatuteFamilyExportError(f"edge JSONL line {line_no} correspondence basis score must be numeric")
-    return CorrespondenceBasis(kind, value, float(score) if score is not None else None)
+    return CorrespondenceBasis(kind=kind, value=value, score=float(score) if score is not None else None)
 
 
 def _build_graph(
@@ -848,16 +848,16 @@ def _build_comparison(
 
     for ordinal, row in enumerate(rows):
         left_ref = (
-            ComponentSnapshotRef(predecessor_id, row.predecessor_address, _date_or_none(predecessor_date))
+            ComponentSnapshotRef(work_id=predecessor_id, address=row.predecessor_address, snapshot_date=_date_or_none(predecessor_date))
             if row.predecessor_address is not None else None
         )
         right_refs = tuple(
-            ComponentSnapshotRef(successor_id, address, None)
+            ComponentSnapshotRef(work_id=successor_id, address=address, snapshot_date=None)
             for address in row.candidate_addresses
             if address in successor_by_address
         )
         right_ref = (
-            ComponentSnapshotRef(successor_id, row.successor_address, None)
+            ComponentSnapshotRef(work_id=successor_id, address=row.successor_address, snapshot_date=None)
             if row.successor_address is not None else None
         )
         if right_ref is not None and not right_refs:
@@ -909,14 +909,14 @@ def _build_comparison(
         assertions.append(
             CrossWorkCorrespondenceAssertion(
                 assertion_id=f"{transition_id}:similarity:{ordinal:06d}",
-                predecessor_components=(ComponentSnapshotRef(predecessor_id, row.predecessor_address, _date_or_none(predecessor_date)),),
-                successor_components=(ComponentSnapshotRef(successor_id, row.successor_address, None),),
+                predecessor_components=(ComponentSnapshotRef(work_id=predecessor_id, address=row.predecessor_address, snapshot_date=_date_or_none(predecessor_date)),),
+                successor_components=(ComponentSnapshotRef(work_id=successor_id, address=row.successor_address, snapshot_date=None),),
                 claim_axis=RelationAxis.TEXTUAL,
                 relation_kind="ranked_text_similarity",
                 disposition=CorrespondenceDisposition.CANDIDATE,
                 basis_records=(
-                    CorrespondenceBasis("text_similarity", f"{row.text_similarity:.6f}", row.text_similarity),
-                    CorrespondenceBasis("token_overlap", f"{row.token_overlap:.6f}", row.token_overlap),
+                    CorrespondenceBasis(kind="text_similarity", value=f"{row.text_similarity:.6f}", score=row.text_similarity),
+                    CorrespondenceBasis(kind="token_overlap", value=f"{row.token_overlap:.6f}", score=row.token_overlap),
                 ),
                 ranking_score=row.score,
                 claim=_comparison_claim_boundary(RelationAxis.TEXTUAL),
@@ -968,7 +968,7 @@ def _comparison_claim_boundary(axis: RelationAxis) -> ClaimBoundary:
         candidate for candidate in (RelationAxis.IDENTITY, RelationAxis.NORMATIVE)
         if candidate is not axis
     )
-    return ClaimBoundary(axis, excluded)
+    return ClaimBoundary(maximum_axis=axis, excluded_axes=excluded)
 
 
 def _row_claim(status: FamilyMatchStatus) -> tuple[CorrespondenceDisposition, RelationAxis, str]:
@@ -991,11 +991,11 @@ def _row_claim(status: FamilyMatchStatus) -> tuple[CorrespondenceDisposition, Re
 
 
 def _row_basis(row: FamilyMatch) -> tuple[CorrespondenceBasis, ...]:
-    basis: list[CorrespondenceBasis] = [CorrespondenceBasis("rule", row.rule_id)]
+    basis: list[CorrespondenceBasis] = [CorrespondenceBasis(kind="rule", value=row.rule_id)]
     if row.predecessor_content_hash and row.successor_content_hash:
-        basis.append(CorrespondenceBasis("content_hash", row.predecessor_content_hash))
+        basis.append(CorrespondenceBasis(kind="content_hash", value=row.predecessor_content_hash))
     if row.predecessor_text_hash and row.successor_text_hash:
-        basis.append(CorrespondenceBasis("text_hash", row.predecessor_text_hash))
+        basis.append(CorrespondenceBasis(kind="text_hash", value=row.predecessor_text_hash))
     return tuple(basis)
 
 

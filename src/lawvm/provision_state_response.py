@@ -438,7 +438,8 @@ def build_provision_state_response(
                 payload["text"] = {"rendered": "", "available": False}
         return payload
 
-    assert resolution.timeline is not None
+    if resolution.timeline is None:
+        raise AssertionError("invariant violated: resolution.timeline is not None")
     selection = select_active_version_ex(
         resolution.timeline,
         as_of=as_of,
@@ -1231,7 +1232,7 @@ def _public_selection_influence_integrity(
     statute_id: str | None,
     admission_context: TimelineAbsenceAdmissionContext | None,
     required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None,
-) -> "BoundMaterializationIntegrity | None":
+) -> BoundMaterializationIntegrity | None:
     """Bind a blocking PIT account when this subject overlaps active influence.
 
     Empty and inactive accounts return None. The caller keeps the selection.
@@ -2025,7 +2026,8 @@ def _selected_response(
     }
     if expiry_block is not None:
         if expired:
-            assert overlay is not None
+            if overlay is None:
+                raise AssertionError("invariant violated: overlay is not None")
             payload["expires"] = overlay.expires_on
             payload["valid_until"] = overlay.valid_until
         payload["expiry"] = expiry_block
@@ -2055,8 +2057,10 @@ def _selected_response(
     if diagnostics:
         payload["diagnostics"] = diagnostics
     if resolution.mode == "embedded_descendant_projection" and payload_version is not None:
-        assert resolution.projection_origin_address is not None
-        assert resolution.projection_metadata_address is not None
+        if resolution.projection_origin_address is None:
+            raise AssertionError("invariant violated: resolution.projection_origin_address is not None")
+        if resolution.projection_metadata_address is None:
+            raise AssertionError("invariant violated: resolution.projection_metadata_address is not None")
         content_derivation = {
             "mode": "pit_materialized_embedded_descendant",
             "hash_role": "included_in_content_hash_and_derived_state_hash",

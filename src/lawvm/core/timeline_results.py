@@ -2240,7 +2240,7 @@ def _tombstone_wire_full(tombstone: TombstoneRecord) -> dict[str, JsonValue]:
 
 
 def _temporary_expiry_account_wire_full(
-    account: "TemporaryExpiryPresenceAccount",  # pep649-forward-ref: import cycle with temporary_expiry_presence
+    account: TemporaryExpiryPresenceAccount,
 ) -> dict[str, JsonValue]:
     """Project temporary-expiry evidence with full address-bearing rows."""
 
@@ -3063,7 +3063,7 @@ class TombstoneRecord:
 
 
 def _validate_temporary_expiry_selector(
-    account: "TemporaryExpiryPresenceAccount",  # pep649-forward-ref: import cycle with temporary_expiry_presence
+    account: TemporaryExpiryPresenceAccount,
     *,
     as_of: str,
     query_type: str,
@@ -3095,10 +3095,10 @@ class MaterializationResult:
     # visibility). Surfaced as additive evidence so projections can render the
     # tombstone inline at the target address's position; never re-mints the
     # address in the IR tree.
-    tombstones: tuple["TombstoneRecord", ...] = ()
+    tombstones: tuple[TombstoneRecord, ...] = ()
     # Internal typed evidence for temporary-expiry absences.  Optional keeps
     # the legacy wire shape unchanged when no candidate was selected.
-    temporary_expiry_presence_account: "TemporaryExpiryPresenceAccount | None" = None  # pep649-forward-ref: import cycle with temporary_expiry_presence
+    temporary_expiry_presence_account: TemporaryExpiryPresenceAccount | None = None
     # Internal §13 raw-query observation. Explicit historical/public account
     # projections omit it; it does not qualify the compatibility statute.
     raw_query_observation: TimelineRawQueryObservation | TimelineRawQueryRejection | None = None
@@ -3283,7 +3283,7 @@ class MaterializationAccount:
     issues: tuple[TimelineIssue, ...] = ()
     certificate: MaterializationCoverage | None = None
     tombstones: tuple[TombstoneRecord, ...] = ()
-    temporary_expiry_presence_account: "TemporaryExpiryPresenceAccount | None" = None  # pep649-forward-ref: import cycle with temporary_expiry_presence
+    temporary_expiry_presence_account: TemporaryExpiryPresenceAccount | None = None
     residuals: tuple[Residual, ...] = ()
     is_degraded: bool = field(init=False)
     blocking_rule_ids: tuple[str, ...] = field(init=False)
@@ -3975,18 +3975,18 @@ class TimelineCompilationResult:
     complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None
     frozen_output_product: TimelineFrozenOutputProduct | None = None
     output_verification_agreement: TimelineOutputVerificationAgreement | None = None
-    finish_bundle: "TimelineMapWorkspaceFinishBundle | None" = None  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
+    finish_bundle: TimelineMapWorkspaceFinishBundle | None = None
     checked_history_output_binding_agreement: (
         TimelineCheckedHistoryOutputBindingAgreement
         | TimelineGenesisHistoryOutputBindingAgreement
         | None
     ) = None
-    checked_history_composition: "TimelineCheckedHistoryComposition | None" = None  # pep649-forward-ref: same-module class defined later
-    ordinary_history_composition: "TimelineOrdinaryHistoryComposition | None" = None  # pep649-forward-ref: same-module class defined later
-    parent_composition_output_binding_agreement: "TimelineParentCompositionOutputBindingAgreement | None" = None  # pep649-forward-ref: same-module class defined later
+    checked_history_composition: TimelineCheckedHistoryComposition | None = None
+    ordinary_history_composition: TimelineOrdinaryHistoryComposition | None = None
+    parent_composition_output_binding_agreement: TimelineParentCompositionOutputBindingAgreement | None = None
     # Compile-produced required-effect influence for later PIT-1. None on the
     # default empty-contribution compile. Omitted from the durable artifact.
-    required_effect_influence_account: "TimelineRequiredEffectInfluenceAccount | None" = None  # pep649-forward-ref: same-module class defined later
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None
     # Present only when this compile already had every fact the verified
     # route requires. Absence is not a checked empty influence account.
     verified_compilation: VerifiedTimelineCompilation | None = None
@@ -8327,7 +8327,7 @@ class TimelineCheckedHistoryComposition:
     expected_population: TimelineCheckedHistoryCompositionExpectedPopulation
     waves: tuple[TimelineHistoryCompositionWaveEvidence, ...]
     ordinary_intervals: tuple[TimelineHistoryCompositionOrdinaryInterval, ...]
-    parent_receiving_input: "TimelineParentCompositionReceivingInput | None" = None  # pep649-forward-ref: same-module class defined later
+    parent_receiving_input: TimelineParentCompositionReceivingInput | None = None
     retained_unresolved_influence_account: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None
@@ -8907,7 +8907,7 @@ class TimelineOrdinaryHistoryComposition:
     expected_population: TimelineOrdinaryHistoryCompositionExpectedPopulation
     ordinary_intervals: tuple[TimelineHistoryCompositionOrdinaryInterval, ...]
     retained_source_accounts: tuple[TimelineOrdinaryHistoryCompositionRetainedSourceAccount, ...]
-    parent_receiving_input: "TimelineParentCompositionReceivingInput | None" = None  # pep649-forward-ref: same-module class defined later
+    parent_receiving_input: TimelineParentCompositionReceivingInput | None = None
     composition_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -9935,7 +9935,7 @@ class TimelineParentMemberEmissionRelation:
     payload_correspondence: TimelineParentPayloadCorrespondence
     storage_root_prefix: TreePath | None = None
     derivative_child_snapshots: tuple[
-        "TimelineParentDerivativeChildSnapshotEmission", ...
+        TimelineParentDerivativeChildSnapshotEmission, ...
     ] = ()
 
     def __post_init__(self) -> None:
@@ -10041,7 +10041,7 @@ class TimelineProjectedSparseNodeDelta:
     before_node: IRNode
     after_node: IRNode
     removed_attributes: tuple[TimelineProjectedSparseAttributeRemoval, ...] = ()
-    child_deltas: tuple["TimelineProjectedSparseNodeDelta", ...] = ()
+    child_deltas: tuple[TimelineProjectedSparseNodeDelta, ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.before_node) is not IRNode or type(self.after_node) is not IRNode:
@@ -11504,7 +11504,7 @@ class TimelineParentCompositionOutputBindingAgreement:
     bound_product: TimelineFrozenOutputProduct
     output_verification: TimelineOutputVerificationAgreement
     output_composition: TimelineParentOutputComposition
-    finish_bundle: "TimelineMapWorkspaceFinishBundle"  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
+    finish_bundle: TimelineMapWorkspaceFinishBundle
     returned_timelines: Mapping[LegalAddress, ProvisionTimeline]
 
     authorizes_mutation: ClassVar[bool] = False
@@ -11625,7 +11625,7 @@ class TimelineParentCompositionOutputBindingDisagreement:
     finished_product: TimelineFrozenOutputProduct
     submitted_product: TimelineFrozenOutputProduct
     output_verification: TimelineOutputVerificationAgreement
-    finish_bundle: "TimelineMapWorkspaceFinishBundle"  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
+    finish_bundle: TimelineMapWorkspaceFinishBundle
     returned_timelines: Mapping[LegalAddress, ProvisionTimeline]
 
     def __post_init__(self) -> None:
@@ -11667,7 +11667,7 @@ def bind_timeline_parent_composition_to_frozen_output(
     submitted_product: TimelineFrozenOutputProduct,
     output_verification: TimelineOutputVerificationAgreement,
     output_composition: TimelineParentOutputComposition,
-    finish_bundle: "TimelineMapWorkspaceFinishBundle",  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
+    finish_bundle: TimelineMapWorkspaceFinishBundle,
     returned_timelines: Mapping[LegalAddress, ProvisionTimeline],
 ) -> TimelineParentCompositionOutputBindingResult:
     """Bind one checked parent input relation to the exact verified finish."""

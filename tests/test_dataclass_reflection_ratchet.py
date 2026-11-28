@@ -11,11 +11,15 @@ Baseline: ``tests/data/dataclass_reflection_ratchet_baseline.json``.
 """
 
 import ast
+import functools
 import json
 from pathlib import Path
 from typing import TypedDict
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_dataclass_reflection_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = "tests/data/dataclass_reflection_ratchet_baseline.json"
@@ -83,6 +87,12 @@ def scan_repo_dataclass_reflection(repo_root: Path) -> list[DataclassReflectionH
     return hits
 
 
+@functools.cache
+def _live_hits() -> list[DataclassReflectionHit]:
+    """Live-tree scan, computed once per module and only read by tests."""
+    return scan_repo_dataclass_reflection(_REPO_ROOT)
+
+
 def _per_file_counts(hits: list[DataclassReflectionHit]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for hit in hits:
@@ -116,7 +126,7 @@ class TestDataclassReflectionRatchet:
                 "Residual dataclass-reflection debt remains in the baseline; "
                 "hard-zero activates when total_reflection_hits reaches 0."
             )
-        hits = scan_repo_dataclass_reflection(_REPO_ROOT)
+        hits = _live_hits()
         if hits:
             lines = [
                 f"  {hit['file']}:{hit['line']}  {hit['kind']}"
@@ -135,7 +145,7 @@ class TestDataclassReflectionRatchet:
     def test_no_new_dataclass_reflection(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = _per_file_counts(scan_repo_dataclass_reflection(_REPO_ROOT))
+        current = _per_file_counts(_live_hits())
         increases = [
             f"  {rel}: {count} (baseline {allowed.get(rel, 0)})"
             for rel, count in sorted(current.items())
@@ -150,7 +160,7 @@ class TestDataclassReflectionRatchet:
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = _per_file_counts(scan_repo_dataclass_reflection(_REPO_ROOT))
+        current = _per_file_counts(_live_hits())
         decreases = [
             f"  {rel}: now {current.get(rel, 0)} (baseline {a})"
             for rel, a in sorted(allowed.items())
@@ -167,7 +177,7 @@ class TestDataclassReflectionRatchet:
     def test_total_is_consistent_upper_bound(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = _per_file_counts(scan_repo_dataclass_reflection(_REPO_ROOT))
+        current = _per_file_counts(_live_hits())
         total = baseline["total_reflection_hits"]
         assert isinstance(total, int)
         assert total == sum(allowed.values())

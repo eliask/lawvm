@@ -61,7 +61,7 @@ from lawvm.core.provenance import (
     SourceAnchor,
     unique_byte_run_text_positions,
 )
-from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.xml_parse import parse_corpus_xml
 
@@ -5843,12 +5843,20 @@ def _same_usc_section(left: LegalAddress, right: LegalAddress) -> bool:
     )
 
 
+@lru_cache(maxsize=256)
+def _of_title_pattern(title: str) -> re.Pattern[str]:
+    """Compile the ``of title N`` matcher once per title number."""
+    return compile_classifier_regex(
+        rf"\bof\s+title\s+{re.escape(title)}\b",
+        re.IGNORECASE,
+        classifier_id="us.amendatory.of_title_pattern",
+        enable_prefilter=False,
+    )
+
+
 def _phrase_names_enacted_title(phrase: str, title: str) -> bool:
     """True when the unit's own words name ``of title N``."""
-    return (
-        re.search(rf"\bof\s+title\s+{re.escape(title)}\b", phrase, re.IGNORECASE)
-        is not None
-    )
+    return _of_title_pattern(title).search(phrase) is not None
 
 
 def _nonpositive_code_placement_resolution(
@@ -11900,6 +11908,17 @@ def _explicit_redesignate_context(
     )
 
 
+def _sole_match_from(
+    pattern: re.Pattern[str] | PrefilteredPattern, text: str, pos: int
+) -> re.Match[str] | None:
+    """The only match of ``pattern`` in ``text`` from ``pos``; None for none or several."""
+    matches = iter(pattern.finditer(text, pos))
+    first = next(matches, None)
+    if first is None or next(matches, None) is not None:
+        return None
+    return first
+
+
 def _redesignate_label_list(
     raw_text: str, *, minimum_count: int = 2
 ) -> tuple[str, ...] | None:
@@ -11936,22 +11955,14 @@ def _redesignate_paired_parent_shape_present(raw_text: str) -> bool:
     head = _REDESIGNATE_PAIRED_PARENT_HEAD_RE.search(normalized)
     if head is None:
         return False
-    of_matches = tuple(
-        _REDESIGNATE_PAIRED_PARENT_OF_RE.finditer(normalized, head.end())
-    )
-    if len(of_matches) != 1:
+    of_match = _sole_match_from(_REDESIGNATE_PAIRED_PARENT_OF_RE, normalized, head.end())
+    if of_match is None:
         return False
-    marker_matches = tuple(
-        _REDESIGNATE_PAIRED_PARENT_AS_RE.finditer(
-            normalized, of_matches[0].end()
-        )
-    )
-    if len(marker_matches) != 1:
+    marker = _sole_match_from(_REDESIGNATE_PAIRED_PARENT_AS_RE, normalized, of_match.end())
+    if marker is None:
         return False
     return (
-        _redesignate_label_list(
-            normalized[of_matches[0].end() : marker_matches[0].start()]
-        )
+        _redesignate_label_list(normalized[of_match.end() : marker.start()])
         is not None
     )
 
@@ -11971,32 +11982,25 @@ def _redesignate_paired_parent_context(
     if head is None:
         return None
 
-    of_matches = tuple(
-        _REDESIGNATE_PAIRED_PARENT_OF_RE.finditer(normalized, head.end())
-    )
-    if len(of_matches) != 1:
+    of_match = _sole_match_from(_REDESIGNATE_PAIRED_PARENT_OF_RE, normalized, head.end())
+    if of_match is None:
         return None
-    of_match = of_matches[0]
-    marker_matches = tuple(
-        _REDESIGNATE_PAIRED_PARENT_AS_RE.finditer(normalized, of_match.end())
-    )
-    if len(marker_matches) != 1:
+    marker = _sole_match_from(_REDESIGNATE_PAIRED_PARENT_AS_RE, normalized, of_match.end())
+    if marker is None:
         return None
-    marker = marker_matches[0]
     destination_text = normalized[marker.end() :].lstrip()
     destination_head = _REDESIGNATE_PAIRED_PARENT_DESTINATION_HEAD_RE.match(
         destination_text
     )
     if destination_head is None:
         return None
-    respectively_matches = tuple(
-        _REDESIGNATE_PAIRED_PARENT_RESPECTIVELY_RE.finditer(
-            destination_text, destination_head.end()
-        )
+    respectively = _sole_match_from(
+        _REDESIGNATE_PAIRED_PARENT_RESPECTIVELY_RE,
+        destination_text,
+        destination_head.end(),
     )
-    if len(respectively_matches) != 1:
+    if respectively is None:
         return None
-    respectively = respectively_matches[0]
     trailing = destination_text[respectively.end() :].strip()
     if trailing not in {"", ".", ",", ";", "and", ". and", ", and", "; and"}:
         return None
@@ -12049,22 +12053,14 @@ def _redesignate_each_parent_shape_present(raw_text: str) -> bool:
     head = _REDESIGNATE_EACH_PARENT_HEAD_RE.search(normalized)
     if head is None:
         return False
-    of_matches = tuple(
-        _REDESIGNATE_EACH_PARENT_OF_RE.finditer(normalized, head.end())
-    )
-    if len(of_matches) != 1:
+    of_match = _sole_match_from(_REDESIGNATE_EACH_PARENT_OF_RE, normalized, head.end())
+    if of_match is None:
         return False
-    marker_matches = tuple(
-        _REDESIGNATE_EACH_PARENT_AS_RE.finditer(
-            normalized, of_matches[0].end()
-        )
-    )
-    if len(marker_matches) != 1:
+    marker = _sole_match_from(_REDESIGNATE_EACH_PARENT_AS_RE, normalized, of_match.end())
+    if marker is None:
         return False
     return (
-        _redesignate_label_list(
-            normalized[of_matches[0].end() : marker_matches[0].start()]
-        )
+        _redesignate_label_list(normalized[of_match.end() : marker.start()])
         is not None
     )
 
@@ -12077,32 +12073,25 @@ def _redesignate_each_parent_context(
     head = _REDESIGNATE_EACH_PARENT_HEAD_RE.search(normalized)
     if head is None:
         return None
-    of_matches = tuple(
-        _REDESIGNATE_EACH_PARENT_OF_RE.finditer(normalized, head.end())
-    )
-    if len(of_matches) != 1:
+    of_match = _sole_match_from(_REDESIGNATE_EACH_PARENT_OF_RE, normalized, head.end())
+    if of_match is None:
         return None
-    of_match = of_matches[0]
-    marker_matches = tuple(
-        _REDESIGNATE_EACH_PARENT_AS_RE.finditer(normalized, of_match.end())
-    )
-    if len(marker_matches) != 1:
+    marker = _sole_match_from(_REDESIGNATE_EACH_PARENT_AS_RE, normalized, of_match.end())
+    if marker is None:
         return None
-    marker = marker_matches[0]
     destination_text = normalized[marker.end() :].lstrip()
     destination_head = _REDESIGNATE_PAIRED_PARENT_DESTINATION_HEAD_RE.match(
         destination_text
     )
     if destination_head is None:
         return None
-    respectively_matches = tuple(
-        _REDESIGNATE_PAIRED_PARENT_RESPECTIVELY_RE.finditer(
-            destination_text, destination_head.end()
-        )
+    respectively = _sole_match_from(
+        _REDESIGNATE_PAIRED_PARENT_RESPECTIVELY_RE,
+        destination_text,
+        destination_head.end(),
     )
-    if len(respectively_matches) != 1:
+    if respectively is None:
         return None
-    respectively = respectively_matches[0]
     trailing = destination_text[respectively.end() :].strip()
     if trailing not in {"", ".", ",", ";", "and", ". and", ", and", "; and"}:
         return None
@@ -12214,15 +12203,13 @@ def _redesignate_nested_compound(
     )
     if destination_head is None:
         return None
-    respectively_matches = tuple(
-        _REDESIGNATE_NESTED_COMPOUND_RESPECTIVELY_RE.finditer(
-            normalized,
-            destination_head.end(),
-        )
+    respectively = _sole_match_from(
+        _REDESIGNATE_NESTED_COMPOUND_RESPECTIVELY_RE,
+        normalized,
+        destination_head.end(),
     )
-    if len(respectively_matches) != 1:
+    if respectively is None:
         return None
-    respectively = respectively_matches[0]
     destination_labels = _redesignate_label_list(
         normalized[destination_head.end() : respectively.start()].rstrip(" ,")
     )
@@ -12786,10 +12773,6 @@ def _redesignate_multi_kind_pairs(
 _ORDINAL_TIEBREAKER_DETECT_RE = re.compile(
     r"redesignating\s+(?:the\s+)?"
     r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+",
-    re.IGNORECASE,
-)
-_REDESIGNATE_COMPOUND_CUT_DETECT_RE = re.compile(
-    r"\s+and\s+(?:by\s+)?(?:inserting|transferring|adding|striking|renumbering|designating|amending)\b",
     re.IGNORECASE,
 )
 

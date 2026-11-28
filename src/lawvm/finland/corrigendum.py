@@ -850,7 +850,9 @@ class BaseSourceCorrectionApplication:
     excluded_operative_clause_op_ids: tuple[str, ...]
 
 
-def base_source_correction_species_holds(value: object) -> TypeIs[BaseSourceCorrectionApplication]:
+def base_source_correction_species_holds(
+    value: BaseSourceCorrectionApplication | None,
+) -> TypeIs[BaseSourceCorrectionApplication]:
     if type(value) is not BaseSourceCorrectionApplication:
         return False
     try:
@@ -915,9 +917,8 @@ def _apply_source_corrections(
     if scope is _SourceCorrectionScope.AMENDMENT:
         corrected, johtolause_patch_op_ids = patch_table.patch_source_xml(corrected, work_id)
     else:
-        excluded_operative_clause_op_ids = tuple(
-            op.op_id for op in patch_table._patches.get(work_id, ())
-        )
+        work_patches = patch_table.patches_for(work_id)
+        excluded_operative_clause_op_ids = tuple(op.op_id for op in work_patches)
     corrected, body_patch_op_ids = patch_table.patch_source_body_xml(corrected, work_id)
 
     return AmendmentSourceCorrectionResult(
@@ -2213,7 +2214,8 @@ def _apply_text_replace_single_text_slot(
 
     _, el, field, start, end = best_matches[0]
     value = el.text if field == "text" else el.tail
-    assert value is not None
+    if value is None:
+        raise AssertionError("invariant violated: value is not None")
     replaced = value[:start] + new + value[end:]
     if field == "text":
         el.text = replaced
@@ -2597,6 +2599,14 @@ class CorrigendumPatchTable:
     def amendment_count(self) -> int:
         return len(self._patches)
 
+    def patches_for(self, work_id: str) -> tuple[LegalOperation, ...]:
+        """Return the johtolause patches for ``work_id``.
+
+        Only amendments with a classified correction have an entry, so an
+        absent ``work_id`` means no patch applies to its operative clause.
+        """
+        return tuple(self._patches[work_id]) if work_id in self._patches else ()
+
     def body_patch_count(self) -> int:
         return sum(len(v) for v in self._body_patches.values())
 
@@ -2605,7 +2615,7 @@ class CorrigendumPatchTable:
         return tuple(dict(row) for row in self._unsupported_patches)
 
     @classmethod
-    def load_from_source(cls) -> "CorrigendumPatchTable":
+    def load_from_source(cls) -> CorrigendumPatchTable:
         """Load all classified corrections from the canonical data root.
 
         Reads the official rows, retry overlays, unresolvable overlays and

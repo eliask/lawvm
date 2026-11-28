@@ -144,7 +144,7 @@ def project_fi_interlinks_partition(
         totality_claimed=projection.coverage.totality_claimed,
     )
     return InterlinkProjection(
-        FilterResult(accepted_items=interlink_rows),
+        filter_result=FilterResult(accepted_items=interlink_rows),
         residuals=projection.residuals,
         coverage=coverage,
     )

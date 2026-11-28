@@ -308,35 +308,57 @@ _UK_TABLE_ENTRY_REPEATED_ANCHOR_TAIL_RE = re.compile(
 
 
 @functools.lru_cache(maxsize=4096)
+def _uk_section_word_label_re(label: str) -> re.Pattern[str]:
+    return compile_classifier_regex(
+        rf"\bsection\s+{re.escape(label)}\b",
+        flags=re.I,
+        classifier_id="uk_legislation.table_sources.uk_section_word_label_re",
+        enable_prefilter=False,
+    )
+
+
+@functools.lru_cache(maxsize=4096)
+def _uk_section_or_s_label_re(label: str) -> re.Pattern[str]:
+    return compile_classifier_regex(
+        rf"\b(?:section|s)\.?\s*{re.escape(label)}\b",
+        flags=re.I,
+        classifier_id="uk_legislation.table_sources.uk_section_or_s_label_re",
+        enable_prefilter=False,
+    )
+
+
+@functools.lru_cache(maxsize=4096)
 def _uk_short_asp_citation_number_re(number: str) -> re.Pattern[str]:
-    return re.compile(rf"\basp\s*{re.escape(number)}\b")
+    return compile_classifier_regex(rf"\basp\s*{re.escape(number)}\b", classifier_id="uk_legislation.table_sources.uk_short_asp_citation_number_re", enable_prefilter=False)
 
 
 @functools.lru_cache(maxsize=4096)
 def _uk_short_ukpga_citation_number_re(number: str) -> re.Pattern[str]:
-    return re.compile(rf"\bc\.?\s*{re.escape(number)}\b")
+    return compile_classifier_regex(rf"\bc\.?\s*{re.escape(number)}\b", classifier_id="uk_legislation.table_sources.uk_short_ukpga_citation_number_re", enable_prefilter=False)
 
 
 @functools.lru_cache(maxsize=4096)
 def _uk_short_uksi_citation_number_re(year: str, number: str) -> re.Pattern[str]:
-    return re.compile(
-        rf"\b(?:s\.?\s*i\.?|si|uksi)\s*{re.escape(year)}\s*/\s*{re.escape(number)}\b"
+    return compile_classifier_regex(
+        rf"\b(?:s\.?\s*i\.?|si|uksi)\s*{re.escape(year)}\s*/\s*{re.escape(number)}\b",
+        classifier_id="uk_legislation.table_sources.uk_short_uksi_citation_number_re",
+        enable_prefilter=False
     )
 
 
 @functools.lru_cache(maxsize=4096)
 def _uk_short_generic_citation_re(slug: str, number: str) -> re.Pattern[str]:
-    return re.compile(rf"\b{re.escape(slug)}\s*{re.escape(number)}\b")
+    return compile_classifier_regex(rf"\b{re.escape(slug)}\s*{re.escape(number)}\b", classifier_id="uk_legislation.table_sources.uk_short_generic_citation_re", enable_prefilter=False)
 
 
 @functools.lru_cache(maxsize=4096)
 def _uk_short_generic_citation_any_number_re(slug: str) -> re.Pattern[str]:
-    return re.compile(rf"\b{re.escape(slug)}\s*\d+\b")
+    return compile_classifier_regex(rf"\b{re.escape(slug)}\s*\d+\b", classifier_id="uk_legislation.table_sources.uk_short_generic_citation_any_number_re", enable_prefilter=False)
 
 
 @functools.lru_cache(maxsize=4096)
 def _uk_schedule_label_re(schedule_label: str) -> re.Pattern[str]:
-    return re.compile(rf"\b{re.escape(schedule_label)}\b")
+    return compile_classifier_regex(rf"\b{re.escape(schedule_label)}\b", classifier_id="uk_legislation.table_sources.uk_schedule_label_re", enable_prefilter=False)
 
 
 _UK_ORDINAL_SUFFIX_RE = re.compile(r"\b(?P<ordinal>[a-z]+(?:-[a-z]+)?)\s+$")
@@ -830,10 +852,6 @@ def _uk_repeal_table_enactment_match_basis(cell_text: str, effect: UKEffectRecor
     if affected_title and cell_title == affected_title:
         return "exact_affected_title_year"
     return ""
-
-
-def _uk_repeal_table_enactment_matches_effect(cell_text: str, effect: UKEffectRecord) -> bool:
-    return bool(_uk_repeal_table_enactment_match_basis(cell_text, effect))
 
 
 def _uk_flat_repeal_schedule_enactment_context(
@@ -1733,11 +1751,7 @@ def _uk_source_entry_instruction(
             ancestor_parts.append(" ".join(_text_content(ancestor).split()))
         ancestor = ancestor.getparent()
     ancestor_text_full = " ".join(ancestor_parts)
-    if not re.search(
-        rf"\bsection\s+{re.escape(target_section)}\b",
-        ancestor_text_full,
-        flags=re.I,
-    ):
+    if not _uk_section_word_label_re(target_section).search(ancestor_text_full):
         # Some Income Tax Act schedules state only ``the Table`` in the
         # addressed P2/P3 instruction; the section number is carried by the
         # typed effect target and is independently corroborated by the repeal
@@ -1746,12 +1760,7 @@ def _uk_source_entry_instruction(
         # target must remain on the conservative unresolved path.
         affected_text = " ".join(str(effect.affected_provisions or "").split())
         if (
-            re.search(
-                rf"\b(?:section|s)\.?\s*{re.escape(target_section)}\b",
-                affected_text,
-                flags=re.I,
-            )
-            is None
+            _uk_section_or_s_label_re(target_section).search(affected_text) is None
             or re.search(r"\btable\b", affected_text, flags=re.I) is None
         ):
             return None
@@ -1803,12 +1812,7 @@ def _uk_source_list_entry_instruction(
         return None
     affected_text = " ".join(str(effect.affected_provisions or "").split())
     if (
-        re.search(
-            rf"\b(?:section|s)\.?\s*{re.escape(target_section)}\b",
-            affected_text,
-            flags=re.I,
-        )
-        is None
+        _uk_section_or_s_label_re(target_section).search(affected_text) is None
         or re.search(r"\btable\b", affected_text, flags=re.I) is None
     ):
         return None
@@ -1859,11 +1863,7 @@ def _uk_source_list_entry_instruction(
         return None
     if "table" not in parent_text.lower():
         return None
-    if re.search(
-        rf"\bsection\s+{re.escape(target_section)}\b",
-        parent_text,
-        flags=re.I,
-    ) is None:
+    if _uk_section_word_label_re(target_section).search(parent_text) is None:
         return None
     ancestor = source_element
     ancestor_parts: list[str] = []
@@ -2622,11 +2622,7 @@ def _uk_repeal_table_source_target_recovery(
             # an arbitrary section mention as a table-cell target.
             if re.search(r"\btable\b", visible_clause, flags=re.I) is None:
                 continue
-            if re.search(
-                rf"\bsection\s+{re.escape(candidate_section.lower())}\b",
-                visible_clause,
-                flags=re.I,
-            ) is None:
+            if _uk_section_word_label_re(candidate_section.lower()).search(visible_clause) is None:
                 continue
         elif not _uk_cell_has_section_descendant_scope(
             visible_clause,
@@ -4169,7 +4165,7 @@ def _uk_container_label_mention_re(kind: str, label: str) -> re.Pattern[str]:
     else:
         return re.compile(r"(?!)", re.I)
     label_pat = re.escape(label.lower())
-    return re.compile(rf"\b{prefix}\s*{label_pat}\b", re.I)
+    return compile_classifier_regex(rf"\b{prefix}\s*{label_pat}\b", re.I, classifier_id="uk_legislation.table_sources.uk_container_label_mention_re", enable_prefilter=False)
 
 
 def _uk_table_cell_extent_restricts_container_descendants(

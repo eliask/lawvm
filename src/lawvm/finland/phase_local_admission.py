@@ -82,7 +82,7 @@ class FinlandPhaseLocalAdmissionDecision:
     """
 
     subject: FinlandPlannedExactSectionReplaceSubject
-    terminal: "FinlandAdmissionAttemptTerminal"
+    terminal: FinlandAdmissionAttemptTerminal
     rule_id: str
     reason_code: str
     required_proofs: tuple[str, ...]

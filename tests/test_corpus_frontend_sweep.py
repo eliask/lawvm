@@ -31,3 +31,16 @@ def test_korea_witness_keeps_circled_paragraph_and_flags_full_key() -> None:
         assert "path_shaped_label" in full["residue"]
     assert report["replay_operations"] == 0
     assert report["synthetic"] is True
+
+
+def test_missing_archive_row_reports_probe_status(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        corpus_frontend_sweep,
+        "slot_path",
+        lambda slot: (tmp_path / "absent.farchive", "test"),
+    )
+    report = corpus_frontend_sweep.sweep_frontends(probe_limit=1)
+    assert report["schema"] == "lawvm.frontend_corpus_sweep.v1"
+    for row in report["slots"]:
+        assert row["probe_status"] == "archive_missing"
+        assert "status" not in row

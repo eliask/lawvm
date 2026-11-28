@@ -4,6 +4,7 @@ Scanner: ``scripts/inventory_class_pattern_profile.py``.
 Baseline: ``tests/data/class_pattern_profile_baseline.json``.
 """
 
+import functools
 from pathlib import Path
 
 import pytest
@@ -19,19 +20,29 @@ from scripts.inventory_class_pattern_profile import (
     scan_tree,
 )
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_class_pattern_profile_ratchet")
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@functools.cache
+def _cached_scan_tree(repo_root: Path):
+    """Run the full-tree scan once per test module."""
+    return scan_tree(repo_root)
+
 _BASELINE_PATH = _REPO_ROOT / "tests/data/class_pattern_profile_baseline.json"
 
 
 class TestClassPatternProfileCurtain:
     def test_production_waist_has_no_hard_zero_hits(self) -> None:
-        hits, residuals = scan_tree(_REPO_ROOT)
+        hits, residuals = _cached_scan_tree(_REPO_ROOT)
         assert hard_zero_residuals(residuals) == []
         assert hard_zero_hits(hits) == []
 
     def test_gate_clear_against_baseline(self) -> None:
         assert _BASELINE_PATH.exists()
-        hits, residuals = scan_tree(_REPO_ROOT)
+        hits, residuals = _cached_scan_tree(_REPO_ROOT)
         evaluate_against_baseline(hits, residuals, load_baseline(_BASELINE_PATH))
 
     def test_property_class_pattern_bind_is_hard_zero(self) -> None:

@@ -53,7 +53,7 @@ def _rule(
     languages: frozenset[LanguageTag] = frozenset({_FI, _SV}),
     valid_from: dt.date = dt.date(2000, 3, 1),
     valid_until: dt.date | None = None,
-    match_predicates: tuple = (WorkKindPredicate("act"),),
+    match_predicates: tuple = (WorkKindPredicate(value="act"),),
     legal_review_status: str = LegalReviewStatus.REVIEWED.value,
     overrides_rule_ids: tuple[str, ...] = (),
     supersedes_rule_ids: tuple[str, ...] = (),
@@ -115,7 +115,7 @@ def test_rule_requires_citation() -> None:
             expression_role=ExpressionRole.AUTHENTIC_ENACTED_TEXT.value,
             requirement_effect=RequirementEffect.REQUIRE.value,
             languages=frozenset({_FI, _SV}),
-            match_predicates=(WorkKindPredicate("act"),),
+            match_predicates=(WorkKindPredicate(value="act"),),
             authority_citations=(),
             legal_review_status=LegalReviewStatus.REVIEWED.value,
         )
@@ -250,12 +250,12 @@ def test_present_expression_no_blocking() -> None:
 
 
 def test_effective_within_predicate() -> None:
-    pred = EffectiveWithinPredicate(dt.date(1919, 7, 17), dt.date(2000, 3, 1))
+    pred = EffectiveWithinPredicate(valid_from=dt.date(1919, 7, 17), valid_until=dt.date(2000, 3, 1))
     rule = _rule(
         rule_id="test.1919",
         valid_from=dt.date(1919, 7, 17),
         valid_until=dt.date(2000, 3, 1),
-        match_predicates=(WorkKindPredicate("act"), pred),
+        match_predicates=(WorkKindPredicate(value="act"), pred),
     )
     assert _eval((rule,), work_date=dt.date(1950, 6, 1)).requirement_status == RequirementStatus.REQUIRED.value
     assert _eval((rule,), work_date=dt.date(2001, 1, 1)).requirement_status == RequirementStatus.UNKNOWN.value

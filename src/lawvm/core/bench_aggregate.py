@@ -22,7 +22,7 @@ from lawvm.core.bench_contract import (
     NON_SCORED_STATUSES,
 )
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class BenchDistribution:
     """Distribution buckets over scored units' headline accuracy.
 

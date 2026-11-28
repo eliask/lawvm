@@ -10,6 +10,7 @@ Tooling class shims are banked under ``tooling_shim_sites``.
 """
 
 import argparse
+import functools
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -32,7 +33,15 @@ from scripts.inventory_module_getattr_lazy_exports import (
 )
 from tests.test_core_reflection_ratchet import scan_core_reflection
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_module_getattr_lazy_export_ratchet")
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@functools.cache
+def _cached_scan_tree():
+    return scan_tree(repo_root=_REPO_ROOT)
 _BASELINE_PATH = _REPO_ROOT / "tests/data/module_getattr_lazy_export_baseline.json"
 
 
@@ -47,7 +56,7 @@ def _empty_baseline() -> dict[str, object]:
 
 class TestModuleGetAttrCurtain:
     def test_no_hard_zero_residuals(self) -> None:
-        _hits, residuals = scan_tree(repo_root=_REPO_ROOT)
+        _hits, residuals = _cached_scan_tree()
         hard = hard_zero_residuals(residuals)
         assert hard == [], (
             "Hard-zero residuals must be empty. Found:\n"
@@ -55,7 +64,7 @@ class TestModuleGetAttrCurtain:
         )
 
     def test_no_semantic_class_getattr_hard_zero(self) -> None:
-        hits, _residuals = scan_tree(repo_root=_REPO_ROOT)
+        hits, _residuals = _cached_scan_tree()
         hard = hard_zero_semantic_hits(hits)
         assert hard == [], (
             "Semantic class __getattr__/__getattribute__/__delattr__ must be empty:\n"
@@ -86,14 +95,14 @@ class TestModuleGetAttrCurtain:
             "`uv run python scripts/inventory_module_getattr_lazy_exports.py "
             "--update-baseline`."
         )
-        hits, residuals = scan_tree(repo_root=_REPO_ROOT)
+        hits, residuals = _cached_scan_tree()
         baseline = load_baseline(_BASELINE_PATH)
         evaluate_against_baseline(hits, residuals, baseline)
         assert len(bankable_semantic_site_keys(hits)) == 1
         assert len(tooling_shim_site_keys(hits)) >= 1
 
     def test_baseline_only_shrinks(self) -> None:
-        hits, _residuals = scan_tree(repo_root=_REPO_ROOT)
+        hits, _residuals = _cached_scan_tree()
         baseline = load_baseline(_BASELINE_PATH)
         current = set(bankable_semantic_site_keys(hits))
         banked_raw = baseline.get("banked_sites", [])
@@ -257,7 +266,7 @@ class TestModuleGetAttrCurtain:
 
 
 def _update_baseline() -> None:
-    hits, residuals = scan_tree(repo_root=_REPO_ROOT)
+    hits, residuals = _cached_scan_tree()
     if hard_zero_semantic_hits(hits) or hard_zero_residuals(residuals):
         raise SystemExit("Refusing to bank with hard-zero semantic hits present")
     payload = baseline_payload(hits)

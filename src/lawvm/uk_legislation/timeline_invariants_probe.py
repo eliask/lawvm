@@ -2177,9 +2177,12 @@ def _timeline_ops_with_physical_snapshots(
             and patch.replacement in irnode_to_text(projected_operation.payload)
         )
         if can_compose_cross_source:
-            assert prior_cross is not None
-            assert prior_source is not None
-            assert patch is not None
+            if prior_cross is None:
+                raise AssertionError("invariant violated: prior_cross is not None")
+            if prior_source is None:
+                raise AssertionError("invariant violated: prior_source is not None")
+            if patch is None:
+                raise AssertionError("invariant violated: patch is not None")
             if appended_new_snapshot:
                 projected.pop()
             retained_action = projected_operation.action

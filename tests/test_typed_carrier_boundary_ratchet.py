@@ -181,35 +181,128 @@ _PLANE_CONSTRUCTION_RESIDUAL = (
 )
 
 
+_CONSTRUCTION_PLANE_LITERALS: dict[str, bool] = {
+    "effect_execution_authorization": True,
+    "surface_only": False,
+}
+
+
+def _dataclass_is_kw_only(node: ast.ClassDef) -> bool:
+    for dec in node.decorator_list:
+        if isinstance(dec, ast.Call):
+            for kw in dec.keywords:
+                if (
+                    kw.arg == "kw_only"
+                    and isinstance(kw.value, ast.Constant)
+                    and kw.value.value is True
+                ):
+                    return True
+    return False
+
+
+def _positional_field_order(node: ast.ClassDef) -> tuple[str, ...]:
+    """Annotated fields of a dataclass body that bind positional constructor args.
+
+    ``ClassVar`` fields, ``field(init=False)`` fields and everything from a
+    ``KW_ONLY`` sentinel onward take no positional argument; a class declared
+    ``kw_only=True`` has no positional slots at all.
+    """
+    if _dataclass_is_kw_only(node):
+        return ()
+    order: list[str] = []
+    for stmt in node.body:
+        if not (isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)):
+            continue
+        ann = ast.unparse(stmt.annotation)
+        if "KW_ONLY" in ann:
+            break
+        if "ClassVar" in ann:
+            continue
+        value = stmt.value
+        if (
+            isinstance(value, ast.Call)
+            and ast.unparse(value.func).split(".")[-1] == "field"
+            and any(
+                kw.arg == "init"
+                and isinstance(kw.value, ast.Constant)
+                and kw.value.value is False
+                for kw in value.keywords
+            )
+        ):
+            continue
+        order.append(stmt.target.id)
+    return tuple(order)
+
+
+def _plane_carrier_field_orders(source: str) -> dict[str, list[tuple[str, ...]]]:
+    """Positional field order of every class that declares a plane field."""
+    orders: dict[str, list[tuple[str, ...]]] = {}
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        order = _positional_field_order(node)
+        if any(name in _CONSTRUCTION_PLANE_LITERALS for name in order):
+            orders.setdefault(node.name, []).append(order)
+    return orders
+
+
 def _construction_sites_from_source(
-    relative_path: str, source: str
+    relative_path: str,
+    source: str,
+    field_orders: Mapping[str, Sequence[tuple[str, ...]]] | None = None,
 ) -> list[dict[str, object]]:
-    """Find the two documented construction keywords in one parsed source unit."""
+    """Find literal plane-collapsing construction arguments in one source unit.
+
+    A keyword argument is matched by name.  A positional argument is bound to
+    the plane field at its index in the constructed class's dataclass field
+    order (``field_orders``, defaulting to the classes declared in ``source``).
+    """
+    if field_orders is None:
+        field_orders = _plane_carrier_field_orders(source)
     tree = ast.parse(source)
     sites: list[dict[str, object]] = []
+
+    def record(node: ast.Call, name: str, positional: bool) -> None:
+        sites.append(
+            {
+                "file": relative_path,
+                "line": node.lineno,
+                "kw": f"{name}={_CONSTRUCTION_PLANE_LITERALS[name]}",
+                **({"positional": True} if positional else {}),
+            }
+        )
+
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         for kw in node.keywords:
-            val = kw.value
-            if not isinstance(val, ast.Constant):
-                continue
-            if kw.arg == "effect_execution_authorization" and val.value is True:
-                sites.append(
-                    {
-                        "file": relative_path,
-                        "line": node.lineno,
-                        "kw": "effect_execution_authorization=True",
-                    }
-                )
-            if kw.arg == "surface_only" and val.value is False:
-                sites.append(
-                    {
-                        "file": relative_path,
-                        "line": node.lineno,
-                        "kw": "surface_only=False",
-                    }
-                )
+            if (
+                kw.arg in _CONSTRUCTION_PLANE_LITERALS
+                and isinstance(kw.value, ast.Constant)
+                and kw.value.value is _CONSTRUCTION_PLANE_LITERALS[kw.arg]
+            ):
+                record(node, kw.arg, False)
+        func = node.func
+        callee = (
+            func.id
+            if isinstance(func, ast.Name)
+            else func.attr
+            if isinstance(func, ast.Attribute)
+            else None
+        )
+        for order in field_orders.get(callee or "", ()):
+            for index, arg in enumerate(node.args):
+                if isinstance(arg, ast.Starred):
+                    break
+                if index >= len(order):
+                    break
+                name = order[index]
+                if (
+                    name in _CONSTRUCTION_PLANE_LITERALS
+                    and isinstance(arg, ast.Constant)
+                    and arg.value is _CONSTRUCTION_PLANE_LITERALS[name]
+                ):
+                    record(node, name, True)
     return sites
 
 
@@ -219,18 +312,17 @@ def _replay_true_construction_sites(repo_root: Path) -> list[dict[str, object]]:
     This is observation-only: soundness needs type-plane resolution, so it is
     not wired as a compliance ratchet.
     """
-    sites: list[dict[str, object]] = []
+    sources: dict[str, str] = {}
     for rel in _SCAN_ROOTS:
         for path in sorted((repo_root / rel).rglob("*.py")):
-            try:
-                source = path.read_text(encoding="utf-8")
-            except SyntaxError:  # pragma: no cover - defensive
-                continue
-            sites.extend(
-                _construction_sites_from_source(
-                    str(path.relative_to(repo_root)), source
-                )
-            )
+            sources[str(path.relative_to(repo_root))] = path.read_text(encoding="utf-8")
+    field_orders: dict[str, list[tuple[str, ...]]] = {}
+    for source in sources.values():
+        for name, orders in _plane_carrier_field_orders(source).items():
+            field_orders.setdefault(name, []).extend(orders)
+    sites: list[dict[str, object]] = []
+    for rel_path, source in sources.items():
+        sites.extend(_construction_sites_from_source(rel_path, source, field_orders))
     return sites
 
 
@@ -1162,6 +1254,51 @@ def build():
             "synthetic_construction.py",
             "def build():\n    return Carrier(assessment_satisfied=True)\n",
         ) == []
+
+    def test_positional_literal_bound_to_plane_field_is_flagged(self) -> None:
+        """A positional literal reaches the plane field by dataclass field order."""
+        carrier = (
+            "@dataclass(frozen=True)\n"
+            "class Carrier:\n"
+            "    effect_execution_authorization: bool\n"
+            "    reason_code: str\n"
+        )
+        flagged = _construction_sites_from_source(
+            "synthetic_positional.py",
+            carrier + "def build():\n    return Carrier(True, 'r')\n",
+        )
+        assert flagged == [
+            {
+                "file": "synthetic_positional.py",
+                "line": 6,
+                "kw": "effect_execution_authorization=True",
+                "positional": True,
+            }
+        ]
+        # The collapsing direction only: False, a non-literal and a non-plane slot are clean.
+        for call in ("Carrier(False, 'r')", "Carrier(flag, 'r')", "Carrier(x, True)"):
+            assert (
+                _construction_sites_from_source(
+                    "synthetic_positional.py", carrier + f"def build():\n    return {call}\n"
+                )
+                == []
+            )
+        # surface_only takes the same positional resolution, at its own index.
+        surface = (
+            "@dataclass\nclass Surface:\n    name: str\n    surface_only: bool = True\n"
+            "def build():\n    return Surface('n', False)\n"
+        )
+        assert [s["kw"] for s in _construction_sites_from_source("s.py", surface)] == [
+            "surface_only=False"
+        ]
+        # A kw_only class has no positional slots, so a positional call is not a binding.
+        kw_only = carrier.replace("@dataclass(frozen=True)", "@dataclass(frozen=True, kw_only=True)")
+        assert (
+            _construction_sites_from_source(
+                "synthetic_positional.py", kw_only + "def build():\n    return Carrier(True, 'r')\n"
+            )
+            == []
+        )
 
 
 # ---------------------------------------------------------------------------

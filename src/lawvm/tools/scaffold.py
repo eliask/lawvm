@@ -22,7 +22,7 @@ phases.
 """
 from collections.abc import Iterable
 
-from jurisdiction_starter.p5_runtime_scaffold import (
+from lawvm.blocked_p5_scaffold import (
     StarterP5RuntimeScaffold,
     StarterP5SourceUnit,
     build_blocked_p5_runtime_scaffold,
@@ -76,7 +76,7 @@ Run from the LawVM checkout after generation:
 """
 import sys
 
-from jurisdiction_starter.p5_runtime_scaffold import StarterP5SourceUnit
+from lawvm.blocked_p5_scaffold import StarterP5SourceUnit
 
 
 def test_blocked_clause_surface_is_non_claim() -> None:

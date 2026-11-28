@@ -24,15 +24,10 @@ and is intentionally a local JSON boundary; every row is rebuilt as a
 
 import argparse
 import json
-import sys
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
-
-_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPOSITORY_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPOSITORY_ROOT))
 
 from lawvm.poland.acquisition import (
     POLAND_DEFAULT_ARCHIVE,

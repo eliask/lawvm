@@ -140,7 +140,7 @@ def _probe_archive(slot: FrontendCorpusSlot, path: Path, limit: int) -> dict[str
     finally:
         archive.close()
     return {
-        "status": "archive_present",
+        "probe_status": "archive_present",
         "locator_count": len(locators),
         "locator_sample": locators[:limit],
     }
@@ -158,12 +158,12 @@ def sweep_slot(slot: FrontendCorpusSlot, *, probe_limit: int) -> dict[str, Any]:
         "locator_pattern": slot.locator_pattern,
     }
     if not path.exists():
-        row["status"] = "archive_missing"
+        row["probe_status"] = "archive_missing"
         return row
     try:
         row.update(_probe_archive(slot, path, probe_limit))
     except Exception as exc:  # lawvm-failloud: probe boundary reports archive read failures as row status
-        row["status"] = "probe_failed"
+        row["probe_status"] = "probe_failed"
         row["error"] = f"{type(exc).__name__}: {exc}"
     return row
 
@@ -172,7 +172,7 @@ def sweep_frontends(*, probe_limit: int = 3, exercise_parsers: bool = False) -> 
     """Sweep every registered frontend slot."""
 
     report: dict[str, Any] = {
-        "schema": "lawvm.frontend_corpus_sweep.v0",
+        "schema": "lawvm.frontend_corpus_sweep.v1",
         "nonclaim": (
             "Archive presence is not an IRStatute population. Japan and Korea "
             "parsers are not replay authority. Identifier residue on their "

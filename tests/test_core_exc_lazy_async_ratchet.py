@@ -17,15 +17,16 @@ Does not claim effect-audit harness completeness.
 """
 
 import argparse
+import functools
 import json
 from pathlib import Path
 from typing import Any, cast
 
 from scripts.inventory_semantic_exc_lazy_async import (
+    _HARD_ZERO_HIT_KINDS,
     BANKABLE_KINDS,
     KNOWN_KINDS,
     SCAN_ROOTS,
-    _HARD_ZERO_HIT_KINDS,
     assert_exc_lazy_async_gate,
     bankable_site_keys,
     baseline_payload,
@@ -37,8 +38,17 @@ from scripts.inventory_semantic_exc_lazy_async import (
     scan_source,
     site_multiplicities,
 )
+import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_core_exc_lazy_async_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@functools.cache
+def _cached_report() -> object:
+    return build_exc_lazy_async_report(_REPO_ROOT)
 _BASELINE_PATH = _REPO_ROOT / "tests/data/semantic_exc_lazy_async_baseline.json"
 _SAMPLE = "src/lawvm/core/tree_ops.py"
 
@@ -79,7 +89,7 @@ class TestSemanticExcLazyAsyncScanIntegrity:
 
 class TestSemanticExcLazyAsyncRatchet:
     def test_no_hard_zero_residuals(self) -> None:
-        report = cast(dict[str, Any], build_exc_lazy_async_report(_REPO_ROOT))
+        report = cast(dict[str, Any], _cached_report())
         hard = hard_zero_residuals(report)
         assert hard == [], (
             "Hard-zero residuals (parse_failure/unknown_kind) must be empty. "
@@ -87,7 +97,7 @@ class TestSemanticExcLazyAsyncRatchet:
         )
 
     def test_no_hard_zero_hits(self) -> None:
-        report = cast(dict[str, Any], build_exc_lazy_async_report(_REPO_ROOT))
+        report = cast(dict[str, Any], _cached_report())
         hard = hard_zero_hits(report)
         assert hard == [], (
             "Hard-zero hit kinds (async, bare except, except*, ExceptionGroup, "
@@ -109,7 +119,7 @@ class TestSemanticExcLazyAsyncRatchet:
         assert isinstance(report["kind_counts"], dict)
 
     def test_baseline_only_shrinks(self) -> None:
-        report = cast(dict[str, Any], build_exc_lazy_async_report(_REPO_ROOT))
+        report = cast(dict[str, Any], _cached_report())
         baseline = cast(dict[str, Any], load_baseline(_BASELINE_PATH))
         current = bankable_site_keys(cast(dict[str, object], report))
         banked = {str(item) for item in cast(list[object], baseline.get("banked_sites", []))}
@@ -446,7 +456,7 @@ class TestSemanticExcLazyAsyncGuardLiveness:
         assert hits == []
 
     def test_injected_offender_exceeds_baseline(self) -> None:
-        report = cast(dict[str, Any], build_exc_lazy_async_report(_REPO_ROOT))
+        report = cast(dict[str, Any], _cached_report())
         baseline = {"banked_sites": list(bankable_site_keys(cast(dict[str, object], report)))}
         injected_report = dict(report)
         injected_hits = list(report["hits"]) if isinstance(report["hits"], list) else []
@@ -479,7 +489,7 @@ class TestSemanticExcLazyAsyncShardOwnership:
 
 
 def _update_baseline() -> None:
-    report = cast(dict[str, Any], build_exc_lazy_async_report(_REPO_ROOT))
+    report = cast(dict[str, Any], _cached_report())
     if hard_zero_residuals(report) or hard_zero_hits(report):
         raise SystemExit(
             f"Refusing to bank hard-zero residuals/hits: "

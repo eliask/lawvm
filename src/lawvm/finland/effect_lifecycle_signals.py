@@ -92,11 +92,11 @@ class EffectLifecycleOverrideScope:
         object.__setattr__(self, "addresses", addresses)
 
     @classmethod
-    def instrument(cls) -> "EffectLifecycleOverrideScope":
+    def instrument(cls) -> EffectLifecycleOverrideScope:
         return cls(kind="instrument")
 
     @classmethod
-    def sections(cls, labels: Iterable[str]) -> "EffectLifecycleOverrideScope":
+    def sections(cls, labels: Iterable[str]) -> EffectLifecycleOverrideScope:
         cleaned = _normalized_section_labels(labels)
         if not cleaned or cleaned == ("*",):
             return cls.instrument()
@@ -105,7 +105,7 @@ class EffectLifecycleOverrideScope:
     @classmethod
     def exact_addresses(
         cls, addresses: Iterable[LegalAddress]
-    ) -> "EffectLifecycleOverrideScope":
+    ) -> EffectLifecycleOverrideScope:
         cleaned = tuple(sorted(tuple(addresses), key=str))
         if not cleaned:
             return cls.instrument()
@@ -117,7 +117,7 @@ class EffectLifecycleOverrideScope:
         *,
         labels: Iterable[str],
         addresses: Iterable[LegalAddress],
-    ) -> "EffectLifecycleOverrideScope":
+    ) -> EffectLifecycleOverrideScope:
         cleaned_labels = _normalized_section_labels(labels)
         cleaned_addresses = tuple(sorted(tuple(addresses), key=str))
         if cleaned_labels and cleaned_addresses:
@@ -854,7 +854,7 @@ class EffectLifecycleOverride:
     def from_cross_act_candidate(
         cls,
         candidate: CrossActCommencementCandidate,
-    ) -> "EffectLifecycleOverride":
+    ) -> EffectLifecycleOverride:
         change = candidate.change
         return cls(
             source_statute=change.source_ref,
@@ -872,7 +872,7 @@ class EffectLifecycleOverride:
     def from_cross_act_disposition(
         cls,
         disposition: CrossActCommencementDisposition,
-    ) -> "EffectLifecycleOverride":
+    ) -> EffectLifecycleOverride:
         candidate = disposition.candidate
         change = candidate.change
         return cls(
@@ -1009,7 +1009,7 @@ class EffectRelationSignal:
         message: str = "",
         source_finding: str = "",
         target_resolution: EffectRelationSignalTargetResolution,
-    ) -> "EffectRelationSignal":
+    ) -> EffectRelationSignal:
         return cls(
             signal_kind="pending_amendment",
             relation_kind="modifies_effect",
@@ -1032,7 +1032,7 @@ class EffectRelationSignal:
         message: str = "",
         source_finding: str = "",
         target_resolution: EffectRelationSignalTargetResolution,
-    ) -> "EffectRelationSignal":
+    ) -> EffectRelationSignal:
         return cls(
             signal_kind="meta_repeal",
             relation_kind="repeals_effect",

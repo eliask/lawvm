@@ -147,7 +147,7 @@ class FinlandSourceFormulaObserverFailure:
         *,
         boundary: Literal["selector", "builder", "cleanup"],
         error: BaseException,
-    ) -> "FinlandSourceFormulaObserverFailure":
+    ) -> FinlandSourceFormulaObserverFailure:
         exception_type, exception_message = bounded_exception_type_and_message(error)
         return cls(
             boundary=boundary,
@@ -372,7 +372,7 @@ def _revalidate_physical_occurrence(
 def validate_finland_source_formula_occurrence_account(
     account: FinlandSourceFormulaOccurrenceAccount,
     *,
-    request: "FinlandSourceFormulaOccurrenceRequest",
+    request: FinlandSourceFormulaOccurrenceRequest,
 ) -> None:
     """Revalidate a carried account inside-out before any positive terminal."""
 
@@ -529,7 +529,7 @@ def _require_nonblank_work_id(value: object, field_name: str) -> str:
 
 
 def validate_finland_source_formula_occurrence_request(
-    request: "FinlandSourceFormulaOccurrenceRequest",
+    request: FinlandSourceFormulaOccurrenceRequest,
 ) -> None:
     """Validate the family-generic exact whole-section REPLACE request shape."""
 
@@ -657,7 +657,7 @@ class FinlandSourceFormulaOccurrenceRequest:
         affecting_work_id: str,
         affected_work_id: str,
         labels: tuple[str, ...],
-    ) -> "FinlandSourceFormulaOccurrenceRequest":
+    ) -> FinlandSourceFormulaOccurrenceRequest:
         """Return one exact whole-section REPLACE carriage request."""
 
         return cls(
@@ -671,7 +671,7 @@ class FinlandSourceFormulaOccurrenceRequest:
         )
 
     @classmethod
-    def exact_2026_87_to_2023_127(cls) -> "FinlandSourceFormulaOccurrenceRequest":
+    def exact_2026_87_to_2023_127(cls) -> FinlandSourceFormulaOccurrenceRequest:
         """Return the primary two-member sequential witness request."""
 
         return cls.exact_whole_section_replace(
@@ -946,7 +946,7 @@ def observe_finland_source_formula_occurrence_into_sink(
     selection: FinlandOperativeClauseSelection | None,
     parser_evidence: ClauseParserEvidenceTape | None,
     source_expression_population: SourceExpressionPopulation | None,
-    sink: "_FinlandSourceFormulaOccurrenceSink",
+    sink: _FinlandSourceFormulaOccurrenceSink,
 ) -> None:
     """Build, revalidate, and project one observation inside its named boundary."""
 
@@ -1120,9 +1120,9 @@ def _checked_subject_population_matches_selected_expression(
 
 def _checked_subject_nonpositive_formula_result(
     *,
-    request: "FinlandSourceFormulaOccurrenceRequest",
+    request: FinlandSourceFormulaOccurrenceRequest,
     detail: str,
-) -> "FinlandSourceFormulaOccurrenceResult":
+) -> FinlandSourceFormulaOccurrenceResult:
     return FinlandSourceFormulaOccurrenceResult(
         request=request,
         account=build_finland_source_formula_occurrence_terminal_account(

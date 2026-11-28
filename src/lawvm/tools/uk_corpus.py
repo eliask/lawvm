@@ -24,6 +24,7 @@ Rate limiting: default 0.3 s between requests; HTTP 429 → backoff (respects
 Retry-After); 404/410 → recorded permanent miss, never retried.
 """
 import csv
+import functools
 import hashlib
 import io
 import json
@@ -46,6 +47,7 @@ from farchive import CompressionPolicy, Farchive
 
 from lawvm.corpus_store import validate_farchive_create_path
 from lawvm.core.http_identity import LAWVM_USER_AGENT
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.uk_legislation.source_state import (
     UKSourceStatus,
     classify_uk_statute_xml_acquisition,
@@ -417,6 +419,17 @@ def _is_stale(archive: Farchive, url: str, ttl: float) -> bool:
     return (time.time() - last.timestamp()) > ttl
 
 
+@functools.lru_cache(maxsize=64)
+def _act_type_identity_prefix_pattern(act_type: str) -> re.Pattern[str]:
+    """Compile the legislation.gov.uk identity-URI prefix matcher once per act type."""
+    return compile_classifier_regex(
+        rf"https?://www\.legislation\.gov\.uk/id/{re.escape(act_type)}/",
+        re.I,
+        classifier_id="tools.uk_corpus.act_type_identity_prefix_pattern",
+        enable_prefilter=False,
+    )
+
+
 def _repair_csv_title_quote_row(
     *,
     fieldnames: list[str],
@@ -444,11 +457,7 @@ def _repair_csv_title_quote_row(
     if year_header_index + 1 != number_header_index or year_header_index <= 1:
         return None
     source_id = str(values[0] or "").strip()
-    if not source_id or re.match(
-        rf"https?://www\.legislation\.gov\.uk/id/{re.escape(act_type)}/",
-        source_id,
-        flags=re.I,
-    ) is None:
+    if not source_id or _act_type_identity_prefix_pattern(act_type).match(source_id) is None:
         return None
     pairs = tuple(
         index

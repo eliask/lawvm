@@ -282,7 +282,7 @@ class FiSourceCompilationProduct:
             )
 
     @classmethod
-    def empty(cls) -> "FiSourceCompilationProduct":
+    def empty(cls) -> FiSourceCompilationProduct:
         """Return the explicit empty source-program population."""
 
         return cls(stages=())
@@ -628,7 +628,7 @@ def _fi_timeline_presentation_context(
 
 
 def historical_fi_timeline_population(
-    products: "ReplayProducts", *, work_id: str,
+    products: ReplayProducts, *, work_id: str,
 ) -> FiMaterializedTimelinePopulationProjection | None:
     """Explicit e1 view, only after binding current operands to captured input.
 
@@ -718,7 +718,7 @@ def _verified_history_for_private_sink(
 def _build_fi_materialized_timeline_population_projection(
     *,
     statute_id: str,
-    timelines: Mapping["LegalAddress", "ProvisionTimeline"] | None,
+    timelines: Mapping[LegalAddress, ProvisionTimeline] | None,
     migration_events: tuple[MigrationEvent, ...],
     materialization_spec: MaterializationSpec | None,
     query_type: Literal["governing", "in_force"],
@@ -918,12 +918,12 @@ class ReplayProducts:
         "FoldTimelineAuthorityResidual", ...
     ] = ()
     editorial_repeal_notice_substring_witnesses: tuple[
-        "EditorialRepealNoticeSubstringWitness", ...
+        EditorialRepealNoticeSubstringWitness, ...
     ] = ()
     vts_repeal_placeholder_projection_proofs: tuple[
-        "VtsRepealPlaceholderProjectionProof", ...
+        VtsRepealPlaceholderProjectionProof, ...
     ] = ()
-    dropped_cited_version_snapshots: tuple["CitedVersionSnapshotDrop", ...] = ()
+    dropped_cited_version_snapshots: tuple[CitedVersionSnapshotDrop, ...] = ()
     materialization_issues: tuple[TimelineIssue, ...] = ()
     materialization_coverage: MaterializationCoverage | None = None
     # Sourced-repeal tombstones dropped from the materialized IR tree
@@ -1654,7 +1654,7 @@ def _content_is_repeal_placeholder(node: IRNode) -> bool:
 def _content_is_editorial_repeal_notice(
     node: IRNode,
     *,
-    witness_sink: list["EditorialRepealNoticeSubstringWitness"] | None = None,
+    witness_sink: list[EditorialRepealNoticeSubstringWitness] | None = None,
 ) -> bool:
     """Whether ``node`` already shows an editorial repeal notice.
 
@@ -2433,7 +2433,7 @@ def _restore_replay_fold_repeal_placeholders(
     *,
     projection_proofs: Sequence[VtsRepealPlaceholderProjectionProof] = (),
     tombstones: Sequence[TombstoneRecord] = (),
-    witness_sink: list["EditorialRepealNoticeSubstringWitness"] | None = None,
+    witness_sink: list[EditorialRepealNoticeSubstringWitness] | None = None,
     _parent_address: LegalAddress | None = None,
     _proved_projection_addresses: frozenset[LegalAddress] | None = None,
     _item_repeal_tombstone_addresses: frozenset[LegalAddress] | None = None,
@@ -3227,7 +3227,7 @@ def _cited_version_snapshot_drops(
 
 
 def _drop_explicitly_repealed_source_move_events(
-    timelines: dict["LegalAddress", ProvisionTimeline],
+    timelines: dict[LegalAddress, ProvisionTimeline],
     migration_events: tuple[MigrationEvent, ...],
 ) -> tuple[MigrationEvent, ...]:
     """Drop ``move`` events whose source slot is already repealed.
@@ -3977,12 +3977,14 @@ def _build_parent_zero_wave_influence_composition(
     ] = ()
     if len(history_terminals) == 1:
         retained_account = history_terminals[0].source_compilation_history_account
-        assert retained_account is not None
+        if retained_account is None:
+            raise AssertionError("invariant violated: retained_account is not None")
     else:
         rows: list[TimelineCheckedHistoryZeroWaveRetainedInfluenceAccount] = []
         for terminal in sorted(history_terminals, key=lambda item: item.order_index):
             account = terminal.source_compilation_history_account
-            assert account is not None
+            if account is None:
+                raise AssertionError("invariant violated: account is not None")
             rows.append(
                 TimelineCheckedHistoryZeroWaveRetainedInfluenceAccount(
                     source_work_id=terminal.source_work_id,
@@ -4441,9 +4443,9 @@ FINLAND_SUFFIX_WAVE_REKEY_DUPLICATE_CONTENT_HASH = "finland_suffix_wave_rekey_du
 
 
 def _rekey_with_retained_rejections(
-    mapping: dict["LegalAddress", ProvisionTimeline],
+    mapping: dict[LegalAddress, ProvisionTimeline],
     retained: tuple[RejectedItem, ...],
-) -> dict["LegalAddress", ProvisionTimeline]:
+) -> dict[LegalAddress, ProvisionTimeline]:
     """Keep core rekey rejections when a Finland wave copies the accepted map."""
     existing = tuple(getattr(mapping, "rejected_items", ()))
     extra = tuple(item for item in retained if item not in existing)
@@ -4456,11 +4458,11 @@ def _rekey_with_retained_rejections(
 
 
 def _rekey_timelines_with_migration_events(
-    timelines: dict["LegalAddress", ProvisionTimeline],
+    timelines: dict[LegalAddress, ProvisionTimeline],
     migration_events: tuple[MigrationEvent, ...],
     *,
     as_of: str,
-) -> dict["LegalAddress", ProvisionTimeline]:
+) -> dict[LegalAddress, ProvisionTimeline]:
     """Project Finland timelines onto migrated addresses for the requested PIT.
 
     Finland replay emits historical snapshots at the address valid when the
@@ -5025,7 +5027,7 @@ def _rekey_timelines_with_migration_events(
 
 
 def _classify_finland_lineage_bridge(
-    raw_timelines: dict["LegalAddress", ProvisionTimeline],
+    raw_timelines: dict[LegalAddress, ProvisionTimeline],
     migration_events: tuple[MigrationEvent, ...],
     *,
     as_of: str,
@@ -5041,8 +5043,8 @@ def _classify_finland_lineage_bridge(
 
 
 def _select_pit_lineage_inputs(
-    raw_timelines: dict["LegalAddress", ProvisionTimeline],
-    rekeyed_timelines: dict["LegalAddress", ProvisionTimeline],
+    raw_timelines: dict[LegalAddress, ProvisionTimeline],
+    rekeyed_timelines: dict[LegalAddress, ProvisionTimeline],
     migration_events: tuple[MigrationEvent, ...],
     *,
     as_of: str,
@@ -5278,7 +5280,7 @@ def build_replay_products(
     effect_lifecycle_events: tuple[EffectLifecycleEvent, ...] = (),
     expires_as_of: str = "",
     oracle_reflected_section_versions: dict[tuple[str, str], frozenset[str]] | None = None,
-    fold_backfill_preview_raw_timelines: dict["LegalAddress", ProvisionTimeline] | None = None,
+    fold_backfill_preview_raw_timelines: dict[LegalAddress, ProvisionTimeline] | None = None,
     fold_backfill_preview_cache: dict[object, object] | None = None,
     checked_transition_history_input: (
         TimelineCheckedTransitionHistoryInputAccount | None

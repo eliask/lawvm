@@ -1340,7 +1340,8 @@ def _read_direct_section_frame(
         heading_text, _heading_changed = trim_xml_boundary_whitespace(heading_raw)
         if heading_text == "":
             return None
-        assert heading_occ is not None
+        if heading_occ is None:
+            raise AssertionError("invariant violated: heading_occ is not None")
         heading_occurrence_id = heading_occ.occurrence_id
     frame = DirectSectionFrame(
         source_eid=eid,

@@ -72,7 +72,7 @@ class FrozenList(list[JsonValue]):
     def __imul__(self, count: SupportsIndex) -> Self:
         raise TypeError("FrozenList is immutable")
 
-    def copy(self) -> "FrozenList":  # pep649-forward-ref: runtime-name / icontract
+    def copy(self) -> FrozenList:
         return FrozenList(self)
 
     def __deepcopy__(self, memo: dict[int, JsonValue]) -> FrozenList:
@@ -169,7 +169,7 @@ class Interval:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Signature:
     """Detached signature over a content-addressed artifact."""
 
@@ -194,7 +194,7 @@ class Signature:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Producer:
     """Identity record for any agent that produces assertions or attestations.
 
@@ -268,7 +268,7 @@ class SourceRef:
             raise ValueError("SourceRef.byte_range must satisfy 0 <= start <= end")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ArtifactRef:
     """Content-addressed reference to any artifact in the provenance graph."""
 

@@ -133,7 +133,7 @@ class Provision:
         if type(self.header) is not str or type(self.body) is not str:
             raise TypeError("DERIVATION_ENDPOINT_TEXT_INVALID: provision text must be str")
 
-    def bound_to_work(self, work_id: str) -> "Provision":
+    def bound_to_work(self, work_id: str) -> Provision:
         """Bind this immutable provision value to one explicit work id.
 
         A non-empty prebinding cannot be silently rerouted to another work. An
@@ -654,12 +654,11 @@ RESIDUAL_ASSESSMENT = "model_code_derivation_assessment_residual"
 def _assert_legal(body: dict[str, JsonValue]) -> dict[str, JsonValue]:
     """Guard: every edge MUST be matrix-legal before it leaves the engine."""
     reason = edge_authority_violation(body)
-    assert reason is None, (
-        "model_code_derivation produced a matrix-ILLEGAL edge "
+    if reason is not None:
+        raise AssertionError("model_code_derivation produced a matrix-ILLEGAL edge "
         f"(authority_plane={body.get('authority_plane')!r}, "
         f"verification_level={body.get('verification_level')!r}, "
-        f"effect_execution_authorization={body.get('effect_execution_authorization')!r}): {reason}"
-    )
+        f"effect_execution_authorization={body.get('effect_execution_authorization')!r}): {reason}")
     return body
 
 

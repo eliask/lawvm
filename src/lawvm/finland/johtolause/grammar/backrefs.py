@@ -98,12 +98,12 @@ class BackRefForm(Enum):
     PLURAL = "plural"  # mainittujen pykälien … / mainitut pykälät
 
 
-_FORM_RULE_ID: dict["BackRefForm", str] = {
+_FORM_RULE_ID: dict[BackRefForm, str] = {
     BackRefForm.SINGULAR: "fi.backref_singular",
     BackRefForm.PLURAL: "fi.backref_plural",
 }
 
-_FORM_ARITY: dict["BackRefForm", BackRefArity] = {
+_FORM_ARITY: dict[BackRefForm, BackRefArity] = {
     BackRefForm.SINGULAR: BackRefArity.SINGULAR,
     BackRefForm.PLURAL: BackRefArity.PLURAL,
 }
@@ -394,7 +394,8 @@ def emit_part_backref_nodes(
         )
     from lawvm.finland.johtolause.grammar.containers import emit_containers_nodes
 
-    assert parsed.inner_chapter is not None
+    if parsed.inner_chapter is None:
+        raise AssertionError("invariant violated: parsed.inner_chapter is not None")
     return emit_containers_nodes(parsed.inner_chapter, part=part)
 
 

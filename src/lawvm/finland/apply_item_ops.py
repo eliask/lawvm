@@ -250,7 +250,7 @@ class _ItemApplyView:
     witness_rule_id: str | None = None
 
 
-def _coerce_item_apply_view(op: "_ItemApplyView | AmendmentOp | ResolvedOp") -> _ItemApplyView:
+def _coerce_item_apply_view(op: _ItemApplyView | AmendmentOp | ResolvedOp) -> _ItemApplyView:
     if isinstance(op, _ItemApplyView):
         return op
     return _item_apply_view_for_op(op)
@@ -999,7 +999,7 @@ def _apply_dotted_subparagraph_repeal(
 
 def _apply_item_repeal(
     state: "ReplayState",
-    op: "_ItemApplyView | AmendmentOp | ResolvedOp",
+    op: _ItemApplyView | AmendmentOp | ResolvedOp,
     sec_path: Sequence[tuple[str, str]],
     sec: IRNode,
     subsecs: list[IRNode],
@@ -1224,7 +1224,7 @@ def _apply_item_repeal(
 
 def _apply_item_replace(
     state: "ReplayState",
-    op: "_ItemApplyView | AmendmentOp | ResolvedOp",
+    op: _ItemApplyView | AmendmentOp | ResolvedOp,
     sec_path: Sequence[tuple[str, str]],
     sec: IRNode,
     subsecs: list[IRNode],
@@ -1936,7 +1936,7 @@ def _require_item_insert_rebase_parent(parent: IRNode, live_parent: IRNode | Non
 
 def _apply_item_insert(
     state: "ReplayState",
-    op: "_ItemApplyView | AmendmentOp | ResolvedOp",
+    op: _ItemApplyView | AmendmentOp | ResolvedOp,
     sec_path: Sequence[tuple[str, str]],
     sec: IRNode,
     subsecs: list[IRNode],
@@ -2344,7 +2344,7 @@ def _apply_item_insert(
 
 def _apply_special_targets(
     state: "ReplayState",
-    op: "_ItemApplyView | AmendmentOp | ResolvedOp",
+    op: _ItemApplyView | AmendmentOp | ResolvedOp,
     sec_path: Sequence[tuple[str, str]],
     sec: IRNode,
     subsecs: list[IRNode],

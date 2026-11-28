@@ -1214,7 +1214,8 @@ def apply_resolved_op_with_audit(
         # named APPLY_EXCEPTION observation and re-raise the original failure.
         if observe_creation:
             observations = sinks.fi_creation_observations_out
-            assert observations is not None
+            if observations is None:
+                raise AssertionError("invariant violated: observations is not None")
             observations.append(
                 capture_fi_creation_apply_observation(
                     operation=(
@@ -1256,7 +1257,8 @@ def apply_resolved_op_with_audit(
     else:
         if observe_creation:
             observations = sinks.fi_creation_observations_out
-            assert observations is not None
+            if observations is None:
+                raise AssertionError("invariant violated: observations is not None")
             observations.append(
                 capture_fi_creation_apply_observation(
                     operation=(
@@ -1386,12 +1388,18 @@ def _apply_resolved_op_with_audit(
                 "exact MigrationLedger; invalid: "
                 + ", ".join(invalid or ("migration_ledger",))
             )
-        assert type(assessments) is list
-        assert type(occurrences) is list
-        assert type(sinks.findings_out) is list
-        assert type(sinks.failed_ops_out) is list
-        assert type(sinks.mutation_events_out) is list
-        assert type(request.migration_ledger) is MigrationLedger
+        if type(assessments) is not list:
+            raise AssertionError("invariant violated: type(assessments) is list")
+        if type(occurrences) is not list:
+            raise AssertionError("invariant violated: type(occurrences) is list")
+        if type(sinks.findings_out) is not list:
+            raise AssertionError("invariant violated: type(sinks.findings_out) is list")
+        if type(sinks.failed_ops_out) is not list:
+            raise AssertionError("invariant violated: type(sinks.failed_ops_out) is list")
+        if type(sinks.mutation_events_out) is not list:
+            raise AssertionError("invariant violated: type(sinks.mutation_events_out) is list")
+        if type(request.migration_ledger) is not MigrationLedger:
+            raise AssertionError("invariant violated: type(request.migration_ledger) is MigrationLedger")
         before_snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=state.ir)
         finding_cursor = len(sinks.findings_out)
         failed_cursor = len(sinks.failed_ops_out)
@@ -1416,8 +1424,10 @@ def _apply_resolved_op_with_audit(
     rejected_landed_write: FiRejectedLandedWrite | None = None
     try:
         if promotion_input is not None:
-            assert assessment is not None
-            assert before_snapshot is not None
+            if assessment is None:
+                raise AssertionError("invariant violated: assessment is not None")
+            if before_snapshot is None:
+                raise AssertionError("invariant violated: before_snapshot is not None")
             operation_frame = _capture_promotion_operation_frame(
                 request,
                 assessment,
@@ -1441,9 +1451,12 @@ def _apply_resolved_op_with_audit(
             landed_evidence = required.landed_evidence
             rejected_landed_write = required.rejected_landed_write
     except _PromotionPostWriteError as transport:
-        assert promotion_input is not None
-        assert assessment is not None
-        assert before_snapshot is not None
+        if promotion_input is None:
+            raise AssertionError("invariant violated: promotion_input is not None")
+        if assessment is None:
+            raise AssertionError("invariant violated: assessment is not None")
+        if before_snapshot is None:
+            raise AssertionError("invariant violated: before_snapshot is not None")
         _append_promotion_apply_occurrence(
             request=request,
             sinks=sinks,
@@ -1465,8 +1478,10 @@ def _apply_resolved_op_with_audit(
         raise transport.original from transport
     except Exception as error:
         if promotion_input is not None:
-            assert assessment is not None
-            assert before_snapshot is not None
+            if assessment is None:
+                raise AssertionError("invariant violated: assessment is not None")
+            if before_snapshot is None:
+                raise AssertionError("invariant violated: before_snapshot is not None")
             _append_promotion_apply_occurrence(
                 request=request,
                 sinks=sinks,
@@ -1522,8 +1537,10 @@ def _apply_resolved_op_with_audit(
         rejected_landed_write=rejected_landed_write,
     )
     if promotion_input is not None:
-        assert assessment is not None
-        assert before_snapshot is not None
+        if assessment is None:
+            raise AssertionError("invariant violated: assessment is not None")
+        if before_snapshot is None:
+            raise AssertionError("invariant violated: before_snapshot is not None")
         _append_promotion_apply_occurrence(
             request=request,
             sinks=sinks,

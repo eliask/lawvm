@@ -482,7 +482,7 @@ class CapabilityProfile:
             )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CapabilityProfileRegistry:
     """Immutable passive registry for descriptive capability rows."""
 
@@ -535,7 +535,7 @@ class CapabilityProfileRegistry:
             None,
         )
 
-    def with_profile(self, profile: CapabilityProfile) -> "CapabilityProfileRegistry":  # pep649-forward-ref: runtime-name / icontract
+    def with_profile(self, profile: CapabilityProfile) -> CapabilityProfileRegistry:
         if type(profile) is not CapabilityProfile:
             raise CapabilityRegistryError("profile must be exactly CapabilityProfile")
         if self.profile_for(profile.jurisdiction, profile.capability_profile_id) is not None:

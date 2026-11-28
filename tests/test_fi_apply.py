@@ -22827,7 +22827,7 @@ def test_strict_whole_subsection_replace_requires_exact_target_and_source(case: 
     op = _op(target_paragraph=1)
     clause = "1 §:n 1 momentti"
     anchor = SourceAnchor(
-        "2020/1", 0, len(clause.encode()), "sha256:" + sha256(clause.encode()).hexdigest(),
+        source_artifact_id="2020/1", byte_offset=0, byte_len=len(clause.encode()), quote_hash="sha256:" + sha256(clause.encode()).hexdigest(),
     )
     operation_source = OperationSource(
         statute_id="2020/1", effective="2020-01-01", raw_text=clause, source_anchor=anchor,

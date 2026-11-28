@@ -806,7 +806,8 @@ def _flat_dotted_body_payload_ir(
         if row.kind != "paragraph" or row.coordinate not in requested:
             continue
         coordinate = row.coordinate
-        assert coordinate is not None
+        if coordinate is None:
+            raise AssertionError("invariant violated: coordinate is not None")
         content = IRNode(kind=IRNodeKind.CONTENT, text=row.text)
         if len(coordinate.parts) == 2:
             subsection_children[current_subsection].append(
@@ -1090,11 +1091,12 @@ def observe_inline_attachment_payloads(
     for op in instructions:
         try:
             block = _governing_block(op, parse_facts, blocks, texts)
-            assert op.parse_witness is not None
+            if op.parse_witness is None:
+                raise AssertionError("invariant violated: op.parse_witness is not None")
             if occurrences[op.parse_witness.source_span] != 1:
                 raise _Withhold(InlineAttachmentPayloadCode.DUPLICATE_INSTRUCTION, "the parser occurrence has multiple first-lowered instructions")
             label = op.target.path[0][1]
-            wrappers = attachments.get(label, [])
+            wrappers = attachments.get(label)
             if not wrappers:
                 raise _Withhold(InlineAttachmentPayloadCode.MISSING_ATTACHMENT, f"no inline annex labeled {label}")
             if len(wrappers) != 1:

@@ -121,7 +121,7 @@ class _SparseSubsectionItemMergeResult:
     payload_sibling_count: int
 
 
-def _coerce_subsection_apply_view(op: "_SubsectionApplyView | AmendmentOp | ResolvedOp") -> _SubsectionApplyView:
+def _coerce_subsection_apply_view(op: _SubsectionApplyView | AmendmentOp | ResolvedOp) -> _SubsectionApplyView:
     if isinstance(op, _SubsectionApplyView):
         return op
     return _subsection_apply_view_for_op(op)
@@ -1301,7 +1301,7 @@ def _resolve_subsection_index_with_rebound_kind(
 
 def _apply_subsection_repeal(
     state: "ReplayState",
-    view: "_SubsectionApplyView | AmendmentOp | ResolvedOp",
+    view: _SubsectionApplyView | AmendmentOp | ResolvedOp,
     sec_path: list[TreePathStep],
     sec: IRNode,
     subsecs: list[IRNode],
@@ -1397,7 +1397,7 @@ def _apply_subsection_repeal(
 
 def _apply_subsection_replace(
     state: "ReplayState",
-    view: "_SubsectionApplyView | AmendmentOp | ResolvedOp",
+    view: _SubsectionApplyView | AmendmentOp | ResolvedOp,
     sec_path: list[TreePathStep],
     sec: IRNode,
     subsecs: list[IRNode],
@@ -2121,7 +2121,7 @@ def _apply_subsection_replace(
 
 def _apply_subsection_insert(
     state: "ReplayState",
-    view: "_SubsectionApplyView | AmendmentOp | ResolvedOp",
+    view: _SubsectionApplyView | AmendmentOp | ResolvedOp,
     sec_path: list[TreePathStep],
     sec: IRNode,
     subsecs: list[IRNode],

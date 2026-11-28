@@ -434,6 +434,18 @@ def _doc_section_satisfied(required: str, present: set[str]) -> bool:
     return False
 
 
+def _is_overload_stub(node: ast.AST) -> bool:
+    """True for a ``@overload`` / ``@typing.overload`` signature stub."""
+    if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+        return False
+    for deco in node.decorator_list:
+        if isinstance(deco, ast.Name) and deco.id == "overload":
+            return True
+        if isinstance(deco, ast.Attribute) and deco.attr == "overload":
+            return True
+    return False
+
+
 def _find_ast_node(
     tree: ast.Module, qualname: str
 ) -> ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | None:
@@ -441,7 +453,7 @@ def _find_ast_node(
     if len(parts) == 1:
         for node in tree.body:
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-                if node.name == qualname:
+                if node.name == qualname and not _is_overload_stub(node):
                     return node
         return None
     if len(parts) != 2:
@@ -452,7 +464,7 @@ def _find_ast_node(
             continue
         for item in node.body:
             if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
-                if item.name == member_name:
+                if item.name == member_name and not _is_overload_stub(item):
                     return item
             elif isinstance(item, ast.ClassDef) and item.name == member_name:
                 return item

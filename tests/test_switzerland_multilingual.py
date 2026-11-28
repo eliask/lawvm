@@ -1145,7 +1145,7 @@ def test_source_profile_is_distinct_from_unapproved_legal_policy() -> None:
         work_subkind=None,
         work_date=date(2025, 4, 1),
         expression_role="authentic_enacted_text",
-        language=LanguageTag("de"),
+        language=LanguageTag(value="de"),
         source_presence_status="present",
         strict=True,
     )

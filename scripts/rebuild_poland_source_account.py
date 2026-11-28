@@ -3,14 +3,7 @@
 
 import argparse
 import json
-import sys
 from pathlib import Path
-
-# Keep the standalone command able to import the repository-local starter
-# scaffold used by the Poland package facade.
-REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-if str(REPOSITORY_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPOSITORY_ROOT))
 
 from lawvm.poland.acquisition import POLAND_DEFAULT_ARCHIVE
 from lawvm.poland.source_account_rebuild import rebuild_poland_source_account_farchive

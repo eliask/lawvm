@@ -19,14 +19,14 @@ from lawvm.core.provenance_graph import (
 
 
 def _attestation(signature: Signature | None) -> ProvenanceAttestation:
-    subject = ArtifactRef("assertion", "r7-subject", "r7-subject")
+    subject = ArtifactRef(artifact_type="assertion", artifact_id="r7-subject", content_hash="r7-subject")
     stamp = datetime(2026, 11, 1, tzinfo=timezone.utc)
     base = ProvenanceAttestation(
         attestation_id="placeholder",
         attestation_kind="reviewed",
         subject=subject,
         materials=(),
-        producer=Producer("r7-producer", "human", None, {}),
+        producer=Producer(producer_id="r7-producer", producer_kind="human", public_key=None, metadata={}),
         produced_at=stamp,
         payload={"verdict": "accept"},
         signature=signature,
@@ -40,9 +40,9 @@ def _authorized(attestation: ProvenanceAttestation) -> bool:
     builder.add_attestation(attestation)
     graph = builder.finalize()
     policy = EvidenceGraphPredicate(
-        "signed-metadata",
-        "signed-claim",
-        required=(PolicyExpr("signed_by", {"keyring": "r7-key"}),),
+        predicate_id="signed-metadata",
+        claim_kind="signed-claim",
+        required=(PolicyExpr(op="signed_by", args={"keyring": "r7-key"}),),
     )
     result = authorize(
         attestation.subject,
@@ -58,14 +58,14 @@ def _authorized(attestation: ProvenanceAttestation) -> bool:
 
 def test_unverified_key_metadata_does_not_satisfy_signed_by() -> None:
     unsigned = _attestation(None)
-    metadata = _attestation(Signature("metadata-only", "r7-key", b"unverified"))
+    metadata = _attestation(Signature(algorithm="metadata-only", public_key="r7-key", signature_bytes=b"unverified"))
     assert _authorized(unsigned) is False
     assert _authorized(metadata) is False
 
 
 def test_signed_by_still_rejects_a_missing_keyring() -> None:
     try:
-        PolicyExpr("signed_by", {})
+        PolicyExpr(op="signed_by", args={})
     except ValueError as exc:
         assert "keyring" in str(exc)
         return

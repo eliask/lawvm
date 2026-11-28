@@ -21,7 +21,7 @@ Two consequences make the free lane's integrity non-negotiable:
 The store is jurisdiction-neutral: it addresses a page of any PDF by its artifact digest.
 The FI HE comparison wires it (render + backend + page location) in ``fi_he_ir_compare``.
 """
-from lawvm.core.farchive_paths import resolve_farchive_path
+from lawvm.ingest.farchive_paths import resolve_farchive_path
 
 #: callers may pass their own path; kept generic so the store is not FI-anchored.
 RECOVERED_TEXT_STORE_DEFAULT = str(

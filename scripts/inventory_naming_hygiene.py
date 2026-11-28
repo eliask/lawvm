@@ -281,6 +281,23 @@ def scan_certified_symbols(
 # conscious baseline bump", not "every baselined site is public".
 
 
+# The ASGI ``http.response.start`` message requires the literal ``status`` key:
+# it is the protocol's wire field, not a LawVM schema field, so it cannot be
+# namespaced.  Recognition is exact: this file, and a dict display whose
+# ``type`` entry is the constant ``http.response.start``.
+_ASGI_RESPONSE_START_FILES = frozenset({"src/lawvm/api/app.py"})
+
+
+def _is_asgi_response_start(node: ast.Dict) -> bool:
+    return any(
+        isinstance(key, ast.Constant)
+        and key.value == "type"
+        and isinstance(value, ast.Constant)
+        and value.value == "http.response.start"
+        for key, value in zip(node.keys, node.values, strict=True)
+    )
+
+
 def _bare_status_sites_in_module(
     tree: ast.AST, rel_path: str
 ) -> list[dict[str, Any]]:
@@ -288,6 +305,10 @@ def _bare_status_sites_in_module(
     for node in ast.walk(tree):
         # (a) dict key literal "status": ...
         if isinstance(node, ast.Dict):
+            if rel_path in _ASGI_RESPONSE_START_FILES and _is_asgi_response_start(
+                node
+            ):
+                continue
             for key in node.keys:
                 if (
                     isinstance(key, ast.Constant)

@@ -317,7 +317,7 @@ def test_identical_retry_is_idempotent_after_lost_response(tmp_path: Path) -> No
         nonlocal lost
         if phase is SemanticStoreFaultPhase.AFTER_CAS and lost:
             lost = False
-            raise SemanticStoreFault(phase)
+            raise SemanticStoreFault(phase=phase)
 
     store = SemanticStreamStore(tmp_path / "semantic.sqlite", fault_injector=fault, clock=_test_fixed_clock)
     reference = _payload_reference(store)
@@ -334,7 +334,7 @@ def test_identical_retry_is_idempotent_after_lost_response(tmp_path: Path) -> No
 def test_before_cas_failure_publishes_no_event(tmp_path: Path) -> None:
     def fault(phase: SemanticStoreFaultPhase) -> None:
         if phase is SemanticStoreFaultPhase.BEFORE_CAS:
-            raise SemanticStoreFault(phase)
+            raise SemanticStoreFault(phase=phase)
 
     store = SemanticStreamStore(tmp_path / "semantic.sqlite", fault_injector=fault, clock=_test_fixed_clock)
     reference = _payload_reference(store)

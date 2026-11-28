@@ -592,7 +592,7 @@ class _ConcatenatedPartStream:
         self._response_end_byte: int | None = None
         self._closed = False
 
-    def __enter__(self) -> "_ConcatenatedPartStream":
+    def __enter__(self) -> _ConcatenatedPartStream:
         return self
 
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> bool:

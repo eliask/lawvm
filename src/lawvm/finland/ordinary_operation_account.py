@@ -538,7 +538,7 @@ def _rejected(
 def _incomplete(
     dossier_id: str,
     outer_population_root: str,
-    accounts: tuple["FiOrdinarySingletonOperationAccount", ...],
+    accounts: tuple[FiOrdinarySingletonOperationAccount, ...],
     reasons: tuple[FiOrdinaryOperationBatchIncompleteReason, ...],
     detail: str,
 ) -> FiOrdinaryOperationBatchIncomplete:

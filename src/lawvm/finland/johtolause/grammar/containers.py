@@ -145,7 +145,8 @@ def _consume_labelled_subheading(scan: _Scan) -> str | None:
     if not _is_subheading_letter(lab):
         scan.goto(start)
         return None
-    assert lab is not None  # narrowed by _is_subheading_letter
+    if lab is None:  # narrowed by _is_subheading_letter
+        raise AssertionError("invariant violated: lab is not None")
     labels.append(lab.text or "")
     scan.advance()
     while (
@@ -813,7 +814,8 @@ def _emit_coordinated_heading(parsed: ParsedContainer) -> list[SurfaceNode]:
     the whole coordinated phrase) followed by the chapter heading node(s), which
     keep their own inner chapter span and fi.chapter_ref witness.
     """
-    assert parsed.inner_chapter is not None  # set by recognize_part_ref
+    if parsed.inner_chapter is None:  # set by recognize_part_ref
+        raise AssertionError("invariant violated: parsed.inner_chapter is not None")
     part_heading = SurfaceTargetRef(
         kind=TargetKind.PART,
         label=parsed.explicit_part or "",

@@ -239,7 +239,7 @@ def _finding_to_assertion(finding: Finding) -> ProvenanceAssertion:
     )
 
 
-def _assertion_to_finding(assertion: ProvenanceAssertion) -> "Finding | None":  # pep649-forward-ref: runtime-name / icontract
+def _assertion_to_finding(assertion: ProvenanceAssertion) -> Finding | None:
     """Reconstruct a Finding from the value mapping of a facade assertion."""
     value = assertion.value
     if not isinstance(value, Mapping):

@@ -655,7 +655,7 @@ def captured_read_species_holds(read: CapturedReadCompartmentAssessment) -> bool
         return False
     try:
         if type(read.read) is SourceReadResult:
-            SourceReadResult(read.read.claim, read.read.producer, read.read.value, read.read.account)
+            SourceReadResult(claim=read.read.claim, producer=read.read.producer, value=read.read.value, account=read.read.account)
         elif (type(read.read) is not CapturedOriginalRead
               or type(read.read.locator) is not str
               or (read.read.owned_bytes is not None and type(read.read.owned_bytes) is not bytes)):

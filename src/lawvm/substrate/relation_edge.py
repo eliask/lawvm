@@ -322,12 +322,12 @@ def _producer_module_from_caller(*, skip: int) -> str:
 
 
 def _make_delta_carrier_registry() -> tuple[
-    Callable[["DeltaVerificationWitness", str, str], None],
-    Callable[["DeltaVerificationAssessment", str, str, "DeltaVerificationWitness"], None],
-    Callable[["DeltaVerificationWitness", str], bool],
-    Callable[["DeltaVerificationAssessment", str], bool],
-    Callable[["DerivationEvidenceRelation", str, str], None],
-    Callable[["DerivationEvidenceRelation", str], bool],
+    Callable[[DeltaVerificationWitness, str, str], None],
+    Callable[[DeltaVerificationAssessment, str, str, DeltaVerificationWitness], None],
+    Callable[[DeltaVerificationWitness, str], bool],
+    Callable[[DeltaVerificationAssessment, str], bool],
+    Callable[[DerivationEvidenceRelation, str, str], None],
+    Callable[[DerivationEvidenceRelation, str], bool],
 ]:
     """Build private producer-registration closures.
 
@@ -340,12 +340,12 @@ def _make_delta_carrier_registry() -> tuple[
     """
 
     witnesses: dict[
-        int, tuple[weakref.ReferenceType["DeltaVerificationWitness"], str]
+        int, tuple[weakref.ReferenceType[DeltaVerificationWitness], str]
     ] = {}
     assessments: dict[
         int,
         tuple[
-            weakref.ReferenceType["DeltaVerificationAssessment"],
+            weakref.ReferenceType[DeltaVerificationAssessment],
             str,
             str,
             str,
@@ -353,17 +353,17 @@ def _make_delta_carrier_registry() -> tuple[
     ] = {}
     relations: dict[
         int,
-        tuple[weakref.ReferenceType["DerivationEvidenceRelation"], str, str],
+        tuple[weakref.ReferenceType[DerivationEvidenceRelation], str, str],
     ] = {}
 
     def register_witness(
-        value: "DeltaVerificationWitness", owner: str, fingerprint: str
+        value: DeltaVerificationWitness, owner: str, fingerprint: str
     ) -> None:
         if _producer_module_from_caller(skip=3) != owner:
             raise TypeError("DELTA_WITNESS_REGISTRATION_OWNER_INVALID")
         key = id(value)
 
-        def remove(reference: weakref.ReferenceType["DeltaVerificationWitness"]) -> None:
+        def remove(reference: weakref.ReferenceType[DeltaVerificationWitness]) -> None:
             entry = witnesses.get(key)
             if entry is not None and entry[0] is reference:
                 del witnesses[key]
@@ -371,17 +371,17 @@ def _make_delta_carrier_registry() -> tuple[
         witnesses[key] = (weakref.ref(value, remove), fingerprint)
 
     def register_assessment(
-        value: "DeltaVerificationAssessment",
+        value: DeltaVerificationAssessment,
         owner: str,
         fingerprint: str,
-        witness: "DeltaVerificationWitness",
+        witness: DeltaVerificationWitness,
     ) -> None:
         if _producer_module_from_caller(skip=3) != owner:
             raise TypeError("DELTA_ASSESSMENT_REGISTRATION_OWNER_INVALID")
         key = id(value)
         witness_fingerprint = witness._registry_fingerprint()
 
-        def remove(reference: weakref.ReferenceType["DeltaVerificationAssessment"]) -> None:
+        def remove(reference: weakref.ReferenceType[DeltaVerificationAssessment]) -> None:
             entry = assessments.get(key)
             if entry is not None and entry[0] is reference:
                 del assessments[key]
@@ -394,7 +394,7 @@ def _make_delta_carrier_registry() -> tuple[
         )
 
     def is_registered_witness(
-        value: "DeltaVerificationWitness", fingerprint: str
+        value: DeltaVerificationWitness, fingerprint: str
     ) -> bool:
         entry = witnesses.get(id(value))
         return (
@@ -404,7 +404,7 @@ def _make_delta_carrier_registry() -> tuple[
         )
 
     def is_registered_assessment(
-        value: "DeltaVerificationAssessment", fingerprint: str
+        value: DeltaVerificationAssessment, fingerprint: str
     ) -> bool:
         entry = assessments.get(id(value))
         if entry is None or entry[0]() is not value or entry[1] != fingerprint:
@@ -418,7 +418,7 @@ def _make_delta_carrier_registry() -> tuple[
         return bool(entry[2])
 
     def register_relation(
-        value: "DerivationEvidenceRelation", owner: str, fingerprint: str
+        value: DerivationEvidenceRelation, owner: str, fingerprint: str
     ) -> None:
         if _producer_module_from_caller(skip=3) != owner:
             raise TypeError("DELTA_RELATION_REGISTRATION_OWNER_INVALID")
@@ -426,7 +426,7 @@ def _make_delta_carrier_registry() -> tuple[
             raise TypeError("DELTA_RELATION_REGISTRATION_CARRIER_INVALID")
         key = id(value)
 
-        def remove(reference: weakref.ReferenceType["DerivationEvidenceRelation"]) -> None:
+        def remove(reference: weakref.ReferenceType[DerivationEvidenceRelation]) -> None:
             entry = relations.get(key)
             if entry is not None and entry[0] is reference:
                 del relations[key]
@@ -434,7 +434,7 @@ def _make_delta_carrier_registry() -> tuple[
         relations[key] = (weakref.ref(value, remove), fingerprint, owner)
 
     def is_registered_relation(
-        value: "DerivationEvidenceRelation", fingerprint: str
+        value: DerivationEvidenceRelation, fingerprint: str
     ) -> bool:
         entry = relations.get(id(value))
         if entry is None or entry[0]() is not value or entry[1] != fingerprint:
@@ -707,8 +707,8 @@ class DeltaVerificationWitness:
     @classmethod
     def _from_checked_replay(
         cls,
-        witness: "DeltaVerificationWitness",
-    ) -> "DeltaVerificationWitness":
+        witness: DeltaVerificationWitness,
+    ) -> DeltaVerificationWitness:
         """Validate a producer-owned witness after independent replay succeeds.
 
         The seam accepts one exact typed witness only; raw refs/roots/checker
@@ -1078,7 +1078,7 @@ class DerivationEvidenceRelation:
         *,
         relation_kind: RelationKind,
         derivation_kind: str,
-    ) -> "DerivationEvidenceRelation":
+    ) -> DerivationEvidenceRelation:
         """Construct a relation only from a matching positive assessment."""
 
         if type(assessment) is not DeltaVerificationAssessment:

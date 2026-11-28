@@ -281,7 +281,7 @@ def test_ledger_root_is_deterministic_and_membership_sensitive():
     l1 = must_trace_ledger()
     l2 = must_trace_ledger()
     assert l1.ledger_root == l2.ledger_root
-    dropped = MustTraceLedger(MUST_CLAUSES[:-1])
+    dropped = MustTraceLedger(clauses=MUST_CLAUSES[:-1])
     assert dropped.ledger_root != l1.ledger_root
 
 

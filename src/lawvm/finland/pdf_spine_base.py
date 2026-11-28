@@ -324,7 +324,7 @@ def _spine_node_to_xml(node: IRNode, parent: etree._Element) -> None:
         _spine_node_to_xml(child, parent)
 
 
-def spine_ir_to_akn_element(spine_ir: IRNode) -> "etree._Element":
+def spine_ir_to_akn_element(spine_ir: IRNode) -> etree._Element:
     """Serialise a ``body``-rooted spine IR to an AKN ``<body>`` element.
 
     Accepts the exact shape :func:`spine_base_ir_from_pdf_text` returns

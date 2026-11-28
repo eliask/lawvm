@@ -112,7 +112,8 @@ def lower_typed_amendment_commencement_event(
             )
         event_source_ref = amendment_id
     else:
-        assert trigger is not None
+        if trigger is None:
+            raise AssertionError("invariant violated: trigger is not None")
         try:
             admitted = replace(trigger)
         except (TypeError, ValueError) as error:
@@ -256,7 +257,8 @@ class ProcessCompileSignalsContext:
         fixed = self.temporal_authority.fixed_entry_into_force_authority
         trigger = self.temporal_authority.cross_source_commencement_trigger
         admitted = fixed if fixed is not None else trigger
-        assert admitted is not None
+        if admitted is None:
+            raise AssertionError("invariant violated: admitted is not None")
         existing = tuple(
             candidate
             for candidate in self.amendment_temporal_events

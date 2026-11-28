@@ -208,8 +208,10 @@ def _document_identity(
         return None
     number_text = number.text
     title_text = titles[0].text
-    assert number_text is not None
-    assert title_text is not None
+    if number_text is None:
+        raise AssertionError("invariant violated: number_text is not None")
+    if title_text is None:
+        raise AssertionError("invariant violated: title_text is not None")
     return ReusableDocumentIdentityEvidence(
         year=text,
         number=number_text,

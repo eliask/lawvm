@@ -10,6 +10,7 @@ raise-without-cause. Shrink-only bank: mechanical resource CMs + owned
 """
 
 import argparse
+import functools
 import json
 from pathlib import Path
 
@@ -28,13 +29,21 @@ from scripts.inventory_context_manager_suppress_cleanup import (
     scan_tree,
 )
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_context_manager_suppress_cleanup_ratchet")
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@functools.cache
+def _cached_scan_tree():
+    return scan_tree(_REPO_ROOT)
 _BASELINE_PATH = _REPO_ROOT / "tests/data/context_manager_suppress_cleanup_baseline.json"
 
 
 class TestCmSuppressCleanupCurtain:
     def test_no_hard_zero_residuals(self) -> None:
-        _hits, residuals = scan_tree(_REPO_ROOT)
+        _hits, residuals = _cached_scan_tree()
         hard = hard_zero_residuals(residuals)
         assert hard == [], (
             "Hard-zero residuals must be empty. Found:\n"
@@ -42,11 +51,11 @@ class TestCmSuppressCleanupCurtain:
         )
 
     def test_no_hard_zero_hits(self) -> None:
-        hits, _residuals = scan_tree(_REPO_ROOT)
+        hits, _residuals = _cached_scan_tree()
         hard = hard_zero_hits(hits)
         assert hard == [], (
             "Hard-zero CM suppress/cleanup sites:\n"
-            + "\n".join(f"  {h.site_key}" for h in hard)
+            + "\n".join(f"  {h.path}:{h.line} {h.kind} {h.label}" for h in hard)
         )
 
     def test_gate_clear_against_baseline(self) -> None:
@@ -55,13 +64,13 @@ class TestCmSuppressCleanupCurtain:
             "`uv run python scripts/inventory_context_manager_suppress_cleanup.py "
             "--update-baseline`."
         )
-        hits, residuals = scan_tree(_REPO_ROOT)
+        hits, residuals = _cached_scan_tree()
         baseline = load_baseline(_BASELINE_PATH)
         evaluate_against_baseline(hits, residuals, baseline)
         assert len(bankable_site_keys(hits)) >= 1
 
     def test_baseline_only_shrinks(self) -> None:
-        hits, _residuals = scan_tree(_REPO_ROOT)
+        hits, _residuals = _cached_scan_tree()
         baseline = load_baseline(_BASELINE_PATH)
         current = set(bankable_site_keys(hits))
         banked_raw = baseline.get("banked_sites", [])
@@ -74,7 +83,7 @@ class TestCmSuppressCleanupCurtain:
         )
 
     def test_named_swallow_is_owned_suppress(self) -> None:
-        hits, _ = scan_tree(_REPO_ROOT)
+        hits, _ = _cached_scan_tree()
         owned = [
             h
             for h in hits
@@ -94,6 +103,25 @@ class TestCmSuppressCleanupCurtain:
         ]
         with pytest.raises(CmSuppressCleanupCurtainError, match="New unbanked"):
             evaluate_against_baseline(hits, [], {"banked_sites": []})
+
+    def test_second_same_named_site_in_one_file_is_new(self) -> None:
+        """Line-free keys compare as multisets: one banked key covers one site."""
+        hits = [
+            CmSuppressHit(
+                path="src/lawvm/core/example.py",
+                module="lawvm.core.example",
+                line=line,
+                kind="cm_contextmanager_mechanical",
+                label="scope",
+            )
+            for line in (10, 40)
+        ]
+        key = "src/lawvm/core/example.py:cm_contextmanager_mechanical:scope"
+        banked_once: dict[str, object] = {"banked_sites": [key]}
+        banked_twice: dict[str, object] = {"banked_sites": [key, key]}
+        with pytest.raises(CmSuppressCleanupCurtainError, match="New unbanked"):
+            evaluate_against_baseline(hits, [], banked_once)
+        evaluate_against_baseline(hits, [], banked_twice)
 
     def test_contextlib_suppress_is_hard_zero(self) -> None:
         src = (
@@ -222,7 +250,7 @@ class TestCmSuppressCleanupCurtain:
 
 
 def _update_baseline() -> None:
-    hits, _residuals = scan_tree(_REPO_ROOT)
+    hits, _residuals = _cached_scan_tree()
     from scripts.inventory_context_manager_suppress_cleanup import _default_site_notes
 
     payload = baseline_payload(hits, site_notes=_default_site_notes(hits))

@@ -626,22 +626,22 @@ def build_restructure_plan(
     # Confidence: lower when we have MOVE/RELABEL ops (future execution needed)
     # or when the uncov ratio is very high (may be wholesale replacement).
     has_relabel = any(op.kind == TransformOpKind.RELABEL for op in transform_ops_sorted)
-    confidence: float
+    plan_confidence: float
     if has_relabel and uncov_ratio > 0.8:
-        confidence = 0.4
+        plan_confidence = 0.4
     elif has_relabel:
-        confidence = 0.6
+        plan_confidence = 0.6
     elif uncov_ratio > 0.8:
-        confidence = 0.5
+        plan_confidence = 0.5
     else:
-        confidence = 0.75
+        plan_confidence = 0.75
 
     return StructuralTransformPlan(
         statute_id=statute_id,
         amendment_id=amendment_id,
         signals=signals,
         ops=transform_ops_sorted,
-        confidence=confidence,
+        confidence=plan_confidence,
     )
 
 
@@ -1636,7 +1636,7 @@ def _prioritize_descendant_relabels(
 
 
 def restructure_plan_owned_renumber_signatures(
-    plan: "StructuralTransformPlan",
+    plan: StructuralTransformPlan,
 ) -> set[OwnedRelabelSignature]:
     """Return exact relabel signatures owned by one active restructure plan.
 
@@ -1817,7 +1817,8 @@ def _execute_same_parent_relabel_group(
             _disp = FI_TOTALIZATION_TABLE.lookup(
                 StructuralAction.RENUMBER, FailureClass.SELF_RELABEL
             )
-            assert isinstance(_disp, NoopIdempotent)
+            if not isinstance(_disp, NoopIdempotent):
+                raise AssertionError("invariant violated: isinstance(_disp, NoopIdempotent)")
             missing_executed.append(
                 ExecutedOp(
                     op=op,
@@ -2241,7 +2242,8 @@ def _execute_relabel(
         _disp = FI_TOTALIZATION_TABLE.lookup(
             StructuralAction.RENUMBER, FailureClass.SELF_RELABEL
         )
-        assert isinstance(_disp, NoopIdempotent)
+        if not isinstance(_disp, NoopIdempotent):
+            raise AssertionError("invariant violated: isinstance(_disp, NoopIdempotent)")
         return tree, ExecutedOp(
             op=op,
             success=False,
@@ -2403,7 +2405,8 @@ def _execute_relabel(
         _disp = FI_TOTALIZATION_TABLE.lookup(
             StructuralAction.RENUMBER, FailureClass.DEST_OCCUPIED
         )
-        assert isinstance(_disp, Reject)
+        if not isinstance(_disp, Reject):
+            raise AssertionError("invariant violated: isinstance(_disp, Reject)")
         return tree, ExecutedOp(
             op=op,
             success=False,

@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import TypedDict
 
 LAWVM_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(LAWVM_DIR / "src"))
 
 class BenchResult(TypedDict):
     statute_id: str

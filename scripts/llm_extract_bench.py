@@ -26,7 +26,6 @@ from lawvm.xml_ingest import xml_to_ir_node
 from lawvm.finland.helpers import _fi_label_postprocessor
 
 LAWVM_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(LAWVM_DIR / "src"))
 
 LLM_URL = "http://localhost:8080/v1/chat/completions"
 

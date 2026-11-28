@@ -75,7 +75,7 @@ class NOScopeConfidence(_CoreScopeConfidenceContract):
                 f"got {self.rung_id!r}"
             )
 
-    def detached_scope_confidence(self) -> "NOScopeConfidence":  # pep649-forward-ref: concrete self type
+    def detached_scope_confidence(self) -> NOScopeConfidence:  # pep649-forward-ref: concrete self type
         """Reconstruct the Norway-local witness for durable core capture."""
 
         return NOScopeConfidence(rung_id=self.rung_id)

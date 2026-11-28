@@ -233,7 +233,7 @@ def test_distribution_empty_when_no_scored() -> None:
     dist = compute_distribution(
         [BenchUnitResult(unit_id="x", bench_unit_status=BenchStatus.NO_TRUTH)]
     )
-    assert dist == BenchDistribution(0.0, 0, 0, 0, 0, 0, 1)
+    assert dist == BenchDistribution(mean=0.0, n=0, perfect=0, above_99=0, above_95=0, below_90=0, errors=1)
 
 
 def test_distribution_uses_worst_of_for_buckets() -> None:

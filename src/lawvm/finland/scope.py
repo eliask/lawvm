@@ -996,10 +996,8 @@ def _unique_base_section_scope(
     """Return one complete immutable section scope, or withhold it."""
 
     wanted_section = _norm_num_token(section_label)
-    scopes = _base_section_chapter_index(base_ir).scopes_by_section.get(
-        wanted_section,
-        (),
-    )
+    scopes_by_section = _base_section_chapter_index(base_ir).scopes_by_section
+    scopes = scopes_by_section[wanted_section] if wanted_section in scopes_by_section else ()
     return scopes[0] if len(scopes) == 1 else None
 
 
@@ -1932,7 +1930,7 @@ class SourceDescendantScopeResult:
         "_target_address",
     )
     _cue_text: str | None
-    _disposition: "SourceDescendantScopeDisposition"
+    _disposition: SourceDescendantScopeDisposition
     _parser_auth_tag: bytes
     _source_statute: str
     _source_text_hash: str
@@ -1941,13 +1939,13 @@ class SourceDescendantScopeResult:
     def __new__(
         cls,
         *,
-        disposition: "SourceDescendantScopeDisposition",
+        disposition: SourceDescendantScopeDisposition,
         target_address: LegalAddress,
         source_statute: str,
         source_text_hash: str,
         cue_text: str | None = None,
         _mint_token: _SourceDescendantScopeMintToken | None = None,
-    ) -> "SourceDescendantScopeResult":
+    ) -> SourceDescendantScopeResult:
         if cls is not SourceDescendantScopeResult:
             raise TypeError("SourceDescendantScopeResult subclasses cannot be minted")
         if _mint_token is not _SOURCE_DESCENDANT_SCOPE_MINT_TOKEN:
@@ -2003,7 +2001,7 @@ class SourceDescendantScopeResult:
         )
 
     @property
-    def disposition(self) -> "SourceDescendantScopeDisposition":
+    def disposition(self) -> SourceDescendantScopeDisposition:
         return self._disposition
 
     @property
@@ -2740,7 +2738,8 @@ def assign_chapter_scope_from_johtolause(
         if not section_seen or chapter_label:
             continue
 
-        assert section_label is not None
+        if section_label is None:
+            raise AssertionError("invariant violated: section_label is not None")
         section_label = str(section_label)
         section_norm = _norm_num_token(section_label)
         part_label = str(part_value) if part_value else None

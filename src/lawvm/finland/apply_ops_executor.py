@@ -1013,20 +1013,28 @@ def _apply_ops_to_tree_typed(
 
         prewrite_results = sinks.draft_prewrite_commit_results_out
         publication_results = sinks.draft_main_fold_publications_out
-        assert prewrite_results is not None
-        assert publication_results is not None
+        if prewrite_results is None:
+            raise AssertionError("invariant violated: prewrite_results is not None")
+        if publication_results is None:
+            raise AssertionError("invariant violated: publication_results is not None")
         qualification = request.draft_candidate_population_qualification
         authorization_assessment = request.draft_authorization_assessment
         assessment_policy = request.draft_promotion_assessment_policy
         transition_context = request.draft_transition_context
         transition_selection = request.draft_transition_selection
         namespace_owner = request.draft_local_namespace_owner
-        assert type(qualification) is FiCandidatePopulationQualification
-        assert type(authorization_assessment) is AuthorizationAssessment
-        assert type(assessment_policy) is FiPromotionAssessmentPolicy
-        assert type(transition_context) is TransitionContextDescriptorV2
-        assert type(transition_selection) is TransitionSelectionCoordinates
-        assert type(namespace_owner) is FiLocalNamespaceHeadOwner
+        if type(qualification) is not FiCandidatePopulationQualification:
+            raise AssertionError("invariant violated: type(qualification) is FiCandidatePopulationQualification")
+        if type(authorization_assessment) is not AuthorizationAssessment:
+            raise AssertionError("invariant violated: type(authorization_assessment) is AuthorizationAssessment")
+        if type(assessment_policy) is not FiPromotionAssessmentPolicy:
+            raise AssertionError("invariant violated: type(assessment_policy) is FiPromotionAssessmentPolicy")
+        if type(transition_context) is not TransitionContextDescriptorV2:
+            raise AssertionError("invariant violated: type(transition_context) is TransitionContextDescriptorV2")
+        if type(transition_selection) is not TransitionSelectionCoordinates:
+            raise AssertionError("invariant violated: type(transition_selection) is TransitionSelectionCoordinates")
+        if type(namespace_owner) is not FiLocalNamespaceHeadOwner:
+            raise AssertionError("invariant violated: type(namespace_owner) is FiLocalNamespaceHeadOwner")
 
         prefix_snapshot = ImmutableIRStateSnapshot(
             exclusively_owned_root=request.state.ir
@@ -1989,7 +1997,8 @@ def _apply_ops_to_tree_typed(
                 "finalization or recovery changed the admitted terminal"
             )
         publication_results = sinks.draft_main_fold_publications_out
-        assert publication_results is not None
+        if publication_results is None:
+            raise AssertionError("invariant violated: publication_results is not None")
         publication_results.append(
             build_fi_draft_main_fold_publication_receipt(
                 publication_authorization=draft_publication_authorization,

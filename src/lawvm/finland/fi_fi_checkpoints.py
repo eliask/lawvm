@@ -203,7 +203,7 @@ class FiFiTransitionAccountRootResolution:
     @classmethod
     def complete(
         cls, roots: FiFiTransitionAccountRoots
-    ) -> "FiFiTransitionAccountRootResolution":
+    ) -> FiFiTransitionAccountRootResolution:
         if type(roots) is not FiFiTransitionAccountRoots:
             raise TypeError(
                 "complete FI-FI transition account resolution requires exact roots"
@@ -216,7 +216,7 @@ class FiFiTransitionAccountRootResolution:
         *,
         reason: str,
         missing_proofs: tuple[str, ...],
-    ) -> "FiFiTransitionAccountRootResolution":
+    ) -> FiFiTransitionAccountRootResolution:
         return cls(
             roots=None,
             reason=reason,

@@ -19,18 +19,9 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-import sys
 from typing import Final
 
 from farchive import Farchive
-
-# When this operational script is launched by ``systemd-run`` or directly by
-# path, Python may put only ``scripts/`` on ``sys.path``.  Keep the repository
-# root explicit so the classifier uses the same local frontend package as the
-# tests and other Poland commands.
-_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPOSITORY_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPOSITORY_ROOT))
 
 from lawvm.poland.storage import classify_poland_payload
 

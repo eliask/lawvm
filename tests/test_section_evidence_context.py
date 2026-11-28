@@ -29,7 +29,7 @@ class TestSectionEvidenceContextDefaults:
         assert ctx.bisect_support == {}
         assert ctx.strict_verdict is None
         assert ctx.strict_payload_confidence == "unknown"
-        assert ctx.invariant_violations == []
+        assert ctx.invariant_violations == ()
         assert ctx.alternative_replay_match is None
         assert ctx.oracle_range_match is None
         assert ctx.cross_chapter_oracle_match is None
@@ -40,21 +40,27 @@ class TestSectionEvidenceContextDefaults:
         assert ctx.oracle_text == ""
         assert ctx.replay_text == ""
         assert ctx.oracle_content_absent is False
-        assert ctx.has_complete_chain is False
-        assert ctx.chain_incomplete_reasons == []
-        assert ctx.strict_status == ""
-        assert ctx.strict_amendment_id == ""
-        assert ctx.strict_barrier_kinds == ()
-        assert ctx.strict_barrier_families == ()
+        assert ctx.has_complete_chain() is False
+        assert ctx.chain_incomplete_reasons() == []
+        assert ctx.strict_status() == ""
+        assert ctx.strict_amendment_id() == ""
+        assert ctx.strict_barrier_kinds() == ()
+        assert ctx.strict_barrier_families() == ()
 
-    def test_mutable_defaults_are_independent(self) -> None:
-        """Each instance gets its own independent containers."""
-        a = SectionEvidenceContext(section_label="1")
-        b = SectionEvidenceContext(section_label="2")
-        a.invariant_violations.append({"kind": "test"})
-        assert a.bisect_support is not b.bisect_support
-        assert b.bisect_support == {}
-        assert b.invariant_violations == []
+    def test_containers_are_immutable_and_owned(self) -> None:
+        """Direct constructors own immutable copies of caller containers."""
+        support = {"k": 1}
+        row = {"kind": "test"}
+        a = SectionEvidenceContext(
+            section_label="1", bisect_support=support, invariant_violations=(row,)
+        )
+        support["k"] = 2
+        row["kind"] = "changed"
+        assert a.bisect_support["k"] == 1
+        assert a.invariant_violations[0]["kind"] == "test"
+        with pytest.raises(TypeError):
+            a.bisect_support["x"] = 1  # type: ignore[index]  # ty: ignore[invalid-assignment]
+        assert SectionEvidenceContext(section_label="2").bisect_support == {}
 
 
 class TestBuildSectionContextsBasic:
@@ -355,13 +361,13 @@ class TestStrictVerdictAttachment:
                 ),
             ),
         )
-        assert ctx.strict_status == "strict_blocked_by_recovery"
-        assert ctx.strict_amendment_id == "2020/100"
-        assert ctx.strict_barrier_kinds == (
+        assert ctx.strict_status() == "strict_blocked_by_recovery"
+        assert ctx.strict_amendment_id() == "2020/100"
+        assert ctx.strict_barrier_kinds() == (
             "PARSE.EXTRACTION_FALLBACK",
             "TIME.MISSING_EFFECTIVE_DATE",
         )
-        assert ctx.strict_barrier_families == ("extraction", "temporal")
+        assert ctx.strict_barrier_families() == ("extraction", "temporal")
 
 
 class TestChainCompletenessAttachment:
@@ -381,8 +387,8 @@ class TestChainCompletenessAttachment:
                 ],
             ),
         )
-        assert ctx.has_complete_chain is False
-        assert ctx.chain_incomplete_reasons == ["APPLY.FAILED_OPERATION:1"]
+        assert ctx.has_complete_chain() is False
+        assert ctx.chain_incomplete_reasons() == ["APPLY.FAILED_OPERATION:1"]
 
 
 class TestInvariantViolationsAttachment:
@@ -414,7 +420,7 @@ class TestInvariantViolationsAttachment:
             ],
             section_invariant_violations=None,
         )
-        assert contexts["1"].invariant_violations == []
+        assert contexts["1"].invariant_violations == ()
 
 
 class TestMatchLookups:

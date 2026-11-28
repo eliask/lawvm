@@ -234,7 +234,7 @@ class StageArtifact:
         return _canonical_json(self.to_wire())
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "StageArtifact":  # pep649-forward-ref: runtime-name / icontract
+    def from_bytes(cls, raw: bytes) -> StageArtifact:
         """Decode and verify one stored artifact, failing closed on mismatch."""
 
         if not isinstance(raw, bytes):
@@ -637,7 +637,7 @@ class StageArtifactComparator(Protocol):
         self,
         expected: StageArtifact,
         actual: StageArtifact,
-    ) -> "StageArtifactComparison":  # pep649-forward-ref: import cycle with stage_artifact_compare
+    ) -> StageArtifactComparison:
         """Return every parity difference, not only the first one."""
 
 
@@ -930,10 +930,10 @@ class StageRunResult:
     identity: StageArtifactIdentity
     artifact: StageArtifact
     cache_explanation: CacheExplanation | None
-    comparison: "StageArtifactComparison | None"  # pep649-forward-ref: import cycle with stage_artifact_compare
+    comparison: StageArtifactComparison | None
     metrics: StageRunMetrics
     served_result: ServedResult = "reference"
-    reuse_account: "StageReuseAccount | None" = None  # pep649-forward-ref: import cycle with stage_reuse_admission
+    reuse_account: StageReuseAccount | None = None
 
     def __post_init__(self) -> None:
         from lawvm.core.stage_reuse_admission import (
@@ -1109,7 +1109,7 @@ class StageRuntime(Generic[PayloadT]):
         reference_builder: Callable[[], StageArtifact],
         *,
         authority_revalidator: Callable[[StageArtifact], None] | None = None,
-        reuse_request: "StageReuseRequest | None" = None,  # pep649-forward-ref: import cycle with stage_reuse_admission
+        reuse_request: StageReuseRequest | None = None,
     ) -> StageRunResult:
         """Run one stage and return a reference or positively admitted cache.
 
@@ -1205,7 +1205,7 @@ class StageRuntime(Generic[PayloadT]):
         self._validate_artifact(reference)
         self._authority_check(reference, authority_revalidator)
 
-        comparison: "StageArtifactComparison | None" = None  # pep649-forward-ref: import cycle with stage_artifact_compare
+        comparison: StageArtifactComparison | None = None
         parity_status: ParityStatus = "not_checked"
         if cached is not None:
             comparison = self.spec.comparator(cached, reference)

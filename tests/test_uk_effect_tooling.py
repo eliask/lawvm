@@ -2960,7 +2960,7 @@ def test_summarize_uk_effect_uses_heading_facet_text_for_batch_compare(
         target=LegalAddress(path=(("section", "17"),), special=FacetKind.HEADING),
         text_patch=TextPatchSpec(
             kind=TextPatchKindEnum.REPLACE,
-            selector=TextSelector("banks"),
+            selector=TextSelector(match_text="banks"),
             replacement="banks, building societies",
         ),
     )

@@ -719,7 +719,7 @@ def _make_mention(
     statute_id: str,
     surface: str,
     target_ref: ProvisionRef,
-    confidence: CiteConfidence,
+    cite_confidence: CiteConfidence,
 ) -> ReferenceMention:
     """Build one INTERNAL ReferenceMention (span re-anchored downstream)."""
     src_ref = ProvisionRef(statute_id=statute_id, provision_path="", section_label="")
@@ -727,7 +727,7 @@ def _make_mention(
         source_provision_ref=src_ref,
         target_provision_ref=target_ref,
         cite_kind=CiteKind.INTERNAL,
-        cite_confidence=confidence,
+        cite_confidence=cite_confidence,
         phrase_lemma="internal_section_ref",
         source_span=None,  # the document-level integration re-anchors the span
         valid_at_interval=(None, None),

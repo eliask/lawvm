@@ -582,7 +582,7 @@ class SourceUnitRevision:
         structure_root: str,
         source_anchor_hash: str,
         extraction_basis: str = "deterministic_extraction",
-    ) -> "SourceUnitRevision":
+    ) -> SourceUnitRevision:
         """Bind an existing substrate unit as evidence without parsing its text."""
         # Keep this adapter intentionally narrow: the caller supplies semantic
         # commitments produced by the owning extraction phase.
@@ -758,7 +758,7 @@ class SourceWorkBindingAssessment:
 
 
 def check_source_work_binding_assessment(
-    account: "SourceAccount", assessment: SourceWorkBindingAssessment
+    account: SourceAccount, assessment: SourceWorkBindingAssessment
 ) -> tuple[SourceHistoryResidual, ...]:
     """Check one binding against an exact source account without authorizing use."""
 
@@ -1032,7 +1032,7 @@ class SourceCorrectionEvent:
         delta_account_id: str,
         source_evidence_refs: tuple[str, ...] = (),
         effect_from: str = "",
-    ) -> "SourceCorrectionEvent":
+    ) -> SourceCorrectionEvent:
         if isinstance(correction, OfficialCorrigendumEvent):
             correction_kind = "official_corrigendum"
             instrument_ref = correction.instrument_ref
@@ -1198,7 +1198,7 @@ class EventEnvelope:
         payload: JsonValue | None = None,
         payload_root: str | None = None,
         predecessor: str | None = None,
-    ) -> "EventEnvelope":
+    ) -> EventEnvelope:
         """Create an envelope whose supplied id matches its immutable body."""
         provisional = cls(
             event_id="pending",
@@ -1259,7 +1259,8 @@ class SourceHistoryAccount:
     @property
     def root(self) -> str:
         """Alias retained for callers that call the account commitment ``root``."""
-        assert self.head_root is not None
+        if self.head_root is None:
+            raise AssertionError("invariant violated: self.head_root is not None")
         return self.head_root
 
     @property
@@ -1594,7 +1595,7 @@ class SourceCorrectionRecord:
         delta_account_id: str,
         source_evidence_refs: tuple[str, ...] = (),
         effect_from: str = "",
-    ) -> "SourceCorrectionRecord":
+    ) -> SourceCorrectionRecord:
         """Project one concrete substrate correction into the source account.
 
         This is a source-only crosswalk.  It preserves the correction object's
@@ -2410,7 +2411,8 @@ class SourceSelectionResult:
 
     @property
     def historical(self) -> SourceHistoricalStatus:
-        assert self.historical_status is not None
+        if self.historical_status is None:
+            raise AssertionError("invariant violated: self.historical_status is not None")
         return self.historical_status
 
     @property
@@ -2716,8 +2718,10 @@ def check_source_correction_closure(
                 key=lambda item: item.account_seq,
             )
             for previous, current in zip(events, events[1:], strict=False):
-                assert previous.manifestation_id is not None
-                assert current.manifestation_id is not None
+                if previous.manifestation_id is None:
+                    raise AssertionError("invariant violated: previous.manifestation_id is not None")
+                if current.manifestation_id is None:
+                    raise AssertionError("invariant violated: current.manifestation_id is not None")
                 if previous.manifestation_id == current.manifestation_id:
                     continue
                 matches = [
@@ -2756,8 +2760,10 @@ def check_source_correction_closure(
                 key=lambda item: item.account_seq,
             )
             for previous, current in zip(events, events[1:], strict=False):
-                assert previous.revision_id is not None
-                assert current.revision_id is not None
+                if previous.revision_id is None:
+                    raise AssertionError("invariant violated: previous.revision_id is not None")
+                if current.revision_id is None:
+                    raise AssertionError("invariant violated: current.revision_id is not None")
                 if previous.revision_id == current.revision_id:
                     continue
                 old = history.revision_map.get(previous.revision_id)
@@ -3729,7 +3735,8 @@ class SourceHistoryProductionAdapter:
             )
         if self.historical_check is not None:
             bundle = self.historical_bundle
-            assert bundle is not None
+            if bundle is None:
+                raise AssertionError("invariant violated: bundle is not None")
             if self.historical_check.bundle_id != bundle.bundle_id:
                 raise SourceHistoryProductionAdapterError(
                     "historical_check does not belong to historical_bundle"

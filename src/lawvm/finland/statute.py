@@ -234,7 +234,7 @@ class StatuteContext:
             FinlandSourceRevisionPhysicalOccurrence, ...
         ] = (),
         source_physical_occurrence_profile: FinlandSourcePhysicalOccurrenceProfile | None = None,
-    ) -> "StatuteContext":
+    ) -> StatuteContext:
         """Construct a StatuteContext by parsing base XML bytes.
 
         Parameters
@@ -270,7 +270,7 @@ class StatuteContext:
             FinlandSourceRevisionPhysicalOccurrence, ...
         ] = (),
         source_physical_occurrence_profile: FinlandSourcePhysicalOccurrenceProfile | None = None,
-    ) -> "StatuteContext":
+    ) -> StatuteContext:
         """Build a context from separate metadata and operative body sources.
 
         This is the explicit source waist for paired Finlex expressions.  The
@@ -308,7 +308,7 @@ class StatuteContext:
             FinlandSourceRevisionPhysicalOccurrence, ...
         ] = (),
         source_physical_occurrence_profile: FinlandSourcePhysicalOccurrenceProfile | None = None,
-    ) -> "StatuteContext":
+    ) -> StatuteContext:
         """Construct the immutable context from already-separated sources."""
 
         # Extract id
@@ -445,7 +445,7 @@ class ReplayState:
         repr=False,
     )
 
-    def with_ir(self, new_ir: IRNode) -> "ReplayState":
+    def with_ir(self, new_ir: IRNode) -> ReplayState:
         """Return a new revision with provision lookups rebuilt from its IR."""
         return ReplayState(
             ir=new_ir,
@@ -996,7 +996,7 @@ def _finding_projection(finding: Finding) -> dict[str, JsonValue]:
     }
 
 
-def _source_read_projection(result: "SourceReadResult") -> dict[str, JsonValue]:
+def _source_read_projection(result: SourceReadResult) -> dict[str, JsonValue]:
     value_reason = ""
     if type(result.value) is SourceReadUnavailable:
         value_reason = result.value.reason
@@ -1154,7 +1154,7 @@ class FiReplayRunAccount:
         *,
         profile: StrictProfile,
         verdict: CompileVerdict,
-    ) -> "FiReplayRunAccount":
+    ) -> FiReplayRunAccount:
         """Attach the compile owner’s post-hoc verdict without adding authority."""
 
         if type(profile) is not StrictProfile:
@@ -1450,12 +1450,12 @@ class ReplayResult:
 
     ctx: StatuteContext
     products: "ReplayProducts"
-    source_compilation: "FiSourceCompilationProduct" = field(
+    source_compilation: FiSourceCompilationProduct = field(
         default_factory=FiSourceCompilationProduct.empty, repr=False
     )
     # Exact source-read accounts returned by the acquisition owner for each
     # processed amendment.  They are evidence, not replay authority.
-    source_read_results: tuple["SourceReadResult", ...] = field(
+    source_read_results: tuple[SourceReadResult, ...] = field(
         default_factory=tuple, repr=False
     )
     run_account: FiReplayRunAccount | None = field(default=None, repr=False)
@@ -1469,7 +1469,7 @@ class ReplayResult:
     base_expression_payload_source_ir: IRNode | None = field(
         default=None, repr=False, compare=False
     )
-    findings: tuple["Finding", ...] = field(default_factory=tuple, repr=False)
+    findings: tuple[Finding, ...] = field(default_factory=tuple, repr=False)
     compile_dossier: "CompileDossier | None" = field(default=None, repr=False)
     oracle_selector_info: OracleSelectorInfo | None = field(default=None, repr=False)
     write_receipts: tuple[WriteReceipt, ...] = field(default_factory=tuple, repr=False)

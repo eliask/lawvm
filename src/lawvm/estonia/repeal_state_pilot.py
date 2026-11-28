@@ -679,7 +679,7 @@ class EELegalStateValue:
         )
 
     @classmethod
-    def from_statute(cls, statute: IRStatute) -> "EELegalStateValue":
+    def from_statute(cls, statute: IRStatute) -> EELegalStateValue:
         if type(statute) is not IRStatute:
             raise TypeError("statute must be exactly IRStatute")
         return cls(
@@ -689,7 +689,7 @@ class EELegalStateValue:
         )
 
     @classmethod
-    def from_body(cls, prior: "EELegalStateValue", body: IRNode) -> "EELegalStateValue":
+    def from_body(cls, prior: EELegalStateValue, body: IRNode) -> EELegalStateValue:
         if type(prior) is not EELegalStateValue or type(body) is not IRNode:
             raise TypeError("prior and body must be exact typed values")
         return cls(

@@ -9,6 +9,7 @@ committed per-file baseline may only fall.
 Baseline: ``tests/data/core_dataclass_kw_only_ratchet_baseline.json``.
 """
 
+import functools
 import json
 import sys
 from pathlib import Path
@@ -24,6 +25,9 @@ from tests.test_frozen_slots_discipline import (
     scan_core_dataclass_records,
 )
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_core_dataclass_kw_only_ratchet")
+
 _BASELINE_PATH = "tests/data/core_dataclass_kw_only_ratchet_baseline.json"
 
 
@@ -34,6 +38,12 @@ def scan_core_missing_kw_only(repo_root: Path) -> dict[str, int]:
         if rec.frozen and not rec.kw_only:
             counts[rec.file] = counts.get(rec.file, 0) + 1
     return counts
+
+
+@functools.cache
+def _live_missing() -> dict[str, int]:
+    """Live-tree counts, computed once per module and only read by tests."""
+    return scan_core_missing_kw_only(_REPO_ROOT)
 
 
 def _load_baseline() -> dict[str, object]:
@@ -56,7 +66,7 @@ class TestCoreDataclassKwOnlyRatchet:
     def test_no_new_missing_kw_only_in_core(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = scan_core_missing_kw_only(_REPO_ROOT)
+        current = _live_missing()
         increases = [
             f"  {rel}: {count} frozen @dataclass(es) missing kw_only "
             f"(baseline {allowed.get(rel, 0)})"
@@ -76,7 +86,7 @@ class TestCoreDataclassKwOnlyRatchet:
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = scan_core_missing_kw_only(_REPO_ROOT)
+        current = _live_missing()
         decreases = [
             f"  {rel}: now {current.get(rel, 0)} (baseline {a})"
             for rel, a in sorted(allowed.items())
@@ -93,7 +103,7 @@ class TestCoreDataclassKwOnlyRatchet:
     def test_total_is_consistent_upper_bound(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = scan_core_missing_kw_only(_REPO_ROOT)
+        current = _live_missing()
         total = baseline["total_missing_kw_only"]
         assert isinstance(total, int)
         assert total == sum(allowed.values())

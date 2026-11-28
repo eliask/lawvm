@@ -1238,8 +1238,10 @@ def _canonicalize_singleton_empty_section_label(children: tuple[IRNode, ...]) ->
 # numeric element (jaguNr / jaotisNr) empty and place the ordinal at the start
 # of the heading text instead.  The ordinal is an arabic run optionally followed
 # by superscript digits, terminated by a period.
-_EE_HEADING_ORDINAL_RE = re.compile(
-    r"^\s*(\d+[" + _EE_SUPERSCRIPT_DIGIT_CLASS + r"]*)\s*[.]"
+_EE_HEADING_ORDINAL_RE = compile_classifier_regex(
+    r"^\s*(\d+[" + _EE_SUPERSCRIPT_DIGIT_CLASS + r"]*)\s*[.]",
+    classifier_id="estonia.grafter_parse._EE_HEADING_ORDINAL_RE",
+    enable_prefilter=False,
 )
 
 

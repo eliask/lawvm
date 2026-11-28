@@ -32,9 +32,9 @@ class ClaimKindSpec:
     value_fields: tuple[str, ...]
     """Required keys in the value dict."""
 
-    span_validator: Callable[[JsonValue, JsonValue], "ValidationResult"] | None
+    span_validator: Callable[[JsonValue, JsonValue], ValidationResult] | None
     """Deterministic span-existence validator. None if not implemented yet."""
-    entailment_validator: Callable[[JsonValue, JsonValue], "ValidationResult"] | None
+    entailment_validator: Callable[[JsonValue, JsonValue], ValidationResult] | None
     """Deterministic entailment validator. None if not implemented yet."""
 
     is_semantic_compilation_claim: bool = False

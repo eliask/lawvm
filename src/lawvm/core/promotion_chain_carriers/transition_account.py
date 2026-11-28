@@ -1480,7 +1480,7 @@ def _validated_closed_operation_subject_body(
     }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AcceptedAccountItem:
     """Small account projection binding an accepted member to its subject hash.
 
@@ -1818,7 +1818,7 @@ def _require_exact_normalized_string[T](value: T, field_name: str) -> str:
     return normalized
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ResolverBindingAccountRecord:
     """Member-occurrence envelope over a resolver binding."""
 
@@ -2058,7 +2058,7 @@ class WriteReceiptAccountRecord:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ObservedWriteAuditAccountRecord:
     """Member/receipt-occurrence envelope over one observed-write audit."""
 
@@ -2457,7 +2457,7 @@ def capture_observed_write_audit_account_record(
     return owned_record
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MutationBoundaryProofAccountRecord:
     """Member-occurrence envelope over one mutation-boundary proof."""
 

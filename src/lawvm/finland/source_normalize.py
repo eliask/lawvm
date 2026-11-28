@@ -3775,7 +3775,8 @@ def _split_digit_reset_subparagraph_runs(
             continue
 
         reset_node = child.children[split_at]
-        assert reset_node.label is not None
+        if reset_node.label is None:
+            raise AssertionError("invariant violated: reset_node.label is not None")
         new_label = str(reset_node.label).strip().rstrip(".)")
         reset_num = next((gc for gc in reset_node.children if gc.kind == IRNodeKind.NUM), None)
         reset_payload = tuple(gc for gc in reset_node.children if gc.kind != IRNodeKind.NUM)

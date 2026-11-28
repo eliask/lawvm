@@ -264,7 +264,7 @@ class WindowResult:
 # ---------------------------------------------------------------------------
 
 
-def us_bench_unit_result(result: "WindowResult") -> "BenchUnitResult":
+def us_bench_unit_result(result: WindowResult) -> "BenchUnitResult":
     """Map a US ``WindowResult`` onto a contract ``BenchUnitResult``."""
     from lawvm.core.bench_contract import BenchStatus, BenchUnitResult
 
@@ -318,7 +318,7 @@ def _register_us_bench_comparator() -> None:
 _register_us_bench_comparator()
 
 
-def _coverage_by_title_class(ev: list["WindowResult"]) -> dict[str, Any]:
+def _coverage_by_title_class(ev: list[WindowResult]) -> dict[str, Any]:
     """Partition agreements/oracle-changed by positive-law vs non-positive title.
 
     Each class fraction divides only within its own title class, so neither number
@@ -941,7 +941,8 @@ def _worker_run_shard(
     """
     shard_index = task.shard_index
     items = task.items
-    assert _WORKER_STORE is not None, "worker store not initialized"
+    if _WORKER_STORE is None:
+        raise AssertionError("worker store not initialized")
     out: list[tuple[int, WindowResult]] = []
     for corpus_index, window in items:
         if not window.include:

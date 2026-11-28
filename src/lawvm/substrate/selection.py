@@ -818,8 +818,8 @@ class SelectionResultAdapter:
     @staticmethod
     def from_public_row(
         cell: SelectionCellCoordinateRC0,
-        row: "SelectionRow",
-        candidate_set: "SelectionCandidateSet | None" = None,
+        row: SelectionRow,
+        candidate_set: SelectionCandidateSet | None = None,
     ) -> OutcomeNeutralSelectionResult:
         """Refuse producer-authored row status as selection authority."""
 
@@ -1422,14 +1422,14 @@ class FiniteSelectionInterval:
                     f"interval.end {self.end!r} must be after interval.start {self.start!r}"
                 )
 
-    def overlaps(self, other: "FiniteSelectionInterval") -> bool:
+    def overlaps(self, other: FiniteSelectionInterval) -> bool:
         if not isinstance(other, FiniteSelectionInterval):
             raise TypeError("interval overlap requires FiniteSelectionInterval")
         return (self.end is None or other.start < self.end) and (
             other.end is None or self.start < other.end
         )
 
-    def covers(self, other: "FiniteSelectionInterval") -> bool:
+    def covers(self, other: FiniteSelectionInterval) -> bool:
         if not isinstance(other, FiniteSelectionInterval):
             raise TypeError("interval coverage requires FiniteSelectionInterval")
         return self.start <= other.start and (
@@ -1437,7 +1437,7 @@ class FiniteSelectionInterval:
             or (other.end is not None and other.end <= self.end)
         )
 
-    def clip(self, horizon: "FiniteSelectionInterval") -> "FiniteSelectionInterval | None":
+    def clip(self, horizon: FiniteSelectionInterval) -> FiniteSelectionInterval | None:
         if not self.overlaps(horizon):
             return None
         start = max(self.start, horizon.start)
@@ -1849,7 +1849,7 @@ class FiniteSourceBundleBinding:
     replay_authorized: ClassVar[bool] = False
 
     @classmethod
-    def from_bundle(cls, bundle: "SourceBundleVersion") -> "FiniteSourceBundleBinding":
+    def from_bundle(cls, bundle: "SourceBundleVersion") -> FiniteSourceBundleBinding:
         from lawvm.substrate.source import SourceBundleVersion as _SourceBundleVersion
 
         if type(bundle) is not _SourceBundleVersion:
@@ -1888,7 +1888,7 @@ class FiniteSourceBundleBinding:
                 _finite_token(getattr(self, field_name), f"source_binding.{field_name}"),
             )
 
-    def bind_dataset(self, dataset: "FiniteSelectionDataset") -> "FiniteSelectionBinding":
+    def bind_dataset(self, dataset: FiniteSelectionDataset) -> FiniteSelectionBinding:
         if type(dataset) is not FiniteSelectionDataset:
             raise TypeError("dataset must be exactly FiniteSelectionDataset")
         if dataset.source_bundle_root != self.source_bundle_root:

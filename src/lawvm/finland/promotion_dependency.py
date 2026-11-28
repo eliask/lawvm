@@ -255,7 +255,8 @@ def build_fi_promotion_dependency_evidence(
         operation = occurrence.operation_frame.legal_operation
         closure = close_operation(operation)
         if closure.is_blocked:
-            assert closure.blocked is not None
+            if closure.blocked is None:
+                raise AssertionError("invariant violated: closure.blocked is not None")
             blockers.append(
                 _blocker_from_closure_residual(
                     occurrence,
@@ -263,7 +264,8 @@ def build_fi_promotion_dependency_evidence(
                 )
             )
             continue
-        assert closure.closed is not None
+        if closure.closed is None:
+            raise AssertionError("invariant violated: closure.closed is not None")
         closed = closure.closed
         group_id = operation.group_id or ""
         if subject_kind is None:

@@ -1119,7 +1119,7 @@ def _filter_candidates(
         if candidate.amendment_id not in accepted_ids
     )
     partition: PartitionResult[AmendmentSelectionCandidate] = PartitionResult(
-        FilterResult(accepted_items=tuple(applicable), rejected_items=rejected),
+        filter_result=FilterResult(accepted_items=tuple(applicable), rejected_items=rejected),
     )
     return partition, cutoff_date, selection_basis_by_amendment
 

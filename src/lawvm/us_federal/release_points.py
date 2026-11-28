@@ -64,7 +64,7 @@ class PublicLawRef:
         return f"{self.congress}-{self.number}"
 
     @classmethod
-    def parse(cls, value: str) -> "PublicLawRef":
+    def parse(cls, value: str) -> PublicLawRef:
         match = re.fullmatch(r"(?P<congress>[1-9][0-9]*)-(?P<number>[1-9][0-9]*)", value.strip())
         if match is None:
             raise ValueError(f"{RELEASE_POINT_PARSE_RULE_ID}: invalid Public Law label {value!r}")

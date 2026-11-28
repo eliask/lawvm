@@ -235,7 +235,7 @@ class CHLanguageSurfaceAccount:
         label: str,
         *,
         address: LegalAddress | None = None,
-    ) -> "CHLanguageSurfaceSelection":
+    ) -> CHLanguageSurfaceSelection:
         """Create a typed target-scoped view while retaining rejected clauses.
 
         The parser initially carries the article label as a deliberately local

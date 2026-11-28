@@ -187,17 +187,16 @@ def build_observed_write_audit(
         *projected_paths,
         *unprojectable_paths,
     )
-    (
-        observed,
-        matched_rule_ids,
-        rule_consumed_observations,
-    ) = _consumed_child_parent_host_observation(
+    host_observation = _consumed_child_parent_host_observation(
         before,
         after,
         receipt,
         observed,
         strip_root_prefix=strip_root_prefix,
     )
+    observed = host_observation.observed
+    matched_rule_ids = host_observation.matched_rule_ids
+    rule_consumed_observations = host_observation.consumed_observations
     # A named rule that reinterprets one observed host as its consumed child
     # also explains that observation when the projection could not place it.
     # The rule has already proved the exact parent/child shape, so the alias
@@ -246,6 +245,15 @@ def build_observed_write_audit(
     )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _ParentHostObservation:
+    """Observed paths after the consumed-child parent-host rule was tried."""
+
+    observed: TreePaths
+    matched_rule_ids: tuple[str, ...]
+    consumed_observations: TreePaths
+
+
 def _consumed_child_parent_host_observation(
     before: IRNode | IRStatute,
     after: IRNode | IRStatute,
@@ -253,7 +261,7 @@ def _consumed_child_parent_host_observation(
     observed: TreePaths,
     *,
     strip_root_prefix: TreePath,
-) -> tuple[TreePaths, tuple[str, ...], TreePaths]:
+) -> _ParentHostObservation:
     """Map one consumed child observed at its changed parent host.
 
     A legal-PIT removal deletes the child node, so the identity-pruned diff
@@ -263,13 +271,18 @@ def _consumed_child_parent_host_observation(
     that child path.
     """
 
+    def _unchanged() -> _ParentHostObservation:
+        return _ParentHostObservation(
+            observed=observed, matched_rule_ids=(), consumed_observations=()
+        )
+
     if type(before) is not IRNode or type(after) is not IRNode:
-        return observed, (), ()
+        return _unchanged()
     if receipt.action != "repeal" or len(receipt.consumed_paths) != 1:
-        return observed, (), ()
+        return _unchanged()
     child_path = receipt.consumed_paths[0]
     if not child_path:
-        return observed, (), ()
+        return _unchanged()
     host_path = child_path[:-1]
     observed_paths = dedupe_tree_paths(observed)
     host_observations = {host_path}
@@ -279,9 +292,9 @@ def _consumed_child_parent_host_observation(
         # projection cannot drop the optional root coordinate unambiguously.
         host_observations.add(strip_root_prefix + host_path)
     if not observed_paths or not set(observed_paths) <= host_observations:
-        return observed, (), ()
+        return _unchanged()
     if set(dedupe_tree_paths(receipt.declared_footprint)) != {child_path}:
-        return observed, (), ()
+        return _unchanged()
     from lawvm.core import tree_ops
 
     storage_host_path = strip_root_prefix + host_path
@@ -300,7 +313,7 @@ def _consumed_child_parent_host_observation(
         or before_host.text != after_host.text
         or before_host.attrs != after_host.attrs
     ):
-        return observed, (), ()
+        return _unchanged()
     child_key = child_path[-1]
     before_indices = tuple(
         index
@@ -308,7 +321,7 @@ def _consumed_child_parent_host_observation(
         if (child.kind.value, child.label or "") == child_key
     )
     if len(before_indices) != 1:
-        return observed, (), ()
+        return _unchanged()
     (child_index,) = before_indices
     expected_after_children = tuple(
         child
@@ -316,20 +329,20 @@ def _consumed_child_parent_host_observation(
         if index != child_index
     )
     if expected_after_children != after_host.children:
-        return observed, (), ()
+        return _unchanged()
     # The host-level child comparison cannot distinguish duplicate wrapper
     # coordinates.  Prove the consumed child removal reproduces the complete
     # after state, so no sibling compartment carries an undeclared change.
     expected_after = tree_ops.remove_at(before, storage_child_path)
     if expected_after != after:
-        return observed, (), ()
+        return _unchanged()
     consumed_observations = tuple(
         path for path in observed_paths if path in host_observations
     )
-    return (
-        (child_path,),
-        (CONSUMED_CHILD_PARENT_HOST_RULE_ID,),
-        consumed_observations,
+    return _ParentHostObservation(
+        observed=(child_path,),
+        matched_rule_ids=(CONSUMED_CHILD_PARENT_HOST_RULE_ID,),
+        consumed_observations=consumed_observations,
     )
 
 

@@ -218,7 +218,11 @@ def _plain_inline_owners(
             )
             if plain_row is None:
                 continue
-            allowed = mapped.get(plain_row.contribution_key, frozenset())
+            allowed = (
+                mapped[plain_row.contribution_key]
+                if plain_row.contribution_key in mapped
+                else frozenset()
+            )
             for child_id in occurrence.ordered_child_ids:
                 child = index.by_id.get(child_id)
                 if child is None or child.local_name != "subsection":

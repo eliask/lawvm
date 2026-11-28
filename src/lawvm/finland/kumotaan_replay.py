@@ -425,7 +425,8 @@ def _rewrite_kumotaan_snapshot_replaces_to_repeal(
 
     for i in eligible_indices:
         lo = lo_ops_out[i]
-        assert lo.source is not None
+        if lo.source is None:
+            raise AssertionError("invariant violated: lo.source is not None")
         target = _scoped_target(lo)
         lo_ops_out[i] = dc_replace(
             lo,

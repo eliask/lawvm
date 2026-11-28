@@ -2799,7 +2799,8 @@ def _scoped_repeal_group_occurrences(amendment_text: str) -> tuple[_TargetOccurr
             ):
                 continue
             cursor = _skip_space(amendment_text, reference_cursor)
-        assert cursor is not None
+        if cursor is None:
+            raise AssertionError("invariant violated: cursor is not None")
 
         targets = [first_target]
         distribution = KoreanTargetDistribution.EXPLICIT_EACH
@@ -3685,7 +3686,8 @@ def _scoped_replacement_occurrences(amendment_text: str) -> tuple[_TargetOccurre
         if target is None or _child_body_opener_end(body_text, target) is None:
             continue
         opener_end = _child_body_opener_end(body_text, target)
-        assert opener_end is not None
+        if opener_end is None:
+            raise AssertionError("invariant violated: opener_end is not None")
         remainder = body_text[opener_end:]
         if (
             _has_nested_child_marker(remainder)
@@ -7880,7 +7882,8 @@ def parse_korean_quoted_replacement(amendment_text: str) -> KoreanReplayParseRes
         else _parse_quoted_occurrence(amendment_text, occurrence)
     )
     if parsed.claim is None:
-        assert parsed.finding is not None
+        if parsed.finding is None:
+            raise AssertionError("invariant violated: parsed.finding is not None")
         return KoreanReplayParseResult(claim=None, findings=(parsed.finding,))
     trailing = amendment_text[parsed.end :].lstrip()
     if trailing and not trailing.startswith("부칙"):

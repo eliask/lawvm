@@ -33,7 +33,7 @@ class ExpiryOverride:
         object.__setattr__(self, "section_labels", labels)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceAnchor:
     """A byte-level anchor into the RAW source bytes of an amendment clause.
 
@@ -361,8 +361,8 @@ class MigrationEvent:
 
     event_id: str
     kind: Literal["renumber", "move", "split", "merge"]
-    from_address: "LegalAddress"  # pep649-forward-ref: import cycle with core.ir
-    to_address: "LegalAddress"  # pep649-forward-ref: import cycle with core.ir
+    from_address: LegalAddress
+    to_address: LegalAddress
     effective: str = ""
     source_statute: str = ""
     witness: JsonValue | None = None
@@ -393,8 +393,8 @@ class MigrationEventSortKey(NamedTuple):
 
     effective: str
     from_depth: int
-    from_path: "TreePath"  # pep649-forward-ref: import cycle with mutation_boundary via core.ir
-    to_path: "TreePath"  # pep649-forward-ref: import cycle with mutation_boundary via core.ir
+    from_path: TreePath
+    to_path: TreePath
     source_statute: str
     event_id: str
 

@@ -186,7 +186,7 @@ class PerformanceDossier:
         return hashlib.sha256(self.canonical_bytes()).hexdigest()
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "PerformanceDossier":  # pep649-forward-ref: runtime-name / icontract
+    def from_bytes(cls, raw: bytes) -> PerformanceDossier:
         if type(raw) is not bytes:
             raise TypeError("PerformanceDossier.from_bytes expects bytes")
         try:

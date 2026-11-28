@@ -8,17 +8,17 @@
   ],
   "allowlisted_sites": [
     "src/lawvm/core/frozen_values.py:FrozenDict:__deepcopy__:ast=45b364221d5f5fc3",
-    "src/lawvm/core/frozen_values.py:FrozenDict:__reduce_ex__:ast=8e259580336f49b0",
+    "src/lawvm/core/frozen_values.py:FrozenDict:__reduce_ex__:ast=081549380e3e46d9",
     "src/lawvm/core/provenance_graph.py:FrozenList:__deepcopy__:ast=84adcdef7482cee7"
   ],
   "allowlisted_site_multiplicities": {
     "src/lawvm/core/frozen_values.py:FrozenDict:__deepcopy__:ast=45b364221d5f5fc3": 1,
-    "src/lawvm/core/frozen_values.py:FrozenDict:__reduce_ex__:ast=8e259580336f49b0": 1,
+    "src/lawvm/core/frozen_values.py:FrozenDict:__reduce_ex__:ast=081549380e3e46d9": 1,
     "src/lawvm/core/provenance_graph.py:FrozenList:__deepcopy__:ast=84adcdef7482cee7": 1
   },
   "site_notes": {
     "src/lawvm/core/frozen_values.py:FrozenDict:__deepcopy__:ast=45b364221d5f5fc3": "Immutable dict subclass; deep-copies and re-closes nested containers through _freeze_value.",
-    "src/lawvm/core/frozen_values.py:FrozenDict:__reduce_ex__:ast=8e259580336f49b0": "Reconstruction via (FrozenDict, (dict(self),)); does NOT admit pickle as a LawVM integrity/codec path (PY-002).",
+    "src/lawvm/core/frozen_values.py:FrozenDict:__reduce_ex__:ast=081549380e3e46d9": "Reconstruction via (FrozenDict, (dict(self),)); does NOT admit pickle as a LawVM integrity/codec path (PY-002).",
     "src/lawvm/core/provenance_graph.py:FrozenList:__deepcopy__:ast=84adcdef7482cee7": "Immutable list subclass; deep-copies elements."
   },
   "kind_counts": {

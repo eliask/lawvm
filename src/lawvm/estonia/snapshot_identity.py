@@ -1420,7 +1420,7 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
             "base_snapshot_nodes_only",
             (f"artifact:{account.base_id}", f"path:{str(path)}"),
         )
-        expected_entity = ProvisionEntityId(account.work_id, base_manifestation.manifestation_id, expected_coordinate.coordinate_id, presence.claim_id, CreationAnchorKind.SNAPSHOT_GENESIS, "ee_snapshot_node_v1", commitment)
+        expected_entity = ProvisionEntityId(work_id=account.work_id, source_manifestation_id=base_manifestation.manifestation_id, source_unit_id=expected_coordinate.coordinate_id, creation_anchor_id=presence.claim_id, creation_anchor_kind=CreationAnchorKind.SNAPSHOT_GENESIS, construction_family="ee_snapshot_node_v1", semantic_discriminator=commitment)
         expected_incarnation = ProvisionIncarnationId(entity=expected_entity, creation_event_id=account.initial_state.initial_state_event_id, lineage_basis="snapshot_genesis_prior_history_unmodeled")
         expected_assignment = AddressAssignmentId(incarnation=expected_incarnation, address=_node_path(path), valid_from=account.initial_state.effective_date, valid_to="", branch_id="actual", assignment_event_id=account.initial_state.initial_state_event_id)
         expected_source_ids.add(expected_locator.locator_id)

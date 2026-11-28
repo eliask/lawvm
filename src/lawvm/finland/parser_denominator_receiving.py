@@ -174,7 +174,7 @@ class FinlandParserDenominatorSelectionUnavailable:
         *,
         exception_type: str,
         detail: str,
-    ) -> "FinlandParserDenominatorSelectionUnavailable":
+    ) -> FinlandParserDenominatorSelectionUnavailable:
         """Project one already-formatted selector diagnostic."""
 
         if type(exception_type) is not str or not exception_type.strip():

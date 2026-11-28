@@ -374,7 +374,7 @@ class ImmutableIRStateSnapshot:
             self.snapshot_root,
         )
 
-    def _validated_owned_state(self) -> tuple[IRNode, "ImmutableIRStateSnapshot"]:
+    def _validated_owned_state(self) -> tuple[IRNode, ImmutableIRStateSnapshot]:
         canonical_text = self._canonical_json
         if type(canonical_text) is not str:
             raise IRStateSnapshotError("owned canonical IR state must be exactly str")
@@ -520,7 +520,7 @@ class ImmutableIRStateSnapshot:
             raise IRStateSnapshotError("owned canonical IR state snapshot_root mismatch")
         return rebuilt_root, rebuilt
 
-    def _validated_snapshot(self) -> "ImmutableIRStateSnapshot":  # pep649-forward-ref: runtime-name / icontract
+    def _validated_snapshot(self) -> ImmutableIRStateSnapshot:
         """Validate this carrier and return an owned snapshot without a tree copy.
 
         Checkpoint identity validation needs the detached snapshot commitment,

@@ -593,7 +593,7 @@ def _walk_ir_nodes(node: IRNode) -> tuple[IRNode, ...]:
     )
 
 
-def _timeline_semantic_rop(rop: "ResolvedOp") -> "ResolvedOp":
+def _timeline_semantic_rop(rop: ResolvedOp) -> ResolvedOp:
     """Carry only semantic IR into timeline publication.
 
     Apply/recovery keeps the source-facing IR witnesses on ``ResolvedOp`` so
@@ -2852,7 +2852,7 @@ def emit_granular_subsection_timeline_ops(
     amendment_effective_date: dt.date | None,
     apply_evidence: tuple[AppliedGroupMemberEvidence, ...] = (),
     path_hint: tuple[tuple[str, str], ...] | None = None,
-    source_pathologies_out: list["SourcePathology"] | None = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
     member_emission_captures_out: list[FiAppliedMemberEmissionCapture] | None = None,
 ) -> bool:
     """Own pure descendant groups with exact rows or a typed non-emission.
@@ -5888,7 +5888,7 @@ def emit_landed_recovery_timeline_ops(
     source_title: str,
     amendment_issue_date: dt.date | None,
     amendment_effective_date: dt.date | None,
-    source_pathologies_out: list["SourcePathology"] | None = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
     *,
     path_hint: tuple[tuple[str, str], ...] | None = None,
     defer_failed_exact_descendant: bool = False,
@@ -7313,7 +7313,7 @@ def emit_landed_migration_timeline_ops(
     *,
     path_hint: tuple[tuple[str, str], ...] | None,
     migration_ledger: "MigrationLedger | None" = None,
-    source_pathologies_out: list["SourcePathology"] | None = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
 ) -> frozenset[str]:
     """Project only canonical renumbers proved by one matching migration event."""
 
@@ -8382,7 +8382,7 @@ def emit_source_complete_chapter_omission_timeline_ops(
     source_title: str,
     amendment_issue_date: dt.date | None,
     amendment_effective_date: dt.date | None,
-    source_pathologies_out: list["SourcePathology"] | None = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
     *,
     amendment_rops: tuple[ResolvedOp, ...] = (),
     path_hint: tuple[tuple[str, str], ...] | None = None,
@@ -9848,7 +9848,7 @@ def emit_landed_exact_timeline_ops(
     source_title: str,
     amendment_issue_date: dt.date | None,
     amendment_effective_date: dt.date | None,
-    source_pathologies_out: list["SourcePathology"] | None = None,
+    source_pathologies_out: list[SourcePathology] | None = None,
     *,
     path_hint: tuple[tuple[str, str], ...] | None = None,
     skip_op_ids: frozenset[str] = frozenset(),
@@ -11342,7 +11342,8 @@ def _exact_export_evidence_failure_reason(
         ):
             return "exact_ancestor_recovery_projection_account_invalid"
         if not root_level_scope_fallback and semantic_recovery_rules:
-            assert recovery_kind is not None
+            if recovery_kind is None:
+                raise AssertionError("invariant violated: recovery_kind is not None")
             semantic_reason = (
                 sparse_omission_item_merge_projection_failure_reason(
                     rop,

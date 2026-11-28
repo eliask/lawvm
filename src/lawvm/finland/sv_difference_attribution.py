@@ -859,8 +859,8 @@ def _coerce_event(event: Mapping[str, object] | SemanticDiffEvent) -> SemanticDi
     raise TypeError("Swedish attribution events must be typed semantic events or mappings")
 
 
-def _cause_from_terminal(status: str) -> SvDifferenceCause | None:
-    normalized = status.strip()
+def _cause_from_terminal(terminal_status: str) -> SvDifferenceCause | None:
+    normalized = terminal_status.strip()
     if not normalized:
         return None
     # Terminal statuses are emitted by the typed FI→SV account.  The
@@ -907,16 +907,16 @@ def _cause_from_terminal(status: str) -> SvDifferenceCause | None:
 
 
 def _cause_from_commensurability(
-    status: OracleCommensurabilityStatus | None,
+    commensurability_status: OracleCommensurabilityStatus | None,
 ) -> SvDifferenceCause | None:
-    if status is None:
+    if commensurability_status is None:
         return None
     return {
         OracleCommensurabilityStatus.SV_ORACLE_OLDER: SvDifferenceCause.SV_ORACLE_OLDER,
         OracleCommensurabilityStatus.SV_ORACLE_NEWER: SvDifferenceCause.SV_ORACLE_NEWER,
         OracleCommensurabilityStatus.KEEPER_VERSION_SKEW: SvDifferenceCause.SV_KEEPER_CORRECTION,
         OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE: SvDifferenceCause.SV_ORACLE_NONCOMMENSURATE,
-    }.get(status)
+    }.get(commensurability_status)
 
 
 def _has_effect_after_oracle_cutoff(evidence: SvDifferenceEvidence) -> bool:

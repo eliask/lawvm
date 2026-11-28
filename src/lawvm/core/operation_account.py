@@ -320,7 +320,7 @@ class ObservedFootprint:
     rule_id: ClassVar[str] = OPERATION_FOOTPRINT_RULE_ID
 
     @classmethod
-    def from_audit(cls, audit: ObservedWriteAudit) -> "ObservedFootprint":  # pep649-forward-ref: runtime-name / icontract
+    def from_audit(cls, audit: ObservedWriteAudit) -> ObservedFootprint:
         if type(audit) is not ObservedWriteAudit:
             raise TypeError("audit must be exactly ObservedWriteAudit")
         return cls(
@@ -330,7 +330,7 @@ class ObservedFootprint:
         )
 
     @classmethod
-    def from_receipt(cls, receipt: WriteReceipt) -> "ObservedFootprint":  # pep649-forward-ref: runtime-name / icontract
+    def from_receipt(cls, receipt: WriteReceipt) -> ObservedFootprint:
         if type(receipt) is not WriteReceipt:
             raise TypeError("receipt must be exactly WriteReceipt")
         return cls(changed_paths=receipt.declared_footprint, source="receipt")

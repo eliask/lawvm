@@ -1208,6 +1208,7 @@ def probe_se_public_source_status(sfs_id: str) -> dict[str, Any]:
     if doc_status_code == 200:
         parsed_pdf_url = parse_se_official_pdf_url(doc_body, doc_url) or ""
         doc_status = "pdf_link" if parsed_pdf_url else "html_no_pdf_link"
+    # lawvm-regex: diagnostic classifies a blocked probe body into the public-source status label shown by sweden CLI reports only
     elif doc_status_code == 403 and _CLOUDFLARE_BLOCK_RE.search(doc_body):
         doc_status = "cloudflare_blocked"
     elif doc_status_code == 404:
@@ -1230,6 +1231,7 @@ def probe_se_public_source_status(sfs_id: str) -> dict[str, Any]:
         if status_code == 404:
             pdf_status = "not_found"
             continue
+        # lawvm-regex: diagnostic classifies a blocked probe body into the public-source status label shown by sweden CLI reports only
         if status_code == 403 and _CLOUDFLARE_BLOCK_RE.search(body):
             pdf_status = "cloudflare_blocked"
             continue

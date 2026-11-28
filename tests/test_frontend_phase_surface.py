@@ -378,7 +378,7 @@ def _capability_profile(
 
 def test_capability_profile_registry_is_passive_and_permutation_stable() -> None:
     profile = _capability_profile()
-    registry = CapabilityProfileRegistry((profile,))
+    registry = CapabilityProfileRegistry(profiles=(profile,))
     assert profile.replay_authorized is False
     assert profile.authorizes_mutation is False
     assert registry.replay_authorized is False
@@ -389,8 +389,8 @@ def test_capability_profile_registry_is_passive_and_permutation_stable() -> None
     assert canonical_json_bytes(registry.to_canonical_dict())
 
     second = replace(profile, capability_profile_id="uk.effect-account.v1")
-    forward = CapabilityProfileRegistry((profile, second))
-    reverse = CapabilityProfileRegistry((second, profile))
+    forward = CapabilityProfileRegistry(profiles=(profile, second))
+    reverse = CapabilityProfileRegistry(profiles=(second, profile))
     assert forward.registry_root == reverse.registry_root
     assert forward.to_canonical_dict() == reverse.to_canonical_dict()
     object.__setattr__(profile, "profile_root", "sha256:" + "b" * 64)
@@ -401,7 +401,7 @@ def test_capability_profile_registry_is_passive_and_permutation_stable() -> None
 def test_capability_profile_registry_rejects_ambiguous_or_authorizing_shapes() -> None:
     profile = _capability_profile()
     with pytest.raises(CapabilityRegistryError, match="duplicate capability profile key"):
-        CapabilityProfileRegistry((profile, profile))
+        CapabilityProfileRegistry(profiles=(profile, profile))
     with pytest.raises(CapabilityRegistryError, match="support_manifest_root"):
         replace(profile, support_manifest_root=None)
     with pytest.raises(CapabilityRegistryError, match="qualification artifact"):
@@ -411,7 +411,7 @@ def test_capability_profile_registry_rejects_ambiguous_or_authorizing_shapes() -
     with pytest.raises(CapabilityRegistryError, match="duplicates"):
         replace(profile, source_languages=("fin", "fin"))
     with pytest.raises(CapabilityRegistryError, match="at least one profile"):
-        CapabilityProfileRegistry((), registry_scope="complete")
+        CapabilityProfileRegistry(profiles=(), registry_scope="complete")
 
 
 def test_capability_profile_registry_keeps_unchecked_profile_explicit() -> None:

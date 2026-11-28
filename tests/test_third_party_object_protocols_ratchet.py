@@ -8,6 +8,7 @@ core+substrate; parse_failure / unknown_kind. Shrink-only bank: lxml import +
 ``etree._Element`` annotations on ``xml_parse.py`` and ``akn_projection.py``.
 """
 
+import functools
 import argparse
 import json
 from pathlib import Path
@@ -29,7 +30,17 @@ from scripts.inventory_third_party_object_protocols import (
     site_multiplicities,
 )
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_third_party_object_protocols_ratchet")
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@functools.cache
+def _cached_scan_tree(repo_root: Path):
+    """Run the full-tree scan once per test module."""
+    return scan_tree(repo_root)
+
 _BASELINE_PATH = _REPO_ROOT / "tests/data/third_party_object_protocols_baseline.json"
 
 
@@ -43,7 +54,7 @@ class TestThirdPartyObjectProtocolsCurtain:
         )
 
     def test_no_hard_zero_residuals(self) -> None:
-        _hits, residuals = scan_tree(_REPO_ROOT)
+        _hits, residuals = _cached_scan_tree(_REPO_ROOT)
         hard = hard_zero_residuals(residuals)
         assert hard == [], (
             "Hard-zero residuals must be empty. Found:\n"
@@ -51,7 +62,7 @@ class TestThirdPartyObjectProtocolsCurtain:
         )
 
     def test_no_hard_zero_hits(self) -> None:
-        hits, _residuals = scan_tree(_REPO_ROOT)
+        hits, _residuals = _cached_scan_tree(_REPO_ROOT)
         hard = hard_zero_hits(hits)
         assert hard == [], (
             "Hard-zero third-party protocol sites:\n"
@@ -64,13 +75,13 @@ class TestThirdPartyObjectProtocolsCurtain:
             "`uv run python scripts/inventory_third_party_object_protocols.py "
             "--update-baseline`."
         )
-        hits, residuals = scan_tree(_REPO_ROOT)
+        hits, residuals = _cached_scan_tree(_REPO_ROOT)
         baseline = load_baseline(_BASELINE_PATH)
         evaluate_against_baseline(hits, residuals, baseline)
         assert len(bankable_site_keys(hits)) >= 2
 
     def test_baseline_only_shrinks(self) -> None:
-        hits, _residuals = scan_tree(_REPO_ROOT)
+        hits, _residuals = _cached_scan_tree(_REPO_ROOT)
         baseline = load_baseline(_BASELINE_PATH)
         current = set(bankable_site_keys(hits))
         banked_raw = baseline.get("banked_sites", [])
@@ -83,7 +94,7 @@ class TestThirdPartyObjectProtocolsCurtain:
         )
 
     def test_production_lxml_confined_to_allowlist(self) -> None:
-        hits, _ = scan_tree(_REPO_ROOT)
+        hits, _ = _cached_scan_tree(_REPO_ROOT)
         paths = {h.path for h in hits}
         assert paths <= LXML_BOUNDARY_MODULES
 
@@ -289,7 +300,7 @@ class TestThirdPartyObjectProtocolsCurtain:
 
 
 def _update_baseline() -> None:
-    hits, residuals = scan_tree(_REPO_ROOT)
+    hits, residuals = _cached_scan_tree(_REPO_ROOT)
     assert residuals == [], residuals
     payload = baseline_payload(hits)
     _BASELINE_PATH.write_text(

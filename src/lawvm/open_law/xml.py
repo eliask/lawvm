@@ -1,10 +1,10 @@
 """Open Law XML to LawVM IR conversion."""
 
-import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 
 from lawvm.core.ir import IRNode
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
 
 OPEN_LAW_LIBRARY_NS = "https://open.law/schemas/library"
@@ -12,7 +12,7 @@ OPEN_LAW_CODIFY_NS = "https://open.law/schemas/codify"
 
 _STRUCTURAL_TAGS = frozenset({"document", "container", "section", "para", "text", "heading", "annotations", "annotation"})
 _SKIPPED_INLINE_TAGS = frozenset({"prefix", "num"})
-_WHITESPACE_RE = re.compile(r"\s+")
+_WHITESPACE_RE = compile_classifier_regex(r"\s+", classifier_id="open_law.xml.whitespace", enable_prefilter=False)
 
 def parse_open_law_xml(xml_text: str) -> IRNode:
     """Parse Open Law XML into a LawVM ``IRNode`` tree.

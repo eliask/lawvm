@@ -486,7 +486,7 @@ def _emit_token(raw: str, out: list[Token], char_offset: int = -1) -> None:
 
 
 def witness_char_span(
-    witness: "ParseWitness",
+    witness: ParseWitness,
     tokens: "list[Token]",
 ) -> "tuple[int, int] | None":
     """Convert a ParseWitness token-index span to a character span.

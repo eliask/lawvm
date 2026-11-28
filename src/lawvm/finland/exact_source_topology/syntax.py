@@ -48,7 +48,7 @@ class FinlandFrozenSyntaxUnit:
     attributes: tuple[tuple[str, str], ...]
     text: str | None
     tail: str | None
-    children: tuple["FinlandFrozenSyntaxUnit", ...]
+    children: tuple[FinlandFrozenSyntaxUnit, ...]
     source_path: str
     document_order_index: int
 

@@ -2441,10 +2441,10 @@ def _scan_separate_commencement_witness_index(
                 and b"tulee voimaan" not in xml_bytes
             )
             or (
-                # lawvm-regex: prefilter source-byte witness guard; typed
-                # extraction owns the fact.  Keep the broad locator here so
-                # target-instrument-version clauses (which are not always
-                # parenthesized) remain in the index.
+                # Keep the broad locator so target-instrument-version clauses
+                # (which are not always parenthesized) remain in the index;
+                # typed extraction owns the fact.
+                # lawvm-regex: prefilter source-byte locator; a miss skips the source, a hit runs typed extraction
                 _STATUTE_ID_BYTES_RE.search(xml_bytes) is None
             )
         ):
@@ -2603,6 +2603,7 @@ def _separate_commencement_witness_index_for_targets(
                     break
             if not has_target_citation:
                 continue
+        # lawvm-regex: prefilter finite target-literal presence; a miss skips the source, a hit runs the structural extractor
         elif target_citation_pattern.search(xml_bytes) is None:
             continue
         # Check the rare target citation before the broad commencement phrases.
@@ -4275,31 +4276,24 @@ def _infer_expiry_date_from_temporary_payload_text(text: str) -> dt.date | None:
 
     years: list[int] = []
 
-    # lawvm-regex: owning_parser V-expiry tax-year-window expiry inference (plural "Vuosilta … verotuksissa")
-    for plural in re.finditer(
-        r"\bVuosilta\s+(\d{4})(?:\s*(?:ja|sekä|\u2013|-)\s*(\d{4}))?\s+toimitettavissa\s+verotuksissa\b",
+    # The three alternatives start ``Vuosilta``, ``Vuodelta`` and ``Vuoden``, and
+    # no alternative's match text contains another's start, so one pass finds
+    # exactly the matches three passes would; only ``max(years)`` is consumed.
+    # lawvm-regex: owning_parser V-expiry tax-year-window expiry inference (plural "Vuosilta … verotuksissa", singular "Vuodelta … verotuksessa", current-year "Vuoden … verotuksessa")
+    for window in re.finditer(
+        r"\b(?:"
+        r"Vuosilta\s+(?P<plural_first>\d{4})(?:\s*(?:ja|sekä|\u2013|-)\s*(?P<plural_second>\d{4}))?\s+toimitettavissa\s+verotuksissa"
+        r"|Vuodelta\s+(?P<singular>\d{4})\s+toimitettavassa\s+verotuksessa"
+        r"|Vuoden\s+(?P<current>\d{4})\s+verotuksessa"
+        r")\b",
         normalized,
         flags=re.IGNORECASE,
     ):
-        years.append(int(plural.group(1)))
-        if plural.group(2):
-            years.append(int(plural.group(2)))
-
-    # lawvm-regex: owning_parser V-expiry tax-year-window expiry inference (singular "Vuodelta … verotuksessa")
-    for singular in re.finditer(
-        r"\bVuodelta\s+(\d{4})\s+toimitettavassa\s+verotuksessa\b",
-        normalized,
-        flags=re.IGNORECASE,
-    ):
-        years.append(int(singular.group(1)))
-
-    # lawvm-regex: owning_parser V-expiry tax-year-window expiry inference (current-year "Vuoden … verotuksessa")
-    for current_year in re.finditer(
-        r"\bVuoden\s+(\d{4})\s+verotuksessa\b",
-        normalized,
-        flags=re.IGNORECASE,
-    ):
-        years.append(int(current_year.group(1)))
+        years.extend(
+            int(year)
+            for year in window.group("plural_first", "plural_second", "singular", "current")
+            if year
+        )
 
     if not years:
         return None

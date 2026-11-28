@@ -20,9 +20,9 @@ from lawvm.core.expression_policy import (
     evaluate_requirements,
 )
 
-_DE = LanguageTag("de")
-_FR = LanguageTag("fr")
-_IT = LanguageTag("it")
+_DE = LanguageTag(value="de")
+_FR = LanguageTag(value="fr")
+_IT = LanguageTag(value="it")
 _CH_ALL = frozenset({_DE, _FR, _IT})
 _FROM = _dt.date(1848, 1, 1)
 
@@ -49,8 +49,8 @@ SWITZERLAND_EXPRESSION_RULES: tuple[ExpressionRequirementRule, ...] = (
         requirement_effect=RequirementEffect.REQUIRE.value,
         languages=_CH_ALL,
         match_predicates=(
-            WorkKindPredicate("official_compilation"),
-            EffectiveWithinPredicate(_FROM, None),
+            WorkKindPredicate(value="official_compilation"),
+            EffectiveWithinPredicate(valid_from=_FROM, valid_until=None),
         ),
         authority_citations=(
             _citation(
@@ -70,8 +70,8 @@ SWITZERLAND_EXPRESSION_RULES: tuple[ExpressionRequirementRule, ...] = (
         requirement_effect=RequirementEffect.REQUIRE.value,
         languages=_CH_ALL,
         match_predicates=(
-            WorkKindPredicate("classified_compilation"),
-            EffectiveWithinPredicate(_FROM, None),
+            WorkKindPredicate(value="classified_compilation"),
+            EffectiveWithinPredicate(valid_from=_FROM, valid_until=None),
         ),
         authority_citations=(
             _citation(

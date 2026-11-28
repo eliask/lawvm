@@ -58,7 +58,7 @@ class SemanticEventAccount:
     rule_id: str = SEMANTIC_EVENT_ACCOUNT_RULE_ID
 
     @classmethod
-    def from_event(cls, event: SemanticDiffEvent) -> "SemanticEventAccount":  # pep649-forward-ref: runtime-name / icontract
+    def from_event(cls, event: SemanticDiffEvent) -> SemanticEventAccount:
         """Measure a typed event through the shared CTSF text waist."""
 
         if type(event) is not SemanticDiffEvent:

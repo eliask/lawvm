@@ -24,11 +24,15 @@ _PHASE_REPLAY_GATE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
 PHASE_REPLAY_GATE_DETAIL_RULE_ID = "phase_replay_gate.detail_mapping"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PhaseReplayGateEvaluation:
-    """Result of checking a phase-local gate against one claim/frontier."""
+    """Result of checking a phase-local gate against one claim/frontier.
 
-    effect_execution_authorization: bool
+    ``assessment_verdict`` is ``SATISFIED`` or ``UNSATISFIED``; like every
+    assessment it is a prerequisite, not a mutation permit.
+    """
+
+    assessment_verdict: AssessmentVerdict
     reason_code: str
     missing_proofs: tuple[str, ...] = ()
     blocked_proofs: tuple[str, ...] = ()
@@ -148,33 +152,36 @@ class PhaseLocalReplayGate:
         """Return whether this gate authorizes replay for exactly this claim."""
 
         if claim_id != self.claim_id:
-            return PhaseReplayGateEvaluation(False, "rejected_phase_replay_gate_claim_mismatch")
+            return PhaseReplayGateEvaluation(assessment_verdict=AssessmentVerdict.UNSATISFIED, reason_code="rejected_phase_replay_gate_claim_mismatch")
         if claim_kind != self.claim_kind:
-            return PhaseReplayGateEvaluation(False, "rejected_phase_replay_gate_kind_mismatch")
+            return PhaseReplayGateEvaluation(assessment_verdict=AssessmentVerdict.UNSATISFIED, reason_code="rejected_phase_replay_gate_kind_mismatch")
         if frontier_ref != self.frontier_ref:
-            return PhaseReplayGateEvaluation(False, "rejected_phase_replay_gate_frontier_mismatch")
+            return PhaseReplayGateEvaluation(assessment_verdict=AssessmentVerdict.UNSATISFIED, reason_code="rejected_phase_replay_gate_frontier_mismatch")
         if not self.executable:
-            return PhaseReplayGateEvaluation(False, "rejected_phase_replay_gate_non_executable")
+            return PhaseReplayGateEvaluation(assessment_verdict=AssessmentVerdict.UNSATISFIED, reason_code="rejected_phase_replay_gate_non_executable")
         if self.forbidden_present:
             return PhaseReplayGateEvaluation(
-                False,
-                "rejected_phase_replay_gate_forbidden_present",
+                assessment_verdict=AssessmentVerdict.UNSATISFIED,
+                reason_code="rejected_phase_replay_gate_forbidden_present",
                 forbidden_present=self.forbidden_present,
             )
         if self.blocked_proofs:
             return PhaseReplayGateEvaluation(
-                False,
-                "rejected_phase_replay_gate_blocked_proofs",
+                assessment_verdict=AssessmentVerdict.UNSATISFIED,
+                reason_code="rejected_phase_replay_gate_blocked_proofs",
                 blocked_proofs=self.blocked_proofs,
             )
         missing = self.missing_proofs
         if missing:
             return PhaseReplayGateEvaluation(
-                False,
-                "rejected_phase_replay_gate_missing_proofs",
+                assessment_verdict=AssessmentVerdict.UNSATISFIED,
+                reason_code="rejected_phase_replay_gate_missing_proofs",
                 missing_proofs=missing,
             )
-        return PhaseReplayGateEvaluation(True, "phase_replay_gate_authorized")
+        return PhaseReplayGateEvaluation(
+            assessment_verdict=AssessmentVerdict.SATISFIED,
+            reason_code="phase_replay_gate_authorized",
+        )
 
     def to_execution_authorization(self) -> ExecutionAuthorization:
         """Project the gate into the shared non-granting assessment surface."""

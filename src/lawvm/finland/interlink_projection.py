@@ -204,7 +204,7 @@ def project_fi_interlinks_for_statute(
             blocking=True,
         )
         return FiProjectionResult(
-            FilterResult(),
+            filter_result=FilterResult(),
             residuals=(absent,),
             coverage=_build_projection_coverage(
                 unit="projection_rows",
@@ -311,7 +311,7 @@ def project_fi_interlinks_for_statute(
         for diagnostic in diagnostics
     )
     return FiProjectionResult(
-        FilterResult(accepted_items=tuple(rows)),
+        filter_result=FilterResult(accepted_items=tuple(rows)),
         residuals=residuals,
         coverage=_build_projection_coverage(
             unit="projection_rows",
@@ -356,7 +356,7 @@ def project_fi_surface_overlays_for_statute(
             blocking=True,
         )
         return FiProjectionResult(
-            FilterResult(),
+            filter_result=FilterResult(),
             residuals=(absent,),
             coverage=_build_projection_coverage(
                 unit="overlay_rows",
@@ -369,7 +369,7 @@ def project_fi_surface_overlays_for_statute(
     graph = build_legal_surface_graph(xml_bytes, statute_id)
     rows = graph_to_overlay_rows(graph)
     return FiProjectionResult(
-        FilterResult(accepted_items=tuple(rows)),
+        filter_result=FilterResult(accepted_items=tuple(rows)),
         coverage=_build_projection_coverage(
             unit="overlay_rows",
             rows=rows,

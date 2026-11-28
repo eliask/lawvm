@@ -75,7 +75,7 @@ class ReplayConservationError(ValueError):
     """An :class:`EffectLedger` violated the effect-conservation invariant."""
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class EffectReceipt:
     """The accounting record for ONE source effect's replay disposition.
 

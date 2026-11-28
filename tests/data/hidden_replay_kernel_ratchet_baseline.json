@@ -1,16 +1,13 @@
 {
   "_doc": "Monotone hidden-replay-kernel-in-a-frontend ratchet baseline (audit row XJUR-02, §2.3 boundary). Counts, per frontend file, two signals that a frontend grew a replay kernel for a problem core owns: (1) parallel_mutable_ir_shadow — a non-frozen @dataclass mirroring core IRNode (children + attrs/text), the substrate of an in-place edit kernel; (2) frontend_pit_materialization — a materialize_*/*_to_pit/compile_timelines/fold_timeline function that does NOT delegate to a core PIT/timeline entry (materialize_pit[_ex] / compile_timelines[_ex]) nor a core tree_ops mutator (replace_at / remove_at / insert_sorted …). The baseline is the ACTUAL current state (this row had zero prior coverage): existing debt is recorded per-file with a reason in `_findings`, NOT failed/refactored — the gate makes the §2.3 boundary visible and prevents NEW kernels. Per-file counts may only fall, never rise; a fall must be committed (regenerate with `uv run python scripts/inventory_architecture_smells.py --ratchet hidden_kernel --update-baseline`). See tests/test_hidden_replay_kernel_ratchet.py.",
   "_findings": {
-    "src/lawvm/estonia/replay.py": "One frontend_pit_materialization: replay_ee_to_pit rebinds result.replayed to an IRStatute whose body is the statute already returned by require_materialized_statute. compile_timelines_ex and materialize_pit_ex run in the sibling compile_and_materialize_ee_checked_history, so the same-function delegation scan does not see them. Recorded debt is that post-materialization statute rebind, not a second date-filtered tree.",
     "src/lawvm/sweden/grafter.py": "One remaining, benign parallel_mutable_ir_shadow: `_SEMutableNode` is a parse-time scratch builder used only during forward source parsing (`parse_se_statute` builds a fresh tree then `.to_irnode()`); it does not replay LegalOperations over itself. The former frontend PIT materializer delegates to the shared core restriction-materialization waist."
   },
   "kind_counts": {
-    "frontend_pit_materialization": 1,
     "parallel_mutable_ir_shadow": 1
   },
   "signal_counts": {
-    "src/lawvm/estonia/replay.py": 1,
     "src/lawvm/sweden/grafter.py": 1
   },
-  "total_signals": 2
+  "total_signals": 1
 }

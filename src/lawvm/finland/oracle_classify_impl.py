@@ -15,6 +15,7 @@ Usage:
 import concurrent.futures
 import contextlib
 import csv
+import functools
 import io
 import json
 import sqlite3
@@ -404,6 +405,19 @@ def _section_label_text_from_key(section_key: str) -> str:
     return f"{spaced} §".strip()
 
 
+@functools.lru_cache(maxsize=1024)
+def _empty_body_origin_backreference_pattern(section_label: str, citation: str) -> re.Pattern[str]:
+    """Compile the ``<section> laissa <citation>`` back-reference matcher once per label/citation."""
+    return compile_classifier_regex(
+        rf"{re.escape(section_label)}\s+"
+        rf"(?:laissa|asetuksessa|päätöksessä)\s+"
+        rf"{re.escape(citation)}\b",
+        re.IGNORECASE,
+        classifier_id="finland.oracle_classify_impl.empty_body_origin_backreference_pattern",
+        enable_prefilter=False,
+    )
+
+
 def _blame_section_points_to_empty_body_origin(
     blame_source: str,
     section_key: str,
@@ -432,13 +446,7 @@ def _blame_section_points_to_empty_body_origin(
         if not src_year or not src_number:
             continue
         citation = f"{int(src_number)}/{src_year}"
-        pattern = re.compile(
-            rf"{re.escape(section_label)}\s+"
-            rf"(?:laissa|asetuksessa|päätöksessä)\s+"
-            rf"{re.escape(citation)}\b",
-            re.IGNORECASE,
-        )
-        if pattern.search(source_text):
+        if _empty_body_origin_backreference_pattern(section_label, citation).search(source_text):
             return True
     return False
 

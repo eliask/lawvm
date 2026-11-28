@@ -23,12 +23,16 @@ The residue sites (currently in ``tools/`` + evidence, passing raw rows via the
 ``Mapping`` overload) are fenced, not hidden: a NEW raw-dict authority crossing
 anywhere under ``src/lawvm`` fails CI.
 """
+import functools
 import importlib.util
 import json
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_authority_boundary_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_architecture_smells.py"
@@ -45,6 +49,12 @@ def _load_inventory_module() -> Any:
 
 
 _INV = _load_inventory_module()
+
+
+@functools.cache
+def _live_state() -> dict[str, Any]:
+    """One full-tree scan per test module; the tests only read it."""
+    return _INV.scan_authority_boundary_ratchet(_REPO_ROOT)
 
 
 def _load_baseline() -> dict[str, Any]:
@@ -65,7 +75,7 @@ def _load_baseline() -> dict[str, Any]:
 class TestAuthorityBoundaryRatchet:
     def test_no_new_untyped_authority_crossing(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_authority_boundary_ratchet(_REPO_ROOT)
+        state = _live_state()
         baseline_counts: dict[str, int] = baseline["untyped_counts"]
         current_counts: dict[str, int] = state["untyped_counts"]
 
@@ -95,7 +105,7 @@ class TestAuthorityBoundaryRatchet:
         """If any committed UNTYPED count is now achievable lower, the baseline MUST
         be re-committed at the lower value (the ratchet is permanent)."""
         baseline = _load_baseline()
-        state = _INV.scan_authority_boundary_ratchet(_REPO_ROOT)
+        state = _live_state()
         baseline_counts: dict[str, int] = baseline["untyped_counts"]
         current_counts: dict[str, int] = state["untyped_counts"]
 
@@ -124,7 +134,7 @@ class TestAuthorityBoundaryRatchet:
         """The committed total must be the sum of the per-file counts and must be an
         upper bound on the current total (defence in depth)."""
         baseline = _load_baseline()
-        state = _INV.scan_authority_boundary_ratchet(_REPO_ROOT)
+        state = _live_state()
         assert baseline["total_untyped"] == sum(
             baseline["untyped_counts"].values()
         ), "Baseline total_untyped is inconsistent with its per-file counts."
@@ -136,7 +146,7 @@ class TestAuthorityBoundaryRatchet:
     def test_predicate_call_sites_are_actually_present(self) -> None:
         """Liveness: the scan must observe real call sites (typed + untyped). If
         this drops to zero the scan stopped seeing the predicate (a false-green)."""
-        state = _INV.scan_authority_boundary_ratchet(_REPO_ROOT)
+        state = _live_state()
         assert state["total_untyped"] + state["total_typed"] > 0, (
             "No is_blocking_compile_record call sites found at all — the scan is "
             "blind; the ratchet would be vacuously green."

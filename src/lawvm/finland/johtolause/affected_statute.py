@@ -293,7 +293,8 @@ def parse_affected_statute_head(johto: str) -> AffectedStatuteHead | None:
         num = match.group("num")
         cite_year = match.group("cite_year")
     else:
-        assert title_date_match is not None
+        if title_date_match is None:
+            raise AssertionError("invariant violated: title_date_match is not None")
         title = re.sub(r"\s+", " ", title_date_match.group("title") or "").strip()
         title = re.sub(
             r"^(?:eduskunnan päätöksen mukaisesti\s+)?"

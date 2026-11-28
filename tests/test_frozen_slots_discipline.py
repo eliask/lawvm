@@ -37,6 +37,7 @@ monotone debt baseline
 
 import ast
 import dataclasses
+import functools
 import json
 import pathlib
 import re
@@ -53,19 +54,31 @@ from lawvm.core.ir import (
 )
 from lawvm.core.semantic_types import IRNodeKind
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_frozen_slots_discipline")
+
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+@functools.cache
+def _repo_python_sources() -> tuple[tuple[pathlib.Path, str], ...]:
+    """Repo-relative path and text of every tracked-style ``*.py``, read once."""
+    skip_roots = {"subprojects", ".venv", "data", "notes_internal", "__pycache__"}
+    out: list[tuple[pathlib.Path, str]] = []
+    for path in sorted(_REPO_ROOT.rglob("*.py")):
+        rel = path.relative_to(_REPO_ROOT)
+        if any(part in skip_roots or part.startswith(".") for part in rel.parts):
+            continue
+        out.append((rel, path.read_text(encoding="utf-8")))
+    return tuple(out)
 
 
 def test_repo_uses_stdlib_override_on_the_python314_floor() -> None:
     """Tracked Python must not carry a compatibility import for ``override``."""
 
     offenders: list[str] = []
-    skip_roots = {"subprojects", ".venv", "data", "notes_internal", "__pycache__"}
-    for path in sorted(_REPO_ROOT.rglob("*.py")):
-        rel = path.relative_to(_REPO_ROOT)
-        if any(part in skip_roots or part.startswith(".") for part in rel.parts):
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for rel, text in _repo_python_sources():
+        tree = ast.parse(text, filename=str(_REPO_ROOT / rel))
         for node in tree.body:
             if not isinstance(node, ast.ImportFrom) or node.module != "typing_extensions":
                 continue
@@ -96,14 +109,8 @@ def test_repo_does_not_use_pep563_future_annotations_on_the_python314_floor() ->
     """Tracked Python uses PEP 649 deferred annotations, not PEP 563 stringification."""
 
     offenders: list[str] = []
-    skip_roots = {"subprojects", ".venv", "data", "notes_internal", "__pycache__"}
-    for path in sorted(_REPO_ROOT.rglob("*.py")):
-        rel = path.relative_to(_REPO_ROOT)
-        if any(part in skip_roots or part.startswith(".") for part in rel.parts):
-            continue
-        hits = scan_future_annotations_imports(
-            path.read_text(encoding="utf-8"), rel_path=str(rel)
-        )
+    for rel, text in _repo_python_sources():
+        hits = scan_future_annotations_imports(text, rel_path=str(rel))
         offenders.extend(path for path, _lineno in hits)
 
     assert offenders == []
@@ -395,6 +402,12 @@ def scan_core_dataclass_records(repo_root: pathlib.Path) -> list[CoreDataclassRe
     return records
 
 
+@functools.cache
+def _live_core_records() -> list[CoreDataclassRecord]:
+    """Live-tree dataclass scan, computed once per module and only read."""
+    return scan_core_dataclass_records(_REPO_ROOT)
+
+
 def compute_core_frozen_slots_debt(
     records: list[CoreDataclassRecord],
 ) -> dict[str, CoreDebtEntry]:
@@ -540,7 +553,7 @@ class TestCoreDataclassFrozenSlotsCurtain:
         allowed_raw = cast(dict[str, Any], baseline["debt_by_class"])
         assert isinstance(allowed_raw, dict)
         allowed = {str(k): v for k, v in allowed_raw.items()}
-        current = compute_core_frozen_slots_debt(scan_core_dataclass_records(_REPO_ROOT))
+        current = compute_core_frozen_slots_debt(_live_core_records())
         new_keys = sorted(set(current) - set(allowed))
         if new_keys:
             lines = [
@@ -562,7 +575,7 @@ class TestCoreDataclassFrozenSlotsCurtain:
         allowed_raw = cast(dict[str, Any], baseline["debt_by_class"])
         assert isinstance(allowed_raw, dict)
         allowed = {str(k): v for k, v in allowed_raw.items()}
-        current = compute_core_frozen_slots_debt(scan_core_dataclass_records(_REPO_ROOT))
+        current = compute_core_frozen_slots_debt(_live_core_records())
         removed = sorted(set(allowed) - set(current))
         if removed:
             lines = [f"  {key} (was in baseline)" for key in removed]

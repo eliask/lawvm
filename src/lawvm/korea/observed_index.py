@@ -79,7 +79,7 @@ class KoreanObservedRevision:
         archive_digest: str,
         release_tag: str,
         release_published_at: str,
-    ) -> "KoreanObservedRevision":
+    ) -> KoreanObservedRevision:
         finding_counts = tuple(sorted(Counter(finding.code for finding in state.findings).items()))
         return cls(
             locator=state.source_locator,

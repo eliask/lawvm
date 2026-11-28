@@ -2555,18 +2555,18 @@ def _replay_case_receipt(
                 checkpoint_agreement=False,
             )
     if checkpoint_agreement is False:
-        status: Literal["checkpoint_mismatch", "partial", "blocked"] = (
+        case_status: Literal["checkpoint_mismatch", "partial", "blocked"] = (
             "checkpoint_mismatch"
         )
     elif source_replay_valid and replay_applied and not residuals:
-        status = "clean"
+        case_status = "clean"
     elif replay_applied:
-        status = "partial"
+        case_status = "partial"
     else:
-        status = "blocked"
+        case_status = "blocked"
     return JPReplayCaseReceipt(
         case=case,
-        status=status,
+        status=case_status,
         residual_kinds=residuals,
         detail=str(payload.get("terminal_status", "")),
         replay_applied=replay_applied,

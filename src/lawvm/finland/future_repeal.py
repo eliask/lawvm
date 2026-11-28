@@ -15,7 +15,7 @@ class RepealTargetRef:
     target_chapter: str | None = None
 
     @classmethod
-    def section(cls, target_norm: str, target_chapter: str | None = None) -> "RepealTargetRef":
+    def section(cls, target_norm: str, target_chapter: str | None = None) -> RepealTargetRef:
         return cls(
             target_unit_kind="section",
             target_norm=target_norm,
@@ -23,11 +23,11 @@ class RepealTargetRef:
         )
 
     @classmethod
-    def chapter(cls, target_norm: str) -> "RepealTargetRef":
+    def chapter(cls, target_norm: str) -> RepealTargetRef:
         return cls(target_unit_kind="chapter", target_norm=target_norm)
 
     @classmethod
-    def part(cls, target_norm: str) -> "RepealTargetRef":
+    def part(cls, target_norm: str) -> RepealTargetRef:
         return cls(target_unit_kind="part", target_norm=target_norm)
 
 

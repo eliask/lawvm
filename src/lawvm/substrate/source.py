@@ -397,7 +397,7 @@ class SourceContentId:
         return body
 
     @classmethod
-    def from_raw_witness_hash(cls, raw_witness_hash: str) -> "SourceContentId":
+    def from_raw_witness_hash(cls, raw_witness_hash: str) -> SourceContentId:
         return cls(raw_witness_hash=raw_witness_hash)
 
 
@@ -450,7 +450,7 @@ def bind_source_identity(
     return SourceIdentityBinding(axis=axis, identity=identity)
 
 
-def bind_logical_source(record: "SourceRecord") -> SourceIdentityBinding:
+def bind_logical_source(record: SourceRecord) -> SourceIdentityBinding:
     return bind_source_identity(
         axis=SourceIdentityAxis.LOGICAL_SOURCE,
         identity=record.source_record_id,
@@ -458,7 +458,7 @@ def bind_logical_source(record: "SourceRecord") -> SourceIdentityBinding:
 
 
 def bind_observed_occurrence(
-    manifestation: "SourceManifestation",
+    manifestation: SourceManifestation,
 ) -> SourceIdentityBinding:
     return bind_source_identity(
         axis=SourceIdentityAxis.OBSERVED_OCCURRENCE,
@@ -479,7 +479,7 @@ def bind_exact_byte_content(
     )
 
 
-def bind_extraction_revision(unit: "SourceUnit") -> SourceIdentityBinding:
+def bind_extraction_revision(unit: SourceUnit) -> SourceIdentityBinding:
     return bind_source_identity(
         axis=SourceIdentityAxis.EXTRACTION_REVISION,
         identity=unit.source_unit_id,

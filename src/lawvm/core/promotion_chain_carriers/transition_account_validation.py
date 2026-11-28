@@ -2881,8 +2881,8 @@ def _detach_range_migration(
 
 
 def _detach_execution_authorization(  # pep649-forward-ref: import cycle with execution_authorization
-    value: "ExecutionAuthorization | None",  # pep649-forward-ref: import cycle with execution_authorization
-) -> "ExecutionAuthorization | None":
+    value: ExecutionAuthorization | None,
+) -> ExecutionAuthorization | None:
     """Rebuild the evidence carrier without importing it at module load time."""
 
     if value is None:

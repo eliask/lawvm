@@ -176,7 +176,7 @@ def _extract_urls_from_xml(path: Path) -> dict[str, Any]:
             if isinstance(value, str) and value.startswith("http"):
                 urls.add(value)
         if el.text and "http" in el.text:
-            for token in re.findall(r"https?://[^\s<>\"]+", el.text):
+            for token in re.findall(r"https?://[^\s<>\"]+", el.text):  # lawvm-regex: diagnostic notice-URL census for the inspect-xml report; this function admits no legal operation
                 urls.add(token)
     doc_urls = sorted(url for url in urls if "/DOC_" in url)
     cellar_urls = sorted(url for url in urls if "/resource/cellar/" in url or "/resource/celex/" in url)
@@ -598,11 +598,11 @@ def summarize_payload_bytes(data: bytes, content_type: str = "", path_hint: str 
     text = data[:500_000].decode("utf-8", errors="replace")
     if "<html" in text.lower() or lowered_hint.endswith(".html") or lowered_hint.endswith(".xhtml"):
         summary["kind"] = "html"
-        title_match = re.search(r"<title[^>]*>(.*?)</title>", text, flags=re.IGNORECASE | re.DOTALL)
+        title_match = re.search(r"<title[^>]*>(.*?)</title>", text, flags=re.IGNORECASE | re.DOTALL)  # lawvm-regex: diagnostic payload-inspection summary; the title is report text and this function selects no legal operation
         summary["title"] = re.sub(r"\s+", " ", title_match.group(1)).strip() if title_match else ""
-        summary["article_mentions"] = len(re.findall(r">\s*Article\s+\d+", text, flags=re.IGNORECASE))
-        summary["recital_mentions"] = len(re.findall(r">\s*\(\d+\)\s*<", text))
-        summary["eu_doc_refs"] = len(re.findall(r"CELEX:", text))
+        summary["article_mentions"] = len(re.findall(r">\s*Article\s+\d+", text, flags=re.IGNORECASE))  # lawvm-regex: diagnostic mention count on the payload-inspection summary; it does not select a legal operation
+        summary["recital_mentions"] = len(re.findall(r">\s*\(\d+\)\s*<", text))  # lawvm-regex: diagnostic mention count on the payload-inspection summary; it does not select a legal operation
+        summary["eu_doc_refs"] = len(re.findall(r"CELEX:", text))  # lawvm-regex: diagnostic mention count on the payload-inspection summary; it does not select a legal operation
         return summary
     if text.lstrip().startswith("<"):
         summary["kind"] = "xml"

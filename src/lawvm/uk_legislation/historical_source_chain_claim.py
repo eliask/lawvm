@@ -19,6 +19,7 @@ retained as a typed rejection rather than widened into a guessed parent or a
 current/oracle projection.
 """
 
+import functools
 import hashlib
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -442,6 +443,16 @@ def _source_provision_number(provision: str) -> str:
     return match.group(1) if match is not None else ""
 
 
+@functools.lru_cache(maxsize=256)
+def _word_bounded_number_pattern(number: str) -> re.Pattern[str]:
+    """Compile the word-bounded provision-number matcher once per number."""
+    return compile_classifier_regex(
+        rf"\b{re.escape(number)}\b",
+        classifier_id="uk_legislation.historical_source_chain_claim.word_bounded_number_pattern",
+        enable_prefilter=False,
+    )
+
+
 def _validate_secondary_commencement_witness(
     claim: HistoricalSourceChainInsertionClaim,
     *,
@@ -509,7 +520,7 @@ def _validate_secondary_commencement_witness(
             {"source_year": source_year},
         )
     source_number = _source_provision_number(claim.source_provision)
-    if source_number and not re.search(rf"\b{re.escape(source_number)}\b", provision_text):
+    if source_number and not _word_bounded_number_pattern(source_number).search(provision_text):
         return (
             False,
             "delegated commencement provision does not name the affecting provision",

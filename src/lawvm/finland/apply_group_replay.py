@@ -82,7 +82,7 @@ class ApplyGroupSnapshotSinks:
     lo_ops_out: list[LegalOperation] | None = None
     source_pathologies_out: list["SourcePathology"] | None = None
     same_effective_target_partitions_out: list[
-        "SameEffectiveTargetPartition"
+        SameEffectiveTargetPartition
     ] = field(default_factory=list)
     member_emission_captures_out: list[FiAppliedMemberEmissionCapture] | None = None
 

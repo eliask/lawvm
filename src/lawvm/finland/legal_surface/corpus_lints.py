@@ -300,7 +300,8 @@ def _check_citation(
         return None
 
     # depth == 3: the path claims a kohta inside the (in-range) momentti.
-    assert path.subsection is not None and path.item is not None
+    if not (path.subsection is not None and path.item is not None):
+        raise AssertionError("invariant violated: path.subsection is not None and path.item is not None")
     if path.subsection in struct.unmodeled_kohta_subsections:
         # The momentti carries a <list>/<blockList>; kohdat may live as <item>
         # there, which this lint does not count ordinally → no finding (the

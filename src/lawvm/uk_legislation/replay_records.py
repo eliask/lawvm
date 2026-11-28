@@ -490,7 +490,8 @@ def append_unsupported_whole_act_prepare_filter_adjudication(
     disposition = UK_TOTALIZATION_TABLE.lookup(
         StructuralAction.META, FailureClass.UNSUPPORTED_ACTION
     )
-    assert isinstance(disposition, Reject)
+    if not isinstance(disposition, Reject):
+        raise AssertionError("invariant violated: isinstance(disposition, Reject)")
     return _append_uk_replay_adjudication(
         adjudications_out,
         kind=disposition.code,

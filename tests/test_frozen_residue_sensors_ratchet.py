@@ -12,12 +12,15 @@ files — the regex-ratchet scan set, source/lexer/owning-parser/diagnostic
 preclears excluded):
 
   * ``per_op_fstring_regex`` — an f-string is the PATTERN arg of a regex call
-    (``re.compile(f"...")`` / ``re.finditer(f"...", x)``). A per-op f-string-built
-    pattern bakes a value into the regex at call time (the per-op recompile smell);
-    it should be a module constant or built via ``compile_classifier_regex``.
+    inside a function body (``re.compile(f"...")`` / ``re.finditer(f"...", x)``).
+    A per-op f-string-built pattern bakes a value into the regex at call time (the
+    per-op recompile smell); it should be a module constant or built once per
+    value by a cached ``compile_classifier_regex`` builder. A call at module or
+    class scope runs once at import and is not counted.
   * ``multi_finditer_same_src`` — 2+ ``.finditer(<same-name>)`` over the SAME
-    searched-string name within one function scope (multi-pass scan over one
-    source → span-ownership smell).
+    searched-string name that can run in one call of a function (multi-pass scan
+    over one source → span-ownership smell). Alternative arms of one
+    ``if``/``match``, or an arm split off by an early ``return``, are one pass.
   * ``span_overlap_dedup`` — a function that both compares span endpoints
     (``.start``/``.end``/``.span``) AND keeps a ``seen``/``used``/``dedup`` set
     (the ad-hoc span-overlap-dedup shape that should be a typed coverage account).
@@ -26,11 +29,12 @@ preclears excluded):
 
 HONESTY (the generator's stopping rule)
 =======================================
-This is IMPL-at-frozen-baseline, NOT clean-at-0. The current tree carries 423
-occurrences of frozen structural debt (per_op_fstring_regex 283,
-multi_finditer_same_src 123, clause_boundary_dup 14, span_overlap_dedup 3).
-The committed monotone baseline is 366; the 57 pre-existing over-baseline
-occurrences are recorded in the expiring frontier fixture rather than hidden by
+This is IMPL-at-frozen-baseline, NOT clean-at-0. The current tree carries 264
+occurrences of frozen structural debt (per_op_fstring_regex 163,
+multi_finditer_same_src 85, clause_boundary_dup 13, span_overlap_dedup 3).
+The committed monotone baseline is 256; the 8 pre-existing over-baseline
+occurrences are recorded in the expiring frontier fixture, which names each
+remaining site and why it needs its parser owner, rather than hidden by
 raising that baseline. The ratchet's job is to FENCE both quantities: the baseline may
 only fall, and the reviewed frontier may not grow. Each category is a
 STRUCTURAL sensor (a shape), not a semantic proof — a near-duplicate clause
@@ -40,6 +44,7 @@ is "no NEW frozen-residue shape without a conscious baseline bump or an exact,
 expiring frontier review".
 """
 import ast
+import functools
 import importlib.util
 import json
 from datetime import date
@@ -47,6 +52,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_frozen_residue_sensors_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_parser_smells.py"
@@ -70,6 +78,12 @@ def _load_inventory_module() -> Any:
 
 
 _INV = _load_inventory_module()
+
+
+@functools.cache
+def _live_state() -> dict[str, Any]:
+    """One full-tree scan per test module; the tests only read it."""
+    return _INV.scan_frozen_residue_sensors(_REPO_ROOT)
 
 
 def _load_baseline() -> dict[str, Any]:
@@ -155,12 +169,12 @@ def _assert_within_reviewed_frontier(
 class TestFrozenResidueSensorsRatchet:
     def test_no_new_frozen_residue_site(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_frozen_residue_sensors(_REPO_ROOT)
+        state = _live_state()
         _assert_within_reviewed_frontier(baseline, state, _load_frontier())
 
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_frozen_residue_sensors(_REPO_ROOT)
+        state = _live_state()
         decreases: list[str] = []
         for cat in _CATEGORIES:
             base_files: dict[str, int] = baseline["category_counts"].get(cat, {})
@@ -197,14 +211,14 @@ class TestFrozenResidueSensorsRatchet:
         the strict enforcement is the adjacent reviewed-ceiling test.
         """
         baseline = _load_baseline()
-        state = _INV.scan_frozen_residue_sensors(_REPO_ROOT)
+        state = _live_state()
         frontier = _load_frontier()
         assert _overages(baseline, state) == frontier["category_counts"]
 
     def test_live_tree_at_or_below_reviewed_frontier(self) -> None:
         """Strict live-tree gate: reviewed debt may not grow silently."""
         baseline = _load_baseline()
-        state = _INV.scan_frozen_residue_sensors(_REPO_ROOT)
+        state = _live_state()
         _assert_within_reviewed_frontier(baseline, state, _load_frontier())
 
     def test_reviewed_frontier_accounting_is_explicit(self) -> None:
@@ -240,7 +254,7 @@ class TestFrozenResidueSensorsRatchet:
     def test_scan_is_not_blind(self) -> None:
         """Liveness: the sensors observe real debt; a zero grand total would mean
         the visitor stopped seeing the shapes (vacuously green)."""
-        state = _INV.scan_frozen_residue_sensors(_REPO_ROOT)
+        state = _live_state()
         assert state["grand_total"] > 0
 
 
@@ -273,12 +287,54 @@ class TestFrozenResidueGuardLiveness:
             _assert_within_reviewed_frontier(empty, state, empty)
 
     def test_fstring_pattern_in_re_compile_is_flagged(self) -> None:
-        tree = ast.parse('import re\nr = re.compile(f"a{x}b")\n')
+        tree = ast.parse('import re\ndef f(x):\n    return re.compile(f"a{x}b")\n')
         assert len(_INV._fw08_per_op_fstring_regex(tree)) == 1
 
     def test_fstring_pattern_in_re_search_is_flagged(self) -> None:
-        tree = ast.parse('import re\nm = re.search(f"{tok}", text)\n')
+        tree = ast.parse('import re\ndef f(tok, text):\n    return re.search(f"{tok}", text)\n')
         assert len(_INV._fw08_per_op_fstring_regex(tree)) == 1
+
+    def test_fstring_pattern_in_nested_function_and_lambda_is_flagged(self) -> None:
+        src = (
+            "import re\n"
+            "def outer(x):\n"
+            "    def inner(y):\n"
+            "        return re.compile(f'{y}')\n"
+            "    return lambda z: re.search(f'{z}', x)\n"
+        )
+        assert _INV._fw08_per_op_fstring_regex(ast.parse(src)) == [4, 5]
+
+    def test_fstring_pattern_at_module_or_class_scope_is_not_flagged(self) -> None:
+        # Evaluated once at import: a constant composed from other constants,
+        # which is the remedy the sensor asks for, not a per-operation pattern.
+        src = (
+            "import re\n"
+            "WORDS = 'a|b'\n"
+            "WORDS_RE = re.compile(f'(?:{WORDS})')\n"
+            "class C:\n"
+            "    PAT = re.compile(f'{WORDS}x')\n"
+        )
+        assert _INV._fw08_per_op_fstring_regex(ast.parse(src)) == []
+
+    def test_fstring_pattern_in_function_default_or_decorator_is_not_flagged(self) -> None:
+        # A default value and a decorator run at definition time, not per call.
+        src = (
+            "import re\n"
+            "WORDS = 'a|b'\n"
+            "def f(pat=re.compile(f'{WORDS}')):\n"
+            "    return pat\n"
+            "@dec(re.compile(f'{WORDS}'))\n"
+            "def g():\n"
+            "    return 1\n"
+        )
+        assert _INV._fw08_per_op_fstring_regex(ast.parse(src)) == []
+
+    def test_fstring_in_cached_builder_through_compile_classifier_is_not_flagged(self) -> None:
+        src = (
+            "def build(label):\n"
+            "    return compile_classifier_regex(f'{label}', classifier_id='x')\n"
+        )
+        assert _INV._fw08_per_op_fstring_regex(ast.parse(src)) == []
 
     def test_constant_pattern_is_not_flagged(self) -> None:
         tree = ast.parse('import re\nr = re.compile(r"a+b")\n')
@@ -309,6 +365,72 @@ class TestFrozenResidueGuardLiveness:
         )
         tree = ast.parse(src)
         assert _INV._fw08_multi_finditer_same_source(tree) == []
+
+    def test_finditer_in_alternative_if_arms_is_one_pass(self) -> None:
+        src = (
+            "def f(text, flag):\n"
+            "    if flag:\n"
+            "        return list(A_RE.finditer(text))\n"
+            "    else:\n"
+            "        return list(B_RE.finditer(text))\n"
+        )
+        assert _INV._fw08_multi_finditer_same_source(ast.parse(src)) == []
+
+    def test_finditer_after_early_return_is_alternative_to_it(self) -> None:
+        src = (
+            "def f(text, flag):\n"
+            "    if flag:\n"
+            "        return list(A_RE.finditer(text))\n"
+            "    return list(B_RE.finditer(text))\n"
+        )
+        assert _INV._fw08_multi_finditer_same_source(ast.parse(src)) == []
+
+    def test_finditer_in_conditional_expression_arms_is_one_pass(self) -> None:
+        src = (
+            "def f(text, flag):\n"
+            "    return A_RE.finditer(text) if flag else B_RE.finditer(text)\n"
+        )
+        assert _INV._fw08_multi_finditer_same_source(ast.parse(src)) == []
+
+    def test_finditer_in_match_cases_is_one_pass(self) -> None:
+        src = (
+            "def f(text, kind):\n"
+            "    match kind:\n"
+            "        case 1:\n"
+            "            return A_RE.finditer(text)\n"
+            "        case _:\n"
+            "            return B_RE.finditer(text)\n"
+        )
+        assert _INV._fw08_multi_finditer_same_source(ast.parse(src)) == []
+
+    def test_finditer_in_if_without_early_exit_is_still_two_passes(self) -> None:
+        # The ``if`` body falls through, so both scans run on that path.
+        src = (
+            "def f(text, flag):\n"
+            "    if flag:\n"
+            "        A_RE.finditer(text)\n"
+            "    B_RE.finditer(text)\n"
+        )
+        assert _INV._fw08_multi_finditer_same_source(ast.parse(src)) == [3]
+
+    def test_finditer_before_and_inside_early_return_branch_is_two_passes(self) -> None:
+        src = (
+            "def f(text, flag):\n"
+            "    first = A_RE.finditer(text)\n"
+            "    if flag:\n"
+            "        return B_RE.finditer(text)\n"
+            "    return first\n"
+        )
+        assert _INV._fw08_multi_finditer_same_source(ast.parse(src)) == [2]
+
+    def test_finditer_in_test_and_arm_of_if_is_two_passes(self) -> None:
+        src = (
+            "def f(text):\n"
+            "    if next(A_RE.finditer(text), None):\n"
+            "        return B_RE.finditer(text)\n"
+            "    return None\n"
+        )
+        assert _INV._fw08_multi_finditer_same_source(ast.parse(src)) == [2]
 
     def test_finditer_across_functions_not_flagged(self) -> None:
         src = (

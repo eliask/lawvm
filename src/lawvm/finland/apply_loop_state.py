@@ -142,7 +142,7 @@ class AmendmentOpIdPopulationAccount:
     def from_resolved(
         cls,
         resolved: list[ResolvedOp],
-    ) -> "AmendmentOpIdPopulationAccount":
+    ) -> AmendmentOpIdPopulationAccount:
         return cls.from_operation_ids(
             tuple(rop.op_id or "" for rop in resolved)
         )
@@ -151,7 +151,7 @@ class AmendmentOpIdPopulationAccount:
     def from_operation_ids(
         cls,
         op_ids: tuple[str, ...],
-    ) -> "AmendmentOpIdPopulationAccount":
+    ) -> AmendmentOpIdPopulationAccount:
         """Account any complete amendment operation-ID population."""
 
         blank_positions = tuple(
@@ -809,7 +809,7 @@ class PrimaryTimelineOwnership:
     def from_resolved(
         cls,
         resolved: list[ResolvedOp],
-    ) -> tuple["PrimaryTimelineOwnership", ...]:
+    ) -> tuple[PrimaryTimelineOwnership, ...]:
         """Close ownership over the complete resolved amendment population."""
 
         return tuple(

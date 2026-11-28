@@ -147,7 +147,7 @@ class LegalStateCommitStore:
                 fault_injector(mapped)
             except LegalStateCommitFault as error:
                 raise SemanticStoreFault(
-                    SemanticStoreFaultPhase.BEFORE_CAS
+                    phase=SemanticStoreFaultPhase.BEFORE_CAS
                     if error.phase is LegalStateCommitFaultPhase.BEFORE_CAS
                     else SemanticStoreFaultPhase.AFTER_CAS
                 ) from error

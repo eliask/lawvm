@@ -1146,7 +1146,7 @@ def test_boundary_proof_record_live_hash_rejects_forged_apply_ordinal(
 
 
 def test_landed_write_account_capture_deeply_owns_receipt_and_audit() -> None:
-    anchor = SourceAnchor("fi:source:1", 0, 1, _hash("source quote"))
+    anchor = SourceAnchor(source_artifact_id="fi:source:1", byte_offset=0, byte_len=1, quote_hash=_hash("source quote"))
     receipt = dc_replace(
         _receipt(),
         pre_hashes={"section:1": "a" * 64},
@@ -1158,7 +1158,7 @@ def test_landed_write_account_capture_deeply_owns_receipt_and_audit() -> None:
         WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, receipt)
     )
     captured_audit = capture_observed_write_audit_account_record(
-        ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, audit)
+        ObservedWriteAuditAccountRecord(member_ordinal=0, receipt_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, audit=audit)
     )
 
     object.__setattr__(receipt, "action", "insert")
@@ -1190,7 +1190,7 @@ def test_landed_write_account_capture_deeply_owns_receipt_and_audit() -> None:
             "write_receipt_account_leaf_hash",
         ),
         (
-            lambda: ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, _audit()),
+            lambda: ObservedWriteAuditAccountRecord(member_ordinal=0, receipt_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, audit=_audit()),
             "observed_write_audit_account_leaf_hash",
         ),
     ],
@@ -1218,7 +1218,7 @@ def test_landed_write_account_capture_rejects_stale_nested_semantics() -> None:
         capture_write_receipt_account_record(receipt_record)
 
     audit = _audit()
-    audit_record = ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, audit)
+    audit_record = ObservedWriteAuditAccountRecord(member_ordinal=0, receipt_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, audit=audit)
     # Master now enforces the audit status/path invariants at construction
     # time.  Forge a *valid but different* nested state so capture reaches
     # the intended stale-envelope identity check rather than rejecting an
@@ -1266,7 +1266,7 @@ def test_landed_write_capture_checks_nested_depth_before_live_hash(
         hash_name = "_write_receipt_leaf_hash"
     else:
         audit = _audit()
-        record = ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, audit)
+        record = ObservedWriteAuditAccountRecord(member_ordinal=0, receipt_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, audit=audit)
         object.__setattr__(audit, "observed_changed_paths", (deep_path,))
         capture = cast(Any, capture_observed_write_audit_account_record)
         hash_name = "_observed_write_audit_leaf_hash"
@@ -1301,7 +1301,7 @@ def test_landed_write_capture_checks_text_budgets_before_live_hash(
 def test_landed_write_capture_checks_anchor_integer_bound_before_live_hash(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    anchor = SourceAnchor("fi:source:1", 0, 1, _hash("source quote"))
+    anchor = SourceAnchor(source_artifact_id="fi:source:1", byte_offset=0, byte_len=1, quote_hash=_hash("source quote"))
     receipt = dc_replace(_receipt(), source_anchor=anchor)
     record = WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, receipt)
     object.__setattr__(anchor, "byte_offset", 2**64)
@@ -1331,7 +1331,7 @@ def test_draft_recomputes_every_nested_leaf_instead_of_trusting_cached_hash() ->
         ),
         (
             "resolver_bindings",
-            ResolverBindingAccountRecord(0, _MEMBER_LEAF, _resolver_binding()),
+            ResolverBindingAccountRecord(member_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, binding=_resolver_binding()),
             None,
             "resolver_binding_account_leaf_hash",
         ),
@@ -1343,13 +1343,13 @@ def test_draft_recomputes_every_nested_leaf_instead_of_trusting_cached_hash() ->
         ),
         (
             "observed_write_audits",
-            ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, _audit()),
+            ObservedWriteAuditAccountRecord(member_ordinal=0, receipt_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, audit=_audit()),
             None,
             "observed_write_audit_account_leaf_hash",
         ),
         (
             "mutation_boundary_proofs",
-            MutationBoundaryProofAccountRecord(0, 0, _MEMBER_LEAF, _boundary_proof()),
+            MutationBoundaryProofAccountRecord(member_ordinal=0, apply_sequence_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, proof=_boundary_proof()),
             None,
             "mutation_boundary_proof_account_leaf_hash",
         ),
@@ -1367,7 +1367,7 @@ def test_draft_recomputes_every_nested_leaf_instead_of_trusting_cached_hash() ->
         ),
         (
             "accepted_items",
-            AcceptedAccountItem(0, _MEMBER_LEAF),
+            AcceptedAccountItem(member_ordinal=0, subject_leaf_hash=_MEMBER_LEAF),
             None,
             "accepted_account_item_leaf_hash",
         ),
@@ -1432,7 +1432,7 @@ def test_draft_revalidates_envelopes_after_post_construction_tamper() -> None:
     records = [
         (
             "resolver_bindings",
-            ResolverBindingAccountRecord(0, _MEMBER_LEAF, _resolver_binding()),
+            ResolverBindingAccountRecord(member_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, binding=_resolver_binding()),
             "binding",
         ),
         (
@@ -1442,12 +1442,12 @@ def test_draft_revalidates_envelopes_after_post_construction_tamper() -> None:
         ),
         (
             "observed_write_audits",
-            ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, _audit()),
+            ObservedWriteAuditAccountRecord(member_ordinal=0, receipt_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, audit=_audit()),
             "audit",
         ),
         (
             "mutation_boundary_proofs",
-            MutationBoundaryProofAccountRecord(0, 0, _MEMBER_LEAF, _boundary_proof()),
+            MutationBoundaryProofAccountRecord(member_ordinal=0, apply_sequence_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, proof=_boundary_proof()),
             "proof",
         ),
         ("migrations", _migration_account_record(), "event"),
@@ -1482,7 +1482,7 @@ def test_draft_revalidates_envelopes_after_post_construction_tamper() -> None:
 
 def test_draft_rejects_post_construction_invalid_reused_carrier_semantics() -> None:
     binding = _resolver_binding()
-    binding_record = ResolverBindingAccountRecord(0, _MEMBER_LEAF, binding)
+    binding_record = ResolverBindingAccountRecord(member_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, binding=binding)
     object.__setattr__(binding, "binding_status", "invented")
     with pytest.raises(ValueError, match="closed vocabulary"):
         _account(resolver_bindings=(binding_record,))
@@ -1514,7 +1514,7 @@ def test_draft_rejects_post_construction_invalid_reused_carrier_semantics() -> N
     with pytest.raises(ValueError, match="64-lower-hex structural hash"):
         _account(write_receipts=(hashed_record,))
 
-    anchor = SourceAnchor("fi:source:1", 0, 1, _hash("source quote"))
+    anchor = SourceAnchor(source_artifact_id="fi:source:1", byte_offset=0, byte_len=1, quote_hash=_hash("source quote"))
     anchored_receipt = WriteReceipt(
         op_id="op:fi:1",
         helper="apply_resolved_op",
@@ -1529,13 +1529,13 @@ def test_draft_rejects_post_construction_invalid_reused_carrier_semantics() -> N
         _account(write_receipts=(anchored_record,))
 
     audit = _audit()
-    audit_record = ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, audit)
+    audit_record = ObservedWriteAuditAccountRecord(member_ordinal=0, receipt_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, audit=audit)
     object.__setattr__(audit, "audit_status", "invented")
     with pytest.raises(ValueError, match="closed vocabulary"):
         _account(observed_write_audits=(audit_record,))
 
     proof = _boundary_proof()
-    proof_record = MutationBoundaryProofAccountRecord(0, 0, _MEMBER_LEAF, proof)
+    proof_record = MutationBoundaryProofAccountRecord(member_ordinal=0, apply_sequence_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, proof=proof)
     object.__setattr__(proof, "path_set_invariant_holds", 1)
     with pytest.raises(TypeError, match="exactly a bool"):
         _account(mutation_boundary_proofs=(proof_record,))
@@ -1614,7 +1614,7 @@ def test_live_root_rejects_post_construction_category_subclass_replacement() -> 
         def recompute_leaf_hash(self) -> str:
             return "sha256:" + "11" * 32
 
-    evil = EvilResolverRecord(0, _MEMBER_LEAF, _resolver_binding())
+    evil = EvilResolverRecord(member_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, binding=_resolver_binding())
     account = _account()
     object.__setattr__(account, "resolver_bindings", (evil,))
     with pytest.raises(TypeError, match="must be exactly ResolverBindingAccountRecord"):
@@ -1622,7 +1622,7 @@ def test_live_root_rejects_post_construction_category_subclass_replacement() -> 
 
 
 def test_live_root_rejects_non_exact_category_containers_before_iteration() -> None:
-    record = ResolverBindingAccountRecord(0, _MEMBER_LEAF, _resolver_binding())
+    record = ResolverBindingAccountRecord(member_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, binding=_resolver_binding())
     account = _account()
     object.__setattr__(account, "resolver_bindings", [record])
     with pytest.raises(TypeError, match="must be exactly a tuple"):
@@ -1672,7 +1672,7 @@ def test_live_root_rejects_dynamic_mapping_subclasses_before_iteration() -> None
             raise AssertionError("a mapping subclass must be rejected before iteration")
 
     binding = _resolver_binding()
-    binding_record = ResolverBindingAccountRecord(0, _MEMBER_LEAF, binding)
+    binding_record = ResolverBindingAccountRecord(member_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, binding=binding)
     object.__setattr__(binding, "detail", StatefulDict())
     with pytest.raises(TypeError, match="ResolverBinding.detail must be exactly FrozenDict"):
         _account(resolver_bindings=(binding_record,))
@@ -1684,7 +1684,7 @@ def test_live_root_rejects_dynamic_mapping_subclasses_before_iteration() -> None
         _account(write_receipts=(receipt_record,))
 
     proof = _boundary_proof()
-    proof_record = MutationBoundaryProofAccountRecord(0, 0, _MEMBER_LEAF, proof)
+    proof_record = MutationBoundaryProofAccountRecord(member_ordinal=0, apply_sequence_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, proof=proof)
     object.__setattr__(proof, "detail", StatefulDict())
     with pytest.raises(TypeError, match="MutationBoundaryProof.detail must be exactly FrozenDict"):
         _account(mutation_boundary_proofs=(proof_record,))
@@ -1717,7 +1717,7 @@ def test_live_root_rejects_dynamic_mapping_subclasses_before_iteration() -> None
 
     nested_proof = _boundary_proof()
     nested_proof_record = MutationBoundaryProofAccountRecord(
-        0, 0, _MEMBER_LEAF, nested_proof
+        member_ordinal=0, apply_sequence_ordinal=0, subject_leaf_hash=_MEMBER_LEAF, proof=nested_proof
     )
     object.__setattr__(
         nested_proof,
@@ -1756,7 +1756,7 @@ def test_canonical_projection_root_commits_its_live_projected_leaves() -> None:
 def test_live_root_rejects_invalid_semantic_shapes_in_older_nested_records() -> None:
     member = _subject().members[0]
     closed = _closed_operation_subject_record(member, member.candidate_claim)
-    accepted = AcceptedAccountItem(0, _MEMBER_LEAF)
+    accepted = AcceptedAccountItem(member_ordinal=0, subject_leaf_hash=_MEMBER_LEAF)
     occupancy = _occupancy_proof_record()
     noop = _authorized_noop()
     rejected_subject = _closed_operation_subject_record(member, member.candidate_claim)
@@ -2602,12 +2602,12 @@ def test_v2_preflight_rejects_nonaccepted_member_in_accepted_lane() -> None:
         occurrence_population=population,
         accepted_items=(
             AcceptedAccountItem(
-                first.member_ordinal,
-                first.member_leaf_hash,
+                member_ordinal=first.member_ordinal,
+                subject_leaf_hash=first.member_leaf_hash,
             ),
             AcceptedAccountItem(
-                second.member_ordinal,
-                second.member_leaf_hash,
+                member_ordinal=second.member_ordinal,
+                subject_leaf_hash=second.member_leaf_hash,
             ),
         ),
     )
@@ -5056,7 +5056,7 @@ def test_v2_preflight_rejects_recomputed_landed_audit_violation() -> None:
             0, 0, member.member_leaf_hash, receipt
         ),
         audit=ObservedWriteAuditAccountRecord(
-            0, 0, member.member_leaf_hash, audit
+            member_ordinal=0, receipt_ordinal=0, subject_leaf_hash=member.member_leaf_hash, audit=audit
         ),
         before_state=before,
         after_state=after,
@@ -5111,7 +5111,7 @@ def test_v2_preflight_rejects_landed_member_binding_mismatch() -> None:
                         0, 0, wrong_leaf, frame.receipt.receipt
                     ),
                     audit=ObservedWriteAuditAccountRecord(
-                        0, 0, wrong_leaf, frame.audit.audit
+                        member_ordinal=0, receipt_ordinal=0, subject_leaf_hash=wrong_leaf, audit=frame.audit.audit
                     ),
                 ),
             )
@@ -5144,7 +5144,7 @@ def test_v2_preflight_rejects_landed_operation_mismatch() -> None:
                         0, 0, subject.members[0].member_leaf_hash, wrong_receipt
                     ),
                     audit=ObservedWriteAuditAccountRecord(
-                        0, 0, subject.members[0].member_leaf_hash, wrong_audit
+                        member_ordinal=0, receipt_ordinal=0, subject_leaf_hash=subject.members[0].member_leaf_hash, audit=wrong_audit
                     ),
                 ),
             )

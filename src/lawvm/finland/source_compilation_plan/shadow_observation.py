@@ -57,7 +57,7 @@ class FinlandAmendmentVerticalShadowObservation:
         incumbent_comparison_account: (
             "FinlandAmendmentUnitIncumbentComparisonAccount | None"
         ),
-    ) -> "FinlandAmendmentVerticalShadowObservation":
+    ) -> FinlandAmendmentVerticalShadowObservation:
         observation_root = leaf_hash(
             _OBSERVATION_DOMAIN,
             {

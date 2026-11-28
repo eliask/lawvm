@@ -195,7 +195,7 @@ class DualApplyReceipt:
 _NULL_DIGEST = hashlib.sha256(b"\x00op_dual_apply::inapplicable").hexdigest()
 
 
-def apply_supported_op(op: SupportedOp) -> "AppliedOp | ResidualOutcome":  # pep649-forward-ref: runtime-name / icontract
+def apply_supported_op(op: SupportedOp) -> AppliedOp | ResidualOutcome:
     """Apply ONE supported op to its canonical precondition sentinel.
 
     Returns an :class:`AppliedOp` on success, or a typed :class:`ResidualOutcome` when the op is

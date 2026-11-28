@@ -241,7 +241,8 @@ def observe_fi_idempotent_no_write(
     parent_path = target_path[:-1]
     equivalence = assessment.target_equivalence
     proposition = assessment.prior_noop_proposition
-    assert proposition is not None
+    if proposition is None:
+        raise AssertionError("invariant violated: proposition is not None")
     if (
         event.op_id != operation_frame.legal_operation.op_id
         or event.source_statute != expected_source_statute

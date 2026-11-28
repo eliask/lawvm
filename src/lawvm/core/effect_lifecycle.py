@@ -173,7 +173,7 @@ class SourceInstrumentRef:
         )
 
     @classmethod
-    def from_operation_source(cls, source: OperationSource) -> "SourceInstrumentRef":  # pep649-forward-ref: runtime-name / icontract
+    def from_operation_source(cls, source: OperationSource) -> SourceInstrumentRef:
         return cls(
             instrument_id=source.statute_id,
             title=source.title,

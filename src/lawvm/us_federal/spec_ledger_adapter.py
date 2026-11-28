@@ -441,7 +441,8 @@ def _spec_worker_run_shard(
     projected ledger input does — so per-worker resident memory stays bounded.
     """
     shard_index, items = task
-    assert _WORKER_STORE is not None, "worker store not initialized"
+    if _WORKER_STORE is None:
+        raise AssertionError("worker store not initialized")
     out: list[tuple[int, StatuteLedgerInput | None]] = []
     for corpus_index, window in items:
         out.append((corpus_index, _window_ledger_input(_WORKER_STORE, window)))

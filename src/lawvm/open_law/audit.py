@@ -337,7 +337,7 @@ def _payload_insert_target_mismatch_finding(op: OpenLawOperation) -> OpenLawFind
     )
 
 
-def _target_finding(op: OpenLawOperation, resolved: "OpenLawResolvedPath") -> OpenLawFinding:
+def _target_finding(op: OpenLawOperation, resolved: OpenLawResolvedPath) -> OpenLawFinding:
     return OpenLawFinding(
         kind=f"open_law_target_{resolved.path_status}",
         message=resolved.message,

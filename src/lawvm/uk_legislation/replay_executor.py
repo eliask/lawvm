@@ -1866,7 +1866,8 @@ class UKReplayExecutor(
                 disposition = UK_TOTALIZATION_TABLE.lookup(
                     StructuralAction.META, FailureClass.UNSUPPORTED_ACTION
                 )
-                assert isinstance(disposition, Reject)
+                if not isinstance(disposition, Reject):
+                    raise AssertionError("invariant violated: isinstance(disposition, Reject)")
                 _append_uk_replay_adjudication(
                     self.adjudications_out,
                     kind=disposition.code,
@@ -2170,7 +2171,8 @@ class UKReplayExecutor(
             disposition = UK_TOTALIZATION_TABLE.lookup(
                 StructuralAction.META, FailureClass.UNSUPPORTED_ACTION
             )
-            assert isinstance(disposition, Reject)
+            if not isinstance(disposition, Reject):
+                raise AssertionError("invariant violated: isinstance(disposition, Reject)")
             _append_uk_replay_adjudication(
                 self.adjudications_out,
                 kind=disposition.code,
@@ -2199,7 +2201,8 @@ class UKReplayExecutor(
             disposition = UK_TOTALIZATION_TABLE.lookup(
                 StructuralAction.META, FailureClass.UNSUPPORTED_ACTION
             )
-            assert isinstance(disposition, Reject)
+            if not isinstance(disposition, Reject):
+                raise AssertionError("invariant violated: isinstance(disposition, Reject)")
             _append_uk_replay_adjudication(
                 self.adjudications_out,
                 kind=disposition.code,
@@ -2885,7 +2888,8 @@ def _run_uk_fold_exit_guard_liveness(
     if strict_dossier_enabled:
         from lawvm.uk_legislation.strict_fold_exit_gate import enforce_uk_strict_dossier
 
-        assert adjudications_out is not None
+        if adjudications_out is None:
+            raise AssertionError("invariant violated: adjudications_out is not None")
         enforce_uk_strict_dossier(
             adjudications_out,
             start_index=fold_exit_adjudication_start,

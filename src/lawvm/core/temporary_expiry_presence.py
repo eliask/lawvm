@@ -295,8 +295,8 @@ def _account_root_for_parts(
     expiry_horizon: str,
     query_type: Literal["governing", "in_force"],
     territory: str | None,
-    rows: tuple["TemporaryExpiryPresenceRow", ...],
-    residuals: tuple["TemporaryExpiryPresenceResidual", ...],
+    rows: tuple[TemporaryExpiryPresenceRow, ...],
+    residuals: tuple[TemporaryExpiryPresenceResidual, ...],
     replay_authorized: bool,
 ) -> str:
     return leaf_hash(
@@ -319,7 +319,7 @@ def _account_root_for_parts(
     )
 
 
-def _recomputed_account_root(account: "TemporaryExpiryPresenceAccount") -> str:  # pep649-forward-ref: runtime-name / icontract
+def _recomputed_account_root(account: TemporaryExpiryPresenceAccount) -> str:
     return _account_root_for_parts(
         schema=account.schema,
         work_id=account.work_id,

@@ -66,7 +66,7 @@ class VerbKind(Enum):
     META = "META"  # meta-only (commencement, expiry, transition, delegation)
 
     @classmethod
-    def from_code(cls, code: str | SourceVerb) -> "VerbKind":
+    def from_code(cls, code: str | SourceVerb) -> VerbKind:
         """Create from single-letter verb code (M/K/L/S), full verb name, or SourceVerb enum."""
         # If already a SourceVerb enum member, map to VerbKind
         if isinstance(code, SourceVerb):
@@ -358,7 +358,7 @@ class SurfaceScopeBlock:
     witness: SurfaceWitness | None = None
 
     @property
-    def typed_scope_kind(self) -> "ScopeKind":
+    def typed_scope_kind(self) -> ScopeKind:
         """Return the ScopeKind enum for the scope_kind field."""
         return ScopeKind(self.scope_kind)
 
@@ -409,7 +409,7 @@ class SurfaceBackRef:
     witness: SurfaceWitness | None = None
 
     @property
-    def typed_arity(self) -> "BackRefArity":
+    def typed_arity(self) -> BackRefArity:
         """Return the BackRefArity enum for the referent_type field."""
         return BackRefArity(self.referent_type)
 

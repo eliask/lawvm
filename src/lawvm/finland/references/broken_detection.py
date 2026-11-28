@@ -314,7 +314,8 @@ def detect_broken(
             continue
 
         target = mention.target_provision_ref
-        assert target is not None  # guarded by _is_resolved_target
+        if target is None:  # guarded by _is_resolved_target
+            raise AssertionError("invariant violated: target is not None")
         source = mention.source_provision_ref
         target_statute = target.statute_id
         if not target_statute:
@@ -774,7 +775,8 @@ def detect_statute_lifecycle_broken(
         if not _is_resolved_target(mention):
             continue
         target = mention.target_provision_ref
-        assert target is not None  # guarded by _is_resolved_target
+        if target is None:  # guarded by _is_resolved_target
+            raise AssertionError("invariant violated: target is not None")
         source = mention.source_provision_ref
         target_statute = target.statute_id
         if not target_statute:

@@ -141,7 +141,7 @@ def se_store_with_overwrite_event(
     source_trigger: str,
     events_out: list[SEOverwriteEvent] | None = None,
     storage_class: str | None = None,
-) -> "SEOverwriteEvent":
+) -> SEOverwriteEvent:
     """Wrap ``archive.store`` with a KNOW-01 overwrite-event emission.
 
     Reads the prior bytes via ``archive.get(locator)`` BEFORE the overwrite,

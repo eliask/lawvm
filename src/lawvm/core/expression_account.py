@@ -57,7 +57,7 @@ class _UnsupportedParallelEffectProfile(ValueError):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LanguageTag:
     """An open, validated language value (BCP-47/ISO-shaped).
 
@@ -82,7 +82,7 @@ class LanguageTag:
                 raise ValueError(f"LanguageTag {self.value!r} has an invalid subtag")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalWorkRef:
     """Unified work identity — jurisdiction, kind, local ID and canonical ID.
 
@@ -108,7 +108,7 @@ class LegalWorkRef:
             raise ValueError("LegalWorkRef.canonical_id must be non-empty")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LegalExpressionRef:
     """Expression identity = work + language. Nothing else.
 
@@ -136,7 +136,7 @@ class ExpressionBuildContext:
     build_profile_id: str
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExpressionAddressRef:
     """One observed source fact: an address within one expression.
 
@@ -224,7 +224,7 @@ class TemporalDerivation(StrEnum):
     UNRESOLVED = "unresolved"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ResolvedEffectTime:
     """Resolved effect time — the RESULT only. No language/evidence basis here."""
 

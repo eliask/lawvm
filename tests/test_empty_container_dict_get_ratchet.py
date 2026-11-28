@@ -13,10 +13,14 @@ Baseline: ``tests/data/empty_container_dict_get_ratchet_baseline.json``.
 """
 
 import ast
+import functools
 import json
 from pathlib import Path
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_empty_container_dict_get_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = "tests/data/empty_container_dict_get_ratchet_baseline.json"
@@ -82,6 +86,15 @@ def scan_repo_empty_container_dict_gets(repo_root: Path) -> dict[str, int]:
     return per_file
 
 
+@functools.cache
+def _repo_scan_once() -> tuple[tuple[str, int], ...]:
+    return tuple(scan_repo_empty_container_dict_gets(_REPO_ROOT).items())
+
+
+def _current_repo_scan() -> dict[str, int]:
+    return dict(_repo_scan_once())
+
+
 def _load_baseline() -> dict[str, object]:
     path = _REPO_ROOT / _BASELINE_PATH
     assert path.exists(), (
@@ -108,7 +121,7 @@ class TestEmptyContainerDictGetRatchet:
                 "Residual empty-container .get debt remains in the baseline; "
                 "hard-zero activates when total_empty_gets reaches 0."
             )
-        current = scan_repo_empty_container_dict_gets(_REPO_ROOT)
+        current = _current_repo_scan()
         if current:
             lines = [
                 f"  {rel}: {count} empty-container .get call(s)"
@@ -125,7 +138,7 @@ class TestEmptyContainerDictGetRatchet:
     def test_no_new_empty_container_gets(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = scan_repo_empty_container_dict_gets(_REPO_ROOT)
+        current = _current_repo_scan()
         increases = [
             f"  {rel}: {count} (baseline {allowed.get(rel, 0)})"
             for rel, count in sorted(current.items())
@@ -140,7 +153,7 @@ class TestEmptyContainerDictGetRatchet:
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = scan_repo_empty_container_dict_gets(_REPO_ROOT)
+        current = _current_repo_scan()
         decreases = [
             f"  {rel}: now {current.get(rel, 0)} (baseline {a})"
             for rel, a in sorted(allowed.items())
@@ -157,7 +170,7 @@ class TestEmptyContainerDictGetRatchet:
     def test_total_is_consistent_upper_bound(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = scan_repo_empty_container_dict_gets(_REPO_ROOT)
+        current = _current_repo_scan()
         total = baseline["total_empty_gets"]
         assert isinstance(total, int)
         assert total == sum(allowed.values())

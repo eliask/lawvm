@@ -264,7 +264,7 @@ class ReplayTransitionArtifactV0:
         return _canonical_json(self.to_wire())
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "ReplayTransitionArtifactV0":  # pep649-forward-ref: runtime-name / icontract
+    def from_bytes(cls, raw: bytes) -> ReplayTransitionArtifactV0:
         if type(raw) is not bytes:
             raise TypeError("ReplayTransitionArtifactV0.from_bytes expects bytes")
         try:

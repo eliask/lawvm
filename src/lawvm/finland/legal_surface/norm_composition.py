@@ -89,6 +89,7 @@ from lawvm.core.legal_surface_tokens import (
     ProvisionSpan,
     TokenTape,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.legal_surface.clause_segment import build_clause_index
 from lawvm.finland.legal_surface.condition_exception_parse import (
     ATTACH_AMBIGUOUS,
@@ -1350,12 +1351,14 @@ _DEFERRAL_CUE_WORDS: tuple[str, ...] = (
 #: Multi-word deferral cues (verbatim, case-insensitive).
 _DEFERRAL_CUE_PHRASES: tuple[str, ...] = ("niin kuin", "siten kuin")
 
-_DEFERRAL_CUE_RE = re.compile(
+_DEFERRAL_CUE_RE = compile_classifier_regex(
     r"(?:(?<![\wäöåÄÖÅ])(?:"
     + "|".join(re.escape(w) for w in _DEFERRAL_CUE_WORDS)
     + r")(?![\wäöåÄÖÅ]))|"
     + "|".join(re.escape(p) for p in _DEFERRAL_CUE_PHRASES),
     re.IGNORECASE,
+    classifier_id="fi.legal_surface.norm_composition.deferral_cue_re",
+    enable_prefilter=False,
 )
 
 #: Maximum gap (chars) from the sanction marker END to the deferral reference

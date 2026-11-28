@@ -139,7 +139,7 @@ class PolicyPredicate(Protocol):
     def matches(self, context: ExpressionRuleContext) -> bool: ...
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class WorkKindPredicate:
     value: str
 
@@ -155,7 +155,7 @@ class WorkSubkindPredicate:
         return context.work_subkind == self.value
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class EffectiveWithinPredicate:
     """Half-open ``[valid_from, valid_until)`` — anchored to authority dates."""
 

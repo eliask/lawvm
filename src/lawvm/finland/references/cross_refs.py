@@ -1059,7 +1059,8 @@ def extract_eu_refs(xml_bytes: bytes, statute_id: str) -> list[CrossRefEdge]:
         )
 
     for ref in recognize_celex(text, dialect=DIALECT_CROSS_REF):
-        assert ref.celex_type is not None
+        if ref.celex_type is None:
+            raise AssertionError("invariant violated: ref.celex_type is not None")
         eu_type = _CELEX_TYPE.get(ref.celex_type.upper(), 'act')
         _add(
             eu_type, ref.year, str(int(ref.number)), "",

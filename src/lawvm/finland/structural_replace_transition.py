@@ -128,7 +128,7 @@ class FinlandStructuralReplaceRollbackDisposition(Enum):
 class FinlandStructuralReplaceFailureEvidence:
     """Typed rollback evidence for an unsuccessful private transaction."""
 
-    subject: "FinlandPlannedExactSectionReplaceSubject"
+    subject: FinlandPlannedExactSectionReplaceSubject
     transition_instant: str
     failure_stage: str
     before_snapshot: ImmutableIRStateSnapshot | None
@@ -238,7 +238,7 @@ class FinlandStructuralReplaceFailureEvidence:
 class RequiredReplaceEffectUnresolved:
     """Non-authorizing influence retained for every negative result."""
 
-    subject: "FinlandPlannedExactSectionReplaceSubject"
+    subject: FinlandPlannedExactSectionReplaceSubject
     transition_instant: str
     outcome_root: str
     attempt_root: str
@@ -297,7 +297,7 @@ class RequiredReplaceEffectUnresolved:
 class _StructuralReplaceTransitionResult:
     """Common evidence carried by each closed nominal terminal."""
 
-    outcome: "FinlandStructuralReplaceTransitionOutcome"
+    outcome: FinlandStructuralReplaceTransitionOutcome
     unresolved: RequiredReplaceEffectUnresolved | None
     reason_codes: tuple[str, ...]
     result_root: str = field(init=False)
@@ -437,12 +437,12 @@ def _is_transition_result(
 class FinlandStructuralReplaceTransitionComputation:
     """One plan-bound private computation and all of its evidence."""
 
-    subject: "FinlandPlannedExactSectionReplaceSubject"
+    subject: FinlandPlannedExactSectionReplaceSubject
     result: FinlandStructuralReplaceTransitionResult
     attempt: FinlandReplaceAttemptAccount
     before_snapshot: ImmutableIRStateSnapshot | None
     returned_snapshot: ImmutableIRStateSnapshot | None
-    live_witness: "FinlandStructuralReplaceTransitionLiveWitness | None"
+    live_witness: FinlandStructuralReplaceTransitionLiveWitness | None
     failure_evidence: FinlandStructuralReplaceFailureEvidence | None
     computation_root: str = field(init=False)
 
@@ -554,7 +554,7 @@ class FinlandStructuralReplaceTransitionContext:
 
     before_state_root: str
     initial_state_revision: int
-    checked_plan: "FinlandCheckedActualEnactedFixedDatePlan"
+    checked_plan: FinlandCheckedActualEnactedFixedDatePlan
     scope_base: IRNode | None = field(default=None, repr=False, compare=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -588,7 +588,7 @@ class FinlandStructuralReplaceTransitionLiveWitness:
 
     attempt_order: int
     attempt: FinlandReplaceAttemptAccount
-    subject: "FinlandPlannedExactSectionReplaceSubject"
+    subject: FinlandPlannedExactSectionReplaceSubject
     transition_instant: str
     member_identity: str
     member_effect_root: str
@@ -745,7 +745,7 @@ class FinlandStructuralReplaceTransitionLiveWitnessPopulation:
 class FinlandStructuralReplaceTransitionSealResult:
     """Typed return-owned result for transition population sealing."""
 
-    population: "FinlandStructuralReplaceTransitionPopulation"
+    population: FinlandStructuralReplaceTransitionPopulation
     checked_population: "FinlandCheckedStructuralReplaceTransitionPopulation"
     attempt_population: FinlandReplaceAttemptPopulation
     fold_state: IRNode | None
@@ -1768,7 +1768,8 @@ def _build_finland_structural_replace_transition(
     native_path = native_target.native_path
     # The snapshot checks the value; the witnessed write must start from the
     # captured immutable tree to carry its untouched occurrences forward.
-    assert immediate_state is not None
+    if immediate_state is None:
+        raise AssertionError("invariant violated: immediate_state is not None")
     before_tree = immediate_state
     try:
         selected_node = resolve_required(before_tree, native_path)

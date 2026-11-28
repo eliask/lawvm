@@ -473,7 +473,7 @@ def collect_coverage_claims(
 
 def collect_coverage_claims_partition(
     ops: list[AmendmentOp],
-) -> "CoverageClaimPartition":
+) -> CoverageClaimPartition:
     """Build a conserving partition of CoverageClaims from compiled ops.
 
     Conservation (Filter conservation audit): each op that targets a section, chapter, or part
@@ -590,7 +590,7 @@ def collect_coverage_claims_partition(
         for rejected in rejected_claims
     )
     return CoverageClaimPartition(
-        FilterResult(accepted_items=tuple(claims)),
+        filter_result=FilterResult(accepted_items=tuple(claims)),
         residuals=residuals,
         rejected_claims=tuple(rejected_claims),
     )

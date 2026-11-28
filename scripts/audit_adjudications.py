@@ -13,13 +13,11 @@ Usage:
 
 import argparse
 import csv
-import sys
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
 LAWVM_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(LAWVM_DIR / "src"))
 
 from lawvm.tools.audit_channels import adjudications_channel_spec, run_audit_channel  # noqa: E402
 from lawvm.tools.fi_adjudication_audit import (  # noqa: E402

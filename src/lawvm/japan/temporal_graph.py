@@ -501,7 +501,7 @@ def join_japan_temporal_dependency_graph(
     )
     total = len(graph.edges) + 1
     complete = root.complete and not residuals and owned == total
-    status: JPTemporalDependencyGraphStatus = "joined" if complete else "blocked"
+    graph_status: JPTemporalDependencyGraphStatus = "joined" if complete else "blocked"
     reason_code = (
         "japan_temporal_dependency_graph_joined"
         if complete
@@ -511,7 +511,7 @@ def join_japan_temporal_dependency_graph(
         graph=graph,
         root_work_id=root_work_id,
         as_of=as_of,
-        status=status,
+        status=graph_status,
         selected_nodes=root.nodes,
         joins=root.joins,
         reason_code=reason_code,

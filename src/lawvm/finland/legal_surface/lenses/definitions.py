@@ -190,7 +190,7 @@ class DefinitionLens:
         use_count: int
         term_ids: tuple[str, ...]
 
-    def _analyze_unit(self, unit: SourceSurfaceUnit) -> "DefinitionLens._UnitSeeds":
+    def _analyze_unit(self, unit: SourceSurfaceUnit) -> DefinitionLens._UnitSeeds:
         # The §D4 bridge carries the raw XML as the typed ``source_bytes`` unit
         # view for adapter lenses; the recognizers here, however, operate on the
         # statute body text, and the bundle's raw_text IS that body text (the same

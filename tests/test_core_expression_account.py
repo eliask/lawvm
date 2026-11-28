@@ -247,8 +247,8 @@ def test_agreement_uses_closed_relations() -> None:
 
 
 def test_binding_invariants() -> None:
-    fi_addr = ExpressionAddressRef(LegalExpressionRef(_work(), LanguageTag(value="fi")), LegalAddress(path=(("section", "5"),)))
-    sv_addr = ExpressionAddressRef(_sv_ref(), LegalAddress(path=(("section", "5"),)))
+    fi_addr = ExpressionAddressRef(expression=LegalExpressionRef(work=_work(), language=LanguageTag(value="fi")), address=LegalAddress(path=(("section", "5"),)))
+    sv_addr = ExpressionAddressRef(expression=_sv_ref(), address=LegalAddress(path=(("section", "5"),)))
     scope = AddressBindingScope(kind="snapshot_pair", snapshot_claim_ids=("obs-1",))
     binding = ParallelAddressBinding(
         fi_addresses=(fi_addr,), sv_addresses=(sv_addr,),
@@ -270,7 +270,7 @@ def test_binding_invariants() -> None:
         )
     # Different works must fail.
     other_work = finland_sid_to_work_ref("1995/1551")
-    other_fi = ExpressionAddressRef(LegalExpressionRef(other_work, LanguageTag(value="fi")), LegalAddress(path=(("section", "1"),)))
+    other_fi = ExpressionAddressRef(expression=LegalExpressionRef(work=other_work, language=LanguageTag(value="fi")), address=LegalAddress(path=(("section", "1"),)))
     with pytest.raises(ValueError):
         ParallelAddressBinding(
             fi_addresses=(other_fi,), sv_addresses=(sv_addr,),

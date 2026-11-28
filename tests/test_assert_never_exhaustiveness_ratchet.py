@@ -15,10 +15,14 @@ only fall.
 Baseline: ``tests/data/assert_never_exhaustiveness_ratchet_baseline.json``.
 """
 import ast
+import functools
 import json
 from pathlib import Path
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_assert_never_exhaustiveness_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = "tests/data/assert_never_exhaustiveness_ratchet_baseline.json"
@@ -206,6 +210,12 @@ def scan_repo_non_exhaustive_matches(repo_root: Path) -> dict[str, int]:
     return per_file
 
 
+@functools.cache
+def _live_counts() -> dict[str, int]:
+    """Live-tree counts, computed once per module and only read by tests."""
+    return scan_repo_non_exhaustive_matches(_REPO_ROOT)
+
+
 def _load_baseline() -> dict[str, object]:
     path = _REPO_ROOT / _BASELINE_PATH
     assert path.exists(), (
@@ -226,7 +236,7 @@ class TestAssertNeverExhaustivenessRatchet:
     def test_no_new_non_exhaustive_matches(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = scan_repo_non_exhaustive_matches(_REPO_ROOT)
+        current = _live_counts()
         increases = [
             f"  {rel}: {count} non-exhaustive hit(s) (baseline {allowed.get(rel, 0)})"
             for rel, count in sorted(current.items())
@@ -244,7 +254,7 @@ class TestAssertNeverExhaustivenessRatchet:
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = scan_repo_non_exhaustive_matches(_REPO_ROOT)
+        current = _live_counts()
         decreases = [
             f"  {rel}: now {current.get(rel, 0)} (baseline {a})"
             for rel, a in sorted(allowed.items())
@@ -261,7 +271,7 @@ class TestAssertNeverExhaustivenessRatchet:
     def test_total_is_consistent_upper_bound(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = scan_repo_non_exhaustive_matches(_REPO_ROOT)
+        current = _live_counts()
         total = baseline["total_non_exhaustive_matches"]
         assert isinstance(total, int)
         assert total == sum(allowed.values())

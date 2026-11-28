@@ -191,6 +191,16 @@ def _ee_exclusive_date_after_until(year: str, day: str, month: str) -> str | Non
     return (date(int(year), month_number, int(day)) + timedelta(days=1)).isoformat()
 
 
+_EE_KEHTIB_KUNI_EXPIRY_RE = re.compile(
+    r"§\s*("
+    r"\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*"
+    r")\s+l[oõ]ige\s+("
+    r"\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*"
+    r")\s+kehtib\s+kuni\s+(\d{4})\.\s*aasta\s+(\d{1,2})\.\s+([A-Za-zÕÄÖÜŠŽõäöüšž]+)",
+    re.IGNORECASE,
+)
+
+
 def _derive_ee_temporal_expiry_events(
     ops: list[LegalOperation],
     *,
@@ -199,21 +209,13 @@ def _derive_ee_temporal_expiry_events(
     """Lower explicit ``kehtib kuni`` provision clauses into temporal expiry events."""
     events: list[TemporalEvent] = []
     seen: set[tuple[tuple[tuple[str, str], ...], str, str]] = set()
-    expiry_pattern = re.compile(
-        r"§\s*("
-        r"\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*"
-        r")\s+l[oõ]ige\s+("
-        r"\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*"
-        r")\s+kehtib\s+kuni\s+(\d{4})\.\s*aasta\s+(\d{1,2})\.\s+([A-Za-zÕÄÖÜŠŽõäöüšž]+)",
-        re.IGNORECASE,
-    )
     for op in ops:
         payload_text = op.payload.text if op.payload is not None else ""
         source_text = op.source.raw_text if op.source is not None else ""
         witness_text = " ".join(part for part in (payload_text, source_text) if part)
         if "kehtib kuni" not in witness_text:
             continue
-        for match in expiry_pattern.finditer(witness_text):
+        for match in _EE_KEHTIB_KUNI_EXPIRY_RE.finditer(witness_text):
             section = _normalize_num(match.group(1))
             subsection = _normalize_num(match.group(2))
             expires = _ee_exclusive_date_after_until(

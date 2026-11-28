@@ -826,7 +826,8 @@ class FiTimelinePitInclusionVerified:
                     f"{stage_blocking_finding_details or '<none>'}"
                 )
             )
-        assert spec is not None
+        if spec is None:
+            raise AssertionError("invariant violated: spec is not None")
         live_timeline_commitment = _timeline_version_commitment(matches[0])
         if (
             self.replay_fold_state_root != fold_snapshot.snapshot_root

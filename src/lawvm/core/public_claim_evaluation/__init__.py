@@ -395,7 +395,7 @@ class EvaluatorPolicyBinding:
 EvaluatorTrust = EvaluatorPolicyBinding
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimPolicy:
     """A relying policy binding declaration root and exact evaluator contracts."""
 
@@ -445,7 +445,7 @@ class PublicClaimPolicy:
         return None
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimRule:
     """Versioned crosswalk from one manifest declaration to atomic proof lanes."""
 
@@ -545,7 +545,7 @@ class ClaimIssue:
         return {"code": self.code.value, "subject": self.subject, "detail": self.detail}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AtomicClaimResult:
     """One evaluator-produced atomic result; lifecycle is deliberately absent."""
 
@@ -690,7 +690,7 @@ class AtomicClaimResult:
         return False
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceAvailabilityObservation:
     status: SourceAvailabilityStatus
     source_root: str
@@ -703,7 +703,7 @@ class SourceAvailabilityObservation:
         _require_hash(self.source_root, "SourceAvailabilityObservation.source_root")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RootEqualityObservation:
     expected_root: str
     observed_root: str
@@ -744,7 +744,7 @@ class AtomicAssessment:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimEvaluation:
     """One exact declaration/context/policy evaluator result.
 
@@ -841,7 +841,7 @@ PublicClaimEvaluationRow = PublicClaimEvaluation
 PublicClaimResult = PublicClaimEvaluation
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimEvaluationRejection:
     claim_id: str
     code: ClaimIssueCode
@@ -870,7 +870,7 @@ class PublicClaimEvaluationRejection:
         return {**self._body(), "rejection_id": self.rejection_id}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimEvaluationReport:
     """Deterministic typed report over one exact context/policy.
 
@@ -1380,11 +1380,11 @@ def evaluate_manifest_root_fact(
         )
     if observed_root is None:
         return AtomicClaimResult(
-            context.context_id,
-            evaluator.atom,
-            evaluator.evaluator_id,
-            evaluator.evaluator_contract_root,
-            EvaluationVerdict.NOT_COMPUTED,
+            context_id=context.context_id,
+            atom=evaluator.atom,
+            evaluator_id=evaluator.evaluator_id,
+            evaluator_contract_root=evaluator.evaluator_contract_root,
+            verdict=EvaluationVerdict.NOT_COMPUTED,
             reason_codes=("manifest_root_not_observed",),
             evidence_roots=evidence_roots,
         )
@@ -1392,22 +1392,22 @@ def evaluate_manifest_root_fact(
         actual = _require_hash(observed_root, "observed_root")
     except PublicClaimEvaluationError:
         return AtomicClaimResult(
-            context.context_id,
-            evaluator.atom,
-            evaluator.evaluator_id,
-            evaluator.evaluator_contract_root,
-            EvaluationVerdict.INVALID,
+            context_id=context.context_id,
+            atom=evaluator.atom,
+            evaluator_id=evaluator.evaluator_id,
+            evaluator_contract_root=evaluator.evaluator_contract_root,
+            verdict=EvaluationVerdict.INVALID,
             reason_codes=("manifest_root_observation_invalid",),
             evidence_roots=evidence_roots,
         )
     verdict = EvaluationVerdict.ESTABLISHED if actual == manifest.manifest_root else EvaluationVerdict.REFUTED
     reason_codes = () if verdict is EvaluationVerdict.ESTABLISHED else ("manifest_root_mismatch",)
     return AtomicClaimResult(
-        context.context_id,
-        evaluator.atom,
-        evaluator.evaluator_id,
-        evaluator.evaluator_contract_root,
-        verdict,
+        context_id=context.context_id,
+        atom=evaluator.atom,
+        evaluator_id=evaluator.evaluator_id,
+        evaluator_contract_root=evaluator.evaluator_contract_root,
+        verdict=verdict,
         reason_codes=reason_codes,
         evidence_roots=evidence_roots,
     )
@@ -1451,11 +1451,11 @@ def evaluate_source_availability_fact(
         f"source_bytes_{observation.status.value}",
     )
     return AtomicClaimResult(
-        context.context_id,
-        evaluator.atom,
-        evaluator.evaluator_id,
-        evaluator.evaluator_contract_root,
-        verdict,
+        context_id=context.context_id,
+        atom=evaluator.atom,
+        evaluator_id=evaluator.evaluator_id,
+        evaluator_contract_root=evaluator.evaluator_contract_root,
+        verdict=verdict,
         reason_codes=reasons,
         evidence_roots=(*evidence_roots, observation.source_root),
     )
@@ -1494,11 +1494,11 @@ def evaluate_artifact_integrity_fact(
     )
     reasons = () if verdict is EvaluationVerdict.ESTABLISHED else ("artifact_root_mismatch",)
     return AtomicClaimResult(
-        context.context_id,
-        evaluator.atom,
-        evaluator.evaluator_id,
-        evaluator.evaluator_contract_root,
-        verdict,
+        context_id=context.context_id,
+        atom=evaluator.atom,
+        evaluator_id=evaluator.evaluator_id,
+        evaluator_contract_root=evaluator.evaluator_contract_root,
+        verdict=verdict,
         reason_codes=reasons,
         evidence_roots=(*evidence_roots, observation.expected_root, observation.observed_root),
     )

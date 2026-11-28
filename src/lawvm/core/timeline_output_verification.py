@@ -907,7 +907,8 @@ def _require_exact_primitive(value: Primitive, *, path: str) -> None:
     segments: list[int | str | None] = []
     stack: list[Iterator[tuple[int | str | None, Primitive]]] = [iter(((None, value),))]
     while stack:
-        for segment, candidate in stack[-1]:
+        frame = stack[-1]
+        for segment, candidate in frame:
             candidate_type = type(candidate)
             if isinstance(candidate, str):
                 if candidate_type is not str:
@@ -13603,8 +13604,8 @@ def bind_checked_history_input_to_frozen_output(
 
 def bind_genesis_initial_history_to_frozen_output(
     *,
-    genesis_input: "GenesisInitialHistory",  # pep649-forward-ref: runtime import cycle with timeline_results
-    base_seed_account: "TimelineBaseSeedAccount",  # pep649-forward-ref: runtime import cycle with timeline_results
+    genesis_input: GenesisInitialHistory,
+    base_seed_account: TimelineBaseSeedAccount,
     product: TimelineFrozenOutputProductPrimitiveSource,
     output_verification: TimelineOutputVerificationAgreement,
 ) -> (

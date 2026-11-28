@@ -94,7 +94,7 @@ class StageReuseRequest:
     that universe; omitting a required role fails closed here.
     """
 
-    artifact_identity: "StageArtifactIdentity"  # pep649-forward-ref: import cycle with stage_artifact_store
+    artifact_identity: StageArtifactIdentity
     request_root: str
     subject_root: str
     upstream_roots: tuple[tuple[str, str], ...]
@@ -368,7 +368,7 @@ class StageReuseAccount:
 
 def build_stage_reuse_request(
     *,
-    artifact_identity: "StageArtifactIdentity",  # pep649-forward-ref: import cycle with stage_artifact_store
+    artifact_identity: StageArtifactIdentity,
     request_root: str,
     subject_root: str,
     upstream_roots: tuple[tuple[str, str], ...] | Mapping[str, str],
@@ -401,7 +401,7 @@ def build_stage_reuse_request(
 
 def compare_stage_reuse_dependencies(
     request: StageReuseRequest,
-    candidate: "StageArtifact",  # pep649-forward-ref: import cycle with stage_artifact_store
+    candidate: StageArtifact,
 ) -> StageReuseDependencyComparison:
     """Compare request upstream roots to the candidate identity dependency map."""
 
@@ -437,7 +437,7 @@ def compare_stage_reuse_dependencies(
 
 def decide_stage_reuse(
     request: StageReuseRequest,
-    candidate: "StageArtifact | None",  # pep649-forward-ref: import cycle with stage_artifact_store
+    candidate: StageArtifact | None,
 ) -> StageReuseDecision:
     """Evaluate reuse. Returns a disposition; does not raise for reject."""
 
@@ -561,7 +561,7 @@ def decision_admits_serve(
 
 def account_stage_reuse(
     request: StageReuseRequest,
-    candidate: "StageArtifact | None",  # pep649-forward-ref: import cycle with stage_artifact_store
+    candidate: StageArtifact | None,
 ) -> StageReuseAccount:
     """Decide and retain the typed reuse account for one attempt."""
 

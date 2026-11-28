@@ -207,7 +207,7 @@ class InvariantSpec:
         return leaf_hash(_DOMAIN_INVARIANT_SPEC, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class InvariantSet:
     """``lawvm.invariant_set.v0`` — the invariant rows for a claim surface version.
 
@@ -1111,7 +1111,7 @@ V0_INVARIANTS: tuple[InvariantSpec, ...] = (
 def v0_invariant_set() -> InvariantSet:
     """The v0 :class:`InvariantSet` bound to the v0 claim surface."""
     return InvariantSet(
-        V0_INVARIANTS,
+        invariants=V0_INVARIANTS,
         spec_version=INVARIANT_SPEC_VERSION,
         claim_surface_version="v0",
     )

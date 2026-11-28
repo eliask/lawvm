@@ -197,7 +197,7 @@ class CTSFNode:
     occupancy_state: OccupancyState
     normalized_heading: str
     normalized_text: str
-    child_order: tuple["CTSFNode", ...] = ()
+    child_order: tuple[CTSFNode, ...] = ()
     residuals: tuple[CTSFResidual, ...] = ()
     elisions: tuple[CTSFElisionWitness, ...] = ()
 

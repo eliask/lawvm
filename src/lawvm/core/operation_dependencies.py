@@ -769,9 +769,9 @@ def build_dependency_graph(
             )
         )
 
-    status: Literal["proved", "blocked"] = "blocked" if issues else "proved"
+    graph_status: Literal["proved", "blocked"] = "blocked" if issues else "proved"
     return DependencyGraphResult(
-        status=status,
+        status=graph_status,
         records=records,
         edges=tuple(sorted(edges)),
         topological_order=tuple(topological),

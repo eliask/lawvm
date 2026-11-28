@@ -95,7 +95,7 @@ class JPRevisionId:
         return self.amendment_law_id == "000000000000000"
 
     @classmethod
-    def parse(cls, raw: str) -> "JPRevisionId":
+    def parse(cls, raw: str) -> JPRevisionId:
         match = _REVISION_ID_RE.fullmatch(raw.strip())
         if match is None:
             raise JapanRevisionIdError(
@@ -132,7 +132,7 @@ class JPLawIdentity:
     current_revision_id: str
 
     @property
-    def work_identity(self) -> "JPWorkIdentity":
+    def work_identity(self) -> JPWorkIdentity:
         """Return the intrinsic identity used by transition/source ledgers."""
         return JPWorkIdentity(
             canonical_id=f"jp:egov:{self.law_id}",
@@ -143,7 +143,7 @@ class JPLawIdentity:
     @classmethod
     def from_payload(
         cls, payload: Mapping[str, object], *, endpoint: str
-    ) -> "JPLawIdentity":
+    ) -> JPLawIdentity:
         law_info = _mapping(payload, "law_info", endpoint=endpoint)
         revision_info = _mapping(payload, "current_revision_info", endpoint=endpoint)
         law_id = _required_str(law_info, "law_id", endpoint=endpoint)
@@ -197,7 +197,7 @@ class JPRevisionRecord:
     @classmethod
     def from_payload(
         cls, payload: Mapping[str, object], *, endpoint: str
-    ) -> "JPRevisionRecord":
+    ) -> JPRevisionRecord:
         raw_id = _required_str(payload, "law_revision_id", endpoint=endpoint)
         revision_id = JPRevisionId.parse(raw_id)
         raw_amendment_id = _optional_str(
@@ -342,7 +342,7 @@ class JPLawData:
     @classmethod
     def from_payload(
         cls, payload: Mapping[str, object], *, endpoint: str
-    ) -> "JPLawData":
+    ) -> JPLawData:
         law_info = _mapping(payload, "law_info", endpoint=endpoint)
         revision_info = _mapping(payload, "revision_info", endpoint=endpoint)
         law_id = _required_str(law_info, "law_id", endpoint=endpoint)

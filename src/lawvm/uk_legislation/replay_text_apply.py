@@ -1205,7 +1205,12 @@ def _before_step_selector_label(match: str) -> str:
 
 @lru_cache(maxsize=64)
 def _step_boundary_pattern(step_label: str) -> re.Pattern[str]:
-    return re.compile(rf"\bStep\s*{re.escape(step_label)}\b(?![0-9A-Za-z])", flags=re.I)
+    return compile_classifier_regex(
+        rf"\bStep\s*{re.escape(step_label)}\b(?![0-9A-Za-z])",
+        flags=re.I,
+        classifier_id="uk_legislation.replay_text_apply.step_boundary_pattern",
+        enable_prefilter=False,
+    )
 
 
 def _step_boundary_matches(text: str, step_label: str) -> list[re.Match[str]]:

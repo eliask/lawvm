@@ -38,6 +38,7 @@ ratchet, ``test_confidence_control_ratchet.py``, owns the flow-control half);
 together they cover VOCAB-02's "bare in a cross-phase schema" surface and the
 flow-control predicate.
 """
+import functools
 import ast
 import importlib.util
 import json
@@ -45,6 +46,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_vocab_namespaced_status_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_naming_hygiene.py"
@@ -79,6 +83,11 @@ _INV = _load_inventory_module()
 # ===========================================================================
 # STATUS arm — IMPL-by-existing-gate (pin the bare-status ratchet's coverage)
 # ===========================================================================
+
+
+@functools.cache
+def _scan_bare_confidence() -> dict[str, Any]:
+    return _INV.scan_bare_confidence(_REPO_ROOT)
 
 
 class TestVocab02StatusArmImplByExistingGate:
@@ -129,7 +138,7 @@ def _load_confidence_baseline() -> dict[str, Any]:
 class TestVocab02ConfidenceArm:
     def test_no_new_bare_confidence_surface(self) -> None:
         baseline = _load_confidence_baseline()
-        state = _INV.scan_bare_confidence(_REPO_ROOT)
+        state = _scan_bare_confidence()
         base_counts: dict[str, int] = baseline["bare_confidence_counts"]
         cur_counts: dict[str, int] = state["bare_confidence_counts"]
         increases = [
@@ -154,7 +163,7 @@ class TestVocab02ConfidenceArm:
 
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_confidence_baseline()
-        state = _INV.scan_bare_confidence(_REPO_ROOT)
+        state = _scan_bare_confidence()
         base_counts: dict[str, int] = baseline["bare_confidence_counts"]
         cur_counts: dict[str, int] = state["bare_confidence_counts"]
         decreases = [
@@ -176,7 +185,7 @@ class TestVocab02ConfidenceArm:
         assert baseline["total_bare_confidence"] == sum(
             baseline["bare_confidence_counts"].values()
         )
-        state = _INV.scan_bare_confidence(_REPO_ROOT)
+        state = _scan_bare_confidence()
         assert state["total_bare_confidence"] <= baseline["total_bare_confidence"]
 
 
@@ -212,7 +221,7 @@ class TestVocab02ConfidenceGuardLiveness:
 
 
 def _update_baseline() -> None:
-    state = _INV.scan_bare_confidence(_REPO_ROOT)
+    state = _scan_bare_confidence()
     payload = {
         "_doc": (
             "VOCAB-02 bare-`confidence` schema-field surface baseline. Per-file "

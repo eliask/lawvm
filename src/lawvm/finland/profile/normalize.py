@@ -1223,7 +1223,8 @@ def _apply_fi_renest_flat_dot_item_subsections(children: list[IRNode]) -> list[I
         for item_sub in dot_items:
             item_text = _subsection_leaf_text(item_sub) or ""
             m = _FLAT_DOT_ITEM_RE.match(item_text)
-            assert m is not None
+            if m is None:
+                raise AssertionError("invariant violated: m is not None")
             label = m.group(1)
             remainder = m.group(2).strip()
             new_children.append(

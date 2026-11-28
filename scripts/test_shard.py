@@ -1253,8 +1253,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Generic scaffold/starter frontend tests. The U.S. federal jurisdiction
         # frontend tests (``test_jurisdiction_starter_us_federal_*.py``) are owned
         # by the dedicated ``us_federal`` shard below, so this glob is scoped to
-        # the ``p5`` runtime-scaffold family to avoid double-ownership.
-        "test_jurisdiction_starter_p5_*.py",
+        # the blocked-P5 scaffold test to avoid double-ownership.
+        "test_blocked_p5_scaffold.py",
         "test_open_law_frontend.py",
         "test_open_law_belief_revision.py",
         "test_scaffold_tool.py",
@@ -3069,6 +3069,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_tools_show_uncertainty.py",
         "test_fi_freshness_tool.py",
         "test_fi_provision_state.py",
+        "test_cli_provision_state.py",
+        "test_fi_bound_provision_state_cli.py",
         "test_fi_parse_view.py",
         "test_fi_refs_view.py",
         "test_bill_analysis.py",
@@ -3548,7 +3550,7 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     # LAWVM-PY-CONTRACT-1 tooling package: static extraction only; gate on
     # discipline shard (not the generic tools_cli_debug catch-all).
     ("src/lawvm/tools/python_contract/", ("core_discipline_gates",)),
-    ("src/lawvm/jurisdiction_starter/", ("starter",)),
+    ("src/lawvm/blocked_p5_scaffold.py", ("starter",)),
     ("src/lawvm/substrate/", ("substrate",)),
     ("tests/fixtures/poland/", ("poland",)),
 )
@@ -4612,7 +4614,6 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     ),
     "tests/data/module_roles_baseline.json": ("core_ir_contracts",),
     "tests/data/naming_hygiene_ratchet_baseline.json": ("core_ir_contracts",),
-    "tests/data/naming_hygiene_ratchet_exceptions.json": ("core_ir_contracts",),
     "tests/data/test_epistemic_manifest_v1.json": ("core_discipline_gates", "core_ir_contracts"),
     "tests/data/fi_semantic_mutation_matrix_v1.json": ("core_surface_semantic",),
     "tests/data/fi_f1_whole_section_mutation_matrix_v1.json": ("core_surface_semantic",),
@@ -5749,7 +5750,7 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
         return _finish_shard(shard, 0, 0.0)
 
     workers = _pytest_workers_for_shard(shard)
-    xdist_args = ["-p", "no:xdist"] if workers == "0" else ["-n", workers]
+    xdist_args = ["-p", "no:xdist"] if workers == "0" else ["-n", workers, "--dist", "loadgroup"]
     try:
         assert_args = _pytest_assert_args()
     except ValueError as exc:

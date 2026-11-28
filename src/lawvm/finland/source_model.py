@@ -7881,9 +7881,10 @@ class AmendmentSourceModel:
 
         payload_intro = payload_intro_slots[0].children[0]
         intro_text = irnode_to_text(payload_intro).strip()
-        if not re.match(
-            rf"^{re.escape(projection_target_subsection)}\.\s+",
-            intro_text,
+        intro_marker = f"{projection_target_subsection}."
+        if not (
+            intro_text.startswith(intro_marker)
+            and intro_text[len(intro_marker) : len(intro_marker) + 1].isspace()
         ):
             return result(
                 "unresolved",

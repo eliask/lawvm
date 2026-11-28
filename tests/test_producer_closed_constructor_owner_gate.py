@@ -149,9 +149,9 @@ def forge() -> CNFIndependentCheckResult:
 class TestCheckerResultStatusIssuesCoupling:
     def test_cnf_verified_with_issues_fails_loud(self) -> None:
         issue = CNFIndependentCheckIssue(
-            CNFIndependentCheckCode.INPUT_TYPE,
-            "projection",
-            "forged issue under verified status",
+            code=CNFIndependentCheckCode.INPUT_TYPE,
+            subject="projection",
+            detail="forged issue under verified status",
         )
         with pytest.raises(CNFIndependentCheckError, match="forbids issues"):
             CNFIndependentCheckResult(

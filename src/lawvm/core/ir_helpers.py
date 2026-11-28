@@ -5,11 +5,11 @@ import functools
 import hashlib
 import re
 from collections import OrderedDict
-from contextlib import contextmanager
 import contextvars
 from dataclasses import dataclass, replace
 from functools import wraps
-from collections.abc import Generator, Mapping
+from collections.abc import Mapping
+from types import TracebackType
 from typing import TYPE_CHECKING, ParamSpec, Protocol, TypeVar
 from collections.abc import Callable
 
@@ -99,7 +99,7 @@ class _StructuralHashScope:
             fragment_bytes=0,
         )
 
-    def get(self, node: "IRNode") -> str | None:  # pep649-forward-ref: runtime-name / icontract
+    def get(self, node: IRNode) -> str | None:
         entry = self.entries.get(id(node))
         if entry is None:
             return None
@@ -111,14 +111,14 @@ class _StructuralHashScope:
         self.entries.move_to_end(id(node))
         return entry[1]
 
-    def put(self, node: "IRNode", digest: str) -> None:  # pep649-forward-ref: runtime-name / icontract
+    def put(self, node: IRNode, digest: str) -> None:
         key = id(node)
         self.entries[key] = (node, digest)
         self.entries.move_to_end(key)
         while len(self.entries) > self.max_entries:
             self.entries.popitem(last=False)
 
-    def get_fragment(self, node: "IRNode") -> bytes | None:  # pep649-forward-ref: runtime-name / icontract
+    def get_fragment(self, node: IRNode) -> bytes | None:
         entry = self.fragments.get(id(node))
         if entry is None:
             return None
@@ -128,7 +128,7 @@ class _StructuralHashScope:
         self.fragments.move_to_end(id(node))
         return entry[1]
 
-    def put_fragment(self, node: "IRNode", fragment: bytes) -> None:  # pep649-forward-ref: runtime-name / icontract
+    def put_fragment(self, node: IRNode, fragment: bytes) -> None:
         if len(fragment) > self.max_fragment_bytes:
             return
         key = id(node)
@@ -147,32 +147,53 @@ _STRUCTURAL_HASH_SCOPE: contextvars.ContextVar[_StructuralHashScope | None] = (
 )
 
 
-@contextmanager
+class _StructuralHashCacheScope:
+    """One ``with`` block of the replay-local structural-hash cache.
+
+    A block entered inside an active scope reuses it and installs nothing.
+    ``__exit__`` restores the previous scope and never suppresses.
+    """
+
+    __slots__ = ("_max_entries", "_token")
+
+    def __init__(self, max_entries: int) -> None:
+        self._max_entries = max_entries
+        self._token: contextvars.Token[_StructuralHashScope | None] | None = None
+
+    def __enter__(self) -> None:
+        if _STRUCTURAL_HASH_SCOPE.get() is not None:
+            return
+        self._token = _STRUCTURAL_HASH_SCOPE.set(
+            _StructuralHashScope.create(
+                max_entries=self._max_entries,
+                max_fragment_bytes=4 * 1024 * 1024,
+            )
+        )
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        token = self._token
+        if token is not None:
+            self._token = None
+            _STRUCTURAL_HASH_SCOPE.reset(token)
+
+
 def structural_subtree_hash_cache_scope(
     *, max_entries: int = 8192
-) -> Generator[None]:
+) -> _StructuralHashCacheScope:
     """Enable a bounded, replay-local structural-hash cache.
 
     IRNode is immutable, so an identity hit is exact.  The context is
     deliberately explicit: callers that own a replay boundary can opt in,
-    and the reset in ``finally`` prevents long-running corpus runs from
-    retaining prior source trees.
+    and the reset on exit prevents long-running corpus runs from retaining
+    prior source trees.
     """
 
-    existing = _STRUCTURAL_HASH_SCOPE.get()
-    if existing is not None:
-        yield
-        return
-    token = _STRUCTURAL_HASH_SCOPE.set(
-        _StructuralHashScope.create(
-            max_entries=max_entries,
-            max_fragment_bytes=4 * 1024 * 1024,
-        )
-    )
-    try:
-        yield
-    finally:
-        _STRUCTURAL_HASH_SCOPE.reset(token)
+    return _StructuralHashCacheScope(max_entries)
 
 
 def with_structural_subtree_hash_cache(
@@ -242,7 +263,7 @@ def kind_str(kind: IRNodeKind | str) -> str:
     return kind.value if isinstance(kind, IRNodeKind) else str(kind)
 
 
-def is_zombie(node: "IRNode", pit_date: str | None = None) -> bool:  # pep649-forward-ref: runtime-name / icontract
+def is_zombie(node: IRNode, pit_date: str | None = None) -> bool:
     """Return True when an IRNode is effectively repealed or inactive."""
     import re
 
@@ -287,7 +308,7 @@ def _validate_restriction_date(value: str, *, field_name: str) -> str:
     return value
 
 
-def _restriction_date(node: "IRNode", field_name: str) -> str:  # pep649-forward-ref: runtime-name / icontract
+def _restriction_date(node: IRNode, field_name: str) -> str:
     """Read one optional sortable restriction date without coercion."""
     value = node.attrs.get(field_name)
     if value is None:
@@ -329,7 +350,7 @@ def _materialize_irnode_as_of_validated(
     return replace(node, children=children)
 
 
-def materialize_irnode_as_of(node: "IRNode", as_of: str) -> "IRNode | None":  # pep649-forward-ref: runtime-name / icontract
+def materialize_irnode_as_of(node: IRNode, as_of: str) -> IRNode | None:
     """Materialize an IR subtree using its neutral restriction-date attrs.
 
     This is the shared, value-preserving primitive for current-text surfaces
@@ -357,7 +378,7 @@ def materialize_irnode_as_of(node: "IRNode", as_of: str) -> "IRNode | None":  # 
     return _materialize_irnode_as_of_validated(node, as_of)
 
 
-def materialize_ir_statute_as_of(statute: "IRStatute", as_of: str) -> "IRStatute":  # pep649-forward-ref: runtime-name / icontract
+def materialize_ir_statute_as_of(statute: IRStatute, as_of: str) -> IRStatute:
     """Materialize an IR statute whose nodes carry restriction-date attrs."""
     from lawvm.core.ir import IRNode, IRStatute
 
@@ -383,7 +404,7 @@ def materialize_ir_statute_as_of(statute: "IRStatute", as_of: str) -> "IRStatute
     )
 
 
-def irnode_to_text(node: "IRNode") -> str:  # pep649-forward-ref: runtime-name / icontract
+def irnode_to_text(node: IRNode) -> str:
     """Recursively collect all text content from an IRNode tree."""
     # Most calls in replay are on already-isolated content/heading leaves.  The
     # iterative walker below is still the canonical path for descendants, but
@@ -403,7 +424,7 @@ def irnode_to_text(node: "IRNode") -> str:  # pep649-forward-ref: runtime-name /
 
 
 def irnode_content_hash(
-    node: "IRNode | None",  # pep649-forward-ref: runtime-name
+    node: IRNode | None,
     _to_text: Callable[["IRNode"], str] = irnode_to_text,
     _new_digest: Callable[[bytes], _HexDigest] = hashlib.sha256,
 ) -> str:
@@ -431,7 +452,7 @@ def irnode_content_hash(
     return result
 
 
-def structural_subtree_hash(node: "IRNode | None") -> str:  # pep649-forward-ref: runtime-name / icontract
+def structural_subtree_hash(node: IRNode | None) -> str:
     """Return the canonical structural hash of an IRNode subtree.
 
     Frozen recipe (CERTIFIED_TREE_TRANSITION_TRACE_V0.md §2.2): sha256 over a
@@ -456,7 +477,7 @@ def structural_subtree_hash(node: "IRNode | None") -> str:  # pep649-forward-ref
             return digest
     h = hashlib.sha256()
 
-    def _rec(n: "IRNode") -> bytes | None:  # pep649-forward-ref: runtime-name / icontract
+    def _rec(n: IRNode) -> bytes | None:
         if scope is not None:
             cached_fragment = scope.get_fragment(n)
             if cached_fragment is not None:

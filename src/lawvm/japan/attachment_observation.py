@@ -718,10 +718,14 @@ def extract_japan_attachment_layout(
                 )
                 continue
             x0, top, x1, bottom = values
-            assert x0 is not None
-            assert top is not None
-            assert x1 is not None
-            assert bottom is not None
+            if x0 is None:
+                raise AssertionError("invariant violated: x0 is not None")
+            if top is None:
+                raise AssertionError("invariant violated: top is not None")
+            if x1 is None:
+                raise AssertionError("invariant violated: x1 is not None")
+            if bottom is None:
+                raise AssertionError("invariant violated: bottom is not None")
             if x1 < x0 or bottom < top:
                 malformed += 1
                 residuals.append(

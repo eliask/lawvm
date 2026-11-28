@@ -240,7 +240,7 @@ class ScopeGapProvenance:
     scope_source: str
 
     @classmethod
-    def for_op(cls, rop: ResolvedOp) -> "ScopeGapProvenance":
+    def for_op(cls, rop: ResolvedOp) -> ScopeGapProvenance:
         provenance = rop.provenance
         if isinstance(provenance, Recovered):
             producer_family = f"recovered:{provenance.surface.value}"

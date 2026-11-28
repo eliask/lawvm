@@ -25,7 +25,7 @@ class RootError(ValueError):
     """A root-construction invariant was violated (duplicate leaf / key)."""
 
 
-def _rendered(digest: "hashlib._Hash") -> str:
+def _rendered(digest: hashlib._Hash) -> str:
     return "sha256:" + digest.hexdigest()
 
 

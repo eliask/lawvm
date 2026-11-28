@@ -33,15 +33,12 @@ Usage:
 
 import argparse
 import json
-import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
 
 #: XML roots that ARE a self-contained act / corrigendum body (mirror of the
 #: private set in :mod:`lawvm.eu.eu_acquire` — used here only to CENSUS what is

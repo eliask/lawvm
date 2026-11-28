@@ -1130,7 +1130,8 @@ def _emit_construction_leaves(
             seg_i = _next_segment_index_for_span(start, end)
             if seg_i is not None and seg_node_id[seg_i] is not None:
                 parent = seg_node_id[seg_i]
-                assert parent is not None  # narrowed above; for the type checker
+                if parent is None:  # narrowed above; for the type checker
+                    raise AssertionError("invariant violated: parent is not None")
                 edges.append(SyntaxEdge(kind="contains", src=parent, dst=nid))
             if len(families) > 1:
                 # Record multi-family ownership (the spec's "record multi-family
@@ -1318,7 +1319,8 @@ def _emit_residual_nodes(
         seg_i = _segment_index_for_span(seg_graph, start, end)
         if seg_i is not None and seg_node_id[seg_i] is not None:
             parent = seg_node_id[seg_i]
-            assert parent is not None
+            if parent is None:
+                raise AssertionError("invariant violated: parent is not None")
             edges.append(SyntaxEdge(kind="contains", src=parent, dst=nid))
     return tuple(residuals)
 

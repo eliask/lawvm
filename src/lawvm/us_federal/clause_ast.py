@@ -412,7 +412,7 @@ class ClauseASTTemporalFrame:
     legal_status: str = ""
 
     @classmethod
-    def from_operation(cls, operation: LegalOperation) -> "ClauseASTTemporalFrame":
+    def from_operation(cls, operation: LegalOperation) -> ClauseASTTemporalFrame:
         source = operation.source
         return cls(
             enacted=source.enacted if source is not None else "",
@@ -681,7 +681,7 @@ class ClauseASTSourceCoverage:
         nodes: Iterable[ClauseASTSourceNode],
         *,
         dependency_count: int,
-    ) -> "ClauseASTSourceCoverage":
+    ) -> ClauseASTSourceCoverage:
         node_tuple = tuple(nodes)
         residual_counts: dict[str, int] = {}
         for node in node_tuple:
@@ -816,7 +816,7 @@ class ClauseASTSourceTree:
     statute_id: str
     source_artifact_id: str
     nodes: tuple[ClauseASTSourceNode, ...]
-    dependencies: tuple["ClauseASTDependency", ...] = ()
+    dependencies: tuple[ClauseASTDependency, ...] = ()
     residual_rule_ids: tuple[str, ...] = ()
     replay_authorized: bool = False
     mode: str = "source_tree_shadow"
@@ -1227,7 +1227,7 @@ class ClauseASTShadowCensus:
     def from_shadows(
         cls,
         shadows: Iterable[ClauseASTShadowResult],
-    ) -> "ClauseASTShadowCensus":
+    ) -> ClauseASTShadowCensus:
         """Aggregate shadows without dropping duplicate or source-less lanes."""
 
         shadow_tuple = tuple(shadows)

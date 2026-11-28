@@ -26,7 +26,7 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 from lawvm.roman import roman_to_arabic
 
-_LETTER_SUFFIX_LABEL_RE = _re.compile(r"^(\d+)([a-z]+)$", _re.IGNORECASE)
+_LETTER_SUFFIX_LABEL_RE = compile_classifier_regex(r"^(\d+)([a-z]+)$", _re.IGNORECASE, classifier_id="core.timeline_addresses.letter_suffix_label_re", enable_prefilter=False)
 STRUCTURAL_RENUMBER_SNAPSHOT_ATTR = "lawvm_structural_renumber_snapshot"
 
 

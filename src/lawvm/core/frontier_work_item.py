@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, TypedDict
 from collections.abc import Mapping, Iterable, Sequence
 
 from lawvm.contracts import WireValue, to_wire_jsonable
+from lawvm.core.execution_authorization import AssessmentVerdict
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
@@ -755,7 +756,8 @@ def _frontier_claim_closure_row(
         else None
     )
     phase_gate_authorized = bool(
-        phase_gate_evaluation is not None and phase_gate_evaluation.effect_execution_authorization
+        phase_gate_evaluation is not None
+        and phase_gate_evaluation.assessment_verdict is AssessmentVerdict.SATISFIED
     )
     if phase_gate_authorized:
         closure_status = "phase_replay_gate_authorized"
@@ -820,7 +822,9 @@ def _frontier_claim_closure_row(
             ),
             "phase_replay_gate_evaluation": (
                 {
-                    "effect_execution_authorization": phase_gate_evaluation.effect_execution_authorization,
+                    "effect_execution_authorization": (
+                        phase_gate_evaluation.assessment_verdict is AssessmentVerdict.SATISFIED
+                    ),
                     "reason_code": phase_gate_evaluation.reason_code,
                     "missing_proofs": list(phase_gate_evaluation.missing_proofs),
                     "blocked_proofs": list(phase_gate_evaluation.blocked_proofs),
@@ -1188,7 +1192,7 @@ def _string_sequence_issues(field_name: str, value: JsonValue | None) -> tuple[s
     return tuple(issues)
 
 
-def _registered_claim_kind_spec(claim_kind: str) -> "ClaimKindSpec | None":  # pep649-forward-ref: runtime-name / icontract
+def _registered_claim_kind_spec(claim_kind: str) -> ClaimKindSpec | None:
     if not claim_kind:
         return None
     from lawvm.core.manual_claims.kind_registry import get_claim_kind_spec

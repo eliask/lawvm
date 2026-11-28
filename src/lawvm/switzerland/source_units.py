@@ -82,7 +82,7 @@ class CHSourceUnitIndex:
     )
 
     @classmethod
-    def build(cls, document: CHSourceDocument) -> "CHSourceUnitIndex":
+    def build(cls, document: CHSourceDocument) -> CHSourceUnitIndex:
         if not isinstance(document, CHSourceDocument):
             raise TypeError("document must be CHSourceDocument")
         by_id = tuple((unit.unit_id, unit) for unit in document.units)

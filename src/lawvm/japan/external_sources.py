@@ -1600,7 +1600,8 @@ def read_japan_external_source_evidence_record(
             unit="japan_external_source_evidence_read", total=1, residual=1,
             totality_claimed=True,
         ))
-    assert page is not None
+    if page is None:
+        raise AssertionError("invariant violated: page is not None")
     from lawvm.japan.attachment_observation import extract_japan_attachment_layout
 
     layout_result = extract_japan_attachment_layout(
@@ -1887,8 +1888,10 @@ def bind_japan_external_source_text_span(
                 totality_claimed=True,
             ),
         )
-    assert page is not None
-    assert selected_text
+    if page is None:
+        raise AssertionError("invariant violated: page is not None")
+    if not selected_text:
+        raise AssertionError("invariant violated: selected_text")
     binding = JPExternalSourceSpanBinding(
         page_set_digest=page_set.digest,
         page_number=page_number,

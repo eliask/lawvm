@@ -42,7 +42,7 @@ def _canonical_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, missing:
     The farchive keeps its real resolved path (``LAWVM_FARCHIVE_DB``) so only
     the ``data/finland`` inputs move to the canonical root.
     """
-    from lawvm.core.farchive_paths import resolve_farchive_path
+    from lawvm.ingest.farchive_paths import resolve_farchive_path
 
     real_inputs = {name: resolve_data_path("finland", name) for name in _REQUIRED_CORRIGENDUM_INPUTS}
     farchive, _rule = resolve_farchive_path("finlex.farchive")

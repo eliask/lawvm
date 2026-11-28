@@ -189,23 +189,27 @@ def _partial_commencement_dates(muutm: etree._Element) -> list[str]:
     note_text = "".join(str(text) for text in muutm.itertext()).replace("\xa0", " ")
     note_text = re.sub(r"\s+", " ", note_text).strip()
     dates: list[str] = []
+    # The two alternatives start ``osaliselt <digit>`` and ``osaliselt Riigikogu``
+    # and neither match text contains the other's start, so one pass finds
+    # exactly the matches two passes would. ``dates`` is consumed order-
+    # insensitively (``extract_amendment_refs`` sorts by effective date).
     for match in re.finditer(
-        r"\bosaliselt\s+((?:\d{1,2}\.\d{1,2}\.\d{4})(?:\s*(?:,|ja)\s*\d{1,2}\.\d{1,2}\.\d{4})*)\b",
+        r"\bosaliselt\s+(?:"
+        r"(?P<dates>(?:\d{1,2}\.\d{1,2}\.\d{4})(?:\s*(?:,|ja)\s*\d{1,2}\.\d{1,2}\.\d{4})*)"
+        r"|Riigikogu\s+(?P<term>[IVXLCDM]+)\s+koosseisu\s+volituste\s+algusest"
+        r")\b",
         note_text,
         flags=re.IGNORECASE,
     ):
-        for raw_date in re.findall(r"\d{1,2}\.\d{1,2}\.\d{4}", match.group(1)):
-            iso_date = _dd_mm_yyyy_to_iso(raw_date)
+        if match.group("dates") is not None:
+            for raw_date in re.findall(r"\d{1,2}\.\d{1,2}\.\d{4}", match.group("dates")):
+                iso_date = _dd_mm_yyyy_to_iso(raw_date)
+                if iso_date and iso_date not in dates:
+                    dates.append(iso_date)
+        else:
+            iso_date = _RIIGIKOGU_TERM_START_DATES.get(match.group("term").upper(), "")
             if iso_date and iso_date not in dates:
                 dates.append(iso_date)
-    for match in re.finditer(
-        r"\bosaliselt\s+Riigikogu\s+([IVXLCDM]+)\s+koosseisu\s+volituste\s+algusest\b",
-        note_text,
-        flags=re.IGNORECASE,
-    ):
-        iso_date = _RIIGIKOGU_TERM_START_DATES.get(match.group(1).upper(), "")
-        if iso_date and iso_date not in dates:
-            dates.append(iso_date)
     return dates
 
 

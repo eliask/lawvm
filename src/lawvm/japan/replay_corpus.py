@@ -319,7 +319,7 @@ class _IncrementalJSONReader:
         self._position = 0
         self._eof = False
 
-    def __enter__(self) -> "_IncrementalJSONReader":
+    def __enter__(self) -> _IncrementalJSONReader:
         return self
 
     def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:

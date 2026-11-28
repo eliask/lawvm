@@ -1589,7 +1589,7 @@ class _TerminalAccumulator:
 
     def __init__(self) -> None:
         self._retained: list[SourceExpressionTerminal] = []
-        self._priority: dict[str, "_PriorityCategoryAccumulator"] = {}
+        self._priority: dict[str, _PriorityCategoryAccumulator] = {}
         self._omitted_count = 0
         self._seen_codes: set[SourceExpressionTerminalCode] = set()
         self._omitted_digest = hashlib.sha256()
@@ -1599,7 +1599,7 @@ class _TerminalAccumulator:
             + b":stream\x00"
         )
 
-    def clone(self) -> "_TerminalAccumulator":
+    def clone(self) -> _TerminalAccumulator:
         """Copy the ledger so finish can build a result transactionally."""
         clone = _TerminalAccumulator()
         clone._retained = list(self._retained)
@@ -1689,7 +1689,7 @@ class _PriorityCategoryAccumulator:
             + b"\x00"
         )
 
-    def clone(self) -> "_PriorityCategoryAccumulator":
+    def clone(self) -> _PriorityCategoryAccumulator:
         clone = _PriorityCategoryAccumulator(self._category)
         clone._report_count = self._report_count
         clone._overflow_count = self._overflow_count
@@ -1761,7 +1761,7 @@ class _CardinalityAccumulator:
         """Return whether any input was committed beyond the retained prefix."""
         return self._omitted_count > 0
 
-    def clone(self) -> "_CardinalityAccumulator":
+    def clone(self) -> _CardinalityAccumulator:
         """Copy counters and digest state for a transactional finish."""
         clone = _CardinalityAccumulator(self._category, self._limit)
         clone._retained_count = self._retained_count

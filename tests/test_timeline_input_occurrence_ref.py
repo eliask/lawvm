@@ -1168,10 +1168,13 @@ def test_indexed_versions_name_snapshot_ownership() -> None:
 
 def test_execution_history_rejects_replacement_of_consumed_plan_witness() -> None:
     history = _flat_execution_history()
-    original = history.prewrite_plan.operations[0]
-    changed = replace(original, effective="2025-01-01")
+    original = history.prewrite_plan.operation_members[0]
+    changed = replace(original, info=replace(original.info))
     with pytest.raises(ValueError, match="captured consumed plan"):
-        replace(history, prewrite_plan=replace(history.prewrite_plan, operations=(changed,)))
+        replace(
+            history,
+            prewrite_plan=replace(history.prewrite_plan, operation_members=(changed,)),
+        )
 
 
 
@@ -4724,7 +4727,6 @@ class TestDeclaredProducerPopulation:
             "land_payload_descendant",
             "land_renumber_destination",
             "land_renumber_source",
-            "read_timelines",
             "reseal_all_chronological_orders",
             "seed_base_structural_version",
             "seed_base_title_or_facet_version",

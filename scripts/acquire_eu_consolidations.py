@@ -33,14 +33,11 @@ Usage:
 
 import argparse
 import json
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
 
 # The unique BASE CELEXes of the frozen EU corpus chains (ctsf_gate
 # REAL_ANCHOR_EU_CORPUS_CHAINS). These are the acts the conserved-apply lane

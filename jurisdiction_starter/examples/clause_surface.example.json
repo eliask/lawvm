@@ -16,8 +16,8 @@
           "label": "3"
         }
       ],
-      "confidence": "direct",
-      "status": "accepted",
+      "clause_confidence": "direct",
+      "clause_status": "accepted",
       "finding_ids": []
     },
     {
@@ -28,8 +28,8 @@
       "instruction_family": "unknown_table_edit",
       "raw_text": "The table is amended as follows...",
       "target_hints": [],
-      "confidence": "unresolved",
-      "status": "rejected",
+      "clause_confidence": "unresolved",
+      "clause_status": "rejected",
       "rejection_reason": "target family not proved by this parser milestone",
       "finding_ids": [
         "finding-rejected-table-target"

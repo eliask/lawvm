@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypedDict, Unpack
 
 from lawvm.core.source_witness import DigestWitness, SourceWitness
-from lawvm.core.farchive_paths import repo_root, resolve_farchive_path
+from lawvm.ingest.farchive_paths import repo_root, resolve_farchive_path
 
 # Backward-compatible private alias for test helpers that derive the repo root
 # from this module (the canonical implementation is the engine-free leaf).
@@ -305,7 +305,8 @@ class CorpusStore(ABC):
         from lawvm.core.ir import IRNode
         from lawvm.finland.pdf_spine_base import build_pdf_spine_base_ir
 
-        assert isinstance(base_ir, IRNode)
+        if not isinstance(base_ir, IRNode):
+            raise AssertionError("invariant violated: isinstance(base_ir, IRNode)")
         return build_pdf_spine_base_ir(self, sid, base_ir, base_xml_bytes)
 
     def load_spine_base_xml(
@@ -330,7 +331,8 @@ class CorpusStore(ABC):
             spine_ir_to_akn_xml_bytes,
         )
 
-        assert isinstance(base_ir, IRNode)
+        if not isinstance(base_ir, IRNode):
+            raise AssertionError("invariant violated: isinstance(base_ir, IRNode)")
         spine_ir = build_pdf_spine_base_ir(self, sid, base_ir, base_xml_bytes)
         if spine_ir is None:
             return None

@@ -9,6 +9,7 @@ payload or an inline quoted-text substitution).  The claim emits the ordinary
 owners of operation semantics.
 """
 
+import functools
 import hashlib
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -454,6 +455,17 @@ def _source_payload_witness(
     return HistoricalTableSourceWitness(construction="inline_text_patch", inline_match=False)
 
 
+@functools.lru_cache(maxsize=256)
+def _section_mention_pattern(section_label: str) -> re.Pattern[str]:
+    """Compile the ``section <label>`` mention matcher once per section label."""
+    return compile_classifier_regex(
+        rf"\bsection\s+{re.escape(section_label)}(?:\b|\()",
+        re.IGNORECASE,
+        classifier_id="uk_legislation.historical_table_effect_claim.section_mention_pattern",
+        enable_prefilter=False,
+    )
+
+
 def _source_parent_table_context(
     payload: ET._Element,
     *,
@@ -469,9 +481,7 @@ def _source_parent_table_context(
     provision or chooses a table from replay state.
     """
 
-    section_re = re.compile(
-        rf"\bsection\s+{re.escape(section_label)}(?:\b|\()", re.IGNORECASE
-    )
+    section_re = _section_mention_pattern(section_label)
     for ancestor in payload.iterancestors():
         if _tag(ancestor).casefold() not in {
             "p1para",
@@ -598,22 +608,14 @@ def validate_historical_table_effect_claim(
     section_label = target_path[0][1]
     source_table_context = ""
     target_instruction = instruction
-    if re.search(
-        rf"\bsection\s+{re.escape(section_label)}(?:\b|\()",
-        instruction,
-        re.I,
-    ) is None:
+    if _section_mention_pattern(section_label).search(instruction) is None:
         source_table_context = _source_parent_table_context(
             payload,
             section_label=section_label,
         )
         if source_table_context:
             target_instruction = source_table_context
-    if re.search(
-        rf"\bsection\s+{re.escape(section_label)}(?:\b|\()",
-        target_instruction,
-        re.I,
-    ) is None:
+    if _section_mention_pattern(section_label).search(target_instruction) is None:
         return HistoricalTableEffectValidation(
             validated=False,
             rule_id=CLAIM_REJECTED_SOURCE_SHAPE_RULE_ID,

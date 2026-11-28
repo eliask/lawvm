@@ -49,7 +49,8 @@ def assert_intent_agrees_with_legacy(rop: ResolvedOp) -> None:
     )
 
     intent = rop.intent
-    assert intent is not None
+    if intent is None:
+        raise AssertionError("invariant violated: intent is not None")
 
     kind_to_op_type = {
         IntentKind.REPLACE: "REPLACE",
@@ -58,29 +59,26 @@ def assert_intent_agrees_with_legacy(rop: ResolvedOp) -> None:
         IntentKind.RELABEL: "RENUMBER",
     }
     if intent.kind in kind_to_op_type:
-        assert rop.resolved_action_type == kind_to_op_type[intent.kind], (
-            f"Intent kind {intent.kind} disagrees with op_type {rop.resolved_action_type} for {rop.op_id}"
-        )
+        if not (rop.resolved_action_type == kind_to_op_type[intent.kind]):
+            raise AssertionError(f"Intent kind {intent.kind} disagrees with op_type {rop.resolved_action_type} for {rop.op_id}")
 
     if isinstance(intent, (Replace, Repeal)):
         target = intent.target
         if isinstance(target, FacetTarget):
             target_special = rop.effective_target_special
             if target.facet == "heading":
-                assert target_special in ("otsikko", "otsikko_edella"), (
-                    f"FacetTarget(heading) but target_special={target_special} for {rop.op_id}"
-                )
+                if target_special not in ('otsikko', 'otsikko_edella'):
+                    raise AssertionError(f"FacetTarget(heading) but target_special={target_special} for {rop.op_id}")
             elif target.facet == "intro":
-                assert target_special == "johd", (
-                    f"FacetTarget(intro) but target_special={target_special} for {rop.op_id}"
-                )
+                if not (target_special == "johd"):
+                    raise AssertionError(f"FacetTarget(intro) but target_special={target_special} for {rop.op_id}")
         elif isinstance(target, NodeTarget):
-            assert rop.effective_target_special is None, (
-                f"NodeTarget but target_special={rop.effective_target_special} for {rop.op_id}"
-            )
+            if rop.effective_target_special is not None:
+                raise AssertionError(f"NodeTarget but target_special={rop.effective_target_special} for {rop.op_id}")
 
     if isinstance(intent, Insert):
-        assert intent.contract.insert_order is not None, f"Insert intent missing insert_order for {rop.op_id}"
+        if intent.contract.insert_order is None:
+            raise AssertionError(f"Insert intent missing insert_order for {rop.op_id}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,7 +214,7 @@ def _resolved_payload_for_op(
 
 def _source_lo_transport_finding(
     result: SparseSourceLOTransportResult,
-) -> "Finding | None":
+) -> Finding | None:
     """Project the checked transport account without granting replay authority."""
 
     if result.transport_status is SparseSourceLOTransportStatus.OUT_OF_DOMAIN:

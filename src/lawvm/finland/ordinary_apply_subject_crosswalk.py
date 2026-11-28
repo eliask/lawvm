@@ -169,7 +169,7 @@ class FiOrdinaryApplyResolvedOperationProjection:
             "replay_authorized": False,
         }
 
-    def detached(self) -> "FiOrdinaryApplyResolvedOperationProjection":
+    def detached(self) -> FiOrdinaryApplyResolvedOperationProjection:
         """Copy scalar evidence so an observer cannot rewrite its owner."""
 
         return FiOrdinaryApplyResolvedOperationProjection(
@@ -264,7 +264,7 @@ class FiOrdinaryApplyResolverAttemptProjection:
     @classmethod
     def from_attempt(
         cls, attempt: FiSectionResolverAttempt
-    ) -> "FiOrdinaryApplyResolverAttemptProjection":
+    ) -> FiOrdinaryApplyResolverAttemptProjection:
         if type(attempt) is not FiSectionResolverAttempt:
             raise TypeError("attempt must be exactly FiSectionResolverAttempt")
         resolution = attempt.resolution

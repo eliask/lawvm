@@ -94,7 +94,7 @@ class CHFixtureVerification:
     dossier: CHSourceDossier
     observed_artifact_ids: tuple[str, ...]
     identity_crosswalks: tuple[CHIdentityCrosswalk, ...]
-    identity_migrations: tuple["CHFixtureIdentityMigration", ...] = ()
+    identity_migrations: tuple[CHFixtureIdentityMigration, ...] = ()
     residual_ids: tuple[str, ...] = ()
 
     authorizes_mutation: ClassVar[bool] = False

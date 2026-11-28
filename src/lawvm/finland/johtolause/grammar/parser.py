@@ -259,7 +259,8 @@ def _stamp_insertion_batch(
     """
     out: list[SurfaceNode] = []
     for node in nodes:
-        assert isinstance(node, SurfaceInsertion)
+        if not isinstance(node, SurfaceInsertion):
+            raise AssertionError("invariant violated: isinstance(node, SurfaceInsertion)")
         rule_id = node.witness.rule_id if node.witness is not None else insertion_rule_id(node)
         out.append(
             SurfaceInsertion(
@@ -2199,7 +2200,8 @@ def _normalize_coordinated_move_source_batch(
     tokens = scan.cur.tokens
     explicitly_scoped = False
     for node in target_nodes:
-        assert node.witness is not None
+        if node.witness is None:
+            raise AssertionError("invariant violated: node.witness is not None")
         span = node.witness.source_span
         if span is None:
             return batch_nodes
@@ -2462,7 +2464,8 @@ def _resolve_anaphoric_sub_nodes(
     """
     out: list[SurfaceNode] = []
     for node in parsed.nodes:
-        assert isinstance(node, InsNode)
+        if not isinstance(node, InsNode):
+            raise AssertionError("invariant violated: isinstance(node, InsNode)")
         sub_target = None
         if node.sub_target is not None:
             st = node.sub_target
@@ -2535,8 +2538,10 @@ def _try_bare_anaphoric_insert_continuation(
             return None
         resolved: list[SurfaceNode] = []
         for node in parsed_cross.nodes:
-            assert isinstance(node, InsNode)
-            assert node.sub_target is not None
+            if not isinstance(node, InsNode):
+                raise AssertionError("invariant violated: isinstance(node, InsNode)")
+            if node.sub_target is None:
+                raise AssertionError("invariant violated: node.sub_target is not None")
             st = node.sub_target
             resolved.append(
                 SurfaceInsertion(
@@ -2729,7 +2734,8 @@ def _try_cross_verb_anaphoric_insert(
     for node in parsed.nodes:
         # The recognizer only returns SUB-TARGET inserts (momentti / kohta into the
         # prior section), so every node carries the resolved section / chapter.
-        assert node.sub_target is not None
+        if node.sub_target is None:
+            raise AssertionError("invariant violated: node.sub_target is not None")
         out.append(
             SurfaceInsertion(
                 kind=node.kind,
@@ -3370,7 +3376,8 @@ def _parse_verb_group(
                 verb,
             )
             if validation.accepted is None:
-                assert validation.rejection is not None
+                if validation.rejection is None:
+                    raise AssertionError("invariant violated: validation.rejection is not None")
                 raise OutOfScope(
                     "coordinated section move rejected: "
                     f"{validation.rejection.value}"

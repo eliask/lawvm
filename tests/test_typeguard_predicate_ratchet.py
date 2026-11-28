@@ -8,6 +8,7 @@ Shrink-only bank of annotated TypeGuard/TypeIs predicates in core+substrate.
 banked, not mass-rewritten; new unbanked sites fail.
 """
 
+import functools
 import argparse
 import json
 from pathlib import Path
@@ -27,13 +28,23 @@ from scripts.inventory_typeguard_predicates import (
     scan_tree,
 )
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_typeguard_predicate_ratchet")
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@functools.cache
+def _cached_scan_tree(repo_root: Path):
+    """Run the full-tree scan once per test module."""
+    return scan_tree(repo_root=repo_root)
+
 _BASELINE_PATH = _REPO_ROOT / "tests/data/typeguard_predicate_baseline.json"
 
 
 class TestTypeGuardCurtain:
     def test_no_hard_zero_residuals(self) -> None:
-        _records, residuals = scan_tree(repo_root=_REPO_ROOT)
+        _records, residuals = _cached_scan_tree(_REPO_ROOT)
         hard = hard_zero_residuals(residuals)
         assert hard == [], (
             "Hard-zero residuals must be empty. Found:\n"
@@ -46,13 +57,13 @@ class TestTypeGuardCurtain:
             "`uv run python scripts/inventory_typeguard_predicates.py "
             "--update-baseline`."
         )
-        records, residuals = scan_tree(repo_root=_REPO_ROOT)
+        records, residuals = _cached_scan_tree(_REPO_ROOT)
         baseline = load_baseline(_BASELINE_PATH)
         evaluate_against_baseline(records, residuals, baseline)
         assert len(bankable_site_keys(records)) >= 1
 
     def test_baseline_only_shrinks(self) -> None:
-        records, _residuals = scan_tree(repo_root=_REPO_ROOT)
+        records, _residuals = _cached_scan_tree(_REPO_ROOT)
         baseline = load_baseline(_BASELINE_PATH)
         current = set(bankable_site_keys(records))
         banked_raw = baseline.get("banked_sites", [])
@@ -65,7 +76,7 @@ class TestTypeGuardCurtain:
         )
 
     def test_overclaimed_mapping_is_banked_debt(self) -> None:
-        records, _residuals = scan_tree(repo_root=_REPO_ROOT)
+        records, _residuals = _cached_scan_tree(_REPO_ROOT)
         overclaimed = overclaimed_mapping_hits(records)
         baseline = load_baseline(_BASELINE_PATH)
         banked_raw = baseline.get("banked_sites", [])
@@ -167,7 +178,7 @@ class TestTypeGuardShardOwnership:
 
 
 def _update_baseline() -> None:
-    records, residuals = scan_tree(repo_root=_REPO_ROOT)
+    records, residuals = _cached_scan_tree(_REPO_ROOT)
     if hard_zero_residuals(residuals):
         raise SystemExit(
             f"Refusing to bank hard-zero residuals: {hard_zero_residuals(residuals)}"

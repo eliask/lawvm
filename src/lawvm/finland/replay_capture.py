@@ -109,7 +109,7 @@ class ReplayLegalOperationCaptureList(list[Any]):
     def extend(self, items: Any) -> None:
         super().extend(items)
 
-    def __iadd__(self, items: Any) -> "ReplayLegalOperationCaptureList":
+    def __iadd__(self, items: Any) -> ReplayLegalOperationCaptureList:
         super().__iadd__(items)
         return self
 

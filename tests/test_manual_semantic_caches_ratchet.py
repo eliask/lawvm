@@ -14,6 +14,7 @@ used by timeline compile (warm hit must equal cold ``select_active_version_ex``)
 
 import argparse
 import json
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -39,13 +40,22 @@ from scripts.inventory_manual_semantic_caches import (
     scan_tree,
 )
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_manual_semantic_caches_ratchet")
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@cache
+def _scan_repo():
+    """Scan the tree once per test module."""
+    return scan_tree(_REPO_ROOT)
 _BASELINE_PATH = _REPO_ROOT / "tests/data/manual_semantic_caches_baseline.json"
 
 
 class TestManualSemanticCacheCurtain:
     def test_no_hard_zero_residuals(self) -> None:
-        _hits, residuals = scan_tree(_REPO_ROOT)
+        _hits, residuals = _scan_repo()
         hard = hard_zero_residuals(residuals)
         assert hard == [], (
             "Hard-zero residuals must be empty. Found:\n"
@@ -58,13 +68,13 @@ class TestManualSemanticCacheCurtain:
             "`uv run python scripts/inventory_manual_semantic_caches.py "
             "--update-baseline`."
         )
-        hits, residuals = scan_tree(_REPO_ROOT)
+        hits, residuals = _scan_repo()
         baseline = load_baseline(_BASELINE_PATH)
         evaluate_against_baseline(hits, residuals, baseline)
         assert len(module_global_hits(hits)) >= 1
 
     def test_baseline_only_shrinks(self) -> None:
-        hits, _residuals = scan_tree(_REPO_ROOT)
+        hits, _residuals = _scan_repo()
         baseline = load_baseline(_BASELINE_PATH)
         current = all_site_keys(hits)
         banked_raw = baseline.get("banked_sites", [])
@@ -93,7 +103,7 @@ class TestManualSemanticCacheCurtain:
             evaluate_against_baseline(hits, [], {"banked_sites": [], "site_notes": {}})
 
     def test_observation_residual_is_zero(self) -> None:
-        hits, _residuals = scan_tree(_REPO_ROOT)
+        hits, _residuals = _scan_repo()
         baseline = load_baseline(_BASELINE_PATH)
         banked_raw = baseline.get("banked_sites", [])
         assert isinstance(banked_raw, list)
@@ -106,7 +116,7 @@ class TestManualSemanticCacheCurtain:
         )
 
     def test_elevated_sites_have_notes_and_invalidation(self) -> None:
-        hits, _residuals = scan_tree(_REPO_ROOT)
+        hits, _residuals = _scan_repo()
         baseline = load_baseline(_BASELINE_PATH)
         elev_raw = baseline.get("elevated_sites", [])
         notes_raw = baseline.get("site_notes", {})
@@ -125,7 +135,7 @@ class TestManualSemanticCacheCurtain:
 
     def test_banked_module_globals_have_invalidation_owners(self) -> None:
         """Legitimate boundary caches must keep a named clear/evict owner."""
-        hits, _residuals = scan_tree(_REPO_ROOT)
+        hits, _residuals = _scan_repo()
         for h in module_global_hits(hits):
             assert h.invalidation_hint, (
                 f"banked module global {h.site_key} has no detected invalidation "
@@ -340,7 +350,7 @@ class TestManualSemanticCacheCurtain:
     ) -> None:
         """The v1→v2 updater must not erase any owner in the elevation bank."""
 
-        hits, _residuals = scan_tree(_REPO_ROOT)
+        hits, _residuals = _scan_repo()
         current_by_key = {hit.site_key: hit for hit in hits}
         baseline = load_baseline(_BASELINE_PATH)
 
@@ -438,7 +448,7 @@ class TestManualSemanticCacheCurtain:
 
 
 def _update_baseline() -> None:
-    hits, _residuals = scan_tree(_REPO_ROOT)
+    hits, _residuals = _scan_repo()
     existing = load_baseline(_BASELINE_PATH) if _BASELINE_PATH.exists() else {}
     elev_raw = existing.get("elevated_sites", [])
     notes_raw = existing.get("site_notes", {})

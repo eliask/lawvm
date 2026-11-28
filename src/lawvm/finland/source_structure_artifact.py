@@ -119,7 +119,7 @@ class FiSourceStructureUnit:
             )
 
     @classmethod
-    def from_observed(cls, unit: ObservedBodyUnit) -> "FiSourceStructureUnit":
+    def from_observed(cls, unit: ObservedBodyUnit) -> FiSourceStructureUnit:
         if not isinstance(unit, ObservedBodyUnit):
             raise TypeError("source structure units require ObservedBodyUnit values")
         if unit.source_text:
@@ -157,7 +157,7 @@ class FiSourceStructureUnit:
         }
 
     @classmethod
-    def from_wire(cls, value: WireValue) -> "FiSourceStructureUnit":
+    def from_wire(cls, value: WireValue) -> FiSourceStructureUnit:
         if type(value) is not dict:
             raise ValueError("source structure unit must be an object")
         row = cast(dict[str, object], value)
@@ -360,7 +360,7 @@ class FiSourceStructureArtifactV0:
         *,
         source_sha256: str,
         inventory: ObservedBodyInventoryWithWrapperFacts,
-    ) -> "FiSourceStructureArtifactV0":
+    ) -> FiSourceStructureArtifactV0:
         if not isinstance(inventory, ObservedBodyInventoryWithWrapperFacts):
             raise TypeError("source structure artifact requires typed inventory facts")
         units = tuple(FiSourceStructureUnit.from_observed(unit) for unit in inventory.inventory)
@@ -384,7 +384,7 @@ class FiSourceStructureArtifactV0:
         *,
         source_sha256: str,
         inventory: ObservedBodyInventoryWithWrapperFacts,
-    ) -> "FiSourceStructureArtifactV0":
+    ) -> FiSourceStructureArtifactV0:
         """Project a full inventory while naming the deliberate text omission.
 
         The normal constructor refuses to discard prose.  This adapter is the
@@ -475,7 +475,7 @@ class FiSourceStructureArtifactV0:
         return hashlib.sha256(self.canonical_bytes()).hexdigest()
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "FiSourceStructureArtifactV0":
+    def from_bytes(cls, raw: bytes) -> FiSourceStructureArtifactV0:
         if type(raw) is not bytes:
             raise TypeError("FiSourceStructureArtifactV0.from_bytes expects bytes")
         try:

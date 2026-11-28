@@ -3980,7 +3980,6 @@ def _cmd_reextract(args) -> None:
     replaces the auto-extracted (wrong_text, correct_text) at load time
     (AGENTS.md §0 promotion chain; §2.10 evidence ≠ authority).
     """
-    sys.path.insert(0, str(_LAWVM_DIR / "src"))
     from lawvm.finland.corrigendum import (
         CorrigendumPatchTable, _apply_text_replace, _to_grafter_mid as _to_grafter_amendment_id,
     )

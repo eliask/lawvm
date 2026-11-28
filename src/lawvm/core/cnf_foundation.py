@@ -336,7 +336,7 @@ class CNFFacet:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFExtension:
     """An extension carried by an adapter; v0 blocks all unowned extensions."""
 
@@ -446,7 +446,7 @@ class CNFStateUnit:
         return leaf_hash(_DOMAIN_INPUT_UNIT, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFSelectedStateContext:
     """Exact selection/context coordinates bound by one projection run."""
 
@@ -524,7 +524,7 @@ class CNFProfile:
             raise CNFError("profile text-normalization flags must be bool")
 
     @classmethod
-    def conservative(cls, *, profile_id: str = "lawvm.cnf.foundation.conservative.v0") -> "CNFProfile":  # pep649-forward-ref: runtime-name / icontract
+    def conservative(cls, *, profile_id: str = "lawvm.cnf.foundation.conservative.v0") -> CNFProfile:
         return cls(
             profile_id=profile_id,
             version="0",
@@ -551,7 +551,7 @@ class CNFProfile:
             supported_attributes=("colspan", "column_key", "language", "row_key", "rowspan"),
         )
 
-    def with_admitted_directives(self) -> "CNFProfile":  # pep649-forward-ref: runtime-name / icontract
+    def with_admitted_directives(self) -> CNFProfile:
         """Return an explicit opt-in profile for typed empty directives.
 
         This helper does not make a legal rule safe.  The caller still has to
@@ -594,7 +594,7 @@ class CNFProfile:
 CONSERVATIVE_PROFILE: Final[CNFProfile] = CNFProfile.conservative()
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFSelectedState:
     """Adapter input for an already selected/materialized typed state."""
 
@@ -995,7 +995,7 @@ class CNFCheckIssue:
         return {"code": self.code, "detail": self.detail}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFCheckReport:
     status: str
     issues: tuple[CNFCheckIssue, ...]
@@ -2260,10 +2260,10 @@ def check_cnf_projection(
             )
         )
     if issues:
-        return CNFCheckReport(CNFCheckStatus.INVALID.value, tuple(issues), recomputed_account.account_root)
+        return CNFCheckReport(status=CNFCheckStatus.INVALID.value, issues=tuple(issues), recomputed_account_root=recomputed_account.account_root)
     if projection.status == CNFStatus.BLOCKED.value:
-        return CNFCheckReport(CNFCheckStatus.VALID_BLOCKED.value, (), recomputed_account.account_root)
-    return CNFCheckReport(CNFCheckStatus.VALID.value, (), recomputed_account.account_root)
+        return CNFCheckReport(status=CNFCheckStatus.VALID_BLOCKED.value, issues=(), recomputed_account_root=recomputed_account.account_root)
+    return CNFCheckReport(status=CNFCheckStatus.VALID.value, issues=(), recomputed_account_root=recomputed_account.account_root)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)

@@ -233,7 +233,7 @@ class FrozenDict(Mapping[str, _FrozenValueT]):
         return frozen
 
     @override
-    def __reduce_ex__(self, protocol: SupportsIndex) -> tuple[type["FrozenDict"], tuple[dict[str, _FrozenValueT]]]:
+    def __reduce_ex__(self, protocol: SupportsIndex) -> tuple[type[FrozenDict], tuple[dict[str, _FrozenValueT]]]:
         """Provide the sole copy/pickle reconstruction boundary.
 
         ``dict``'s default reducer rebuilds through the overridden mutators,

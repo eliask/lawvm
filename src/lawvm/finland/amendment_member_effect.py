@@ -192,7 +192,7 @@ def build_finland_member_payload_lookup_account(
     *,
     member_effect_inputs: FinlandMemberEffectCompileInputs,
     source_model: AmendmentSourceModel,
-) -> "FinlandMemberPayloadLookupAccount":
+) -> FinlandMemberPayloadLookupAccount:
     """Build detached ordered attempts from one producer-owned source model.
 
     Callers provide compile inputs and the producer, never a reconstructed

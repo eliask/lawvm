@@ -80,44 +80,44 @@ def _fixture() -> tuple[
         _root("integrity-contract"),
     )
     policy = PublicClaimPolicy(
-        "lawvm.test.policy:v1",
-        (evaluator,),
-        _root("rules"),
-        manifest.manifest_root,
+        policy_id="lawvm.test.policy:v1",
+        trusted_evaluators=(evaluator,),
+        rule_set_root=_root("rules"),
+        claim_surface_manifest_root=manifest.manifest_root,
     )
     rule = PublicClaimRule(
-        manifest.manifest_root,
-        manifest.claims[0].claim_id,
-        manifest.claims[0].claim_body_hash,
+        manifest_root=manifest.manifest_root,
+        claim_id=manifest.claims[0].claim_id,
+        claim_body_hash=manifest.claims[0].claim_body_hash,
         required_atoms=(AtomicClaimKind.ARTIFACT_INTEGRITY,),
     )
     result = evaluate_artifact_integrity_fact(
         context,
         evaluator,
-        RootEqualityObservation(_root("artifact"), _root("artifact")),
+        RootEqualityObservation(expected_root=_root("artifact"), observed_root=_root("artifact")),
     )
     evaluation = evaluate_claim(manifest, context, policy, rule, (result,))
     report = PublicClaimEvaluationReport(
-        manifest.manifest_root,
-        context.context_id,
-        policy.policy_root,
-        (evaluation,),
+        manifest_root=manifest.manifest_root,
+        context_id=context.context_id,
+        policy_root=policy.policy_root,
+        rows=(evaluation,),
     )
     return manifest, context, policy, evaluation, report
 
 
 def test_schema_registry_binds_plane_and_non_authority() -> None:
     descriptor = PublicSchemaDescriptor(
-        "lawvm.test.public.projection",
-        "v1",
-        PublicSchemaPlane.PROJECTION,
-        PublicSchemaAuthority.PROJECTION_ONLY,
-        ("claim_result", "context", "non_guarantees"),
-        PublicSchemaRebuild.REBUILDABLE,
-        "read_only",
+        schema_id="lawvm.test.public.projection",
+        version="v1",
+        plane=PublicSchemaPlane.PROJECTION,
+        authority=PublicSchemaAuthority.PROJECTION_ONLY,
+        coverage=("claim_result", "context", "non_guarantees"),
+        rebuild=PublicSchemaRebuild.REBUILDABLE,
+        import_policy="read_only",
         consumers=("test-viewer",),
     )
-    registry = PublicSchemaRegistry((descriptor,))
+    registry = PublicSchemaRegistry(descriptors=(descriptor,))
     assert registry.descriptor_for(descriptor.schema_id) is descriptor
     assert registry.authorizes_mutation is False
     assert registry.registry_root.startswith("sha256:")
@@ -171,17 +171,17 @@ def test_projection_rejects_tampered_context_with_stale_commitment() -> None:
 def test_projection_report_retains_typed_rejection_lane_as_residual() -> None:
     manifest, context, policy, evaluation, _report = _fixture()
     rejection = PublicClaimEvaluationRejection(
-        manifest.claims[1].claim_id,
-        ClaimIssueCode.TRUSTED_RESULT_MISSING,
-        "the second declaration has no owned evaluator result",
-        manifest.manifest_root,
+        claim_id=manifest.claims[1].claim_id,
+        code=ClaimIssueCode.TRUSTED_RESULT_MISSING,
+        detail="the second declaration has no owned evaluator result",
+        manifest_root=manifest.manifest_root,
     )
     report = PublicClaimEvaluationReport(
-        manifest.manifest_root,
-        context.context_id,
-        policy.policy_root,
-        (evaluation,),
-        (rejection,),
+        manifest_root=manifest.manifest_root,
+        context_id=context.context_id,
+        policy_root=policy.policy_root,
+        rows=(evaluation,),
+        rejections=(rejection,),
     )
 
     batch = project_public_claim_report(manifest, report, context)
@@ -207,10 +207,10 @@ def test_projection_report_retains_typed_rejection_lane_as_residual() -> None:
 def test_implication_graph_is_acyclic_and_positive_edges_are_checked() -> None:
     manifest, _context, _policy, evaluation, _report = _fixture()
     edge = PublicClaimImplication(
-        manifest.claims[0].claim_id,
-        manifest.claims[1].claim_id,
-        _root("context-projection"),
-        "lawvm.test.implication:v1",
+        antecedent_claim_id=manifest.claims[0].claim_id,
+        consequent_claim_id=manifest.claims[1].claim_id,
+        context_projection_root=_root("context-projection"),
+        rule_id="lawvm.test.implication:v1",
     )
     assert not validate_implication_graph(manifest, (edge,))
     residuals = check_implication_results(manifest, (edge,), (evaluation,))
@@ -223,10 +223,10 @@ def test_implication_graph_is_acyclic_and_positive_edges_are_checked() -> None:
 def test_implication_positive_result_requires_exact_context_projection_witness() -> None:
     manifest, context, policy, evaluation, _report = _fixture()
     edge = PublicClaimImplication(
-        manifest.claims[0].claim_id,
-        manifest.claims[1].claim_id,
-        _root("context-projection", "exact"),
-        "lawvm.test.implication:context-bound",
+        antecedent_claim_id=manifest.claims[0].claim_id,
+        consequent_claim_id=manifest.claims[1].claim_id,
+        context_projection_root=_root("context-projection", "exact"),
+        rule_id="lawvm.test.implication:context-bound",
     )
     consequent = replace(
         evaluation,
@@ -239,7 +239,7 @@ def test_implication_positive_result_requires_exact_context_projection_witness()
         rule_id=edge.rule_id,
     )
     matching_edge = replace(edge, context_projection_root=projection.projection_root)
-    registry = PublicClaimImplicationRegistry(manifest.manifest_root, (matching_edge,))
+    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root, rules=(matching_edge,))
 
     residuals = check_implication_results(
         manifest,
@@ -256,10 +256,10 @@ def test_implication_positive_result_requires_exact_context_projection_witness()
 def test_implication_context_projection_mismatch_cannot_select_same_context_fallback() -> None:
     manifest, context, policy, evaluation, _report = _fixture()
     edge = PublicClaimImplication(
-        manifest.claims[0].claim_id,
-        manifest.claims[1].claim_id,
-        _root("context-projection", "mismatch"),
-        "lawvm.test.implication:context-mismatch",
+        antecedent_claim_id=manifest.claims[0].claim_id,
+        consequent_claim_id=manifest.claims[1].claim_id,
+        context_projection_root=_root("context-projection", "mismatch"),
+        rule_id="lawvm.test.implication:context-mismatch",
     )
     consequent = replace(
         evaluation,
@@ -282,7 +282,7 @@ def test_implication_context_projection_mismatch_cannot_select_same_context_fall
         rule_id=edge.rule_id,
     )
     mismatched_edge = replace(edge, context_projection_root=projection.projection_root)
-    registry = PublicClaimImplicationRegistry(manifest.manifest_root, (mismatched_edge,))
+    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root, rules=(mismatched_edge,))
 
     residuals = check_implication_results(
         manifest,
@@ -299,10 +299,10 @@ def test_implication_context_projection_mismatch_cannot_select_same_context_fall
 def test_implication_context_projection_rejects_untyped_carrier_at_production_waist() -> None:
     manifest, _context, _policy, evaluation, _report = _fixture()
     edge = PublicClaimImplication(
-        manifest.claims[0].claim_id,
-        manifest.claims[1].claim_id,
-        _root("context-projection", "typed-waist"),
-        "lawvm.test.implication:typed-waist",
+        antecedent_claim_id=manifest.claims[0].claim_id,
+        consequent_claim_id=manifest.claims[1].claim_id,
+        context_projection_root=_root("context-projection", "typed-waist"),
+        rule_id="lawvm.test.implication:typed-waist",
     )
 
     with pytest.raises(PublicClaimSurfaceError, match="context_projections"):
@@ -317,10 +317,10 @@ def test_implication_context_projection_rejects_untyped_carrier_at_production_wa
 def test_implication_checker_rederives_tampered_projection_root_before_matching() -> None:
     manifest, context, _policy, evaluation, _report = _fixture()
     edge = PublicClaimImplication(
-        manifest.claims[0].claim_id,
-        manifest.claims[1].claim_id,
-        _root("context-projection", "tamper"),
-        "lawvm.test.implication:projection-root",
+        antecedent_claim_id=manifest.claims[0].claim_id,
+        consequent_claim_id=manifest.claims[1].claim_id,
+        context_projection_root=_root("context-projection", "tamper"),
+        rule_id="lawvm.test.implication:projection-root",
     )
     consequent = replace(
         evaluation,
@@ -328,12 +328,12 @@ def test_implication_checker_rederives_tampered_projection_root_before_matching(
         claim_body_hash=manifest.claims[1].claim_body_hash,
     )
     projection = PublicClaimContextProjection(
-        context.context_id,
-        context.context_id,
-        edge.rule_id,
+        antecedent_context_id=context.context_id,
+        consequent_context_id=context.context_id,
+        rule_id=edge.rule_id,
     )
     edge = replace(edge, context_projection_root=projection.projection_root)
-    registry = PublicClaimImplicationRegistry(manifest.manifest_root, (edge,))
+    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root, rules=(edge,))
     object.__setattr__(projection, "projection_root", _root("tampered-projection-root"))
 
     residuals = check_implication_results(
@@ -351,16 +351,16 @@ def test_implication_checker_rederives_tampered_projection_root_before_matching(
 def test_implication_checker_rejects_arbitrary_rule_id_outside_validated_registry() -> None:
     manifest, context, _policy, evaluation, _report = _fixture()
     registered_edge = PublicClaimImplication(
-        manifest.claims[0].claim_id,
-        manifest.claims[1].claim_id,
-        _root("context-projection", "registered"),
-        "lawvm.test.implication:registered",
+        antecedent_claim_id=manifest.claims[0].claim_id,
+        consequent_claim_id=manifest.claims[1].claim_id,
+        context_projection_root=_root("context-projection", "registered"),
+        rule_id="lawvm.test.implication:registered",
     )
     arbitrary_edge = PublicClaimImplication(
-        manifest.claims[0].claim_id,
-        manifest.claims[1].claim_id,
-        _root("context-projection", "arbitrary"),
-        "lawvm.test.implication:arbitrary-unregistered",
+        antecedent_claim_id=manifest.claims[0].claim_id,
+        consequent_claim_id=manifest.claims[1].claim_id,
+        context_projection_root=_root("context-projection", "arbitrary"),
+        rule_id="lawvm.test.implication:arbitrary-unregistered",
     )
     consequent = replace(
         evaluation,
@@ -368,12 +368,12 @@ def test_implication_checker_rejects_arbitrary_rule_id_outside_validated_registr
         claim_body_hash=manifest.claims[1].claim_body_hash,
     )
     projection = PublicClaimContextProjection(
-        context.context_id,
-        context.context_id,
-        arbitrary_edge.rule_id,
+        antecedent_context_id=context.context_id,
+        consequent_context_id=context.context_id,
+        rule_id=arbitrary_edge.rule_id,
     )
     arbitrary_edge = replace(arbitrary_edge, context_projection_root=projection.projection_root)
-    registry = PublicClaimImplicationRegistry(manifest.manifest_root, (registered_edge,))
+    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root, rules=(registered_edge,))
 
     residuals = check_implication_results(
         manifest,
@@ -392,16 +392,16 @@ def test_implication_checker_rejects_arbitrary_rule_id_outside_validated_registr
 def test_implication_graph_rejects_supplied_edge_not_matching_rule_registry() -> None:
     manifest, _context, _policy, _evaluation, _report = _fixture()
     registered_edge = PublicClaimImplication(
-        manifest.claims[0].claim_id,
-        manifest.claims[1].claim_id,
-        _root("context-projection", "registered-graph"),
-        "lawvm.test.implication:graph-registered",
+        antecedent_claim_id=manifest.claims[0].claim_id,
+        consequent_claim_id=manifest.claims[1].claim_id,
+        context_projection_root=_root("context-projection", "registered-graph"),
+        rule_id="lawvm.test.implication:graph-registered",
     )
     supplied_edge = replace(
         registered_edge,
         context_projection_root=_root("context-projection", "different-body"),
     )
-    registry = PublicClaimImplicationRegistry(manifest.manifest_root, (registered_edge,))
+    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root, rules=(registered_edge,))
 
     residuals = validate_implication_graph(
         manifest,
@@ -417,10 +417,10 @@ def test_implication_graph_rejects_supplied_edge_not_matching_rule_registry() ->
 def test_implication_checker_rejects_lookalike_manifest_edge_and_evaluation() -> None:
     manifest, _context, _policy, evaluation, _report = _fixture()
     edge = PublicClaimImplication(
-        manifest.claims[0].claim_id,
-        manifest.claims[1].claim_id,
-        _root("context-projection", "typed-carrier"),
-        "lawvm.test.implication:typed-carrier",
+        antecedent_claim_id=manifest.claims[0].claim_id,
+        consequent_claim_id=manifest.claims[1].claim_id,
+        context_projection_root=_root("context-projection", "typed-carrier"),
+        rule_id="lawvm.test.implication:typed-carrier",
     )
 
     class LookalikeManifest(ClaimSurfaceManifest):
@@ -434,10 +434,10 @@ def test_implication_checker_rejects_lookalike_manifest_edge_and_evaluation() ->
 
     lookalike_manifest = LookalikeManifest(manifest.claims)
     lookalike_edge = LookalikeImplication(
-        edge.antecedent_claim_id,
-        edge.consequent_claim_id,
-        edge.context_projection_root,
-        edge.rule_id,
+        antecedent_claim_id=edge.antecedent_claim_id,
+        consequent_claim_id=edge.consequent_claim_id,
+        context_projection_root=edge.context_projection_root,
+        rule_id=edge.rule_id,
     )
     lookalike_evaluation = LookalikeEvaluation(
         manifest_root=evaluation.manifest_root,
@@ -470,10 +470,10 @@ def test_implication_checker_rejects_lookalike_manifest_edge_and_evaluation() ->
 def test_implication_results_retain_duplicate_and_contradictory_subjects() -> None:
     manifest, _context, _policy, evaluation, _report = _fixture()
     edge = PublicClaimImplication(
-        manifest.claims[0].claim_id,
-        manifest.claims[1].claim_id,
-        _root("context-projection"),
-        "lawvm.test.implication:duplicate-guard",
+        antecedent_claim_id=manifest.claims[0].claim_id,
+        consequent_claim_id=manifest.claims[1].claim_id,
+        context_projection_root=_root("context-projection"),
+        rule_id="lawvm.test.implication:duplicate-guard",
     )
 
     duplicate = check_implication_results(
@@ -515,10 +515,10 @@ def test_dependency_observation_distinguishes_stable_stale_and_missing() -> None
 def test_binding_rejects_row_from_a_different_report() -> None:
     manifest, context, policy, evaluation, report = _fixture()
     other = PublicClaimEvaluationReport(
-        manifest.manifest_root,
-        context.context_id,
-        policy.policy_root,
-        (),
+        manifest_root=manifest.manifest_root,
+        context_id=context.context_id,
+        policy_root=policy.policy_root,
+        rows=(),
     )
     binding, residuals = bind_public_claim_evaluation(manifest, other, evaluation)
     assert binding is None

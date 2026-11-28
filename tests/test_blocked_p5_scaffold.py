@@ -1,6 +1,6 @@
 import pytest
 
-from jurisdiction_starter.p5_runtime_scaffold import (
+from lawvm.blocked_p5_scaffold import (
     P5_BLOCKED_RULE_SUFFIX,
     P5_BLOCKED_STATUS,
     StarterP5SourceUnit,
@@ -35,8 +35,8 @@ def test_blocked_p5_runtime_scaffold_emits_non_claim_rows_for_every_source_unit(
 
     clauses = artifact.clause_surface["clauses"]
     assert len(clauses) == 2
-    assert [row["status"] for row in clauses] == [P5_BLOCKED_STATUS, P5_BLOCKED_STATUS]
-    assert [row["confidence"] for row in clauses] == ["unresolved", "unresolved"]
+    assert [row["clause_status"] for row in clauses] == [P5_BLOCKED_STATUS, P5_BLOCKED_STATUS]
+    assert [row["clause_confidence"] for row in clauses] == ["unresolved", "unresolved"]
     assert [row["target_hints"] for row in clauses] == [[], []]
     assert [row["strict_disposition"] for row in clauses] == ["block", "block"]
     assert [row["quirks_disposition"] for row in clauses] == ["skip_with_finding", "skip_with_finding"]

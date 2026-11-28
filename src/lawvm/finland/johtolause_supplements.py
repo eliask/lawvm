@@ -492,7 +492,7 @@ class ItemShiftClauseBinding:
     """One canonical item-shift clause bound to its exact repeal operation."""
 
     clause: ItemShiftClause
-    candidate: "ItemShiftBindingCandidate"
+    candidate: ItemShiftBindingCandidate
     source_clause: str
     source_span: tuple[int, int]
     rule_id: str = _ITEM_SHIFT_BINDING_RULE_ID
@@ -1796,7 +1796,7 @@ class _MixedExplicitOpIndex:
     whole_any_chapter: set[tuple[str, str]] = field(default_factory=set)
 
     @classmethod
-    def from_ops(cls, ops: Sequence[AmendmentOp]) -> "_MixedExplicitOpIndex":
+    def from_ops(cls, ops: Sequence[AmendmentOp]) -> _MixedExplicitOpIndex:
         index = cls()
         for op in ops:
             index.add(op)

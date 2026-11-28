@@ -116,7 +116,7 @@ class SourceDocumentNode:
     anchor: SourceAnchor
     label: str | None = None
     text: str = ""
-    children: tuple["SourceDocumentNode", ...] = field(default_factory=tuple)
+    children: tuple[SourceDocumentNode, ...] = field(default_factory=tuple)
     attrs: Mapping[str, str] = field(default_factory=FrozenDict)
 
     def __post_init__(self) -> None:

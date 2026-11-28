@@ -192,8 +192,8 @@ def test_clean_ledger_has_no_violations() -> None:
         source_effect_ids=("e1", "e2", "e3"),
         receipts=(
             _ok_receipt("e1"),
-            EffectReceipt("e2", EffectDisposition.TYPED_REJECTION, finding_kind="k"),
-            EffectReceipt("e3", EffectDisposition.TYPED_OBSERVATION, finding_kind="obs"),
+            EffectReceipt(effect_id="e2", disposition=EffectDisposition.TYPED_REJECTION, finding_kind="k"),
+            EffectReceipt(effect_id="e3", disposition=EffectDisposition.TYPED_OBSERVATION, finding_kind="obs"),
         ),
     )
     assert conservation_violations(ledger) == []

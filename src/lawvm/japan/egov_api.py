@@ -61,7 +61,7 @@ class JapanApiClient:
     timeout_seconds: int = _DEFAULT_TIMEOUT_SECONDS
     retries: int = 5
     min_interval_seconds: float = 0.05
-    _throttle: "_RequestThrottle" = field(
+    _throttle: _RequestThrottle = field(
         default_factory=lambda: _RequestThrottle(),
         compare=False,
         repr=False,

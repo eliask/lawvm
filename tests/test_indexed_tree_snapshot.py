@@ -347,7 +347,7 @@ def test_snapshot_lookup_rejects_forged_status() -> None:
             sibling_index=0,
             label_ordinal=1,
         )
-        SnapshotLookup("missing", (entry,))
+        SnapshotLookup(status="missing", candidates=(entry,))
 
 
 def test_snapshot_rejects_forged_derived_index() -> None:

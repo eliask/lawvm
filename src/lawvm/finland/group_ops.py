@@ -241,7 +241,7 @@ class CompiledOpTargetScope:
     target_special: str
 
     @classmethod
-    def from_amendment_op(cls, op: AmendmentOp) -> "CompiledOpTargetScope":
+    def from_amendment_op(cls, op: AmendmentOp) -> CompiledOpTargetScope:
         target = _GroupTargetView.from_amendment_op(op)
         return cls(
             target_unit_kind=target.unit_kind,
@@ -254,7 +254,7 @@ class CompiledOpTargetScope:
         )
 
     @classmethod
-    def from_resolved_op(cls, rop: ResolvedOp) -> "CompiledOpTargetScope":
+    def from_resolved_op(cls, rop: ResolvedOp) -> CompiledOpTargetScope:
         return cls(
             target_unit_kind=rop.target_unit_kind,
             target_norm=rop.resolved_target_label,
@@ -315,7 +315,7 @@ class _GroupTargetView:
     special: str | None
 
     @classmethod
-    def from_amendment_op(cls, op: AmendmentOp) -> "_GroupTargetView":
+    def from_amendment_op(cls, op: AmendmentOp) -> _GroupTargetView:
         selector = op.target_selector
         focus_kind: str | None = None
         focus_label = ""

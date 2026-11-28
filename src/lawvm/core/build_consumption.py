@@ -618,7 +618,7 @@ def persist_taintable_build_artifact(
 
 
 def record_build_in_store(
-    store: "GraphStore",  # pep649-forward-ref: import cycle with provenance_graph_storage
+    store: GraphStore,
     *,
     artifact_ref: ArtifactRef,
     build_kind: BuildKind,

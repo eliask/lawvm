@@ -15,8 +15,6 @@ from contextlib import redirect_stdout
 from dataclasses import dataclass
 from pathlib import Path
 
-sys.path.insert(0, "src")
-
 import Levenshtein
 from lxml import etree
 

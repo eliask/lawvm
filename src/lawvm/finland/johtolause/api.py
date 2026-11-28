@@ -330,8 +330,8 @@ def infer_move_clause_target_unit_kind(
 
 
 def _normalize_historical_passive_preverbal_replace(
-    tokens: list["Token"],
-) -> tuple[list["Token"], tuple[str, ...]]:
+    tokens: list[Token],
+) -> tuple[list[Token], tuple[str, ...]]:
     """Parse archaic ``N § ... on muutettava`` formulas as replace targets.
 
     Some early Finnish acts place the full target enumeration before the

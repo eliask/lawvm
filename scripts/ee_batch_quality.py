@@ -17,10 +17,7 @@ Usage (from LawVM/ dir):
     uv run python scripts/ee_batch_quality.py 162951 123456    # multiple
 """
 import sys
-import os
 from itertools import pairwise
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from lawvm.estonia.fetch import fetch_redactions_feed, open_rt_archive
 from lawvm.estonia.replay import replay_ee_to_pit

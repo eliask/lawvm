@@ -12,6 +12,7 @@ Broader census families stay observation-only.
 """
 
 import ast
+import functools
 import subprocess
 import sys
 from pathlib import Path
@@ -28,9 +29,24 @@ from scripts.population_multiplicity_census import (  # noqa: E402
     _is_hard_zero_site,
     _iter_fi_apply_files,
     _scan_file,
-    core_hard_zero_sites,
     format_hard_zero_failure,
 )
+from scripts.population_multiplicity_census import (  # noqa: E402
+    core_hard_zero_sites as _scan_core_hard_zero_sites,
+)
+import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_population_multiplicity_ratchet")
+
+
+@functools.cache
+def _core_hard_zero_sites_once() -> tuple[CensusSite, ...]:
+    return tuple(_scan_core_hard_zero_sites())
+
+
+def core_hard_zero_sites() -> list[CensusSite]:
+    return list(_core_hard_zero_sites_once())
 
 
 def _sites(source: str, *, path: str = "synthetic.py") -> list[CensusSite]:
@@ -190,6 +206,16 @@ class TestLp3SyntheticFalsifiers:
         ]
         assert len(hits) == 1
         assert _is_hard_zero_site(hits[0])
+
+    def test_literal_bool_type_subscript_is_not_a_hit(self) -> None:
+        text = (
+            "from typing import Literal\n"
+            "x: Literal[True]\n"
+            "y: typing.Literal[False]\n"
+        )
+        assert [
+            site for site in _sites(text) if site.family == "bool_literal_subscript"
+        ] == []
 
     def test_custom_index_protocol_is_hard_zero_hit(self) -> None:
         hits = [

@@ -136,14 +136,14 @@ def _locator_from_reference_provision(provision_ref: ProvisionRef) -> LegalLocat
         )
     segments: list[LocatorSegment] = []
     if section_label:
-        segments.append(LocatorSegment("section", section_label))
+        segments.append(LocatorSegment(kind="section", label=section_label))
     if subsection_num is not None:
-        segments.append(LocatorSegment("subsection", str(subsection_num)))
+        segments.append(LocatorSegment(kind="subsection", label=str(subsection_num)))
     if item_label:
-        segments.append(LocatorSegment("item", str(item_label)))
+        segments.append(LocatorSegment(kind="item", label=str(item_label)))
     if segments:
         return LegalLocatorRef(
-            locator=HierarchicalLocator(tuple(segments)),
+            locator=HierarchicalLocator(segments=tuple(segments)),
             raw_locator=provision_path,
             resolver_namespace="fi.provision_ref",
         )
@@ -161,8 +161,8 @@ def _locator_from_akn_provision_path(provision_path: str) -> HierarchicalLocator
         if match is None:
             return None
         kind = _AKN_LOCATOR_PARTS[match.group(1).lower()]
-        segments.append(LocatorSegment(kind, match.group(2)))
-    return HierarchicalLocator(tuple(segments)) if segments else None
+        segments.append(LocatorSegment(kind=kind, label=match.group(2)))
+    return HierarchicalLocator(segments=tuple(segments)) if segments else None
 
 
 def _reference_mention_detail_json(

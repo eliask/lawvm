@@ -235,7 +235,7 @@ def assess_japan_temporal_scope(
         return _scope_result(decision, *residuals)
 
     branch = selected[0]
-    status: JPTemporalScopeStatus = (
+    scope_status: JPTemporalScopeStatus = (
         "selected_admitted" if branch.status == "admitted" else "selected_witness_pending"
     )
     decision = JPTemporalScopeDecision(
@@ -243,11 +243,11 @@ def assess_japan_temporal_scope(
         clause_id=clause.clause_id,
         amending_root=context.root,
         amending_article_label=context.label,
-        status=status,
+        status=scope_status,
         selected_branch_ids=(branch.branch_id,),
         excluded_branch_ids=tuple(item.branch_id for item in excluded),
     )
-    if status != "selected_admitted":
+    if scope_status != "selected_admitted":
         residuals.append(
             Residual(
                 kind="japan_temporal_scope_branch_witness_pending",

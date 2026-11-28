@@ -130,11 +130,11 @@ class ObservationPathFrame:
     replay_authorized: ClassVar[bool] = False
 
     @classmethod
-    def operation_relative(cls) -> "ObservationPathFrame":  # pep649-forward-ref: runtime-name / icontract
+    def operation_relative(cls) -> ObservationPathFrame:
         return cls()
 
     @classmethod
-    def ir_statute_rooted(cls, root: str | None) -> "ObservationPathFrame":  # pep649-forward-ref: runtime-name / icontract
+    def ir_statute_rooted(cls, root: str | None) -> ObservationPathFrame:
         return cls(kind=ObservationPathFrameKind.IR_STATUTE_ROOTED, root=root)
 
     def __post_init__(self) -> None:

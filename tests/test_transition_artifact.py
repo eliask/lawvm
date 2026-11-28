@@ -82,8 +82,8 @@ def test_transition_journal_validates_adjacent_complete_artifacts() -> None:
         post_state_root=_root("after-second"),
     )
     offsets = ReplayCheckpointSignalOffsets(
-        compiled_ops=ReplaySignalRange(0, 2),
-        legal_operations=ReplaySignalRange(0, 1),
+        compiled_ops=ReplaySignalRange(start=0, end=2),
+        legal_operations=ReplaySignalRange(start=0, end=1),
     )
     journal = ReplayTransitionJournal(
         parent_id="1999/1",
@@ -104,8 +104,8 @@ def test_transition_journal_validates_adjacent_complete_artifacts() -> None:
                 total_steps=2,
                 artifact=second,
                 signal_offsets=ReplayCheckpointSignalOffsets(
-                    compiled_ops=ReplaySignalRange(2, 3),
-                    legal_operations=ReplaySignalRange(1, 2),
+                    compiled_ops=ReplaySignalRange(start=2, end=3),
+                    legal_operations=ReplaySignalRange(start=1, end=2),
                 ),
             ),
         ),

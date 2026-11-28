@@ -218,6 +218,43 @@ CATEGORY_MAP: dict[str, str] = {
     # pure measurement module, explicitly off the replay/apply path
     # ("changes no production behaviour"); cheap-signal proxy is corroboration only.
     "src/lawvm/finland/references/annotation_independence_census.py": "diagnostic",
+    # Triage instrument ("not an oracle"); its only src importer is
+    # tools/parse_bench and its CoverageClaim builders have no src caller.
+    "src/lawvm/estonia/coverage_audit.py": "diagnostic",
+    # SI source-surface evidence inventory; consumed only by
+    # scripts/uk_si_semantics_scan.py and its test; lowers no effect.
+    "src/lawvm/uk_legislation/si_source_semantics.py": "diagnostic",
+    # Report / bench / compare / census CLI tools. Importers checked: none feeds
+    # compiled legal state, operations, replay-gating findings or a retained
+    # artifact a production path consumes. (tools/reconcile.py hosts the
+    # as-of gate and tools/uk_claim_templates.py generates claim candidates,
+    # so both stay scanned.)
+    "src/lawvm/tools/audit.py": "diagnostic",
+    "src/lawvm/tools/bench.py": "diagnostic",
+    "src/lawvm/tools/bilingual.py": "diagnostic",
+    "src/lawvm/tools/census.py": "diagnostic",
+    "src/lawvm/tools/dangling_temporal_cause.py": "diagnostic",
+    "src/lawvm/tools/ee_bench.py": "diagnostic",
+    "src/lawvm/tools/ee_publication_db.py": "diagnostic",
+    "src/lawvm/tools/evidence.py": "diagnostic",
+    "src/lawvm/tools/failures.py": "diagnostic",
+    "src/lawvm/tools/faults.py": "diagnostic",
+    "src/lawvm/tools/fi_amendment_ir_compare.py": "diagnostic",
+    "src/lawvm/tools/fi_he_ir_compare.py": "diagnostic",
+    "src/lawvm/tools/freshness.py": "diagnostic",
+    "src/lawvm/tools/graph_query.py": "diagnostic",
+    "src/lawvm/tools/hyperlinks.py": "diagnostic",
+    "src/lawvm/tools/invariant_harvest.py": "diagnostic",
+    "src/lawvm/tools/oracle_text.py": "diagnostic",
+    "src/lawvm/tools/python_contract/extract.py": "diagnostic",
+    "src/lawvm/tools/recall_audit.py": "diagnostic",
+    "src/lawvm/tools/self_consistency.py": "diagnostic",
+    "src/lawvm/tools/spec_ledger_discovery.py": "diagnostic",
+    "src/lawvm/tools/structural_grep.py": "diagnostic",
+    "src/lawvm/tools/structural_review.py": "diagnostic",
+    "src/lawvm/tools/uk_bench.py": "diagnostic",
+    "src/lawvm/tools/uk_cross_statute_graph.py": "diagnostic",
+    "src/lawvm/tools/verify_chain.py": "diagnostic",
 }
 
 # Inline waiver vocabulary (a use-site is waived if its line, or the line above,
@@ -1195,15 +1232,20 @@ def write_ratchet_baseline(repo_root: Path | None = None) -> Path:
 # diagnostic preclears excluded):
 #
 #   per_op_fstring_regex     — an f-string (JoinedStr) used as the PATTERN argument
-#                              of re.compile/re.search/.../finditer. A per-op
-#                              f-string-built regex bakes a value into the pattern
-#                              at call time (the classic per-op recompile smell);
-#                              the pattern should be a module constant or built via
-#                              compile_classifier_regex.
+#                              of re.compile/re.search/.../finditer INSIDE A FUNCTION
+#                              BODY. A per-op f-string-built regex bakes a value into
+#                              the pattern at call time (the classic per-op recompile
+#                              smell); the pattern should be a module constant or
+#                              built once per value by a cached
+#                              compile_classifier_regex builder. A call at module or
+#                              class scope runs once at import and is not counted.
 #   multi_finditer_same_src  — two or more `<X>.finditer(<same-name>)` /
 #                              `re.finditer(_, <same-name>)` calls over the SAME
-#                              searched-string name within one function scope (a
-#                              multi-pass scan over one source — span-ownership smell).
+#                              searched-string name that can run in one call of a
+#                              function (a multi-pass scan over one source —
+#                              span-ownership smell). Calls in alternative arms of one
+#                              if/else, conditional expression or match, or split by
+#                              an early return/raise/continue/break, are one pass.
 #   span_overlap_dedup       — a function that both computes a span/interval overlap
 #                              (`*.start`/`*.end`/`.span()` compared) AND maintains a
 #                              dedup/seen set (`seen`/`used`/`_dedup` membership) —
@@ -1291,10 +1333,45 @@ def _searched_name(call: ast.Call) -> str | None:
     return arg.id if isinstance(arg, ast.Name) else None
 
 
+def _fw08_walk_inside_functions(tree: ast.AST) -> list[ast.AST]:
+    """Every node that sits inside a function or lambda body, at any depth.
+
+    Decorators, default values and annotations of a ``def`` are evaluated at
+    definition time, so they are not part of the body."""
+    inside: list[ast.AST] = []
+    pending: list[tuple[ast.AST, bool]] = [(tree, False)]
+    while pending:
+        node, in_function = pending.pop()
+        if in_function:
+            inside.append(node)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for child in node.body:
+                pending.append((child, True))
+            for field_name in ("decorator_list", "returns"):
+                value = getattr(node, field_name)
+                for child in value if isinstance(value, list) else [value]:
+                    if child is not None:
+                        pending.append((child, in_function))
+            pending.append((node.args, in_function))
+        elif isinstance(node, ast.Lambda):
+            pending.append((node.body, True))
+            pending.append((node.args, in_function))
+        else:
+            for child in ast.iter_child_nodes(node):
+                pending.append((child, in_function))
+    return inside
+
+
 def _fw08_per_op_fstring_regex(tree: ast.AST) -> list[int]:
-    """Lines where an f-string (JoinedStr) is the PATTERN arg of a regex call."""
+    """Lines where an f-string (JoinedStr) is the PATTERN arg of a regex call
+    inside a function body.
+
+    A call at module or class scope runs once at import, so its f-string is a
+    module constant composed from other constants, not a per-operation pattern.
+    A lambda is treated like a function.
+    """
     hits: list[int] = []
-    for node in ast.walk(tree):
+    for node in _fw08_walk_inside_functions(tree):
         if not isinstance(node, ast.Call):
             continue
         ok, _ = _fw08_is_regex_call(node)
@@ -1310,37 +1387,96 @@ def _fw08_per_op_fstring_regex(tree: ast.AST) -> list[int]:
             continue
         if isinstance(node.args[0], ast.JoinedStr):
             hits.append(getattr(node, "lineno", 0))
-    return hits
+    return sorted(hits)
+
+
+def _fw08_finditer_lines_by_name(node: ast.AST) -> dict[str, list[int]]:
+    """Per searched-string name, the lines of the ``finditer`` calls on the
+    heaviest single execution path through ``node``.
+
+    The arms of one ``if``/``else``, conditional expression or ``match`` are
+    alternatives: only one runs, so only the arm with the most calls counts.
+    An ``if`` whose body ends in ``return``/``raise``/``continue``/``break``
+    makes the statements after it the alternative to its body. Everything else
+    (loops, ``try``, sequential statements) sums, so the count never
+    undercounts a real multi-pass scan. Nested function, class and lambda
+    bodies are their own scopes and are not folded in.
+    """
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+        return {}
+    found: dict[str, list[int]] = {}
+    if isinstance(node, ast.Call):
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr == "finditer":
+            name = _searched_name(node)
+            if name is not None:
+                found[name] = [getattr(node, "lineno", 0)]
+    if isinstance(node, ast.If):
+        _fw08_add_lines(found, _fw08_finditer_lines_by_name(node.test))
+        _fw08_add_lines(found, _fw08_heaviest_arm([list(node.body), list(node.orelse)]))
+    elif isinstance(node, ast.IfExp):
+        _fw08_add_lines(found, _fw08_finditer_lines_by_name(node.test))
+        _fw08_add_lines(found, _fw08_heaviest_arm([[node.body], [node.orelse]]))
+    elif isinstance(node, ast.Match):
+        _fw08_add_lines(found, _fw08_finditer_lines_by_name(node.subject))
+        _fw08_add_lines(found, _fw08_heaviest_arm([list(case.body) for case in node.cases]))
+    else:
+        for _, value in ast.iter_fields(node):
+            if isinstance(value, list):
+                _fw08_add_lines(
+                    found, _fw08_finditer_lines_in_sequence([v for v in value if isinstance(v, ast.AST)])
+                )
+            elif isinstance(value, ast.AST):
+                _fw08_add_lines(found, _fw08_finditer_lines_by_name(value))
+    return found
+
+
+def _fw08_add_lines(found: dict[str, list[int]], extra: dict[str, list[int]]) -> None:
+    for name, lines in extra.items():
+        found.setdefault(name, []).extend(lines)
+
+
+def _fw08_heaviest_arm(arms: list[list[ast.AST]]) -> dict[str, list[int]]:
+    """Per name, the call lines of the arm with the most calls (alternatives)."""
+    best: dict[str, list[int]] = {}
+    for arm in arms:
+        arm_found = _fw08_finditer_lines_in_sequence(arm)
+        for name, lines in arm_found.items():
+            if len(lines) > len(best.get(name, [])):
+                best[name] = lines
+    return best
+
+
+def _fw08_finditer_lines_in_sequence(nodes: list[ast.AST]) -> dict[str, list[int]]:
+    found: dict[str, list[int]] = {}
+    for index, node in enumerate(nodes):
+        if (
+            isinstance(node, ast.If)
+            and node.body
+            and isinstance(node.body[-1], (ast.Return, ast.Raise, ast.Continue, ast.Break))
+        ):
+            _fw08_add_lines(found, _fw08_finditer_lines_by_name(node.test))
+            _fw08_add_lines(
+                found,
+                _fw08_heaviest_arm([list(node.body), [*node.orelse, *nodes[index + 1 :]]]),
+            )
+            break
+        _fw08_add_lines(found, _fw08_finditer_lines_by_name(node))
+    return found
 
 
 def _fw08_multi_finditer_same_source(tree: ast.AST) -> list[int]:
     """Lines of the 2nd+ finditer call over the SAME searched-string name within a
     single function scope (a multi-pass scan over one source). Nested function and
     class bodies are visited as their own scopes, never folded into the parent.
+    ``finditer`` calls in alternative arms of one ``if``/``match`` are one pass.
     """
     hits: list[int] = []
     for scope in ast.walk(tree):
         if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        seen_names: dict[str, int] = {}
-        pending = list(ast.iter_child_nodes(scope))
-        while pending:
-            node = pending.pop()
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
-                continue
-            pending.extend(ast.iter_child_nodes(node))
-            if not isinstance(node, ast.Call):
-                continue
-            func = node.func
-            if not isinstance(func, ast.Attribute) or func.attr != "finditer":
-                continue
-            name = _searched_name(node)
-            if name is None:
-                continue
-            if name in seen_names:
-                hits.append(getattr(node, "lineno", 0))
-            else:
-                seen_names[name] = getattr(node, "lineno", 0)
+        for lines in _fw08_finditer_lines_in_sequence(list(scope.body)).values():
+            hits.extend(sorted(lines)[:-1])
     return sorted(hits)
 
 

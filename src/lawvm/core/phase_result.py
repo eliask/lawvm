@@ -94,9 +94,9 @@ VIOLATION_ROLE: FindingRole = "violation"
 
 
 def _assert_merge_preserves_signal_counts[T](
-    left: "PhaseResult[T]",  # pep649-forward-ref: self-type / icontract
-    right: "PhaseResult[T]",  # pep649-forward-ref: self-type / icontract
-    merged: "PhaseResult[T]",  # pep649-forward-ref: self-type / icontract
+    left: PhaseResult[T],
+    right: PhaseResult[T],
+    merged: PhaseResult[T],
 ) -> None:
     for role in (OBSERVATION_ROLE, OBLIGATION_ROLE, VIOLATION_ROLE):
         merged_count = sum(1 for finding in merged.findings() if finding.role == role)
@@ -503,21 +503,21 @@ class PhaseResult[T]:
 
     output: T                                      # the primary result
     finding_ledger: tuple[Finding, ...]
-    temporal_events: tuple["TemporalEvent", ...]
-    migration_events: tuple["MigrationEvent", ...]
-    source_effects: tuple["EffectRef", ...]
-    effect_relations: tuple["EffectRelation", ...]
-    effect_lifecycle_events: tuple["EffectLifecycleEvent", ...]
+    temporal_events: tuple[TemporalEvent, ...]
+    migration_events: tuple[MigrationEvent, ...]
+    source_effects: tuple[EffectRef, ...]
+    effect_relations: tuple[EffectRelation, ...]
+    effect_lifecycle_events: tuple[EffectLifecycleEvent, ...]
 
     def __init__(
         self,
         *,
         output: T,
-        temporal_events: tuple["TemporalEvent", ...] = (),
-        migration_events: tuple["MigrationEvent", ...] = (),
-        source_effects: tuple["EffectRef", ...] = (),
-        effect_relations: tuple["EffectRelation", ...] = (),
-        effect_lifecycle_events: tuple["EffectLifecycleEvent", ...] = (),
+        temporal_events: tuple[TemporalEvent, ...] = (),
+        migration_events: tuple[MigrationEvent, ...] = (),
+        source_effects: tuple[EffectRef, ...] = (),
+        effect_relations: tuple[EffectRelation, ...] = (),
+        effect_lifecycle_events: tuple[EffectLifecycleEvent, ...] = (),
         findings: tuple[Finding, ...] = (),
     ) -> None:
         finding_ledger = tuple(findings)
@@ -596,7 +596,7 @@ class PhaseResult[T]:
         """Return the distinct activation-rule kinds carried by this phase."""
         return distinct_activation_rule_kinds(self.temporal_events)
 
-    def merge(self, other: "PhaseResult[T]") -> "PhaseResult[T]":  # pep649-forward-ref: self-type
+    def merge(self, other: PhaseResult[T]) -> PhaseResult[T]:
         """Combine two PhaseResults, accumulating observations, obligations, and violations.
 
         The *later* stage's output wins.  All observations, obligations,
@@ -632,7 +632,7 @@ class PhaseResult[T]:
         _assert_merge_preserves_signal_counts(self, other, merged)
         return merged
 
-    def findings(self) -> "tuple[Finding, ...]":  # pep649-forward-ref: runtime-name / icontract
+    def findings(self) -> tuple[Finding, ...]:
         """Return the stored finding ledger."""
         return self.finding_ledger
 
@@ -666,11 +666,11 @@ class PhaseBuilder[T]:
     """
 
     _findings: list[Finding] = field(default_factory=list)
-    _temporal_events: list["TemporalEvent"] = field(default_factory=list)
-    _migration_events: list["MigrationEvent"] = field(default_factory=list)
-    _source_effects: list["EffectRef"] = field(default_factory=list)
-    _effect_relations: list["EffectRelation"] = field(default_factory=list)
-    _effect_lifecycle_events: list["EffectLifecycleEvent"] = field(default_factory=list)
+    _temporal_events: list[TemporalEvent] = field(default_factory=list)
+    _migration_events: list[MigrationEvent] = field(default_factory=list)
+    _source_effects: list[EffectRef] = field(default_factory=list)
+    _effect_relations: list[EffectRelation] = field(default_factory=list)
+    _effect_lifecycle_events: list[EffectLifecycleEvent] = field(default_factory=list)
 
     def _append_finding(
         self,
@@ -746,48 +746,48 @@ class PhaseBuilder[T]:
             validate_finding_projection(finding.kind, finding.role, finding.blocking)
             self._findings.append(finding)
 
-    def add_temporal_event(self, event: "TemporalEvent") -> None:  # pep649-forward-ref: runtime-name / icontract
+    def add_temporal_event(self, event: TemporalEvent) -> None:
         if not isinstance(event, TemporalEvent):
             raise TypeError("PhaseBuilder.add_temporal_event requires TemporalEvent")
         self._temporal_events.append(event)
 
-    def add_temporal_events(self, events: Iterable["TemporalEvent"]) -> None:
+    def add_temporal_events(self, events: Iterable[TemporalEvent]) -> None:
         for event in events:
             self.add_temporal_event(event)
 
-    def add_migration_event(self, event: "MigrationEvent") -> None:  # pep649-forward-ref: runtime-name / icontract
+    def add_migration_event(self, event: MigrationEvent) -> None:
         if not isinstance(event, MigrationEvent):
             raise TypeError("PhaseBuilder.add_migration_event requires MigrationEvent")
         self._migration_events.append(event)
 
-    def add_migration_events(self, events: Iterable["MigrationEvent"]) -> None:
+    def add_migration_events(self, events: Iterable[MigrationEvent]) -> None:
         for event in events:
             self.add_migration_event(event)
 
-    def add_source_effect(self, effect: "EffectRef") -> None:  # pep649-forward-ref: runtime-name / icontract
+    def add_source_effect(self, effect: EffectRef) -> None:
         if not isinstance(effect, EffectRef):
             raise TypeError("PhaseBuilder.add_source_effect requires EffectRef")
         self._source_effects.append(effect)
 
-    def add_source_effects(self, effects: Iterable["EffectRef"]) -> None:
+    def add_source_effects(self, effects: Iterable[EffectRef]) -> None:
         for effect in effects:
             self.add_source_effect(effect)
 
-    def add_effect_relation(self, relation: "EffectRelation") -> None:  # pep649-forward-ref: runtime-name / icontract
+    def add_effect_relation(self, relation: EffectRelation) -> None:
         if not isinstance(relation, EffectRelation):
             raise TypeError("PhaseBuilder.add_effect_relation requires EffectRelation")
         self._effect_relations.append(relation)
 
-    def add_effect_relations(self, relations: Iterable["EffectRelation"]) -> None:
+    def add_effect_relations(self, relations: Iterable[EffectRelation]) -> None:
         for relation in relations:
             self.add_effect_relation(relation)
 
-    def add_effect_lifecycle_event(self, event: "EffectLifecycleEvent") -> None:  # pep649-forward-ref: runtime-name / icontract
+    def add_effect_lifecycle_event(self, event: EffectLifecycleEvent) -> None:
         if not isinstance(event, EffectLifecycleEvent):
             raise TypeError("PhaseBuilder.add_effect_lifecycle_event requires EffectLifecycleEvent")
         self._effect_lifecycle_events.append(event)
 
-    def add_effect_lifecycle_events(self, events: Iterable["EffectLifecycleEvent"]) -> None:
+    def add_effect_lifecycle_events(self, events: Iterable[EffectLifecycleEvent]) -> None:
         for event in events:
             self.add_effect_lifecycle_event(event)
 

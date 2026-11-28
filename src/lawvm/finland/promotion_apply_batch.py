@@ -1327,7 +1327,8 @@ def finalize_fi_promotion_apply_batch(
     )
     if resolver_rejection is not None:
         return resolver_rejection
-    assert resolver_records is not None
+    if resolver_records is None:
+        raise AssertionError("invariant violated: resolver_records is not None")
     resolver_by_member_ordinal = {
         record.member_ordinal: record for record in resolver_records
     }
@@ -1706,7 +1707,8 @@ def finalize_fi_promotion_apply_batch(
             is FiPreApplyOccupancyAssessmentStatus.COMPATIBLE
         ):
             predicted = assessment.predicted_transition
-            assert predicted is not None
+            if predicted is None:
+                raise AssertionError("invariant violated: predicted is not None")
             try:
                 landed_occupancy = observe_fi_section_occupancy(
                     ReplayState(ir=after.to_ir_node()),
@@ -2234,7 +2236,8 @@ def finalize_fi_promotion_apply_batch(
                     subject_leaf_hash=member.member_leaf_hash,
                     audit=evidence.audit,
                 )
-                assert occurrence.after_state is not None
+                if occurrence.after_state is None:
+                    raise AssertionError("invariant violated: occurrence.after_state is not None")
                 receipt_records.append(receipt_record)
                 audit_records.append(audit_record)
                 landed_frames.append(
@@ -2604,7 +2607,8 @@ def finalize_fi_promotion_transition_preflight(
             "fresh FI batch reconstruction did not exactly reproduce the supplied batch",
             path="closed_batch",
         )
-    assert type(first) is FiPromotionApplyBatchClosed
+    if type(first) is not FiPromotionApplyBatchClosed:
+        raise AssertionError("invariant violated: type(first) is FiPromotionApplyBatchClosed")
     for occurrence_index, occurrence in enumerate(first.ordered_occurrences):
         if (
             occurrence.terminal_status
@@ -2665,7 +2669,8 @@ def finalize_fi_promotion_transition_preflight(
     )
     if type(core_result) is TransitionAccountPreflightResult:
         return core_result
-    assert type(core_result) is CoreTransitionAccountChecksPassed
+    if type(core_result) is not CoreTransitionAccountChecksPassed:
+        raise AssertionError("invariant violated: type(core_result) is CoreTransitionAccountChecksPassed")
     try:
         second = finalize_fi_promotion_apply_batch(
             execution_subject=execution_subject,
@@ -2742,7 +2747,8 @@ def validate_fi_promotion_transition_account_rc0(
     )
     if type(checked) is TransitionAccountPreflightResult:
         return checked
-    assert type(checked) is FiTransitionAccountPreflightChecked
+    if type(checked) is not FiTransitionAccountPreflightChecked:
+        raise AssertionError("invariant violated: type(checked) is FiTransitionAccountPreflightChecked")
     if (
         profile_id
         == FI_TRANSITION_ACCOUNT_SINGLETON_AUTHORIZED_NOOP_PROFILE_RC0

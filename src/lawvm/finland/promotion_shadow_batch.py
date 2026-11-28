@@ -740,7 +740,8 @@ def _shadow_candidate_reconciliation_failure(
         )
     ):
         landed = occurrence.landed_write_evidence
-        assert landed is not None
+        if landed is None:
+            raise AssertionError("invariant violated: landed is not None")
         if (
             type(frame.before_state) is not ImmutableIRStateSnapshot
             or type(frame.after_state) is not ImmutableIRStateSnapshot

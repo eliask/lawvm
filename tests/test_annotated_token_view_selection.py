@@ -24,7 +24,7 @@ def _tape() -> TokenTape:
 def test_replace_keeps_omitted_selection_covering_the_tape() -> None:
     tape = _tape()
     omitted = AnnotatedTokenView(tape=tape)
-    annotation = TokenAnnotation("ann", "span", 0, 1, sentinel_kind="SPAN")
+    annotation = TokenAnnotation(annotation_id="ann", kind="span", start=0, end=1, sentinel_kind="SPAN")
 
     replaced = replace(omitted)
     replaced_annotation = replace(omitted, annotations=(annotation,))
@@ -43,7 +43,7 @@ def test_replace_keeps_omitted_selection_covering_the_tape() -> None:
 def test_replace_keeps_explicit_empty_selection_empty() -> None:
     tape = _tape()
     explicit_empty = AnnotatedTokenView(tape=tape, visible_indices=())
-    annotation = TokenAnnotation("ann", "span", 0, 1, sentinel_kind="SPAN")
+    annotation = TokenAnnotation(annotation_id="ann", kind="span", start=0, end=1, sentinel_kind="SPAN")
 
     replaced = replace(explicit_empty)
     replaced_annotation = replace(explicit_empty, annotations=(annotation,))

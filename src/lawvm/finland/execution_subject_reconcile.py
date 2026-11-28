@@ -401,7 +401,7 @@ def _reconcile_addresses(rop: ResolvedOp, intent: "CanonicalIntent") -> None:
 def reconcile_action_family(
     rop: ResolvedOp,
     *,
-    presented_projection: "JsonValue | None" = None,
+    presented_projection: JsonValue | None = None,
     presented_action_family: str | None = None,
 ) -> FiClaimActionFamily:
     """Prove effective FI action ↔ canonical intent ↔ claim action-family; return the family.

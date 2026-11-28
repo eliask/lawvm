@@ -164,15 +164,15 @@ def _serialize_observation(observation: Any) -> dict[str, Any]:
     }
 
 
-def _serialize_scope_confidence(confidence: Any) -> dict[str, Any] | None:
-    if confidence is None:
+def _serialize_scope_confidence(scope_confidence: Any) -> dict[str, Any] | None:
+    if scope_confidence is None:
         return None
     return {
-        "tag": str(confidence.tag or ""),
-        "source": str(confidence.source or ""),
-        "confidence": str(confidence.confidence or ""),
-        "resolved_chapter": str(confidence.resolved_chapter or ""),
-        "fallback_reason": str(confidence.fallback_reason or ""),
+        "tag": str(scope_confidence.tag or ""),
+        "source": str(scope_confidence.source or ""),
+        "confidence": str(scope_confidence.confidence or ""),
+        "resolved_chapter": str(scope_confidence.resolved_chapter or ""),
+        "fallback_reason": str(scope_confidence.fallback_reason or ""),
     }
 
 

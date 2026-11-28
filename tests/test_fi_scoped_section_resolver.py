@@ -643,6 +643,33 @@ def test_insert_parent_absence_is_not_ambiguity() -> None:
     assert result.candidate_count == 0
 
 
+def test_insert_parent_missing_scope_never_resolves_to_another_scope() -> None:
+    """A chapter or part absent from the declared scope is not replaced by a same-label one elsewhere."""
+    ir = _body(
+        _chapter("9", _sec("1")),
+        _part("1", _chapter("9", _sec("2")), _chapter("5")),
+        _part("2", _chapter("5")),
+    )
+    cases = (
+        # Chapter 9 exists at the root and in part 1, not in part 2 or part 3.
+        ("9", "2", None, 0),
+        ("9", "3", None, 0),
+        # With the part declared, the root chapter and the other part are out of scope.
+        ("9", "1", (("part", "1"), ("chapter", "9")), 1),
+        # A part-only scope names the part itself; a missing part has no parent.
+        (None, "2", (("part", "2"),), 1),
+        (None, "3", None, 0),
+    )
+    for chapter, part, expected_path, expected_count in cases:
+        for indexed in (False, True):
+            result = resolve_scoped_section_insert_parent(
+                ir, chapter_label=chapter, part_label=part,
+                provision_index=_tops.build_provision_label_index(ir) if indexed else None,
+            )
+            assert result.path == expected_path, (chapter, part, indexed)
+            assert result.candidate_count == expected_count, (chapter, part, indexed)
+
+
 def test_section_candidate_selectors_keep_part_and_chapter_boundaries() -> None:
     ir = _body(
         _sec("8"),

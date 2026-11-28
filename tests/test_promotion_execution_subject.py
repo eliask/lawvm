@@ -365,8 +365,8 @@ def test_closed_legal_operation_projection_binds_every_core_owned_lane():
 
 def test_closed_legal_operation_projection_binds_populated_renumber_text_split():
     split = TextSplitSpec(
-        prefix_selector=TextSelector("intro"),
-        children=(TextSplitChildSpec(IRNodeKind.SUBSECTION, "1"),),
+        prefix_selector=TextSelector(match_text="intro"),
+        children=(TextSplitChildSpec(kind=IRNodeKind.SUBSECTION, label="1"),),
         source_rule_id="fi.test.renumber_split",
     )
     operation = LegalOperation(

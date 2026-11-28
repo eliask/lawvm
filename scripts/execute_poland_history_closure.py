@@ -20,15 +20,8 @@ import argparse
 import json
 from collections.abc import Sequence
 from pathlib import Path
-import sys
 
 from farchive import Farchive
-
-# ``jurisdiction_starter`` is repository-local and the installed package only
-# exposes ``src``.  Keep this standalone script runnable from a checkout.
-_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPOSITORY_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPOSITORY_ROOT))
 
 from lawvm.poland.acquisition import (
     POLAND_DEFAULT_MIN_INTERVAL_SECONDS,

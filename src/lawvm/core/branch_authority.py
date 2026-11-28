@@ -374,7 +374,7 @@ class BranchLifecycleEvent:
             "resulting_status": self.resulting_status,
             "derived_enacted_source_id": self.derived_enacted_source_id,
         }
-def branch_context_from_source(source: "OperationSource | None") -> BranchContext:  # pep649-forward-ref: import cycle with provenance
+def branch_context_from_source(source: OperationSource | None) -> BranchContext:
     """Resolve branch context from provenance.
 
     ``None`` yields ``UNKNOWN_AUTHORITY_CONTEXT`` (unbound). It does **not**
@@ -404,15 +404,15 @@ def legacy_test_default_enacted_context() -> BranchContext:
     return DEFAULT_ENACTED_CONTEXT
 
 
-def branch_context_from_operation(op: "LegalOperation") -> BranchContext:  # pep649-forward-ref: import cycle with ir via provenance
+def branch_context_from_operation(op: LegalOperation) -> BranchContext:
     return branch_context_from_source(op.source)
 
 
-def operation_matches_branch_context(op: "LegalOperation", context: BranchContext) -> bool:  # pep649-forward-ref: import cycle with ir via provenance
+def operation_matches_branch_context(op: LegalOperation, context: BranchContext) -> bool:
     return branch_context_from_operation(op) == context
 
 
-def source_matches_overlay_context(source: "OperationSource | None", context: BranchContext) -> bool:  # pep649-forward-ref: import cycle with provenance
+def source_matches_overlay_context(source: OperationSource | None, context: BranchContext) -> bool:
     """Return True when a source belongs in the selected materialization lane.
 
     Unbound / missing provenance never matches the enacted default lane.
@@ -426,7 +426,7 @@ def source_matches_overlay_context(source: "OperationSource | None", context: Br
     return source_context.is_enacted_default or source_context == context
 
 
-def operation_matches_overlay_context(op: "LegalOperation", context: BranchContext) -> bool:  # pep649-forward-ref: import cycle with ir via provenance
+def operation_matches_overlay_context(op: LegalOperation, context: BranchContext) -> bool:
     return source_matches_overlay_context(op.source, context)
 
 
@@ -462,7 +462,7 @@ def branch_overlay_materialization_ops(
 
 
 def branch_graph_edge_from_operation(
-    op: "LegalOperation",  # pep649-forward-ref: import cycle with ir via provenance
+    op: LegalOperation,
     *,
     target_statute_id: str,
     source_unit_id: str = "",
@@ -522,7 +522,7 @@ def branch_graph_edges_from_operations(
 def branch_edge_kind_for_action(
     action: StructuralAction,
     *,
-    text_patch: "TextPatchSpec | None" = None,  # pep649-forward-ref: import cycle with ir via provenance
+    text_patch: TextPatchSpec | None = None,
 ) -> BranchEdgeKind:
     """Map a core structural action to a conservative branch graph edge kind.
 

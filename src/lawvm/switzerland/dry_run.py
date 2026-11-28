@@ -38,7 +38,7 @@ class CHExpressionState:
     address_universe_root: str
 
     @classmethod
-    def from_root(cls, expression: LegalExpressionRef, root: IRNode) -> "CHExpressionState":
+    def from_root(cls, expression: LegalExpressionRef, root: IRNode) -> CHExpressionState:
         state_root = structural_subtree_hash(root)
         return cls(
             expression=expression,

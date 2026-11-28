@@ -98,7 +98,7 @@ class SourceReadProducer:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceReadProduced:
     """Constructor-distinct present source bytes (including ``b\"\"``)."""
 
@@ -181,7 +181,7 @@ class SourceReadAccount:
             )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SourceReadResult:
     """Exact source-read value plus its immutable request/producer account."""
 

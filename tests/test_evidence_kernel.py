@@ -534,7 +534,7 @@ def test_nested_frozen_payload_and_index_are_one_snapshot() -> None:
     """
 
     moment = datetime(2026, 11, 1, tzinfo=timezone.utc)
-    subject = ArtifactRef("assertion", "fixture-subject", "fixture-content")
+    subject = ArtifactRef(artifact_type="assertion", artifact_id="fixture-subject", content_hash="fixture-content")
     seed = ProvenanceAttestation(
         attestation_id="pending-id",
         attestation_kind="reviewed",
@@ -564,7 +564,7 @@ def test_nested_frozen_payload_and_index_are_one_snapshot() -> None:
         return authorize(
             subject,
             profile,
-            EvidenceGraphPredicate("fixture-policy", "fixture-claim", (expr,)),
+            EvidenceGraphPredicate(predicate_id="fixture-policy", claim_kind="fixture-claim", required=(expr,)),
             selected_graph,
             assertion_index={},
             attestation_index=index,
@@ -612,7 +612,7 @@ def test_index_payload_that_graph_node_does_not_commit_is_rejected() -> None:
     """A reused attestation id with a different payload is not that node."""
 
     moment = datetime(2026, 11, 1, tzinfo=timezone.utc)
-    subject = ArtifactRef("assertion", "fixture-subject", "fixture-content")
+    subject = ArtifactRef(artifact_type="assertion", artifact_id="fixture-subject", content_hash="fixture-content")
     committed = _reviewed_attestation(subject, moment, verdict="accept")
     builder = GraphBuilder(attestation_kind_registry_hash_val=_reg_hash())
     builder.add_attestation(committed)
@@ -627,9 +627,9 @@ def test_index_payload_that_graph_node_does_not_commit_is_rejected() -> None:
             subject,
             StrictProfile(name="synthetic-policy-probe"),
             EvidenceGraphPredicate(
-                "fixture-policy",
-                "fixture-claim",
-                (exists("reviewed", flat_verdict="reject"),),
+                predicate_id="fixture-policy",
+                claim_kind="fixture-claim",
+                required=(exists("reviewed", flat_verdict="reject"),),
             ),
             graph,
             assertion_index={},
@@ -642,7 +642,7 @@ def test_omitted_attestation_cannot_satisfy_absence() -> None:
     """Dropping a graph attestation from the index is not a searched absence."""
 
     moment = datetime(2026, 11, 1, tzinfo=timezone.utc)
-    subject = ArtifactRef("assertion", "fixture-subject", "fixture-content")
+    subject = ArtifactRef(artifact_type="assertion", artifact_id="fixture-subject", content_hash="fixture-content")
     attestation = _reviewed_attestation(subject, moment, verdict="accept")
     builder = GraphBuilder(attestation_kind_registry_hash_val=_reg_hash())
     builder.add_attestation(attestation)
@@ -651,7 +651,7 @@ def test_omitted_attestation_cannot_satisfy_absence() -> None:
         authorize(
             subject,
             StrictProfile(name="synthetic-policy-probe"),
-            EvidenceGraphPredicate("fixture-policy", "fixture-claim", (none("reviewed"),)),
+            EvidenceGraphPredicate(predicate_id="fixture-policy", claim_kind="fixture-claim", required=(none("reviewed"),)),
             graph,
             assertion_index={},
             attestation_index={},
@@ -701,9 +701,9 @@ def _authorize_exists(
         subject=subject,
         profile=StrictProfile(name="synthetic-subject-match"),
         policy=EvidenceGraphPredicate(
-            "fixture-subject-match",
-            "fixture-claim",
-            (exists("reviewed"),),
+            predicate_id="fixture-subject-match",
+            claim_kind="fixture-claim",
+            required=(exists("reviewed"),),
         ),
         graph=graph,
         assertion_index={item.assertion_id: item for item in assertions},
@@ -823,7 +823,7 @@ def test_exists_accepts_external_artifact_subject_attestation_committed() -> Non
     """An attestation may name an artifact that is not a local assertion node."""
 
     moment = datetime(2026, 11, 1, tzinfo=timezone.utc)
-    external = ArtifactRef("build", "external-build", "external-content")
+    external = ArtifactRef(artifact_type="build", artifact_id="external-build", content_hash="external-content")
     attestation = _reviewed_attestation(external, moment, verdict="accept")
     builder = GraphBuilder(attestation_kind_registry_hash_val=_reg_hash())
     builder.add_attestation(attestation)
@@ -903,9 +903,9 @@ def test_authorize_refuses_snapshot_hash_from_another_graph() -> None:
         subject=subject,
         profile=StrictProfile(name="synthetic-snapshot-root"),
         policy=EvidenceGraphPredicate(
-            "fixture-empty-graph",
-            "fixture-claim",
-            (exists("reviewed"),),
+            predicate_id="fixture-empty-graph",
+            claim_kind="fixture-claim",
+            required=(exists("reviewed"),),
         ),
         graph=empty,
         assertion_index={},

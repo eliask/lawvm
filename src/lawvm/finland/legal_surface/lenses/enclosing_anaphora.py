@@ -80,7 +80,7 @@ _DET_NOUN_SCOPE: dict[str, str] = {
 _MATRIX_GAP = 48
 
 #: The determiner+noun alternation (word-bounded, internal whitespace flexible).
-_CUE_RE = re.compile(
+_CUE_RE = compile_classifier_regex(
     r"\b(?:"
     + "|".join(
         r"\s+".join(re.escape(w) for w in cue.split(" "))
@@ -88,6 +88,8 @@ _CUE_RE = re.compile(
     )
     + r")\b",
     re.IGNORECASE,
+    classifier_id="fi.legal_surface.lenses.enclosing_anaphora.cue_re",
+    enable_prefilter=False,
 )
 
 #: A determiner+noun directly followed by ``N §`` / ``N momentin`` … → ordinary

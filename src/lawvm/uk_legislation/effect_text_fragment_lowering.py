@@ -164,10 +164,12 @@ _UK_TABLE_COLUMN_PARENT_CONTEXT_RE = re.compile(
     r"column\s+\d+)\s+of\s+(?:the\s+)?Table\b",
     re.I,
 )
-_SOURCE_CHILD_WHERE_ORDINAL_INSERT_RE = re.compile(
+_SOURCE_CHILD_WHERE_ORDINAL_INSERT_RE = compile_classifier_regex(
     rf"\bwhere it (?P<ordinal>{'|'.join(re.escape(key) for key in _ORDINAL_OCCURRENCES)}) "
     r"occurs?,? insert [“\"'‘](?P<inserted>[^”\"'’]{1,1000})[”\"'’]",
     flags=re.I,
+    classifier_id="uk_legislation.effect_text_fragment_lowering.source_child_where_ordinal_insert_re",
+    enable_prefilter=False,
 )
 UK_SOURCE_SIBLING_EXCEPT_OCCURRENCE_SUBSTITUTION_RULE_ID = (
     "uk_effect_source_sibling_except_occurrence_substitution_text_patch"
@@ -231,9 +233,11 @@ _AMOUNT_SPECIFIED_SUFFIX_LABEL_RE = compile_classifier_regex(r"\(([0-9A-Za-z]+)\
 
 @lru_cache(maxsize=256)
 def _source_subsection_target_re(clean_target: str) -> re.Pattern[str]:
-    return re.compile(
+    return compile_classifier_regex(
         rf"\bsubsection\s*\(\s*{re.escape(clean_target)}\s*\)",
         flags=re.I,
+        classifier_id="uk_legislation.effect_text_fragment_lowering.source_subsection_target_re",
+        enable_prefilter=False,
     )
 
 

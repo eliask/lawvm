@@ -1493,7 +1493,8 @@ def _heading_normalization_disagreement(
         return "the original heading does not have a single address-preserving conversion"
     _preserve_explicit_heading_replace(expected)
     expected_lo = expected.lo
-    assert expected_lo is not None
+    if expected_lo is None:
+        raise AssertionError("invariant violated: expected_lo is not None")
     expected.target_version_statute_id = cited_id
     if lo.target != target:
         context = inputs.descendant_context
@@ -2211,7 +2212,12 @@ def check_parser_operation_partition(
             offered_target = lo.target if lo is not None else None
             offered_scoped = _has_part_chapter_scope(offered_target, after.target_selector)
             matches = tuple(
-                (original_index, before) for original_index, before in original_by_sequence.get(lo.sequence, ())
+                (original_index, before)
+                for original_index, before in (
+                    original_by_sequence[lo.sequence]
+                    if lo.sequence in original_by_sequence
+                    else ()
+                )
                 if retains_first_lowered_occurrence(before, lo)
             ) if (
                 type(lo) is LegalOperation

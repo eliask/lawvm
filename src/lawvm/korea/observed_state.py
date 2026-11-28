@@ -131,7 +131,7 @@ class KoreanObservedNode:
     source_tag: str
     source_path: str
     source_key: str = ""
-    children: tuple["KoreanObservedNode", ...] = ()
+    children: tuple[KoreanObservedNode, ...] = ()
     markers: tuple[KoreanObservedMarker, ...] = ()
     fields: tuple[KoreanObservedField, ...] = ()
 
@@ -155,7 +155,7 @@ class KoreanObservedNode:
             "fields": [field.to_jsonable() for field in self.fields],
         }
 
-    def walk(self) -> Iterable["KoreanObservedNode"]:
+    def walk(self) -> Iterable[KoreanObservedNode]:
         yield self
         for child in self.children:
             yield from child.walk()

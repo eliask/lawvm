@@ -120,7 +120,7 @@ class JPXmlNode:
     attributes: tuple[tuple[str, str], ...]
     direct_text: str
     tail_text: str
-    children: tuple["JPXmlNode", ...]
+    children: tuple[JPXmlNode, ...]
     source_path: tuple[int, ...]
 
     @property
@@ -135,7 +135,7 @@ class JPXmlNode:
     def attributes_dict(self) -> dict[str, str]:
         return dict(self.attributes)
 
-    def descendants(self, role: str | None = None) -> tuple["JPXmlNode", ...]:
+    def descendants(self, role: str | None = None) -> tuple[JPXmlNode, ...]:
         found: list[JPXmlNode] = []
         for child in self.children:
             if role is None or child.role == role:

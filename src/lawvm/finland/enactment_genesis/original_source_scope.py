@@ -782,7 +782,8 @@ def _source_scope_from_original(
     else:
         if len(owned) != 1:
             blockers.append(OriginalSourceScopeBlocker.SOURCE_CAPTURE_CONTRADICTED)
-        assert type(capture) in (CapturedOriginalPopulation, ReplayOriginalSourceCapture)
+        if type(capture) not in (CapturedOriginalPopulation, ReplayOriginalSourceCapture):
+            raise AssertionError("invariant violated: type(capture) in (CapturedOriginalPopulation, ReplayOriginalSourceCapture)")
         absence, contexts = _assess_captured_original_absence(
             capture, selected_main_bytes=owned[0].owned_bytes if len(owned) == 1 else None,
             selected_work_id=original.work_id,
@@ -1168,7 +1169,8 @@ def _source_scope_from_original(
             index = matches[0]
             selected_contexts.add(index)
             source, units = contexts[index]
-            assert units is not None
+            if units is None:
+                raise AssertionError("invariant violated: units is not None")
             selected_fin_binding = (source, binding.revision_id)
             rows.append(OriginalSourceDisposition(
                 source.locator, source.declared_language, source.content_digest, binding.revision_id, None, "read",

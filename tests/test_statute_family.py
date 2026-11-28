@@ -34,11 +34,11 @@ from lawvm.tools.export_transition_graph import (
 )
 
 def _segment(work_id: str, artifact: str) -> StatuteFamilySegment:
-    return StatuteFamilySegment(work_id, work_id, "fi", artifact)
+    return StatuteFamilySegment(work_id=work_id, title=work_id, jurisdiction="fi", artifact=artifact)
 
 
 def _edge(left: str, right: str) -> StatuteFamilyEdge:
-    return StatuteFamilyEdge(left, right, date(2024, 1, 1), "witness:1", "the source says so", "rule:1")
+    return StatuteFamilyEdge(predecessor_work_id=left, successor_work_id=right, effective_from=date(2024, 1, 1), witness_id="witness:1", witness_text="the source says so", rule_id="rule:1")
 
 
 def test_successor_edge_effects_are_explicit_work_lifecycle_evidence() -> None:
@@ -52,12 +52,12 @@ def test_successor_edge_effects_are_explicit_work_lifecycle_evidence() -> None:
     )
     with pytest.raises(FamilyValidationError, match="missing savings_rule"):
         StatuteFamilyEdge(
-            "1/2000",
-            "2/2000",
-            date(2024, 1, 1),
-            "witness:1",
-            "the source repeals the predecessor",
-            "rule:1",
+            predecessor_work_id="1/2000",
+            successor_work_id="2/2000",
+            effective_from=date(2024, 1, 1),
+            witness_id="witness:1",
+            witness_text="the source repeals the predecessor",
+            rule_id="rule:1",
             effects=(FamilyTransitionEffect.WORK_REPEAL, FamilyTransitionEffect.SAVINGS_RULE),
             effect_evidence=(repeal,),
         )
@@ -70,12 +70,12 @@ def test_successor_edge_effects_are_explicit_work_lifecycle_evidence() -> None:
         scope="subordinate_instruments",
     )
     edge = StatuteFamilyEdge(
-        "1/2000",
-        "2/2000",
-        date(2024, 1, 1),
-        "witness:1",
-        "the source repeals the predecessor",
-        "rule:1",
+        predecessor_work_id="1/2000",
+        successor_work_id="2/2000",
+        effective_from=date(2024, 1, 1),
+        witness_id="witness:1",
+        witness_text="the source repeals the predecessor",
+        rule_id="rule:1",
         effects=(FamilyTransitionEffect.WORK_REPEAL, FamilyTransitionEffect.SAVINGS_RULE),
         effect_evidence=(repeal, savings),
     )
@@ -93,12 +93,12 @@ def test_partial_repeal_does_not_end_the_whole_predecessor_work() -> None:
         scope="predecessor_work:section:10",
     )
     edge = StatuteFamilyEdge(
-        "1/2000",
-        "2/2000",
-        date(2024, 1, 1),
-        "witness:partial",
-        "the source repeals a scoped unit",
-        "rule:partial",
+        predecessor_work_id="1/2000",
+        successor_work_id="2/2000",
+        effective_from=date(2024, 1, 1),
+        witness_id="witness:partial",
+        witness_text="the source repeals a scoped unit",
+        rule_id="rule:partial",
         effects=(FamilyTransitionEffect.PARTIAL_REPEAL,),
         effect_evidence=(partial,),
     )
@@ -115,12 +115,12 @@ def test_scoped_work_repeal_does_not_end_the_whole_predecessor_work() -> None:
         scope="predecessor_work:section:10",
     )
     edge = StatuteFamilyEdge(
-        "1/2000",
-        "2/2000",
-        date(2024, 1, 1),
-        "witness:scoped",
-        "the source repeals a scoped unit",
-        "rule:scoped",
+        predecessor_work_id="1/2000",
+        successor_work_id="2/2000",
+        effective_from=date(2024, 1, 1),
+        witness_id="witness:scoped",
+        witness_text="the source repeals a scoped unit",
+        rule_id="rule:scoped",
         effects=(FamilyTransitionEffect.WORK_REPEAL,),
         effect_evidence=(scoped,),
     )
@@ -128,41 +128,41 @@ def test_scoped_work_repeal_does_not_end_the_whole_predecessor_work() -> None:
 
 
 def test_family_requires_explicit_single_chain() -> None:
-    family = StatuteFamily("fi:test", (_segment("1/2000", "a.db"), _segment("2/2000", "b.db")), (_edge("1/2000", "2/2000"),))
+    family = StatuteFamily(family_id="fi:test", segments=(_segment("1/2000", "a.db"), _segment("2/2000", "b.db")), edges=(_edge("1/2000", "2/2000"),))
     assert family.ordered_segments[0].work_id == "1/2000"
     assert family.ordered_segments[1].work_id == "2/2000"
 
     with pytest.raises(FamilyValidationError, match="branches"):
         StatuteFamily(
-            "fi:branch",
-            (_segment("1/2000", "a.db"), _segment("2/2000", "b.db"), _segment("3/2000", "c.db")),
-            (_edge("1/2000", "2/2000"), _edge("1/2000", "3/2000")),
+            family_id="fi:branch",
+            segments=(_segment("1/2000", "a.db"), _segment("2/2000", "b.db"), _segment("3/2000", "c.db")),
+            edges=(_edge("1/2000", "2/2000"), _edge("1/2000", "3/2000")),
         )
 
     with pytest.raises(FamilyValidationError, match="strictly increasing"):
         StatuteFamily(
-            "fi:reverse-time",
-            (
+            family_id="fi:reverse-time",
+            segments=(
                 _segment("1/2000", "a.db"),
                 _segment("2/2000", "b.db"),
                 _segment("3/2000", "c.db"),
             ),
-            (
+            edges=(
                 StatuteFamilyEdge(
-                    "1/2000",
-                    "2/2000",
-                    date(2024, 1, 1),
-                    "witness:1",
-                    "first boundary",
-                    "rule:1",
+                    predecessor_work_id="1/2000",
+                    successor_work_id="2/2000",
+                    effective_from=date(2024, 1, 1),
+                    witness_id="witness:1",
+                    witness_text="first boundary",
+                    rule_id="rule:1",
                 ),
                 StatuteFamilyEdge(
-                    "2/2000",
-                    "3/2000",
-                    date(2023, 1, 1),
-                    "witness:2",
-                    "reversed boundary",
-                    "rule:1",
+                    predecessor_work_id="2/2000",
+                    successor_work_id="3/2000",
+                    effective_from=date(2023, 1, 1),
+                    witness_id="witness:2",
+                    witness_text="reversed boundary",
+                    rule_id="rule:1",
                 ),
             ),
         )

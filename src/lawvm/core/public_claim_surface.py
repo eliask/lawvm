@@ -146,7 +146,7 @@ def _tokens(values: JsonValue, field_name: str) -> tuple[str, ...]:
     return result
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicSchemaDescriptor:
     """One registered, non-authorizing public schema descriptor."""
 
@@ -226,7 +226,7 @@ class PublicSchemaRegistryResidual:
         _text(self.detail, "schema residual detail")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicSchemaRegistry:
     descriptors: tuple[PublicSchemaDescriptor, ...]
     registry_root: str = field(init=False)
@@ -1228,7 +1228,7 @@ def check_public_schema_registry(
     return tuple(residuals)
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimImplication:
     """One exact-context declaration implication edge."""
 
@@ -1268,7 +1268,7 @@ class PublicClaimImplication:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimContextProjection:
     """Typed witness for the context map named by one implication edge.
 
@@ -1320,7 +1320,7 @@ class PublicClaimContextProjection:
         return {**self._body(), "projection_root": self.projection_root}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimImplicationRegistry:
     """Validated, manifest-bound registry of implication rules.
 

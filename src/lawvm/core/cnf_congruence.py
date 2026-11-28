@@ -177,7 +177,7 @@ class CNFTransitionAccount:
         return {"schema": "lawvm.cnf.congruence.transition_account.v1", **self._body(), "account_root": self.account_root}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFCongruenceRequest:
     before_projection: CNFProjection
     after_projection: CNFProjection

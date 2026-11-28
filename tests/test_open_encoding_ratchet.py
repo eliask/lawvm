@@ -13,12 +13,16 @@ Regenerate baseline::
     uv run python tests/test_open_encoding_ratchet.py --update-baseline
 """
 
+import functools
 import ast
 import json
 from pathlib import Path
 from typing import TypedDict
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_open_encoding_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = "tests/data/open_encoding_ratchet_baseline.json"
@@ -175,6 +179,11 @@ def _baseline_counts(baseline: dict[str, object]) -> dict[str, int]:
     return {str(k): int(v) for k, v in counts.items() if isinstance(v, int)}
 
 
+@functools.cache
+def _lawvm_open_encoding_hits() -> list[OpenEncodingHit]:
+    return scan_lawvm_open_encoding(_REPO_ROOT)
+
+
 class TestOpenEncodingCoreHardZero:
     def test_core_has_zero_text_opens_without_encoding(self) -> None:
         hits = scan_core_open_encoding(_REPO_ROOT)
@@ -196,7 +205,7 @@ class TestOpenEncodingLawvmRatchet:
     def test_no_new_non_core_open_without_encoding(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = _non_core_counts(_per_file_counts(scan_lawvm_open_encoding(_REPO_ROOT)))
+        current = _non_core_counts(_per_file_counts(_lawvm_open_encoding_hits()))
         increases = [
             f"  {rel}: {count} hit(s) (baseline {allowed.get(rel, 0)})"
             for rel, count in sorted(current.items())
@@ -212,7 +221,7 @@ class TestOpenEncodingLawvmRatchet:
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = _non_core_counts(_per_file_counts(scan_lawvm_open_encoding(_REPO_ROOT)))
+        current = _non_core_counts(_per_file_counts(_lawvm_open_encoding_hits()))
         decreases = [
             f"  {rel}: now {current.get(rel, 0)} (baseline {allowed_count})"
             for rel, allowed_count in sorted(allowed.items())
@@ -229,7 +238,7 @@ class TestOpenEncodingLawvmRatchet:
     def test_total_is_consistent_upper_bound(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = _non_core_counts(_per_file_counts(scan_lawvm_open_encoding(_REPO_ROOT)))
+        current = _non_core_counts(_per_file_counts(_lawvm_open_encoding_hits()))
         total = baseline["total_open_encoding_hits"]
         assert isinstance(total, int)
         assert total == sum(allowed.values())
@@ -320,7 +329,7 @@ class TestOpenEncodingGuardLiveness:
 
 
 def _update_baseline() -> None:
-    all_counts = _per_file_counts(scan_lawvm_open_encoding(_REPO_ROOT))
+    all_counts = _per_file_counts(_lawvm_open_encoding_hits())
     non_core = _non_core_counts(all_counts)
     payload = {
         "_doc": (

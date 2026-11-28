@@ -8,6 +8,7 @@ banked import residuals; hard-zero for unknown/parse/unresolved cone imports).
 Does not authorize replay. Does not prove deep ownership or ambient purity.
 """
 
+import functools
 import argparse
 import json
 from pathlib import Path
@@ -23,6 +24,10 @@ from scripts.inventory_python_profile_assignment import (
     hard_zero_residuals,
     load_baseline,
 )
+import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_python_profile_assignment_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = _REPO_ROOT / "tests/data/python_profile_assignment_baseline.json"
@@ -131,9 +136,14 @@ def test_banked_production_imports_tooling_is_allowed() -> None:
     assert evaluate_against_baseline(cast(dict[str, object], report), cast(dict[str, object], baseline)) == []
 
 
+@functools.cache
+def _repo_profile_report() -> dict[str, Any]:
+    return cast(dict[str, Any], build_profile_assignment_report(_REPO_ROOT))
+
+
 class TestPythonProfileAssignmentRatchet:
     def test_no_hard_zero_residuals(self) -> None:
-        report = cast(dict[str, Any], build_profile_assignment_report(_REPO_ROOT))
+        report = _repo_profile_report()
         hard = hard_zero_residuals(report)
         assert hard == [], (
             "Hard-zero profile residuals must be empty "
@@ -142,7 +152,7 @@ class TestPythonProfileAssignmentRatchet:
         )
 
     def test_every_assignment_uses_known_profile_or_is_residual(self) -> None:
-        report = cast(dict[str, Any], build_profile_assignment_report(_REPO_ROOT))
+        report = _repo_profile_report()
         rows = report["assignments"]
         assert isinstance(rows, list)
         bad = [
@@ -180,7 +190,7 @@ class TestPythonProfileAssignmentRatchet:
         assert report["profile_counts"]["tooling"]
 
     def test_baseline_only_shrinks(self) -> None:
-        report = cast(dict[str, Any], build_profile_assignment_report(_REPO_ROOT))
+        report = _repo_profile_report()
         baseline = cast(dict[str, Any], load_baseline(_BASELINE_PATH))
         current = bankable_residual_keys(report)
         banked = {
@@ -199,7 +209,7 @@ class TestPythonProfileAssignmentRatchet:
             )
 
     def test_core_happy_path_assignment_in_report(self) -> None:
-        report = cast(dict[str, Any], build_profile_assignment_report(_REPO_ROOT))
+        report = _repo_profile_report()
         by_module = {
             str(row["module"]): row
             for row in report["assignments"]
@@ -211,7 +221,7 @@ class TestPythonProfileAssignmentRatchet:
 
 
 def _update_baseline() -> None:
-    report = cast(dict[str, Any], build_profile_assignment_report(_REPO_ROOT))
+    report = _repo_profile_report()
     if hard_zero_residuals(report):
         raise SystemExit(f"Refusing to bank hard-zero residuals: {hard_zero_residuals(report)}")
     payload = baseline_payload(report)

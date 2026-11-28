@@ -227,7 +227,7 @@ def test_graph_rejects_partition_gap() -> None:
             source_unit_id="u",
             text_hash="h",
             text_len=10,
-            segments=(StructuralSegment(0, 4, "prose"),),  # gap [4,10)
+            segments=(StructuralSegment(char_start=0, char_end=4, kind="prose"),),  # gap [4,10)
         )
 
 
@@ -238,8 +238,8 @@ def test_graph_rejects_overlap() -> None:
             text_hash="h",
             text_len=10,
             segments=(
-                StructuralSegment(0, 6, "prose"),
-                StructuralSegment(4, 10, "prose"),  # overlaps the first
+                StructuralSegment(char_start=0, char_end=6, kind="prose"),
+                StructuralSegment(char_start=4, char_end=10, kind="prose"),  # overlaps the first
             ),
         )
 
@@ -252,25 +252,25 @@ def test_graph_rejects_forward_parent_link() -> None:
             text_len=10,
             segments=(
                 # list_item whose parent points FORWARD (index 1 >= its own 0)
-                StructuralSegment(0, 5, "list_item", parent_index=1),
-                StructuralSegment(5, 10, "chapeau"),
+                StructuralSegment(char_start=0, char_end=5, kind="list_item", parent_index=1),
+                StructuralSegment(char_start=5, char_end=10, kind="chapeau"),
             ),
         )
 
 
 def test_residual_requires_a_reason() -> None:
     with pytest.raises(ValueError):
-        StructuralSegment(0, 4, "residual")  # no residual_reason
+        StructuralSegment(char_start=0, char_end=4, kind="residual")  # no residual_reason
 
 
 def test_interpreted_segment_rejects_residual_reason() -> None:
     with pytest.raises(ValueError):
-        StructuralSegment(0, 4, "prose", residual_reason="x")
+        StructuralSegment(char_start=0, char_end=4, kind="prose", residual_reason="x")
 
 
 def test_unknown_kind_is_rejected() -> None:
     with pytest.raises(ValueError):
-        StructuralSegment(0, 4, "not_a_kind")
+        StructuralSegment(char_start=0, char_end=4, kind="not_a_kind")
 
 
 # ── real-corpus total-ownership invariant (skips cleanly w/o the archive) ─────

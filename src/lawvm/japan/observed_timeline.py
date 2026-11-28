@@ -167,7 +167,7 @@ class JPObservedTimeline:
     law_id: str
     checkpoints: tuple[JPObservedCheckpoint, ...]
     same_date_groups: tuple[tuple[str, ...], ...]
-    temporal_branches: tuple["JPObservedBranch", ...] = ()
+    temporal_branches: tuple[JPObservedBranch, ...] = ()
     coverage_intervals: tuple[JPObservedCoverageInterval, ...] = ()
 
     def as_dict(self) -> dict[str, object]:
@@ -194,8 +194,8 @@ class JPObservedSelection:
     as_of: date
     eligible_checkpoints: tuple[JPObservedCheckpoint, ...]
     status: JPObservedSelectionStatus
-    branches: tuple["JPObservedBranch", ...] = ()
-    precedence_witness: "JPObservedPrecedenceWitness | None" = None
+    branches: tuple[JPObservedBranch, ...] = ()
+    precedence_witness: JPObservedPrecedenceWitness | None = None
     coverage_interval: JPObservedCoverageInterval | None = None
     replay_authorized: ClassVar[bool] = False
 
@@ -290,7 +290,7 @@ class JPObservedPrecedenceWitness:
     rule_id: str = JP_OBSERVED_PRECEDENCE_RULE_ID
 
     @classmethod
-    def from_mapping(cls, payload: Mapping[str, object]) -> "JPObservedPrecedenceWitness":
+    def from_mapping(cls, payload: Mapping[str, object]) -> JPObservedPrecedenceWitness:
         """Decode one JSON/projection witness at the CLI boundary.
 
         The mapping is only transport input.  The returned typed witness is
@@ -738,7 +738,7 @@ def _coverage_intervals(
     )
     for index, (effective_date, checkpoint_ids) in enumerate(grouped):
         next_date = grouped[index + 1][0] if index + 1 < len(grouped) else None
-        status: JPObservedCoverageStatus = (
+        coverage_status: JPObservedCoverageStatus = (
             "same_date_unresolved"
             if len(checkpoint_ids) > 1
             else "observed_checkpoint_window"
@@ -750,13 +750,13 @@ def _coverage_intervals(
                     effective_date,
                     next_date,
                     checkpoint_ids,
-                    status,
+                    coverage_status,
                 ),
                 law_id=law_id,
                 start_date=effective_date,
                 end_date_exclusive=next_date,
                 checkpoint_ids=checkpoint_ids,
-                status=status,
+                status=coverage_status,
             )
         )
     return tuple(intervals)
@@ -767,7 +767,7 @@ def _coverage_interval_id(
     start_date: date | None,
     end_date_exclusive: date | None,
     checkpoint_ids: tuple[str, ...],
-    status: JPObservedCoverageStatus,
+    coverage_status: JPObservedCoverageStatus,
 ) -> str:
     key = "|".join(
         (
@@ -775,7 +775,7 @@ def _coverage_interval_id(
             start_date.isoformat() if start_date else "",
             end_date_exclusive.isoformat() if end_date_exclusive else "",
             *checkpoint_ids,
-            status,
+            coverage_status,
         )
     )
     return "jp-observed-interval:" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]

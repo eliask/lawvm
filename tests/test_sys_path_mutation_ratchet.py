@@ -13,12 +13,18 @@ Regenerate baseline::
     uv run python tests/test_sys_path_mutation_ratchet.py --update-baseline
 """
 
+import functools
 import ast
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import TypedDict
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_sys_path_mutation_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = "tests/data/sys_path_mutation_ratchet_baseline.json"
@@ -28,35 +34,7 @@ _TOOLS_SCRIPTS_ROOTS = ("src/lawvm/tools", "scripts")
 # Paths that may reference sys.path / import hooks for standalone CLI bootstrap.
 _TOOLS_SCRIPTS_ALLOWLIST: frozenset[str] = frozenset(
     {
-        "src/lawvm/tools/corrigendum.py",
-        "scripts/acquire_eu_amenders.py",
-        "scripts/acquire_eu_consolidations.py",
         "scripts/acquire_poland_official_pdfs.py",
-        "scripts/acquire_poland_source_stack.py",
-        "scripts/attach_poland_checkpoint.py",
-        "scripts/audit_adjudications.py",
-        "scripts/audit_invariants.py",
-        "scripts/audit_poland_amendment_completeness.py",
-        "scripts/audit_poland_checkpoint_preamble.py",
-        "scripts/audit_poland_relations.py",
-        "scripts/audit_synthetic_label_leak.py",
-        "scripts/audit_warnings.py",
-        "scripts/bench_simple.py",
-        "scripts/benchmark_poland_replay.py",
-        "scripts/build_poland_checkpoint_index.py",
-        "scripts/capture_gold.py",
-        "scripts/census_poland_amendments.py",
-        "scripts/census_poland_eu_relations.py",
-        "scripts/census_poland_sources.py",
-        "scripts/classify_poland_farchive.py",
-        "scripts/ee_batch_quality.py",
-        "scripts/ee_consolidation_error_candidates.py",
-        "scripts/ee_replayability_frontier.py",
-        "scripts/ee_witness_attribution.py",
-        "scripts/execute_poland_checkpoint_acquisition.py",
-        "scripts/execute_poland_history_closure.py",
-        "scripts/html_oracle_bench.py",
-        "scripts/import_poland_eli.py",
         "scripts/inventory_complexity.py",
         "scripts/inventory_module_roles.py",
         "scripts/inventory_python_language_features.py",
@@ -68,50 +46,13 @@ _TOOLS_SCRIPTS_ALLOWLIST: frozenset[str] = frozenset(
         "scripts/inventory_semantic_effect_audit.py",
         "scripts/inventory_exception_doctrine.py",
         "scripts/lawvm_python_contract_report.py",
-        "scripts/llm_extract_bench.py",
-        "scripts/measure_drift.py",
-        "scripts/plan_poland_history_closure.py",
         "scripts/python_optimize_semantic_smoke.py",
-        "scripts/rebuild_poland_source_account.py",
-        "scripts/run_attribution.py",
-        "scripts/uk_broad_baseline.py",
-        "scripts/uk_prospective_commencement_scan.py",
-        "scripts/uk_repeal_semantics_scan.py",
-        "scripts/uk_si_commencement_audit.py",
-        "scripts/uk_si_semantics_scan.py",
     }
 )
 
+
 _ALLOWLIST_REASONS: dict[str, str] = {
-    "src/lawvm/tools/corrigendum.py": "standalone corrigendum CLI bootstraps src/ on sys.path",
-    "scripts/acquire_eu_amenders.py": "standalone acquisition script bootstraps repository root",
-    "scripts/acquire_eu_consolidations.py": "standalone acquisition script bootstraps repository root",
     "scripts/acquire_poland_official_pdfs.py": "standalone acquisition script bootstraps repository root",
-    "scripts/acquire_poland_source_stack.py": "standalone acquisition script bootstraps repository root",
-    "scripts/attach_poland_checkpoint.py": "standalone checkpoint script bootstraps repository root",
-    "scripts/audit_adjudications.py": "standalone audit script bootstraps src/",
-    "scripts/audit_invariants.py": "standalone audit script bootstraps src/",
-    "scripts/audit_poland_amendment_completeness.py": "standalone audit script bootstraps repository root",
-    "scripts/audit_poland_checkpoint_preamble.py": "standalone audit script bootstraps repository root",
-    "scripts/audit_poland_relations.py": "standalone audit script bootstraps repository root",
-    "scripts/audit_synthetic_label_leak.py": "standalone audit script bootstraps src/",
-    "scripts/audit_warnings.py": "standalone audit script bootstraps src/",
-    "scripts/bench_simple.py": "standalone bench script bootstraps src/",
-    "scripts/benchmark_poland_replay.py": "standalone bench script bootstraps repository root",
-    "scripts/build_poland_checkpoint_index.py": "standalone index script bootstraps repository root",
-    "scripts/capture_gold.py": "standalone capture script bootstraps src/",
-    "scripts/census_poland_amendments.py": "standalone census script bootstraps repository root",
-    "scripts/census_poland_eu_relations.py": "standalone census script bootstraps repository root",
-    "scripts/census_poland_sources.py": "standalone census script bootstraps repository root",
-    "scripts/classify_poland_farchive.py": "standalone classifier bootstraps repository root",
-    "scripts/ee_batch_quality.py": "standalone EE quality script bootstraps src/",
-    "scripts/ee_consolidation_error_candidates.py": "standalone EE script bootstraps src/",
-    "scripts/ee_replayability_frontier.py": "standalone EE frontier script bootstraps src/",
-    "scripts/ee_witness_attribution.py": "standalone EE attribution script bootstraps src/",
-    "scripts/execute_poland_checkpoint_acquisition.py": "standalone acquisition script bootstraps repository root",
-    "scripts/execute_poland_history_closure.py": "standalone closure script bootstraps repository root",
-    "scripts/html_oracle_bench.py": "standalone bench script bootstraps src/",
-    "scripts/import_poland_eli.py": "standalone import script bootstraps repository root",
     "scripts/inventory_complexity.py": "inventory runner temporarily prepends src/ for imports",
     "scripts/inventory_module_roles.py": "inventory runner temporarily prepends src/ for imports",
     "scripts/inventory_python_language_features.py": "inventory runner temporarily prepends src/ for imports",
@@ -123,17 +64,7 @@ _ALLOWLIST_REASONS: dict[str, str] = {
     "scripts/inventory_semantic_effect_audit.py": "inventory runner temporarily prepends repo root for imports",
     "scripts/inventory_exception_doctrine.py": "inventory runner temporarily prepends repo root for imports",
     "scripts/lawvm_python_contract_report.py": "contract report CLI bootstraps src/ for raw script runs",
-    "scripts/llm_extract_bench.py": "standalone bench script bootstraps src/",
-    "scripts/measure_drift.py": "standalone drift script bootstraps src/",
-    "scripts/plan_poland_history_closure.py": "standalone planner bootstraps repository root",
     "scripts/python_optimize_semantic_smoke.py": "optimize-smoke runner temporarily prepends repo root for imports",
-    "scripts/rebuild_poland_source_account.py": "standalone rebuild script bootstraps repository root",
-    "scripts/run_attribution.py": "standalone attribution script bootstraps src/",
-    "scripts/uk_broad_baseline.py": "standalone UK baseline script bootstraps src/",
-    "scripts/uk_prospective_commencement_scan.py": "standalone UK scan bootstraps src/",
-    "scripts/uk_repeal_semantics_scan.py": "standalone UK scan bootstraps src/",
-    "scripts/uk_si_commencement_audit.py": "standalone UK audit bootstraps src/",
-    "scripts/uk_si_semantics_scan.py": "standalone UK scan bootstraps src/",
 }
 
 
@@ -248,6 +179,11 @@ def _baseline_counts(baseline: dict[str, object]) -> dict[str, int]:
     return {str(k): int(v) for k, v in counts.items() if isinstance(v, int)}
 
 
+@functools.cache
+def _tools_scripts_counts() -> dict[str, int]:
+    return _per_file_counts(scan_tools_scripts(_REPO_ROOT))
+
+
 class TestSysPathMutationHardZero:
     def test_core_and_finland_have_zero_sys_path_mutation(self) -> None:
         hits = scan_hard_zero_roots(_REPO_ROOT)
@@ -283,7 +219,7 @@ class TestSysPathMutationToolsScriptsRatchet:
     def test_no_new_tools_scripts_mutation_site(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = _per_file_counts(scan_tools_scripts(_REPO_ROOT))
+        current = _tools_scripts_counts()
         unallowlisted = sorted(set(current) - _TOOLS_SCRIPTS_ALLOWLIST)
         if unallowlisted:
             pytest.fail(
@@ -308,7 +244,7 @@ class TestSysPathMutationToolsScriptsRatchet:
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = _per_file_counts(scan_tools_scripts(_REPO_ROOT))
+        current = _tools_scripts_counts()
         decreases = [
             f"  {rel}: now {current.get(rel, 0)} (baseline {allowed_count})"
             for rel, allowed_count in sorted(allowed.items())
@@ -325,7 +261,7 @@ class TestSysPathMutationToolsScriptsRatchet:
     def test_total_is_consistent_upper_bound(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = _per_file_counts(scan_tools_scripts(_REPO_ROOT))
+        current = _tools_scripts_counts()
         total = baseline["total_mutation_hits"]
         assert isinstance(total, int)
         assert total == sum(allowed.values())
@@ -371,8 +307,91 @@ class TestSysPathMutationGuardLiveness:
         assert hits == []
 
 
+# Walks ``argv[1]`` and imports every module. A ModuleNotFoundError naming one
+# of the repository-root first-party names (``argv[3:]``) means the installed
+# package needs files that only exist in a checkout. ``argv[2]`` is an optional
+# extra sys.path entry for synthetic packages ("" for the installed package).
+_ISOLATED_IMPORT_PROBE = """
+import importlib, json, pkgutil, sys
+package, extra, first_party = sys.argv[1], sys.argv[2], set(sys.argv[3:])
+if extra:
+    sys.path.insert(0, extra)
+failures = []
+def note(name, error):
+    missing = getattr(error, "name", None)
+    if isinstance(error, ModuleNotFoundError) and missing and missing.split(".")[0] in first_party:
+        failures.append([name, missing])
+root = importlib.import_module(package)
+for info in pkgutil.walk_packages(root.__path__, package + ".", onerror=lambda n: None):
+    try:
+        importlib.import_module(info.name)
+    except ImportError as error:
+        note(info.name, error)
+print(json.dumps(failures))
+"""
+
+
+def _repo_root_first_party_names(repo_root: Path) -> list[str]:
+    return sorted(
+        entry.stem
+        for entry in repo_root.iterdir()
+        if entry.stem.isidentifier()
+        and entry.stem != "src"
+        and (entry.is_dir() or entry.suffix == ".py")
+    )
+
+
+def _isolated_import_failures(
+    package: str, *, extra_path: str, first_party: list[str], cwd: Path
+) -> list[list[str]]:
+    """Import every module of ``package`` under ``python -I`` from ``cwd``.
+
+    ``-I`` keeps the cwd, PYTHONPATH and user site off sys.path, so only the
+    installed distributions are visible.
+    """
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", _ISOLATED_IMPORT_PROBE, package, extra_path, *first_party],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    failures: list[list[str]] = json.loads(result.stdout.strip().splitlines()[-1])
+    return failures
+
+
+class TestInstalledPackageNeedsNoRepoRoot:
+    def test_every_lawvm_module_imports_without_repo_root(self, tmp_path: Path) -> None:
+        failures = _isolated_import_failures(
+            "lawvm",
+            extra_path="",
+            first_party=_repo_root_first_party_names(_REPO_ROOT),
+            cwd=tmp_path,
+        )
+        assert failures == [], (
+            "installed lawvm modules import repository-root packages that pyproject "
+            f"does not install (module, missing package): {failures}"
+        )
+
+    def test_probe_flags_a_package_that_needs_a_repo_root_module(self, tmp_path: Path) -> None:
+        package_dir = tmp_path / "site"
+        (package_dir / "demo_pkg").mkdir(parents=True)
+        (package_dir / "demo_pkg" / "__init__.py").write_text("", encoding="utf-8")
+        (package_dir / "demo_pkg" / "uses_root.py").write_text(
+            "from repo_only_pkg import helper\n", encoding="utf-8"
+        )
+        (package_dir / "demo_pkg" / "fine.py").write_text("import json\n", encoding="utf-8")
+        failures = _isolated_import_failures(
+            "demo_pkg",
+            extra_path=str(package_dir),
+            first_party=["repo_only_pkg"],
+            cwd=tmp_path,
+        )
+        assert failures == [["demo_pkg.uses_root", "repo_only_pkg"]]
+
+
 def _update_baseline() -> None:
-    current = _per_file_counts(scan_tools_scripts(_REPO_ROOT))
+    current = _tools_scripts_counts()
     assert set(current) <= _TOOLS_SCRIPTS_ALLOWLIST
     payload = {
         "_doc": (
@@ -393,7 +412,6 @@ def _update_baseline() -> None:
 
 
 if __name__ == "__main__":
-    import sys
 
     if "--update-baseline" in sys.argv:
         _update_baseline()

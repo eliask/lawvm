@@ -341,9 +341,12 @@ def project_pre_lower_replace_closure(
     canonical_payload = closure.payload
     named_ownership = None
     if all(value is not None for value in transport_context):
-        assert target_unit_kind is not None
-        assert target_norm is not None
-        assert payload_completeness is not None
+        if target_unit_kind is None:
+            raise AssertionError("invariant violated: target_unit_kind is not None")
+        if target_norm is None:
+            raise AssertionError("invariant violated: target_norm is not None")
+        if payload_completeness is None:
+            raise AssertionError("invariant violated: payload_completeness is not None")
         if target_live_node is not None:
             exact_occupied_section_replace = (
                 target_unit_kind == "section"

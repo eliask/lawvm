@@ -199,8 +199,10 @@ def transport_sparse_source_lo(
 
     lo = op.lo
     witness = elaborated.payload_completeness
-    assert lo is not None
-    assert type(witness) is PayloadCompletenessWitness
+    if lo is None:
+        raise AssertionError("invariant violated: lo is not None")
+    if type(witness) is not PayloadCompletenessWitness:
+        raise AssertionError("invariant violated: type(witness) is PayloadCompletenessWitness")
     source = lo.source
     preparation = elaborated.subsection_replace_preparation
     preparation_failure = elaborated.subsection_replace_preparation_failure
@@ -300,7 +302,8 @@ def transport_sparse_source_lo(
             binding=binding,
             outcome="source_preparation_missing",
         )
-    assert preparation is not None
+    if preparation is None:
+        raise AssertionError("invariant violated: preparation is not None")
     if (
         len(elaborated.group_ops) != 1
         or elaborated.group_ops[0] is not op
@@ -603,7 +606,8 @@ def recheck_sparse_source_lo_transport(
         # recheck safely in that shape.
         return result
 
-    assert type(op) is AmendmentOp
+    if type(op) is not AmendmentOp:
+        raise AssertionError("invariant violated: type(op) is AmendmentOp")
     lo = op.lo
     if lo is None or preparation is None or binding is None:
         # Preserve an existing typed residual rather than replacing a failed
@@ -625,9 +629,12 @@ def recheck_sparse_source_lo_transport(
         # than dereferencing an untyped foreign object during recheck.
         return result
     if result.transport_status is SparseSourceLOTransportStatus.ACCOUNTED:
-        assert type(lo) is LegalOperation
-        assert type(preparation) is SubsectionReplacePreparationFrame
-        assert type(binding) is SparseSourceLOBindingView
+        if type(lo) is not LegalOperation:
+            raise AssertionError("invariant violated: type(lo) is LegalOperation")
+        if type(preparation) is not SubsectionReplacePreparationFrame:
+            raise AssertionError("invariant violated: type(preparation) is SubsectionReplacePreparationFrame")
+        if type(binding) is not SparseSourceLOBindingView:
+            raise AssertionError("invariant violated: type(binding) is SparseSourceLOBindingView")
         if result.original_source_operation is not lo:
             return dc_replace(
                 result,
@@ -878,7 +885,8 @@ def recheck_sparse_source_lo_transport(
         )
 
     if result.transport_status is SparseSourceLOTransportStatus.ACCOUNTED:
-        assert type(result.transported_operation) is LegalOperation
+        if type(result.transported_operation) is not LegalOperation:
+            raise AssertionError("invariant violated: type(result.transported_operation) is LegalOperation")
         if not _same_source_lo_successor_shell(
             lo,
             result.transported_operation,

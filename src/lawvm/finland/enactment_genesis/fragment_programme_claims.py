@@ -907,8 +907,8 @@ class FragmentProgrammeClaimAccount:
     # Must not enter those profiles' account-root payload.
     span_disposition_records: tuple[SpanRelationDispositionRecord, ...] = ()
     span_supersession: SpanSupersessionRecord | None = None
-    table_extensions: tuple["GridEvidenceExtensionV1", ...] = ()
-    payment_list_extensions: tuple["ListEvidenceExtensionV1", ...] = ()
+    table_extensions: tuple[GridEvidenceExtensionV1, ...] = ()
+    payment_list_extensions: tuple[ListEvidenceExtensionV1, ...] = ()
     inline_source_scope_root: str | None = None
 
 
@@ -1186,8 +1186,8 @@ def fragment_programme_claim_account_root_for(
     outcome: FragmentProgrammeClaimOutcome,
     span_disposition_records: tuple[SpanRelationDispositionRecord, ...] = (),
     span_supersession: SpanSupersessionRecord | None = None,
-    table_extensions: tuple["GridEvidenceExtensionV1", ...] = (),
-    payment_list_extensions: tuple["ListEvidenceExtensionV1", ...] = (),
+    table_extensions: tuple[GridEvidenceExtensionV1, ...] = (),
+    payment_list_extensions: tuple[ListEvidenceExtensionV1, ...] = (),
     heading_construction_rows: tuple[DispositionHashRow, ...] = (),
     inline_source_scope_root: str | None = None,
 ) -> str:
@@ -4440,8 +4440,8 @@ def _assemble_fpcp_account(
     residuals: list[NamedResidualRow],
     span_records: tuple[SpanRelationDispositionRecord, ...],
     span_supersession: SpanSupersessionRecord | None,
-    table_extensions: tuple["GridEvidenceExtensionV1", ...] = (),
-    payment_list_extensions: tuple["ListEvidenceExtensionV1", ...] = (),
+    table_extensions: tuple[GridEvidenceExtensionV1, ...] = (),
+    payment_list_extensions: tuple[ListEvidenceExtensionV1, ...] = (),
     heading_construction_rows: tuple[DispositionHashRow, ...] = (),
     member_assignments: "tuple[FragmentCandidateAssignmentRow, ...] | None" = None,
     inline_source_scope_root: str | None = None,

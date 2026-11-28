@@ -876,7 +876,8 @@ def _export_work_pack(
         selection_profile_hashes.append(h)
         if prof.profile_id == _PROFILE_ID:
             governing_profile = prof
-    assert governing_profile is not None
+    if governing_profile is None:
+        raise AssertionError("invariant violated: governing_profile is not None")
 
     # v0 minimal source ref: an opaque farchive locator string for the work.
     source_ref = f"farchive:{jurisdiction}:work:{canonical_id}"
@@ -1372,9 +1373,8 @@ def _export_work_pack(
         selection_index_root=selection_index_root,
         n_residuals=n_residuals,
     )
-    assert emitted_cert_root == certificate_root, (
-        "certificate_root drift between _build_certificate and assemble_manifest_roots"
-    )
+    if not (emitted_cert_root == certificate_root):
+        raise AssertionError("certificate_root drift between _build_certificate and assemble_manifest_roots")
     cert_dir = out / "cert"
     cert_dir.mkdir(parents=True, exist_ok=True)
     (cert_dir / "certificate.json").write_text(

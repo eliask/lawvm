@@ -996,9 +996,9 @@ class TestChainCompletenessBundleWiring:
         )
 
         assert contexts["section:1"].chain_completeness is cc_complete
-        assert contexts["section:1"].has_complete_chain is True
+        assert contexts["section:1"].has_complete_chain() is True
         assert contexts["section:2"].chain_completeness is cc_incomplete
-        assert contexts["section:2"].has_complete_chain is False
+        assert contexts["section:2"].has_complete_chain() is False
 
     def test_chain_completeness_key_in_bundle_output(self) -> None:
         """build_section_claims_typed forwards chain_completeness_by_section

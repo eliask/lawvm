@@ -61,7 +61,7 @@ class OpenLawOperation:
     applicability: str = ""
     payload: IRNode | None = None
     raw_action: str = ""
-    diagnostics: tuple["OpenLawFinding", ...] = ()
+    diagnostics: tuple[OpenLawFinding, ...] = ()
 
 
 @dataclass(frozen=True)

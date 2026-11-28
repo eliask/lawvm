@@ -1890,9 +1890,9 @@ def _parse_parliamentary_links(sfs_id: str, raw_text: str) -> tuple[SEParliament
     raw_text = _normalize_space(raw_text)
     if not raw_text:
         return ()
-    prop_match = _PROP_RE.search(raw_text)
-    bet_match = _BET_RE.search(raw_text)
-    rskr_match = _RSKR_RE.search(raw_text)
+    prop_match = _PROP_RE.search(raw_text)  # lawvm-regex: witness_only prop id is source metadata written to the link record; no replay branch reads it
+    bet_match = _BET_RE.search(raw_text)  # lawvm-regex: witness_only bet id is source metadata written to the link record; no replay branch reads it
+    rskr_match = _RSKR_RE.search(raw_text)  # lawvm-regex: witness_only rskr id is source metadata written to the link record; no replay branch reads it
     if not any((prop_match, bet_match, rskr_match)):
         return ()
     return (

@@ -163,6 +163,7 @@ def _supported_family_for_history_family(history_family: str) -> str | None:
 
 
 def _proof_witness_row_id(op_id: str) -> str:
+    # lawvm-regex: diagnostic maps a dry-run proof op id to its witness row id for the north-star census report only
     match = _WITNESS_ROW_ID_RE.search(op_id)
     return match.group(1) if match else op_id
 

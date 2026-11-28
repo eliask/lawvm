@@ -23,6 +23,7 @@ from lawvm.finland.helpers import _norm_num_token, _roman_label_to_arabic
 from lawvm.finland.scoped_section_resolver import (
     chapter_candidate_paths_for_write,
     find_unique_part_path_for_write,
+    live_provision_paths,
 )
 
 if TYPE_CHECKING:
@@ -415,7 +416,7 @@ def _target_bound_chapter_declaration(
     a typed part may inherit it.  Once the source has competing declarations,
     only one declaration in the typed target part binds the transfer.
     """
-    owners = declaration_parts.get(chapter_label, ())
+    owners = declaration_parts[chapter_label] if chapter_label in declaration_parts else ()
     if len(owners) == 1:
         return owners[0] == "" or owners[0] == part_label
     return bool(part_label) and owners.count(part_label) == 1
@@ -580,7 +581,11 @@ def _resolved_transfer_destination_candidates(
             # document order.
             destinations = {(target_part, destination_chapter)}
         else:
-            declared = declared_by_chapter.get(destination_chapter, set())
+            declared = (
+                declared_by_chapter[destination_chapter]
+                if destination_chapter in declared_by_chapter
+                else set()
+            )
             # With no source or destination part, a single source declaration
             # may establish the enclosing part.  No declaration, or more than
             # one declaration, leaves the destination unbound.
@@ -613,7 +618,10 @@ def _qualified_resolved_move_destinations(
                 declaration_parts,
             ):
                 continue
-        elif len(declaration_parts.get(chapter_label, ())) != 1:
+        elif (
+            chapter_label not in declaration_parts
+            or len(declaration_parts[chapter_label]) != 1
+        ):
             continue
         qualified[section] = destination
     return qualified
@@ -681,7 +689,11 @@ def _preflight_required_transfer_residuals(
     residuals: list[ChapterMembershipResidual] = []
     for section_label in sorted(transfer_ops_by_section, key=_tops.default_label_sort_key):
         section_ops = transfer_ops_by_section[section_label]
-        candidates = destination_candidates.get(section_label, set())
+        candidates = (
+            destination_candidates[section_label]
+            if section_label in destination_candidates
+            else set()
+        )
         operation_ids = _transfer_op_ids(section_ops)
         destination = qualified_destinations.get(section_label)
         if destination is None:
@@ -782,7 +794,8 @@ def _live_section_paths(
     section_label: str,
 ) -> tuple[TreePath, ...]:
     key = ("section", _tops.normalized_label_key(section_label))
-    return tuple(tuple(path) for path in state.provision_index.get(key, ()))
+    paths = live_provision_paths(state.provision_index, key)
+    return tuple(tuple(path) for path in paths)
 
 
 def _path_part_chapter(path: TreePath) -> tuple[str, str]:

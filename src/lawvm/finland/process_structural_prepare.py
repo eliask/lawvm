@@ -37,7 +37,7 @@ class ChapterSeedDroppedOp:
     witness_rule_id: str | None
 
     @classmethod
-    def from_op(cls, op: AmendmentOp) -> "ChapterSeedDroppedOp":
+    def from_op(cls, op: AmendmentOp) -> ChapterSeedDroppedOp:
         selector = op.target_selector
         focus = selector.relative_path[0]
         return cls(
@@ -104,7 +104,7 @@ class ProcessStructuralPrepareContext:
         # are not silently dropped — they are routed to the rejected lane with a
         # typed reason so the conservation account stays total.
         if not self.chapter_seed_skip or not ops:
-            return PartitionResult(FilterResult(accepted_items=tuple(ops)))
+            return PartitionResult(filter_result=FilterResult(accepted_items=tuple(ops)))
 
         seeded_labels = {
             skip.chapter_label
@@ -112,11 +112,11 @@ class ProcessStructuralPrepareContext:
             if skip.amendment_id == self.amendment_id
         }
         if not seeded_labels:
-            return PartitionResult(FilterResult(accepted_items=tuple(ops)))
+            return PartitionResult(filter_result=FilterResult(accepted_items=tuple(ops)))
 
         dropped_ops = [op for op in ops if _op_targets_chapter(op, seeded_labels)]
         if not dropped_ops:
-            return PartitionResult(FilterResult(accepted_items=tuple(ops)))
+            return PartitionResult(filter_result=FilterResult(accepted_items=tuple(ops)))
 
         kept_ops = [op for op in ops if not _op_targets_chapter(op, seeded_labels)]
         rejected = tuple(
@@ -144,7 +144,7 @@ class ProcessStructuralPrepareContext:
             for label in sorted(seeded_labels)
         )
         return PartitionResult(
-            FilterResult(accepted_items=tuple(kept_ops), rejected_items=rejected),
+            filter_result=FilterResult(accepted_items=tuple(kept_ops), rejected_items=rejected),
             residuals=residuals,
         )
 

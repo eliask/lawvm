@@ -26,13 +26,12 @@ signals per frontend file:
     (constructs ``IRNode``/``IRStatute`` in its own body) AND does not delegate to
     a core PIT/timeline entry or ``tree_ops`` mutator.
 
-The current baseline records two signals. ``sweden/grafter.py`` —
+The current baseline records one signal. ``sweden/grafter.py`` —
 ``_SEMutableNode`` is a benign parse-time scratch builder; the former Sweden
 PIT materializer delegates to the shared core restriction-materialization
-waist. ``estonia/replay.py`` — ``replay_ee_to_pit`` rebinds the replayed
-statute to an ``IRStatute`` whose body is the already-materialized PIT, while
-the core compile and materialize calls live in a sibling, so the same-function
-scan records that rebind as debt.
+waist. ``estonia/replay.py`` — ``replay_ee_to_pit`` wraps the body returned by
+``require_materialized_statute`` (a core PIT consumer) in a statute; that call
+counts as core delegation, so the scan no longer records it.
 The proposed finding-kind ``XJUR.HIDDEN_REPLAY_KERNEL_IN_FRONTEND`` is carried
 in the failure message; like the other static ratchets it registers no
 ``observation_registry`` kind — there is no production sink, the gate IS the
@@ -151,18 +150,12 @@ class TestHiddenReplayKernelBaselineShape:
                 "parse builder)."
             )
 
-    def test_recorded_debts_are_se_parse_shadow_and_ee_pit_rebind(self) -> None:
-        """SE parse shadow and the EE post-materialization rebind stay visible."""
+    def test_recorded_debt_is_the_se_parse_shadow(self) -> None:
+        """The SE parse-time scratch builder stays visible."""
         baseline = _load_baseline()
         counts = baseline["signal_counts"]
-        assert counts == {
-            "src/lawvm/estonia/replay.py": 1,
-            "src/lawvm/sweden/grafter.py": 1,
-        }
-        assert baseline["kind_counts"] == {
-            "frontend_pit_materialization": 1,
-            "parallel_mutable_ir_shadow": 1,
-        }
+        assert counts == {"src/lawvm/sweden/grafter.py": 1}
+        assert baseline["kind_counts"] == {"parallel_mutable_ir_shadow": 1}
 
 
 # ---------------------------------------------------------------------------
@@ -268,6 +261,15 @@ class TestHiddenReplayKernelGuardLiveness:
             "        compiled.timelines, as_of=as_of\n"
             "    )\n"
             "    return IRStatute(statute_id='x', title='t', body=materialization)\n"
+        )
+        assert self._scan(text) == []
+
+    def test_adapter_consuming_core_materialization_result_is_silent(self) -> None:
+        """Wrapping the body of a core-materialized statute is not a rebuild."""
+        text = (
+            "def replay_fe_to_pit(base, materialization, as_of):\n"
+            "    pit = require_materialized_statute(materialization, consumer='fe')\n"
+            "    return IRStatute(statute_id=base.statute_id, title=base.title, body=pit.body)\n"
         )
         assert self._scan(text) == []
 

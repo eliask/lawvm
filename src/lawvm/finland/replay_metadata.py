@@ -146,13 +146,13 @@ class FiReplayCompileMetadata:
     authorizes_mutation: ClassVar[bool] = False
 
     @classmethod
-    def empty(cls) -> "FiReplayCompileMetadata":
+    def empty(cls) -> FiReplayCompileMetadata:
         """Return an empty compile-input snapshot."""
 
         return cls()
 
     @classmethod
-    def from_legacy(cls, values: Mapping[str, object]) -> "FiReplayCompileMetadata":
+    def from_legacy(cls, values: Mapping[str, object]) -> FiReplayCompileMetadata:
         """Validate and snapshot the historical replay metadata mapping."""
 
         if not isinstance(values, Mapping):
@@ -285,7 +285,7 @@ class FiReplayMetadataSink(MutableMapping[str, object]):
     def wrap(
         cls,
         mapping: FiReplayMetadataCompatibilityMap | FiReplayMetadataSink,
-    ) -> "FiReplayMetadataSink":
+    ) -> FiReplayMetadataSink:
         """Wrap a legacy map once, preserving an existing named sink."""
 
         if isinstance(mapping, cls):

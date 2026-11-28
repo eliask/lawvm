@@ -57,7 +57,7 @@ class JPReplayResult:
     observations: tuple[object, ...]
     residuals: tuple[Residual, ...]
     migration_events: tuple[MigrationEvent, ...] = ()
-    admission: "JPReplayAdmission | None" = None
+    admission: JPReplayAdmission | None = None
     invariant_account: ApplyInvariantAccount | None = None
     transition_account: NeutralTransitionAccount | None = None
     observed_audit: ObservedWriteAudit | None = None
@@ -166,7 +166,7 @@ class JPReplayAdmission:
         compatibility_alias: bool = False,
         temporal_branch_id: str = "",
         proof_ids: tuple[str, ...] = (),
-    ) -> "JPReplayAdmission":
+    ) -> JPReplayAdmission:
         source = operation.source
         anchor = source.source_anchor if source is not None else None
         return cls(
@@ -866,7 +866,7 @@ def _insert_before_once(root: IRNode, anchor_path: tuple[tuple[str, str], ...], 
 
 def _resolve_unique_phrase_target(
     root: IRNode, address: LegalAddress
-) -> "_JPPhraseTarget":
+) -> _JPPhraseTarget:
     """Resolve one declared phrase target, or refuse an ambiguous path.
 
     Duplicate labels are not settled by first match.  An ordinal selects one
@@ -894,7 +894,7 @@ def _resolve_unique_phrase_target(
 
 def _splice_unique_phrase_target(
     root: IRNode, address: LegalAddress, updated: IRNode
-) -> "_JPPathRewriteResult":
+) -> _JPPathRewriteResult:
     """Install ``updated`` at one unique address without rewriting ancestors.
 
     Ancestor ``.text`` is left untouched.  Paragraph and item surfaces repeat

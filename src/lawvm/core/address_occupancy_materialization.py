@@ -422,11 +422,12 @@ def _vacancies_for_cut(
             return (), "vacancy_binding_missing"
         if len(matches) != 1:
             return (), "vacancy_binding_not_unique"
+        (matched_binding,) = matches
         vacancy = AddressVacancyV1.from_permanent_repeal_version(
             address=row.address,
             version=selected.version,
         )
-        if vacancy.binding != matches[0]:
+        if vacancy.binding != matched_binding:
             return (), "vacancy_binding_mismatch"
         vacancies.append(vacancy)
     ordered = tuple(sorted(vacancies, key=_vacancy_sort_key))

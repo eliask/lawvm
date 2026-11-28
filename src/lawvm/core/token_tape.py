@@ -154,7 +154,7 @@ class TokenTape:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TokenAnnotation:
     """Source-preserving annotation over a token tape span."""
 

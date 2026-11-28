@@ -222,7 +222,7 @@ class LegalAddress:
         # compartment. ``None`` (body) is preserved as ``None`` → byte-identical.
         return LegalAddress(path=self.path[:-1], ordinals=parent_ordinals, root=self.root)
 
-    def has_prefix(self, prefix: "LegalAddress") -> bool:  # pep649-forward-ref: runtime-name / icontract
+    def has_prefix(self, prefix: LegalAddress) -> bool:
         """Return True when ``prefix`` matches this address path and facet."""
 
         if self.root != prefix.root:
@@ -237,7 +237,7 @@ class LegalAddress:
             for index in range(len(prefix.path))
         )
 
-    def has_path_prefix(self, prefix: "LegalAddress | tuple[tuple[str, str], ...]") -> bool:  # pep649-forward-ref: runtime-name / icontract
+    def has_path_prefix(self, prefix: LegalAddress | tuple[tuple[str, str], ...]) -> bool:
         """Return True when ``prefix`` matches this address path, ignoring facets."""
 
         prefix_path = prefix.path if isinstance(prefix, LegalAddress) else tuple(prefix)
@@ -356,7 +356,7 @@ class TextOccurrenceSelection(Enum):
     NTH = "nth"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TextSelector:
     """Typed selector for text-level operations.
 
@@ -459,7 +459,7 @@ class ParameterUpdateSpec:
             )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TextSplitChildSpec:
     """One typed child produced by a source-proven text split.
 
@@ -647,7 +647,7 @@ class LegalOperation:
     text_patch: TextPatchSpec | None = None
     group_id: str | None = None
     witness_rule_id: str | None = None
-    parse_witness: "ParseWitness | None" = None  # pep649-forward-ref: import cycle with execution_authorization via phase_result
+    parse_witness: ParseWitness | None = None
     # Frontend-owned typed riders. Core stores these carriers but does not
     # interpret jurisdiction-local values; ``scope_confidence`` is typed as
     # ``Optional[ScopeConfidence]`` (a nominal detached contract, see
@@ -704,7 +704,7 @@ class LegalOperation:
     # (``executable``/``effect_execution_authorization`` + ``forbidden_shortcuts``); core
     # never branches on this rider's contents beyond resolving its presence +
     # ``authorization_rule_id`` at the apply seam (§2.10 evidence-is-not-authority).
-    execution_authorization: "ExecutionAuthorization | None" = None  # pep649-forward-ref: import cycle with execution_authorization via phase_result
+    execution_authorization: ExecutionAuthorization | None = None
     target_version_dependency: TargetVersionDependency | None = None
     # Compile-local occurrence identity for a generated causal step.  This is
     # evidence about derivation, not part of the executable operation or a
@@ -735,7 +735,7 @@ class LegalOperation:
     # proof; core validates/stores the typed carrier and never derives it from
     # raw text.  It follows existing optional riders so positional legacy
     # constructors retain their pre-range field order.
-    range_migration: "RangeMigrationSpec | None" = None  # pep649-forward-ref: range_migration module imports core.ir
+    range_migration: RangeMigrationSpec | None = None
     # Compile-owned snapshot ownership for timeline/PIT.  Frontends set this
     # from a typed completeness witness; core does not reread payload attrs.
     snapshot_ownership: str = "unresolved"
@@ -940,7 +940,7 @@ def build_legal_operation_for_statute_audit_roots(
     *,
     target: LegalAddress,
     destination: LegalAddress | None,
-    range_migration: "RangeMigrationSpec | None",  # pep649-forward-ref: range_migration imports core.ir
+    range_migration: RangeMigrationSpec | None,
 ) -> LegalOperation:
     """Exact factory: root address fields used by statute-audit path projection."""
     return LegalOperation(
@@ -1516,7 +1516,7 @@ def version_source_grouping_key(version: ProvisionVersion) -> str:
     return ""
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProvisionTimeline:
     """Complete version history of a single addressable provision.
 

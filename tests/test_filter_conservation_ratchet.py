@@ -76,7 +76,7 @@ class TestVtsRepealPartitionConservation:
     def test_carrier_has_rejected_lanes(self) -> None:
         from lawvm.finland import vts
 
-        carrier = vts.VtsRepealPartition(FilterResult())
+        carrier = vts.VtsRepealPartition(filter_result=FilterResult())
         # accepted lane (PartitionResult contract) + the two typed reject/residual
         # channels the production replay ledger drains.
         assert hasattr(carrier, "accepted")
@@ -121,7 +121,7 @@ class TestCoverageClaimPartitionConservation:
     def test_carrier_has_rejected_lane(self) -> None:
         from lawvm.finland import body_coverage
 
-        carrier = body_coverage.CoverageClaimPartition(FilterResult())
+        carrier = body_coverage.CoverageClaimPartition(filter_result=FilterResult())
         assert hasattr(carrier, "accepted")
         assert hasattr(carrier, "rejected")
         assert hasattr(carrier, "residuals")
@@ -213,14 +213,14 @@ class TestInterlinkProjectionConservation:
     def test_carrier_has_residual_lane(self) -> None:
         from lawvm.finland import interlink_targets
 
-        carrier = interlink_targets.InterlinkProjection(FilterResult())
+        carrier = interlink_targets.InterlinkProjection(filter_result=FilterResult())
         assert hasattr(carrier, "accepted")
         assert hasattr(carrier, "rows")
         assert hasattr(carrier, "residuals")
         assert carrier.residuals == ()
         # A real residual must round-trip through the carrier.
         live = interlink_targets.InterlinkProjection(
-            FilterResult(),
+            filter_result=FilterResult(),
             residuals=(Residual(kind="typed_residual", reason="r", scope="s"),),
         )
         assert len(live.residuals) == 1
@@ -258,7 +258,7 @@ class TestChapterSeedDropConservation:
 
     def test_carrier_lanes_exist(self) -> None:
         carrier = PartitionResult(
-            FilterResult(
+            filter_result=FilterResult(
                 accepted_items=(),
                 rejected_items=(
                     RejectedItem(item=object(), reason="r", reason_code="c"),

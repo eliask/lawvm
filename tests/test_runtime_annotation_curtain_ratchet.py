@@ -8,6 +8,7 @@ Hard-zero ``get_type_hints`` / ``get_annotations`` / ``annotationlib`` /
 tooling remain exempt.
 """
 
+import functools
 import argparse
 import json
 from pathlib import Path
@@ -25,13 +26,23 @@ from scripts.inventory_runtime_annotation_consumers import (
     scan_tree,
 )
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_runtime_annotation_curtain_ratchet")
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@functools.cache
+def _cached_scan_tree(repo_root: Path):
+    """Run the full-tree scan once per test module."""
+    return scan_tree(repo_root)
+
 _BASELINE_PATH = _REPO_ROOT / "tests/data/runtime_annotation_curtain_baseline.json"
 
 
 class TestRuntimeAnnotationCurtain:
     def test_no_hard_zero_residuals(self) -> None:
-        _hits, residuals = scan_tree(_REPO_ROOT)
+        _hits, residuals = _cached_scan_tree(_REPO_ROOT)
         hard = hard_zero_residuals(residuals)
         assert hard == [], (
             "Hard-zero residuals must be empty. Found:\n"
@@ -39,7 +50,7 @@ class TestRuntimeAnnotationCurtain:
         )
 
     def test_semantic_cone_hard_zero(self) -> None:
-        hits, residuals = scan_tree(_REPO_ROOT)
+        hits, residuals = _cached_scan_tree(_REPO_ROOT)
         evaluate_against_baseline(hits, residuals, {"banked_sites": []})
         assert hard_zero_hits(hits) == []
 
@@ -49,7 +60,7 @@ class TestRuntimeAnnotationCurtain:
             "`uv run python scripts/inventory_runtime_annotation_consumers.py "
             "--update-baseline`."
         )
-        hits, residuals = scan_tree(_REPO_ROOT)
+        hits, residuals = _cached_scan_tree(_REPO_ROOT)
         baseline = load_baseline(_BASELINE_PATH)
         evaluate_against_baseline(hits, residuals, baseline)
         banked = baseline.get("banked_sites", [])
@@ -128,7 +139,7 @@ class TestRuntimeAnnotationShardOwnership:
 
 
 def _update_baseline() -> None:
-    hits, residuals = scan_tree(_REPO_ROOT)
+    hits, residuals = _cached_scan_tree(_REPO_ROOT)
     if hard_zero_hits(hits) or hard_zero_residuals(residuals):
         raise SystemExit(
             "Refusing to write baseline while hard-zero hits/residuals exist"

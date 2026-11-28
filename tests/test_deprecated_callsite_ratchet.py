@@ -16,12 +16,16 @@ legacy cohort is retired (regenerate the baseline to lock a drop in).
 Model: mirrors ``tests/test_regex_ratchet.py`` (monotone baseline + guard
 liveness via the production scan function).
 """
+import functools
 import importlib.util
 import json
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_deprecated_callsite_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_deprecated_callsites.py"
@@ -38,6 +42,12 @@ def _load_inventory_module() -> Any:
 
 
 _INV = _load_inventory_module()
+
+
+@functools.cache
+def _live_state() -> dict[str, Any]:
+    """Live-tree scan, computed once per module and only read by tests."""
+    return _INV.scan_deprecated_callsites(_REPO_ROOT)
 
 
 def _load_baseline() -> dict[str, Any]:
@@ -108,7 +118,7 @@ class TestCohortIntegrity:
 class TestDeprecatedCallsiteRatchet:
     def test_no_new_callsites(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_deprecated_callsites(_REPO_ROOT)
+        state = _live_state()
         baseline_counts: dict[str, int] = baseline["counts"]
         current_counts: dict[str, int] = state["counts"]
 
@@ -145,7 +155,7 @@ class TestDeprecatedCallsiteRatchet:
     def test_ratchet_only_tightens(self) -> None:
         """If any count is now lower, the baseline MUST be re-committed lower."""
         baseline = _load_baseline()
-        state = _INV.scan_deprecated_callsites(_REPO_ROOT)
+        state = _live_state()
         baseline_counts: dict[str, int] = baseline["counts"]
         current_counts: dict[str, int] = state["counts"]
 
@@ -173,7 +183,7 @@ class TestDeprecatedCallsiteRatchet:
 
     def test_total_is_upper_bounded_by_baseline(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_deprecated_callsites(_REPO_ROOT)
+        state = _live_state()
         assert state["total"] <= baseline["total"], (
             f"Total @deprecated call sites {state['total']} exceeds baseline "
             f"{baseline['total']}."

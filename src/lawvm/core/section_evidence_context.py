@@ -10,6 +10,7 @@ Internal evidence/compiler helper.
 from dataclasses import dataclass, field
 from lawvm.substrate.canonical_json import JsonValue
 import math
+from types import MappingProxyType
 from typing import NotRequired, TypedDict
 from collections.abc import Mapping, Sequence
 
@@ -443,6 +444,9 @@ def _strict_reason_list(values: Sequence[str] | None) -> list[str]:
     return reasons
 
 
+_EMPTY_BISECT_SUPPORT: Mapping[str, JsonValue] = MappingProxyType({})
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SectionEvidenceContext:
     """All section-local facts bundled for evidence claim construction.
@@ -463,14 +467,14 @@ class SectionEvidenceContext:
     oracle_content_absent: bool = False
 
     # --- From section_bisect ---
-    bisect_support: Mapping[str, JsonValue] = field(default_factory=dict)
+    bisect_support: Mapping[str, JsonValue] = _EMPTY_BISECT_SUPPORT
 
     # --- From section_strict_verdicts (C1) ---
     strict_verdict: SectionStrictVerdict | None = None
     strict_payload_confidence: str = "unknown"
 
     # --- From section_invariant_violations (C3) ---
-    invariant_violations: list[dict[str, JsonValue]] = field(default_factory=list)
+    invariant_violations: tuple[Mapping[str, JsonValue], ...] = ()
 
     # Apply-phase same-source shadow paths (REPLAY.TRANSITION_DETECTOR witnesses).
     apply_phase_shadow_paths: frozenset[str] = field(default_factory=frozenset)
@@ -494,7 +498,7 @@ class SectionEvidenceContext:
     oracle_suspect_detail: str = ""
 
     # --- Strict fail reasons (raw, for defeater support payloads) ---
-    strict_fail_reasons: list[str] = field(default_factory=list)
+    strict_fail_reasons: tuple[str, ...] = ()
 
     # --- Chain completeness (attack #9 guard for negative proofs) ---
     chain_completeness: ChainCompletenessStatus | None = None
@@ -502,6 +506,17 @@ class SectionEvidenceContext:
     def __post_init__(self) -> None:
         """Close claim-bearing match evidence even for direct constructors."""
 
+        object.__setattr__(
+            self, "bisect_support", MappingProxyType(dict(self.bisect_support))
+        )
+        object.__setattr__(
+            self,
+            "invariant_violations",
+            tuple(MappingProxyType(dict(row)) for row in self.invariant_violations),
+        )
+        object.__setattr__(
+            self, "strict_fail_reasons", tuple(self.strict_fail_reasons)
+        )
         object.__setattr__(
             self,
             "alternative_replay_match",
@@ -527,27 +542,22 @@ class SectionEvidenceContext:
     # Derived booleans (A1 proof algebra)
     # ------------------------------------------------------------------
 
-    @property
     def is_oracle_incorrect_diagnosis(self) -> bool:
         """True when diagnosis is in the oracle-incorrect family."""
         return self.diagnosis in ORACLE_INCORRECT_DIAGNOSES
 
-    @property
     def is_replay_bug_diagnosis(self) -> bool:
         """True when diagnosis is in the replay-bug family."""
         return self.diagnosis in REPLAY_BUG_DIAGNOSES
 
-    @property
     def has_preexisting_residue_support(self) -> bool:
         """True when bisect says divergence predates all amendments."""
         return self.bisect_support.get("preexisting_before_any_drop") is True
 
-    @property
     def has_negligible_preexisting_drop_support(self) -> bool:
         """True when bisect says blame delta is negligible on preexisting residue."""
         return has_negligible_blame_drop_on_preexisting_residue(self.bisect_support)
 
-    @property
     def has_source_barrier(self) -> bool:
         """True when section strict verdict has source/extraction barriers."""
         if self.strict_verdict is None:
@@ -557,7 +567,6 @@ class SectionEvidenceContext:
         families = self.strict_verdict.barrier_families
         return bool(families & {"source", "extraction"})
 
-    @property
     def has_recovery_barrier(self) -> bool:
         """True when section strict verdict has recovery-family barriers."""
         if self.strict_verdict is None:
@@ -567,7 +576,6 @@ class SectionEvidenceContext:
         families = self.strict_verdict.barrier_families
         return bool(families & {"recovery", "resolution", "temporal", "text_level"})
 
-    @property
     def baseline_alternative_match(self) -> Mapping[str, JsonValue]:
         """Baseline alternative replay match from bisect support."""
         val = self.bisect_support.get("baseline_alternative_replay_match")
@@ -575,7 +583,6 @@ class SectionEvidenceContext:
             return val
         return {}
 
-    @property
     def baseline_same_section_structure_drift(self) -> Mapping[str, JsonValue]:
         """Baseline unmatched oracle subsections from bisect support."""
         val = self.bisect_support.get("baseline_unmatched_oracle_subsections")
@@ -583,52 +590,41 @@ class SectionEvidenceContext:
             return val
         return {}
 
-    @property
-    def negligible_blame_drop_on_preexisting_residue(self) -> bool:
-        """Alias for has_negligible_preexisting_drop_support."""
-        return self.has_negligible_preexisting_drop_support
-
-    @property
     def has_complete_chain(self) -> bool:
         """True when chain completeness is verified and complete.
 
         Unknown chain state must not satisfy guards used for negative-proof
-        promotion. This property therefore fails closed: it returns True only
+        promotion. This predicate therefore fails closed: it returns True only
         when chain completeness was computed and is explicitly complete.
         """
         if self.chain_completeness is None:
             return False
         return self.chain_completeness.is_complete
 
-    @property
     def chain_incomplete_reasons(self) -> list[str]:
         """Compatibility projection of chain incompleteness reasons."""
         if self.chain_completeness is None:
             return []
         return self.chain_completeness.incompleteness_reasons
 
-    @property
     def strict_status(self) -> str:
         """Strict verdict status or an empty value when unavailable."""
         if self.strict_verdict is None:
             return ""
         return self.strict_verdict.verdict_status
 
-    @property
     def strict_amendment_id(self) -> str:
         """Strict verdict amendment id or an empty value when unavailable."""
         if self.strict_verdict is None:
             return ""
         return self.strict_verdict.amendment_id
 
-    @property
     def strict_barrier_kinds(self) -> tuple[str, ...]:
         """Sorted barrier kinds from the section strict verdict."""
         if self.strict_verdict is None:
             return ()
         return tuple(sorted(self.strict_verdict.barrier_kinds))
 
-    @property
     def strict_barrier_families(self) -> tuple[str, ...]:
         """Sorted barrier families from the section strict verdict."""
         if self.strict_verdict is None:
@@ -796,7 +792,7 @@ def build_section_contexts(
             bisect_support=support,
             strict_verdict=ssv,
             strict_payload_confidence=payload_confidence,
-            invariant_violations=inv_violations,
+            invariant_violations=tuple(inv_violations),
             apply_phase_shadow_paths=apply_phase_shadow_paths or frozenset(),
             alternative_replay_match=_alternative_replay_match(alt_match),
             oracle_range_match=_oracle_range_match(range_match),
@@ -808,7 +804,7 @@ def build_section_contexts(
             ),
             has_extraction_gap=extraction_gap,
             oracle_suspect_detail=oracle_suspect_detail,
-            strict_fail_reasons=list(normalized_strict_fail_reasons),
+            strict_fail_reasons=tuple(normalized_strict_fail_reasons),
             chain_completeness=chain_cc,
         )
 

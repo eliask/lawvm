@@ -566,7 +566,8 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
             multiple_choice_candidates=extract_uk_multiple_choice_candidates(blob),
             legal_tree_status=UKStatuteLegalTreeStatus.UNREADABLE,
         )
-    assert blob is not None
+    if blob is None:
+        raise AssertionError("invariant violated: blob is not None")
     try:
         root = parse_corpus_xml(blob)
     except ET.ParseError as exc:
@@ -641,7 +642,8 @@ def classify_uk_statute_xml_acquisition(
             content_status=UKStatuteXmlContentStatus(source_status.value),
             size=source_state.size,
         )
-    assert blob is not None
+    if blob is None:
+        raise AssertionError("invariant violated: blob is not None")
     if not _is_uk_xml_source_shape(blob):
         return UKStatuteXmlAcquisitionState(
             acquisition_status=UKStatuteXmlAcquisitionStatus.NON_XML,

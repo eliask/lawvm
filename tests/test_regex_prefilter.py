@@ -70,6 +70,13 @@ def test_private_parser_numeric_adapter_preserves_named_int_constants() -> None:
     assert not _is_sre_int(True)
 
 
+def test_private_parser_adapter_admits_always_failing_lookahead() -> None:
+    """``(?!)`` parses to ``(FAILURE, ())``; the adapter must admit it, not raise."""
+    assert lawvm_regex_risks(r"(?!)", re.I) == []
+    never = compile_classifier_regex(r"(?!)", re.I, classifier_id="test.never_matches")
+    assert never.search("anything") is None
+
+
 # ---------------------------------------------------------------------------
 # 1. Expected-plan unit tests (from spec — exact)
 # ---------------------------------------------------------------------------
@@ -159,7 +166,7 @@ class TestExpectedPlans:
     def test_flat_literal_checks_precompute_mixed_case_flags(self) -> None:
         """The flat evaluator caches case mode without changing soundness."""
         rx = re.compile(r"foo.*(?i:bar)")
-        plan = And((Lit("foo"), Lit("bar", re.IGNORECASE)))
+        plan = And(parts=(Lit("foo"), Lit("bar", re.IGNORECASE)))
         wrapped = PrefilteredPattern(rx, plan)
 
         checks = wrapped._flat_clause_checks

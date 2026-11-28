@@ -91,7 +91,7 @@ class UnmappedSpanAnchorKindError(ValueError):
     """
 
 
-def _span_kind_for(kind: "IRNodeKind | str") -> SpanKind | None:  # pep649-forward-ref: runtime-name / icontract
+def _span_kind_for(kind: IRNodeKind | str) -> SpanKind | None:
     """Return the SpanKind for a node kind, or None when deliberately skipped.
 
     Fails loud (``UnmappedSpanAnchorKindError``) on any kind that is neither
@@ -178,7 +178,7 @@ def _text_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def extract_span_anchors(section_ir: "IRNode", section_address: LegalAddress) -> SectionAnchors:  # pep649-forward-ref: runtime-name / icontract
+def extract_span_anchors(section_ir: IRNode, section_address: LegalAddress) -> SectionAnchors:
     """Extract all span-level anchors from a section IRNode.
 
     Walks the section's children (subsections, paragraphs, items)
@@ -236,7 +236,7 @@ def extract_span_anchors(section_ir: "IRNode", section_address: LegalAddress) ->
     )
 
 
-def extract_all_anchors(body_ir: "IRNode") -> dict[LegalAddress, SectionAnchors]:  # pep649-forward-ref: runtime-name / icontract
+def extract_all_anchors(body_ir: IRNode) -> dict[LegalAddress, SectionAnchors]:
     """Extract span anchors for all sections in a statute body.
 
     Walks body_ir.children (chapters, parts, sections at body level).
@@ -247,11 +247,11 @@ def extract_all_anchors(body_ir: "IRNode") -> dict[LegalAddress, SectionAnchors]
     """
     result: dict[LegalAddress, SectionAnchors] = {}
 
-    def _append_path(path_prefix: tuple[tuple[str, str], ...], node: "IRNode") -> tuple[tuple[str, str], ...]:  # pep649-forward-ref: runtime-name / icontract
+    def _append_path(path_prefix: tuple[tuple[str, str], ...], node: IRNode) -> tuple[tuple[str, str], ...]:
         label = node.label or "?"
         return path_prefix + ((node.kind.value, label),)
 
-    def _walk(node: "IRNode", path_prefix: tuple[tuple[str, str], ...]) -> None:  # pep649-forward-ref: runtime-name / icontract
+    def _walk(node: IRNode, path_prefix: tuple[tuple[str, str], ...]) -> None:
         for child in node.children:
             if child.kind == IRNodeKind.SECTION:
                 addr = LegalAddress(path=_append_path(path_prefix, child))

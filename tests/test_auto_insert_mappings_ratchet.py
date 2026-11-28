@@ -14,6 +14,7 @@ Runtime falsifier: raw defaultdict publish auto-inserts a population member;
 import subprocess
 import sys
 from collections import defaultdict
+from functools import cache
 from pathlib import Path
 from typing import Any, cast
 
@@ -34,13 +35,22 @@ from scripts.inventory_auto_insert_mappings import (
     scan_tree,
 )
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_auto_insert_mappings_ratchet")
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@cache
+def _scan_repo():
+    """Scan the tree once per test module."""
+    return scan_tree(repo_root=_REPO_ROOT)
 _BASELINE_PATH = _REPO_ROOT / "tests/data/auto_insert_mappings_baseline.json"
 
 
 class TestAutoInsertCurtain:
     def test_no_hard_zero_residuals(self) -> None:
-        _hits, residuals = scan_tree(repo_root=_REPO_ROOT)
+        _hits, residuals = _scan_repo()
         hard = hard_zero_residuals(residuals)
         assert hard == [], (
             "Hard-zero residuals must be empty. Found:\n"
@@ -48,7 +58,7 @@ class TestAutoInsertCurtain:
         )
 
     def test_chainmap_semantic_cone_hard_zero(self) -> None:
-        hits, residuals = scan_tree(repo_root=_REPO_ROOT)
+        hits, residuals = _scan_repo()
         assert hard_zero_hits(hits) == [], (
             "ChainMap must stay hard-zero on core+substrate:\n"
             + "\n".join(f"  {h.site_key}" for h in hard_zero_hits(hits))
@@ -61,14 +71,14 @@ class TestAutoInsertCurtain:
             "`uv run python scripts/inventory_auto_insert_mappings.py "
             "--update-baseline`."
         )
-        hits, residuals = scan_tree(repo_root=_REPO_ROOT)
+        hits, residuals = _scan_repo()
         baseline = load_baseline(_BASELINE_PATH)
         evaluate_against_baseline(hits, residuals, baseline)
-        assert retained_hits(hits), "tip banks the substrate Counter field"
+        assert retained_hits(hits) == [], "no retained sites are banked"
         assert phase_local_hits(hits), "expected phase-local Counter/defaultdict"
 
     def test_baseline_only_shrinks(self) -> None:
-        hits, _residuals = scan_tree(repo_root=_REPO_ROOT)
+        hits, _residuals = _scan_repo()
         baseline = load_baseline(_BASELINE_PATH)
         current = set(retained_site_keys(hits))
         banked_raw = baseline.get("banked_retained_sites", [])

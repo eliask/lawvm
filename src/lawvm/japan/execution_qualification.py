@@ -397,19 +397,19 @@ def build_japan_execution_qualification_matrix(
         )
         all_residual_kinds.update(residuals)
         if accepted_count == 0:
-            status: JPExecutionQualificationStatus = "unobserved"
+            qualification_status: JPExecutionQualificationStatus = "unobserved"
         elif attempted == 0:
-            status = "not_attempted"
+            qualification_status = "not_attempted"
         elif blocked and replay_applied == 0:
-            status = "blocked"
+            qualification_status = "blocked"
         elif (
             unattempted == 0
             and blocked == 0
             and replay_applied == accepted_count
         ):
-            status = "qualified"
+            qualification_status = "qualified"
         else:
-            status = "partial"
+            qualification_status = "partial"
         rows.append(
             JPExecutionQualificationRow(
                 manifestation_id=parsed.manifestation_id,
@@ -426,7 +426,7 @@ def build_japan_execution_qualification_matrix(
                 ),
                 clause_ids=tuple(item.clause_id for item in family_observations),
                 residual_kinds=tuple(sorted(residuals.items())),
-                status=status,
+                status=qualification_status,
             )
         )
 

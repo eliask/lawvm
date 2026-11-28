@@ -101,9 +101,12 @@ def _check_result(
     eligibility_root = None
     formula_root = None
     if closed_evidence is not None and closed_evidence.is_complete:
-        assert closed_evidence.receiving_agreement is not None
-        assert closed_evidence.eligibility_agreement is not None
-        assert closed_evidence.formula_account is not None
+        if closed_evidence.receiving_agreement is None:
+            raise AssertionError("invariant violated: closed_evidence.receiving_agreement is not None")
+        if closed_evidence.eligibility_agreement is None:
+            raise AssertionError("invariant violated: closed_evidence.eligibility_agreement is not None")
+        if closed_evidence.formula_account is None:
+            raise AssertionError("invariant violated: closed_evidence.formula_account is not None")
         receiving_root = closed_evidence.receiving_agreement.relation_root
         eligibility_root = closed_evidence.eligibility_agreement.account_root
         formula_root = closed_evidence.formula_account.evidence_root
@@ -292,8 +295,10 @@ def _joined_scope_expression(
     closed_evidence: FinlandAmendmentUnitClosedEvidence,
 ):
     """Return the unique denominator expression joined to in-scope eligible terminals."""
-    assert closed_evidence.receiving_agreement is not None
-    assert closed_evidence.eligibility_agreement is not None
+    if closed_evidence.receiving_agreement is None:
+        raise AssertionError("invariant violated: closed_evidence.receiving_agreement is not None")
+    if closed_evidence.eligibility_agreement is None:
+        raise AssertionError("invariant violated: closed_evidence.eligibility_agreement is not None")
     receiving = closed_evidence.receiving_agreement
     eligibility = closed_evidence.eligibility_agreement
     denominator = receiving.relation.received_denominator
@@ -349,8 +354,10 @@ def _formula_subject_composition_predicates(
     if not closed_evidence.is_complete:
         violations.append("formula_subject_closed_evidence_absent")
         return violations
-    assert closed_evidence.receiving_agreement is not None
-    assert closed_evidence.eligibility_agreement is not None
+    if closed_evidence.receiving_agreement is None:
+        raise AssertionError("invariant violated: closed_evidence.receiving_agreement is not None")
+    if closed_evidence.eligibility_agreement is None:
+        raise AssertionError("invariant violated: closed_evidence.eligibility_agreement is not None")
     receiving = closed_evidence.receiving_agreement
     eligibility = closed_evidence.eligibility_agreement
     denominator = receiving.relation.received_denominator
@@ -619,8 +626,10 @@ def check_finland_amendment_whole_section_replace_compilation(
     if request.affected_work_id != selected_use.work_binding_affected:
         violations.append("population_affected_work_vs_ready")
 
-    assert closed_evidence.eligibility_agreement is not None
-    assert closed_evidence.formula_account is not None
+    if closed_evidence.eligibility_agreement is None:
+        raise AssertionError("invariant violated: closed_evidence.eligibility_agreement is not None")
+    if closed_evidence.formula_account is None:
+        raise AssertionError("invariant violated: closed_evidence.formula_account is not None")
     for terminal in closed_evidence.eligibility_agreement.account.terminals:
         if type(terminal) is not EligibleExactWholeSectionReplace:
             continue

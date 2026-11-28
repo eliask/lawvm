@@ -3092,7 +3092,8 @@ def _flat_rows(node: IRNode, prefix: str = "") -> list[FlatDocumentRow]:
         ordinal = document_occurrence_ordinal(current, current_prefix, seen)
         address = document_address(current, current_prefix, ordinal=ordinal)
         if address:
-            assert label is not None
+            if label is None:
+                raise AssertionError("invariant violated: label is not None")
             num, heading = _scalar_num_heading(current)
             eid = current.attrs.get("eId")
             rows.append(
@@ -4526,18 +4527,22 @@ class LocalService:
         for item in items:
             try:
                 if item.op == "resolve":
-                    assert isinstance(item.query, ResolveQuery)
+                    if not isinstance(item.query, ResolveQuery):
+                        raise AssertionError("invariant violated: isinstance(item.query, ResolveQuery)")
                     data, provided, note = to_jsonable(self.resolve(item.query)), domain.DETAIL_STANDARD, ""
                 elif item.op == "state":
-                    assert isinstance(item.query, StateQuery)
+                    if not isinstance(item.query, StateQuery):
+                        raise AssertionError("invariant violated: isinstance(item.query, StateQuery)")
                     result = self.state(item.query)
                     data, provided, note = project_detail("state", dict(result.payload), item.query.detail)
                 elif item.op == "timeline":
-                    assert isinstance(item.query, TimelineQuery)
+                    if not isinstance(item.query, TimelineQuery):
+                        raise AssertionError("invariant violated: isinstance(item.query, TimelineQuery)")
                     result = self.timeline(item.query)
                     data, provided, note = _projection_parts("timeline", result, item.query.detail)
                 elif item.op == "compare":
-                    assert isinstance(item.query, CompareQuery)
+                    if not isinstance(item.query, CompareQuery):
+                        raise AssertionError("invariant violated: isinstance(item.query, CompareQuery)")
                     result = self.compare(item.query)
                     data, provided, note = _projection_parts("compare", result, item.query.detail)
                 else:

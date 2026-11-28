@@ -254,25 +254,25 @@ def test_non_string_required_schema_is_not_skipped() -> None:
 def _selected_projection():
     profile = CNFProfile.conservative()
     context = CNFSelectedStateContext(
-        "zz",
-        "synthetic",
-        "zz:work",
-        "2025-01-01",
-        "all",
-        "und",
-        "main",
-        "source:1",
-        _root("history"),
-        _root("source-account"),
-        _root("transition-account"),
+        jurisdiction="zz",
+        frontend_id="synthetic",
+        work_id="zz:work",
+        as_of="2025-01-01",
+        applicability_id="all",
+        language="und",
+        branch_id="main",
+        selected_source_id="source:1",
+        history_head=_root("history"),
+        source_account_head=_root("source-account"),
+        transition_account_head=_root("transition-account"),
     )
     selected = CNFSelectedState(
-        context,
-        context.context_root,
-        profile.profile_id,
-        profile.profile_root,
-        _root("legal-state"),
-        (
+        context=context,
+        context_root=context.context_root,
+        profile_id=profile.profile_id,
+        profile_root=profile.profile_root,
+        legal_state_root=_root("legal-state"),
+        units=(
             CNFStateUnit.build(
                 identity=CNFIntrinsicIdentity("entity:one", "inc:one"),
                 kind="section",

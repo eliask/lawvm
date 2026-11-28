@@ -126,7 +126,7 @@ class AnaphoricRef:
 
     surface_text: str
     char_offset: int
-    head_kind: "_HeadKind"
+    head_kind: _HeadKind
     anaphor_status: AnaphorStatus
     mention: ReferenceMention
     candidates: tuple[ProvisionRef, ...] = ()
@@ -488,7 +488,7 @@ def _resolved_mention(
     )
 
 
-def _unbound_mention(surface: str, confidence: CiteConfidence) -> ReferenceMention:
+def _unbound_mention(surface: str, cite_confidence: CiteConfidence) -> ReferenceMention:
     """Build an unbound anaphor mention (no target picked).
 
     Used for OPEN (no antecedent in scope → ``CiteConfidence.OPEN``) and for the
@@ -501,7 +501,7 @@ def _unbound_mention(surface: str, confidence: CiteConfidence) -> ReferenceMenti
         source_provision_ref=ProvisionRef(statute_id=""),
         target_provision_ref=None,
         cite_kind=CiteKind.CROSS_STATUTE,
-        cite_confidence=confidence,
+        cite_confidence=cite_confidence,
         phrase_lemma="anaphor_ref",
         source_span=None,
         valid_at_interval=(None, None),

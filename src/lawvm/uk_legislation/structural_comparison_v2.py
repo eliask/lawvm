@@ -106,7 +106,7 @@ class UKNodeSurface:
     heading_text: str
     own_text: str
     table_text: str
-    table_cells: tuple["UKTableCellSurface", ...]
+    table_cells: tuple[UKTableCellSurface, ...]
     topology_digest: str
     structural_digest: str
     # Transparent UK wrappers (for example an unlabeled ``p1group``) do not

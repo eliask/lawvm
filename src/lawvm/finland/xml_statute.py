@@ -54,7 +54,7 @@ class XMLStatute:
         self._ir = value
         self._label_index = None
 
-    def _get_label_index(self) -> "_tops.LabelIndex":
+    def _get_label_index(self) -> _tops.LabelIndex:
         if self._label_index is None:
             self._label_index = _tops.build_label_index(self._ir)
         return self._label_index

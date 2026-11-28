@@ -147,7 +147,7 @@ def _subref_to_address(
     )
 
 
-def _consume_inter_site_sep(scan: "_sections._Scan") -> bool:
+def _consume_inter_site_sep(scan: _sections._Scan) -> bool:
     """Advance past a list separator between coordinated section runs in a site."""
     saved = scan.pos
     if _sections._sep(scan) is None:

@@ -44,7 +44,7 @@ from lawvm.core.target_scope import TargetUnitKind
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import Path, PathStep
 
-_REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE: dict[int, tuple[Mapping[tuple[str, str], Sequence[Path]], "ReplayLookups"]] = {}
+_REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE: dict[int, tuple[Mapping[tuple[str, str], Sequence[Path]], ReplayLookups]] = {}
 
 def clear_replay_lookup_caches() -> None:
     """Release indexes derived from one amendment's live replay state.

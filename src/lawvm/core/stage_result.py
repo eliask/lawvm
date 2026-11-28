@@ -109,7 +109,7 @@ def _require_bool(field_name: str, value: JsonValue) -> None:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Residual:
     """A typed unresolved/incomplete item a stage could not fully own.
 
@@ -688,7 +688,7 @@ class StageResult[T]:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PartitionResult[T]:
     """The filter-shaped stage result (Pro §2): a ``FilterResult`` + the accounts.
 

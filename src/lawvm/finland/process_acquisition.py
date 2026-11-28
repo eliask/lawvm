@@ -180,7 +180,7 @@ class FiSourceWitnessProjection:
 def project_fi_source_witness(
     *,
     amendment_id: str,
-    source_model: "AmendmentSourceModel",
+    source_model: AmendmentSourceModel,
     read_witness: SourceWitness | DigestWitness | None,
     source_admission: SourceBundleAdmission | None,
     pre_correction_bytes: bytes | None = None,
@@ -419,7 +419,7 @@ class ProcessAcquisitionResult:
         FinlandOperativeClauseSelection
         | FinlandParserDenominatorSelectionUnavailable
     )
-    source_anchor: "SourceAnchor | None" = None
+    source_anchor: SourceAnchor | None = None
     source_formula_observer_failure: FinlandSourceFormulaObserverFailure | None = None
 
 

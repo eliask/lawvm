@@ -65,7 +65,7 @@ class CompileMetadataVerification:
 def verify_artifact_metadata(
     metadata: Mapping[str, str],
     *,
-    graph_store: "GraphStore | None" = None,  # pep649-forward-ref: import cycle with provenance_graph_storage
+    graph_store: GraphStore | None = None,
     expected_strict_profile_fingerprint: str | None = None,
     expected_evidence_policy_fingerprint: str | None = None,
 ) -> CompileMetadataVerification:

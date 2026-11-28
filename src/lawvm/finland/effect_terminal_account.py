@@ -187,7 +187,7 @@ def _source_decade(source_statute: str) -> str:
     return "UNKNOWN"
 
 
-def _terminal_target_granularity(row: "FiSvEffectTerminal") -> str:
+def _terminal_target_granularity(row: FiSvEffectTerminal) -> str:
     """Use only the typed target address for granularity; never parse labels."""
 
     if row.target_address is None or not row.target_address.path:
@@ -196,7 +196,7 @@ def _terminal_target_granularity(row: "FiSvEffectTerminal") -> str:
 
 
 def summarize_fi_sv_effect_terminal_strata(
-    terminals: Sequence["FiSvEffectTerminal"],
+    terminals: Sequence[FiSvEffectTerminal],
 ) -> tuple[FiSvEffectTerminalStratum, ...]:
     """Partition terminal rows by action, target, decade, payload mode, status."""
 
@@ -606,7 +606,7 @@ _TEMPORAL_EFFECT_RULE = TEMPORAL_EFFECT_RULE_ID
 
 def _effect_target_matches_operation(
     effect: EffectRef,
-    occurrence: "_TerminalOccurrence",
+    occurrence: _TerminalOccurrence,
 ) -> bool:
     """Join an EffectRef to an already-typed operation occurrence.
 
@@ -1238,11 +1238,11 @@ class _TerminalFindingIndex:
     by_source: Mapping[str, tuple[Finding, ...]]
     payload_bindings_by_source: Mapping[str, tuple[Finding, ...]]
     payload_candidates_by_source: Mapping[
-        str, tuple["_PayloadBindingCandidateRecord", ...]
+        str, tuple[_PayloadBindingCandidateRecord, ...]
     ]
 
     @classmethod
-    def build(cls, findings: Sequence[Finding]) -> "_TerminalFindingIndex":
+    def build(cls, findings: Sequence[Finding]) -> _TerminalFindingIndex:
         by_operation: dict[tuple[str, str], list[Finding]] = {}
         by_source: dict[str, list[Finding]] = {}
         payload_bindings_by_source: dict[str, list[Finding]] = {}
@@ -1288,7 +1288,7 @@ class _TerminalFindingIndex:
 
     def payload_candidates_for_source(
         self, source_statute: str
-    ) -> tuple["_PayloadBindingCandidateRecord", ...]:
+    ) -> tuple[_PayloadBindingCandidateRecord, ...]:
         return (self.payload_candidates_by_source[source_statute] if source_statute in self.payload_candidates_by_source else ()) + (self.payload_candidates_by_source[""] if "" in self.payload_candidates_by_source else ())
 
 

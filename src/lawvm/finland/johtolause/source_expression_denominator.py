@@ -1662,7 +1662,7 @@ class SourceExpressionObservationContext:
                 "observation context section forwarding must be exactly bool"
             )
 
-    def denominator_only_sections(self) -> "SourceExpressionObservationContext":
+    def denominator_only_sections(self) -> SourceExpressionObservationContext:
         """Retain governing facts without adding old request-shaped events."""
         return SourceExpressionObservationContext(
             observer=self.observer,

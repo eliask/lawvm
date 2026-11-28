@@ -2661,13 +2661,15 @@ def _looks_like_scoped_occurrence_program_exclusion(text: str) -> bool:
 # wall time — cProfile witness 2026-05-29, .tmp/uk_sensor_profile_1970_9.md).
 # .{0,500} bounds the per-segment scan depth while .+ allowed O(N^3) backtracking.
 # chr() calls keep ASCII double-quote, left curly quote, right curly quote explicit.
-_REFERENT_QUALIFIED_SUBSTITUTION_RE = re.compile(
+_REFERENT_QUALIFIED_SUBSTITUTION_RE = compile_classifier_regex(
     r"\bfor\b.{0,500}["
     + chr(0x22) + chr(0x201C) + chr(0x201D)
     + r"].{0,500}["
     + chr(0x22) + chr(0x201C) + chr(0x201D)
     + r"].{0,500}"
-    r"\bwhere\s+(?:it|they|he|him|his|those\s+words?)\s+refers?\s+to\b"
+    r"\bwhere\s+(?:it|they|he|him|his|those\s+words?)\s+refers?\s+to\b",
+    classifier_id="uk_legislation.source_adjudication.referent_qualified_substitution_re",
+    enable_prefilter=False,
 )
 
 

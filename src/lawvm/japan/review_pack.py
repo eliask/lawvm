@@ -73,7 +73,7 @@ class JPQualificationReviewPack:
         cls,
         matrix: JPQualificationMatrix,
         dossiers: Sequence[JPTransitionDossier],
-    ) -> "JPQualificationReviewPack":
+    ) -> JPQualificationReviewPack:
         """Derive leaves from dossiers owned by the dossier phase."""
 
         typed_dossiers = tuple(dossiers)

@@ -175,12 +175,11 @@ def reference_set_to_relation_edge(
     # a bug in the mapping above, surfaced loudly at construction rather than as a
     # deferred INVALID_EDGE_AUTHORITY at check time.
     reason = edge_authority_violation(body)
-    assert reason is None, (
-        "relation_edge_bridge produced a matrix-ILLEGAL edge "
+    if reason is not None:
+        raise AssertionError("relation_edge_bridge produced a matrix-ILLEGAL edge "
         f"(authority_plane={body['authority_plane']!r}, "
         f"verification_level={body['verification_level']!r}, "
-        f"effect_execution_authorization={body['effect_execution_authorization']!r}): {reason}"
-    )
+        f"effect_execution_authorization={body['effect_execution_authorization']!r}): {reason}")
     return body
 
 

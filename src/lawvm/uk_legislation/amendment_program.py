@@ -380,7 +380,7 @@ class UKOrderingAdmissionReport:
             raise TypeError("ordering admission cycles must contain UKProgramCycle values")
 
     @property
-    def coverage(self) -> "UKOrderingCoverage":
+    def coverage(self) -> UKOrderingCoverage:
         """Return the conserved accounting counts for this admission."""
 
         return UKOrderingCoverage(

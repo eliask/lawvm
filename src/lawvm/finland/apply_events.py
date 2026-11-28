@@ -474,7 +474,8 @@ def _emit_apply_mutation_event_from_receipt(
     if rop is not None:
         _emit_apply_mutation_event_for_rop(mutation_events_out, rop=rop, **shared_fields)
         return
-    assert op is not None
+    if op is None:
+        raise AssertionError("invariant violated: op is not None")
     _emit_apply_mutation_event(mutation_events_out, op=op, **shared_fields)
 
 

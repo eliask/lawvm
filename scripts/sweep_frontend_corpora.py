@@ -26,7 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {args.out}")
     for slot in report["slots"]:
-        print(f"{slot['code']}: {slot['status']} product={slot['product']} {slot['archive']}")
+        print(f"{slot['code']}: {slot['probe_status']} product={slot['product']} {slot['archive']}")
     return 0
 
 

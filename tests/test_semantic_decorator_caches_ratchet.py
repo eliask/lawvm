@@ -10,6 +10,7 @@ pure finite-domain ``@lru_cache`` sites in core+substrate.
 
 import argparse
 import json
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -29,13 +30,22 @@ from scripts.inventory_semantic_decorator_caches import (
     untyped_intish_hits,
 )
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_semantic_decorator_caches_ratchet")
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@cache
+def _scan_repo():
+    """Scan the tree once per test module."""
+    return scan_tree(_REPO_ROOT)
 _BASELINE_PATH = _REPO_ROOT / "tests/data/semantic_decorator_caches_baseline.json"
 
 
 class TestDecoratorCacheCurtain:
     def test_no_hard_zero_residuals(self) -> None:
-        _hits, residuals = scan_tree(_REPO_ROOT)
+        _hits, residuals = _scan_repo()
         hard = hard_zero_residuals(residuals)
         assert hard == [], (
             "Hard-zero residuals must be empty. Found:\n"
@@ -43,7 +53,7 @@ class TestDecoratorCacheCurtain:
         )
 
     def test_no_cached_property(self) -> None:
-        hits, _residuals = scan_tree(_REPO_ROOT)
+        hits, _residuals = _scan_repo()
         hard = hard_zero_hits(hits)
         assert hard == [], (
             "cached_property is hard-zero in semantic profile:\n"
@@ -51,7 +61,7 @@ class TestDecoratorCacheCurtain:
         )
 
     def test_intish_keys_require_typed_true(self) -> None:
-        hits, _residuals = scan_tree(_REPO_ROOT)
+        hits, _residuals = _scan_repo()
         bad = untyped_intish_hits(hits)
         assert bad == [], (
             "Decorator caches with int/float/bool params require typed=True:\n"
@@ -64,13 +74,13 @@ class TestDecoratorCacheCurtain:
             "`uv run python scripts/inventory_semantic_decorator_caches.py "
             "--update-baseline`."
         )
-        hits, residuals = scan_tree(_REPO_ROOT)
+        hits, residuals = _scan_repo()
         baseline = load_baseline(_BASELINE_PATH)
         evaluate_against_baseline(hits, residuals, baseline)
         assert len(hits) >= 1
 
     def test_baseline_only_shrinks(self) -> None:
-        hits, _residuals = scan_tree(_REPO_ROOT)
+        hits, _residuals = _scan_repo()
         baseline = load_baseline(_BASELINE_PATH)
         current = set(bankable_site_keys(hits))
         banked_raw = baseline.get("banked_sites", [])
@@ -254,7 +264,7 @@ class TestDecoratorCacheCurtain:
 
 
 def _update_baseline() -> None:
-    hits, _residuals = scan_tree(_REPO_ROOT)
+    hits, _residuals = _scan_repo()
     notes = {
         h.site_key: (
             f"pure finite-domain {h.kind}; maxsize={h.maxsize}; typed={h.typed}; "

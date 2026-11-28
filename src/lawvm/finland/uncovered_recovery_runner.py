@@ -91,7 +91,7 @@ class UncoveredRecoveryRun:
     source_model: "AmendmentSourceModel"
     ops: list[AmendmentOp]
     amendment_id: str
-    future_repeals: set["RepealTargetRef"] | None
+    future_repeals: set[RepealTargetRef] | None
     new_chapter_labels: set[str] | None
     has_content_ops: bool
     rstate: RecoveryState
@@ -323,7 +323,8 @@ class UncoveredRecoveryRun:
             )
         )
         if not pre.proceed:
-            assert pre.skip_reason is not None
+            if pre.skip_reason is None:
+                raise AssertionError("invariant violated: pre.skip_reason is not None")
             if debug_recovery:
                 print(
                     f"  [DBG]  -> SKIP ({pre.skip_reason}): "
@@ -371,7 +372,8 @@ class UncoveredRecoveryRun:
             # whose number collides with it.
             payload = ChapterPayloadVerdict(ChapterPayloadOutcome.NOT_APPLICABLE)
         if payload.outcome is not ChapterPayloadOutcome.NOT_APPLICABLE:
-            assert amend_chapter_label is not None
+            if amend_chapter_label is None:
+                raise AssertionError("invariant violated: amend_chapter_label is not None")
             if debug_recovery:
                 print(
                     f"  [DBG]  -> chapter-payload {payload.outcome.value}: section "

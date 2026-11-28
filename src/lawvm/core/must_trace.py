@@ -184,7 +184,7 @@ class MustClause:
         return leaf_hash(_DOMAIN_MUST_CLAUSE, self.to_canonical_dict())
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MustTraceLedger:
     """``lawvm.must_trace_ledger.v0`` — the curated MUST-trace ledger.
 
@@ -1212,7 +1212,7 @@ V1_MUST_CLAUSES: tuple[MustClause, ...] = MUST_CLAUSES
 def must_trace_ledger() -> MustTraceLedger:
     """The current :class:`MustTraceLedger` over the declared in-scope spec files."""
     return MustTraceLedger(
-        MUST_CLAUSES,
+        clauses=MUST_CLAUSES,
         must_trace_version=MUST_TRACE_VERSION,
         in_scope_files=MUST_TRACE_IN_SCOPE_FILES,
     )

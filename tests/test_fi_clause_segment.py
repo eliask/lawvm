@@ -310,8 +310,8 @@ def test_clause_index_rejects_out_of_range_sentence_index() -> None:
         ClauseIndex(
             source_unit_id="u",
             text_hash="h",
-            sentences=(SentenceSpan(0, 10),),
-            clauses=(ClauseSpan(0, 5, sentence_index=3, clause_kind="x"),),
+            sentences=(SentenceSpan(char_start=0, char_end=10),),
+            clauses=(ClauseSpan(char_start=0, char_end=5, sentence_index=3, clause_kind="x"),),
         )
 
 
@@ -320,8 +320,8 @@ def test_clause_index_rejects_clause_outside_its_sentence() -> None:
         ClauseIndex(
             source_unit_id="u",
             text_hash="h",
-            sentences=(SentenceSpan(0, 5),),
-            clauses=(ClauseSpan(3, 9, sentence_index=0, clause_kind="x"),),
+            sentences=(SentenceSpan(char_start=0, char_end=5),),
+            clauses=(ClauseSpan(char_start=3, char_end=9, sentence_index=0, clause_kind="x"),),
         )
 
 
@@ -330,6 +330,6 @@ def test_clause_index_rejects_overlapping_sentences() -> None:
         ClauseIndex(
             source_unit_id="u",
             text_hash="h",
-            sentences=(SentenceSpan(0, 10), SentenceSpan(5, 15)),
+            sentences=(SentenceSpan(char_start=0, char_end=10), SentenceSpan(char_start=5, char_end=15)),
             clauses=(),
         )

@@ -309,7 +309,7 @@ def test_phase_local_replay_gate_authorizes_only_complete_exact_claim() -> None:
     )
     authorization = _json_object(gate.to_execution_authorization().to_dict())
 
-    assert evaluation.effect_execution_authorization is True
+    assert evaluation.assessment_verdict is AssessmentVerdict.SATISFIED
     assert evaluation.reason_code == "phase_replay_gate_authorized"
     assert gate.to_dict()["schema"] == "lawvm.phase_local_replay_gate.v1"
     assert authorization["assessment_verdict"] == "satisfied"
@@ -348,9 +348,9 @@ def test_phase_local_replay_gate_blocks_mismatch_and_missing_proofs() -> None:
     )
     authorization = _json_object(gate.to_execution_authorization().to_dict())
 
-    assert mismatch.effect_execution_authorization is False
+    assert mismatch.assessment_verdict is AssessmentVerdict.UNSATISFIED
     assert mismatch.reason_code == "rejected_phase_replay_gate_frontier_mismatch"
-    assert incomplete.effect_execution_authorization is False
+    assert incomplete.assessment_verdict is AssessmentVerdict.UNSATISFIED
     assert incomplete.reason_code == "rejected_phase_replay_gate_missing_proofs"
     assert incomplete.missing_proofs == (
         "payload_identity_proof",
@@ -1929,10 +1929,10 @@ def test_token_tape_rejects_unsupported_detail_values_at_construction() -> None:
 
     with pytest.raises(TypeError, match=r"TokenAnnotation\.detail\.unsupported"):
         TokenAnnotation(
-            "annotation",
-            "citation",
-            0,
-            1,
+            annotation_id="annotation",
+            kind="citation",
+            start=0,
+            end=1,
             detail=cast(Any, {"unsupported": object()}),
         )
 
@@ -1941,10 +1941,10 @@ def test_token_tape_freezes_nested_detail_at_construction() -> None:
     detail: dict[str, Any] = {"nested": {"labels": ["5", "6"]}}
     lexeme = TokenLexeme("5", "5", "NUM", detail=cast(Any, detail))
     annotation = TokenAnnotation(
-        "annotation",
-        "citation",
-        0,
-        1,
+        annotation_id="annotation",
+        kind="citation",
+        start=0,
+        end=1,
         detail=cast(Any, detail),
     )
 
@@ -1958,7 +1958,7 @@ def test_token_tape_freezes_nested_detail_at_construction() -> None:
 
 def test_token_tape_detail_defaults_are_frozen_dicts() -> None:
     lexeme = TokenLexeme("5", "5", "NUM")
-    annotation = TokenAnnotation("ann", "citation", 0, 1)
+    annotation = TokenAnnotation(annotation_id="ann", kind="citation", start=0, end=1)
     assert type(lexeme.detail) is FrozenDict
     assert lexeme.detail == FrozenDict()
     assert type(annotation.detail) is FrozenDict
@@ -1999,7 +1999,7 @@ def test_annotated_token_view_builds_structural_view_without_mutating_tape() -> 
     view = AnnotatedTokenView(
         tape=tape,
         annotations=(
-            TokenAnnotation("ann-1", "citation", 1, 3, sentinel_kind="CITATION_SPAN"),
+            TokenAnnotation(annotation_id="ann-1", kind="citation", start=1, end=3, sentinel_kind="CITATION_SPAN"),
         ),
     )
 
@@ -2028,8 +2028,8 @@ def test_annotated_token_view_prefers_outer_annotation_for_overlaps() -> None:
     view = AnnotatedTokenView(
         tape=tape,
         annotations=(
-            TokenAnnotation("inner", "inner", 1, 2, sentinel_kind="INNER"),
-            TokenAnnotation("outer", "outer", 0, 3, sentinel_kind="OUTER"),
+            TokenAnnotation(annotation_id="inner", kind="inner", start=1, end=2, sentinel_kind="INNER"),
+            TokenAnnotation(annotation_id="outer", kind="outer", start=0, end=3, sentinel_kind="OUTER"),
         ),
     )
 
@@ -2046,7 +2046,7 @@ def test_annotated_token_view_rejects_annotation_outside_tape() -> None:
     )
     view = AnnotatedTokenView(
         tape=tape,
-        annotations=(TokenAnnotation("bad", "bad", 0, 2, sentinel_kind="BAD"),),
+        annotations=(TokenAnnotation(annotation_id="bad", kind="bad", start=0, end=2, sentinel_kind="BAD"),),
     )
 
     with pytest.raises(ValueError, match="TokenAnnotation.end"):

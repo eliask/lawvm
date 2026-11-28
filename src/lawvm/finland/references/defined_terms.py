@@ -422,7 +422,7 @@ _GUARD_SOVELLETTAESSA = "sovellettaessa"
 # noudatetaan …" never fires.  ``unit`` is absent on this arm; the caller maps an
 # absent unit to the statute scope (an application cue reaches the whole
 # instrument, identical to ``Tätä lakia sovellettaessa``).
-_ENUM_HEADER = re.compile(
+_ENUM_HEADER = compile_classifier_regex(
     r"(?:"
     rf"\bTässä\s{{1,3}}(?P<unit>{_SCOPE_UNIT_ALTERNATION})\s{{1,3}}"
     r"tarkoitetaan\s{0,3}:"
@@ -430,6 +430,8 @@ _ENUM_HEADER = re.compile(
     r"\bsovellettaessa\s{1,3}tarkoitetaan\s{0,3}:"
     r")",
     re.IGNORECASE,
+    classifier_id="fi.references.defined_terms.enum_header",
+    enable_prefilter=False,
 )
 
 

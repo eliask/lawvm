@@ -108,7 +108,7 @@ class _ProfileTagDeprecated(Enum):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Producer:
     """Who or what produced a claim or event."""
 

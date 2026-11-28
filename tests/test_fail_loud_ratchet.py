@@ -22,12 +22,16 @@ baseline was 65 broad-swallow sites; the current committed scope is zero after
 typed-carrier and narrow-boundary closures. The gate still forbids adding a new
 unowned broad swallow.
 """
+import functools
 import importlib.util
 import json
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_fail_loud_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_control_flow_smells.py"
@@ -84,13 +88,23 @@ def _scan_core_fail_loud_unwaived_counts() -> dict[str, int]:
 # ---------------------------------------------------------------------------
 
 
+@functools.cache
+def _scan_all_scope() -> dict[str, Any]:
+    return _INV.scan_fail_loud_ratchet(_REPO_ROOT, scope="all")
+
+
+@functools.cache
+def _scan_default_scope() -> dict[str, Any]:
+    return _INV.scan_fail_loud_ratchet(_REPO_ROOT)
+
+
 class TestFailLoudRatchet:
     def test_repository_observation_scope_is_explicit_and_non_authorizing(self) -> None:
         files = _INV.iter_scanned_files(_REPO_ROOT, scope="all")
         assert "src/lawvm/tools/accepted_unit_audit.py" in files
         assert files
         assert all("/tests/" not in f"/{path}" for path in files)
-        state = _INV.scan_fail_loud_ratchet(_REPO_ROOT, scope="all")
+        state = _scan_all_scope()
         assert state["scope"] == "all"
         assert state["scanned_file_count"] == len(files)
 
@@ -115,7 +129,7 @@ class TestFailLoudRatchet:
         a new unowned handler cannot hide outside the baseline's historical
         scope.
         """
-        state = _INV.scan_fail_loud_ratchet(_REPO_ROOT, scope="all")
+        state = _scan_all_scope()
         assert state["total_unwaived"] == 0
         assert state["unwaived_counts"] == {}
 
@@ -185,7 +199,7 @@ class TestFailLoudRatchet:
 
     def test_no_new_silent_broad_except(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_fail_loud_ratchet(_REPO_ROOT)
+        state = _scan_default_scope()
         baseline_counts: dict[str, int] = baseline["unwaived_counts"]
         current_counts: dict[str, int] = state["unwaived_counts"]
 
@@ -217,7 +231,7 @@ class TestFailLoudRatchet:
 
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_fail_loud_ratchet(_REPO_ROOT)
+        state = _scan_default_scope()
         baseline_counts: dict[str, int] = baseline["unwaived_counts"]
         current_counts: dict[str, int] = state["unwaived_counts"]
 
@@ -244,7 +258,7 @@ class TestFailLoudRatchet:
 
     def test_total_unwaived_matches_baseline_invariant(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_fail_loud_ratchet(_REPO_ROOT)
+        state = _scan_default_scope()
         assert baseline["total_unwaived"] == sum(
             baseline["unwaived_counts"].values()
         ), "Baseline total_unwaived is inconsistent with its per-file counts."

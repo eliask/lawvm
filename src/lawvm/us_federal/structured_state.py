@@ -1212,7 +1212,8 @@ def _apply_bounded_text_patch_to_subtree(
             replacement_by_path={start_path: new_text},
             dropped_paths=frozenset(),
         )
-        assert rebuilt is not None
+        if rebuilt is None:
+            raise AssertionError("invariant violated: rebuilt is not None")
         return rebuilt
     if end_node.children:
         raise ValueError(
@@ -1233,7 +1234,8 @@ def _apply_bounded_text_patch_to_subtree(
         replacement_by_path={start_path: new_start_text},
         dropped_paths=dropped_paths,
     )
-    assert rebuilt is not None
+    if rebuilt is None:
+        raise AssertionError("invariant violated: rebuilt is not None")
     return rebuilt
 
 
@@ -1977,7 +1979,8 @@ def _renumber_operation(
             f"{STRUCTURED_OCCUPIED_DESTINATION_RULE_ID}: renumber destination {destination!r} is occupied",
             section_key=str(operation.target),
         )
-    assert source is not None
+    if source is None:
+        raise AssertionError("invariant violated: source is not None")
     outcome = replace_at_witnessed(
         state,
         path,
@@ -2132,7 +2135,8 @@ def _apply_us_structured_operation_direct(
         )
     if operation.action is StructuralAction.TEXT_PATCH:
         try:
-            assert target is not None
+            if target is None:
+                raise AssertionError("invariant violated: target is not None")
             replacement = _apply_text_patch(target, operation)
         except ValueError as exc:
             return _refused(

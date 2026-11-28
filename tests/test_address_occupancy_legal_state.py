@@ -127,7 +127,10 @@ def test_constructs_one_sorted_vacancy_over_unchanged_v1_positive() -> None:
     assert value.positive is positive
     assert value.positive.value_root == positive.value_root
     assert value.vacant == (first, second)
-    assert value.vacant_addresses == (_address("a"), _address("b"))
+    assert tuple(vacancy.address for vacancy in value.vacant) == (
+        _address("a"),
+        _address("b"),
+    )
     assert value.value_root == address_occupancy_legal_state_value_root(
         positive=positive,
         vacant=(first, second),

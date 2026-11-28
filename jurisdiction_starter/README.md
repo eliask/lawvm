@@ -301,7 +301,8 @@ Create the initial repo layout described in `FILE_MAP.md`, then generate one tas
 
 ## Runtime scaffold for blocked P5 work
 
-`p5_runtime_scaffold.py` provides a narrow runtime helper for jurisdictions
+`lawvm.blocked_p5_scaffold` (`src/lawvm/blocked_p5_scaffold.py`)
+provides a narrow runtime helper for jurisdictions
 that have inventoried amendment source units but have not implemented P5 clause
 surface parsing. It emits blocked clause-surface rows, blocking P5 findings,
 and a non-claim summary with zero operation/effect rows and zero replay

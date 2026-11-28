@@ -172,7 +172,7 @@ class _Builder:
     label: str | None = None
     text_parts: list[str] = field(default_factory=list)
     attrs: dict[str, Any] = field(default_factory=dict)
-    children: list["_Builder"] = field(default_factory=list)
+    children: list[_Builder] = field(default_factory=list)
 
     @property
     def text(self) -> str:
@@ -716,7 +716,8 @@ def _spine_text_to_ir_node(
             label=str(subsec_counter),
             attrs={"label_kind": "positional", "positional": True},
         )
-        assert current_section is not None
+        if current_section is None:
+            raise AssertionError("invariant violated: current_section is not None")
         current_section.children.append(current_subsection)
         return current_subsection
 
@@ -1460,7 +1461,7 @@ class AttachmentIRSupplement:
     """Canonical-store's recorded PDF digest; not verified against current bytes."""
     extraction_method: str = ""
     """Named producer of the IR, e.g. ``pdfplumber`` or ``pdftotext``."""
-    content_evidence: "AttachmentContentEvidence | None" = None
+    content_evidence: AttachmentContentEvidence | None = None
     """Exact-source evidence for the text path, when that path produced it."""
 
     def __post_init__(self) -> None:
@@ -1528,7 +1529,7 @@ def build_attachment_ir_supplements(
         source_digest: str = "",
         recorded_source_digest: str = "",
         extraction_method: str = "",
-        content_evidence: "AttachmentContentEvidence | None" = None,
+        content_evidence: AttachmentContentEvidence | None = None,
     ) -> AttachmentIRSupplement:
         return AttachmentIRSupplement(
             pdf_name=pdf_name,

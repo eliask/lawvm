@@ -1250,7 +1250,8 @@ def scan_one_statute_current_state(
         if not _will_check(mention):
             continue
         target = mention.target_provision_ref
-        assert target is not None and target.statute_id  # guarded by _will_check
+        if not (target is not None and target.statute_id):  # guarded by _will_check
+            raise AssertionError("invariant violated: target is not None and target.statute_id")
         source = mention.source_provision_ref
         target_statute = target.statute_id
 

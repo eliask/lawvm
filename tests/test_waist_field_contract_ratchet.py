@@ -98,7 +98,11 @@ def stage_fields_passed_in_module(text: str) -> set[str]:
             for kw in node.keywords:
                 if kw.arg in _SIX_FIELDS:
                     passed.add(kw.arg)
-            # First positional is ``value`` by signature.
+                elif kw.arg == "filter_result":
+                    # PartitionResult-family carriers hold their value lane here.
+                    passed.add("value")
+            # First positional is ``value`` (StageResult) or ``filter_result``
+            # (PartitionResult), the value lane either way.
             if node.args:
                 passed.add("value")
     return passed
@@ -234,6 +238,10 @@ class TestContract01GuardLiveness:
 
     def test_positional_value_counts(self) -> None:
         src = "StageResult(v, coverage=c)\n"
+        assert stage_fields_passed_in_module(src) == {"value", "coverage"}
+
+    def test_keyword_filter_result_counts_as_value(self) -> None:
+        src = "FiProjectionResult(filter_result=f, coverage=c)\n"
         assert stage_fields_passed_in_module(src) == {"value", "coverage"}
 
     def test_non_stage_call_ignored(self) -> None:

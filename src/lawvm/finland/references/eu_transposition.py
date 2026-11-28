@@ -110,10 +110,12 @@ def transposition_deadline(celex: str) -> str | None:
 # literal ``täytäntöön`` (either order), plus the glued participle/infinitive
 # ``täytäntöönpane…`` forms. No unbounded repeat.
 _PANNA_FORMS = r"(?:pan(?:naan|nan|tava|tu|emiseksi|ee|i)|saatetaan)"
-_TRANSPOSE_CLAIM_RE = re.compile(
+_TRANSPOSE_CLAIM_RE = compile_classifier_regex(
     rf"(?:{_PANNA_FORMS}\s+täytäntöön|täytäntöön\s+{_PANNA_FORMS}"
     rf"|täytäntöönpane(?:miseksi|mistä|maan|mista|e))",
     re.IGNORECASE,
+    classifier_id="fi.references.eu_transposition.transpose_claim_re",
+    enable_prefilter=False,
 )
 
 # How far AFTER a claim surface to look for the governing directive reference.

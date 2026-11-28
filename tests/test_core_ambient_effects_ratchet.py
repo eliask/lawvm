@@ -14,6 +14,7 @@ Does not claim effect-audit harness completeness.
 """
 
 import argparse
+import functools
 import json
 from pathlib import Path
 from typing import Any, cast
@@ -30,8 +31,17 @@ from scripts.inventory_semantic_ambient_effects import (
     load_baseline,
     scan_source,
 )
+import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_core_ambient_effects_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@functools.cache
+def _cached_report() -> object:
+    return build_ambient_effects_report(_REPO_ROOT)
 _BASELINE_PATH = _REPO_ROOT / "tests/data/semantic_ambient_effects_baseline.json"
 _SAMPLE = "src/lawvm/core/tree_ops.py"
 
@@ -53,7 +63,7 @@ class TestSemanticAmbientEffectsScanIntegrity:
 
 class TestSemanticAmbientEffectsRatchet:
     def test_no_hard_zero_residuals(self) -> None:
-        report = cast(dict[str, Any], build_ambient_effects_report(_REPO_ROOT))
+        report = cast(dict[str, Any], _cached_report())
         hard = hard_zero_residuals(report)
         assert hard == [], (
             "Hard-zero ambient residuals (parse_failure/unknown_kind) must be "
@@ -71,7 +81,7 @@ class TestSemanticAmbientEffectsRatchet:
         assert isinstance(report["kind_counts"], dict)
 
     def test_baseline_only_shrinks(self) -> None:
-        report = cast(dict[str, Any], build_ambient_effects_report(_REPO_ROOT))
+        report = cast(dict[str, Any], _cached_report())
         baseline = cast(dict[str, Any], load_baseline(_BASELINE_PATH))
         current = bankable_site_keys(cast(dict[str, object], report))
         banked = set(str(item) for item in cast(list[object], baseline.get("banked_sites", [])))
@@ -177,7 +187,7 @@ class TestSemanticAmbientEffectsGuardLiveness:
         assert hits == []
 
     def test_injected_offender_exceeds_empty_baseline(self) -> None:
-        report = cast(dict[str, Any], build_ambient_effects_report(_REPO_ROOT))
+        report = cast(dict[str, Any], _cached_report())
         baseline = {"banked_sites": list(bankable_site_keys(cast(dict[str, object], report)))}
         injected_report = dict(report)
         injected_hits = list(report["hits"]) if isinstance(report["hits"], list) else []
@@ -209,7 +219,7 @@ class TestSemanticAmbientEffectsShardOwnership:
 
 
 def _update_baseline() -> None:
-    report = cast(dict[str, Any], build_ambient_effects_report(_REPO_ROOT))
+    report = cast(dict[str, Any], _cached_report())
     if hard_zero_residuals(report):
         raise SystemExit(
             f"Refusing to bank hard-zero residuals: {hard_zero_residuals(report)}"

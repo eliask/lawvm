@@ -801,7 +801,8 @@ def _rewrite_target_id(
     when provided (used to record the resolution-path provenance).
     """
     target = mention.target_provision_ref
-    assert target is not None  # guarded by caller
+    if target is None:  # guarded by caller
+        raise AssertionError("invariant violated: target is not None")
     new_target = dataclasses.replace(target, statute_id=work_id)
     changes: dict[str, object] = {
         "target_provision_ref": new_target,
@@ -1044,7 +1045,8 @@ def _resolve_fi_name(
     registry exactly as before.
     """
     target = mention.target_provision_ref
-    assert target is not None
+    if target is None:
+        raise AssertionError("invariant violated: target is not None")
     name = target.statute_id[len(_FI_NAME_PREFIX) :]
 
     use_offset = (
@@ -1360,7 +1362,8 @@ def _resolve_fi_name_via_eu(
 def _resolve_eu_nickname(mention: ReferenceMention) -> ResolvedReference:
     """Resolve an ``eu-nickname:<surface>`` placeholder against the EU registry."""
     target = mention.target_provision_ref
-    assert target is not None
+    if target is None:
+        raise AssertionError("invariant violated: target is not None")
     surface = target.statute_id[len(_EU_NICKNAME_PREFIX) :]
     result = eu_nickname.lookup(surface)
     candidate_ids = tuple(f"celex:{celex}" for celex in result.candidates)
@@ -1578,7 +1581,7 @@ def resolve_mentions(
 def build_default_registries(
     *,
     statute_sample_limit: int = 500,
-    artifact_path: "str | Path | None" = None,
+    artifact_path: str | Path | None = None,
 ) -> tuple[StatuteNameRegistry, object]:
     """Build the default (statute_name, eu_nickname) registry pair.
 

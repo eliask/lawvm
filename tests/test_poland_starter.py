@@ -1,4 +1,4 @@
-from jurisdiction_starter.p5_runtime_scaffold import StarterP5SourceUnit
+from lawvm.blocked_p5_scaffold import StarterP5SourceUnit
 from lawvm.poland.starter import FRONTEND_ID, build_blocked_clause_surface
 
 def test_poland_clause_surface_stays_blocked_and_non_claiming() -> None:
@@ -17,7 +17,7 @@ def test_poland_clause_surface_stays_blocked_and_non_claiming() -> None:
     )
 
     assert FRONTEND_ID == "poland"
-    assert artifact.clause_surface["status"] == "blocked"
+    assert artifact.clause_surface["surface_status"] == "blocked"
     assert artifact.evidence_pack_summary["claim_summary"]["operation_effect_rows"] == 0
     assert artifact.evidence_pack_summary["claim_summary"]["replay_attempts"] == 0
     assert artifact.findings[0]["rule_id"].startswith("poland.")

@@ -227,7 +227,7 @@ def _carrier_predicate_tuple(value) -> tuple["EvidenceGraphPredicate", ...]:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PolicyExpr:
     """One declarative DSL clause.
 
@@ -275,7 +275,7 @@ class IndependenceDimension(Enum):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class EvidenceGraphPredicate:
     """Evidence policy for one claim kind.
 

@@ -147,10 +147,6 @@ class AddressOccupancyLegalStateValueV1:
         if issues:
             raise ValueError("address occupancy value violates: " + ", ".join(issue.value for issue in issues))
 
-    @property
-    def vacant_addresses(self) -> tuple[LegalAddress, ...]:
-        return tuple(vacancy.address for vacancy in self.vacant)
-
 
 def construct_address_occupancy_legal_state_value(
     *,

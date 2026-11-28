@@ -66,7 +66,7 @@ def adapt_expression_ref(work_uri: str, language: CHLanguage) -> LegalExpression
 
     if language not in {CHLanguage.DE, CHLanguage.FR, CHLanguage.IT, CHLanguage.RM, CHLanguage.EN}:
         raise TypeError("language must be CHLanguage")
-    return LegalExpressionRef(adapt_work_ref(work_uri), LanguageTag(language.value))
+    return LegalExpressionRef(work=adapt_work_ref(work_uri), language=LanguageTag(value=language.value))
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,7 +130,7 @@ class CHSourceRecordV1:
         *,
         abstract_work_uri: str | None = None,
         legal_resource_uri: str | None = None,
-    ) -> "CHSourceRecordV1":
+    ) -> CHSourceRecordV1:
         """Upgrade a v0 artifact witness without changing its evidence."""
 
         abstract = abstract_work_uri or artifact.work_uri

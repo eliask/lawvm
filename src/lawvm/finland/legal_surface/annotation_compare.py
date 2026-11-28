@@ -91,12 +91,13 @@ class _SpanNode:
             return None
         return self.byte_offset + self.byte_len
 
-    def overlaps(self, other: "_SpanNode") -> bool:
+    def overlaps(self, other: _SpanNode) -> bool:
         if self.byte_offset is None or other.byte_offset is None:
             return False
         s_end = self.byte_end
         o_end = other.byte_end
-        assert s_end is not None and o_end is not None
+        if not (s_end is not None and o_end is not None):
+            raise AssertionError("invariant violated: s_end is not None and o_end is not None")
         # Overlap (touching counts) of two byte intervals.
         return self.byte_offset < o_end and other.byte_offset < s_end
 

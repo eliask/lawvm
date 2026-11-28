@@ -3150,7 +3150,8 @@ def _table_row_insert_payload(
     logical_entry_group_payload: bool,
 ) -> IRNode:
     if str(selector.get("source_payload_mode") or "") == "table_rows":
-        assert source_table_payload is not None
+        if source_table_payload is None:
+            raise AssertionError("invariant violated: source_table_payload is not None")
         selector_mode = str(selector.get("selector_mode") or "")
         return dc_replace(
             source_table_payload,
@@ -3187,7 +3188,8 @@ def _table_row_insert_payload(
             },
         )
     if str(selector.get("source_payload_mode") or "") == "column_entry_list_rows":
-        assert source_column_entry_list_payload is not None
+        if source_column_entry_list_payload is None:
+            raise AssertionError("invariant violated: source_column_entry_list_payload is not None")
         return dc_replace(
             source_column_entry_list_payload,
             attrs={
@@ -3212,7 +3214,8 @@ def _table_row_insert_payload(
             == "coordinated_first_second_columns_direct_text"
         ):
             return _coordinated_first_second_columns_direct_text_payload(selector)
-        assert source_selected_columns_entry_list_payload is not None
+        if source_selected_columns_entry_list_payload is None:
+            raise AssertionError("invariant violated: source_selected_columns_entry_list_payload is not None")
         return dc_replace(
             source_selected_columns_entry_list_payload,
             attrs={
@@ -3226,7 +3229,8 @@ def _table_row_insert_payload(
             },
         )
     if logical_entry_group_payload:
-        assert source_logical_entry_group_payload is not None
+        if source_logical_entry_group_payload is None:
+            raise AssertionError("invariant violated: source_logical_entry_group_payload is not None")
         return dc_replace(
             source_logical_entry_group_payload,
             attrs={
@@ -3240,7 +3244,8 @@ def _table_row_insert_payload(
         str(selector.get("selector_mode") or "") == "entry_label"
         or str(selector.get("source_payload_mode") or "") == "single_table_row"
     ):
-        assert source_row_payload is not None
+        if source_row_payload is None:
+            raise AssertionError("invariant violated: source_row_payload is not None")
         return dc_replace(
             source_row_payload,
             attrs={

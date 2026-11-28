@@ -26,12 +26,16 @@ The existing baselined leaks (normalize.parse_ops_fallback_heuristic,
 kumotaan_replay, replay_products, effect_lowering, scope, metadata, ...) are
 fenced, not fixed, here. The fixes happen later in the seam-conversion work.
 """
+import functools
 import importlib.util
 import json
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_regex_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_parser_smells.py"
@@ -48,6 +52,12 @@ def _load_inventory_module() -> Any:
 
 
 _INV = _load_inventory_module()
+
+
+@functools.cache
+def _live_state() -> dict[str, Any]:
+    """The full-tree scan, computed once per module and only read by tests."""
+    return _INV.scan_regex_ratchet(_REPO_ROOT)
 
 
 def _load_baseline() -> dict[str, Any]:
@@ -113,7 +123,7 @@ class TestRegexRatchet:
     )
     def test_no_new_unwaived_semantic_regex(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_regex_ratchet(_REPO_ROOT)
+        state = _live_state()
         baseline_counts: dict[str, int] = baseline["unwaived_counts"]
         current_counts: dict[str, int] = state["unwaived_counts"]
 
@@ -147,7 +157,7 @@ class TestRegexRatchet:
         """If any committed count is now achievable lower, the baseline MUST be
         re-committed at the lower value (the ratchet is permanent)."""
         baseline = _load_baseline()
-        state = _INV.scan_regex_ratchet(_REPO_ROOT)
+        state = _live_state()
         baseline_counts: dict[str, int] = baseline["unwaived_counts"]
         current_counts: dict[str, int] = state["unwaived_counts"]
 
@@ -185,7 +195,7 @@ class TestRegexRatchet:
         irnode_to_text/.description) in a scanned file is the highest-severity
         class — the rank-1/2/3/15 sites. Their un-waived count may not grow."""
         baseline = _load_baseline()
-        state = _INV.scan_regex_ratchet(_REPO_ROOT)
+        state = _live_state()
         ceiling = int(baseline["legacy_escape_hatch_unwaived_ceiling"])
         hatches = state["legacy_escape_hatch_unwaived"]
 
@@ -205,7 +215,7 @@ class TestRegexRatchet:
 
     def test_legacy_escape_hatch_waivers_cite_a_rank(self) -> None:
         """A legacy_escape_hatch waiver MUST cite a leak-ledger rank (part d)."""
-        state = _INV.scan_regex_ratchet(_REPO_ROOT)
+        state = _live_state()
         offenders = state["legacy_escape_hatch_waived_without_rank"]
         if offenders:
             lines = "\n".join(
@@ -229,7 +239,7 @@ class TestRegexRatchet:
         an upper bound on the current total (defence in depth over the per-file
         checks above)."""
         baseline = _load_baseline()
-        state = _INV.scan_regex_ratchet(_REPO_ROOT)
+        state = _live_state()
         assert baseline["total_unwaived"] == sum(
             baseline["unwaived_counts"].values()
         ), "Baseline total_unwaived is inconsistent with its per-file counts."

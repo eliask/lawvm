@@ -12,7 +12,7 @@ __all__ = ["repo_root", "resolve_farchive_path"]
 
 
 def repo_root() -> Path:
-    """Repo root derived from this module's location (src/lawvm/core/...)."""
+    """Repo root derived from this module's location (src/lawvm/ingest/...)."""
 
     return Path(__file__).resolve().parents[3]
 
@@ -28,7 +28,8 @@ def resolve_farchive_path(
         1. ``$<explicit_env>`` — explicit file path override (used as-is).
            Defaults to ``LAWVM_FARCHIVE_DB`` (the finlex corpus); callers for
            other corpora pass their own var (e.g. ``LAWVM_HE_FARCHIVE_DB``).
-        2. ``$LAWVM_CANONICAL_DATA_ROOT/data/<name>`` — canonical data checkout.
+        2. ``$LAWVM_CANONICAL_DATA_ROOT/data/<name>`` — canonical data checkout,
+           set by scripts/setup_worktree_links.sh in git worktrees.
         3. ``<repo_root>/data/<name>`` — module-relative repo-root default
            (replaces the historical cwd-relative ``data/<name>``).
 

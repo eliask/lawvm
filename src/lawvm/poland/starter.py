@@ -8,7 +8,7 @@ canonical effect or replay claim.
 
 from collections.abc import Iterable
 
-from jurisdiction_starter.p5_runtime_scaffold import (
+from lawvm.blocked_p5_scaffold import (
     StarterP5RuntimeScaffold,
     StarterP5SourceUnit,
     build_blocked_p5_runtime_scaffold,

@@ -214,7 +214,7 @@ class SourceAccountCheckIssue:
 
 
 def _require_source_account_status_issues_coupling(
-    status: SourceAccountCheckStatus,
+    check_status: SourceAccountCheckStatus,
     issues: tuple[SourceAccountCheckIssue, ...],
 ) -> None:
     """Fail loud when status and the issue bag disagree (pro §6 / checker owner).
@@ -224,23 +224,23 @@ def _require_source_account_status_issues_coupling(
     """
 
     empty = not issues
-    if status is SourceAccountCheckStatus.VERIFIED:
+    if check_status is SourceAccountCheckStatus.VERIFIED:
         if not empty:
             raise SourceAccountCheckerError(
-                f"status {status.value} forbids issues; got {len(issues)}"
+                f"status {check_status.value} forbids issues; got {len(issues)}"
             )
         return
-    if status in {
+    if check_status in {
         SourceAccountCheckStatus.MISMATCH,
         SourceAccountCheckStatus.UNSUPPORTED,
         SourceAccountCheckStatus.UNCHECKABLE,
     }:
         if empty:
             raise SourceAccountCheckerError(
-                f"status {status.value} requires at least one issue"
+                f"status {check_status.value} requires at least one issue"
             )
         return
-    raise SourceAccountCheckerError(f"unknown source-account check status {status!r}")
+    raise SourceAccountCheckerError(f"unknown source-account check status {check_status!r}")
 
 
 @dataclass(frozen=True, slots=True, match_args=False)

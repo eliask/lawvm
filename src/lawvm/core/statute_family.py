@@ -107,7 +107,7 @@ class FamilyMatchStatus(StrEnum):
     UNMATCHED_SUCCESSOR = UNMAPPED_SUCCESSOR
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StatuteFamilySegment:
     """One independently certified statute work in a family projection."""
 
@@ -133,7 +133,7 @@ class StatuteFamilySegment:
             raise FamilyValidationError("segment effective_from must be a date or None")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StatuteFamilyEdge:
     """A witnessed successor edge; this is not an amendment-parent edge."""
 
@@ -211,7 +211,7 @@ class StatuteFamilyEdge:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class StatuteFamily:
     """An explicit chain of independent certified segments."""
 

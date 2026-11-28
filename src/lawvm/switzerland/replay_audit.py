@@ -127,7 +127,7 @@ class CHReplayTargetAgreement:
         observed_target_root: str | None,
         replayed_target_root: str | None,
         comparison_rule_ids: tuple[str, ...] = (),
-    ) -> "CHReplayTargetAgreement":
+    ) -> CHReplayTargetAgreement:
         relation = (
             CHAgreementRelation.EXACT
             if observed_target_root == replayed_target_root

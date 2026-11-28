@@ -144,7 +144,7 @@ def _address_projection(address: LegalAddress) -> dict[str, JsonValue]:
     }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ProvisionEntityId:
     """Intrinsic identity of one provision concept within a legal work."""
 

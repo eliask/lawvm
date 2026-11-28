@@ -364,7 +364,7 @@ def test_archive_correction_projects_raw_manifestation_and_corrected_unit(
 ) -> None:
     from farchive import Farchive
 
-    from lawvm.core.farchive_paths import resolve_farchive_path
+    from lawvm.ingest.farchive_paths import resolve_farchive_path
     from lawvm.core.source_read_result import SourceReadProduced
     from lawvm.finland.corrigendum import apply_amendment_source_corrections
     from lawvm.finland.transparent_store import TransparentCorpusStore

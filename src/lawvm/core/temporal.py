@@ -422,8 +422,8 @@ class TemporalScope:
     """
 
     target_statute: str = ""
-    exact_addresses: tuple["LegalAddress", ...] = ()
-    address_prefixes: tuple["LegalAddress", ...] = ()
+    exact_addresses: tuple[LegalAddress, ...] = ()
+    address_prefixes: tuple[LegalAddress, ...] = ()
     predicates: tuple[JsonValue, ...] = ()
     include_future_descendants: bool = False
 

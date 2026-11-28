@@ -96,6 +96,37 @@ UK_SOURCE_DEFINITION_ENTRY_INTERNAL_SUBSTITUTION_RULE_ID = (
 
 _SOURCE_DEFINITION_ENTRY_QUOTED_TERM = r"[\u201c\"'\u2018](?P<term>[^\u201d\"'\u2019]{1,240})[\u201d\"'\u2019]"
 _SOURCE_DEFINITION_ENTRY_QUOTED_TEXT = r"[\u201c\"'\u2018](?P<text>[^\u201d\"'\u2019]{1,500})[\u201d\"'\u2019]"
+# Pattern sources for the definition-entry recognizers below.  They interpolate
+# only module constants and the fixed predicate vocabulary, so each is composed
+# once at import.
+_SOURCE_DEFINITION_ENTRY_ANCHORED_INSERT_PATTERN = (
+    rf"\bin\s+(?:the\s+)?(?:definition\s+of|entry\s+(?:headed|that\s+begins))\s+"
+    rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+    rf"[^.;]{{0,320}}?\b(?P<direction>before|after)\s+"
+    rf"[\u201c\"'\u2018](?P<anchor>[^\u201d\"'\u2019]{{1,300}})[\u201d\"'\u2019]"
+    rf"[^.;]{{0,100}}?\binsert(?:ed|ion)?\s*[^\u201c\"'\u2018\u2019\u201d]*"
+    rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TEXT}"
+)
+_SOURCE_DEFINITION_ENTRY_PAYLOAD_INSERT_PATTERN = (
+    rf"\b(?P<direction>after|before)\s+(?:the\s+)?entry\s+(?P<entry_form>that\s+begins|headed|for)\s+"
+    rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+    rf".{{0,500}}?\binsert\s*[\u2014\u2013-]\s*(?P<payload>.+?)\s*\.?$"
+)
+_SOURCE_DEFINITION_COMPLETE_SUBSTITUTION_PATTERN = (
+    rf"\bfor\s+(?:the\s+)?definition\s+of\s+"
+    rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+    rf".{{0,260}}?\bsubstitute\s*[\u2014\u2013-]?\s*"
+    rf"(?P<payload>.+?)\s*\.?$"
+)
+_SOURCE_DEFINITION_PAYLOAD_INSERT_PATTERN = (
+    rf"\b(?P<direction>after|before)\s+(?:the\s+)?definition\s+of\s+"
+    rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+    rf".{{0,500}}?\binsert\s*[\u2014\u2013-]?\s*(?P<payload>.+?)\s*\.?$"
+)
+_APPROPRIATE_PLACE_DEFINITION_ENTRY_PATTERN = (
+    r"[\"“][^\"”]{1,160}[\"”]\s*(?:,\s*[^;]{1,180})?\s+"
+    rf"(?:{predicate_substring_regex(with_includes=True)})\b"
+)
 _SOURCE_DEFINITION_ENTRY_TRAILING_CONJUNCTION_RE = compile_classifier_regex(
     r"^(?:[,;]\s*+)?+(?:and|or)$",
     flags=re.I,
@@ -284,12 +315,7 @@ def source_definition_entry_text_fragments(
     # qualifier, when present, is source context; replay still proves the
     # unique named definition entry and anchor before changing text.
     insert_match = re.search(
-        rf"\bin\s+(?:the\s+)?(?:definition\s+of|entry\s+(?:headed|that\s+begins))\s+"
-        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
-        rf"[^.;]{{0,320}}?\b(?P<direction>before|after)\s+"
-        rf"[\u201c\"'\u2018](?P<anchor>[^\u201d\"'\u2019]{{1,300}})[\u201d\"'\u2019]"
-        rf"[^.;]{{0,100}}?\binsert(?:ed|ion)?\s*[^\u201c\"'\u2018\u2019\u201d]*"
-        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TEXT}",
+        _SOURCE_DEFINITION_ENTRY_ANCHORED_INSERT_PATTERN,
         text,
         flags=re.I | re.S,
     )
@@ -343,9 +369,7 @@ def source_definition_entry_text_fragments(
     # qualifier before ``insert``; that qualifier is source context, not part
     # of the inserted payload.
     entry_insert_match = re.search(
-        rf"\b(?P<direction>after|before)\s+(?:the\s+)?entry\s+(?P<entry_form>that\s+begins|headed|for)\s+"
-        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
-        rf".{{0,500}}?\binsert\s*[\u2014\u2013-]\s*(?P<payload>.+?)\s*\.?$",
+        _SOURCE_DEFINITION_ENTRY_PAYLOAD_INSERT_PATTERN,
         text,
         flags=re.I | re.S,
     )
@@ -393,10 +417,7 @@ def source_definition_entry_text_fragments(
     # production: the complete payload owns the replacement entry, while the
     # target still requires replay to prove one live definition preimage.
     complete_substitution_match = re.search(
-        rf"\bfor\s+(?:the\s+)?definition\s+of\s+"
-        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
-        rf".{{0,260}}?\bsubstitute\s*[\u2014\u2013-]?\s*"
-        rf"(?P<payload>.+?)\s*\.?$",
+        _SOURCE_DEFINITION_COMPLETE_SUBSTITUTION_PATTERN,
         text,
         flags=re.I | re.S,
     )
@@ -426,9 +447,7 @@ def source_definition_entry_text_fragments(
     # term/payload boundary.  Keep the production bounded so a neighbouring
     # instruction cannot be absorbed into the payload.
     definition_insert_match = re.search(
-        rf"\b(?P<direction>after|before)\s+(?:the\s+)?definition\s+of\s+"
-        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
-        rf".{{0,500}}?\binsert\s*[\u2014\u2013-]?\s*(?P<payload>.+?)\s*\.?$",
+        _SOURCE_DEFINITION_PAYLOAD_INSERT_PATTERN,
         text,
         flags=re.I | re.S,
     )
@@ -1943,8 +1962,7 @@ def _looks_like_appropriate_place_definition_entry_insert_text(text: str) -> boo
     # one this membership check wants.
     return bool(
         re.search(
-            r"[\"“][^\"”]{1,160}[\"”]\s*(?:,\s*[^;]{1,180})?\s+"
-            rf"(?:{predicate_substring_regex(with_includes=True)})\b",
+            _APPROPRIATE_PLACE_DEFINITION_ENTRY_PATTERN,
             norm,
             flags=re.I,
         )

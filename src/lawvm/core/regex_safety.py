@@ -259,7 +259,12 @@ def _require_sre_walkable(value: _SreArg) -> _SreWalkable:
 
 def _require_sre_token(value: _SreArg) -> _SreToken:
     opcode, argument = _require_pair(value)
-    return (_require_sre_int(opcode), _require_sre_arg(argument))
+    op = _require_sre_int(opcode)
+    # CPython parses the always-failing ``(?!)`` to ``(FAILURE, ())``; the
+    # empty argument tuple is admitted for that opcode only.
+    if op == _sre.FAILURE and type(argument) is tuple and not argument:
+        return (op, ())
+    return (op, _require_sre_arg(argument))
 
 
 def _require_sre_arg(value: _SreArg) -> _SreArg:
@@ -523,14 +528,14 @@ class _FlatLiteralCheck:
     ignore_case: bool
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class And:
     """Plan node: all children must pass."""
 
     parts: tuple["_PlanNode", ...]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Or:
     """Plan node: at least one child must pass."""
 
@@ -615,7 +620,7 @@ def _simplify(node: _PlanNode, *, max_or: int = 12) -> _PlanNode:
             return TRUE
         if len(parts) == 1:
             return parts[0]
-        return And(tuple(parts))
+        return And(parts=tuple(parts))
     if isinstance(node, Or):
         parts = []
         for p in node.parts:
@@ -640,7 +645,7 @@ def _simplify(node: _PlanNode, *, max_or: int = 12) -> _PlanNode:
             return TRUE
         if len(parts) == 1:
             return parts[0]
-        return Or(tuple(parts))
+        return Or(parts=tuple(parts))
     raise TypeError(f"unexpected prefilter node: {node!r}")
 
 
@@ -727,7 +732,7 @@ def build_regex_prefilter(
             flush()
             parts.append(_build_token(op, arg, cur_flags))
         flush()
-        return _simplify(And(tuple(parts)), max_or=max_or)
+        return _simplify(And(parts=tuple(parts)), max_or=max_or)
 
     def _build_token(op: int, arg: _SreArg, cur_flags: int) -> _PlanNode:
         if op == _sre_opcode(_sre.LITERAL):
@@ -738,7 +743,7 @@ def build_regex_prefilter(
         if op == _sre_opcode(_sre.BRANCH):
             _n, branches = _arg_branch(arg)
             return _simplify(
-                Or(tuple(_build_seq(b, cur_flags) for b in branches)),
+                Or(parts=tuple(_build_seq(b, cur_flags) for b in branches)),
                 max_or=max_or,
             )
         if op in repeat_ops:
@@ -754,7 +759,7 @@ def build_regex_prefilter(
             _g, yes_b, no_b = _arg_groupref_exists(arg)
             branches = [_build_seq(yes_b, cur_flags)]
             branches.append(TRUE if no_b is None else _build_seq(no_b, cur_flags))
-            return _simplify(Or(tuple(branches)), max_or=max_or)
+            return _simplify(Or(parts=tuple(branches)), max_or=max_or)
         return TRUE  # character classes, categories, dot, anchors, group refs
 
     plan = _simplify(_build_seq(tree, tree.state.flags), max_or=max_or)
@@ -1183,11 +1188,11 @@ def compile_classifier_regex(
         return rx
     plan = build_regex_prefilter(pattern, flags)
     if explicit_parts:
-        explicit_plan: _PlanNode = _simplify(And(tuple(explicit_parts)))
+        explicit_plan: _PlanNode = _simplify(And(parts=tuple(explicit_parts)))
         if plan is None:
             plan = explicit_plan
         else:
-            plan = _simplify(And((plan, explicit_plan)))
+            plan = _simplify(And(parts=(plan, explicit_plan)))
     if plan is None:
         return rx
     stats = _PREFILTER_TELEMETRY.setdefault(classifier_id, RegexPrefilterStats())

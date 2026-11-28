@@ -495,7 +495,7 @@ class _VerbSpan:
     """
 
     action: str
-    section_targets: tuple["_SectionTarget", ...]
+    section_targets: tuple[_SectionTarget, ...]
     chapter_targets: tuple[str, ...]
     finer_section_hosts: tuple[str, ...]
     text: str

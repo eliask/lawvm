@@ -580,7 +580,7 @@ def _store_members(
     max_members: int = 10_000,
     max_total_uncompressed_bytes: int = 512 * 1024 * 1024,
     max_member_bytes: int = 128 * 1024 * 1024,
-    member_records: list["JapanAttachmentMember"] | None = None,
+    member_records: list[JapanAttachmentMember] | None = None,
 ) -> list[str]:
     names: list[str] = []
     with zipfile.ZipFile(io.BytesIO(raw)) as zf:

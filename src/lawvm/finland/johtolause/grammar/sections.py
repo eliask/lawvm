@@ -259,7 +259,8 @@ def _read(scan: _Scan, parser) -> Token | None:
     """Run a single-token combinator at the scanner's position; advance on hit."""
     r = parser(scan.cur)
     if r.ok:
-        assert r.next is not None
+        if r.next is None:
+            raise AssertionError("invariant violated: r.next is not None")
         scan.cur = r.next
         return r.unwrap()
     return None
@@ -480,7 +481,7 @@ def _chapter_ctx(scan: _Scan) -> str | None:
 # ---------------------------------------------------------------------------
 
 
-def _same_item_alakohta_continuation(scan: _Scan, subs: list["SubRef"]) -> list["SubRef"] | None:
+def _same_item_alakohta_continuation(scan: _Scan, subs: list[SubRef]) -> list[SubRef] | None:
     """Parse ``ja i alakohta`` as a sibling under the previous item target."""
     parent = next((sr for sr in reversed(subs) if sr.item), None)
     if parent is None:

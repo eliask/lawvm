@@ -187,7 +187,7 @@ class FinlandSourceStructuralAnchor:
         node: IRNode,
         *,
         address_path: tuple[tuple[str, str], ...],
-    ) -> "FinlandSourceStructuralAnchor":
+    ) -> FinlandSourceStructuralAnchor:
         if type(node) is not IRNode:
             raise TypeError("node must be exactly IRNode")
         digest = structural_subtree_hash(node)
@@ -515,7 +515,7 @@ class FinlandSourcePhysicalOccurrenceProfile:
         target_labels: tuple[str, ...],
         occurrence_discriminators: tuple[tuple[str, str], ...],
         scope_rule_id: str = FINLAND_SOURCE_DEFAULT_SCOPE_RULE_ID,
-    ) -> "FinlandSourcePhysicalOccurrenceProfileValidation":
+    ) -> FinlandSourcePhysicalOccurrenceProfileValidation:
         """Classify untrusted profile input without swallowing unrelated errors."""
 
         try:
@@ -1611,10 +1611,13 @@ def build_finland_source_formula_occurrence(
             source_witness_record_leaf_hash=binding.record_leaf_hash,
             coordinate_observation_root=coordinate_root,
         )
-    assert type(raw_bytes) is bytes
-    assert coordinate_observation.provenance is not None
+    if type(raw_bytes) is not bytes:
+        raise AssertionError("invariant violated: type(raw_bytes) is bytes")
+    if coordinate_observation.provenance is None:
+        raise AssertionError("invariant violated: coordinate_observation.provenance is not None")
     expression_span = coordinate_observation.provenance.expression_source_byte_span_contiguous
-    assert expression_span is not None
+    if expression_span is None:
+        raise AssertionError("invariant violated: expression_span is not None")
     start, end = expression_span
     if end > len(raw_bytes):
         failure = _FormulaFailure(

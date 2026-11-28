@@ -262,7 +262,7 @@ class FinlandPlannedExactSectionReplaceSubject:
         checked_handoff: FinlandCheckedCompiledExactSectionReplace,
         plan_member: FinlandActualEnactedFixedDatePlanMember,
         compiled_occurrence: FinlandCompiledExactSectionReplaceOccurrence,
-    ) -> "FinlandPlannedExactSectionReplaceSubject":
+    ) -> FinlandPlannedExactSectionReplaceSubject:
         """Build from the exact locally checked plan and W2A handoff bodies."""
 
         from lawvm.finland.actual_enacted_fixed_date_plan import Produced

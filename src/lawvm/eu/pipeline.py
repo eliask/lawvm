@@ -612,7 +612,8 @@ def apply_eu_ops(
                 disposition = EU_TOTALIZATION_TABLE.lookup(
                     structural, FailureClass.TARGET_ABSENT
                 )
-                assert isinstance(disposition, Reject)
+                if not isinstance(disposition, Reject):
+                    raise AssertionError("invariant violated: isinstance(disposition, Reject)")
                 _append_eu_replay_adjudication(
                     adjudications_out,
                     kind=disposition.code,
@@ -671,7 +672,8 @@ def apply_eu_ops(
                 disposition = EU_TOTALIZATION_TABLE.lookup(
                     StructuralAction.REPLACE, FailureClass.PAYLOAD_MISSING
                 )
-                assert isinstance(disposition, Reject)
+                if not isinstance(disposition, Reject):
+                    raise AssertionError("invariant violated: isinstance(disposition, Reject)")
                 _append_eu_replay_adjudication(
                     adjudications_out,
                     kind=disposition.code,
@@ -700,7 +702,8 @@ def apply_eu_ops(
                 disposition = EU_TOTALIZATION_TABLE.lookup(
                     StructuralAction.REPLACE, FailureClass.TARGET_ABSENT
                 )
-                assert isinstance(disposition, Reject)
+                if not isinstance(disposition, Reject):
+                    raise AssertionError("invariant violated: isinstance(disposition, Reject)")
                 _append_eu_replay_adjudication(
                     adjudications_out,
                     kind=disposition.code,
@@ -731,7 +734,8 @@ def apply_eu_ops(
                 disposition = EU_TOTALIZATION_TABLE.lookup(
                     StructuralAction.REPEAL, FailureClass.TARGET_ABSENT
                 )
-                assert isinstance(disposition, Reject)
+                if not isinstance(disposition, Reject):
+                    raise AssertionError("invariant violated: isinstance(disposition, Reject)")
                 _append_eu_replay_adjudication(
                     adjudications_out,
                     kind=disposition.code,
@@ -756,7 +760,8 @@ def apply_eu_ops(
                 disposition = EU_TOTALIZATION_TABLE.lookup(
                     StructuralAction.INSERT, FailureClass.PAYLOAD_MISSING
                 )
-                assert isinstance(disposition, Reject)
+                if not isinstance(disposition, Reject):
+                    raise AssertionError("invariant violated: isinstance(disposition, Reject)")
                 _append_eu_replay_adjudication(
                     adjudications_out,
                     kind=disposition.code,
@@ -793,7 +798,8 @@ def apply_eu_ops(
                         disposition = EU_TOTALIZATION_TABLE.lookup(
                             StructuralAction.INSERT, FailureClass.PARENT_SCOPE_UNRESOLVED
                         )
-                        assert isinstance(disposition, Reject)
+                        if not isinstance(disposition, Reject):
+                            raise AssertionError("invariant violated: isinstance(disposition, Reject)")
                         _append_eu_replay_adjudication(
                             adjudications_out,
                             kind=disposition.code,
@@ -819,7 +825,8 @@ def apply_eu_ops(
                     disposition = EU_TOTALIZATION_TABLE.lookup(
                         StructuralAction.INSERT, FailureClass.PARENT_UNRESOLVED
                     )
-                    assert isinstance(disposition, Reject)
+                    if not isinstance(disposition, Reject):
+                        raise AssertionError("invariant violated: isinstance(disposition, Reject)")
                     _append_eu_replay_adjudication(
                         adjudications_out,
                         kind=disposition.code,
@@ -864,7 +871,8 @@ def apply_eu_ops(
             disposition = EU_TOTALIZATION_TABLE.lookup(
                 StructuralAction.META, FailureClass.UNSUPPORTED_ACTION
             )
-            assert isinstance(disposition, Reject)
+            if not isinstance(disposition, Reject):
+                raise AssertionError("invariant violated: isinstance(disposition, Reject)")
             _append_eu_replay_adjudication(
                 adjudications_out,
                 kind=disposition.code,
@@ -880,7 +888,8 @@ def apply_eu_ops(
             disposition = EU_TOTALIZATION_TABLE.lookup(
                 StructuralAction.META, FailureClass.UNKNOWN_ACTION
             )
-            assert isinstance(disposition, Reject)
+            if not isinstance(disposition, Reject):
+                raise AssertionError("invariant violated: isinstance(disposition, Reject)")
             _append_eu_replay_adjudication(
                 adjudications_out,
                 kind=disposition.code,
@@ -896,7 +905,8 @@ def apply_eu_ops(
             disposition = EU_TOTALIZATION_TABLE.lookup(
                 StructuralAction.META, FailureClass.UNKNOWN_ACTION
             )
-            assert isinstance(disposition, Reject)
+            if not isinstance(disposition, Reject):
+                raise AssertionError("invariant violated: isinstance(disposition, Reject)")
             _append_eu_replay_adjudication(
                 adjudications_out,
                 kind=disposition.code,
@@ -1041,9 +1051,9 @@ class EUApplyResult:
 
     statute: IRStatute
     filter_result: "FilterResult[LegalOperation]"
-    conservation_report: "FilterConservationReport"
+    conservation_report: FilterConservationReport
     bound_targets: Mapping[str, LegalAddress]
-    write_receipts: tuple["WriteReceipt", ...] = ()
+    write_receipts: tuple[WriteReceipt, ...] = ()
 
     def __post_init__(self) -> None:
         assert_filter_conservation_report_matches_result(
@@ -1051,7 +1061,7 @@ class EUApplyResult:
         )
 
     @property
-    def applied_ops(self) -> tuple["LegalOperation", ...]:
+    def applied_ops(self) -> tuple[LegalOperation, ...]:
         return self.filter_result.accepted_items
 
     @property
@@ -1061,7 +1071,7 @@ class EUApplyResult:
 
 def apply_eu_ops_conserved(
     base: IRStatute,
-    ops: list[LegalOperation] | tuple["LegalOperation", ...],
+    ops: list[LegalOperation] | tuple[LegalOperation, ...],
     *,
     adjudications_out: list[CompileAdjudication] | None = None,
     emit_receipts: bool = False,

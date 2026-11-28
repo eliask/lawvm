@@ -1183,7 +1183,8 @@ def build_se_source_history_versions(
             continue
 
         transition = version.transition
-        assert transition is not None
+        if transition is None:
+            raise AssertionError("invariant violated: transition is not None")
         if (
             transition.kind is SESourceHistoryTransitionKind.KEEPER_REPUBLICATION
             and previous_manifestation.manifestation_id == manifestation.manifestation_id

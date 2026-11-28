@@ -167,7 +167,7 @@ def test_invariant_set_root_is_deterministic_and_membership_sensitive():
     s1 = v0_invariant_set()
     s2 = v0_invariant_set()
     assert s1.invariant_set_root == s2.invariant_set_root
-    dropped = InvariantSet(V0_INVARIANTS[:-1])
+    dropped = InvariantSet(invariants=V0_INVARIANTS[:-1])
     assert dropped.invariant_set_root != s1.invariant_set_root
 
 
@@ -262,6 +262,6 @@ def test_forbidden_bucket_would_fail_the_gate_if_used():
         owner="nobody",
         bucket="implicit_convention",
     )
-    polluted = InvariantSet((*V0_INVARIANTS, bad))
+    polluted = InvariantSet(invariants=(*V0_INVARIANTS, bad))
     assert polluted.forbidden == (bad,)
     assert not bad.is_allowed and bad.is_forbidden

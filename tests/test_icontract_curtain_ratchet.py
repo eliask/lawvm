@@ -7,6 +7,7 @@ Baseline: ``tests/data/icontract_curtain_baseline.json`` (shrink-only banked
 sites; hard-zero for parse failures and unknown kinds; target empty baseline).
 """
 
+import functools
 import argparse
 import json
 from pathlib import Path
@@ -24,8 +25,19 @@ from scripts.inventory_icontract_usage import (
     load_baseline,
     scan_source,
 )
+import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_icontract_curtain_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@functools.cache
+def _cached_build_icontract_report(repo_root: Path):
+    """Run the full-tree scan once per test module."""
+    return build_icontract_report(repo_root)
+
 _BASELINE_PATH = _REPO_ROOT / "tests/data/icontract_curtain_baseline.json"
 _SAMPLE = "src/lawvm/core/phase_result.py"
 
@@ -40,7 +52,7 @@ class TestIcontractCurtainScanIntegrity:
 
 class TestIcontractCurtainRatchet:
     def test_no_hard_zero_residuals(self) -> None:
-        report = build_icontract_report(_REPO_ROOT)
+        report = _cached_build_icontract_report(_REPO_ROOT)
         hard = hard_zero_residuals(report)
         assert hard == [], (
             "Hard-zero icontract residuals (parse_failure/unknown_kind) must be "
@@ -57,7 +69,7 @@ class TestIcontractCurtainRatchet:
         assert report["hit_count"] == 0
 
     def test_baseline_only_shrinks(self) -> None:
-        report = build_icontract_report(_REPO_ROOT)
+        report = _cached_build_icontract_report(_REPO_ROOT)
         baseline = cast(dict[str, Any], load_baseline(_BASELINE_PATH))
         current = bankable_site_keys(report)
         banked = {str(item) for item in baseline.get("banked_sites", [])}
@@ -127,7 +139,7 @@ class TestIcontractCurtainShardOwnership:
 
 
 def _update_baseline() -> None:
-    report = build_icontract_report(_REPO_ROOT)
+    report = _cached_build_icontract_report(_REPO_ROOT)
     if hard_zero_residuals(report):
         raise SystemExit(
             f"Refusing to bank hard-zero residuals: {hard_zero_residuals(report)}"

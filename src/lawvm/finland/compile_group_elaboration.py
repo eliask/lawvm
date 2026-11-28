@@ -562,7 +562,7 @@ def _payload_normalization_observation_rows(
 
 def _capture_subsection_replace_preparation(
     *,
-    request: "ElaborateGroupRequest",
+    request: ElaborateGroupRequest,
     raw_muutos_ir: IRNode | None,
     expanded_muutos_ir: IRNode | None,
     slot_assignment: object | None,

@@ -260,7 +260,7 @@ tests_dir = [
 ]
 also_copy = ["conftest.py", "data/"]
 # Disable xdist — mutmut handles parallelism itself.
-# Override addopts to prevent pyproject.toml's "-n 4 --tb=short" from conflicting.
+# Override addopts to prevent pyproject.toml's "-n 4 --dist loadgroup --tb=short" from conflicting.
 pytest_add_cli_args = ["-o", "addopts=", "-p", "no:xdist", "--tb=line"]
 
 [tool.pytest.ini_options]
@@ -274,7 +274,10 @@ pytest_add_cli_args = ["-o", "addopts=", "-p", "no:xdist", "--tb=line"]
 # test_fi_citation_routing.py distributing its skip evaluations across workers.
 # For targeted runs (uv run pytest tests/ -k "...") the speedup is ~1.5-2x.
 # Override with -n 0 (or -p no:xdist) to disable: uv run pytest -n 0 tests/
-addopts = "-n 4 --tb=short"
+# --dist loadgroup keeps each `xdist_group`-marked module on one worker (the
+# whole-tree ratchet modules cache one scan per module); unmarked tests are
+# distributed exactly as with the default load mode.
+addopts = "-n 4 --dist loadgroup --tb=short"
 # Keep pytest collection out of subprojects/ (process-isolated services with
 # their own pyprojects + heavy deps main CI never installs; their tests run
 # via `uv run --project subprojects/<name> pytest`). The other entries restate
@@ -287,6 +290,7 @@ markers = [
     "slow: marks tests as slow (full gold corpus, 404 captures). Run with: pytest -m slow",
     "network: marks tests that require live HTTP access. Run with: pytest -m network",
     "consumer_contract: marks corpus-backed downstream consumer contract tests for stable public seams",
+    "xdist_group(name): pytest-xdist loadgroup key; keeps a whole-tree ratchet module on one worker (registered so -p no:xdist runs do not warn)",
 ]
 filterwarnings = [
     # ortools 9.15 cp_model.py uses ~False and ~True as integer sentinels (-1, -2).

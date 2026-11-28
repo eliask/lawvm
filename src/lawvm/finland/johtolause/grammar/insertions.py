@@ -122,7 +122,7 @@ class ParsedInsertion:
     """
 
     span: Span
-    nodes: tuple["InsNode", ...]
+    nodes: tuple[InsNode, ...]
 
 
 @dataclass(frozen=True, slots=True)

@@ -12,6 +12,7 @@ from enum import StrEnum
 from collections.abc import Mapping
 
 from lawvm.core.certificate_hashing import leaf_hash
+from lawvm.core.execution_authorization import AssessmentVerdict
 from lawvm.core.evidence_kernel import AuthorizationResult
 from lawvm.core.frontier_work_item import FrontierWorkItem
 from lawvm.core.manual_claims.native import manual_claim_lifecycle_status
@@ -394,7 +395,7 @@ def _verify_required_effect_influence_discharge(
         claim_kind=assertion.kind,
         frontier_ref=frontier_ref,
     )
-    if evaluation.effect_execution_authorization is not True:
+    if evaluation.assessment_verdict is not AssessmentVerdict.SATISFIED:
         return refuse(
             InfluenceDischargeRefusalCode.GATE,
             f"phase gate refused: {evaluation.reason_code}",

@@ -243,7 +243,7 @@ def _load_known_missing_sources() -> frozenset[str]:
     ]
     for p in candidates:
         if p.exists():
-            return frozenset(line.strip() for line in p.read_text().splitlines() if line.strip())
+            return frozenset(line.strip() for line in p.read_text(encoding="utf-8").splitlines() if line.strip())
     return frozenset()
 
 
@@ -1661,8 +1661,8 @@ class TransparentCorpusStore(CorpusStore):
                 def _compute_html_section_count(
                     year: str = year,
                     num: str = num,
-                    html_cache_path: "str | Path | None" = html_cache_path,
-                ) -> "int | None":
+                    html_cache_path: str | Path | None = html_cache_path,
+                ) -> int | None:
                     from lawvm.finland.finlex_html import html_section_count as _hsc
                     return _hsc(year, num, cache_path=html_cache_path)
 

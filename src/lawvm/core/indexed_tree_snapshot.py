@@ -55,7 +55,7 @@ class SnapshotEntry:
             raise ValueError("SnapshotEntry.label_ordinal must be >= 1")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SnapshotLookup:
     """Typed result of an exact snapshot lookup."""
 
@@ -84,10 +84,10 @@ class SnapshotLookup:
 
         values = tuple(candidates)
         if not values:
-            return SnapshotLookup("missing")
+            return SnapshotLookup(status="missing")
         if len(values) == 1:
-            return SnapshotLookup("unique", values)
-        return SnapshotLookup("ambiguous", values)
+            return SnapshotLookup(status="unique", candidates=values)
+        return SnapshotLookup(status="ambiguous", candidates=values)
 
     @property
     def entry(self) -> SnapshotEntry:
@@ -658,7 +658,7 @@ class IndexedTreeSnapshot:
         # A caller carrying a facet must use the facet-aware owner rather than
         # having this index silently discard that semantic dimension.
         if address.root != self.root_selector or address.special is not None:
-            return SnapshotLookup("missing")
+            return SnapshotLookup(status="missing")
         candidates = self.by_path[address.path] if address.path in self.by_path else ()
         if not address.ordinals:
             return SnapshotLookup.from_candidates(candidates)
@@ -725,7 +725,7 @@ class IndexedTreeSnapshot:
         entry = self.lookup(address).entry
         return self.subtree_node_counts[entry.address]
 
-    def refreshed(self, root: IRNode) -> "IndexedTreeSnapshot":  # pep649-forward-ref: runtime-name / icontract
+    def refreshed(self, root: IRNode) -> IndexedTreeSnapshot:
         """Build a new snapshot for a new immutable root.
 
         This intentionally rebuilds in v1.  It is the reference/shadow path for

@@ -1090,7 +1090,7 @@ class IncumbentOperationPlanningInput:
 
     info: TimelinePlanOperation
     original_operation: LegalOperation
-    selection_row: "TemporalOperationSelectionRow | None"  # pep649-forward-ref: temporal/occurrence/planner import cycle
+    selection_row: TemporalOperationSelectionRow | None
     normalized_target: LegalAddress
     present_after_seed: bool
 
@@ -1100,7 +1100,7 @@ class IncumbentOperationDecision:
     """One original input's actual temporal and dependency decision."""
 
     info: TimelinePlanOperation
-    selection_row: "TemporalOperationSelectionRow | None"  # pep649-forward-ref: temporal/occurrence/planner import cycle
+    selection_row: TemporalOperationSelectionRow | None
     dependency: TimelinePlanDependency
     producer_commitment: IncumbentTargetVersionCommitment | None
 

@@ -7,6 +7,7 @@ ordinary source compiler.  It is deliberately separate from the one-section
 insertion claim so action-family intent cannot be silently rewritten.
 """
 
+import functools
 import hashlib
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -248,6 +249,18 @@ def _target_section_labels(claim: HistoricalSourceChainSubstitutionClaim) -> tup
     return tuple(labels)
 
 
+@functools.lru_cache(maxsize=256)
+def _schedule_link_pattern(schedule_number: str) -> re.Pattern[str]:
+    """Compile the ``set out in Schedule N`` citation matcher once per schedule number."""
+    return compile_classifier_regex(
+        rf"\b(?:set\s+out\s+in|contained\s+in|specified\s+in)\s+"
+        rf"schedule\s*{re.escape(schedule_number)}\b",
+        re.I,
+        classifier_id="uk_legislation.historical_source_chain_substitution_claim.schedule_link_pattern",
+        enable_prefilter=False,
+    )
+
+
 def validate_historical_source_chain_substitution_claim(
     claim: HistoricalSourceChainSubstitutionClaim,
     *,
@@ -348,12 +361,7 @@ def validate_historical_source_chain_substitution_claim(
                 **base,
             )
         schedule_number = payload_ref_match.group(1)
-        schedule_link = re.search(
-            rf"\b(?:set\s+out\s+in|contained\s+in|specified\s+in)\s+"
-            rf"schedule\s*{re.escape(schedule_number)}\b",
-            instruction_text,
-            re.I,
-        )
+        schedule_link = _schedule_link_pattern(schedule_number).search(instruction_text)
         if schedule_link is None:
             return HistoricalSourceChainSubstitutionValidation(
                 validated=False,

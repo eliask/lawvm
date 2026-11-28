@@ -285,7 +285,8 @@ def _phase_a_exact[T](
     if type(value) is not exact_type:
         failures.append(field_path)
         return None
-    assert isinstance(value, exact_type)
+    if not isinstance(value, exact_type):
+        raise AssertionError("invariant violated: isinstance(value, exact_type)")
     return value
 
 
@@ -1216,7 +1217,8 @@ _REASONS_BY_PROPOSITION = {
     FinlandActualEnactedFixedDateClosureProposition.CLAIMED_FACT_POPULATION_ROOT: frozenset({FinlandActualEnactedFixedDateClosureReason.FACT_POPULATION_CURRENT, FinlandActualEnactedFixedDateClosureReason.STALE_FACT_POPULATION_ROOT, FinlandActualEnactedFixedDateClosureReason.FACT_POPULATION_WRONG_BOUNDARY_SPECIES}),
 }
 _PROPOSITION_BY_REASON = {reason: proposition for proposition, reasons in dict.items(_REASONS_BY_PROPOSITION) for reason in reasons}
-assert len(_PROPOSITION_BY_REASON) == sum(map(len, dict.values(_REASONS_BY_PROPOSITION))) and set(_PROPOSITION_BY_REASON) == set(FinlandActualEnactedFixedDateClosureReason)
+if not (len(_PROPOSITION_BY_REASON) == sum(map(len, dict.values(_REASONS_BY_PROPOSITION))) and set(_PROPOSITION_BY_REASON) == set(FinlandActualEnactedFixedDateClosureReason)):
+    raise AssertionError("invariant violated: len(_PROPOSITION_BY_REASON) == sum(map(len, dict.values(_REASONS_BY_PROPOSITION))) and set(_PROPOSITION_BY_REASON) == set(FinlandActualEnactedFixedDateClosureReason)")
 
 _LAW_WIDE_DATE_PRESENCE_REASON_ALLOWED = {
     (False, FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES): False,
@@ -1303,7 +1305,8 @@ _TERMINAL_CATEGORY_BY_REASON |= {
     **{reason: "success" for reason in _SUCCESS_REASONS},
     FinlandActualEnactedFixedDateClosureReason.EXTRA_FACT: "residual_only",
 }
-assert set(_TERMINAL_CATEGORY_BY_REASON) == set(FinlandActualEnactedFixedDateClosureReason)
+if not (set(_TERMINAL_CATEGORY_BY_REASON) == set(FinlandActualEnactedFixedDateClosureReason)):
+    raise AssertionError("invariant violated: set(_TERMINAL_CATEGORY_BY_REASON) == set(FinlandActualEnactedFixedDateClosureReason)")
 
 _POPULATION_PROPOSITIONS = frozenset({FinlandActualEnactedFixedDateClosureProposition.W2A_CHECKED_BINDING, FinlandActualEnactedFixedDateClosureProposition.SELECTED_PLAN_PROFILE, FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY, FinlandActualEnactedFixedDateClosureProposition.CLAIMED_FACT_POPULATION_ROOT})
 _NOT_EVALUATED_REASON_BY_PROPOSITION = {

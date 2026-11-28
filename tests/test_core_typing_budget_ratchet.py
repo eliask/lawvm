@@ -13,6 +13,7 @@ Baseline: ``tests/data/core_typing_budget_ratchet_baseline.json``.
 """
 
 import ast
+import functools
 import json
 from collections import Counter
 from pathlib import Path
@@ -31,6 +32,9 @@ from tests.typed_projection_exception_account import (
     select_local_projection_identities,
     stable_carrier_fingerprint,
 )
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_core_typing_budget_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = "tests/data/core_typing_budget_ratchet_baseline.json"
@@ -130,10 +134,16 @@ def _typing_any_or_object_hits(
     return tuple(hits)
 
 
+@functools.cache
+def _live_budget() -> dict[str, dict[str, int]]:
+    """Live-tree feature budget, computed once per module and only read."""
+    return scan_core_feature_budget(_REPO_ROOT)
+
+
 def _reconciled_typing_any_or_object_counts() -> dict[str, int]:
     """Apply only the registry's six exact adapter identities to raw counts."""
 
-    current = scan_core_feature_budget(_REPO_ROOT)["typing_any_or_object"]
+    current = _live_budget()["typing_any_or_object"]
     reconciled = dict(current)
     relative_path = "src/lawvm/core/projection_rows.py"
     raw_hits = _typing_any_or_object_hits(
@@ -178,8 +188,9 @@ def _baseline_counts(baseline: dict[str, object], counts_key: str) -> dict[str, 
     return {str(k): int(v) for k, v in counts.items() if isinstance(v, int)}
 
 
+@functools.cache
 def _current_counts() -> dict[str, dict[str, int]]:
-    counts = scan_core_feature_budget(_REPO_ROOT)
+    counts = dict(_live_budget())
     counts["typing_any_or_object"] = _reconciled_typing_any_or_object_counts()
     return counts
 

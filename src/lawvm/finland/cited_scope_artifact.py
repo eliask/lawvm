@@ -236,7 +236,7 @@ class CitedScopeTopologyDigest:
         ],
         *,
         provision_index: ProvisionIndex,
-    ) -> "CitedScopeTopologyDigest":
+    ) -> CitedScopeTopologyDigest:
         return cls(
             digest=cited_scope_topology_digest_from_entries(entries),
             provision_index_identity=id(provision_index),
@@ -300,7 +300,7 @@ class CitedScopeFact:
         }
 
     @classmethod
-    def from_wire(cls, row: Mapping[str, object]) -> "CitedScopeFact":
+    def from_wire(cls, row: Mapping[str, object]) -> CitedScopeFact:
         """Decode one strict fact row without inventing missing fields."""
 
         if not isinstance(row, dict) or set(row) != {
@@ -533,7 +533,7 @@ class CitedVersionScopeArtifact:
         )
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "CitedVersionScopeArtifact":
+    def from_bytes(cls, raw: bytes) -> CitedVersionScopeArtifact:
         """Decode and verify one canonical detached artifact."""
 
         if type(raw) is not bytes:
@@ -606,7 +606,7 @@ class CitedVersionScopeArtifact:
         reason: str,
         facts: Iterable[CitedScopeFact] = (),
         blocked_sections: Iterable[str] = (),
-    ) -> "CitedVersionScopeArtifact":
+    ) -> CitedVersionScopeArtifact:
         return cls(
             cited_id=cited_id,
             source_sha256=_source_digest(source_bytes),
@@ -622,7 +622,7 @@ class CitedVersionScopeArtifact:
         cited_id: str,
         source_bytes: bytes | None,
         operations: Iterable[AmendmentOp],
-    ) -> "CitedVersionScopeArtifact":
+    ) -> CitedVersionScopeArtifact:
         """Build a conservative artifact from canonical typed operation targets.
 
         A whole-section insert is intentionally declined: its chapter can be
@@ -716,7 +716,7 @@ class CitedVersionScopeArtifact:
         source_bytes: bytes | None,
         operations: Iterable[LegalOperation],
         body_chapter_scopes: Mapping[tuple[str, str | None], str] | None = None,
-    ) -> "CitedVersionScopeArtifact":
+    ) -> CitedVersionScopeArtifact:
         """Build the same conservative artifact directly at the typed LO waist.
 
         The cited-scope query consumes parser-owned ``LegalOperation`` values;
@@ -742,7 +742,7 @@ class CitedVersionScopeArtifact:
         blocked_sections: set[str] = set()
         partial_reason: str | None = None
 
-        def _decline(reason: str) -> "CitedVersionScopeArtifact":
+        def _decline(reason: str) -> CitedVersionScopeArtifact:
             return cls._declined(
                 cited_id=cited_id,
                 source_bytes=source_bytes,
@@ -984,7 +984,7 @@ class CitedScopeDependencyCertificate:
         return hashlib.sha256(self.canonical_bytes()).hexdigest()
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "CitedScopeDependencyCertificate":
+    def from_bytes(cls, raw: bytes) -> CitedScopeDependencyCertificate:
         if type(raw) is not bytes:
             raise TypeError("CitedScopeDependencyCertificate.from_bytes expects bytes")
         try:
@@ -1154,7 +1154,7 @@ class CitedScopeProjection:
         }
 
     @classmethod
-    def from_wire(cls, row: Mapping[str, object]) -> "CitedScopeProjection":
+    def from_wire(cls, row: Mapping[str, object]) -> CitedScopeProjection:
         if not isinstance(row, dict) or set(row) != {
             "schema",
             "status",
@@ -1286,7 +1286,7 @@ class CitedScopeQueryRow:
         }
 
     @classmethod
-    def from_wire(cls, row: Mapping[str, object]) -> "CitedScopeQueryRow":
+    def from_wire(cls, row: Mapping[str, object]) -> CitedScopeQueryRow:
         if not isinstance(row, dict) or set(row) != {
             "schema",
             "section",
@@ -1403,7 +1403,7 @@ class CitedScopeQueryBatch:
         }
 
     @classmethod
-    def from_wire(cls, row: Mapping[str, object]) -> "CitedScopeQueryBatch":
+    def from_wire(cls, row: Mapping[str, object]) -> CitedScopeQueryBatch:
         if not isinstance(row, dict) or set(row) != {
             "schema",
             "cited_id",
@@ -1455,7 +1455,7 @@ class CitedScopeQueryBatch:
         artifact: CitedVersionScopeArtifact,
         projection: CitedScopeProjection,
         requested_sections: Iterable[str],
-    ) -> "CitedScopeQueryBatch":
+    ) -> CitedScopeQueryBatch:
         """Attach exact subject-coverage rows to an existing projection.
 
         This method intentionally consumes, rather than re-runs, the
@@ -1536,19 +1536,19 @@ class CitedScopeQueryBatch:
                 "conflict" in lowered_reason
                 or "conflicts" in lowered_reason
             ):
-                status: ScopeQueryStatus = "conflicting"
+                query_status: ScopeQueryStatus = "conflicting"
             elif projection.status == "declined" and (
                 "missing" in lowered_reason
                 or "ambiguous" in lowered_reason
                 or "chapter path" in lowered_reason
             ):
-                status = "ambiguous"
+                query_status = "ambiguous"
             else:
-                status = "blocked"
+                query_status = "blocked"
             rows.append(
                 CitedScopeQueryRow(
                     section=section,
-                    status=status,
+                    status=query_status,
                     reason=reason or "cited scope query is blocked by artifact residuals",
                 )
             )
@@ -1630,7 +1630,7 @@ class CitedScopeSourceAccountResidual:
         source_bytes: bytes,
         reason_code: str,
         error: Exception,
-    ) -> "CitedScopeSourceAccountResidual":
+    ) -> CitedScopeSourceAccountResidual:
         if type(source_bytes) is not bytes:
             raise TypeError("source-account residual source_bytes must be bytes")
         return cls(
@@ -1655,7 +1655,7 @@ class CitedScopeSourceAccountResidual:
         return _canonical_json(self.to_wire())
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "CitedScopeSourceAccountResidual":
+    def from_bytes(cls, raw: bytes) -> CitedScopeSourceAccountResidual:
         if type(raw) is not bytes:
             raise TypeError("CitedScopeSourceAccountResidual.from_bytes expects bytes")
         try:
@@ -1833,7 +1833,7 @@ class CitedScopeSourceAccount:
         phase_surface_projection: Mapping[str, object] | None,
         totality_status: str,
         complete: bool,
-    ) -> "CitedScopeSourceAccount":
+    ) -> CitedScopeSourceAccount:
         if type(source_bytes) is not bytes:
             raise TypeError("cited scope source account source_bytes must be bytes")
 
@@ -1927,7 +1927,7 @@ class CitedScopeSourceAccount:
         return _canonical_json(self.to_wire())
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "CitedScopeSourceAccount":
+    def from_bytes(cls, raw: bytes) -> CitedScopeSourceAccount:
         if type(raw) is not bytes:
             raise TypeError("CitedScopeSourceAccount.from_bytes expects bytes")
         try:
@@ -2085,7 +2085,7 @@ class CitedScopeQueryProduct:
         return _canonical_json(self.to_wire())
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "CitedScopeQueryProduct":
+    def from_bytes(cls, raw: bytes) -> CitedScopeQueryProduct:
         if type(raw) is not bytes:
             raise TypeError("CitedScopeQueryProduct.from_bytes expects bytes")
         try:

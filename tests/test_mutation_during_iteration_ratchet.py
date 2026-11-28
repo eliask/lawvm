@@ -8,6 +8,7 @@ Hard-zero exact-name ``for`` + same-container mutation on semantic cone
 non-hits. Tools profile is observation-only (not hard-zero).
 """
 
+import functools
 import subprocess
 import sys
 from pathlib import Path
@@ -20,11 +21,26 @@ from scripts.inventory_mutation_during_iteration import (
     hard_zero_hits,
     hard_zero_residuals,
     scan_source,
-    scan_tree,
+    scan_tree as _scan_tree,
     tooling_hits,
 )
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_mutation_during_iteration_ratchet")
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@functools.cache
+def _scan_tree_once(include_tooling: bool):
+    hits, residuals = _scan_tree(repo_root=_REPO_ROOT, include_tooling=include_tooling)
+    return tuple(hits), tuple(residuals)
+
+
+def scan_tree(*, repo_root: Path, include_tooling: bool = False):
+    assert repo_root == _REPO_ROOT
+    hits, residuals = _scan_tree_once(include_tooling)
+    return list(hits), list(residuals)
 
 
 class TestMutationDuringIterationCurtain:

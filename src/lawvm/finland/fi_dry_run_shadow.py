@@ -1083,7 +1083,8 @@ def _check_fi_draft_transition_results(
                 lane_path=lane_path,
                 result=result,
             )
-        assert type(result) is FiTransitionAccountPreflightChecked
+        if type(result) is not FiTransitionAccountPreflightChecked:
+            raise AssertionError("invariant violated: type(result) is FiTransitionAccountPreflightChecked")
         checked_results.append(result)
     first_checks, second_checks = checked_results
     if (
@@ -1194,8 +1195,10 @@ def _run_fi_draft_repeated_shadow(
     expected_root = reconstruction.reconstructed_candidate_snapshot.snapshot_root
     first_candidate = first.candidate_snapshot
     second_candidate = second.candidate_snapshot
-    assert first_candidate is not None
-    assert second_candidate is not None
+    if first_candidate is None:
+        raise AssertionError("invariant violated: first_candidate is not None")
+    if second_candidate is None:
+        raise AssertionError("invariant violated: second_candidate is not None")
     if (
         first_candidate.snapshot_root != expected_root
         or second_candidate.snapshot_root != expected_root
@@ -1809,9 +1812,12 @@ def verify_fi_draft_dry_run_transition(
     )
     if context_rejection is not None:
         return context_rejection
-    assert type(transition_context) is TransitionContextDescriptorV2
-    assert type(selection) is TransitionSelectionCoordinates
-    assert type(assessment_policy) is FiPromotionAssessmentPolicy
+    if type(transition_context) is not TransitionContextDescriptorV2:
+        raise AssertionError("invariant violated: type(transition_context) is TransitionContextDescriptorV2")
+    if type(selection) is not TransitionSelectionCoordinates:
+        raise AssertionError("invariant violated: type(selection) is TransitionSelectionCoordinates")
+    if type(assessment_policy) is not FiPromotionAssessmentPolicy:
+        raise AssertionError("invariant violated: type(assessment_policy) is FiPromotionAssessmentPolicy")
     from lawvm.finland.fi_transition_reconstruction import (
         build_fi_2000_1021_transition_primitive_manifest_rc0,
         verify_fi_2000_1021_transition_reconstruction_rc0,
@@ -1844,7 +1850,8 @@ def verify_fi_draft_dry_run_transition(
     )
     if type(result) is FiRepeatedShadowRejected:
         return result
-    assert type(result) is FiRepeatedShadowAgreed
+    if type(result) is not FiRepeatedShadowAgreed:
+        raise AssertionError("invariant violated: type(result) is FiRepeatedShadowAgreed")
     checked = _check_fi_draft_transition_results(
         agreement=result,
         transition_context=transition_context,
@@ -1852,7 +1859,8 @@ def verify_fi_draft_dry_run_transition(
     )
     if type(checked) is TransitionAccountPreflightResult:
         return checked
-    assert type(checked) is tuple
+    if type(checked) is not tuple:
+        raise AssertionError("invariant violated: type(checked) is tuple")
     first_checks, second_checks = checked
     transition_account_validation = (
         TransitionAccountValidationResultRC0.verified_from_core_checks(

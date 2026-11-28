@@ -53,7 +53,7 @@ class KoreanHistoryWitnessStatus(StrEnum):
 class _HistoryDocument:
     """Parsed source-only history document retained by the bounded cache."""
 
-    revisions: tuple["_HistoryRevision", ...]
+    revisions: tuple[_HistoryRevision, ...]
     reason: str
     source_snippet: str
     sha256: str

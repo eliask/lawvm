@@ -289,7 +289,7 @@ def test_unknown_kind_and_extension_default_to_blocking_residuals() -> None:
                 order_key="2",
                 extensions=(
                     # A typed but unowned extension is still blocking in v0.
-                    CNFExtension("future_facet", {"value": "unknown"}),
+                    CNFExtension(kind="future_facet", value={"value": "unknown"}),
                 ),
             ),
         ),
@@ -377,7 +377,7 @@ def test_emitted_status_and_disposition_vocabularies_are_closed() -> None:
     with pytest.raises(CNFError, match="disposition.disposition"):
         replace(projection.dispositions[0], disposition="future")
     with pytest.raises(CNFError, match="check.status"):
-        CNFCheckReport("future", (), projection.account.account_root)
+        CNFCheckReport(status="future", issues=(), recomputed_account_root=projection.account.account_root)
 
 
 def test_checker_binds_disposition_identity_and_status_to_selected_unit() -> None:

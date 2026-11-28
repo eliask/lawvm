@@ -15,12 +15,16 @@ audited sites use typed enums / discrete labels) that may only FALL; a NEW raw
 confidence threshold deciding flow trips the gate. Waive with
 ``# lawvm-confidence-control: <reason>``.
 """
+import functools
 import importlib.util
 import json
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_confidence_control_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_control_flow_smells.py"
@@ -53,16 +57,26 @@ def _load_baseline() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+@functools.cache
+def _scan_all_scope() -> dict[str, Any]:
+    return _INV.scan_confidence_control_ratchet(_REPO_ROOT, scope="all")
+
+
+@functools.cache
+def _scan_default_scope() -> dict[str, Any]:
+    return _INV.scan_confidence_control_ratchet(_REPO_ROOT)
+
+
 class TestConfidenceControlRatchet:
     def test_repository_wide_source_scope_has_no_unwaived_thresholds(self) -> None:
         """The all-source observation scope stays free of raw control thresholds."""
-        state = _INV.scan_confidence_control_ratchet(_REPO_ROOT, scope="all")
+        state = _scan_all_scope()
         assert state["total_unwaived"] == 0
         assert state["unwaived_counts"] == {}
 
     def test_no_new_confidence_threshold_branch(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_confidence_control_ratchet(_REPO_ROOT)
+        state = _scan_default_scope()
         baseline_counts: dict[str, int] = baseline["unwaived_counts"]
         current_counts: dict[str, int] = state["unwaived_counts"]
 
@@ -95,7 +109,7 @@ class TestConfidenceControlRatchet:
 
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_confidence_control_ratchet(_REPO_ROOT)
+        state = _scan_default_scope()
         baseline_counts: dict[str, int] = baseline["unwaived_counts"]
         current_counts: dict[str, int] = state["unwaived_counts"]
 
@@ -119,7 +133,7 @@ class TestConfidenceControlRatchet:
 
     def test_total_unwaived_matches_baseline_invariant(self) -> None:
         baseline = _load_baseline()
-        state = _INV.scan_confidence_control_ratchet(_REPO_ROOT)
+        state = _scan_default_scope()
         assert baseline["total_unwaived"] == sum(
             baseline["unwaived_counts"].values()
         ), "Baseline total_unwaived is inconsistent with its per-file counts."

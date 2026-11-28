@@ -26,7 +26,7 @@ The current support surfaces are:
 
 These directories are repository assets, not importable Python packages.  The
 repository-local [`jurisdiction_starter/`](../jurisdiction_starter/) remains at
-the root because it is a cross-jurisdiction contract/template imported by
-development tooling.  Optional process-isolated services remain under
+the root because it is a cross-jurisdiction contract/template (documents and
+example evidence rows; no Python is imported from it).  Optional process-isolated services remain under
 [`subprojects/`](../subprojects/); their generated environments and caches do
 not belong in the repository.

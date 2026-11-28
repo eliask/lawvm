@@ -64,12 +64,11 @@ _BIND_TO_SEMANTICS: dict[TranspositionStatus, TargetSetSemantics] = {
 def _assert_legal(body: dict[str, JsonValue], label: str) -> dict[str, JsonValue]:
     """Guard: the body MUST be a matrix-legal edge (§25.3), else fail loudly here."""
     reason = edge_authority_violation(body)
-    assert reason is None, (
-        f"eu_transposition_bridge produced a matrix-ILLEGAL {label} edge "
+    if reason is not None:
+        raise AssertionError(f"eu_transposition_bridge produced a matrix-ILLEGAL {label} edge "
         f"(authority_plane={body['authority_plane']!r}, "
         f"verification_level={body['verification_level']!r}, "
-        f"effect_execution_authorization={body['effect_execution_authorization']!r}): {reason}"
-    )
+        f"effect_execution_authorization={body['effect_execution_authorization']!r}): {reason}")
     return body
 
 

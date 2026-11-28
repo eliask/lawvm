@@ -110,6 +110,7 @@ _SHARED_SEMANTIC_MODULES = frozenset(
         "lawvm.timeline_integrity",
         "lawvm.roman",
         "lawvm.spec_ledger",
+        "lawvm.blocked_p5_scaffold",
     }
 )
 

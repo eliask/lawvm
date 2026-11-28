@@ -413,7 +413,7 @@ class StatuteValidityRowKey:
     rule_id: str
 
     @classmethod
-    def from_bound(cls, bound: StatuteValidityBound) -> "StatuteValidityRowKey":  # pep649-forward-ref: runtime-name / icontract
+    def from_bound(cls, bound: StatuteValidityBound) -> StatuteValidityRowKey:
         return cls(
             statute_id=bound.statute_id,
             source_provision=str(bound.source_provision),

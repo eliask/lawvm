@@ -186,7 +186,7 @@ class CoverageClaim:
     """
 
     claim_kind: CoverageClaimKind
-    target: "LegalAddress"  # pep649-forward-ref: ir cycle
+    target: LegalAddress
     covered_unit_ids: frozenset[str]
     evidence: tuple[str, ...] = ()
 
@@ -232,7 +232,7 @@ class CoverageGap:
 
     unit: CoverageUnit
     disposition: CoverageDisposition
-    suggested_target: "LegalAddress | None"  # pep649-forward-ref: ir cycle
+    suggested_target: LegalAddress | None
     evidence: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -288,7 +288,7 @@ class CoverageRejectedClaim:
     """A compiled op that coverage claim collection intentionally skipped."""
 
     reason: str
-    target: "LegalAddress"  # pep649-forward-ref: ir cycle
+    target: LegalAddress
     evidence: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:

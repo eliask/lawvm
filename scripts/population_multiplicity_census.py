@@ -298,6 +298,9 @@ class _PopulationCensusVisitor(ast.NodeVisitor):
         )
 
     def _inspect_bool_literal_subscript(self, node: ast.Subscript) -> None:
+        # ``Literal[True]`` is a type expression, not a sequence index.
+        if _call_name(node.value).rsplit(".", 1)[-1] == "Literal":
+            return
         index_value = _subscript_index_constant(node.slice)
         if type(index_value) is not bool:
             return

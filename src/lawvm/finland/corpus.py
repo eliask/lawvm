@@ -309,7 +309,8 @@ def _selected_consolidated_path_by_statute(
         result = dict(corpus.oracle_path_index())
         corpus_cache[cache_key] = result
         return result
-    assert selector is not None
+    if selector is None:
+        raise AssertionError("invariant violated: selector is not None")
     archive = getattr(corpus, "_archive", None)
     if archive is not None and hasattr(archive, "locators"):
         return select_cached_consolidated_path_index(archive, selector=selector)
@@ -1431,7 +1432,7 @@ def _read_oracle_at_pit(
     return data
 
 
-def _strip_editorial_note_containers(root: "etree._Element") -> None:
+def _strip_editorial_note_containers(root: etree._Element) -> None:
     """Strip authorial/editorial note containers and elements from an oracle tree.
 
     Removes hcontainer/block/container with name in the usual set (noteAuthorial,

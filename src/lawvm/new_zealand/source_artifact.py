@@ -243,7 +243,7 @@ class NZSourceArtifactV0:
         document: NZSourceDocument,
         *,
         parser_schema: str = NZ_SOURCE_PARSER_SCHEMA,
-    ) -> "NZSourceArtifactV0":
+    ) -> NZSourceArtifactV0:
         if type(source_bytes) is not bytes:
             raise TypeError("NZSourceArtifactV0.from_document expects source_bytes as bytes")
         _validate_document(document)
@@ -269,7 +269,7 @@ class NZSourceArtifactV0:
         xml_locator: str = "",
         version_id: str = "",
         parser_schema: str = NZ_SOURCE_PARSER_SCHEMA,
-    ) -> "NZSourceArtifactV0":
+    ) -> NZSourceArtifactV0:
         document = parse_nz_source_document(
             source_bytes,
             xml_locator=xml_locator,
@@ -318,7 +318,7 @@ class NZSourceArtifactV0:
         raw: bytes,
         *,
         source_bytes: bytes | None = None,
-    ) -> "NZSourceArtifactV0":
+    ) -> NZSourceArtifactV0:
         if type(raw) is not bytes:
             raise TypeError("NZSourceArtifactV0.from_bytes expects bytes")
         try:

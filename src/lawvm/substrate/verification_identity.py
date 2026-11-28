@@ -232,7 +232,7 @@ class CorpusSnapshotIdentity:
         normalization_profile: str,
         extraction_profile: str,
         selection_policy_id: str,
-    ) -> "CorpusSnapshotIdentity":
+    ) -> CorpusSnapshotIdentity:
         if type(manifest) is not CorpusSourceEntryManifest:
             raise VerificationIdentityError("manifest must be exactly CorpusSourceEntryManifest")
         return cls(

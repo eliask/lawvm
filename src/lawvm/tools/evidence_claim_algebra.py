@@ -333,7 +333,7 @@ def resolve(
         return _finalize(ctx, selectable, suppressed, applied_defeaters)
 
     # 2. If this is not a replay-bug diagnosis path, we are done.
-    if not ctx.is_replay_bug_diagnosis:
+    if not ctx.is_replay_bug_diagnosis():
         # Should not normally reach here with zero candidates, but keep total.
         # If somehow empty, we would need at least one candidate.
         # This mirrors the legacy: candidates stays [] when diagnosis not in

@@ -458,10 +458,14 @@ def replay_xml(
             )
         effective_checkpoint_callback = checkpoint_callback
         if transition_provider is not None:
-            assert transition_artifacts_out is not None
-            assert transition_residuals_out is not None
-            assert transition_artifacts_capture is not None
-            assert transition_artifact_residuals_capture is not None
+            if transition_artifacts_out is None:
+                raise AssertionError("invariant violated: transition_artifacts_out is not None")
+            if transition_residuals_out is None:
+                raise AssertionError("invariant violated: transition_residuals_out is not None")
+            if transition_artifacts_capture is None:
+                raise AssertionError("invariant violated: transition_artifacts_capture is not None")
+            if transition_artifact_residuals_capture is None:
+                raise AssertionError("invariant violated: transition_artifact_residuals_capture is not None")
             transition_collector = FiFiReplayTransitionArtifactCollector(
                 parent_id=parent_id,
                 initial_replay_state_root=structural_subtree_hash(
@@ -1143,7 +1147,8 @@ def replay_xml(
                 destination_name="promotion_apply_terminal_residuals_out",
             )
         if ordinary_operation_accounts_capture is not None:
-            assert replay_call.ordinary_operation_account_results_out is not None
+            if replay_call.ordinary_operation_account_results_out is None:
+                raise AssertionError("invariant violated: replay_call.ordinary_operation_account_results_out is not None")
             _record_replay_projection(
                 projection_failures,
                 replay_call.ordinary_operation_account_results_out,
@@ -1160,7 +1165,8 @@ def replay_xml(
                     destination_name="fi_creation_observations_out",
                 )
         if fi_creation_population_accounts_capture is not None:
-            assert fi_creation_population_accounts_out is not None
+            if fi_creation_population_accounts_out is None:
+                raise AssertionError("invariant violated: fi_creation_population_accounts_out is not None")
             _record_replay_projection(
                 projection_failures,
                 fi_creation_population_accounts_out,
@@ -1168,7 +1174,8 @@ def replay_xml(
                 destination_name="fi_creation_population_accounts_out",
             )
         if fi_creation_c1_projections_capture is not None:
-            assert fi_creation_c1_projections_out is not None
+            if fi_creation_c1_projections_out is None:
+                raise AssertionError("invariant violated: fi_creation_c1_projections_out is not None")
             _record_replay_projection(
                 projection_failures,
                 fi_creation_c1_projections_out,
@@ -1176,7 +1183,8 @@ def replay_xml(
                 destination_name="fi_creation_c1_projections_out",
             )
         if draft_inclusions_capture is not None:
-            assert draft_inclusions_out is not None
+            if draft_inclusions_out is None:
+                raise AssertionError("invariant violated: draft_inclusions_out is not None")
             _record_replay_projection(
                 projection_failures,
                 draft_inclusions_out,
@@ -1184,7 +1192,8 @@ def replay_xml(
                 destination_name="draft_timeline_pit_inclusions_out",
             )
         if transition_artifacts_capture is not None:
-            assert transition_artifacts_out is not None
+            if transition_artifacts_out is None:
+                raise AssertionError("invariant violated: transition_artifacts_out is not None")
             _record_replay_projection(
                 projection_failures,
                 transition_artifacts_out,
@@ -1192,7 +1201,8 @@ def replay_xml(
                 destination_name="fi_transition_artifacts_out",
             )
         if transition_artifact_residuals_capture is not None:
-            assert transition_artifact_residuals_out is not None
+            if transition_artifact_residuals_out is None:
+                raise AssertionError("invariant violated: transition_artifact_residuals_out is not None")
             _record_replay_projection(
                 projection_failures,
                 transition_artifact_residuals_out,

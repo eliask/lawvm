@@ -14,6 +14,7 @@ Does not prove semantic correctness, full docstring section coverage beyond the
 closed allowlist, or full parser/store boundary audit coverage.
 """
 
+import functools
 import argparse
 import json
 from pathlib import Path
@@ -33,8 +34,19 @@ from scripts.inventory_python_capability_gates import (
     load_baseline,
     scan_source,
 )
+import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_python_capability_gates_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@functools.cache
+def _cached_build_capability_gates_report(repo_root: Path):
+    """Run the full-tree scan once per test module."""
+    return build_capability_gates_report(repo_root)
+
 _BASELINE_PATH = _REPO_ROOT / "tests/data/python_capability_gates_baseline.json"
 _SAMPLE = "src/lawvm/core/tree_ops.py"
 
@@ -62,7 +74,7 @@ class TestPythonCapabilityGatesScanIntegrity:
 
 class TestPythonCapabilityGatesRatchet:
     def test_no_hard_zero_residuals(self) -> None:
-        report = build_capability_gates_report(_REPO_ROOT)
+        report = _cached_build_capability_gates_report(_REPO_ROOT)
         hard = hard_zero_residuals(report)
         assert hard == [], (
             "Hard-zero residuals (parse_failure/unknown_kind) must be empty. Found:\n"
@@ -70,7 +82,7 @@ class TestPythonCapabilityGatesRatchet:
         )
 
     def test_no_hard_zero_hits(self) -> None:
-        report = build_capability_gates_report(_REPO_ROOT)
+        report = _cached_build_capability_gates_report(_REPO_ROOT)
         hard = hard_zero_hits(report)
         assert hard == [], (
             "Hard-zero capability hits (doc anti-patterns, live cursor export) "
@@ -95,7 +107,7 @@ class TestPythonCapabilityGatesRatchet:
         assert cast(int, report["hit_count"]) == len(banked_raw)
 
     def test_baseline_only_shrinks(self) -> None:
-        report = build_capability_gates_report(_REPO_ROOT)
+        report = _cached_build_capability_gates_report(_REPO_ROOT)
         baseline = load_baseline(_BASELINE_PATH)
         current = bankable_site_keys(report)
         banked_raw = baseline.get("banked_sites", [])
@@ -250,7 +262,7 @@ class FrozenMap(Mapping[str, int]):
         assert hits[0].kind == "permissive_xml_recovery"
 
     def test_load_bearing_doc_sections_present_on_allowlist(self) -> None:
-        report = build_capability_gates_report(_REPO_ROOT)
+        report = _cached_build_capability_gates_report(_REPO_ROOT)
         missing = [
             row
             for row in hard_zero_hits(report)
@@ -292,6 +304,47 @@ def verify_artifact_metadata(metadata):
         assert len(missing_returns) == 1
         assert missing_returns[0].kind == "docstring_missing_section"
 
+    def test_overload_stub_is_not_the_documented_symbol(self) -> None:
+        from scripts.inventory_python_capability_gates import _scan_load_bearing_doc_sections
+
+        text = '''
+from typing import overload
+
+
+@overload
+def compile_classifier_regex(pattern: str) -> int: ...
+@overload
+def compile_classifier_regex(pattern: bytes) -> int: ...
+def compile_classifier_regex(pattern):
+    """Compile.
+
+    Returns:
+        A pattern.
+
+    Raises:
+        ValueError: when unsafe.
+    """
+    return 0
+'''
+        tmp_root = _REPO_ROOT / ".tmp" / "doc_section_gate_test"
+        tmp_root.mkdir(parents=True, exist_ok=True)
+        path = tmp_root / "regex_safety_overload.py"
+        path.write_text(text, encoding="utf-8")
+        try:
+            hits, residuals = _scan_load_bearing_doc_sections(
+                _REPO_ROOT,
+                modules={
+                    "lawvm.core.compile_metadata_verify": _REPO_ROOT
+                    / "src/lawvm/core/compile_metadata_verify.py",
+                    "lawvm.core.xml_parse": _REPO_ROOT / "src/lawvm/core/xml_parse.py",
+                    "lawvm.core.regex_safety": path,
+                },
+            )
+        finally:
+            path.unlink(missing_ok=True)
+        assert residuals == []
+        assert [h for h in hits if "compile_classifier_regex" in h.label] == []
+
     def test_docstring_section_inventory_accepts_args_as_inputs(self) -> None:
         from scripts.inventory_python_capability_gates import _doc_section_satisfied
 
@@ -326,7 +379,7 @@ class TestPythonCapabilityGatesShardOwnership:
 
 
 def _update_baseline() -> None:
-    report = build_capability_gates_report(_REPO_ROOT)
+    report = _cached_build_capability_gates_report(_REPO_ROOT)
     if hard_zero_residuals(report) or hard_zero_hits(report):
         raise SystemExit(
             f"Refusing to bank hard-zero residuals/hits: "

@@ -51,10 +51,10 @@ def _input(
     observations: tuple[PrimitiveAccountObservation, ...] | None = None,
     expected_account: ExpectedTransitionAccount | None = None,
 ) -> IndependentVerifierInput:
-    subject = SubjectSnapshot("subject-1", ("member-1",))
-    state = ExactStateSnapshot("lawvm-test", 0, ())
+    subject = SubjectSnapshot(subject_id="subject-1", member_ids=("member-1",))
+    state = ExactStateSnapshot(namespace_id="lawvm-test", generation=0, state_units=())
     expected = expected_account or ExpectedTransitionAccount(
-        (
+        leaves=(
             AccountLeaf(
                 category="operation",
                 key="member-1",
@@ -196,11 +196,11 @@ def test_root_mutation_and_aba_generation_are_not_hidden_by_equal_state_root() -
     )
     assert mutated.status is VerificationStatus.UNSUPPORTED
 
-    before = ExactStateSnapshot("lawvm-test", 0, ())
+    before = ExactStateSnapshot(namespace_id="lawvm-test", generation=0, state_units=())
     aba = ExactStateSnapshot(
-        "lawvm-test",
-        1,
-        (),
+        namespace_id="lawvm-test",
+        generation=1,
+        state_units=(),
         parent_head_id=before.head_id,
         parent_commit_id="commit-1",
     )
@@ -245,7 +245,7 @@ def test_expected_account_cached_leaf_and_universe_roots_are_checked() -> None:
 def test_policy_assessment_and_phase_local_admission_are_separate() -> None:
     value = _input()
     report = IndependentTransitionVerifier().check(value)
-    policy = AuthorityPolicy("policy-1", ("verifier-1",))
+    policy = AuthorityPolicy(policy_id="policy-1", trusted_verifier_ids=("verifier-1",))
     assessment = assess_verification(report, value, policy)
     projection = build_execution_authorization_projection(assessment)
 
@@ -258,7 +258,7 @@ def test_policy_assessment_and_phase_local_admission_are_separate() -> None:
     assert projection.execution_authorization.assessment_satisfied is False
     assert projection.execution_authorization.assessment_verdict.value == "unsatisfied"
 
-    request = AuthorityAdmissionRequest(value, report, policy, assessment, projection)
+    request = AuthorityAdmissionRequest(verifier_input=value, report=report, policy=policy, assessment=assessment, projection=projection)
     admitted = evaluate_authority_admission(request)
     assert admitted.status is AuthorityAdmissionStatus.REJECTED
     assert admitted.replay_authorized is False
@@ -280,25 +280,25 @@ def test_policy_assessment_and_phase_local_admission_are_separate() -> None:
     assert admitted.request_binding_root == request.request_binding_root
     assert admitted.expected_subject_root == value.expected_subject.subject_root
     assert admitted.expected_state_head_id == value.expected_state.head_id
-    clean_request = AuthorityAdmissionRequest(value, report, policy, assessment, projection)
+    clean_request = AuthorityAdmissionRequest(verifier_input=value, report=report, policy=policy, assessment=assessment, projection=projection)
 
     object.__setattr__(request, "request_binding_root", _value_hash({"forged": True}))
     stale_request_root = evaluate_authority_admission(request)
     assert stale_request_root.status is AuthorityAdmissionStatus.REJECTED
 
     later_state = ExactStateSnapshot(
-        "lawvm-test",
-        1,
-        (),
+        namespace_id="lawvm-test",
+        generation=1,
+        state_units=(),
         parent_head_id=value.actual_state.head_id,
         parent_commit_id="commit-1",
     )
     stale_request = AuthorityAdmissionRequest(
-        replace(value, actual_state=later_state),
-        report,
-        policy,
-        assessment,
-        projection,
+        verifier_input=replace(value, actual_state=later_state),
+        report=report,
+        policy=policy,
+        assessment=assessment,
+        projection=projection,
     )
     stale = evaluate_authority_admission(stale_request)
     assert stale.status is AuthorityAdmissionStatus.REJECTED
@@ -341,7 +341,7 @@ def test_policy_does_not_accept_a_caller_forged_verified_report() -> None:
         clean,
         expected_account_root=_value_hash({"forged": "account"}),
     )
-    policy = AuthorityPolicy("policy-1", ("verifier-1",))
+    policy = AuthorityPolicy(policy_id="policy-1", trusted_verifier_ids=("verifier-1",))
 
     assessment = assess_verification(forged, value, policy)
 
@@ -350,7 +350,7 @@ def test_policy_does_not_accept_a_caller_forged_verified_report() -> None:
 
 def test_policy_qualification_is_structural_and_owner_blocker_remains_live() -> None:
     value = _input()
-    policy = AuthorityPolicy("policy-1", ("verifier-1",))
+    policy = AuthorityPolicy(policy_id="policy-1", trusted_verifier_ids=("verifier-1",))
 
     qualification = qualify_authority_policy(
         policy,
@@ -382,8 +382,8 @@ def test_policy_qualification_is_structural_and_owner_blocker_remains_live() -> 
 def test_forged_protocol_set_is_a_typed_production_path_policy_blocker() -> None:
     value = _input()
     policy = AuthorityPolicy(
-        "policy-1",
-        ("verifier-1",),
+        policy_id="policy-1",
+        trusted_verifier_ids=("verifier-1",),
         trusted_protocol_ids=(AUTHORITY_FOUNDATION_PROTOCOL_ID, "caller-protocol"),
     )
 
@@ -411,7 +411,7 @@ def test_forged_protocol_set_is_a_typed_production_path_policy_blocker() -> None
 
 def test_stale_policy_root_reaches_the_live_acceptance_assessment() -> None:
     value = _input()
-    policy = AuthorityPolicy("policy-1", ("verifier-1",))
+    policy = AuthorityPolicy(policy_id="policy-1", trusted_verifier_ids=("verifier-1",))
     object.__setattr__(policy, "policy_root", _value_hash({"forged": "policy"}))
 
     qualification = qualify_authority_policy(
@@ -437,7 +437,7 @@ def test_stale_policy_root_reaches_the_live_acceptance_assessment() -> None:
 
 def test_nested_policy_qualification_root_cannot_hide_from_projection() -> None:
     value = _input()
-    policy = AuthorityPolicy("policy-1", ("verifier-1",))
+    policy = AuthorityPolicy(policy_id="policy-1", trusted_verifier_ids=("verifier-1",))
     assessment = assess_verification(
         IndependentTransitionVerifier().check(value), value, policy
     )
@@ -454,7 +454,7 @@ def test_nested_policy_qualification_root_cannot_hide_from_projection() -> None:
 
 def test_untrusted_verifier_is_not_promoted_by_policy_qualification() -> None:
     value = _input()
-    policy = AuthorityPolicy("policy-1", ("other-verifier",))
+    policy = AuthorityPolicy(policy_id="policy-1", trusted_verifier_ids=("other-verifier",))
 
     qualification = qualify_authority_policy(
         policy,
@@ -478,7 +478,7 @@ def test_untrusted_verifier_is_not_promoted_by_policy_qualification() -> None:
 
 def test_noop_tombstone_and_account_gap_residuals_remain_blocking() -> None:
     expected = ExpectedTransitionAccount(
-        (
+        leaves=(
             AccountLeaf(
                 category="declared_noop",
                 key="noop-1",
@@ -551,10 +551,10 @@ def test_admission_names_absent_production_cas_store_and_recovery_owners() -> No
 
     value = _input()
     report = IndependentTransitionVerifier().check(value)
-    policy = AuthorityPolicy("policy-1", ("verifier-1",))
+    policy = AuthorityPolicy(policy_id="policy-1", trusted_verifier_ids=("verifier-1",))
     assessment = assess_verification(report, value, policy)
     projection = build_execution_authorization_projection(assessment)
-    request = AuthorityAdmissionRequest(value, report, policy, assessment, projection)
+    request = AuthorityAdmissionRequest(verifier_input=value, report=report, policy=policy, assessment=assessment, projection=projection)
 
     admitted = evaluate_authority_admission(request)
 

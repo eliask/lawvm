@@ -104,7 +104,7 @@ class SemanticStoreIdempotencyConflict(SemanticStoreError):
 class SemanticStoreLostResponse(SemanticStoreError):
     """The CAS committed, but the caller lost its response."""
 
-    def __init__(self, receipt: "SemanticStreamCommitReceipt") -> None:  # pep649-forward-ref: runtime-name / icontract
+    def __init__(self, receipt: SemanticStreamCommitReceipt) -> None:
         self.receipt = receipt
         super().__init__(
             SemanticStoreErrorCode.DURABILITY_FAILURE,
@@ -119,7 +119,7 @@ class SemanticStoreFaultPhase(StrEnum):
     AFTER_CAS = "after_cas"
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SemanticStoreFault(RuntimeError):
     """Test-only injected failure with an explicit transaction boundary."""
 

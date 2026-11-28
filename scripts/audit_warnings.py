@@ -18,7 +18,6 @@ from collections import Counter
 from pathlib import Path
 
 LAWVM_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(LAWVM_DIR / "src"))
 
 DEFAULT_CORPUS = LAWVM_DIR / ".tmp" / "diff_triage_corpus.txt"
 DEFAULT_OUTPUT = LAWVM_DIR / ".tmp" / "warning_audit.csv"

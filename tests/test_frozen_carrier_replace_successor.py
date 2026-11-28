@@ -3,6 +3,7 @@
 Evidence only. Does not authorize replay.
 """
 
+from functools import cache
 import json
 import sys
 from dataclasses import dataclass, replace
@@ -344,11 +345,28 @@ from lawvm.substrate.transition_graph_interlinks import (
     LawvmInterlinkRow,
 )
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_frozen_carrier_replace_successor")
+
 _UNIT_ID = canonical_text_hash("synthetic-unit-id")
 _REGISTER_PATH = _REPO_ROOT / "tests/data/frozen_carrier_replace_safe_register.json"
 _DEBT_BASELINE_PATH = (
     _REPO_ROOT / "tests/data/frozen_carrier_successor_disposition_debt_baseline.json"
 )
+
+@cache
+def _scan_with_register_once() -> tuple[list[ClassRecord], dict[str, Any], ReplaceSafeRegister]:
+    """Run the full-tree inventory once per test session."""
+    return scan_with_register()
+
+
+@cache
+def _successor_census_totals() -> dict[str, Any]:
+    """Run the full-tree successor-patch census once per test session."""
+    from scripts.inventory_successor_patch_census import build_census_payload
+
+    return build_census_payload()["totals"]
+
 
 
 def test_timeline_stored_derived_fields_are_replace_safe() -> None:
@@ -1180,7 +1198,7 @@ class TestFrozenCarrierReplaceSafeRegister:
             assert key in register.override_reasons, f"missing override_reason for {key}"
 
     def test_replace_safe_keys_exist_and_are_effectively_replace_safe(self) -> None:
-        records, summary, register = scan_with_register()
+        records, summary, register = _scan_with_register_once()
         by_key = {record.key: record for record in records}
         violations = validate_replace_safe_register(register, records_by_key=by_key)
         assert violations == [], "register validation failed:\n  " + "\n  ".join(violations)
@@ -1198,7 +1216,7 @@ class TestFrozenCarrierReplaceSafeRegister:
         assert summary["overrides_missing_from_census"] == []
 
     def test_no_forbidden_shape_in_replace_safe_register(self) -> None:
-        records, _summary, register = scan_with_register()
+        records, _summary, register = _scan_with_register_once()
         by_key = {record.key: record for record in records}
         forbidden = [
             key
@@ -1213,7 +1231,7 @@ class TestFrozenCarrierReplaceSafeRegister:
 
     def test_custom_new_hard_zero_on_frozen_carriers(self) -> None:
         """custom-construction: no frozen semantic carrier may define ``__new__`` (thin hard-zero)."""
-        records, _summary, _register = scan_with_register()
+        records, _summary, _register = _scan_with_register_once()
         hits = [
             f"{r.key} ({r.path}:{r.line}) disposition={r.disposition}"
             for r in records
@@ -1225,7 +1243,7 @@ class TestFrozenCarrierReplaceSafeRegister:
         )
 
     def test_replace_safe_keys_never_have_custom_new(self) -> None:
-        records, _summary, register = scan_with_register()
+        records, _summary, register = _scan_with_register_once()
         by_key = {record.key: record for record in records}
         bad = [
             key
@@ -1238,7 +1256,7 @@ class TestFrozenCarrierReplaceSafeRegister:
         )
 
     def test_override_keys_exist_in_census(self) -> None:
-        records, summary, register = scan_with_register()
+        records, summary, register = _scan_with_register_once()
         by_key = {record.key: record for record in records}
         missing = sorted(set(register.disposition_overrides) - set(by_key))
         assert missing == [], f"override keys missing from census: {missing}"
@@ -1271,7 +1289,7 @@ class TestCustomNewForbiddenShapeLiveness:
 class TestFrozenCarrierDispositionDebtRatchet:
     def test_reviewed_debt_additions_carry_an_explicit_factory_reason(self) -> None:
         """Newly banked debt is named and explains why replace cannot rebuild it."""
-        records, _summary, _register = scan_with_register()
+        records, _summary, _register = _scan_with_register_once()
         by_key = {record.key: record for record in records}
         baseline = _load_debt_baseline()
         raw_review = baseline.get("reviewed_debt_additions")
@@ -1309,7 +1327,7 @@ class TestFrozenCarrierDispositionDebtRatchet:
 
     def test_debt_keys_only_shrink(self) -> None:
         """Current non-REPLACE_SAFE keys must be ⊆ baseline (paid-down shrink OK)."""
-        records, _summary, _register = scan_with_register()
+        records, _summary, _register = _scan_with_register_once()
         current = set(disposition_debt_keys(records))
         baseline = _load_debt_baseline()
         allowed_raw = baseline["debt_keys"]
@@ -1473,8 +1491,7 @@ class TestNamedSuccessorCheapWithFields:
             attrgetter("with_fields")(base)(detail="still failed")
 
     def test_inventory_sees_with_fields_on_paid_carriers(self) -> None:
-        from scripts.inventory_successor_patch_census import build_census_payload
-        totals = build_census_payload()["totals"]
+        totals = _successor_census_totals()
         assert totals["with_fields_defs"] == 0
 
 
@@ -1939,7 +1956,7 @@ class TestNamedSuccessorBatch4WithFields:
             evaluator_verdict=EvaluationVerdict.ESTABLISHED,
         )
         event = register_lifecycle_event(evaluation)
-        base = PublicClaimLifecycleLedger((evaluation,), (event,))
+        base = PublicClaimLifecycleLedger(evaluations=(evaluation,), events=(event,))
         assert not hasattr(type(base), "with_fields")
         with pytest.raises(AttributeError):
             attrgetter("with_fields")(base)(events=())
@@ -2427,8 +2444,7 @@ class TestNamedSuccessorBatch5WithFields:
             attrgetter("with_fields")(base)(reason_code="reviewed")
 
     def test_inventory_sees_with_fields_on_batch5_paid_carriers(self) -> None:
-        from scripts.inventory_successor_patch_census import build_census_payload
-        totals = build_census_payload()["totals"]
+        totals = _successor_census_totals()
         assert totals["with_fields_defs"] == 0
 
 
@@ -2481,7 +2497,7 @@ class TestNamedSuccessorBatch6BankedSlice:
     """Batch-6 slice is authority/promotion spines — banked, not paid."""
 
     def test_slice_keys_remain_without_with_fields(self) -> None:
-        records, _summary, _register = scan_with_register()
+        records, _summary, _register = _scan_with_register_once()
         by_key = {record.key: record for record in records}
         assert len(_BATCH6_BANKED_NAMED_KEYS) == 41
         for key in _BATCH6_BANKED_NAMED_KEYS:
@@ -3329,7 +3345,7 @@ class TestSuccessor1DeletedFalseApis:
     """Successor contract: highest-risk generic successors deleted."""
 
     def test_inventory_owned_carriers_have_no_with_fields(self) -> None:
-        records, _summary, _register = scan_with_register()
+        records, _summary, _register = _scan_with_register_once()
         by_key = {record.key: record for record in records}
         for key in _SUCCESSOR1_DELETED_KEYS:
             record = by_key[key]

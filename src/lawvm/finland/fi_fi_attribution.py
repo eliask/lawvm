@@ -3363,12 +3363,16 @@ def _surface_salience_flags(left_text: str, right_text: str) -> tuple[str, ...]:
     """Return prioritization hints only; these predicates never classify cause."""
     text = f"{left_text}\n{right_text}"
     flags: list[str] = []
+    # lawvm-regex: diagnostic salience hint feeding the D7 lint witness and legal_salience_counts report only
     if _NEGATION_SALIENCE_RE.search(text):
         flags.append("negation_candidate")
+    # lawvm-regex: diagnostic salience hint feeding the D7 lint witness and legal_salience_counts report only
     if _QUANTITY_SALIENCE_RE.search(text):
         flags.append("quantity_candidate")
+    # lawvm-regex: diagnostic salience hint feeding the D7 lint witness and legal_salience_counts report only
     if _DATE_SALIENCE_RE.search(text):
         flags.append("date_candidate")
+    # lawvm-regex: diagnostic salience hint feeding the D7 lint witness and legal_salience_counts report only
     if _MODALITY_SALIENCE_RE.search(text):
         flags.append("modality_candidate")
     return tuple(flags)

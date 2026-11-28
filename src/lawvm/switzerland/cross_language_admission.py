@@ -619,7 +619,7 @@ def admit_cross_language(
     core = CanonicalEffectOccurrenceCore(
         effect_core_id=occurrence_id,
         affecting_work=first.expression.work,
-        effect_time=ResolvedEffectTime(effect_date),
+        effect_time=ResolvedEffectTime(effect_date=effect_date),
     )
     realization_rows: list[ExpressionEffectRealization] = []
     for candidate in sorted(candidates, key=lambda item: item.expression.language.value):

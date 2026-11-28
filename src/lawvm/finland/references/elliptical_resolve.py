@@ -324,7 +324,8 @@ def _rewrite_target(
     distinguishable from a structure-confirmed resolution.
     """
     tgt = mention.target_provision_ref
-    assert tgt is not None
+    if tgt is None:
+        raise AssertionError("invariant violated: tgt is not None")
     changes: dict[str, object] = {"section_label": section_label}
     if subsection_num is not None:
         changes["subsection_num"] = subsection_num
@@ -337,10 +338,10 @@ def _rewrite_target(
 
 
 def _downgrade(
-    mention: ReferenceMention, confidence: CiteConfidence
+    mention: ReferenceMention, cite_confidence: CiteConfidence
 ) -> ReferenceMention:
     """Return a NEW mention with the cite_confidence downgraded (fail-loud)."""
-    return dataclasses.replace(mention, cite_confidence=confidence)
+    return dataclasses.replace(mention, cite_confidence=cite_confidence)
 
 
 def resolve_elliptical_mention(
@@ -359,7 +360,8 @@ def resolve_elliptical_mention(
         return EllipticalResolution(mention, EllipticalStatus.NOT_ELLIPTICAL)
 
     tgt = mention.target_provision_ref
-    assert tgt is not None
+    if tgt is None:
+        raise AssertionError("invariant violated: tgt is not None")
     enclosing_label = _enclosing_label(mention)
 
     if not enclosing_label:

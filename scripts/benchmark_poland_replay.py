@@ -15,12 +15,7 @@ from collections import Counter
 from dataclasses import dataclass
 import json
 from pathlib import Path
-import sys
 from typing import Final, Protocol, cast
-
-_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPOSITORY_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPOSITORY_ROOT))
 
 from lawvm.poland.archive_pilot import compile_poland_archive_pilot
 from lawvm.poland.sources import (

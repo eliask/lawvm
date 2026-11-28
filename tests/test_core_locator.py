@@ -9,9 +9,9 @@ def test_parse_locator_string_three_segments() -> None:
     loc = parse_locator_string("part:5/chapter:11/section:10")
     assert loc == HierarchicalLocator(
         segments=(
-            LocatorSegment("part", "5"),
-            LocatorSegment("chapter", "11"),
-            LocatorSegment("section", "10"),
+            LocatorSegment(kind="part", label="5"),
+            LocatorSegment(kind="chapter", label="11"),
+            LocatorSegment(kind="section", label="10"),
         )
     )
 
@@ -20,8 +20,8 @@ def test_parse_locator_string_two_segments() -> None:
     loc = parse_locator_string("chapter:11/section:3")
     assert loc is not None
     assert loc.segments == (
-        LocatorSegment("chapter", "11"),
-        LocatorSegment("section", "3"),
+        LocatorSegment(kind="chapter", label="11"),
+        LocatorSegment(kind="section", label="3"),
     )
 
 

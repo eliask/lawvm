@@ -374,7 +374,7 @@ class CorpusDivergenceAccount:
 # (nothing to score against — not a failure, mirroring the EE empty-oracle rule).
 
 
-def eu_bench_unit_result(comparison: "OracleComparison") -> "BenchUnitResult":
+def eu_bench_unit_result(comparison: OracleComparison) -> "BenchUnitResult":
     """Map an EU :class:`OracleComparison` onto a contract ``BenchUnitResult``.
 
     Deterministic and network-free: it consumes an already-built per-article

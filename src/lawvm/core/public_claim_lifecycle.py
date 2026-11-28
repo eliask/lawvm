@@ -536,7 +536,7 @@ class PublicClaimLifecycleQuery:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PublicClaimLifecycleLedger:
     """Immutable evaluation/event tuple; no storage or replay ownership."""
 
@@ -658,7 +658,7 @@ def derive_event_root(events: Sequence[PublicClaimLifecycleEvent]) -> str:
 
 def _status_leaf(
     evaluation_id: str,
-    status: PublicClaimLifecycleStatus,
+    lifecycle_status: PublicClaimLifecycleStatus,
     replacement_evaluation_id: str,
 ) -> str:
     return leaf_hash(
@@ -666,7 +666,7 @@ def _status_leaf(
         {
             "schema": "lawvm.public_claim_lifecycle.status.internal.v0",
             "evaluation_id": evaluation_id,
-            "status": status.value,
+            "status": lifecycle_status.value,
             "replacement_evaluation_id": replacement_evaluation_id,
         },
     )
@@ -1204,7 +1204,7 @@ def rebuild_lifecycle_ledger(
 
     if type(ledger) is not PublicClaimLifecycleLedger:
         raise PublicClaimLifecycleError("ledger must be exactly PublicClaimLifecycleLedger")
-    rebuilt = PublicClaimLifecycleLedger(ledger.evaluations, ledger.events)
+    rebuilt = PublicClaimLifecycleLedger(evaluations=ledger.evaluations, events=ledger.events)
     residuals: list[LifecycleResidual] = []
     if ledger.evaluation_root != rebuilt.evaluation_root:
         residuals.append(

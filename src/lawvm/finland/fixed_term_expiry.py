@@ -244,10 +244,12 @@ _FI_PERIOD_NUM_ALT = "|".join(sorted(_FI_PERIOD_NUM_WORDS, key=len, reverse=True
 
 # "voimassa <N> vuotta/vuoden/kuukautta/kuukauden ..." — the year/month
 # duration family computable under 150/1930 §3.
-_DURATION_SPEC_RE = re.compile(
+_DURATION_SPEC_RE = compile_classifier_regex(
     r"voimassa\s+(" + _FI_PERIOD_NUM_ALT + r"|\d{1,3})\s+"
     r"(vuoden|vuotta|kuukauden|kuukautta)\b",
     re.IGNORECASE,
+    classifier_id="fi.fixed_term_expiry.duration_spec_re",
+    enable_prefilter=False,
 )
 # Bare "voimassa vuoden voimaantulosta" (no numeral) = one year from
 # commencement. The mandatory voimaantulo tail keeps this from matching the

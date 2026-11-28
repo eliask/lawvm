@@ -11,6 +11,7 @@ as a LawVM codec (PY-002).
 """
 
 import json
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -28,13 +29,22 @@ from scripts.inventory_carrier_lifecycle_hooks import (
     unauthorized_hits,
 )
 
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_carrier_lifecycle_hooks_ratchet")
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@cache
+def _scan_repo():
+    """Scan the tree once per test module."""
+    return scan_tree(repo_root=_REPO_ROOT)
 _BASELINE_PATH = _REPO_ROOT / "tests/data/carrier_lifecycle_hooks_baseline.json"
 
 
 class TestCarrierLifecycleHookCurtain:
     def test_no_hard_zero_residuals(self) -> None:
-        _hits, residuals = scan_tree(repo_root=_REPO_ROOT)
+        _hits, residuals = _scan_repo()
         hard = hard_zero_residuals(residuals)
         assert hard == [], (
             "Hard-zero residuals must be empty. Found:\n"
@@ -47,7 +57,7 @@ class TestCarrierLifecycleHookCurtain:
             "`uv run python scripts/inventory_carrier_lifecycle_hooks.py "
             "--update-baseline`."
         )
-        hits, residuals = scan_tree(repo_root=_REPO_ROOT)
+        hits, residuals = _scan_repo()
         baseline = load_baseline(_BASELINE_PATH)
         evaluate_against_baseline(hits, residuals, baseline)
         allow_raw = baseline.get("allowlisted_sites", [])
@@ -56,7 +66,7 @@ class TestCarrierLifecycleHookCurtain:
         assert unauthorized_hits(hits, {str(s) for s in allow_raw}) == []
 
     def test_baseline_only_shrinks(self) -> None:
-        hits, _residuals = scan_tree(repo_root=_REPO_ROOT)
+        hits, _residuals = _scan_repo()
         baseline = load_baseline(_BASELINE_PATH)
         current = {h.site_key for h in hits}
         allow_raw = baseline.get("allowlisted_sites", [])
@@ -212,7 +222,7 @@ def test_baseline_updater_accepts_the_current_known_hook_set(
     assert inventory_main(["--update-baseline", "--baseline", str(output)]) == 0
 
     payload = json.loads(output.read_text(encoding="utf-8"))
-    hits, _ = scan_tree(repo_root=_REPO_ROOT)
+    hits, _ = _scan_repo()
     assert payload["allowlisted_sites"] == allowlisted_site_keys(hits)
 
 

@@ -18477,26 +18477,6 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingRatchetException::test_record_is_owned_current_and_time_bounded",
-      "phase": "apply",
-      "categories": ["static_implementation_pin"],
-      "basis": "the Gate-46a naming exception is owned, current, evidence-linked, and expiry-bounded",
-      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
-      "proposition": "reviewed naming allowances remain explicit evidence records rather than permanent schema or replay permission",
-      "independence": "the exception metadata check inspects ownership and dates only and does not authorize legal state",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_naming_hygiene_ratchet.py::TestNamingRatchetException::test_record_matches_exact_live_growth",
-      "phase": "apply",
-      "categories": ["static_implementation_pin"],
-      "basis": "the reviewed naming exception must equal the exact current bare-status and schema growth",
-      "source_or_reviewer": "Python-audit Gate-46a naming review inspected by complexity-reduction/test-evidence",
-      "proposition": "naming debt cannot be hidden behind an overbroad or stale allowance",
-      "independence": "the live-vs-exception comparison is static inventory evidence and does not grant replay authority",
-      "reviewed_on": "2026-08-14"
-    },
-    {
       "test_id": "tests/test_naming_hygiene_ratchet.py::TestCertifiedSymbolRatchet::test_no_new_certified_symbol",
       "phase": "apply",
       "categories": ["static_implementation_pin"],
@@ -27564,28 +27544,16 @@
       "reviewed_on": "2026-08-14"
     },
     {
-      "test_id": "tests/test_fi_scoped_section_resolver.py::test_scoped_section_insert_parent_path_keeps_missing_scope_policies_explicit",
+      "test_id": "tests/test_fi_scoped_section_resolver.py::test_insert_parent_missing_scope_never_resolves_to_another_scope",
       "phase": "target_resolution",
       "categories": [
         "independent_semantic"
       ],
-      "basis": "synthetic insert-parent resolver fixture checks explicit fallback versus not-found policies for missing part/chapter scope",
-      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
-      "proposition": "insert parent resolution follows the caller's named missing-scope policy and never broadens silently",
-      "independence": "each typed policy result is asserted directly from the resolver contract and cannot authorize an unspecified target",
-      "reviewed_on": "2026-08-14"
-    },
-    {
-      "test_id": "tests/test_fi_scoped_section_resolver.py::test_scoped_section_insert_parent_path_uses_provision_index_for_part_chapter",
-      "phase": "target_resolution",
-      "categories": [
-        "static_implementation_pin"
-      ],
-      "basis": "synthetic indexed insert-parent fixture proves part/chapter lookup uses the canonical provision index",
-      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
-      "proposition": "an indexed part/chapter insert parent is returned without invoking the fallback parent search",
-      "independence": "the fail-fast fallback witness pins implementation routing only and grants no replay authority",
-      "reviewed_on": "2026-08-14"
+      "basis": "synthetic root, part and chapter fixture with the same chapter label at root and in another part, resolved with and without the provision index",
+      "source_or_reviewer": "direct inspection of resolve_scoped_section_insert_parent results against the fixture structure (tests/test_fi_scoped_section_resolver.py)",
+      "proposition": "a section insert parent whose declared part or chapter scope is absent resolves to no parent with zero candidates and never to a same-label chapter at the root or in another part",
+      "independence": "expected paths and candidate counts are read from the fixture layout, not from the resolver or an oracle",
+      "reviewed_on": "2026-11-28"
     },
     {
       "test_id": "tests/test_fi_scoped_section_resolver.py::test_section_candidate_selectors_keep_part_and_chapter_boundaries",

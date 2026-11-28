@@ -789,7 +789,8 @@ def _apply_deterministic_subsection_op(
             return state if any_handled else None
 
     sec = _tops.resolve(state.ir, sec_path)
-    assert sec is not None, f"resolve failed for {sec_path}"
+    if sec is None:
+        raise AssertionError(f"resolve failed for {sec_path}")
     live_item_parent = None
     rebase_sec = None
     if subsection_view.op_type != "REPEAL" and subsection_view.target_special != "otsikko":

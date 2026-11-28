@@ -102,7 +102,7 @@ def _ctx(
         bisect_support=bisect_support or {},
         strict_verdict=strict_verdict,
         strict_payload_confidence=strict_payload_confidence,
-        invariant_violations=invariant_violations or [],
+        invariant_violations=tuple(invariant_violations or ()),
         alternative_replay_match=cast(
             AlternativeReplayMatch | None, alternative_replay_match
         ),
@@ -114,7 +114,7 @@ def _ctx(
         html_noncommensurable_reason=html_noncommensurable_reason,
         has_extraction_gap=has_extraction_gap,
         oracle_suspect_detail=oracle_suspect_detail,
-        strict_fail_reasons=strict_fail_reasons or [],
+        strict_fail_reasons=tuple(strict_fail_reasons or ()),
     )
 
 
@@ -290,7 +290,7 @@ class TestPrimaryPositiveRules:
                 "blame_after_score": 0.445,
             },
         )
-        assert ctx.negligible_blame_drop_on_preexisting_residue
+        assert ctx.has_negligible_preexisting_drop_support()
         result = rule_negligible_blame_drop_high_confidence(ctx)
         assert len(result) == 0  # baseline < 0.95
 
@@ -663,15 +663,15 @@ class TestPromotionRules:
     def test_timeline_invariant_violation_skips_apply_phase_shadow(self) -> None:
         ctx = SectionEvidenceContext(
             section_label="section:5",
-            invariant_violations=[
+            invariant_violations=(
                 {
                     "kind": "same_source_descendant_shadow",
                     "tier": "robust",
                     "section_label": "5",
                     "address_path": "section:5/subsection:2",
                     "message": "shadow",
-                }
-            ],
+                },
+            ),
             apply_phase_shadow_paths=frozenset({"section:5/subsection:2"}),
         )
         assert rule_timeline_invariant_violation(ctx) == ()

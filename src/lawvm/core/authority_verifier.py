@@ -482,7 +482,7 @@ class PrimitiveAccountObservation:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExpectedTransitionAccount:
     """Typed expected account; root is always recomputed from its leaves.
 
@@ -525,7 +525,7 @@ class ExpectedTransitionAccount:
         return {(leaf.category, leaf.key): leaf for leaf in self.leaves}
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class SubjectSnapshot:
     """Exact execution-subject snapshot with a derived root."""
 
@@ -554,7 +554,7 @@ class SubjectSnapshot:
         )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExactStateSnapshot:
     """Exact state/head coordinate used for ABA-safe verification.
 
@@ -1081,7 +1081,7 @@ def _same_account_leaf_semantics(left: AccountLeaf, right: AccountLeaf) -> bool:
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AuthorityPolicy:
     """Local acceptance policy; no grant, status service, or finality claim."""
 
@@ -1558,7 +1558,7 @@ def build_execution_authorization_projection(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AuthorityAdmissionRequest:
     """Exact request presented to the phase-local admission owner."""
 

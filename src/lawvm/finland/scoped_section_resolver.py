@@ -19,6 +19,18 @@ from lawvm.finland.ops import ContainerPathResolution
 
 ProvisionIndex = Mapping[tuple[str, str], Iterable[Path]]
 
+
+def live_provision_paths(
+    provision_index: ProvisionIndex, key: tuple[str, str]
+) -> Iterable[Path]:
+    """Return the indexed paths for ``(node kind, normalized label)``.
+
+    The index holds only provisions that are live in the tree, so a key with
+    no entry means no live provision carries that label; callers handle the
+    empty result themselves.
+    """
+    return provision_index[key] if key in provision_index else ()
+
 FINLAND_EXACT_PRESTATE_TRANSPARENT_WRAPPER_KINDS = frozenset({"body", "hcontainer"})
 
 
@@ -734,7 +746,7 @@ def section_paths_for_label(
     label_norm = normalized_label_key(section_label)
     return tuple(
         path
-        for path in (_tops._as_path(raw_path) for raw_path in (provision_index[("section", label_norm)] if ("section", label_norm) in provision_index else ()))
+        for path in (_tops._as_path(raw_path) for raw_path in live_provision_paths(provision_index, ("section", label_norm)))
         if path_matches_part_scope(path, target_part)
     )
 

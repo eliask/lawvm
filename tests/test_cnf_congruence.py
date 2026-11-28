@@ -47,25 +47,25 @@ def _root(domain: str, value: str = "x") -> str:
 def _projection(text: str):
     profile = CNFProfile.conservative()
     context = CNFSelectedStateContext(
-        "zz",
-        "test",
-        "zz:work",
-        "2025-01-01",
-        "all",
-        "und",
-        "main",
-        "source:1",
-        _root("history"),
-        _root("source-account"),
-        _root("transition-account"),
+        jurisdiction="zz",
+        frontend_id="test",
+        work_id="zz:work",
+        as_of="2025-01-01",
+        applicability_id="all",
+        language="und",
+        branch_id="main",
+        selected_source_id="source:1",
+        history_head=_root("history"),
+        source_account_head=_root("source-account"),
+        transition_account_head=_root("transition-account"),
     )
     selected = CNFSelectedState(
-        context,
-        context.context_root,
-        profile.profile_id,
-        profile.profile_root,
-        _root("legal-state", text),
-        (
+        context=context,
+        context_root=context.context_root,
+        profile_id=profile.profile_id,
+        profile_root=profile.profile_root,
+        legal_state_root=_root("legal-state", text),
+        units=(
             CNFStateUnit.build(
                 identity=CNFIntrinsicIdentity("entity:1", "inc:1"),
                 kind="section",
@@ -90,12 +90,12 @@ def _request(*, owner: str | None = _root("account-owner"), after_text: str = "n
     )
     identity = project_operation_identity(operation)
     outcome = OperationOutcome(
-        OperationOutcomeDisposition.APPLIED,
-        OperationOutcomeSubtype.LANDED,
-        identity,
-        LegalAddress(path=(("section", "1"),)),
-        _root("before-head"),
-        _root("after-head"),
+        disposition=OperationOutcomeDisposition.APPLIED,
+        subtype=OperationOutcomeSubtype.LANDED,
+        operation_identity=identity,
+        target=LegalAddress(path=(("section", "1"),)),
+        before_state_head=_root("before-head"),
+        after_state_head=_root("after-head"),
     )
     account = CNFTransitionAccount(
         before_projection_root=before.account.cnf_root or _root("missing-before"),
@@ -109,7 +109,7 @@ def _request(*, owner: str | None = _root("account-owner"), after_text: str = "n
         account_complete=True,
         account_owner_root=owner,
     )
-    return CNFCongruenceRequest(before, after, outcome, account)
+    return CNFCongruenceRequest(before_projection=before, after_projection=after, outcome=outcome, transition_account=account)
 
 
 def test_matching_congruence_is_evidence_only() -> None:
@@ -141,10 +141,10 @@ def test_after_projection_mismatch_is_conserved() -> None:
     )
     result = check_cnf_operation_congruence(
         CNFCongruenceRequest(
-            request.before_projection,
-            request.after_projection,
-            request.outcome,
-            bad_account,
+            before_projection=request.before_projection,
+            after_projection=request.after_projection,
+            outcome=request.outcome,
+            transition_account=bad_account,
         )
     )
     assert result.status is CNFCongruenceStatus.MISMATCH
@@ -264,17 +264,17 @@ def _recompute_neutral_account_root(account: NeutralTransitionAccount) -> None:
 
 def _replace_context() -> CNFSelectedStateContext:
     return CNFSelectedStateContext(
-        "zz",
-        "cnf4-production-seam",
-        "zz:cnf4",
-        "2025-01-01",
-        "all",
-        "und",
-        "main",
-        "source:cnf4",
-        _root("history"),
-        _root("source-account"),
-        _root("transition-account"),
+        jurisdiction="zz",
+        frontend_id="cnf4-production-seam",
+        work_id="zz:cnf4",
+        as_of="2025-01-01",
+        applicability_id="all",
+        language="und",
+        branch_id="main",
+        selected_source_id="source:cnf4",
+        history_head=_root("history"),
+        source_account_head=_root("source-account"),
+        transition_account_head=_root("transition-account"),
     )
 
 
@@ -361,10 +361,10 @@ def test_cnf4_bridge_qualifies_real_apply_seam_whole_node_replace() -> None:
     assert binding.transition_account is not None
     result = check_cnf_operation_congruence(
         CNFCongruenceRequest(
-            before_projection.projection,
-            after_projection.projection,
-            applied.outcome,
-            binding.transition_account,
+            before_projection=before_projection.projection,
+            after_projection=after_projection.projection,
+            outcome=applied.outcome,
+            transition_account=binding.transition_account,
             operation_account=applied.transition_account,
         )
     )
@@ -379,10 +379,10 @@ def test_cnf4_bridge_qualifies_real_apply_seam_whole_node_replace() -> None:
     )
     tampered_result = check_cnf_operation_congruence(
         CNFCongruenceRequest(
-            before_projection.projection,
-            after_projection.projection,
-            applied.outcome,
-            tampered,
+            before_projection=before_projection.projection,
+            after_projection=after_projection.projection,
+            outcome=applied.outcome,
+            transition_account=tampered,
             operation_account=applied.transition_account,
         )
     )
@@ -438,10 +438,10 @@ def test_cnf4_bridge_qualifies_real_apply_seam_whole_node_insert() -> None:
     assert binding.transition_account is not None
     result = check_cnf_operation_congruence(
         CNFCongruenceRequest(
-            before_projection.projection,
-            after_projection.projection,
-            applied.outcome,
-            binding.transition_account,
+            before_projection=before_projection.projection,
+            after_projection=after_projection.projection,
+            outcome=applied.outcome,
+            transition_account=binding.transition_account,
             operation_account=applied.transition_account,
         )
     )
@@ -471,10 +471,10 @@ def test_cnf4_bridge_qualifies_real_apply_seam_declared_noop() -> None:
     assert binding.transition_account is not None
     result = check_cnf_operation_congruence(
         CNFCongruenceRequest(
-            before_projection.projection,
-            after_projection.projection,
-            applied.outcome,
-            binding.transition_account,
+            before_projection=before_projection.projection,
+            after_projection=after_projection.projection,
+            outcome=applied.outcome,
+            transition_account=binding.transition_account,
             operation_account=applied.transition_account,
         )
     )
@@ -600,10 +600,10 @@ def test_cnf4_declared_noop_checker_requires_neutral_account() -> None:
 
     result = check_cnf_operation_congruence(
         CNFCongruenceRequest(
-            before_projection.projection,
-            after_projection.projection,
-            applied.outcome,
-            binding.transition_account,
+            before_projection=before_projection.projection,
+            after_projection=after_projection.projection,
+            outcome=applied.outcome,
+            transition_account=binding.transition_account,
         )
     )
 

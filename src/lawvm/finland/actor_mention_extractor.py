@@ -498,9 +498,11 @@ def _pass2_prose_scan(
 
                 # Single match -- resolve. ActorRegistry.lookup() guarantees a
                 # canonical ID when exactly one candidate is returned.
-                assert canonical_id is not None
+                if canonical_id is None:
+                    raise AssertionError("invariant violated: canonical_id is not None")
                 actor = REGISTRY.get_actor(canonical_id)
-                assert actor is not None  # invariant: lookup returned a valid id
+                if actor is None:  # invariant: lookup returned a valid id
+                    raise AssertionError("invariant violated: actor is not None")
 
                 # Determine confidence: LIFECYCLE_RESOLVED vs REGISTRY_RESOLVED
                 lifecycle_info = REGISTRY.lifecycle_observation_for(phrase, canonical_id)

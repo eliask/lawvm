@@ -104,14 +104,14 @@ def _split(
             prefix_selector=_selector(selection),
             children=(
                 TextSplitChildSpec(
-                    IRNodeKind.SUBSECTION,
-                    "1",
+                    kind=IRNodeKind.SUBSECTION,
+                    label="1",
                     end_selector=_selector(
                         child_selection,
                         match_text="end",
                     ),
                 ),
-                TextSplitChildSpec(IRNodeKind.SUBSECTION, "2"),
+                TextSplitChildSpec(kind=IRNodeKind.SUBSECTION, label="2"),
             ),
             source_rule_id="core.selector.selection.identity",
         ),

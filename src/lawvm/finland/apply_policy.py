@@ -43,7 +43,7 @@ from lawvm.finland.ops import (
 from lawvm.finland.apply_runtime_support import _valid_target_path_hint
 from lawvm.finland.migration_ledger import migration_lower_bound_for_op
 from lawvm.finland.replay_notices import replay_verbose_enabled
-from lawvm.finland.scoped_section_resolver import section_candidate_paths
+from lawvm.finland.scoped_section_resolver import live_provision_paths, section_candidate_paths
 from lawvm.substrate.canonical_json import nfc
 
 if TYPE_CHECKING:
@@ -911,7 +911,9 @@ def _move_rider_landed_destination_path(
     if not section_label:
         return None
     candidates: list[Path] = []
-    for raw_path in state.provision_index.get(("section", section_label), ()):
+    section_key = ("section", section_label)
+    section_paths = live_provision_paths(state.provision_index, section_key)
+    for raw_path in section_paths:
         path = _tops._as_path(raw_path)
         labels = {kind: label for kind, label in path}
         if destination_chapter and normalized_label_key(labels.get("chapter", "")) != destination_chapter:

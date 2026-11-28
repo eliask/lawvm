@@ -111,7 +111,7 @@ class NZSourceHistoryAdapterError(ValueError):
 class NZSourceHistoryStrictError(NZSourceHistoryAdapterError):
     """Strict mode rejected a source-history qualification with residuals."""
 
-    def __init__(self, report: "NZSourceHistoryQualification") -> None:
+    def __init__(self, report: NZSourceHistoryQualification) -> None:
         if type(report) is not NZSourceHistoryQualification:
             raise TypeError("strict error requires NZSourceHistoryQualification")
         self.report = report
@@ -257,7 +257,7 @@ class NZSourceHistoryTransitionCodec:
     @classmethod
     def _decode_transition(
         cls, payload: Mapping[str, object]
-    ) -> "NZSourceVersionTransitionEvidence":
+    ) -> NZSourceVersionTransitionEvidence:
         if set(payload) != set(cls._PAYLOAD_KEYS):
             raise ValueError(
                 "NZ source-history codec payload has missing or extra fields; "
@@ -423,7 +423,7 @@ class NZSourceHistoryTransitionCodec:
             )
         return evidence
 
-    def encode_transition(self, evidence: "NZSourceVersionTransitionEvidence") -> bytes:
+    def encode_transition(self, evidence: NZSourceVersionTransitionEvidence) -> bytes:
         if type(evidence) is not NZSourceVersionTransitionEvidence:
             raise TypeError(
                 "NZ source-history codec requires exact transition evidence; "
@@ -441,7 +441,7 @@ class NZSourceHistoryTransitionCodec:
             }
         )
 
-    def decode_transition(self, data: bytes) -> "NZSourceVersionTransitionEvidence":
+    def decode_transition(self, data: bytes) -> NZSourceVersionTransitionEvidence:
         return self._decode_transition(self._decode_payload_bytes(data))
 
 
@@ -464,7 +464,7 @@ class NZSourceHistoryStreamAdapter:
         cls,
         *,
         store: SemanticStreamStore,
-        transition: "NZSourceVersionTransitionEvidence",
+        transition: NZSourceVersionTransitionEvidence,
         expected_head: SemanticStreamHead,
         idempotency_key: str,
         actor: str,
@@ -502,7 +502,7 @@ class NZSourceHistoryStreamAdapter:
         *,
         store: SemanticStreamStore,
         work_id: str,
-    ) -> tuple["NZSourceVersionTransitionEvidence", ...]:
+    ) -> tuple[NZSourceVersionTransitionEvidence, ...]:
         if type(store) is not SemanticStreamStore:
             raise TypeError("store must be exactly SemanticStreamStore")
         stream = cls.stream_id(work_id)

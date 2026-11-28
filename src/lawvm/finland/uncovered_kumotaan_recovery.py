@@ -23,7 +23,7 @@ from lawvm.finland.kumotaan import (
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
 from lawvm.finland.replay_notices import replay_print as _replay_print
-from lawvm.finland.scoped_section_resolver import section_paths_for_label
+from lawvm.finland.scoped_section_resolver import live_provision_paths, section_paths_for_label
 from lawvm.finland.source_pathology import build_same_effective_container_repeal_shadowed_pathology
 from lawvm.finland.uncovered_recovery_findings import KumotaanRecoveryFindingEmitter
 
@@ -441,7 +441,8 @@ def _apply_uncovered_kumotaan_typed(
         covered_section_paths.add(exact_section_path)
 
         sec_node = _tops.resolve(state.ir, sec_path)
-        assert sec_node is not None, f"resolve failed for {sec_path}"
+        if sec_node is None:
+            raise AssertionError(f"resolve failed for {sec_path}")
         base_path = _tops.find(
             ctx.base_ir,
             "section",
@@ -544,7 +545,7 @@ def _apply_uncovered_kumotaan_typed(
                 continue
             candidate_paths = tuple(
                 dict.fromkeys(
-                    state.provision_index[(node_kind, normalized_label_key(label))] if (node_kind, normalized_label_key(label)) in state.provision_index else ()
+                    live_provision_paths(state.provision_index, (node_kind, normalized_label_key(label)))
                 )
             )
             existing_path = (

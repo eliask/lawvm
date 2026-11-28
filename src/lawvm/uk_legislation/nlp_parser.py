@@ -791,10 +791,6 @@ _AFTER_REFERENCE_SECTION_INSERT_RE = re.compile(
 )
 
 
-def _normalize_quotes(text: str) -> str:
-    return (text.replace("\u201c", '"').replace("\u201d", '"').replace("\u2018", "'").replace("\u2019", "'")).strip()
-
-
 def _strip_inserted_child_label(text: str) -> str:
     """Remove an explicit inserted child label while preserving single-letter words."""
     m = re.match(r"^\(?([A-Za-z]{2,}|\d+[A-Za-z]?)\)?\s+(.+)$", text.strip())

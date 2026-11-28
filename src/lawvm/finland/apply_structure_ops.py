@@ -779,7 +779,7 @@ def _move_section_payload_to_target_chapter(
     target_parent_path: Path,
     section_ir: IRNode,
     *,
-    destination_binding: "_SectionDestinationBinding | None" = None,
+    destination_binding: _SectionDestinationBinding | None = None,
     migration_ledger=None,
     effective: str = "",
     source_statute: str = "",
@@ -918,7 +918,7 @@ def _find_scoped_section_insert_parent_path(
 
 
 def _move_destination_address_for_op(
-    op: "_StructureApplyView | AmendmentOp | ResolvedOp",
+    op: _StructureApplyView | AmendmentOp | ResolvedOp,
 ) -> LegalAddress | None:
     """Project the existing typed move destination for section rebinds."""
     if isinstance(op, ResolvedOp):
@@ -1613,7 +1613,8 @@ def _scaffold_historical_parent_path(
                     kind=node_kind, label=label,
                     children=(num, child) if child is not None else (num,),
                 )
-            assert child is not None
+            if child is None:
+                raise AssertionError("invariant violated: child is not None")
             return (
                 state.with_ir(_tops.insert_sorted(state.ir, parent_path, child)),
                 parent_path + missing,
@@ -1632,7 +1633,7 @@ class _StructureApplyView:
     target_unit_kind: TargetUnitKind
     target_section: str
     op_type: str
-    provenance: "OpProvenance | None"
+    provenance: OpProvenance | None
     target_paragraph: int | None
     target_item: str | None
     target_special: str | None
@@ -1647,13 +1648,13 @@ class _StructureApplyView:
     op_id: str = ""
 
 
-def _coerce_structure_apply_view(op: "_StructureApplyView | AmendmentOp | ResolvedOp") -> _StructureApplyView:
+def _coerce_structure_apply_view(op: _StructureApplyView | AmendmentOp | ResolvedOp) -> _StructureApplyView:
     if isinstance(op, _StructureApplyView):
         return op
     return _structure_apply_view_for_op(op)
 
 
-def _body_chapter_move_source(op: "_StructureApplyView | AmendmentOp | ResolvedOp") -> str:
+def _body_chapter_move_source(op: _StructureApplyView | AmendmentOp | ResolvedOp) -> str:
     if isinstance(op, ResolvedOp):
         return str(op.body_chapter_move_from or "").strip()
     if isinstance(op, AmendmentOp):
@@ -1914,7 +1915,7 @@ def _replace_container_heading_children(node: IRNode, amend_heading: IRNode) -> 
 
 def _apply_container_op(
     state,
-    op: "_StructureApplyView | AmendmentOp | ResolvedOp",
+    op: _StructureApplyView | AmendmentOp | ResolvedOp,
     muutos_ir: IRNode | None,
     profile: ReplayProfile,
     ctx_label: str,
@@ -2262,7 +2263,8 @@ def _apply_container_op(
             replay_print(f"  {ctx_label} → FAILED (master otsikko {kind}:{section_label} not found)")
             return state
         node = _tops.resolve(state.ir, path)
-        assert node is not None, f"resolve failed for {path}"
+        if node is None:
+            raise AssertionError(f"resolve failed for {path}")
         if _op_type == "REPLACE" and muutos_ir is not None:
             amend_heading = _container_otsikko_payload_heading_for_target(
                 muutos_ir,
@@ -2316,7 +2318,8 @@ def _apply_container_op(
 
     if _target_unit_kind in {"chapter", "part"} and _target_paragraph is not None and path is not None:
         node = _tops.resolve(state.ir, path)
-        assert node is not None, f"resolve failed for {path}"
+        if node is None:
+            raise AssertionError(f"resolve failed for {path}")
         child_label = str(_target_paragraph)
         child_idx = next(
             (i for i, c in enumerate(node.children) if c.kind is IRNodeKind.SECTION and c.label == child_label),
@@ -2350,7 +2353,8 @@ def _apply_container_op(
                     standalone_section_targets
                 )
                 node = _tops.resolve(state.ir, path)
-                assert node is not None, f"resolve failed for {path}"
+                if node is None:
+                    raise AssertionError(f"resolve failed for {path}")
                 live_section_labels = [
                     _norm_num_token(child.label)
                     for child in node.children
@@ -2472,7 +2476,8 @@ def _apply_container_op(
     if _op_type == "INSERT" and not _target_paragraph and not _target_item and muutos_ir is not None:
         if profile.replace_same_numbered_container_insert and _target_unit_kind == "chapter" and path is not None:
             node = _tops.resolve(state.ir, path)
-            assert node is not None, f"resolve failed for {path}"
+            if node is None:
+                raise AssertionError(f"resolve failed for {path}")
             # If the chapter was not in the original base law it may exist only as
             # a VÄLIAIKAINEN scaffold whose sections have since expired.  Merging
             # the new amendment body with those expired sections would resurrect
@@ -2592,7 +2597,8 @@ def _apply_container_op(
             return state.with_ir(new_ir)
         if not profile.replace_same_numbered_container_insert and path is not None:
             existing_node = _tops.resolve(state.ir, path)
-            assert existing_node is not None, f"resolve failed for {path}"
+            if existing_node is None:
+                raise AssertionError(f"resolve failed for {path}")
             base_path = None
             if base_ir is not None:
                 base_path = _find_container_path_with_part_scope(
@@ -2853,7 +2859,7 @@ def _apply_container_op(
 
 def _apply_whole_section_op(
     state,
-    op: "_StructureApplyView | AmendmentOp | ResolvedOp",
+    op: _StructureApplyView | AmendmentOp | ResolvedOp,
     sec_path: Path | None,
     muutos_ir: IRNode | None,
     cross_ir: IRNode | None,
@@ -3046,7 +3052,8 @@ def _apply_whole_section_op(
 
     if _op_type == "REPLACE" and sec_path is not None and muutos_ir is not None:
         live_sec = _tops.resolve(state.ir, sec_path)
-        assert live_sec is not None, f"resolve failed for {sec_path}"
+        if live_sec is None:
+            raise AssertionError(f"resolve failed for {sec_path}")
         complete_section_replace = _complete_section_replace_is_proved(view)
         muutos_ir = _align_section_payload_subsection_labels_from_slot_assignment(
             muutos_ir,
@@ -3639,7 +3646,8 @@ def _apply_whole_section_op(
 
     if _op_type == "REPEAL" and sec_path is not None:
         sec_node = _tops.resolve(state.ir, sec_path)
-        assert sec_node is not None, f"resolve failed for {sec_path}"
+        if sec_node is None:
+            raise AssertionError(f"resolve failed for {sec_path}")
         if profile.synthesize_repeal_placeholders:
             ph = _build_repeal_placeholder_ir(sec_node, _ts, _source_statute or "", _source_issue_date, _source_title)
             logger.debug("  %s → section repeal", ctx_label)
@@ -3895,7 +3903,8 @@ def _apply_whole_section_op(
                         )
                 if bound_sec_path is not None and cross_ir is None:
                     bound_live_sec = _tops.resolve(state.ir, bound_sec_path)
-                    assert bound_live_sec is not None
+                    if bound_live_sec is None:
+                        raise AssertionError("invariant violated: bound_live_sec is not None")
                     merged_section = _merge_container_section(bound_live_sec, prepared_muutos_ir)
                     if source_pathologies_out is not None:
                         source_pathologies_out.append(build_destructive_shape_loss_risk_pathology(
@@ -3907,7 +3916,8 @@ def _apply_whole_section_op(
                             payload_sibling_count=len(prepared_muutos_ir.children),
                         ))
                     return state.with_ir(_tops.replace_at(state.ir, bound_sec_path, merged_section))
-                assert ch_node is not None and ch_path is not None
+                if not (ch_node is not None and ch_path is not None):
+                    raise AssertionError("invariant violated: ch_node is not None and ch_path is not None")
                 temp_children = (
                     (cross_ir, prepared_muutos_ir)
                     if cross_ir is not None
@@ -4008,7 +4018,8 @@ def _apply_whole_section_op(
                 replace_path = sec_path
             if replace_path is not None:
                 existing_node = _tops.resolve(state.ir, replace_path)
-                assert existing_node is not None, f"resolve failed for {replace_path}"
+                if existing_node is None:
+                    raise AssertionError(f"resolve failed for {replace_path}")
                 base_path = None
                 if base_ir is not None:
                     base_path = find_scoped_section_path_for_write(
@@ -4054,7 +4065,8 @@ def _apply_whole_section_op(
                 replace_path = sec_path
             if replace_path is not None:
                 existing_node = _tops.resolve(state.ir, replace_path)
-                assert existing_node is not None, f"resolve failed for {replace_path}"
+                if existing_node is None:
+                    raise AssertionError(f"resolve failed for {replace_path}")
                 has_omissions = _has_section_omissions_ir(muutos_ir)
                 if has_omissions:
                     merge_base_sec = _expired_temporary_section_merge_base(
@@ -4354,7 +4366,7 @@ def _apply_whole_section_op(
 
 def _apply_materialization(
     state,
-    op: "_StructureApplyView | AmendmentOp | ResolvedOp",
+    op: _StructureApplyView | AmendmentOp | ResolvedOp,
     muutos_ir: IRNode | None,
     ctx_label: str,
     *,

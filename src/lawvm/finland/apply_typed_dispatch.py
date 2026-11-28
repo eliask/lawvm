@@ -1346,7 +1346,8 @@ def _apply_intent_section_level(
         _idempotent_repeal_disp = FI_TOTALIZATION_TABLE.lookup(
             StructuralAction.REPEAL, FailureClass.TARGET_ABSENT
         )
-        assert isinstance(_idempotent_repeal_disp, NoopIdempotent)
+        if not isinstance(_idempotent_repeal_disp, NoopIdempotent):
+            raise AssertionError("invariant violated: isinstance(_idempotent_repeal_disp, NoopIdempotent)")
         _emit_apply_op_skipped_witness(
             findings_out,
             rop=rop,
@@ -1760,7 +1761,8 @@ def _apply_intent_section_level(
         return state
 
     sec_node = _tops.resolve(state.ir, sec_path)
-    assert sec_node is not None, f"resolve failed for {sec_path}"
+    if sec_node is None:
+        raise AssertionError(f"resolve failed for {sec_path}")
     master_subsecs_ir = [c for c in sec_node.children if c.kind == IRNodeKind.SUBSECTION]
     resolved_amend_sub_ir = rop.resolved_amend_sub_ir()
     subsection_dispatch_op, subsection_rop = _normalize_subsection_dispatch_inputs(
@@ -1772,7 +1774,8 @@ def _apply_intent_section_level(
         source_pathologies_out=source_pathologies_out,
         strict_profile=strict_profile,
     )
-    assert subsection_rop is not None, "typed subsection normalization must preserve the late-waist op"
+    if subsection_rop is None:
+        raise AssertionError("typed subsection normalization must preserve the late-waist op")
 
     pathology_cursor = len(source_pathologies_out) if source_pathologies_out is not None else 0
     subsection_result = _apply_deterministic_subsection_op(
@@ -3175,7 +3178,8 @@ def _apply_intent_relabel(
                             ),
                         )
                         return state
-                    assert destination_parent.path is not None
+                    if destination_parent.path is None:
+                        raise AssertionError("invariant violated: destination_parent.path is not None")
                     parent_path = destination_parent.path
                 without_source = _tops.remove_at(state.ir, src_path)
                 parent_node = _tops.resolve(without_source, parent_path)
@@ -3852,7 +3856,8 @@ def _apply_intent_move(
         )
         return state
 
-    assert destination_parent_storage_path is not None
+    if destination_parent_storage_path is None:
+        raise AssertionError("invariant violated: destination_parent_storage_path is not None")
     destination_path = destination_parent_storage_path + (
         (source_leaf_kind, source_leaf_label),
     )

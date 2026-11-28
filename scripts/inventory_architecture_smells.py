@@ -884,6 +884,9 @@ _CORE_TIMELINE_ENTRIES = frozenset(
         "materialize_pit",
         "materialize_pit_ex",
         "materialize_compiled_pit_ex",
+        # Consumes a core materialization result and returns its statute (or
+        # raises); a frontend calling it is reading core's PIT, not rebuilding one.
+        "require_materialized_statute",
         "compile_timelines",
         "compile_timelines_ex",
         "materialize_irnode_as_of",

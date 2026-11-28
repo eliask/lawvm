@@ -609,7 +609,8 @@ def propose_furniture_documentary_evidence(
         return None
     if _identity_source_holds(units, parents, unit_id=unit_id, text=text, work_id=work_id):
         year, number = units[DOCUMENT_YEAR_UNIT].text, units[DOCUMENT_NUMBER_UNIT].text
-        assert year is not None and number is not None
+        if not (year is not None and number is not None):
+            raise AssertionError("invariant violated: year is not None and number is not None")
         return DocumentIdentityEvidence(year, number)
     issued = _signing_source_date(units, parents, unit_id=unit_id, text=text)
     if issued is not None:

@@ -1529,7 +1529,8 @@ def _run_admitted_attempt_unlocked(
     promotion_dossier = _validated_admission_promotion_dossier(verification)
     if type(promotion_dossier) is FiLocalAdmissionRejected:
         return promotion_dossier
-    assert type(promotion_dossier) is PromotionDossier
+    if type(promotion_dossier) is not PromotionDossier:
+        raise AssertionError("invariant violated: type(promotion_dossier) is PromotionDossier")
     if owner._head is not head_before:
         return _rejected(
             FiLocalAdmissionRejectionCode.HEAD_MISMATCH,
@@ -1633,7 +1634,8 @@ def _run_admitted_attempt_unlocked(
             "admitted FI pilot attempt failed transition preflight",
             checkpoint_id=checkpoint_before_id,
         )
-    assert type(actual_checks) is FiTransitionAccountPreflightChecked
+    if type(actual_checks) is not FiTransitionAccountPreflightChecked:
+        raise AssertionError("invariant violated: type(actual_checks) is FiTransitionAccountPreflightChecked")
     if (
         actual_checks != verification.first_checks
         or actual_checks != verification.second_checks
@@ -1878,7 +1880,8 @@ def try_admit_and_commit_fi_draft_transition(
             if type(admitted) is FiLocalAdmissionRejected:
                 outcome = admitted
             else:
-                assert type(admitted) is FiAdmittedTransitionMatched
+                if type(admitted) is not FiAdmittedTransitionMatched:
+                    raise AssertionError("invariant violated: type(admitted) is FiAdmittedTransitionMatched")
                 try:
                     prepared = _prepare_fi_draft_local_commit(
                         head_before=head_before,

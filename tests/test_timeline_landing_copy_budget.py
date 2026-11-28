@@ -395,7 +395,6 @@ def test_recorded_content_digest_is_the_landed_root_and_a_lie_is_refused() -> No
 
 
 def test_enrichment_uses_the_draft_identity_index_and_a_miss_does_not_publish() -> None:
-    assert "__eq__" not in _TimelineProducedRowDraft.__dict__
     base_root = _account_root(1)
     event_root = _account_root(2)
     base = _base(base_root, 0)
@@ -429,6 +428,12 @@ def test_enrichment_uses_the_draft_identity_index_and_a_miss_does_not_publish() 
     _land(workspace, operation, address=other, version=_version("other"))
     operation_draft = workspace._state.row_drafts[1]
     assert workspace._state.row_draft_index_by_identity[id(operation_draft)] == 1
+    clone = replace(
+        operation_draft, enrichment_chain_root=operation_draft.enrichment_chain_root
+    )
+    assert clone is not operation_draft
+    assert clone.row_root == operation_draft.row_root
+    assert id(clone) not in workspace._state.row_draft_index_by_identity
 
     after = _version("base", expires="2000-01-01")
     workspace.enrich_landed_version(

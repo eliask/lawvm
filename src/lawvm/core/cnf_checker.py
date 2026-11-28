@@ -109,7 +109,7 @@ def _population_root(domain: str, values: Iterable[str]) -> str:
     return leaf_hash(domain, {"members": ordered})
 
 
-def _expected_universe_body(expected: "CNFExpectedUniverse") -> dict[str, JsonValue]:  # pep649-forward-ref: runtime-name / icontract
+def _expected_universe_body(expected: CNFExpectedUniverse) -> dict[str, JsonValue]:
     return {
         "schema": "lawvm.cnf.independent_expected_universe.v1",
         "context_root": expected.context_root,
@@ -177,7 +177,7 @@ class CNFExpectedUniverse:
         }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CNFIndependentCheckIssue:
     code: CNFIndependentCheckCode
     subject: str
@@ -224,7 +224,7 @@ class CNFIndependentCheckIssue:
 
 
 def _require_cnf_status_issues_coupling(
-    status: CNFIndependentCheckStatus,
+    check_status: CNFIndependentCheckStatus,
     issues: tuple[CNFIndependentCheckIssue, ...],
 ) -> None:
     """Fail loud when status and the issue bag disagree (pro §6 / checker owner).
@@ -235,26 +235,26 @@ def _require_cnf_status_issues_coupling(
     """
 
     empty = not issues
-    if status in {
+    if check_status in {
         CNFIndependentCheckStatus.VERIFIED,
         CNFIndependentCheckStatus.BLOCKED,
     }:
         if not empty:
             raise CNFIndependentCheckError(
-                f"status {status.value} forbids issues; got {len(issues)}"
+                f"status {check_status.value} forbids issues; got {len(issues)}"
             )
         return
-    if status in {
+    if check_status in {
         CNFIndependentCheckStatus.MISMATCH,
         CNFIndependentCheckStatus.UNSUPPORTED,
         CNFIndependentCheckStatus.UNCHECKABLE,
     }:
         if empty:
             raise CNFIndependentCheckError(
-                f"status {status.value} requires at least one issue"
+                f"status {check_status.value} requires at least one issue"
             )
         return
-    raise CNFIndependentCheckError(f"unknown independent-check status {status!r}")
+    raise CNFIndependentCheckError(f"unknown independent-check status {check_status!r}")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -354,7 +354,7 @@ def _issue(
     expected: str | None = None,
     actual: str | None = None,
 ) -> CNFIndependentCheckIssue:
-    return CNFIndependentCheckIssue(code, subject, detail, expected, actual)
+    return CNFIndependentCheckIssue(code=code, subject=subject, detail=detail, expected=expected, actual=actual)
 
 
 def check_cnf_projection_against_expected(

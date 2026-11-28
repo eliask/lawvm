@@ -752,7 +752,7 @@ def lower_to_ast(clause: SurfaceClause):
     return ClauseAST(source_text=clause.source_text, verb_groups=tuple(verb_groups))
 
 
-def _group_ops_by_chapter_for_ast(ops: list[ParsedOp]) -> list["ClauseNode"]:
+def _group_ops_by_chapter_for_ast(ops: list[ParsedOp]) -> list[ClauseNode]:
     """Group consecutive ops by chapter into ScopedBlocks / bare nodes.
 
     Mirrors clause_ast._group_by_chapter but operates on ParsedOps directly.

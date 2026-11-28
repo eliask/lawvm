@@ -98,7 +98,7 @@ class ConsolidatedArtifactSelector:
     date_consolidated: dt.date | None = None
 
     @classmethod
-    def exact_embedded_version(cls, version_tag: str) -> "ConsolidatedArtifactSelector":
+    def exact_embedded_version(cls, version_tag: str) -> ConsolidatedArtifactSelector:
         if not version_tag:
             raise ValueError("version_tag is required for exact consolidated selection")
         return cls(
@@ -107,11 +107,11 @@ class ConsolidatedArtifactSelector:
         )
 
     @classmethod
-    def latest_cached_editorial(cls) -> "ConsolidatedArtifactSelector":
+    def latest_cached_editorial(cls) -> ConsolidatedArtifactSelector:
         return cls(mode=ConsolidatedSelectionMode.LATEST_CACHED_EDITORIAL)
 
     @classmethod
-    def bench_comparable(cls) -> "ConsolidatedArtifactSelector":
+    def bench_comparable(cls) -> ConsolidatedArtifactSelector:
         """Prefer the latest self-comparable cached editorial artifact.
 
         Bench comparison wants an oracle artifact whose embedded amendment id is
@@ -125,7 +125,7 @@ class ConsolidatedArtifactSelector:
     def date_consolidated_at_or_before(
         cls,
         cutoff: dt.date,
-    ) -> "ConsolidatedArtifactSelector":
+    ) -> ConsolidatedArtifactSelector:
         return cls(
             mode=ConsolidatedSelectionMode.DATE_CONSOLIDATED_AT_OR_BEFORE,
             date_consolidated=cutoff,

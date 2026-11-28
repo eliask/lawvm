@@ -754,8 +754,8 @@ def _fi_hash(value: str) -> bool:
 
 
 def _fi_unique_residuals(
-    residuals: tuple["FiHistoricalSourceResidual", ...] | list["FiHistoricalSourceResidual"],
-) -> tuple["FiHistoricalSourceResidual", ...]:
+    residuals: tuple[FiHistoricalSourceResidual, ...] | list[FiHistoricalSourceResidual],
+) -> tuple[FiHistoricalSourceResidual, ...]:
     by_id = {item.residual_id: item for item in residuals}
     return tuple(sorted(by_id.values(), key=lambda item: item.residual_id))
 

@@ -163,7 +163,7 @@ class JPQualificationReview:
         cls,
         matrix: JPQualificationMatrix,
         decisions: tuple[JPQualificationReviewDecision, ...],
-    ) -> "JPQualificationReview":
+    ) -> JPQualificationReview:
         """Bind decisions to the exact matrix hash and retained edge universe."""
 
         if not isinstance(matrix, JPQualificationMatrix):

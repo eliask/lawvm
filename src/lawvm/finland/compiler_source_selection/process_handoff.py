@@ -117,7 +117,7 @@ class SelectedCompilationAttemptBinding:
         "FinlandSelectedFamilyProcessHandoffBundle | None"
     ) = None
     # Shadow plan / unit / ordinary-remainder retention (evidence only).
-    selected_handoff_ready: "SelectedHandoffReady | None" = None
+    selected_handoff_ready: SelectedHandoffReady | None = None
     amendment_vertical_plan_account: "FinlandAmendmentVerticalPlanAccount | None" = None
     amendment_vertical_plan_check: "FinlandSourceCompilationPlanCheckResult | None" = None
     amendment_source_unit_account: (

@@ -1521,11 +1521,11 @@ def _evaluate_phase_local_admission(
     decision = profile.phase_local_admission_validator(request)
     rule_id = ""
     if decision is None:
-        status: PhaseLocalAdmissionStatus = "not_evaluated"
+        admission_status: PhaseLocalAdmissionStatus = "not_evaluated"
         reason_code = "phase_local_validator_returned_no_decision"
         required_proofs = ("phase_local_exact_subject_exact_state_admission",)
     elif decision.request is not request:
-        status = "rejected"
+        admission_status = "rejected"
         rule_id = decision.rule_id
         reason_code = "phase_local_decision_not_bound_to_exact_request"
         required_proofs = ("phase_local_exact_subject_exact_state_admission",)
@@ -1536,7 +1536,7 @@ def _evaluate_phase_local_admission(
             reason_code=decision.reason_code,
         )
     else:
-        status = "rejected"
+        admission_status = "rejected"
         rule_id = decision.rule_id
         reason_code = decision.reason_code
         required_proofs = decision.required_proofs
@@ -1577,7 +1577,7 @@ def _evaluate_phase_local_admission(
         },
     )
     return _PhaseLocalAdmissionEvaluation(
-        status=status,
+        status=admission_status,
         rule_id=rule_id,
         reason_code=reason_code,
         findings=(finding,),

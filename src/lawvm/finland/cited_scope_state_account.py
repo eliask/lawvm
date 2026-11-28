@@ -196,7 +196,7 @@ class CitedScopeStateReadAccount:
         fallback_family: FallbackFamily,
         read_domains: Sequence[StateReadDomain],
         result_scope_map: Mapping[str, tuple[str | None, str | None]],
-    ) -> "CitedScopeStateReadAccount":
+    ) -> CitedScopeStateReadAccount:
         if type(source_bytes) is not bytes:
             raise TypeError("cited scope state account source_bytes must be bytes")
         if not isinstance(result_scope_map, Mapping):
@@ -260,7 +260,7 @@ class CitedScopeStateReadAccount:
         return _sha256(self.canonical_bytes())
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "CitedScopeStateReadAccount":
+    def from_bytes(cls, raw: bytes) -> CitedScopeStateReadAccount:
         if type(raw) is not bytes:
             raise TypeError("CitedScopeStateReadAccount.from_bytes expects bytes")
         try:

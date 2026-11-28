@@ -595,6 +595,16 @@ _REGISTRY_REL_PATH = "src/lawvm/finland/source_pathology_proof_registry.py"
 _SRC_SCAN_ROOT = Path("src/lawvm")
 
 
+def _constant_code_values(value: ast.expr) -> list[str]:
+    """String-constant codes a ``code=`` argument can take: a literal, or every
+    literal branch of a conditional expression (``code=("A" if c else "B")``)."""
+    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+        return [value.value]
+    if isinstance(value, ast.IfExp):
+        return _constant_code_values(value.body) + _constant_code_values(value.orelse)
+    return []
+
+
 def _pathology_emit_sites(repo_root: Path) -> dict[str, list[str]]:
     """Map each ``SourcePathology(code=<const>)`` / ``from_scope(code=<const>)``
     construction in non-test production code to its file:line emit sites."""
@@ -619,12 +629,10 @@ def _pathology_emit_sites(repo_root: Path) -> dict[str, list[str]]:
             if name not in {"SourcePathology", "from_scope"}:
                 continue
             for kw in node.keywords:
-                if (
-                    kw.arg == "code"
-                    and isinstance(kw.value, ast.Constant)
-                    and isinstance(kw.value.value, str)
-                ):
-                    sites.setdefault(kw.value.value, []).append(f"{rel}:{node.lineno}")
+                if kw.arg != "code":
+                    continue
+                for code in _constant_code_values(kw.value):
+                    sites.setdefault(code, []).append(f"{rel}:{node.lineno}")
     return sites
 
 

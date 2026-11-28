@@ -55,16 +55,16 @@ def _fixture():
         )
     )
     descriptor = PublicSchemaDescriptor(
-        "lawvm.test.integration.projection",
-        "internal-v0",
-        PublicSchemaPlane.PROJECTION,
-        PublicSchemaAuthority.PROJECTION_ONLY,
-        ("claim_result", "context", "non_guarantees"),
-        PublicSchemaRebuild.REBUILDABLE,
-        "read_only",
+        schema_id="lawvm.test.integration.projection",
+        version="internal-v0",
+        plane=PublicSchemaPlane.PROJECTION,
+        authority=PublicSchemaAuthority.PROJECTION_ONLY,
+        coverage=("claim_result", "context", "non_guarantees"),
+        rebuild=PublicSchemaRebuild.REBUILDABLE,
+        import_policy="read_only",
         consumers=("test",),
     )
-    registry = PublicSchemaRegistry((descriptor,))
+    registry = PublicSchemaRegistry(descriptors=(descriptor,))
     context = ClaimContext(
         ContextKind.ARTIFACT,
         (
@@ -80,29 +80,29 @@ def _fixture():
         _root("contract"),
     )
     policy = PublicClaimPolicy(
-        "lawvm.test.integration-policy:v1",
-        (evaluator,),
-        _root("rules"),
-        manifest.manifest_root,
+        policy_id="lawvm.test.integration-policy:v1",
+        trusted_evaluators=(evaluator,),
+        rule_set_root=_root("rules"),
+        claim_surface_manifest_root=manifest.manifest_root,
     )
     rule = PublicClaimRule(
-        manifest.manifest_root,
-        manifest.claims[0].claim_id,
-        manifest.claims[0].claim_body_hash,
+        manifest_root=manifest.manifest_root,
+        claim_id=manifest.claims[0].claim_id,
+        claim_body_hash=manifest.claims[0].claim_body_hash,
         required_atoms=(AtomicClaimKind.ARTIFACT_INTEGRITY,),
         required_context_bindings=("public_schema_descriptor_root",),
     )
     result = evaluate_artifact_integrity_fact(
         context,
         evaluator,
-        RootEqualityObservation(_root("artifact"), _root("artifact")),
+        RootEqualityObservation(expected_root=_root("artifact"), observed_root=_root("artifact")),
     )
     evaluation = evaluate_claim(manifest, context, policy, rule, (result,))
     report = PublicClaimEvaluationReport(
-        manifest.manifest_root,
-        context.context_id,
-        policy.policy_root,
-        (evaluation,),
+        manifest_root=manifest.manifest_root,
+        context_id=context.context_id,
+        policy_root=policy.policy_root,
+        rows=(evaluation,),
     )
     return manifest, descriptor, registry, context, evaluation, report
 
@@ -403,7 +403,7 @@ def test_lifecycle_bounded_query_reports_applied_head_and_unknown_subject() -> N
 def test_lifecycle_rebuild_detects_persisted_root_mutation() -> None:
     _manifest, _descriptor, _registry, _context, evaluation, _report = _fixture()
     event = register_lifecycle_event(evaluation)
-    ledger = PublicClaimLifecycleLedger((evaluation,), (event,))
+    ledger = PublicClaimLifecycleLedger(evaluations=(evaluation,), events=(event,))
     tampered = replace(ledger)
     object.__setattr__(tampered, "ledger_root", _root("tampered-ledger"))
     rebuilt = rebuild_lifecycle_ledger(tampered)

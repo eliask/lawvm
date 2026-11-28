@@ -309,6 +309,27 @@ def _poland_frontier_rows() -> tuple[FrontierOwnership, ...]:
 
 FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
     FrontierOwnership(
+        module="lawvm.blocked_p5_scaffold",
+        classification="test_only_live",
+        owner="starter-scaffold/blocked-p5",
+        expires_on=date(2026, 11, 30),
+        stop_condition=(
+            "Stop extending the blocked-P5 row shape until a frontend that "
+            "emits it from a production entrypoint exists or the rows are "
+            "re-expressed on the core proof-surface objects."
+        ),
+        banked_artifact="tests/test_blocked_p5_scaffold.py",
+        parity_or_replacement=(
+            "Generated starters (`lawvm scaffold`) and `lawvm.poland.starter` "
+            "import it; the rows are non-claims with zero operation/effect rows "
+            "and zero replay attempts."
+        ),
+        deletion_trigger=(
+            "Delete it with `lawvm.poland.starter` and the scaffold template if "
+            "no frontend wires blocked-P5 rows into a production entrypoint."
+        ),
+    ),
+    FrontierOwnership(
         module="lawvm.tools.a6_private_bundle_preflight",
         classification="dead",
         owner="complexity-reduction/fi-rc2-private-bundle",

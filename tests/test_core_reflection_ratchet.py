@@ -23,11 +23,15 @@ Allowed:
   * The forbidden tokens appearing only in comments or string literals
 """
 import ast
+import functools
 import json
 from pathlib import Path
 from typing import TypedDict
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_core_reflection_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = "tests/data/core_reflection_ratchet_baseline.json"
@@ -106,6 +110,12 @@ def scan_core_reflection(repo_root: Path) -> list[ReflectionHit]:
     return hits
 
 
+@functools.cache
+def _live_hits() -> list[ReflectionHit]:
+    """Live-tree scan, computed once per module and only read by tests."""
+    return scan_core_reflection(_REPO_ROOT)
+
+
 def _per_file_counts(hits: list[ReflectionHit]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for hit in hits:
@@ -152,7 +162,7 @@ class TestCoreReflectionRatchet:
                 "Residual reflection debt is frozen in the baseline ratchet; "
                 "hard-zero activates when total_reflection_hits reaches 0."
             )
-        hits = scan_core_reflection(_REPO_ROOT)
+        hits = _live_hits()
         if hits:
             lines = [
                 f"  {hit['file']}:{hit['line']}  {hit['kind']}"
@@ -171,7 +181,7 @@ class TestCoreReflectionRatchet:
     def test_no_new_reflection_hits(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = _per_file_counts(scan_core_reflection(_REPO_ROOT))
+        current = _per_file_counts(_live_hits())
         increases = [
             f"  {rel}: {count} reflection hit(s) (baseline {allowed.get(rel, 0)})"
             for rel, count in sorted(current.items())
@@ -187,7 +197,7 @@ class TestCoreReflectionRatchet:
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = _per_file_counts(scan_core_reflection(_REPO_ROOT))
+        current = _per_file_counts(_live_hits())
         decreases = [
             f"  {rel}: now {current.get(rel, 0)} (baseline {allowed_count})"
             for rel, allowed_count in sorted(allowed.items())
@@ -205,7 +215,7 @@ class TestCoreReflectionRatchet:
     def test_total_is_consistent_upper_bound(self) -> None:
         baseline = _load_baseline()
         allowed = _baseline_counts(baseline)
-        current = _per_file_counts(scan_core_reflection(_REPO_ROOT))
+        current = _per_file_counts(_live_hits())
         total = _baseline_total(baseline)
         assert total == sum(allowed.values())
         assert sum(current.values()) <= total

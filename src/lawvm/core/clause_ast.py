@@ -54,7 +54,7 @@ class ScopedBlock:
     # Adapter mapping: jurisdiction parser fields that establish a shared
     # container context for multiple operations are explicit here.
     scope: LegalAddress
-    children: tuple["ClauseNode", ...]
+    children: tuple[ClauseNode, ...]
 
     def __post_init__(self) -> None:
         if not self.scope.path:

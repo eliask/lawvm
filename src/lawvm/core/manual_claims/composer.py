@@ -48,6 +48,7 @@ from lawvm.core.manual_claims.primitive import (
     _ProfileTagDeprecated as ProfileTag,
 )
 from lawvm.core.manual_claims.precedence import PrecedenceRegistry
+from lawvm.core.execution_authorization import AssessmentVerdict
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate, PhaseReplayGateEvaluation
 
 # ---------------------------------------------------------------------------
@@ -369,7 +370,7 @@ def _derive(
         is_sem = _is_semantic_compilation(claim.claim_kind)
         if is_sem:
             gate = _semantic_phase_replay_gate_evaluation(claim, phase_replay_gate)
-            if not gate.effect_execution_authorization:
+            if gate.assessment_verdict is not AssessmentVerdict.SATISFIED:
                 return _reject(gate.reason_code)
             return _accept("exploratory_accepted_phase_effect_execution_authorization", replay_auth=True)
         return _accept("exploratory_accepted", replay_auth=False)
@@ -408,7 +409,7 @@ def _derive(
     is_sem = _is_semantic_compilation(claim.claim_kind)
     if is_sem:
         gate = _semantic_phase_replay_gate_evaluation(claim, phase_replay_gate)
-        if not gate.effect_execution_authorization:
+        if gate.assessment_verdict is not AssessmentVerdict.SATISFIED:
             return _reject(gate.reason_code)
         reason = (
             "accepted_strict_attested_phase_effect_execution_authorization"
@@ -431,7 +432,10 @@ def _semantic_phase_replay_gate_evaluation(
     phase_replay_gate: PhaseLocalReplayGate | None,
 ) -> PhaseReplayGateEvaluation:
     if phase_replay_gate is None:
-        return PhaseReplayGateEvaluation(False, "rejected_effect_execution_authorization_false")
+        return PhaseReplayGateEvaluation(
+            assessment_verdict=AssessmentVerdict.UNSATISFIED,
+            reason_code="rejected_effect_execution_authorization_false",
+        )
     return phase_replay_gate.evaluate_for_claim(
         claim_id=claim.claim_id,
         claim_kind=claim.claim_kind,

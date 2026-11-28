@@ -19,11 +19,15 @@ Regenerate baseline::
 """
 
 import ast
+import functools
 import json
 from pathlib import Path
 from typing import TypedDict
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_layer_import_graph_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _BASELINE_PATH = "tests/data/layer_import_graph_ratchet_baseline.json"
@@ -180,6 +184,18 @@ def scan_frontend_dataclass_reflection(repo_root: Path) -> list[ImportHit]:
     return hits
 
 
+@functools.cache
+def _live_tools_hits() -> list[ImportHit]:
+    """Live-tree tools scan, computed once per module and only read by tests."""
+    return scan_tools_layer_imports(_REPO_ROOT)
+
+
+@functools.cache
+def _live_frontend_hits() -> list[ImportHit]:
+    """Live-tree frontend scan, computed once per module and only read by tests."""
+    return scan_frontend_dataclass_reflection(_REPO_ROOT)
+
+
 def _count_by_kind(hits: list[ImportHit], kind: str) -> dict[str, int]:
     counts: dict[str, int] = {}
     for hit in hits:
@@ -208,7 +224,7 @@ class TestToolsApplyWaistHardZero:
     def test_tools_do_not_import_apply_resolved_op_or_apply_loop_state(self) -> None:
         hits = [
             hit
-            for hit in scan_tools_layer_imports(_REPO_ROOT)
+            for hit in _live_tools_hits()
             if hit["kind"] == "hard_zero_apply_waist"
         ]
         if hits:
@@ -228,7 +244,7 @@ class TestToolsInternalReplayWaistRatchet:
     def test_no_new_internal_replay_import_in_tools(self) -> None:
         baseline = _load_baseline()
         allowed = _section_counts(baseline, "tools_internal_replay_counts")
-        current = _count_by_kind(scan_tools_layer_imports(_REPO_ROOT), "internal_replay_waist")
+        current = _count_by_kind(_live_tools_hits(), "internal_replay_waist")
         increases = [
             f"  {rel}: {count} import(s) (baseline {allowed.get(rel, 0)})"
             for rel, count in sorted(current.items())
@@ -245,7 +261,7 @@ class TestToolsInternalReplayWaistRatchet:
     def test_ratchet_only_tightens(self) -> None:
         baseline = _load_baseline()
         allowed = _section_counts(baseline, "tools_internal_replay_counts")
-        current = _count_by_kind(scan_tools_layer_imports(_REPO_ROOT), "internal_replay_waist")
+        current = _count_by_kind(_live_tools_hits(), "internal_replay_waist")
         decreases = [
             f"  {rel}: now {current.get(rel, 0)} (baseline {allowed_count})"
             for rel, allowed_count in sorted(allowed.items())
@@ -266,7 +282,7 @@ class TestFrontendDataclassReflectionRatchet:
         baseline = _load_baseline()
         allowed = _section_counts(baseline, "frontend_dataclass_reflection_counts")
         current = _count_by_kind(
-            scan_frontend_dataclass_reflection(_REPO_ROOT), "dataclass_reflection"
+            _live_frontend_hits(), "dataclass_reflection"
         )
         increases = [
             f"  {rel}: {count} hit(s) (baseline {allowed.get(rel, 0)})"
@@ -284,7 +300,7 @@ class TestFrontendDataclassReflectionRatchet:
         baseline = _load_baseline()
         allowed = _section_counts(baseline, "frontend_dataclass_reflection_counts")
         current = _count_by_kind(
-            scan_frontend_dataclass_reflection(_REPO_ROOT), "dataclass_reflection"
+            _live_frontend_hits(), "dataclass_reflection"
         )
         decreases = [
             f"  {rel}: now {current.get(rel, 0)} (baseline {allowed_count})"
@@ -305,10 +321,10 @@ class TestFrontendDataclassReflectionRatchet:
         tools_allowed = _section_counts(baseline, "tools_internal_replay_counts")
         frontend_allowed = _section_counts(baseline, "frontend_dataclass_reflection_counts")
         tools_current = _count_by_kind(
-            scan_tools_layer_imports(_REPO_ROOT), "internal_replay_waist"
+            _live_tools_hits(), "internal_replay_waist"
         )
         frontend_current = _count_by_kind(
-            scan_frontend_dataclass_reflection(_REPO_ROOT), "dataclass_reflection"
+            _live_frontend_hits(), "dataclass_reflection"
         )
         tools_total = baseline["total_tools_internal_replay_imports"]
         frontend_total = baseline["total_frontend_dataclass_reflection_hits"]

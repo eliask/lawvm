@@ -37,12 +37,16 @@ already bounds backtracking risk for the patterns it sees; FW-07 is the
 WRAP-adoption ratchet that pushes new classifiers onto the safe primitive.
 """
 import ast
+import functools
 import importlib.util
 import json
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_classifier_wrap_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_parser_smells.py"
@@ -103,6 +107,12 @@ def scan_scanned_raw_compile(repo_root: Path) -> dict[str, int]:
     return out
 
 
+@functools.cache
+def _live_scan() -> dict[str, int]:
+    """The live-tree scan, computed once per module and only read by tests."""
+    return scan_scanned_raw_compile(_REPO_ROOT)
+
+
 # Backward-compatible alias retained for external callers and tests.
 scan_scanned_finland_raw_compile = scan_scanned_raw_compile
 
@@ -130,7 +140,7 @@ def _baseline_counts(baseline: dict[str, Any]) -> dict[str, int]:
 class TestClassifierWrapRatchet:
     def test_no_new_raw_re_compile_in_scanned_files(self) -> None:
         baseline = _baseline_counts(_load_baseline())
-        current = scan_scanned_raw_compile(_REPO_ROOT)
+        current = _live_scan()
         increases = [
             f"  {rel}: {count} raw re.compile (baseline {baseline.get(rel, 0)}, "
             f"+{count - baseline.get(rel, 0)})"
@@ -154,7 +164,7 @@ class TestClassifierWrapRatchet:
 
     def test_ratchet_only_tightens(self) -> None:
         baseline = _baseline_counts(_load_baseline())
-        current = scan_scanned_raw_compile(_REPO_ROOT)
+        current = _live_scan()
         decreases = [
             f"  {rel}: now {current.get(rel, 0)} (baseline {a})"
             for rel, a in sorted(baseline.items())
@@ -174,13 +184,13 @@ class TestClassifierWrapRatchet:
         baseline = _load_baseline()
         counts = _baseline_counts(baseline)
         assert baseline["total_raw_re_compile"] == sum(counts.values())
-        current = scan_scanned_raw_compile(_REPO_ROOT)
+        current = _live_scan()
         assert sum(current.values()) <= baseline["total_raw_re_compile"]
 
     def test_scan_is_not_blind(self) -> None:
         """Liveness: the scan observes real raw-re.compile sites; zero would mean
         the AST walk went blind (vacuously green)."""
-        current = scan_scanned_raw_compile(_REPO_ROOT)
+        current = _live_scan()
         assert sum(current.values()) > 0
 
 
@@ -189,7 +199,7 @@ class TestClassifierWrapTripProof:
         """A real scanned file with one extra raw re.compile appended must scan
         ABOVE its committed per-file baseline → the ratchet would FAIL."""
         baseline = _baseline_counts(_load_baseline())
-        current = scan_scanned_raw_compile(_REPO_ROOT)
+        current = _live_scan()
         # Pick any scanned file present in the live scan.
         assert current, "no scanned file produced a raw-re.compile count"
         rel = next(iter(sorted(current)))
@@ -208,7 +218,7 @@ class TestClassifierWrapTripProof:
 
     def test_clean_tree_at_or_below_baseline(self) -> None:
         baseline = _baseline_counts(_load_baseline())
-        current = scan_scanned_raw_compile(_REPO_ROOT)
+        current = _live_scan()
         over = {rel: c for rel, c in current.items() if c > baseline.get(rel, 0)}
         assert not over, f"unexpected over-baseline files: {over}"
 

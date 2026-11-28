@@ -200,7 +200,7 @@ class ResolveQuery:
     work: str | None = None  # optional work context for provision refs
 
     @classmethod
-    def from_dict(cls, d: Mapping[str, object]) -> "ResolveQuery":
+    def from_dict(cls, d: Mapping[str, object]) -> ResolveQuery:
         reference = d.get("reference")
         reference = _check_type("reference", reference, str)
         if not reference:
@@ -248,7 +248,7 @@ class StateQuery:
     detail: str = DETAIL_STANDARD
 
     @classmethod
-    def from_dict(cls, d: Mapping[str, object]) -> "StateQuery":
+    def from_dict(cls, d: Mapping[str, object]) -> StateQuery:
         statute_id = d.get("statute_id")
         statute_id = _check_type("statute_id", statute_id, str)
         if not statute_id:
@@ -1863,7 +1863,7 @@ class TimelineQuery:
     detail: str = DETAIL_STANDARD
 
     @classmethod
-    def from_dict(cls, d: Mapping[str, object]) -> "TimelineQuery":
+    def from_dict(cls, d: Mapping[str, object]) -> TimelineQuery:
         statute_id = d.get("statute_id")
         statute_id = _check_type("statute_id", statute_id, str)
         if not statute_id:
@@ -1925,7 +1925,7 @@ class WorkSummary:
 class BatchItem:
     key: str
     op: str  # resolve | state | timeline | compare
-    query: "ResolveQuery | StateQuery | TimelineQuery | CompareQuery"
+    query: ResolveQuery | StateQuery | TimelineQuery | CompareQuery
 
 
 @dataclass(frozen=True, slots=True)
@@ -1961,7 +1961,7 @@ class StructureQuery:
     territory: str | None = None
 
     @classmethod
-    def from_dict(cls, d: Mapping[str, object]) -> "StructureQuery":
+    def from_dict(cls, d: Mapping[str, object]) -> StructureQuery:
         statute_id = _check_type("statute_id", d.get("statute_id"), str)
         if not statute_id:
             raise QueryValidationError("statute_id: must be non-empty")
@@ -2014,7 +2014,7 @@ class StateSelector:
     territory: str | None = None
 
     @classmethod
-    def from_dict(cls, d: Mapping[str, object]) -> "StateSelector":
+    def from_dict(cls, d: Mapping[str, object]) -> StateSelector:
         query = StateQuery.from_dict(
             {
                 "statute_id": d.get("statute_id"),
@@ -2042,7 +2042,7 @@ class CompareQuery:
     detail: str = DETAIL_STANDARD
 
     @classmethod
-    def from_dict(cls, d: Mapping[str, object]) -> "CompareQuery":
+    def from_dict(cls, d: Mapping[str, object]) -> CompareQuery:
         left = _check_type("left", d.get("left"), dict)
         right = _check_type("right", d.get("right"), dict)
         detail = normalize_detail(d.get("detail", DETAIL_STANDARD))
@@ -2184,7 +2184,7 @@ class EffectSetQuery:
     jurisdiction: str = "fi"
 
     @classmethod
-    def from_dict(cls, d: Mapping[str, object]) -> "EffectSetQuery":
+    def from_dict(cls, d: Mapping[str, object]) -> EffectSetQuery:
         raw = d.get("documents")
         if not isinstance(raw, list) or not raw:
             raise QueryValidationError("effect-sets: 'documents' must be a non-empty list of references")
@@ -2238,7 +2238,7 @@ class SearchQuery:
     detail: str = DETAIL_STANDARD
 
     @classmethod
-    def from_dict(cls, d: Mapping[str, object]) -> "SearchQuery":
+    def from_dict(cls, d: Mapping[str, object]) -> SearchQuery:
         q = _check_type("q", d.get("q"), str)
         if not q.strip():
             raise QueryValidationError("search: 'q' must be non-empty")
@@ -2289,7 +2289,7 @@ class EventsQuery:
     limit: int = 50
 
     @classmethod
-    def from_dict(cls, d: Mapping[str, object]) -> "EventsQuery":
+    def from_dict(cls, d: Mapping[str, object]) -> EventsQuery:
         jurisdiction = _check_type("jurisdiction", d.get("jurisdiction", "fi"), str)
         since_date = d.get("since_date")
         if since_date in (None, ""):

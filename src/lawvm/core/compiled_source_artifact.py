@@ -185,7 +185,7 @@ class CompiledSourceLayerRef:
         }
 
     @classmethod
-    def from_wire(cls, value: WireValue) -> "CompiledSourceLayerRef":  # pep649-forward-ref: runtime-name / icontract
+    def from_wire(cls, value: WireValue) -> CompiledSourceLayerRef:
         row = _required_mapping(value, name="source layer")
         expected = {
             "schema",
@@ -320,7 +320,7 @@ class CompiledSourceArtifactV0:
         return _canonical_json(self.to_wire())
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "CompiledSourceArtifactV0":  # pep649-forward-ref: runtime-name / icontract
+    def from_bytes(cls, raw: bytes) -> CompiledSourceArtifactV0:
         if type(raw) is not bytes:
             raise TypeError("CompiledSourceArtifactV0.from_bytes expects bytes")
         try:

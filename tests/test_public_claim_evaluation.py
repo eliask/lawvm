@@ -84,11 +84,11 @@ def _policy(
 
 
 def _authority_input() -> IndependentVerifierInput:
-    subject = SubjectSnapshot("public-claim-subject", ("member-1",))
-    state = ExactStateSnapshot("lawvm-public-claim", 0, ())
+    subject = SubjectSnapshot(subject_id="public-claim-subject", member_ids=("member-1",))
+    state = ExactStateSnapshot(namespace_id="lawvm-public-claim", generation=0, state_units=())
     value: JsonValue = {"after": "x"}
     expected = ExpectedTransitionAccount(
-        (
+        leaves=(
             AccountLeaf(
                 category="operation",
                 key="member-1",
@@ -165,7 +165,7 @@ def test_source_digest_only_is_uncheckable_not_invalid() -> None:
     result = evaluate_source_availability_fact(
         context,
         evaluator,
-        SourceAvailabilityObservation(SourceAvailabilityStatus.DIGEST_ONLY, _root("source")),
+        SourceAvailabilityObservation(status=SourceAvailabilityStatus.DIGEST_ONLY, source_root=_root("source")),
     )
     assert result.verdict is EvaluationVerdict.UNCHECKABLE
     assert result.verdict is not EvaluationVerdict.INVALID
@@ -183,7 +183,7 @@ def test_policy_accepts_only_exact_evaluator_contract() -> None:
     accepted = evaluate_artifact_integrity_fact(
         context,
         trusted,
-        RootEqualityObservation(_root("artifact"), _root("artifact")),
+        RootEqualityObservation(expected_root=_root("artifact"), observed_root=_root("artifact")),
     )
     untrusted = replace(accepted, evaluator_id="other:evaluator:v1")
     assessment = assess_atom(
@@ -211,7 +211,7 @@ def test_assess_atom_rejects_stale_atomic_result_commitment() -> None:
     result = evaluate_artifact_integrity_fact(
         context,
         evaluator,
-        RootEqualityObservation(_root("artifact"), _root("artifact")),
+        RootEqualityObservation(expected_root=_root("artifact"), observed_root=_root("artifact")),
     )
     # Simulate a decoded/frozen carrier whose semantic body changed after the
     # constructor committed its result_id.  The evaluator waist must retain a
@@ -240,15 +240,15 @@ def test_evaluate_claim_rejects_tampered_atomic_carrier_at_production_waist() ->
     )
     policy = _policy(manifest, evaluator)
     rule = PublicClaimRule(
-        manifest.manifest_root,
-        manifest.claims[0].claim_id,
-        manifest.claims[0].claim_body_hash,
+        manifest_root=manifest.manifest_root,
+        claim_id=manifest.claims[0].claim_id,
+        claim_body_hash=manifest.claims[0].claim_body_hash,
         required_atoms=(AtomicClaimKind.ARTIFACT_INTEGRITY,),
     )
     result = evaluate_artifact_integrity_fact(
         context,
         evaluator,
-        RootEqualityObservation(_root("artifact"), _root("artifact")),
+        RootEqualityObservation(expected_root=_root("artifact"), observed_root=_root("artifact")),
     )
     # The canonical JSON commitment treats a list and tuple identically.  A
     # commitment-only check would therefore trust this post-construction
@@ -274,15 +274,15 @@ def test_evaluate_claim_rejects_stale_context_commitment_before_atom_assessment(
     )
     policy = _policy(manifest, evaluator)
     rule = PublicClaimRule(
-        manifest.manifest_root,
-        manifest.claims[0].claim_id,
-        manifest.claims[0].claim_body_hash,
+        manifest_root=manifest.manifest_root,
+        claim_id=manifest.claims[0].claim_id,
+        claim_body_hash=manifest.claims[0].claim_body_hash,
         required_atoms=(AtomicClaimKind.ARTIFACT_INTEGRITY,),
     )
     result = evaluate_artifact_integrity_fact(
         context,
         evaluator,
-        RootEqualityObservation(_root("artifact"), _root("artifact")),
+        RootEqualityObservation(expected_root=_root("artifact"), observed_root=_root("artifact")),
     )
     object.__setattr__(
         context,
@@ -331,11 +331,11 @@ def test_current_totality_lane_cannot_be_promoted_by_caller_result() -> None:
     )
     policy = _policy(manifest, evaluator)
     caller_result = AtomicClaimResult(
-        context.context_id,
-        evaluator.atom,
-        evaluator.evaluator_id,
-        evaluator.evaluator_contract_root,
-        EvaluationVerdict.ESTABLISHED,
+        context_id=context.context_id,
+        atom=evaluator.atom,
+        evaluator_id=evaluator.evaluator_id,
+        evaluator_contract_root=evaluator.evaluator_contract_root,
+        verdict=EvaluationVerdict.ESTABLISHED,
     )
     assessment = assess_atom(
         (caller_result,),
@@ -358,18 +358,18 @@ def test_evaluation_identity_excludes_lifecycle_status() -> None:
     result = evaluate_artifact_integrity_fact(
         context,
         evaluator,
-        RootEqualityObservation(_root("artifact"), _root("artifact")),
+        RootEqualityObservation(expected_root=_root("artifact"), observed_root=_root("artifact")),
     )
     row = manifest_rules(manifest)[0]
     from lawvm.core.public_claim_evaluation import PublicClaimEvaluation
 
     active = PublicClaimEvaluation(
-        manifest.manifest_root,
-        row.claim_id,
-        row.claim_body_hash,
-        context.context_id,
-        policy.policy_root,
-        result.verdict,
+        manifest_root=manifest.manifest_root,
+        claim_id=row.claim_id,
+        claim_body_hash=row.claim_body_hash,
+        context_id=context.context_id,
+        policy_root=policy.policy_root,
+        evaluator_verdict=result.verdict,
         requirements=(),
     )
     withdrawn = replace(active, lifecycle_status=PublicClaimLifecycleStatus.WITHDRAWN)
@@ -386,25 +386,25 @@ def test_report_rows_are_typed_tuple_and_root_is_deterministic() -> None:
     from lawvm.core.public_claim_evaluation import PublicClaimEvaluation
 
     row = PublicClaimEvaluation(
-        manifest.manifest_root,
-        row_spec.claim_id,
-        row_spec.claim_body_hash,
-        context.context_id,
-        policy.policy_root,
-        EvaluationVerdict.NOT_COMPUTED,
+        manifest_root=manifest.manifest_root,
+        claim_id=row_spec.claim_id,
+        claim_body_hash=row_spec.claim_body_hash,
+        context_id=context.context_id,
+        policy_root=policy.policy_root,
+        evaluator_verdict=EvaluationVerdict.NOT_COMPUTED,
         issues=(),
     )
     report_a = PublicClaimEvaluationReport(
-        manifest.manifest_root,
-        context.context_id,
-        policy.policy_root,
-        (row,),
+        manifest_root=manifest.manifest_root,
+        context_id=context.context_id,
+        policy_root=policy.policy_root,
+        rows=(row,),
     )
     report_b = PublicClaimEvaluationReport(
-        manifest.manifest_root,
-        context.context_id,
-        policy.policy_root,
-        tuple(reversed((row,))),
+        manifest_root=manifest.manifest_root,
+        context_id=context.context_id,
+        policy_root=policy.policy_root,
+        rows=tuple(reversed((row,))),
     )
     assert isinstance(report_a.rows, tuple)
     assert report_a.report_root == report_b.report_root
@@ -412,10 +412,10 @@ def test_report_rows_are_typed_tuple_and_root_is_deterministic() -> None:
 
     withdrawn_row = replace(row, lifecycle_status=PublicClaimLifecycleStatus.WITHDRAWN)
     withdrawn_report = PublicClaimEvaluationReport(
-        manifest.manifest_root,
-        context.context_id,
-        policy.policy_root,
-        (withdrawn_row,),
+        manifest_root=manifest.manifest_root,
+        context_id=context.context_id,
+        policy_root=policy.policy_root,
+        rows=(withdrawn_row,),
     )
     assert withdrawn_row.evaluation_id == row.evaluation_id
     assert withdrawn_report.report_root != report_a.report_root
@@ -437,19 +437,19 @@ def test_evaluation_report_conserves_each_declared_claim_across_lanes() -> None:
     from lawvm.core.public_claim_evaluation import PublicClaimEvaluation
 
     row = PublicClaimEvaluation(
-        manifest.manifest_root,
-        row_spec.claim_id,
-        row_spec.claim_body_hash,
-        context.context_id,
-        policy.policy_root,
-        EvaluationVerdict.NOT_COMPUTED,
+        manifest_root=manifest.manifest_root,
+        claim_id=row_spec.claim_id,
+        claim_body_hash=row_spec.claim_body_hash,
+        context_id=context.context_id,
+        policy_root=policy.policy_root,
+        evaluator_verdict=EvaluationVerdict.NOT_COMPUTED,
         reason_codes=("synthetic_not_computed",),
     )
     rejection = PublicClaimEvaluationRejection(
-        manifest.claims[1].claim_id,
-        ClaimIssueCode.TRUSTED_RESULT_MISSING,
-        "synthetic rejection",
-        manifest.manifest_root,
+        claim_id=manifest.claims[1].claim_id,
+        code=ClaimIssueCode.TRUSTED_RESULT_MISSING,
+        detail="synthetic rejection",
+        manifest_root=manifest.manifest_root,
     )
     report = evaluation_report(manifest, context, policy, (row,), (rejection,))
     assert report.rows == (row,)
@@ -473,28 +473,28 @@ def test_evaluation_report_strictly_rejects_unknown_or_overlapping_claim() -> No
     from lawvm.core.public_claim_evaluation import PublicClaimEvaluation
 
     row = PublicClaimEvaluation(
-        manifest.manifest_root,
-        row_spec.claim_id,
-        row_spec.claim_body_hash,
-        context.context_id,
-        policy.policy_root,
-        EvaluationVerdict.NOT_COMPUTED,
+        manifest_root=manifest.manifest_root,
+        claim_id=row_spec.claim_id,
+        claim_body_hash=row_spec.claim_body_hash,
+        context_id=context.context_id,
+        policy_root=policy.policy_root,
+        evaluator_verdict=EvaluationVerdict.NOT_COMPUTED,
         reason_codes=("synthetic_not_computed",),
     )
     rejection = PublicClaimEvaluationRejection(
-        row.claim_id,
-        ClaimIssueCode.TRUSTED_RESULT_MISSING,
-        "synthetic rejection",
-        manifest.manifest_root,
+        claim_id=row.claim_id,
+        code=ClaimIssueCode.TRUSTED_RESULT_MISSING,
+        detail="synthetic rejection",
+        manifest_root=manifest.manifest_root,
     )
     with pytest.raises(PublicClaimEvaluationError, match="report_claim_accounting_mismatch"):
         evaluation_report(manifest, context, policy, (row,), (rejection,))
 
     unknown = PublicClaimEvaluationRejection(
-        "lawvm.test.unknown.v1",
-        ClaimIssueCode.UNKNOWN_CLAIM,
-        "synthetic unknown claim",
-        manifest.manifest_root,
+        claim_id="lawvm.test.unknown.v1",
+        code=ClaimIssueCode.UNKNOWN_CLAIM,
+        detail="synthetic unknown claim",
+        manifest_root=manifest.manifest_root,
     )
     with pytest.raises(PublicClaimEvaluationError, match="report_claim_accounting_mismatch"):
         evaluation_report(manifest, context, policy, (row,), (unknown,))
@@ -508,12 +508,12 @@ def test_evaluation_report_strictly_rejects_stale_claim_body() -> None:
     from lawvm.core.public_claim_evaluation import PublicClaimEvaluation
 
     row = PublicClaimEvaluation(
-        manifest.manifest_root,
-        row_spec.claim_id,
-        _root("stale-claim-body"),
-        context.context_id,
-        policy.policy_root,
-        EvaluationVerdict.NOT_COMPUTED,
+        manifest_root=manifest.manifest_root,
+        claim_id=row_spec.claim_id,
+        claim_body_hash=_root("stale-claim-body"),
+        context_id=context.context_id,
+        policy_root=policy.policy_root,
+        evaluator_verdict=EvaluationVerdict.NOT_COMPUTED,
         reason_codes=("synthetic_not_computed",),
     )
     with pytest.raises(PublicClaimEvaluationError, match="report_claim_accounting_mismatch"):
@@ -558,9 +558,9 @@ def test_af2_verifier_adapter_is_live_through_claim_evaluation_and_stays_blocked
     )
     policy = _policy(manifest, evaluator)
     rule = PublicClaimRule(
-        manifest.manifest_root,
-        manifest.claims[0].claim_id,
-        manifest.claims[0].claim_body_hash,
+        manifest_root=manifest.manifest_root,
+        claim_id=manifest.claims[0].claim_id,
+        claim_body_hash=manifest.claims[0].claim_body_hash,
         required_atoms=(AtomicClaimKind.INDEPENDENT_RECONSTRUCTION_VERIFIED,),
         required_context_bindings=(
             "subject_root",
@@ -572,10 +572,10 @@ def test_af2_verifier_adapter_is_live_through_claim_evaluation_and_stays_blocked
     atomic = evaluate_authority_verification_fact(context, evaluator, report)
     evaluation = evaluate_claim(manifest, context, policy, rule, (atomic,))
     evaluation_report = PublicClaimEvaluationReport(
-        manifest.manifest_root,
-        context.context_id,
-        policy.policy_root,
-        (evaluation,),
+        manifest_root=manifest.manifest_root,
+        context_id=context.context_id,
+        policy_root=policy.policy_root,
+        rows=(evaluation,),
     )
     from lawvm.core.public_claim_surface import project_public_claim
 

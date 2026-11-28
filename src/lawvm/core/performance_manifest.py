@@ -214,7 +214,7 @@ class PerformanceRunManifest:
         return hashlib.sha256(self.canonical_bytes()).hexdigest()
 
     @classmethod
-    def from_bytes(cls, raw: bytes) -> "PerformanceRunManifest":  # pep649-forward-ref: runtime-name / icontract
+    def from_bytes(cls, raw: bytes) -> PerformanceRunManifest:
         if type(raw) is not bytes:
             raise TypeError("PerformanceRunManifest.from_bytes expects bytes")
         try:

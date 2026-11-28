@@ -728,7 +728,8 @@ def _terminal_joins_row(
         ):
             return False
         # The invalid-or-unreadable arm's constructor admits no instance.
-        assert not isinstance(terminal, TimelineInvalidOrUnreadableInput)
+        if isinstance(terminal, TimelineInvalidOrUnreadableInput):
+            raise AssertionError("invariant violated: not isinstance(terminal, TimelineInvalidOrUnreadableInput)")
         if not _same_identity(terminal, row, work_id=work_id):
             return False
         if terminal.input_owner_ref != row.owner_ref:

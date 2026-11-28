@@ -105,7 +105,7 @@ from html.parser import HTMLParser
 from typing import TYPE_CHECKING, cast
 from collections.abc import Sequence
 
-from lawvm.core.farchive_paths import resolve_farchive_path
+from lawvm.ingest.farchive_paths import resolve_farchive_path
 from lawvm.finland.op_equivalence import text_equivalence
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
 

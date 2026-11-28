@@ -111,7 +111,7 @@ class FiNormalNoWriteObservation:
         )
 
     @classmethod
-    def from_observation(cls, value: Mapping[str, object]) -> "FiNormalNoWriteObservation":
+    def from_observation(cls, value: Mapping[str, object]) -> FiNormalNoWriteObservation:
         """Parse the projection boundary without granting it semantic authority."""
 
         if type(value) is not dict:

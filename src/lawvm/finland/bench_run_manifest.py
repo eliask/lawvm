@@ -586,8 +586,10 @@ def compare_finland_bench_verification_identities(
             residuals=tuple(residuals),
         )
 
-    assert left is not None and left.run_identity is not None
-    assert right is not None and right.run_identity is not None
+    if not (left is not None and left.run_identity is not None):
+        raise AssertionError("invariant violated: left is not None and left.run_identity is not None")
+    if not (right is not None and right.run_identity is not None):
+        raise AssertionError("invariant violated: right is not None and right.run_identity is not None")
     components = (
         _VerificationBindingComponent(
             code=FinlandBenchVerificationBindingCode.CORPUS_SNAPSHOT_MISMATCH,
@@ -864,14 +866,22 @@ def build_finland_bench_verification_identity(
             residuals=tuple(residuals),
         )
 
-    assert inputs.corpus_snapshot is not None
-    assert inputs.source_bundle_version is not None
-    assert inputs.execution_environment is not None
-    assert inputs.capability_profile is not None
-    assert inputs.checker_profile_id is not None
-    assert inputs.checker_profile_root is not None
-    assert inputs.selection_policy_id is not None
-    assert inputs.verification_scope is not None
+    if inputs.corpus_snapshot is None:
+        raise AssertionError("invariant violated: inputs.corpus_snapshot is not None")
+    if inputs.source_bundle_version is None:
+        raise AssertionError("invariant violated: inputs.source_bundle_version is not None")
+    if inputs.execution_environment is None:
+        raise AssertionError("invariant violated: inputs.execution_environment is not None")
+    if inputs.capability_profile is None:
+        raise AssertionError("invariant violated: inputs.capability_profile is not None")
+    if inputs.checker_profile_id is None:
+        raise AssertionError("invariant violated: inputs.checker_profile_id is not None")
+    if inputs.checker_profile_root is None:
+        raise AssertionError("invariant violated: inputs.checker_profile_root is not None")
+    if inputs.selection_policy_id is None:
+        raise AssertionError("invariant violated: inputs.selection_policy_id is not None")
+    if inputs.verification_scope is None:
+        raise AssertionError("invariant violated: inputs.verification_scope is not None")
     mismatch_residuals: list[FinlandBenchVerificationIdentityResidual] = []
     if inputs.selection_policy_id != inputs.corpus_snapshot.selection_policy_id:
         mismatch_residuals.append(FinlandBenchVerificationIdentityResidual(

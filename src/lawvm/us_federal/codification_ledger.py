@@ -365,7 +365,7 @@ class USCodificationWitnessClaim:
             source_citation=self.source_citation,
         )
 
-    def relation(self) -> "USCodificationRelation":
+    def relation(self) -> USCodificationRelation:
         if self.table3 is not None:
             return relation_from_table3_resolution(
                 self.originating_work,
@@ -408,7 +408,7 @@ class USCodificationSourceJoin:
 
     claims: tuple[USCodificationWitnessClaim, ...]
     underlying_replay: USUnderlyingActReplay
-    relation_ledger: "USCodificationRelationLedger"
+    relation_ledger: USCodificationRelationLedger
     operation_coordinates: tuple[tuple[str, USUnderlyingActCoordinate], ...]
 
     @property

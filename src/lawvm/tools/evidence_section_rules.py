@@ -31,7 +31,7 @@ def rule_oracle_stale_diagnosis(
     ctx: SectionEvidenceContext,
 ) -> tuple[PositiveClaim, ...]:
     """Oracle-incorrect diagnosis present (line 117-126 of legacy)."""
-    if not ctx.is_oracle_incorrect_diagnosis:
+    if not ctx.is_oracle_incorrect_diagnosis():
         return ()
     return (
         PositiveClaim(
@@ -51,7 +51,7 @@ def rule_oracle_temporal_impossibility(
     """Oracle suspect detail + replay-bug diagnosis (B2, line 128-148)."""
     if not ctx.oracle_suspect_detail:
         return ()
-    if not ctx.is_replay_bug_diagnosis:
+    if not ctx.is_replay_bug_diagnosis():
         return ()
     return (
         PositiveClaim(
@@ -245,7 +245,7 @@ def rule_preexisting_baseline_high_confidence(
     ctx: SectionEvidenceContext,
 ) -> tuple[PositiveClaim, ...]:
     """Preexisting before any drop + baseline >= 0.95 (line 244-261)."""
-    if not ctx.has_preexisting_residue_support:
+    if not ctx.has_preexisting_residue_support():
         return ()
     baseline_score = float(ctx.bisect_support.get("baseline_score") or 0.0)
     if baseline_score < 0.95:
@@ -275,9 +275,9 @@ def rule_negligible_blame_drop_high_confidence(
 
     Only fires when preexisting_before_any_drop is False (elif branch).
     """
-    if ctx.has_preexisting_residue_support:
+    if ctx.has_preexisting_residue_support():
         return ()
-    if not ctx.negligible_blame_drop_on_preexisting_residue:
+    if not ctx.has_negligible_preexisting_drop_support():
         return ()
     baseline_score = float(ctx.bisect_support.get("baseline_score") or 0.0)
     if baseline_score < 0.95:
@@ -506,14 +506,14 @@ def rule_no_blame_no_timeline(
     # Legacy: ``not any("preexisting" in kind and "baseline_residue" in kind ...)``
     # The only candidates with those kind substrings come from the preexisting
     # rules.  The context flags are the typed equivalent.
-    if ctx.has_preexisting_residue_support or ctx.has_negligible_preexisting_drop_support:
+    if ctx.has_preexisting_residue_support() or ctx.has_negligible_preexisting_drop_support():
         return ()
     if ctx.has_timeline_entry is not False:
         return ()
     # Attack #9: only block promotion when chain completeness was actually
     # computed and found incomplete. Standalone typed uses without a chain
     # certificate must preserve legacy behavior.
-    if ctx.chain_completeness is not None and not ctx.has_complete_chain:
+    if ctx.chain_completeness is not None and not ctx.has_complete_chain():
         return ()  # handled by rule_no_blame_no_timeline_chain_incomplete
     return (
         PositiveClaim(
@@ -546,12 +546,12 @@ def rule_no_blame_no_timeline_chain_incomplete(
     """
     if ctx.blame_source:
         return ()
-    if ctx.has_preexisting_residue_support or ctx.has_negligible_preexisting_drop_support:
+    if ctx.has_preexisting_residue_support() or ctx.has_negligible_preexisting_drop_support():
         return ()
     if ctx.has_timeline_entry is not False:
         return ()
     # Only fire when chain was computed and is explicitly incomplete.
-    if ctx.chain_completeness is None or ctx.has_complete_chain:
+    if ctx.chain_completeness is None or ctx.has_complete_chain():
         return ()
     return (
         UnresolvedSink(
@@ -566,7 +566,7 @@ def rule_no_blame_no_timeline_chain_incomplete(
                 "diagnosis": ctx.diagnosis,
                 "similarity": ctx.similarity,
                 "timeline_present": False,
-                "chain_incomplete_reasons": list(ctx.chain_incomplete_reasons),
+                "chain_incomplete_reasons": list(ctx.chain_incomplete_reasons()),
             },
         ),
     )
@@ -693,7 +693,7 @@ def rule_preexisting_baseline_low_confidence(
     ctx: SectionEvidenceContext,
 ) -> tuple[UnresolvedSink, ...]:
     """Preexisting before any drop + baseline < 0.95 (line 263-274)."""
-    if not ctx.has_preexisting_residue_support:
+    if not ctx.has_preexisting_residue_support():
         return ()
     baseline_score = float(ctx.bisect_support.get("baseline_score") or 0.0)
     if baseline_score >= 0.95:
@@ -719,9 +719,9 @@ def rule_negligible_blame_drop_low_confidence(
 
     Only fires when preexisting_before_any_drop is False (elif branch).
     """
-    if ctx.has_preexisting_residue_support:
+    if ctx.has_preexisting_residue_support():
         return ()
-    if not ctx.negligible_blame_drop_on_preexisting_residue:
+    if not ctx.has_negligible_preexisting_drop_support():
         return ()
     baseline_score = float(ctx.bisect_support.get("baseline_score") or 0.0)
     if baseline_score >= 0.95:
@@ -756,7 +756,7 @@ def rule_baseline_same_section_structure_drift(
     ctx: SectionEvidenceContext,
 ) -> tuple[UnresolvedSink, ...]:
     """Baseline same-section structure drift (line 312-332)."""
-    drift = ctx.baseline_same_section_structure_drift
+    drift = ctx.baseline_same_section_structure_drift()
     if not drift:
         return ()
     return (
@@ -925,7 +925,7 @@ def rule_baseline_alternative_match(
     ctx: SectionEvidenceContext,
 ) -> tuple[UnresolvedSink, ...]:
     """Baseline alternative match (line 465-481)."""
-    bam = ctx.baseline_alternative_match
+    bam = ctx.baseline_alternative_match()
     if not bam:
         return ()
     return (
@@ -991,7 +991,7 @@ def rule_no_blame_has_timeline(
     """
     if ctx.blame_source:
         return ()
-    if ctx.has_preexisting_residue_support or ctx.has_negligible_preexisting_drop_support:
+    if ctx.has_preexisting_residue_support() or ctx.has_negligible_preexisting_drop_support():
         return ()
     if ctx.has_timeline_entry is False:
         return ()  # handled by positive rule
@@ -1053,7 +1053,7 @@ def rule_section_source_barrier_defeater(
     ctx: SectionEvidenceContext,
 ) -> tuple[Defeater, ...]:
     """Source/extraction barrier defeats fallback replay (C1, line 601-625)."""
-    if not ctx.has_source_barrier:
+    if not ctx.has_source_barrier():
         return ()
     sink = UnresolvedSink(
         rule_id="SEC.SINK.SOURCE_BARRIER",
@@ -1064,10 +1064,10 @@ def rule_section_source_barrier_defeater(
         ),
         observation_sources=("compile_result", "section_strict_lineage"),
         support={
-            "amendment_id": ctx.strict_amendment_id,
-            "verdict_status": ctx.strict_status,
-            "barrier_kinds": list(ctx.strict_barrier_kinds),
-            "barrier_families": list(ctx.strict_barrier_families),
+            "amendment_id": ctx.strict_amendment_id(),
+            "verdict_status": ctx.strict_status(),
+            "barrier_kinds": list(ctx.strict_barrier_kinds()),
+            "barrier_families": list(ctx.strict_barrier_families()),
         },
     )
     return (
@@ -1080,7 +1080,7 @@ def rule_section_source_barrier_defeater(
             inference_rule="source_barrier_defeats_fallback_replay_attribution",
             observation_sources=("compile_result", "section_strict_lineage"),
             support={
-                "barrier_kinds": list(ctx.strict_barrier_kinds),
+                "barrier_kinds": list(ctx.strict_barrier_kinds()),
             },
             replacement_sink=sink,
         ),
@@ -1091,10 +1091,10 @@ def rule_section_recovery_barrier_defeater(
     ctx: SectionEvidenceContext,
 ) -> tuple[Defeater, ...]:
     """Recovery barrier defeats fallback replay (C1, line 626-643)."""
-    if not ctx.has_recovery_barrier:
+    if not ctx.has_recovery_barrier():
         return ()
     # Only fire if source barrier didn't fire (mirror legacy elif)
-    if ctx.has_source_barrier:
+    if ctx.has_source_barrier():
         return ()
     sink = UnresolvedSink(
         rule_id="SEC.SINK.RECOVERY_BARRIER",
@@ -1105,10 +1105,10 @@ def rule_section_recovery_barrier_defeater(
         ),
         observation_sources=("compile_result", "section_strict_lineage"),
         support={
-            "amendment_id": ctx.strict_amendment_id,
-            "verdict_status": ctx.strict_status,
-            "barrier_kinds": list(ctx.strict_barrier_kinds),
-            "barrier_families": list(ctx.strict_barrier_families),
+            "amendment_id": ctx.strict_amendment_id(),
+            "verdict_status": ctx.strict_status(),
+            "barrier_kinds": list(ctx.strict_barrier_kinds()),
+            "barrier_families": list(ctx.strict_barrier_families()),
         },
     )
     return (
@@ -1121,7 +1121,7 @@ def rule_section_recovery_barrier_defeater(
             inference_rule="recovery_barrier_defeats_fallback_replay_attribution",
             observation_sources=("compile_result", "section_strict_lineage"),
             support={
-                "barrier_kinds": list(ctx.strict_barrier_kinds),
+                "barrier_kinds": list(ctx.strict_barrier_kinds()),
             },
             replacement_sink=sink,
         ),

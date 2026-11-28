@@ -2921,7 +2921,7 @@ def _receive_programme_claim_account(
     *,
     expected_profile_id: str,
     original_inputs: "_OriginalBodyInputs | None" = None,
-    cut3: "ContributionConstructionComputation | None" = None,
+    cut3: ContributionConstructionComputation | None = None,
 ) -> "FragmentProgrammeClaimAccount | None":
     """Fresh full owning evaluation at this exact receiving boundary.
 
@@ -2982,7 +2982,7 @@ def _receive_exact_claim_account(
     *,
     expected_profile_id: str,
     original_inputs: "_OriginalBodyInputs | None" = None,
-    cut3: "ContributionConstructionComputation | None" = None,
+    cut3: ContributionConstructionComputation | None = None,
 ) -> "FragmentProgrammeClaimAccount | None":
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FragmentProgrammeClaimAccount,
@@ -3161,7 +3161,8 @@ def _build_cut4_from_account(
         contrib = contrib_by_key[key]
         if original_inputs is None:
             # The explicit historical owner supplies plain contributions.
-            assert type(contrib) is PlainSectionContentContribution
+            if type(contrib) is not PlainSectionContentContribution:
+                raise AssertionError("invariant violated: type(contrib) is PlainSectionContentContribution")
             revision = contrib.revision_id
         else:
             revision = revision_by_occurrence[contrib.source_section_occurrence_id]
@@ -3418,7 +3419,8 @@ def _check_programme_closure_from_account(
         return tuple(dict.fromkeys(violations))
 
     product = cut3.product
-    assert product is not None
+    if product is None:
+        raise AssertionError("invariant violated: product is not None")
     expected_keys = cut2.account.ordered_contribution_keys
     contrib_by_key = {
         row.contribution_key: row
@@ -3441,7 +3443,8 @@ def _check_programme_closure_from_account(
         if contrib is None:
             expected_revision = None
         elif original_inputs is None:
-            assert type(contrib) is PlainSectionContentContribution
+            if type(contrib) is not PlainSectionContentContribution:
+                raise AssertionError("invariant violated: type(contrib) is PlainSectionContentContribution")
             expected_revision = contrib.revision_id
         else:
             expected_revision = revision_by_occurrence.get(contrib.source_section_occurrence_id)

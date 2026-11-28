@@ -297,7 +297,7 @@ def project_akn_statute(
     )
     root = context.build_root(profile=profile, profile_uri=profile_uri)
     xml = etree.tostring(root, encoding="utf-8", xml_declaration=True, pretty_print=True)
-    status: ProjectionStatus = "qualified" if any(d.blocking for d in context.diagnostics) else "complete"
+    projection_status: ProjectionStatus = "qualified" if any(d.blocking for d in context.diagnostics) else "complete"
     return AknProjectionResult(
         xml=xml,
         profile=profile,
@@ -306,7 +306,7 @@ def project_akn_statute(
         statute_id=statute.statute_id,
         language=document_metadata.language,
         as_of=as_of,
-        status=status,
+        status=projection_status,
         diagnostics=tuple(context.diagnostics),
         node_count=context.node_count,
         content_sha256=hashlib.sha256(xml).hexdigest(),

@@ -726,7 +726,7 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
     def merge(
         self,
         other: PhaseResult[ReplayState],
-    ) -> "FinlandProcessPhaseResult":
+    ) -> FinlandProcessPhaseResult:
         """Preserve custody when a Finland phase result is merged downstream."""
 
         other_evidence: tuple[FinlandCheckedTransitionHistoryProcessEvidence, ...] = ()
@@ -1019,7 +1019,7 @@ class ProcessSignalBuffers:
     vts_skipped_targets: list[VtsSkippedTarget]
 
     @classmethod
-    def empty(cls) -> "ProcessSignalBuffers":
+    def empty(cls) -> ProcessSignalBuffers:
         return cls(
             process_findings=[],
             amendment_temporal_events=[],

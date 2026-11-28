@@ -490,7 +490,7 @@ _SCOPED_OCCURRENCE_WITH_EXCLUSIONS_RE = compile_classifier_regex(
 # Fast-guard: "column 1" and "column 2" required.
 _AMENDMENT_TABLE_PAYLOAD_RE = re.compile(
     r"^(?:[0-9A-Za-z]+|[ivxlcdm]+)?\s*part\s+\d+\s+amendments?\s+of\b"
-    r".{0,400}?\bcolumn\s+1\b.{0,400}?\bcolumn\s+2\b"
+    r".{0,400}?\bcolumn\s+1\b.{0,400}?\bcolumn\s+2\b",
 )
 
 

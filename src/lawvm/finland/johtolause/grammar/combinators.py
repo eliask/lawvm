@@ -50,7 +50,7 @@ class Span:
     def is_empty(self) -> bool:
         return self.end == self.start
 
-    def join(self, other: "Span") -> "Span":
+    def join(self, other: Span) -> Span:
         """The smallest span covering both (ignoring empty spans)."""
         if self.is_empty:
             return other
@@ -95,10 +95,10 @@ class Cursor:
             return self.tokens[i]
         return None
 
-    def advance(self, n: int = 1) -> "Cursor":
+    def advance(self, n: int = 1) -> Cursor:
         return Cursor(self.tokens, min(self.pos + n, len(self.tokens)))
 
-    def span_to(self, other: "Cursor") -> Span:
+    def span_to(self, other: Cursor) -> Span:
         return Span(self.pos, other.pos)
 
 
@@ -151,7 +151,8 @@ class ParseResult[T]:
         success the field holds the produced ``T`` (which may itself be ``None`` when
         ``T`` is nullable). Centralizes that narrowing so call sites stay clean.
         """
-        assert self.ok, "unwrap() on a failed ParseResult"
+        if not self.ok:
+            raise AssertionError("unwrap() on a failed ParseResult")
         return cast(T, self.value)
 
 
@@ -199,7 +200,8 @@ def map_(parser: Parser[T], fn: Callable[[T], U]) -> Parser[U]:
     def run(c: Cursor) -> ParseResult[U]:
         r = parser(c)
         if r.ok:
-            assert r.next is not None
+            if r.next is None:
+                raise AssertionError("invariant violated: r.next is not None")
             return ParseResult.success(fn(r.unwrap()), r.next, committed=r.committed, furthest=r.furthest)
         return ParseResult(ok=False, committed=r.committed, expectation=r.expectation, furthest=r.furthest)
 
@@ -225,7 +227,8 @@ def seq(*parsers: Parser) -> Parser[list]:
             if not r.ok:
                 return ParseResult(ok=False, committed=committed or r.committed,
                                    expectation=r.expectation, furthest=furthest)
-            assert r.next is not None
+            if r.next is None:
+                raise AssertionError("invariant violated: r.next is not None")
             values.append(r.value)
             cur = r.next
             committed = committed or r.committed
@@ -263,7 +266,8 @@ def optional(parser: Parser[T]) -> Parser[T | None]:
     def run(c: Cursor) -> ParseResult[T | None]:
         r = parser(c)
         if r.ok:
-            assert r.next is not None
+            if r.next is None:
+                raise AssertionError("invariant violated: r.next is not None")
             return ParseResult.success(r.value, r.next, committed=r.committed, furthest=r.furthest)
         if r.committed:
             return ParseResult(ok=False, committed=True, expectation=r.expectation, furthest=r.furthest)
@@ -292,7 +296,8 @@ def many(parser: Parser[T], *, min_count: int = 0) -> Parser[list[T]]:
                 if r.committed:
                     return ParseResult(ok=False, committed=True, expectation=r.expectation, furthest=furthest)
                 break
-            assert r.next is not None
+            if r.next is None:
+                raise AssertionError("invariant violated: r.next is not None")
             if r.next.pos == cur.pos:
                 raise RuntimeError("many(): parser succeeded without consuming input")
             values.append(r.unwrap())

@@ -205,7 +205,7 @@ class CoverageGap:
     finding_code: str = UNDISCHARGED_OBLIGATION_FINDING
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class GenerationResult:
     """The generator's output over a (manifest, invariant set) pair."""
 

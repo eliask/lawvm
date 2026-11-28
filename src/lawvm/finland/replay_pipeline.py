@@ -335,7 +335,7 @@ class ReplayLegacySignalDestinations:
 
     def export(
         self,
-        signals: "ReplaySignalBuffers",
+        signals: ReplaySignalBuffers,
     ) -> tuple[ReplayProjectionFailure, ...]:
         """Append private signal populations to terminal destinations."""
 
@@ -456,7 +456,7 @@ class ReplaySignalBuffers:
     parent_source_population: "FinlandParentSourcePopulation | None"
     parent_normalization_captures: list[FrontendNormalizationCapture | None]
     parent_source_terminals: list["FinlandParentSourceProcessTerminal"]
-    parent_pre_process_state: "ImmutableIRStateSnapshot | None"
+    parent_pre_process_state: ImmutableIRStateSnapshot | None
     parent_pre_process_revision: int | None
     parent_finalization_observation: "FinlandParentFinalizationObservation | None"
     parent_receiving_disagreement: (
@@ -472,7 +472,7 @@ class ReplaySignalBuffers:
     legacy_destinations: ReplayLegacySignalDestinations | None = None
 
     @classmethod
-    def empty(cls) -> "ReplaySignalBuffers":
+    def empty(cls) -> ReplaySignalBuffers:
         return cls(
             findings=[],
             source_pathologies=[],
@@ -545,7 +545,7 @@ class ReplaySignalBuffers:
         promotion_apply_terminal_residuals_out: list["FiPromotionApplyTerminalResidual"] | None = None,
         fi_creation_observations_out: list["FiCreationApplyObservation"] | None = None,
         fi_creation_canonical_members_out: list["FiCreationCanonicalMember"] | None = None,
-    ) -> "ReplaySignalBuffers":
+    ) -> ReplaySignalBuffers:
         """Build private buffers and remember legacy destinations for export.
 
         The old adapter used to return lists backed directly by every
@@ -1671,7 +1671,7 @@ def _influence_only_original_custody_populations_join(
     source_formula_occurrence_results: tuple[
         "FinlandSourceFormulaOccurrenceResult", ...
     ],
-    original_process_result: "FinlandProcessPhaseResult | None",
+    original_process_result: FinlandProcessPhaseResult | None,
     parent_slot: "FinlandParentSourcePlanSlot",
     base_state: ImmutableIRStateSnapshot,
     input_state: ImmutableIRStateSnapshot,
@@ -1938,7 +1938,7 @@ def _original_process_custody_admits_influence_only_absence(
     source_formula_occurrence_results: tuple[
         "FinlandSourceFormulaOccurrenceResult", ...
     ],
-    original_process_result: "FinlandProcessPhaseResult | None",
+    original_process_result: FinlandProcessPhaseResult | None,
     parent_slot: "FinlandParentSourcePlanSlot",
     producer_capture: FrontendNormalizationCapture | None,
     source_compilation_history_account: (
@@ -2419,7 +2419,7 @@ def execute_replay_plan(
         invocation_subject: "FinlandParentSourceInvocationSubject | None" = None,
         parser_operation_partition_results: tuple["FinlandSourcePartitionResult", ...] = (),
         source_formula_construction_accounts: tuple["FinlandSourceFormulaOccurrenceAccount", ...] = (),
-        original_process_result: "FinlandProcessPhaseResult | None" = None,
+        original_process_result: FinlandProcessPhaseResult | None = None,
         unresolved_detail: str = "",
     ) -> None:
         if initial_population is None:
@@ -3078,7 +3078,8 @@ def execute_replay_plan(
             input_tree: IRNode = state.ir,
             input_revision: int = parent_input_revision,
         ) -> SparseReplacementReplayPrefix:
-            assert current_slot is not None and input_snapshot is not None
+            if not (current_slot is not None and input_snapshot is not None):
+                raise AssertionError("invariant violated: current_slot is not None and input_snapshot is not None")
             return SparseReplacementReplayPrefix(
                 current_slot,
                 input_snapshot,

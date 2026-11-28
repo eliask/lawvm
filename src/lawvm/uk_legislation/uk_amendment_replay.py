@@ -2426,7 +2426,8 @@ class UKReplayPipeline:
                 enforce_uk_strict_dossier,
             )
 
-            assert adjudications_out is not None
+            if adjudications_out is None:
+                raise AssertionError("invariant violated: adjudications_out is not None")
             enforce_uk_strict_dossier(
                 adjudications_out,
                 start_index=fold_exit_adjudication_start,

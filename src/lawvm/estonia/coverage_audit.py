@@ -130,6 +130,7 @@ _CITATION_CONTEXT_RE = compile_classifier_regex(
 
 def _is_citation_context(preamble: str) -> bool:
     """True when the instruction preamble names provisions only as references."""
+    # lawvm-regex: diagnostic coverage-audit exclusion only; the bool drops a citation frame from the label metric and selects no legal operation
     return bool(_CITATION_CONTEXT_RE.search(preamble))
 
 

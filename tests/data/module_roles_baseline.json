@@ -3,7 +3,7 @@
   "counts": {
     "dead": 113,
     "live": 1747,
-    "test_only_live": 86
+    "test_only_live": 87
   },
   "replay_counts": {
     "exercised": 242,
@@ -126,6 +126,7 @@
     "lawvm.us_federal.import_usc_release"
   ],
   "test_only_live": [
+    "lawvm.blocked_p5_scaffold",
     "lawvm.core.address_label_residue",
     "lawvm.core.artifact_lifecycle",
     "lawvm.core.artifact_lifecycle.protocol",

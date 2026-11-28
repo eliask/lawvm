@@ -8,14 +8,10 @@
     "src/lawvm/finland/body_coverage_findings.py": 2,
     "src/lawvm/finland/frontend_compile.py": 1,
     "src/lawvm/finland/independent_predecessor_capture/native_xml_static_seed.py": 1,
-    "src/lawvm/finland/legal_surface/lenses/references.py": 1,
     "src/lawvm/finland/ops.py": 2,
-    "src/lawvm/finland/references/anaphora.py": 1,
-    "src/lawvm/finland/references/elliptical_resolve.py": 1,
-    "src/lawvm/finland/references/internal_refs.py": 1,
     "src/lawvm/finland/references/surface_totality.py": 1,
     "src/lawvm/finland/replay_base_evidence.py": 1,
-    "src/lawvm/finland/restructure_plan.py": 3,
+    "src/lawvm/finland/restructure_plan.py": 2,
     "src/lawvm/finland/uncovered_recovery_findings.py": 1,
     "src/lawvm/finland/uncovered_recovery_prepare.py": 1,
     "src/lawvm/new_zealand/spec_ledger_adapter.py": 1,
@@ -23,10 +19,10 @@
     "src/lawvm/tools/actors_query.py": 2,
     "src/lawvm/tools/corrigendum.py": 2,
     "src/lawvm/tools/diagnose_phase.py": 2,
-    "src/lawvm/tools/inspect_amendment.py": 3,
+    "src/lawvm/tools/inspect_amendment.py": 2,
     "src/lawvm/tools/pools_query.py": 2,
     "src/lawvm/tools/provenance.py": 2,
     "src/lawvm/tools/refs_query.py": 2
   },
-  "total_bare_confidence": 40
+  "total_bare_confidence": 34
 }

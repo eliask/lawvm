@@ -599,7 +599,7 @@ def _collect_heading_text(node: IRNode) -> str:
 
 def format_statute_with_attachments(
     body_ir: IRNode,
-    attachment_supplements: Sequence["AttachmentIRSupplement"],
+    attachment_supplements: Sequence[AttachmentIRSupplement],
     *,
     max_text: int | None = None,
     max_table_rows: int = 5,
@@ -633,7 +633,7 @@ def format_statute_with_attachments(
 
 def merge_attachments_into_root(
     body_ir: IRNode,
-    attachment_supplements: Sequence["AttachmentIRSupplement"],
+    attachment_supplements: Sequence[AttachmentIRSupplement],
 ) -> IRNode:
     """Merge body + attachment IRs under a single HCONTAINER root (SDOC-13).
 
@@ -686,7 +686,7 @@ def merge_attachments_into_root(
 
 def format_unified_statute(
     body_ir: IRNode,
-    attachment_supplements: Sequence["AttachmentIRSupplement"],
+    attachment_supplements: Sequence[AttachmentIRSupplement],
     *,
     max_text: int | None = None,
     max_table_rows: int = 5,

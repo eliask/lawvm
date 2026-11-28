@@ -136,7 +136,7 @@ class CompileMetadata:
         return d
 
     @classmethod
-    def from_metadata_dict(cls, d: Mapping[str, str]) -> "CompileMetadata":  # pep649-forward-ref: runtime-name / icontract
+    def from_metadata_dict(cls, d: Mapping[str, str]) -> CompileMetadata:
         """Round-trip from metadata dict; validates required fields are present.
 
         Raises ValueError if any required key is missing or empty.
@@ -175,7 +175,7 @@ class CompileMetadata:
 # ---------------------------------------------------------------------------
 
 
-def compute_strict_profile_fingerprint(profile: "StrictProfile") -> str:  # pep649-forward-ref: runtime-name / icontract
+def compute_strict_profile_fingerprint(profile: StrictProfile) -> str:
     """Return sha256 over canonical serialization of all StrictProfile fields.
 
     Deterministic field ordering: sorted by field name. Same profile object

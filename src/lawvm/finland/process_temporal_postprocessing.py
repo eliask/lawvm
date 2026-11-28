@@ -906,7 +906,7 @@ class ProcessTemporalPostprocessContext:
         self,
         injected: tuple[PureKumotaanInjectedRepeal, ...],
         *,
-        target_candidates: tuple["KumotaanTargetCandidate", ...] = (),
+        target_candidates: tuple[KumotaanTargetCandidate, ...] = (),
     ) -> None:
         """Record one witnessed finding per repeal reconstructed from raw johtolause.
 
@@ -1318,8 +1318,8 @@ class KumotaanTargetCandidate:
     chapter: str | None
     label: str
     candidate_addresses: tuple[LegalAddress, ...]
-    target_status: "KumotaanTargetStatus"
-    scope_confidence: "KumotaanScopeConfidence"
+    target_status: KumotaanTargetStatus
+    scope_confidence: KumotaanScopeConfidence
     accepted_address: LegalAddress | None = None
     effective_date: dt.date | None = None
     owner_op_ids: tuple[str | None, ...] = ()

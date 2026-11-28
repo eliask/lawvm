@@ -112,16 +112,16 @@ _CONFIDENCE_TO_STATUS: dict[CiteConfidence, str] = {
 }
 
 
-def _status_for_confidence(confidence: CiteConfidence) -> str:
+def _status_for_confidence(cite_confidence: CiteConfidence) -> str:
     """Map a ReferenceMention's cite_confidence to a graph node status.
 
     Fail-loud: an unmapped confidence raises rather than silently defaulting.
     """
     try:
-        return _CONFIDENCE_TO_STATUS[confidence]
+        return _CONFIDENCE_TO_STATUS[cite_confidence]
     except KeyError as exc:  # pragma: no cover — closed enum, defensive
         raise ValueError(
-            f"{LENS_ID}: no graph status mapping for cite_confidence {confidence!r}"
+            f"{LENS_ID}: no graph status mapping for cite_confidence {cite_confidence!r}"
         ) from exc
 
 

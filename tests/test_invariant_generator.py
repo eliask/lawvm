@@ -116,7 +116,7 @@ def test_generator_surfaces_a_totality_gap_drill():
         owner="test",
         bucket="declared_non_guarantee",
     )
-    inv_set = InvariantSet((boundary_only,))
+    inv_set = InvariantSet(invariants=(boundary_only,))
     result = generate_obligations(manifest, inv_set)
 
     gaps = result.gaps
@@ -176,7 +176,7 @@ def test_generator_surfaces_a_guard_liveness_gap_drill(
         bucket="declared_non_guarantee",
     )
     result = generate_obligations(
-        ClaimSurfaceManifest((claim,)), InvariantSet((rests_on_dead, boundary))
+        ClaimSurfaceManifest((claim,)), InvariantSet(invariants=(rests_on_dead, boundary))
     )
     assert "GUARD_LIVENESS" in {g.obligation_id for g in result.gaps}
 
@@ -193,7 +193,7 @@ def test_generator_surfaces_a_guard_liveness_gap_drill(
         finding_code="TEST.SOME_LIVE_FINDING",
     )
     ok = generate_obligations(
-        ClaimSurfaceManifest((claim,)), InvariantSet((live_chk, boundary))
+        ClaimSurfaceManifest((claim,)), InvariantSet(invariants=(live_chk, boundary))
     )
     assert "GUARD_LIVENESS" not in {g.obligation_id for g in ok.gaps}
 
@@ -219,7 +219,7 @@ def test_generator_surfaces_a_root_commitment_gap_drill():
         bucket="declared_non_guarantee",
         root_membership="",
     )
-    result = generate_obligations(manifest, InvariantSet((uncommitted,)))
+    result = generate_obligations(manifest, InvariantSet(invariants=(uncommitted,)))
     assert "ROOT_COMMITMENT" in {g.obligation_id for g in result.gaps}
 
 
@@ -254,7 +254,7 @@ def test_root_commitment_discharged_when_every_root_committed():
         bucket="declared_non_guarantee",
     )
     result = generate_obligations(
-        ClaimSurfaceManifest((claim,)), InvariantSet((committing, boundary))
+        ClaimSurfaceManifest((claim,)), InvariantSet(invariants=(committing, boundary))
     )
     assert result.is_fully_discharged, [g.detail for g in result.gaps]
 
@@ -275,7 +275,7 @@ def test_generation_is_deterministic():
 
 def test_obligation_root_is_membership_sensitive():
     full = generate_v0_obligations()
-    fewer = GenerationResult(full.obligations[:-1])
+    fewer = GenerationResult(obligations=full.obligations[:-1])
     assert fewer.obligation_set_root != full.obligation_set_root
 
 
@@ -291,7 +291,7 @@ def test_generator_reports_its_version():
 def test_version_mismatch_between_manifest_and_invariant_set_raises():
     manifest = v0_claim_surface_manifest()
     mismatched = InvariantSet(
-        v0_invariant_set().invariants,
+        invariants=v0_invariant_set().invariants,
         spec_version="v0",
         claim_surface_version="v-other",
     )

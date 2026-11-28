@@ -146,7 +146,7 @@ def _string_frozenset(carrier_name: str, field_name: str, values: Iterable[str])
     return normalized
 
 
-def _canonical_migration_events(events: Iterable["MigrationEvent"]) -> tuple["MigrationEvent", ...]:  # pep649-forward-ref: runtime-name / icontract
+def _canonical_migration_events(events: Iterable[MigrationEvent]) -> tuple[MigrationEvent, ...]:  # pep649-forward-ref: runtime-name / icontract
     """Return migration events in deterministic canonical order."""
     return tuple(sorted(tuple(events), key=migration_event_sort_key))
 

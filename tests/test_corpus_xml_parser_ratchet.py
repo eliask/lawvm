@@ -38,6 +38,7 @@ Reference: AGENTS.md §1.10 (fail loud; no broad ``except``); §2.6 (rule of
 three — 30 sites shared the same hardened-config shape before
 ``parse_corpus_xml``).
 """
+import functools
 import ast
 import json
 import re
@@ -45,6 +46,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+# One worker owns this module so its cached live-tree scan runs once.
+pytestmark = pytest.mark.xdist_group("test_corpus_xml_parser_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -304,10 +308,15 @@ def _load_baseline() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+@functools.cache
+def _scan_repo_corpus_xml() -> dict[str, Any]:
+    return scan_corpus_xml_ratchet(_REPO_ROOT)
+
+
 class TestCorpusXmlParserRatchet:
     def test_no_new_unwaived_fromstring_sites(self) -> None:
         baseline = _load_baseline()
-        state = scan_corpus_xml_ratchet(_REPO_ROOT)
+        state = _scan_repo_corpus_xml()
         baseline_counts = baseline["unwaived_counts"]
         current_counts: dict[str, int] = state["unwaived_counts"]
 
@@ -353,7 +362,7 @@ class TestCorpusXmlParserRatchet:
     def test_ratchet_only_tightens(self) -> None:
         """If the un-waived count dropped, the baseline MUST be re-committed."""
         baseline = _load_baseline()
-        state = scan_corpus_xml_ratchet(_REPO_ROOT)
+        state = _scan_repo_corpus_xml()
         baseline_counts = baseline["unwaived_counts"]
         current_counts: dict[str, int] = state["unwaived_counts"]
 
@@ -385,7 +394,7 @@ class TestCorpusXmlParserRatchet:
             baseline["unwaived_counts"].values()
         ), "Baseline total_unwaived is inconsistent with its per-file counts."
 
-        state = scan_corpus_xml_ratchet(_REPO_ROOT)
+        state = _scan_repo_corpus_xml()
         baseline_total = sum(baseline["unwaived_counts"].values())
         assert state["total_unwaived"] <= baseline_total, (
             f"Total un-waived etree.fromstring sites {state['total_unwaived']} "
@@ -416,7 +425,7 @@ class TestCorpusXmlParserRatchet:
         """Defence in depth: every scan root must contribute at least one file
         so a typo in ``_RATCHET_SCAN_ROOTS`` cannot silently drop a frontend
         from the gate."""
-        state = scan_corpus_xml_ratchet(_REPO_ROOT)
+        state = _scan_repo_corpus_xml()
         files_by_root: dict[str, int] = {}
         for rel in (r["file"] for r in state["records"]):
             for scan_root in (p.as_posix() for p in _RATCHET_SCAN_ROOTS):

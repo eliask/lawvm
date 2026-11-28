@@ -1335,7 +1335,8 @@ class Checker:
         inputs from which the checker can independently derive that axis.
         """
         body = pack.certificate_body
-        assert body is not None
+        if body is None:
+            raise AssertionError("invariant violated: body is not None")
         mat = body.get("materialization_root")
         sel = body.get("selection_index_root")
         claimed_cert_root = body.get("certificate_root")

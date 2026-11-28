@@ -162,7 +162,7 @@ class WorkCitationResult:
     internal_resolved: int = 0
     external_refs: int = 0
     resolutions: list[dict[str, Any]] = field(default_factory=list)  # lawvm.overlay.v1 bodies
-    unresolved_internal_tokens: Counter = field(default_factory=Counter)
+    unresolved_internal_tokens: dict[str, int] = field(default_factory=dict)
     most_referenced: list[tuple[str, int]] = field(default_factory=list)
 
     @property
@@ -213,6 +213,7 @@ def resolve_work_citations(
     res = WorkCitationResult(work_id=work_id, n_rows=len(rows), refs_total=0)
     by_kind: Counter = Counter()
     target_hits: Counter = Counter()
+    unresolved_tokens: Counter = Counter()
 
     # Source address for each row (the citing provision), for the resolution anchor.
     inducer = AddressInducer()
@@ -262,11 +263,12 @@ def resolve_work_citations(
                     )
                     res.resolutions.append(body)
                 else:
-                    res.unresolved_internal_tokens[ref.target_token] += 1
+                    unresolved_tokens[ref.target_token] += 1
             else:
                 res.external_refs += 1
 
     res.refs_by_kind = dict(by_kind)
+    res.unresolved_internal_tokens = dict(unresolved_tokens)
     res.most_referenced = target_hits.most_common(10)
     return res
 
