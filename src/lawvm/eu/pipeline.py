@@ -13,8 +13,10 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
+from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
+from tempfile import NamedTemporaryFile
 from typing import Any, cast
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
@@ -44,7 +46,7 @@ from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, Opera
 from lawvm.core.semantic_types import IRNodeKind, legacy_text_action_value
 from lawvm.core.ir_helpers import irnode_to_text, kind_str, structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath, TreePaths, diff_ir_paths_identity_pruned
-from lawvm.core.temporal import TemporalEvent
+from lawvm.core.temporal import TemporalEvent, TemporalOperationSelector, TemporalScope
 from lawvm.core.timeline import (
     Timelines,
     compile_timelines_ex,
@@ -81,7 +83,7 @@ from lawvm.core.replay_lints import build_text_duplication_findings
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.eu.eu_acquire import celex_locator
 from lawvm.eu.eu_ordering import order_eu_ops
-from lawvm.eu.fmx4_amendment_grammar import lower_amending_act
+from lawvm.eu.fmx4_amendment_grammar import LoweringResult, WholeArticleEffectDate, lower_amending_act
 from lawvm.eu.grafter import parse_eu_regulation_ir
 from lawvm.eu.ops_parser import (
     EU_OPS_PARSER_REGEX_RESIDUAL,
@@ -199,6 +201,12 @@ EU_ARCHIVE_LANGUAGE = "eng"
 EU_ARCHIVE_LOCATOR_MISSING = "eu_archive_locator_missing"
 EU_ARCHIVE_AMENDMENT_DATE_INVALID = "eu_archive_amendment_date_invalid"
 EU_ARCHIVE_AMENDMENT_DATE_AMBIGUOUS = "eu_archive_amendment_date_ambiguous"
+EU_ARCHIVE_OPERATION_COMMENCEMENT = "eu_archive_operation_commencement"
+_EU_ARCHIVE_ARTICLE_LOCATION = compile_classifier_regex(
+    r"\{AR\|http://publications\.europa\.eu/resource/authority/fd_370/AR\} (?P<label>[1-9][0-9]{0,5}[a-z]?)",
+    classifier_id="eu.pipeline.EU_ARCHIVE_ARTICLE_LOCATION",
+    enable_prefilter=False,
+)
 
 # FRBR tree-notice elements that carry an amending or correcting act. The act
 # identity is the ``SAMEAS`` link typed ``celex`` inside that element; the
@@ -1560,17 +1568,154 @@ class EUArchiveSourceSelection:
 
 
 @dataclass(frozen=True, slots=True)
-class EUArchiveAmendmentRelation:
-    """One typed amendment relation read from an archived EU tree notice.
+class _EUArchiveSource:
+    selection: EUArchiveSourceSelection
+    data: bytes
 
-    ``celex`` is the amending act identity carried by the relation's ``SAMEAS``
-    link typed ``celex``. ``start_of_validity`` is the ``YYYY-MM-DD``
-    date-of-application the relation's ``ANNOTATION`` attests, or ``""`` when
-    the archived notice carries no such date for this relation.
-    """
+
+class _EUArchiveRelationKind(StrEnum):
+    AMENDED_BY = "RESOURCE_LEGAL_AMENDED_BY_RESOURCE_LEGAL"
+    CORRECTED_BY = "RESOURCE_LEGAL_CORRECTED_BY"
+    UNSUPPORTED = "unsupported"
+
+
+@dataclass(frozen=True, slots=True)
+class EUArchiveAmendmentRelation:
+    """One archived notice row, before the date reduction used for ordering."""
 
     celex: str
-    start_of_validity: str
+    kind: _EUArchiveRelationKind
+    notice: EUArchiveSourceSelection
+    location: LegalAddress | None
+    raw_locations: tuple[str, ...]
+    start_of_validity: date | None
+    raw_dates: tuple[str, ...]
+    roles: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _EUArchiveAmendmentDates:
+    source: EUArchiveSourceSelection
+    dates: Mapping[str, WholeArticleEffectDate]
+
+
+@dataclass(slots=True)
+class _EUArchiveCommencementInput:
+    """Witnesses from this replay only, not from the materialization cache."""
+
+    baseline: EUArchiveSourceSelection
+    relations: list[EUArchiveAmendmentRelation] = field(default_factory=list)
+    amendments: dict[str, _EUArchiveAmendmentDates] = field(default_factory=dict)
+
+
+def _archive_celex_links(element: etree._Element) -> tuple[str, ...]:
+    return tuple(
+        (uri.findtext("IDENTIFIER") or "").strip()
+        for uri in element.findall("./SAMEAS/URI")
+        if (uri.findtext("TYPE") or "").strip().casefold() == "celex"
+    )
+
+
+def _archive_annotation_values(annotations: list[etree._Element], name: str) -> tuple[str, ...]:
+    return tuple(
+        (element.text or "").strip() if len(element) == 0 else ""
+        for annotation in annotations
+        for element in annotation.findall(name)
+    )
+
+
+_EU_ARCHIVE_REPLACEMENT_ROLE = "{R|http://publications.europa.eu/resource/authority/fd_375/R}"
+
+
+def _archive_commencement_events(
+    witnesses: _EUArchiveCommencementInput,
+    ops: list[LegalOperation],
+    bound_targets: Mapping[str, LegalAddress],
+    adjudications: list[CompileAdjudication],
+) -> tuple[TemporalEvent, ...]:
+    """Qualify archive dates against the exact operations admitted by apply."""
+    celex = witnesses.baseline.celex
+    relations_by_amender: dict[str, list[EUArchiveAmendmentRelation]] = {}
+    for row in witnesses.relations:
+        relations_by_amender.setdefault(row.celex, []).append(row)
+    target_counts = Counter(
+        (op.source.statute_id, bound_targets[op.op_id]) for op in ops if op.source is not None
+    )
+    events: list[TemporalEvent] = []
+    for op in ops:
+        amender = op.source.statute_id if op.source is not None else ""
+        bound = bound_targets[op.op_id]
+        rows = relations_by_amender.get(amender, [])
+        relevant = [row for row in rows if row.location == bound or row.location is None]
+        amendment = witnesses.amendments.get(amender)
+        effect = amendment.dates.get(op.op_id) if amendment is not None else None
+        dates = {row.start_of_validity for row in relevant}
+        event_id = ""
+
+        if (op.action is not StructuralAction.REPLACE or op.witness_rule_id != "EU_FMX4.WHOLE_ARTICLE_REPLACE"
+                or op.target.ordinals or _map_address(op.target) != bound):
+            code, reason = "unsupported_operation", "The operation is not an exactly bound whole-article replacement."
+        elif target_counts[amender, bound] != 1:
+            code, reason = "ambiguous_operation", "The notice cannot distinguish multiple operations on this article."
+        elif not relevant or any(row.location != bound for row in relevant):
+            code, reason = "modified_location_mismatch", "The notice does not unambiguously name the bound article."
+        elif any(row.kind is not _EUArchiveRelationKind.AMENDED_BY or (
+            row.roles and row.roles != (_EU_ARCHIVE_REPLACEMENT_ROLE,)
+        ) for row in relevant):
+            code, reason = "unsupported_relation", "The notice row does not describe an amendment by replacement."
+        elif len(dates) != 1 or None in dates:
+            code, reason = "unestablished_relation_date", "The matching notice rows do not establish one application date."
+        elif effect is None:
+            code, reason = "operative_date_missing", "The enacted replacement does not corroborate an operative effect date."
+        elif dates != {effect.effective}:
+            code, reason = "operative_date_conflict", "The enacted replacement and notice disagree on the application date."
+        else:
+            code, reason = "qualified", "The enacted replacement corroborates the application date in the matching notice row."
+            event_id = f"{EU_ARCHIVE_OPERATION_COMMENCEMENT}:{op.op_id}"
+            events.append(TemporalEvent(
+                event_id=event_id,
+                kind="commence",
+                scope=TemporalScope(target_statute=celex, exact_addresses=(bound,)),
+                effective=effect.effective.isoformat(),
+                source=op.source,
+                target_operation=TemporalOperationSelector(source_statute=amender, operation_id=op.op_id),
+            ))
+
+        adjudications.append(_eu_adjudication_from_pipeline_diagnostic(EUPipelineDiagnostic(
+            rule_id=EU_ARCHIVE_OPERATION_COMMENCEMENT,
+            family="archive_operation_date",
+            phase="timeline",
+            reason=f"{amender} amendment to {celex} {bound}: {reason}",
+            celex=amender,
+            exception_type=code,
+            blocking=not event_id,
+            strict_disposition="record" if event_id else "block",
+            detail={
+                "operation_id": op.op_id,
+                "bound_target": str(bound),
+                "event_id": event_id,
+                "baseline_locator": witnesses.baseline.locator,
+                "baseline_sha256": witnesses.baseline.sha256,
+                "amendment_locator": amendment.source.locator if amendment is not None else "",
+                "amendment_sha256": amendment.source.sha256 if amendment is not None else "",
+                "notice_rows": [
+                    {
+                        "locator": row.notice.locator,
+                        "sha256": row.notice.sha256,
+                        "kind": row.kind.value,
+                        "locations": row.raw_locations,
+                        "dates": row.raw_dates,
+                        "roles": row.roles,
+                    }
+                    for row in rows
+                ],
+                "operative_date": effect.effective.isoformat() if effect is not None else "",
+                "source_excerpt": (
+                    effect.clause if effect is not None else op.payload.text if op.payload is not None else ""
+                )[:400],
+            },
+        )))
+    return tuple(events)
 
 
 class EUReplayPipeline:
@@ -1617,7 +1762,9 @@ class EUReplayPipeline:
             self._archive_handle = Farchive(self.source_archive, readonly=True)
         return self._archive_handle
 
-    def _read_archive_source(self, celex: str, fmt: str, *, role: str) -> bytes | None:
+    def _read_archive_source(
+        self, celex: str, fmt: str, *, role: str, required: bool = False
+    ) -> _EUArchiveSource | None:
         """Read one enacted English witness for ``celex`` from the local archive.
 
         Exactly one locator is tried: the enacted manifestation the acquisition
@@ -1636,10 +1783,8 @@ class EUReplayPipeline:
                     reason=f"The local EU Cellar archive holds no enacted English {fmt} witness at {locator}.",
                     celex=celex,
                     exception_type="missing_archive_locator",
-                    # A gap in this archive's coverage of one amending act does
-                    # not erase what the witnesses it does hold establish.
-                    blocking=False,
-                    strict_disposition="record",
+                    blocking=required,
+                    strict_disposition="block" if required else "record",
                     detail={"locator": locator, "role": role, "format": fmt},
                 )
             )
@@ -1653,7 +1798,7 @@ class EUReplayPipeline:
         )
         if selection not in self.source_selections:
             self.source_selections.append(selection)
-        return data
+        return _EUArchiveSource(selection=selection, data=data)
 
     def _fetch_archive_source(
         self,
@@ -1668,11 +1813,11 @@ class EUReplayPipeline:
         """
         preferences = (format_preference,) if isinstance(format_preference, str) else format_preference
         fmt = "fmx4" if "fmx4" in preferences else preferences[0]
-        data = self._read_archive_source(celex, fmt, role=role)
-        if data is None:
+        source = self._read_archive_source(celex, fmt, role=role)
+        if source is None:
             return None
         source_path = self.cache_dir / f"{celex.replace('/', '_')}_{role}.{fmt}"
-        source_path.write_bytes(data)
+        source_path.write_bytes(source.data)
         return source_path
 
     def discover_affecting_acts(self, celex: str) -> list[str]:
@@ -1780,23 +1925,15 @@ class EUReplayPipeline:
         """Discover amending acts from the archived enacted FRBR tree notice."""
         return sorted({relation.celex for relation in self._archive_amendment_relations(celex)})
 
-    def _archive_amendment_relations(self, celex: str) -> list[EUArchiveAmendmentRelation]:
-        """Read the typed amendment relations in the archived enacted tree notice.
-
-        Only the typed amendment relations carry an amending act identity: an
-        ``RESOURCE_LEGAL_AMENDED_BY_RESOURCE_LEGAL`` or
-        ``RESOURCE_LEGAL_CORRECTED_BY`` element whose ``SAMEAS`` link is typed
-        ``celex``. The relation's own Cellar UUID and its other links are not
-        act identities, and a date-slug consolidation is a different document.
-        The relation's ``ANNOTATION/START_OF_VALIDITY`` is the date-of-application
-        the archived notice attests for that act's amendment; it is kept with the
-        relation so lowering can thread it onto the operation.
-        """
-        data = self._read_archive_source(celex, "notice", role="discovery-notice")
-        if data is None:
+    def _archive_amendment_relations(
+        self, celex: str, *, required: bool = False
+    ) -> list[EUArchiveAmendmentRelation]:
+        """Read amendment and correction rows without detaching their annotations."""
+        source = self._read_archive_source(celex, "notice", role="discovery-notice", required=required)
+        if source is None:
             return []
         try:
-            root = parse_corpus_xml(data)
+            root = parse_corpus_xml(source.data)
         except (etree.XMLSyntaxError, ValueError) as e:
             self._record_diagnostic(
                 rule_id="eu_affecting_discovery_failed",
@@ -1807,15 +1944,35 @@ class EUReplayPipeline:
             )
             return []
 
+        works = root.findall("./WORK")
+        work = works[0] if len(works) == 1 else None
+        if required and (work is None or _archive_celex_links(work) != (celex,)):
+            self._record_diagnostic(
+                rule_id="eu_affecting_discovery_failed",
+                celex=celex,
+                phase="acquisition",
+                reason=f"The archived notice at {source.selection.locator} does not identify the enacted base.",
+                exc=ValueError("unbound archive notice WORK"),
+            )
+
         relations: list[EUArchiveAmendmentRelation] = []
         for child in root.iter():
             tag = str(child.tag)
             if not any(keyword in tag for keyword in _EU_ARCHIVE_AMENDMENT_RELATION_TAGS):
                 continue
-            for uri_el in child.findall("./SAMEAS/URI"):
-                if (uri_el.findtext("TYPE") or "").strip().casefold() != "celex":
-                    continue
-                candidate_celex = (uri_el.findtext("IDENTIFIER") or "").strip()
+            identities = _archive_celex_links(child)
+            if required and (
+                child.getparent() is not work or len(identities) != 1
+                or not is_well_formed_celex(identities[0]) or identities[0] == celex
+            ):
+                self._record_diagnostic(
+                    rule_id="eu_affecting_discovery_failed",
+                    celex=celex,
+                    phase="acquisition",
+                    reason=f"The {tag} row does not identify one affecting act of the enacted base.",
+                    exc=ValueError("unbound archive notice relation"),
+                )
+            for candidate_celex in identities:
                 if not is_well_formed_celex(candidate_celex):
                     self.diagnostics.append(
                         self._affecting_candidate_rejection(
@@ -1836,30 +1993,48 @@ class EUReplayPipeline:
                         )
                     )
                     continue
+                annotations = child.findall("./ANNOTATION")
+                locations = _archive_annotation_values(annotations, "REFERENCE_TO_MODIFIED_LOCATION")
+                dates = _archive_annotation_values(annotations, "START_OF_VALIDITY")
+                roles = _archive_annotation_values(annotations, "ROLE2")
+                location = _EU_ARCHIVE_ARTICLE_LOCATION.fullmatch(locations[0]) if len(locations) == 1 else None
+                local_tag = etree.QName(child).localname
+                kind = (
+                    _EUArchiveRelationKind(local_tag)
+                    if local_tag in _EU_ARCHIVE_AMENDMENT_RELATION_TAGS
+                    else _EUArchiveRelationKind.UNSUPPORTED
+                )
                 relations.append(
                     EUArchiveAmendmentRelation(
                         celex=candidate_celex,
+                        kind=kind,
+                        notice=source.selection,
+                        location=LegalAddress(path=(("section", location["label"]),))
+                        if location is not None and len(annotations) == 1 else None,
+                        raw_locations=locations,
                         start_of_validity=self._archive_relation_start_of_validity(
-                            child, base_celex=celex, relation_celex=candidate_celex
+                            dates, base_celex=celex, relation_celex=candidate_celex
                         ),
+                        raw_dates=dates,
+                        roles=roles,
                     )
                 )
 
-        return sorted(set(relations), key=lambda relation: (relation.celex, relation.start_of_validity))
+        return relations
 
     def _archive_relation_start_of_validity(
-        self, element: Any, *, base_celex: str, relation_celex: str
-    ) -> str:
-        """The relation's attested ``YYYY-MM-DD`` date-of-application, or ``""``.
-
-        A malformed value is a typed source pathology, not a date to guess; the
-        relation keeps no date so the operation stays visibly undated.
-        """
-        raw = (element.findtext("./ANNOTATION/START_OF_VALIDITY") or "").strip()
-        if not raw:
-            return ""
+        self, values: tuple[str, ...], *, base_celex: str, relation_celex: str
+    ) -> date | None:
+        """Read a single asserted calendar date; record malformed or repeated values."""
+        if not any(values):
+            return None
         try:
-            return date.fromisoformat(raw.replace("/", "-")).isoformat()
+            (raw,) = values
+            parsed = date.fromisoformat(raw.replace("/", "-"))
+            iso = parsed.isoformat()
+            if raw not in (iso, iso.replace("-", "/")):
+                raise ValueError("non-calendar START_OF_VALIDITY spelling")
+            return parsed
         except ValueError:
             self.diagnostics.append(
                 EUPipelineDiagnostic(
@@ -1868,17 +2043,17 @@ class EUReplayPipeline:
                     phase="acquisition",
                     reason=(
                         f"The archived amendment relation for {relation_celex} attests "
-                        f"START_OF_VALIDITY {raw!r}, which is not a calendar date; the "
+                        f"invalid or multiple START_OF_VALIDITY values {values!r}; the "
                         "amending operation keeps no application date."
                     ),
                     celex=base_celex,
                     exception_type="invalid_relation_date",
                     blocking=False,
                     strict_disposition="record",
-                    detail={"relation_celex": relation_celex, "start_of_validity": raw},
+                    detail={"relation_celex": relation_celex, "start_of_validity": values},
                 )
             )
-            return ""
+            return None
 
     def _archive_amendment_dates(
         self, relations: list[EUArchiveAmendmentRelation], base_celex: str
@@ -1891,7 +2066,8 @@ class EUReplayPipeline:
         """
         seen_by_celex: dict[str, set[str]] = {}
         for relation in relations:
-            seen_by_celex.setdefault(relation.celex, set()).add(relation.start_of_validity)
+            validity = relation.start_of_validity
+            seen_by_celex.setdefault(relation.celex, set()).add(validity.isoformat() if validity else "")
         dates: dict[str, str] = {}
         for relation_celex, seen in seen_by_celex.items():
             if len(seen) > 1:
@@ -2013,6 +2189,7 @@ class EUReplayPipeline:
             for diagnostic in self.diagnostics
             if diagnostic.rule_id in EU_ACQUISITION_FAILURE_RULES
             or (diagnostic.phase == "extraction" and diagnostic.blocking)
+            or (diagnostic.rule_id == EU_ARCHIVE_LOCATOR_MISSING and diagnostic.blocking)
         ]
 
     def _acquired_adjudications(self) -> list[CompileAdjudication]:
@@ -2052,7 +2229,7 @@ class EUReplayPipeline:
 
     def _compile_formex(
         self, data: bytes, act_celex: str, base_celex: str, *, effective: str = ""
-    ) -> list[LegalOperation]:
+    ) -> LoweringResult:
         if cellar.looks_like_zip(data):
             extracted = cellar.extract_primary_formex_from_zip(data, archive_hint=act_celex)
             if extracted is None or not extracted.primary_xml:
@@ -2077,12 +2254,19 @@ class EUReplayPipeline:
                     | ({"target": str(diagnostic.target)} if diagnostic.target is not None else {}),
                 )
             )
-        return lowering.ops
+        return lowering
 
     def compile_ops_for_statute(self, celex: str) -> list[LegalOperation]:
         """Compile Formex enacting terms or the advertised legacy XHTML prose."""
+        return self._compile_ops_for_statute(celex)
+
+    def _compile_ops_for_statute(
+        self, celex: str, *, archive_commencement: _EUArchiveCommencementInput | None = None
+    ) -> list[LegalOperation]:
         if self.source_archive is not None:
-            relations = self._archive_amendment_relations(celex)
+            relations = self._archive_amendment_relations(celex, required=archive_commencement is not None)
+            if archive_commencement is not None:
+                archive_commencement.relations = relations
             affecting_acts = sorted({relation.celex for relation in relations})
             amendment_dates = self._archive_amendment_dates(relations, celex)
         else:
@@ -2091,15 +2275,27 @@ class EUReplayPipeline:
         self.parser_diagnostics = []
         all_ops: list[LegalOperation] = []
         for act_celex in affecting_acts:
-            source = self._fetch_source(act_celex, "amendment")
-            if source is None:
-                continue
             try:
-                data = source.read_bytes()
-                if source.suffix == ".fmx4":
-                    ops = self._compile_formex(
+                archive_source = None
+                if archive_commencement is not None:
+                    archive_source = self._read_archive_source(act_celex, "fmx4", role="amendment", required=True)
+                    if archive_source is None:
+                        continue
+                    data, suffix = archive_source.data, ".fmx4"
+                else:
+                    source = self._fetch_source(act_celex, "amendment")
+                    if source is None:
+                        continue
+                    data, suffix = source.read_bytes(), source.suffix
+                if suffix == ".fmx4":
+                    lowering = self._compile_formex(
                         data, act_celex, celex, effective=amendment_dates.get(act_celex, "")
                     )
+                    ops = lowering.ops
+                    if archive_commencement is not None and archive_source is not None:
+                        archive_commencement.amendments[act_celex] = _EUArchiveAmendmentDates(
+                            source=archive_source.selection, dates=lowering.whole_article_effect_dates
+                        )
                     excerpt = data[:400].decode("utf-8", errors="replace")
                 else:
                     prose = _xhtml_amendment_text(data)
@@ -2152,27 +2348,39 @@ class EUReplayPipeline:
         """Graft the enacted source, compile affecting acts and materialize timelines."""
         self.diagnostics = []
         self.parser_diagnostics = []
-        stem = celex.replace("/", "_")
-        baseline_path = next(
-            (path for fmt in ("fmx4", "xhtml")
-             if (path := self.cache_dir / f"{stem}_baseline.{fmt}").exists()),
-            None,
-        )
-        if baseline_path is None:
-            baseline_path = self._fetch_source(celex, "baseline")
-
+        infer_archive_dates = self.source_archive is not None and cutoff_date is not None and not temporal_events
+        archive_commencement = None
         baseline = IRStatute(statute_id=celex, title="", body=IRNode(kind=IRNodeKind.BODY))
-        if baseline_path is not None:
-            try:
-                baseline = parse_eu_regulation_ir(baseline_path, celex=celex)
-            except (ArchiveMemberTooLarge, BadZipFile, OSError, ParseError, ValueError) as exc:
-                self._record_diagnostic(
-                    rule_id="eu_amendment_text_fetch_failed",
-                    celex=celex,
-                    phase="acquisition",
-                    reason=f"Could not graft the selected EU baseline: {exc}",
-                    exc=exc,
+        try:
+            if infer_archive_dates:
+                witness = self._read_archive_source(celex, "fmx4", role="baseline", required=True)
+                if witness is not None:
+                    # Graft the captured bytes through the existing path-based
+                    # grafter, without relying on a shared cache pathname.
+                    with NamedTemporaryFile(dir=self.cache_dir, suffix=".fmx4") as source_file:
+                        source_file.write(witness.data)
+                        source_file.flush()
+                        baseline = parse_eu_regulation_ir(Path(source_file.name), celex=celex)
+                    archive_commencement = _EUArchiveCommencementInput(baseline=witness.selection)
+            else:
+                stem = celex.replace("/", "_")
+                baseline_path = next(
+                    (path for fmt in ("fmx4", "xhtml")
+                     if (path := self.cache_dir / f"{stem}_baseline.{fmt}").exists()),
+                    None,
                 )
+                if baseline_path is None:
+                    baseline_path = self._fetch_source(celex, "baseline")
+                if baseline_path is not None:
+                    baseline = parse_eu_regulation_ir(baseline_path, celex=celex)
+        except (ArchiveMemberTooLarge, BadZipFile, OSError, ParseError, ValueError) as exc:
+            self._record_diagnostic(
+                rule_id="eu_amendment_text_fetch_failed",
+                celex=celex,
+                phase="acquisition",
+                reason=f"Could not graft the selected EU baseline: {exc}",
+                exc=exc,
+            )
         if self._acquisition_failures():
             return self._blocked_acquisition_result(
                 celex=celex,
@@ -2183,7 +2391,10 @@ class EUReplayPipeline:
                 adjudications=self._acquired_adjudications(),
             )
 
-        compiled_ops = self.compile_ops_for_statute(celex)
+        compiled_ops = (
+            self._compile_ops_for_statute(celex, archive_commencement=archive_commencement)
+            if archive_commencement is not None else self.compile_ops_for_statute(celex)
+        )
         adjudications = self._acquired_adjudications()
         if self._acquisition_failures():
             return self._blocked_acquisition_result(
@@ -2323,6 +2534,23 @@ class EUReplayPipeline:
         adjudications.extend(_eu_adjudication_from_finding(finding) for finding in replay_text_duplication_findings)
 
         # Compile timelines and materialize PIT
+        archive_dates_incomplete = False
+        if archive_commencement is not None:
+            temporal_events = _archive_commencement_events(
+                archive_commencement, ops, apply_result.bound_targets, adjudications
+            )
+            rejected = apply_filter_result.rejected_items
+            if rejected:
+                adjudications.append(_eu_adjudication_from_pipeline_diagnostic(EUPipelineDiagnostic(
+                    rule_id=EU_ARCHIVE_OPERATION_COMMENCEMENT,
+                    family="archive_operation_date",
+                    phase="timeline",
+                    reason="Rejected amendments prevent dating the complete archive replay.",
+                    celex=celex,
+                    exception_type="unbound_operation",
+                    detail={"operation_ids": [item.item.op_id for item in rejected]},
+                )))
+            archive_dates_incomplete = bool(rejected) or len(temporal_events) != len(ops)
         compiled_timelines = _compile_eu_timelines(
             baseline,
             [replace(op, target=apply_result.bound_targets[op.op_id]) for op in ops],
@@ -2340,7 +2568,7 @@ class EUReplayPipeline:
             )
             for issue in undated
         )
-        if cutoff_date is not None and undated:
+        if cutoff_date is not None and (undated or archive_dates_incomplete):
             return EUReplayResult(
                 celex=celex,
                 baseline=baseline,

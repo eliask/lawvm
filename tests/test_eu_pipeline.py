@@ -1,4 +1,5 @@
 """EU replay pipeline-focused regression tests."""
+import hashlib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1728,34 +1729,6 @@ def _notice_without_amendment_relations(notice_xml: bytes) -> bytes:
     return etree.tostring(root, encoding="utf-8")
 
 
-def _notice_without_relation_start_of_validity(notice_xml: bytes, relation_celex: str) -> bytes:
-    """Drop the START_OF_VALIDITY the notice attests for one amending act."""
-    from lxml import etree
-
-    from lawvm.core.xml_parse import parse_corpus_xml
-
-    root = parse_corpus_xml(notice_xml)
-    removed = 0
-    for element in root.iter():
-        if "RESOURCE_LEGAL_AMENDED_BY_RESOURCE_LEGAL" not in str(element.tag):
-            continue
-        sameas = {
-            (uri.findtext("IDENTIFIER") or "").strip()
-            for uri in element.findall("./SAMEAS/URI")
-            if (uri.findtext("TYPE") or "").strip().casefold() == "celex"
-        }
-        if relation_celex not in sameas:
-            continue
-        annotation = element.find("./ANNOTATION")
-        if annotation is None:
-            continue
-        for value in annotation.findall("./START_OF_VALIDITY"):
-            annotation.remove(value)
-            removed += 1
-    assert removed, "the archived amendment relation carries no START_OF_VALIDITY to remove"
-    return etree.tostring(root, encoding="utf-8")
-
-
 @pytest.fixture
 def archive_mode_refuses_network(monkeypatch):
     """Archive mode must never reach Cellar or any URL."""
@@ -1885,37 +1858,35 @@ def test_archive_mode_does_not_discover_without_the_amendment_relation(tmp_path,
     assert selections == {_enacted_locator(base_celex, "notice")}
 
 
-def test_archive_mode_threads_relation_start_of_validity(tmp_path, archive_mode_refuses_network) -> None:
-    """The archived date-of-application reaches the op and replay enforces the boundary."""
+def _normalized_article(statute: IRStatute, label: str) -> str:
+    (article,) = [
+        node for node in statute.body.children if node.kind is IRNodeKind.SECTION and node.label == label
+    ]
+    return " ".join(article.text.split()).replace(" .", ".")
+
+
+def _archive_date_decision(result: EUReplayResult) -> CompileAdjudication:
+    (decision,) = [a for a in result.adjudications if a.kind == "eu_archive_operation_commencement"]
+    return decision
+
+
+def _assert_archive_date_refused(result: EUReplayResult, operation_id: str, reason: str) -> None:
+    assert [op.op_id for op in result.ops] == [operation_id]
+    assert result.error == "EU replay cannot answer a dated query without the amending operations' application dates."
+    assert result.replayed is None and result.timelines is None
+    assert result.temporal_events == ()
+    decision = _archive_date_decision(result)
+    assert decision.detail["exception_type"] == reason
+    assert decision.blocking and decision.detail["strict_disposition"] == "block"
+    assert any(a.kind == "missing_operation_date" and a.blocking for a in result.adjudications)
+
+
+def test_archive_mode_commences_exact_archived_replacement(tmp_path, archive_mode_refuses_network) -> None:
+    """Full articles transcribed from the enacted original and quoted replacement."""
     archive_path = _require_archive(_eu_cellar_archive_path())
     base_celex = "32007R1547"
     amender_celex = "32010R1126"
-
-    pipeline = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=archive_path)
-    try:
-        ops = pipeline.compile_ops_for_statute(base_celex)
-        ambiguous = [
-            diagnostic
-            for diagnostic in pipeline.diagnostics
-            if diagnostic.rule_id == "eu_archive_amendment_date_ambiguous"
-        ]
-    finally:
-        pipeline.close()
-
-    (witness,) = [op for op in ops if op.op_id == f"{amender_celex}-1"]
-    assert witness.source is not None
-    assert witness.source.effective == "2012-01-01"
-    assert ambiguous == []
-
-    event = TemporalEvent(
-        event_id="archived-start-of-validity",
-        kind="commence",
-        scope=TemporalScope(target_statute=base_celex),
-        target_operation=TemporalOperationSelector(
-            source_statute=amender_celex, operation_id=f"{amender_celex}-1"
-        ),
-        effective=witness.source.effective,
-    )
+    address = LegalAddress(path=(("section", "1"),))
     expected = {
         "2011-12-31": (
             "The Republic of Cape Verde shall be removed from the list of beneficiaries of the "
@@ -1925,53 +1896,258 @@ def test_archive_mode_threads_relation_start_of_validity(tmp_path, archive_mode_
         "2012-01-01": (
             "The Republic of Cape Verde shall be removed from the list of beneficiaries of the "
             "special arrangement for the least-developed countries in Annex I to Regulation (EC) "
-            "No 732/2008, with effect from 1 January 2012 ."
+            "No 732/2008, with effect from 1 January 2012."
         ),
     }
-    for cutoff, text in expected.items():
-        replay = EUReplayPipeline(cache_dir=tmp_path / cutoff, source_archive=archive_path)
-        try:
-            result = replay.replay_statute(base_celex, cutoff_date=cutoff, temporal_events=(event,))
-        finally:
-            replay.close()
-        assert result.error is None
-        assert result.replayed is not None
-        (article_one,) = [
-            node
-            for node in result.replayed.body.children
-            if node.kind is IRNodeKind.SECTION and node.label == "1"
-        ]
-        assert " ".join(article_one.text.split()) == text
+    replay = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=archive_path)
+    try:
+        for cutoff, text in expected.items():
+            result = replay.replay_statute(base_celex, cutoff_date=cutoff)
+            assert result.error is None
+            assert result.replayed is not None
+            assert _normalized_article(result.replayed, "1") == text
+            assert result.timelines is not None
+            assert result.timelines[address].versions[-1].effective == "2012-01-01"
+            (event,) = result.temporal_events
+            assert (event.kind, event.effective) == ("commence", "2012-01-01")
+            assert event.scope == TemporalScope(target_statute=base_celex, exact_addresses=(address,))
+            assert event.target_operation == TemporalOperationSelector(
+                source_statute=amender_celex, operation_id=f"{amender_celex}-1"
+            )
+            decision = _archive_date_decision(result)
+            assert not decision.blocking and decision.detail["exception_type"] == "qualified"
+            detail = decision.detail["detail"]
+            assert detail["event_id"] == event.event_id
+            assert detail["baseline_sha256"] == "4c70b9d1ae2f7ef30273e8a4283fc4b516e79c90bce4cfb55de3a12f4d9b5d23"
+            assert detail["amendment_sha256"] == "6ab0d0c21b1d59db2b81a738cab1c9aab09feb6b3f448a8b1286910c070a1955"
+            (row,) = detail["notice_rows"]
+            assert row["sha256"] == "4218788687aa15f30cfa8b4615d49826f45d7a5002e6299911fbbf0a6feb3a11"
+    finally:
+        replay.close()
 
 
-def test_archive_mode_does_not_invent_a_relation_date(tmp_path, archive_mode_refuses_network) -> None:
-    """Without the attested date the op stays undated and a dated query refuses."""
+def test_archive_mode_refuses_same_valid_date_for_a_different_article(tmp_path, archive_mode_refuses_network) -> None:
     archive_path = _require_archive(_eu_cellar_archive_path())
     base_celex = "32007R1547"
     amender_celex = "32010R1126"
-
-    undated_archive = _write_archive(
-        tmp_path / "undated.farchive",
+    notice = _archived_witness(archive_path, base_celex, "notice")
+    location = b"{AR|http://publications.europa.eu/resource/authority/fd_370/AR} 1</REFERENCE_TO_MODIFIED_LOCATION>"
+    assert notice.count(location) == 1
+    changed_notice = notice.replace(location, location.replace(b"} 1", b"} 2"))
+    changed_archive = _write_archive(
+        tmp_path / "different-article.farchive",
         {
-            _enacted_locator(base_celex, "notice"): _notice_without_relation_start_of_validity(
-                _archived_witness(archive_path, base_celex, "notice"), amender_celex
-            ),
+            _enacted_locator(base_celex, "notice"): changed_notice,
             _enacted_locator(base_celex, "fmx4"): _archived_witness(archive_path, base_celex, "fmx4"),
             _enacted_locator(amender_celex, "fmx4"): _archived_witness(archive_path, amender_celex, "fmx4"),
         },
     )
-
-    pipeline = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=undated_archive)
+    replay = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=changed_archive)
     try:
-        ops = pipeline.compile_ops_for_statute(base_celex)
-        result = pipeline.replay_statute(base_celex, cutoff_date="2012-01-01")
+        result = replay.replay_statute(base_celex, cutoff_date="2012-01-01")
+        _assert_archive_date_refused(result, f"{amender_celex}-1", "modified_location_mismatch")
+        (operation,) = result.ops
+        assert operation.source is not None and operation.source.effective == "2012-01-01"
     finally:
-        pipeline.close()
+        replay.close()
 
-    (witness,) = [op for op in ops if op.op_id == f"{amender_celex}-1"]
-    assert witness.source is not None
-    assert witness.source.effective == ""
-    assert result.error == (
-        "EU replay cannot answer a dated query without the amending operations' application dates."
+
+_FIXTURE_BASE = "32019R0042"
+_FIXTURE_AMENDER = "32023R0204"
+_FIXTURE_DATE = "2024-02-01"
+_FIXTURE_OP = f"{_FIXTURE_AMENDER}-1"
+_FIXTURE_BASE_FORMEX = b"""<ACT><ENACTING.TERMS>
+  <ARTICLE><TI.ART>Article 3</TI.ART><ALINEA>The list covers all three islands.</ALINEA></ARTICLE>
+</ENACTING.TERMS></ACT>"""
+_FIXTURE_AMENDING_FORMEX = b"""<ACT><ENACTING.TERMS>
+  <ARTICLE><TI.ART>Article 1</TI.ART><ALINEA>
+    <P>Article 3 of Regulation (EU) 2019/42 is replaced by the following:</P>
+    <QUOT.S><ARTICLE><TI.ART><QUOT.START/>Article 3</TI.ART>
+      <ALINEA>The three islands shall be removed from the protected territories, with effect from <DATE ISO="20240201">1 February 2024</DATE>.<QUOT.END/></ALINEA>
+    </ARTICLE></QUOT.S>
+  </ALINEA></ARTICLE>
+  <ARTICLE><TI.ART>Article 2</TI.ART><ALINEA>This Regulation shall enter into force with effect from <DATE ISO="20240201">1 February 2024</DATE>.</ALINEA></ARTICLE>
+</ENACTING.TERMS></ACT>"""
+
+
+def _fixture_relation(validity: str | None) -> str:
+    date_xml = "" if validity is None else f"<START_OF_VALIDITY>{validity}</START_OF_VALIDITY>"
+    return f"""<RESOURCE_LEGAL_AMENDED_BY_RESOURCE_LEGAL>
+        <SAMEAS><URI><TYPE>celex</TYPE><IDENTIFIER>{_FIXTURE_AMENDER}</IDENTIFIER></URI></SAMEAS>
+        <ANNOTATION>{date_xml}<REFERENCE_TO_MODIFIED_LOCATION>{{AR|http://publications.europa.eu/resource/authority/fd_370/AR}} 3</REFERENCE_TO_MODIFIED_LOCATION></ANNOTATION>
+    </RESOURCE_LEGAL_AMENDED_BY_RESOURCE_LEGAL>"""
+
+
+def _commencement_fixture(
+    path: Path, *, relations: str = _fixture_relation(_FIXTURE_DATE),
+    base: bytes = _FIXTURE_BASE_FORMEX, amender: bytes = _FIXTURE_AMENDING_FORMEX,
+    notice_base: str = _FIXTURE_BASE,
+) -> Path:
+    notice = f"""<NOTICE><WORK>
+        <SAMEAS><URI><TYPE>celex</TYPE><IDENTIFIER>{notice_base}</IDENTIFIER></URI></SAMEAS>
+        {relations}
+    </WORK></NOTICE>"""
+    return _write_archive(path, {
+        _enacted_locator(_FIXTURE_BASE, "fmx4"): base,
+        _enacted_locator(_FIXTURE_BASE, "notice"): notice.encode(),
+        _enacted_locator(_FIXTURE_AMENDER, "fmx4"): amender,
+    })
+
+
+@pytest.mark.parametrize("validities, acquisition_reason", [
+    ((None,), None),
+    (("2024/02/31",), "eu_archive_amendment_date_invalid"),
+    ((_FIXTURE_DATE, "2024/02/02"), "eu_archive_amendment_date_ambiguous"),
+    ((_FIXTURE_DATE, None), "eu_archive_amendment_date_ambiguous"),
+], ids=["missing", "invalid", "conflicting", "mixed-dated-and-undated"])
+def test_archive_mode_refuses_unestablished_relation_date(
+    tmp_path, archive_mode_refuses_network, validities, acquisition_reason
+) -> None:
+    path = _commencement_fixture(tmp_path / "dates.farchive", relations="".join(map(_fixture_relation, validities)))
+    replay = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=path)
+    try:
+        result = replay.replay_statute(_FIXTURE_BASE, cutoff_date=_FIXTURE_DATE)
+        _assert_archive_date_refused(result, _FIXTURE_OP, "unestablished_relation_date")
+        if acquisition_reason:
+            assert any(a.kind == acquisition_reason for a in result.adjudications)
+    finally:
+        replay.close()
+
+
+@pytest.mark.parametrize("change, reason", [
+    ("split_annotation", "modified_location_mismatch"),
+    ("correction", "unsupported_relation"),
+    ("different_effect", "unsupported_relation"),
+    ("date_outside_quote", "operative_date_missing"),
+    ("nested_effect_date", "operative_date_missing"),
+    ("conditional_effect", "operative_date_missing"),
+    ("visible_date_conflicts", "operative_date_missing"),
+    ("operative_date_conflicts", "operative_date_conflict"),
+])
+def test_archive_mode_refuses_uncorroborated_operation_date(
+    tmp_path, archive_mode_refuses_network, change, reason
+) -> None:
+    relation = _fixture_relation(_FIXTURE_DATE)
+    amender = _FIXTURE_AMENDING_FORMEX
+    if change == "split_annotation":
+        relation = relation.replace("</START_OF_VALIDITY>", "</START_OF_VALIDITY></ANNOTATION><ANNOTATION>")
+    elif change == "correction":
+        relation = relation.replace("RESOURCE_LEGAL_AMENDED_BY_RESOURCE_LEGAL", "RESOURCE_LEGAL_CORRECTED_BY")
+    elif change == "different_effect":
+        relation = relation.replace("</ANNOTATION>", "<ROLE2>different effect</ROLE2></ANNOTATION>")
+    elif change == "date_outside_quote":
+        amender = amender.replace(b', with effect from <DATE ISO="20240201">1 February 2024</DATE>', b"", 1)
+    elif change == "nested_effect_date":
+        amender = amender.replace(b"<ALINEA>The three", b"<ALINEA><P>The three", 1)
+        amender = amender.replace(b".<QUOT.END/></ALINEA>", b".<QUOT.END/></P></ALINEA>", 1)
+    elif change == "conditional_effect":
+        amender = amender.replace(b"protected territories,", b"protected territories unless the Council objects,", 1)
+    elif change == "visible_date_conflicts":
+        amender = amender.replace(b"1 February 2024", b"2 February 2024", 1)
+    elif change == "operative_date_conflicts":
+        amender = amender.replace(b'20240201">1 February 2024', b'20240202">2 February 2024', 1)
+    path = _commencement_fixture(tmp_path / "scope.farchive", relations=relation, amender=amender)
+    replay = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=path)
+    try:
+        result = replay.replay_statute(_FIXTURE_BASE, cutoff_date=_FIXTURE_DATE)
+        _assert_archive_date_refused(result, _FIXTURE_OP, reason)
+    finally:
+        replay.close()
+
+
+def test_archive_mode_rechecks_witnesses_on_a_warm_cache_and_keeps_caller_events_separate(
+    tmp_path, archive_mode_refuses_network,
+) -> None:
+    path = _commencement_fixture(tmp_path / "fixture.farchive")
+    cache = tmp_path / "cache"
+    replay = EUReplayPipeline(cache_dir=cache, source_archive=path)
+    explicit = TemporalEvent(
+        event_id="caller-supplied", kind="commence", effective="2024-02-02",
+        scope=TemporalScope(target_statute=_FIXTURE_BASE),
+        target_operation=TemporalOperationSelector(source_statute=_FIXTURE_AMENDER, operation_id=_FIXTURE_OP),
     )
-    assert result.replayed is None
+    try:
+        result = replay.replay_statute(_FIXTURE_BASE, cutoff_date=_FIXTURE_DATE, temporal_events=(explicit,))
+        assert result.error is None and result.replayed is not None
+        assert result.temporal_events == (explicit,)
+        assert _normalized_article(result.replayed, "3") == "The list covers all three islands."
+        assert (cache / f"{_FIXTURE_BASE}_baseline.fmx4").read_bytes() == _FIXTURE_BASE_FORMEX
+        accepted = replay.replay_statute(_FIXTURE_BASE, cutoff_date=_FIXTURE_DATE)
+        assert accepted.error is None and accepted.replayed is not None
+        assert _normalized_article(accepted.replayed, "3") == (
+            "The three islands shall be removed from the protected territories, with effect from 1 February 2024."
+        )
+        (generated,) = accepted.temporal_events
+        assert generated.target_operation == explicit.target_operation
+        assert generated.effective == _FIXTURE_DATE
+    finally:
+        replay.close()
+
+    # Keep the same lookup locators, reader and cache; replace the source bytes.
+    new_base = _FIXTURE_BASE_FORMEX.replace(b"all three islands", b"two islands")
+    new_amender = _FIXTURE_AMENDING_FORMEX.replace(b'20240201">1 February 2024', b'20240202">2 February 2024', 1)
+    _commencement_fixture(tmp_path / "updated.farchive", base=new_base, amender=new_amender).replace(path)
+    try:
+        refused = replay.replay_statute(_FIXTURE_BASE, cutoff_date=_FIXTURE_DATE)
+        _assert_archive_date_refused(refused, _FIXTURE_OP, "operative_date_conflict")
+        assert _normalized_article(refused.baseline, "3") == "The list covers two islands."
+        detail = _archive_date_decision(refused).detail["detail"]
+        assert detail["baseline_sha256"] == hashlib.sha256(new_base).hexdigest()
+        assert detail["amendment_sha256"] == hashlib.sha256(new_amender).hexdigest()
+        assert detail["operative_date"] == "2024-02-02"
+    finally:
+        replay.close()
+
+
+@pytest.mark.parametrize("celex, fmt", [
+    (_FIXTURE_BASE, "fmx4"), (_FIXTURE_BASE, "notice"), (_FIXTURE_AMENDER, "fmx4"),
+])
+def test_archive_mode_refuses_missing_enacted_witness(tmp_path, archive_mode_refuses_network, celex, fmt) -> None:
+    path = _commencement_fixture(tmp_path / "complete.farchive")
+    missing = _enacted_locator(celex, fmt)
+    entries = {
+        _enacted_locator(act, format_): _archived_witness(path, act, format_)
+        for act, format_ in [(_FIXTURE_BASE, "fmx4"), (_FIXTURE_BASE, "notice"), (_FIXTURE_AMENDER, "fmx4")]
+        if _enacted_locator(act, format_) != missing
+    }
+    incomplete = _write_archive(tmp_path / "incomplete.farchive", entries)
+    replay = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=incomplete)
+    try:
+        result = replay.replay_statute(_FIXTURE_BASE, cutoff_date=_FIXTURE_DATE)
+        assert result.error == "EU replay acquisition failed: eu_archive_locator_missing"
+        assert result.replayed is None and result.timelines is None
+        assert result.temporal_events == ()
+        (finding,) = [a for a in result.adjudications if a.kind == "eu_archive_locator_missing"]
+        assert finding.blocking and finding.detail["detail"]["locator"] == missing
+    finally:
+        replay.close()
+
+
+def test_archive_mode_refuses_a_date_when_the_operation_cannot_bind(tmp_path, archive_mode_refuses_network) -> None:
+    path = _commencement_fixture(tmp_path / "unbound.farchive", base=_FIXTURE_BASE_FORMEX.replace(b"Article 3", b"Article 4"))
+    replay = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=path)
+    try:
+        result = replay.replay_statute(_FIXTURE_BASE, cutoff_date=_FIXTURE_DATE)
+        assert result.error is not None and result.replayed is None and result.timelines is None
+        assert result.temporal_events == ()
+        assert result.apply_filter_result is not None
+        assert [item.item.op_id for item in result.apply_filter_result.rejected_items] == [_FIXTURE_OP]
+        decision = _archive_date_decision(result)
+        assert decision.blocking and decision.detail["exception_type"] == "unbound_operation"
+    finally:
+        replay.close()
+
+
+def test_archive_mode_requires_the_notice_to_identify_the_enacted_base(tmp_path, archive_mode_refuses_network) -> None:
+    path = _commencement_fixture(tmp_path / "foreign-notice.farchive", notice_base="32019R0043")
+    replay = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=path)
+    try:
+        result = replay.replay_statute(_FIXTURE_BASE, cutoff_date=_FIXTURE_DATE)
+        assert result.error == "EU replay acquisition failed: eu_affecting_discovery_failed"
+        assert result.replayed is None and result.timelines is None
+        assert result.temporal_events == ()
+        assert [op.op_id for op in result.ops] == [_FIXTURE_OP]
+        (finding,) = [a for a in result.adjudications if a.kind == "eu_affecting_discovery_failed"]
+        assert finding.blocking and "does not identify the enacted base" in finding.message
+    finally:
+        replay.close()

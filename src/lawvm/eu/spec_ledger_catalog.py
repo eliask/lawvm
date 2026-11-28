@@ -62,6 +62,7 @@ _EU_RULE_SPECS: dict[str, str] = {
     "eu_archive_amendment_date_invalid": "An archived EU amendment relation whose START_OF_VALIDITY is not a calendar date is a typed source pathology; the operation keeps no application date rather than taking an unparseable value as a date.",
     "eu_archive_amendment_date_ambiguous": "An amending act whose archived amendment relations attest different START_OF_VALIDITY values yields no single date-of-application; the operation keeps no date rather than taking one row's date as every operation's date.",
     "eu_archive_locator_missing": "An enacted archive locator the local Cellar archive does not hold is a typed coverage gap naming that locator, not a substitution by another manifestation of the same act and not a network fetch.",
+    "eu_archive_operation_commencement": "A dated archive replay without caller events requires an operation-specific amendment relation and a matching operative date in the enacted replacement. The decision names the bound operation and the archived source revisions; insufficient evidence blocks dated replay.",
 
     # --- Amendment-text fetch -----------------------------------------------------------
     "eu_amendment_text_fetch_failed": "A selected EU manifestation that could not be acquired or read yields a blocking acquisition diagnostic.",

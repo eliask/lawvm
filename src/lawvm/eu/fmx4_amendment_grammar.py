@@ -113,6 +113,7 @@ Each op carries ``witness_rule_id`` naming the grammar rule that produced it
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from datetime import date
 from collections.abc import Callable
 from typing import cast
 
@@ -161,6 +162,14 @@ class AmendmentGrammarDiagnostic:
         return row
 
 
+@dataclass(frozen=True, slots=True)
+class WholeArticleEffectDate:
+    """An effect date in the quoted text of one whole-article replacement."""
+
+    effective: date
+    clause: str
+
+
 @dataclass
 class LoweringResult:
     """Result of lowering one amending act's FMX4 enacting terms."""
@@ -169,6 +178,7 @@ class LoweringResult:
     ops: list[LegalOperation] = field(default_factory=list)
     diagnostics: list[AmendmentGrammarDiagnostic] = field(default_factory=list)
     instruction_count: int = 0  # named indirect-annex members count individually
+    whole_article_effect_dates: dict[str, WholeArticleEffectDate] = field(default_factory=dict)
 
     @property
     def covered_count(self) -> int:
@@ -662,6 +672,81 @@ def _wrapper_text_until_quot_end(wrapper: ET.Element) -> str:
 def _payload_node(kind: IRNodeKind, label: str, text: str) -> IRNode:
     """Build a replacement/insert payload IRNode from a captured quoted block."""
     return IRNode(kind=kind, label=label, text=text)
+
+
+_ENGLISH_MONTHS = (
+    "January February March April May June July August September October November December".split()
+)
+
+
+def _whole_article_effect_date(
+    article: ET.Element, op: LegalOperation, base_celex: str
+) -> WholeArticleEffectDate | None:
+    """Read a terminal effect date of a single quoted removal directive.
+
+    Inspect the quoted structure before it is lost in the replacement payload.
+    Dates in the instruction, another article, a recital, or a nested unit do
+    not corroborate commencement of this operation.
+    """
+    if [child.tag for child in article] != ["TI.ART", "ALINEA"]:
+        return None
+    if [child.tag for child in article[1]] != ["P", "QUOT.S"]:
+        return None
+    instruction, quote = article[1]
+    prose = " ".join(_all_text(instruction).split()).removesuffix(":")
+    cited = _cited_instrument_numbers(prose)
+    match = _RE_ARTICLE_REPLACE.fullmatch(prose)
+    label = op.target.path[0][1]
+    if (
+        match is None or match["num"] != label or len(cited) != 1
+        or cited[0] not in _base_number_forms(base_celex)
+    ):
+        return None
+    if [child.tag for child in quote] != ["ARTICLE"]:
+        return None
+    if [child.tag for child in quote[0]] != ["TI.ART", "ALINEA"]:
+        return None
+    heading, clause = quote[0]
+    if [child.tag for child in heading] != ["QUOT.START"]:
+        return None
+    if " ".join(_all_text(heading).split()) != f"Article {label}":
+        return None
+    if [child.tag for child in clause] != ["DATE", "QUOT.END"]:
+        return None
+    tagged_date, end = clause
+    prefix = " ".join((clause.text or "").split())
+    operative, marker, suffix = prefix.partition(", with effect from")
+    subject, removal, source = operative.partition(" shall be removed from ")
+    if not marker or suffix or not removal or not subject or not source:
+        return None
+    # Commas, additional clauses and timing/condition connectors put the date
+    # outside this single-directive construction.
+    words = operative.casefold().split()
+    if (
+        any(char in operative for char in ",.?!;:\"“”") or words.count("shall") != 1
+        or set(words) & {"after", "before", "except", "if", "once", "or", "provided", "subject", "unless", "until", "when", "where"}
+    ):
+        return None
+    if "with effect from" in operative.casefold() or len(tagged_date) or len(end) or end.text:
+        return None
+    if (tagged_date.tail or "").strip() != "." or (end.tail or "").strip():
+        return None
+    iso = tagged_date.get("ISO", "")
+    if len(iso) != 8 or not iso.isascii() or not iso.isdecimal():
+        return None
+    try:
+        effective = date.fromisoformat(iso)
+    except ValueError:
+        return None
+    visible = f"{effective.day} {_ENGLISH_MONTHS[effective.month - 1]} {effective.year}"
+    if " ".join((tagged_date.text or "").split()) != visible:
+        return None
+    # Confirm the parsed clause is the entire payload that the existing rule
+    # selected. Extra text in wrapper/heading tails must not qualify it.
+    text = " ".join(_all_text(clause).split())
+    if op.payload is None or op.payload.text != f"{prefix} {visible} .":
+        return None
+    return WholeArticleEffectDate(effective=effective, clause=text)
 
 
 def _strip_quoted_article_heading(block: str, num: str) -> str:
@@ -2345,6 +2430,10 @@ def lower_amending_act(
         )
         if op is not None:
             result.ops.append(op)
+            if op.witness_rule_id == "EU_FMX4.WHOLE_ARTICLE_REPLACE":
+                effect_date = _whole_article_effect_date(article, op, base_celex)
+                if effect_date is not None:
+                    result.whole_article_effect_dates[op.op_id] = effect_date
             continue
         # NP-LEAF FALLBACK (Increment 4): an article-level instruction the
         # classic rules missed may still be covered by the stricter,
