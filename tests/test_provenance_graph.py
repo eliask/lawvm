@@ -10,6 +10,7 @@ Tests cover:
   - GraphBuilder finalize idempotent
   - negative evidence kinds flagged
 """
+import hashlib
 import json
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -648,6 +649,69 @@ def test_provenance_mapping_carriers_freeze_nested_state() -> None:
     )
     edge_payload["nested"]["items"].append("mutated")
     assert edge.payload["nested"]["items"] == ("edge",)
+
+
+def test_provenance_nested_lists_freeze_to_tuples_with_list_identical_content_id(
+    tmp_path: Path,
+) -> None:
+    """Freezing nested lists to tuples must not change the canonical bytes or id."""
+    deepest = [4, 5]
+    labels = ["a", "b"]
+    value: dict[str, Any] = {
+        "rows": [[1, 2], [3, deepest]],
+        "mixed": [{"labels": labels}, None],
+    }
+    plain_list_payload: dict[str, Any] = {
+        "schema_version": "v0",
+        "jurisdiction": "fi",
+        "kind": "fi.v1.TEST",
+        "layer": "extraction",
+        "scope": {},
+        "target": {},
+        "value": json.loads(json.dumps(value)),
+        "source_refs": [],
+        "dependency_refs": [],
+        "valid_at": {"start": "2024-01-01", "end": None},
+        "supersedes": [],
+        "disputes": [],
+        "rationale": "",
+    }
+    expected_canonical = _canonical_json(plain_list_payload)
+    assert expected_canonical == json.dumps(plain_list_payload, sort_keys=True)
+    content_id = hashlib.sha256(expected_canonical.encode("utf-8")).hexdigest()
+
+    assertion = ProvenanceAssertion(
+        assertion_id=content_id,
+        schema_version="v0",
+        jurisdiction="fi",
+        kind="fi.v1.TEST",
+        layer="extraction",
+        scope={},
+        target={},
+        value=value,
+        source_refs=(),
+        dependency_refs=(),
+        valid_at=_make_interval(),
+    )
+    deepest.append(6)
+    labels.append("c")
+
+    rows = assertion.value["rows"]
+    assert rows == ((1, 2), (3, (4, 5)))
+    assert type(rows) is tuple
+    assert type(rows[1]) is tuple
+    assert type(rows[1][1]) is tuple
+    assert assertion.value["mixed"][0]["labels"] == ("a", "b")
+    with pytest.raises(AttributeError, match="'tuple' object has no attribute 'append'"):
+        rows[1][1].append(6)
+    assert assertion_canonical_payload(assertion) == expected_canonical
+
+    store = GraphStore(tmp_path)
+    store.write_assertion(assertion)
+    recovered = store.read_assertion(content_id)
+    assert recovered.assertion_id == content_id
+    assert recovered == assertion
+    assert assertion_canonical_payload(recovered) == expected_canonical
 
 
 def test_provenance_mapping_carriers_reject_nested_non_string_keys() -> None:

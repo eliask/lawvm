@@ -16,11 +16,9 @@ transition (the unified provenance-graph design contract §13).
 """
 import hashlib
 import json
-from copy import deepcopy
 from dataclasses import dataclass, field, is_dataclass
 from datetime import date, datetime
-from collections.abc import Callable, Iterable
-from typing import Literal, Self, SupportsIndex
+from typing import Literal
 from collections.abc import Mapping
 
 from lawvm.core.frozen_values import FrozenDict
@@ -31,54 +29,6 @@ from lawvm.substrate.canonical_json import JsonValue
 # ---------------------------------------------------------------------------
 
 PROVENANCE_CARRIER_MAPPING_RULE_ID = "provenance_graph.carrier_mapping_shape"
-
-
-class FrozenList(list[JsonValue]):
-    """List-shaped immutable payload for JSON-compatible provenance values."""
-
-    def __setitem__(self, index: SupportsIndex | slice, value: JsonValue) -> None:
-        raise TypeError("FrozenList is immutable")
-
-    def __delitem__(self, index: SupportsIndex | slice) -> None:
-        raise TypeError("FrozenList is immutable")
-
-    def append(self, value: JsonValue) -> None:
-        raise TypeError("FrozenList is immutable")
-
-    def clear(self) -> None:
-        raise TypeError("FrozenList is immutable")
-
-    def extend(self, values: Iterable[JsonValue]) -> None:
-        raise TypeError("FrozenList is immutable")
-
-    def insert(self, index: SupportsIndex, value: JsonValue) -> None:
-        raise TypeError("FrozenList is immutable")
-
-    def pop(self, index: SupportsIndex = -1) -> JsonValue:
-        raise TypeError("FrozenList is immutable")
-
-    def remove(self, value: JsonValue) -> None:
-        raise TypeError("FrozenList is immutable")
-
-    def reverse(self) -> None:
-        raise TypeError("FrozenList is immutable")
-
-    def sort(self, *, key: Callable[[JsonValue], JsonValue] | None = None, reverse: bool = False) -> None:
-        raise TypeError("FrozenList is immutable")
-
-    def __iadd__(self, values: Iterable[JsonValue]) -> FrozenList:
-        raise TypeError("FrozenList is immutable")
-
-    def __imul__(self, count: SupportsIndex) -> Self:
-        raise TypeError("FrozenList is immutable")
-
-    def copy(self) -> FrozenList:
-        return FrozenList(self)
-
-    def __deepcopy__(self, memo: dict[int, JsonValue]) -> FrozenList:
-        frozen = FrozenList(deepcopy(value, memo) for value in self)
-        memo[id(self)] = frozen
-        return frozen
 
 
 def _freeze_provenance_value(value: JsonValue, *, path: str) -> JsonValue:
@@ -103,12 +53,7 @@ def _freeze_provenance_value(value: JsonValue, *, path: str) -> JsonValue:
                 path=f"{path}.{key}",
             )
         return FrozenDict(normalized)
-    if isinstance(value, list):
-        return FrozenList(
-            _freeze_provenance_value(inner, path=f"{path}[{index}]")
-            for index, inner in enumerate(value)
-        )
-    if isinstance(value, tuple):
+    if isinstance(value, list | tuple):
         return tuple(
             _freeze_provenance_value(inner, path=f"{path}[{index}]")
             for index, inner in enumerate(value)
