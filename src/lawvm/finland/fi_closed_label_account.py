@@ -670,7 +670,7 @@ def build_fi_2000_1021_closed_label_account(
             )
         if (
             cue_result.source_scope_id != occurrence_result.occurrence_account_root
-            or cue_result.source_unit_id != occurrence_result.source_unit.source_unit_id
+            or cue_result.source_unit_id != occurrence_result.source_unit.source_unit_id()
             or cue_result.source_root != occurrence_result.extraction.raw_xml_root
             or cue_result.source_text_hash
             != occurrence_result.extraction.canonical_text_hash
@@ -727,7 +727,7 @@ def build_fi_2000_1021_closed_label_account(
         return FiClosedLabelAccount(
             occurrence_account_root=occurrence_result.occurrence_account_root,
             cue_account_root=cue_result.cue_account_root,
-            source_unit_id=occurrence_result.source_unit.source_unit_id,
+            source_unit_id=occurrence_result.source_unit.source_unit_id(),
             raw_xml_root=occurrence_result.extraction.raw_xml_root,
             structural_locator=occurrence_result.extraction.structural_locator,
             extraction_profile=occurrence_result.source_unit.extraction_profile,

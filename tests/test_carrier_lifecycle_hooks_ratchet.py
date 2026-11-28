@@ -5,9 +5,9 @@ Baseline: ``tests/data/carrier_lifecycle_hooks_baseline.json``.
 
 Hard-zero unauthorized ``__copy__`` / ``__deepcopy__`` / ``__getstate__`` /
 ``__setstate__`` / ``__reduce__`` / ``__reduce_ex__`` / ``__getnewargs__*`` /
-``copyreg`` hooks on the semantic cone (core+substrate). Tip allowlist is
-exactly FrozenDict/FrozenList hooks (shrink-only). Does not authorize pickle
-as a LawVM codec (PY-002).
+``copyreg`` hooks on the semantic cone (core+substrate), except the categorical
+denial-only and constructor-replay shapes (standard section 8.2). There is no
+per-site allowlist. Does not authorize pickle as a LawVM codec (PY-002).
 """
 
 import json
@@ -19,7 +19,6 @@ import pytest
 from scripts.inventory_carrier_lifecycle_hooks import (
     CarrierLifecycleHookCurtainError,
     LifecycleHookHit,
-    allowlisted_site_keys,
     main as inventory_main,
     evaluate_against_baseline,
     hard_zero_residuals,
@@ -39,6 +38,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 def _scan_repo():
     """Scan the tree once per test module."""
     return scan_tree(repo_root=_REPO_ROOT)
+_BASELINE: dict[str, object] = {"scan_roots": ["src/lawvm/core", "src/lawvm/substrate"]}
 _BASELINE_PATH = _REPO_ROOT / "tests/data/carrier_lifecycle_hooks_baseline.json"
 
 
@@ -58,32 +58,8 @@ class TestCarrierLifecycleHookCurtain:
             "--update-baseline`."
         )
         hits, residuals = _scan_repo()
-        baseline = load_baseline(_BASELINE_PATH)
-        evaluate_against_baseline(hits, residuals, baseline)
-        allow_raw = baseline.get("allowlisted_sites", [])
-        assert isinstance(allow_raw, list)
-        assert len(allow_raw) == 3
-        assert unauthorized_hits(hits, {str(s) for s in allow_raw}) == []
-
-    def test_baseline_only_shrinks(self) -> None:
-        hits, _residuals = _scan_repo()
-        baseline = load_baseline(_BASELINE_PATH)
-        current = {h.site_key for h in hits}
-        allow_raw = baseline.get("allowlisted_sites", [])
-        assert isinstance(allow_raw, list)
-        banked = {str(item) for item in allow_raw}
-        stale = sorted(banked - current)
-        assert stale == [], (
-            "Baseline lists paid-down Frozen* lifecycle hooks — shrink it:\n  "
-            + "\n  ".join(stale)
-        )
-
-    def test_allowlist_is_exactly_frozen_containers(self) -> None:
-        baseline = load_baseline(_BASELINE_PATH)
-        allow_raw = baseline.get("allowlisted_sites", [])
-        assert isinstance(allow_raw, list)
-        owners = {str(s).split(":")[1] for s in allow_raw}
-        assert owners == {"FrozenDict", "FrozenList"}
+        evaluate_against_baseline(hits, residuals, load_baseline(_BASELINE_PATH))
+        assert unauthorized_hits(hits) == []
 
     def test_hook_identity_ignores_inserted_blank_lines(self) -> None:
         source = (
@@ -133,21 +109,6 @@ class TestCarrierLifecycleHookCurtain:
         assert hits[0].class_name == "factory.Local"
         assert ":factory.Local:__deepcopy__:ast=" in hits[0].site_key
 
-    def test_exact_duplicate_hooks_use_explicit_multiplicity(self) -> None:
-        hits, residual = scan_source(
-            rel_path="synthetic.py",
-            text=(
-                "class C:\n"
-                "    def __deepcopy__(self, memo): return self\n"
-                "    def __deepcopy__(self, memo): return self\n"
-            ),
-        )
-        assert residual is None
-        assert len(hits) == 2 and hits[0].site_key == hits[1].site_key
-        from scripts.inventory_carrier_lifecycle_hooks import site_multiplicities
-
-        assert site_multiplicities(hits) == {hits[0].site_key: 2}
-
     def test_unauthorized_reduce_is_hard_zero(self) -> None:
         hits, residual = scan_source(
             rel_path="src/lawvm/core/synthetic.py",
@@ -158,9 +119,9 @@ class TestCarrierLifecycleHookCurtain:
             ),
         )
         assert residual is None
-        assert unauthorized_hits(hits, set())
+        assert unauthorized_hits(hits)
         with pytest.raises(CarrierLifecycleHookCurtainError, match="Hard-zero"):
-            evaluate_against_baseline(hits, [], {"allowlisted_sites": []})
+            evaluate_against_baseline(hits, [], _BASELINE)
 
     def test_unauthorized_getstate_is_hard_zero(self) -> None:
         hits, residual = scan_source(
@@ -187,7 +148,7 @@ class TestCarrierLifecycleHookCurtain:
         assert residual is None
         assert any(h.kind == "copyreg_pickle" for h in hits)
         with pytest.raises(CarrierLifecycleHookCurtainError, match="Hard-zero"):
-            evaluate_against_baseline(hits, [], {"allowlisted_sites": []})
+            evaluate_against_baseline(hits, [], _BASELINE)
 
     def test_new_unallowlisted_site_fails(self) -> None:
         hits = [
@@ -200,7 +161,7 @@ class TestCarrierLifecycleHookCurtain:
             )
         ]
         with pytest.raises(CarrierLifecycleHookCurtainError, match="unauthorized"):
-            evaluate_against_baseline(hits, [], {"allowlisted_sites": []})
+            evaluate_against_baseline(hits, [], _BASELINE)
 
     def test_frozen_dict_reduce_is_not_admitted_codec_path(self) -> None:
         """Negative doc: ``__reduce_ex__`` ≠ pickle integrity/codec admission."""
@@ -213,17 +174,12 @@ class TestCarrierLifecycleHookCurtain:
         # pickle artifacts and core pickle imports (see eval/pickle ratchet).
 
 
-def test_baseline_updater_accepts_the_current_known_hook_set(
-    tmp_path: Path,
-) -> None:
-    """The maintenance path must recognize the same exact hooks as the gate."""
-
+def test_baseline_updater_writes_scan_roots_only(tmp_path: Path) -> None:
     output = tmp_path / "carrier_lifecycle_hooks.json"
     assert inventory_main(["--update-baseline", "--baseline", str(output)]) == 0
-
     payload = json.loads(output.read_text(encoding="utf-8"))
-    hits, _ = _scan_repo()
-    assert payload["allowlisted_sites"] == allowlisted_site_keys(hits)
+    assert payload["scan_roots"] == _BASELINE["scan_roots"]
+    assert "allowlisted_sites" not in payload
 
 
 @pytest.mark.parametrize("hook,args", [
@@ -240,9 +196,7 @@ def test_literal_denial_is_not_reconstruction(tmp_path: Path, hook: str, args: s
     )
     hits, residuals = scan_tree((root,), repo_root=tmp_path)
     assert len(hits) == 1 and hits[0].denial_only
-    evaluate_against_baseline(hits, residuals, {
-        "allowlisted_sites": [], "allowlisted_site_multiplicities": {},
-    })
+    evaluate_against_baseline(hits, residuals, _BASELINE)
 
 
 @pytest.mark.parametrize("body", [
@@ -255,7 +209,7 @@ def test_non_literal_or_reconstructing_hooks_stay_forbidden(body: str) -> None:
     assert residual is None
     assert not hits[0].denial_only
     with pytest.raises(CarrierLifecycleHookCurtainError, match="unauthorized"):
-        evaluate_against_baseline(hits, [], {"allowlisted_sites": []})
+        evaluate_against_baseline(hits, [], _BASELINE)
 
 
 @pytest.mark.parametrize("prefix", [
@@ -288,9 +242,9 @@ def test_cli_update_and_check_share_denial_classification(tmp_path: Path, monkey
     baseline = tmp_path / "baseline.json"
     assert inventory.main(["--update-baseline", "--baseline", str(baseline)]) == 0
     owned = baseline.read_bytes()
-    assert json.loads(owned)["allowlisted_sites"] == []
+    assert "allowlisted_sites" not in json.loads(owned)
     assert inventory.main(["--check", "--baseline", str(baseline)]) == 0
-    assert "denial_only=1, unauthorized=0" in capsys.readouterr().out
+    assert "denial_only=1, constructor_replay=0, unauthorized=0" in capsys.readouterr().out
 
     source.write_text('class BoundEvidence:\n    def __copy__(self):\n        return self\n', encoding="utf-8")
     with pytest.raises(SystemExit, match="unexpected lifecycle hooks"):
@@ -298,3 +252,106 @@ def test_cli_update_and_check_share_denial_classification(tmp_path: Path, monkey
     assert baseline.read_bytes() == owned
     with pytest.raises(CarrierLifecycleHookCurtainError, match="unauthorized"):
         inventory.main(["--check", "--baseline", str(baseline)])
+
+
+def _hook(src: str, *, prefix: str = "from copy import deepcopy\n"):
+    hits, residual = scan_source(rel_path="x.py", text=prefix + "class Carrier:\n" + src)
+    assert residual is None and len(hits) == 1
+    return hits[0]
+
+
+@pytest.mark.parametrize("src", [
+    "    def __reduce_ex__(self, protocol):\n        return (Carrier, (dict(self),))\n",
+    "    def __reduce_ex__(self, protocol):\n        \"doc\"\n        return (Carrier, (tuple(self.items),))\n",
+    "    def __reduce__(self):\n        return (Carrier, (self.items,))\n",
+    "    @override\n    def __reduce_ex__(self, protocol: int) -> tuple:\n        return (Carrier, (dict(self),))\n",
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier(deepcopy(dict(self), memo))\n"
+    "        memo[id(self)] = frozen\n        return frozen\n",
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier(self.items, deepcopy(self.rows, memo))\n"
+    "        memo[id(self)] = frozen\n        return frozen\n",
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier({k: deepcopy(v, memo) for k, v in self.items()})\n"
+    "        memo[id(self)] = frozen\n        return frozen\n",
+])
+def test_constructor_replay_hooks_do_not_count(src: str) -> None:
+    hit = _hook(src)
+    assert hit.constructor_replay and hit.categorical and not hit.denial_only
+    evaluate_against_baseline([hit], [], _BASELINE)
+
+
+@pytest.mark.parametrize("src", [
+    # reducer returns a different class
+    "    def __reduce_ex__(self, protocol):\n        return (Other, (dict(self),))\n",
+    # extra state / args
+    "    def __reduce_ex__(self, protocol):\n        return (Carrier, (dict(self),), self.state)\n",
+    "    def __reduce_ex__(self, protocol):\n        return (Carrier, (dict(self), 1))\n",
+    "    def __reduce_ex__(self, protocol):\n        return (Carrier, (load(self),))\n",
+    "    def __reduce_ex__(self, protocol):\n        return (Carrier, (dict(self, extra=1),))\n",
+    "    def __reduce_ex__(self, protocol):\n        return (Carrier, ())\n",
+    "    def __reduce_ex__(self, protocol):\n        self.x = 1\n        return (Carrier, (dict(self),))\n",
+    "    def __reduce_ex__(self, protocol=2):\n        return (Carrier, (dict(self),))\n",
+    "    @staticmethod\n    def __reduce__(self):\n        return (Carrier, (dict(self),))\n",
+    # deepcopy that mutates, returns a non-constructor, or registers wrongly
+    "    def __deepcopy__(self, memo):\n        return self\n",
+    "    def __deepcopy__(self, memo):\n        return Other(dict(self))\n",
+    "    def __deepcopy__(self, memo):\n        self.touched = True\n        return Carrier(dict(self))\n",
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier(dict(self))\n        memo[id(self)] = other\n        return frozen\n",
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier(dict(self))\n        memo[id(self)] = frozen\n        return other\n",
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier(dict(self))\n        frozen.x = 1\n        return frozen\n",
+    "    def __deepcopy__(self, memo):\n        return Carrier(x := 1)\n",
+    "    def __getstate__(self):\n        return {}\n",
+    "    async def __deepcopy__(self, memo):\n        return Carrier()\n",
+    # the reducer projection is bare ``self`` rather than a field or a call on one
+    "    def __reduce__(self):\n        return (Carrier, (self,))\n",
+    # deepcopy without memo registration, or with constructor arguments that
+    # are not copies of self
+    "    def __deepcopy__(self, memo):\n        return Carrier(deepcopy(dict(self), memo))\n",
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier(load_from_disk(GLOBAL_STATE))\n"
+    "        memo[id(self)] = frozen\n        return frozen\n",
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier()\n        memo[id(self)] = frozen\n        return frozen\n",
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier(dict(self), mode=1)\n"
+    "        memo[id(self)] = frozen\n        return frozen\n",
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier(deepcopy(GLOBAL_STATE, memo))\n"
+    "        memo[id(self)] = frozen\n        return frozen\n",
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier({k: load(v) for k, v in self.items()})\n"
+    "        memo[id(self)] = frozen\n        return frozen\n",
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier({k: deepcopy(v, memo) for k, v in self.items() if k})\n"
+    "        memo[id(self)] = frozen\n        return frozen\n",
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier({k: deepcopy(v, memo) for k, v in other.items()})\n"
+    "        memo[id(self)] = frozen\n        return frozen\n",
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier(deepcopy(dict(self), {}))\n"
+    "        memo[id(self)] = frozen\n        return frozen\n",
+])
+def test_near_miss_replay_hooks_stay_hard_zero(src: str) -> None:
+    hit = _hook(src)
+    assert not hit.constructor_replay and not hit.categorical
+    with pytest.raises(CarrierLifecycleHookCurtainError, match="unauthorized"):
+        evaluate_against_baseline([hit], [], _BASELINE)
+
+
+@pytest.mark.parametrize("prefix", ["dict = factory\n", "from custom import tuple\n", "from custom import *\n"])
+def test_rebound_builtin_does_not_prove_replay(prefix: str) -> None:
+    hits, _ = scan_source(
+        rel_path="x.py",
+        text=prefix + "class Carrier:\n    def __reduce_ex__(self, protocol):\n        return (Carrier, (dict(self),))\n",
+    )
+    assert not hits[0].categorical
+
+
+@pytest.mark.parametrize(
+    "prefix", ["", "from custom import deepcopy\n", "from copy import deepcopy\ndeepcopy = load\n"]
+)
+def test_deepcopy_not_bound_to_copy_does_not_prove_replay(prefix: str) -> None:
+    hit = _hook(
+        "    def __deepcopy__(self, memo):\n        frozen = Carrier(deepcopy(dict(self), memo))\n"
+        "        memo[id(self)] = frozen\n        return frozen\n",
+        prefix=prefix,
+    )
+    assert not hit.constructor_replay
+
+
+def test_replay_owner_is_the_enclosing_class() -> None:
+    hits, _ = scan_source(
+        rel_path="x.py",
+        text="class A:\n    class B:\n        def __reduce__(self):\n            return (A, (dict(self),))\n",
+    )
+    assert not hits[0].constructor_replay

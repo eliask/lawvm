@@ -107,7 +107,7 @@ def test_minted_proof_names_the_amending_act() -> None:
     assert proof is not None
     assert isinstance(proof, ExecutionAuthorization)
     assert proof.authorization_rule_id == "ee_amending_act:RT2020/77"
-    assert proof.assessment_satisfied is True
+    assert proof.assessment_satisfied() is True
     assert proof.detail["amending_act"] == "RT2020/77"
 
 

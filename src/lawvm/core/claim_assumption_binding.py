@@ -95,16 +95,15 @@ class ClaimAssumptionBinding:
                 f"AssumptionRegister, got {type(self.assumption).__name__}"
             )
 
-    @property
     def assumption_id(self) -> str:
         """The bound assumption's content id (its hash; unaffected by the handle)."""
-        return self.assumption.assumption_id
+        return self.assumption.assumption_id()
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             "schema": _SCHEMA_CLAIM_ASSUMPTION_BINDING,
             "handle": nfc(self.handle),
-            "assumption_id": self.assumption_id,
+            "assumption_id": self.assumption_id(),
         }
 
 
@@ -1038,7 +1037,7 @@ def claim_assumption_binding_root(
     """
     return map_root(
         _DOMAIN_CLAIM_ASSUMPTION_BINDING_ROOT,
-        {b.handle: b.assumption_id for b in _binding_index(bindings).values()},
+        {b.handle: b.assumption_id() for b in _binding_index(bindings).values()},
     )
 
 

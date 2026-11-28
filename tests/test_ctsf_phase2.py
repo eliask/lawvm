@@ -66,7 +66,7 @@ def test_state_index_oracle_newer_unit():
         address="section:5",
     )
     assert [x.kind for x in r] == ["STATE_INDEX.ORACLE_NEWER_UNIT"]
-    assert r[0].family == "temporal_mismatch"
+    assert r[0].family() == "temporal_mismatch"
     assert "2021/5" in r[0].evidence
 
 
@@ -97,7 +97,7 @@ def test_state_index_extent_branch_mismatch():
         address="section:5",
     )
     assert [x.kind for x in r] == ["STATE_INDEX.EXTENT_BRANCH_MISMATCH"]
-    assert r[0].family == "extent_branch_mismatch"
+    assert r[0].family() == "extent_branch_mismatch"
 
 
 def test_state_index_unit_version_ambiguous():
@@ -249,7 +249,7 @@ def test_residual_report_verdict_zero_when_commensurable_and_ctsf_equal():
     assert rep.ctsf_equal is True
     assert set(rep.verdict) == set(RESIDUAL_VERDICT_FAMILIES)
     assert all(v == 0 for v in rep.verdict.values())
-    assert rep.has_replay_bug_or_unknown is False
+    assert rep.has_replay_bug_or_unknown() is False
     assert type(rep.verdict) is FrozenDict
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         assert isinstance(rep.verdict, FrozenDict)
@@ -261,7 +261,7 @@ def test_residual_report_unknown_when_commensurable_and_ctsf_unequal():
     assert rep.commensurable is True
     assert rep.ctsf_equal is False
     assert rep.verdict["unknown"] == 1
-    assert rep.has_replay_bug_or_unknown is True
+    assert rep.has_replay_bug_or_unknown() is True
 
 
 def test_residual_report_incommensurable_short_circuits_no_content_residual():
@@ -279,7 +279,7 @@ def test_residual_report_incommensurable_short_circuits_no_content_residual():
     assert rep.ctsf_equal is None  # content comparison never ran
     assert rep.verdict["state_index"] == 1
     assert rep.verdict["unknown"] == 0
-    assert rep.has_replay_bug_or_unknown is False
+    assert rep.has_replay_bug_or_unknown() is False
 
 
 def test_residual_report_counts_cnf_unsupported():

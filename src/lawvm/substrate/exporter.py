@@ -745,6 +745,7 @@ def _export_work_pack(
     """Stream one generation into its private destination."""
     from lawvm.substrate.transition_graph_replay import (
         ReplayBundle,
+        ReplayMaterializationCache,
         _index_ops_by_date,
         _index_ops_by_expiry_date,
         _ops_for_covering,
@@ -773,6 +774,7 @@ def _export_work_pack(
         engine_id=engine_id,
     )
     materialize_tree = adapter.tree_materializer
+    materialization_cache = ReplayMaterializationCache()
     if not quiet:
         print(
             f"[pack-work] replay done: {len(bundle.change_dates)} change-dates, "
@@ -864,7 +866,7 @@ def _export_work_pack(
 
     # One closed total scope predicate for v0 (no scope dimensions narrowed).
     total_scope = ScopePredicate(dimensions={}, scope_status="total")
-    scope_predicate_id = total_scope.scope_predicate_id
+    scope_predicate_id = total_scope.scope_predicate_id()
     h = state_w.write(total_scope.to_canonical_dict())
     scope_predicate_hashes.append(h)
 
@@ -1001,7 +1003,7 @@ def _export_work_pack(
         cell = SelectionCellCoordinateRC0(
             work_id=work_id,
             query_profile_id=_PROFILE_ID,
-            profile_content_id=governing_profile.profile_content_id,
+            profile_content_id=governing_profile.profile_content_id(),
             branch_id=_BRANCH_ID,
             address_id=struct_id,
             scope_query_id=scope_predicate_id,
@@ -1010,7 +1012,7 @@ def _export_work_pack(
             source_policy_id="archival_exact",
         )
         cset = SelectionCandidateSet(
-            selection_key=cell.cell_id,
+            selection_key=cell.cell_id(),
             candidates=(cand,),
             complete=True,
             completion_basis=SELECTION_CELL_EXACT_FACT_RC0_RULE_ID,
@@ -1033,7 +1035,7 @@ def _export_work_pack(
             selected_node_version_id=nv_id,
             decision_basis=DecisionBasis(
                 selection_rule_id=_PROFILE_ID,
-                applicability_fact_refs=(fact.fact_id,),
+                applicability_fact_refs=(fact.fact_id(),),
             ),
         )
         # The on-disk selection_row body carries ``selection_key`` as an EXPLICIT
@@ -1042,7 +1044,7 @@ def _export_work_pack(
         # injected here). The key is computed over the property's hashed body
         # (without the key), then carried in the emitted body — both the universe
         # map key and present-row key resolve to the same string.
-        selection_key = row.selection_key
+        selection_key = row.selection_key()
         row_body = row.to_canonical_dict()
         row_body["selection_key"] = selection_key
         row_object_hash = state_w.write(row_body)
@@ -1050,8 +1052,8 @@ def _export_work_pack(
         expected_selection_keys[selection_key] = row_object_hash
         selection_candidate_universe_members_rc0.append(
             SelectionCandidateUniverseMemberRC0(
-                cell_id=cell.cell_id,
-                fact_id=fact.fact_id,
+                cell_id=cell.cell_id(),
+                fact_id=fact.fact_id(),
                 node_version_id=fact.node_version_id,
                 rail=fact.rail,
                 effect_interval=fact.effect_interval,
@@ -1064,7 +1066,7 @@ def _export_work_pack(
 
     for date in bundle.change_dates:
         all_effect_dates.add(date)
-        tree = materialize_tree(bundle, date)
+        tree = materialize_tree(bundle, date, materialization_cache)
         units = admitted_covering_units(tree, slice_prefix, granularity)
         cur_struct: dict[str, str] = {}
         cur_nodes: dict[str, IRNode] = {}
@@ -1440,7 +1442,7 @@ def _export_work_pack(
     return ExporterResult(
         work_id=work_id,
         out_dir=str(out),
-        pack_id=manifest.pack_id,
+        pack_id=manifest.pack_id(),
         n_change_dates=len(bundle.change_dates),
         n_content_leaves=len(content_leaf_hashes),
         n_node_versions=n_node_versions,
@@ -1475,6 +1477,7 @@ def _build_fi_relation_edges(
     references emits NO edges, never a fabricated one). FI-specific by
     construction (the extractor is Finland's); the caller guards on jurisdiction.
     """
+    from lawvm.corpus_store import CORPUS_STORE_READ_ERRORS
     from lawvm.finland.corpus import get_corpus_store
     from lawvm.finland.references.ref_mention_extractor import extract_all_reference_mentions
     from lawvm.finland.references.reference_sets import fold_reference_set
@@ -1488,7 +1491,7 @@ def _build_fi_relation_edges(
         # carries the engine id; it is an opaque content-addressed target ref in
         # the edge, so the id flavour does not affect edge legality.
         xml_bytes = store.read_oracle(engine_id)
-    except Exception as exc:
+    except CORPUS_STORE_READ_ERRORS as exc:  # store I/O or locked/corrupt archive; any other exception is a defect and propagates
         raise ExporterOracleReadError(engine_id, exc) from exc
     if not xml_bytes:
         return []
@@ -1558,6 +1561,7 @@ def _build_fi_transposition_edges(
     direct-effect / breach conclusion is NEVER emitted — only the deterministic
     evidentiary edges + the honest "not assessed" residual.
     """
+    from lawvm.corpus_store import CORPUS_STORE_READ_ERRORS
     from lawvm.finland.corpus import get_corpus_store
     from lawvm.finland.references.eu_transposition import (
         recognize_transposition_claims,
@@ -1569,7 +1573,7 @@ def _build_fi_transposition_edges(
     store = get_corpus_store()
     try:
         xml_bytes = store.read_oracle(engine_id)
-    except Exception as exc:
+    except CORPUS_STORE_READ_ERRORS as exc:  # store I/O or locked/corrupt archive; any other exception is a defect and propagates
         raise ExporterOracleReadError(engine_id, exc) from exc
     if not xml_bytes:
         return []
@@ -1824,13 +1828,15 @@ def load_pack_for_check(pack_dir: str | Path) -> Any:
     state = layers.get("state")
     base = layers.get("base")
 
-    def _bodies(layer: PackLayerData | None):
+    def _bodies(layer: PackLayerData | None) -> tuple[dict[str, Any], ...]:
         if layer is None:
-            return
+            return ()
+        bodies: list[dict[str, Any]] = []
         for row in layer.rows:
             body = row.get("object")
             if isinstance(body, dict):
-                yield cast("dict[str, Any]", body)
+                bodies.append(cast("dict[str, Any]", body))
+        return tuple(bodies)
 
     # Present node_version intrinsic ids + content_leaf ids (the identity space
     # references resolve against) — closure is verified by the checker against

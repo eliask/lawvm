@@ -7,7 +7,6 @@ required before promoting evidence to execution.
 
 from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass, field
-from functools import lru_cache
 from typing import Literal, final
 from collections.abc import Mapping, Sequence
 
@@ -381,7 +380,6 @@ class PerOpMutationBoundaryVerdict:
     changed_paths: tuple[str, ...]
     out_of_boundary_paths: tuple[str, ...]
 
-    @property
     def within_boundary(self) -> bool:
         return self.boundary_status == "within_boundary"
 
@@ -650,14 +648,14 @@ def verify_per_op(
         observed_paths=observed_paths,
     )
     out_of_boundary = tuple(
-        _cached_tree_path_to_diagnostic_string(path)
+        tree_path_to_diagnostic_string(path)
         for path in typed.unexplained_changed_paths
     )
     return PerOpMutationBoundaryVerdict(
         op_id=str(op_id or ""),
         boundary_status="out_of_boundary" if out_of_boundary else "within_boundary",
         changed_paths=tuple(
-            _cached_tree_path_to_diagnostic_string(path)
+            tree_path_to_diagnostic_string(path)
             for path in typed.changed_paths
         ),
         out_of_boundary_paths=out_of_boundary,
@@ -691,7 +689,7 @@ class PerOpMutationBoundaryAudit:
 
     @property
     def within_boundary(self) -> bool:
-        return self.verdict.within_boundary
+        return self.verdict.within_boundary()
 
 
 def _finding_json_value(value: JsonValue, *, path: str) -> JsonValue:
@@ -854,19 +852,19 @@ def mutation_boundary_finding_detail(
         out_of_boundary_paths=verdict.out_of_boundary_paths,
         boundary_status=verdict.boundary_status,
         allowed_mutation_regions=tuple(
-            _cached_tree_path_to_diagnostic_string(path)
+            tree_path_to_diagnostic_string(path)
             for path in allowed_mutation_regions
         ),
         declared_migration_paths=tuple(
-            _cached_tree_path_to_diagnostic_string(path)
+            tree_path_to_diagnostic_string(path)
             for path in declared_migration_prefixes
         ),
         declared_recovery_paths=tuple(
-            _cached_tree_path_to_diagnostic_string(path)
+            tree_path_to_diagnostic_string(path)
             for path in declared_recovery_prefixes
         ),
         declared_editorial_projection_paths=tuple(
-            _cached_tree_path_to_diagnostic_string(path)
+            tree_path_to_diagnostic_string(path)
             for path in declared_editorial_projection_prefixes
         ),
         action=operation.action.value if operation is not None else "",
@@ -923,7 +921,7 @@ def audit_op_mutation_boundary(
         strip_root_prefix=strip_root_prefix,
         observed_paths=observed_paths,
     )
-    if verdict.within_boundary:
+    if verdict.within_boundary():
         return PerOpMutationBoundaryAudit(verdict=verdict, findings=())
     allowed_mutation_regions = operation_storage_boundary_prefixes(
         op,
@@ -1238,12 +1236,7 @@ def _string_tuple(field_name: str, values: JsonValue | None) -> tuple[str, ...]:
 
 
 def _path_strings(paths: TreePaths) -> list[str]:
-    return [_cached_tree_path_to_diagnostic_string(path) for path in paths]
-
-
-@lru_cache(maxsize=16384)
-def _cached_tree_path_to_diagnostic_string(path: tuple[tuple[str, str], ...]) -> str:
-    return tree_path_to_diagnostic_string(path)
+    return [tree_path_to_diagnostic_string(path) for path in paths]
 
 
 def _mapping_required_string(row: Mapping[str, JsonValue], field_name: str) -> str:

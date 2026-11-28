@@ -388,7 +388,7 @@ def mint_public_reliance_certificate[T](
             )
         typed_assumptions.append(item)
     typed_assessments = tuple(assessments)
-    assumption_ids = {item.assumption_id for item in typed_assumptions}
+    assumption_ids = {item.assumption_id() for item in typed_assumptions}
     assessed_ids = {item.assumption_id for item in typed_assessments}
     if assumption_ids != assessed_ids:
         raise PublicRelianceCertificateError(

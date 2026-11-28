@@ -38,7 +38,7 @@ descriptive metadata; neither gates denominator standing.
 
 Denominator standing is now a SINGLE TOTAL, validator-produced
 :class:`DenominatorResult` that every public/serialized surface derives from
-(:attr:`PilotScopeManifest.denominator_standing`, :attr:`~PilotScopeManifest.is_draft`,
+(:meth:`PilotScopeManifest.denominator_standing`, :meth:`~PilotScopeManifest.is_draft`,
 and the serialized transport ALL read from it). It is
 ``reliance_denominator_eligible`` ONLY when ALL hold:
 
@@ -589,7 +589,7 @@ def _snapshot_locator[T](locator: T) -> SourceInstructionLocator:
 class SourceInstructionUnit:
     """``lawvm.source_instruction_unit.v0`` — the SOURCE-owned occurrence identity.
 
-    The :attr:`occurrence_id` derives from source identity ONLY:
+    The :meth:`occurrence_id` derives from source identity ONLY:
 
         ``source_identity_basis`` + ``source_unit_id`` + ``locator`` +
         ``instruction_unit_kind``
@@ -597,7 +597,7 @@ class SourceInstructionUnit:
     and is INDEPENDENT of the parser-selected action, the eventual candidate, a
     construction-family guess, or an ordinal in parser output. Re-running the
     parser, choosing a different candidate, or reclassifying the construction
-    family leaves :attr:`occurrence_id` unchanged.
+    family leaves :meth:`occurrence_id` unchanged.
 
     ``source_identity_basis`` — a closed :data:`SOURCE_IDENTITY_BASES` value.
         DESCRIPTIVE ONLY: it contributes to the identity preimage but is NOT a
@@ -649,7 +649,6 @@ class SourceInstructionUnit:
             "instruction_unit_kind": self.instruction_unit_kind,
         }
 
-    @property
     def occurrence_id(self) -> str:
         """The stable, source-owned occurrence identity (a ``sha256:`` leaf).
 
@@ -666,7 +665,7 @@ class SourceInstructionUnit:
 def _snapshot_unit[T](unit: T) -> SourceInstructionUnit:
     """Return a freshly-reconstructed EXACT :class:`SourceInstructionUnit`.
 
-    Rejects a subclass (a subclass could override :attr:`occurrence_id`) and
+    Rejects a subclass (a subclass could override :meth:`occurrence_id`) and
     deep-reconstructs the locator, so the reconciliation/roots decide on a
     validator-owned primitive snapshot rather than a caller property.
     """
@@ -830,7 +829,7 @@ class SourceInstructionOccurrence:
     A manifest ROW. On construction the ``unit`` and ``instruction_status`` are
     exact-type-checked and deep-snapshotted (hostile-input-snapshot), so a caller's later
     mutation of the objects it passed cannot change this row's identity or hash.
-    :attr:`occurrence_id` is the unit's stable source-owned id (unchanged as the
+    :meth:`occurrence_id` is the unit's stable source-owned id (unchanged as the
     status advances); :attr:`row_id` folds in the current status.
     """
 
@@ -843,14 +842,13 @@ class SourceInstructionOccurrence:
         object.__setattr__(self, "unit", _snapshot_unit(self.unit))
         object.__setattr__(self, "instruction_status", _snapshot_status(self.instruction_status))
 
-    @property
     def occurrence_id(self) -> str:
-        return self.unit.occurrence_id
+        return self.unit.occurrence_id()
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             "schema": _SCHEMA_OCCURRENCE,
-            "occurrence_id": self.occurrence_id,
+            "occurrence_id": self.occurrence_id(),
             "unit": self.unit.to_canonical_dict(),
             "instruction_status": self.instruction_status.to_canonical_dict(),
         }
@@ -884,19 +882,17 @@ class DeclaredOccurrence:
             self.declaration_ref, "DeclaredOccurrence.declaration_ref", max_len=_MAX_REF_LEN
         )
 
-    @property
     def occurrence_id(self) -> str:
-        return self.unit.occurrence_id
+        return self.unit.occurrence_id()
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             "schema": _SCHEMA_DECLARED,
-            "occurrence_id": self.occurrence_id,
+            "occurrence_id": self.occurrence_id(),
             "unit": self.unit.to_canonical_dict(),
             "declaration_ref": nfc(self.declaration_ref),
         }
 
-    @property
     def declared_id(self) -> str:
         return leaf_hash(_DOMAIN_DECLARED, self.to_canonical_dict())
 
@@ -1463,7 +1459,6 @@ class DenominatorResult(metaclass=_FinalMeta):
         object.__setattr__(self, "verdict", verdict)
         object.__setattr__(self, "reasons", normalized_reasons)
 
-    @property
     def is_eligible(self) -> bool:
         return self.verdict == "reliance_denominator_eligible"
 
@@ -1517,7 +1512,7 @@ class PilotScopeManifest(metaclass=_FinalMeta):
 
     **Denominator standing is a SINGLE TOTAL validator result, fail-closed
     (denominator-standing-contract).** :attr:`denominator_result` is the one
-    :class:`DenominatorResult`; :attr:`denominator_standing`, :attr:`is_draft`, and
+    :class:`DenominatorResult`; :meth:`denominator_standing`, :meth:`is_draft`, and
     the serialized transport ALL derive from it. It is eligible ONLY when the
     reconciliation is ``RECONCILED``, the population is non-empty, and BOTH proof
     carriers (:class:`CanonicalSourceUnitBinding`,
@@ -1638,13 +1633,13 @@ class PilotScopeManifest(metaclass=_FinalMeta):
             self, "declared_universe", tuple(_snapshot_declared(d) for d in self.declared_universe)
         )
         object.__setattr__(self, "rows", tuple(_snapshot_row(r) for r in self.rows))
-        declared_ids = [d.occurrence_id for d in self.declared_universe]
+        declared_ids = [d.occurrence_id() for d in self.declared_universe]
         if len(set(declared_ids)) != len(declared_ids):
             raise SourceInstructionScopeError(
                 "declared_universe has duplicate occurrence_ids; each declared "
                 "occurrence must appear once"
             )
-        row_ids = [r.occurrence_id for r in self.rows]
+        row_ids = [r.occurrence_id() for r in self.rows]
         if len(set(row_ids)) != len(row_ids):
             raise SourceInstructionScopeError(
                 "rows has duplicate occurrence_ids; each occurrence row must "
@@ -1673,7 +1668,6 @@ class PilotScopeManifest(metaclass=_FinalMeta):
         """
         return _compute_denominator_result(self)
 
-    @property
     def denominator_standing(self) -> str:
         """``"reliance_denominator_eligible"`` iff the module-owned
         :func:`_compute_denominator_result` is eligible; else
@@ -1687,33 +1681,30 @@ class PilotScopeManifest(metaclass=_FinalMeta):
         ``"non_denominator_draft"``."""
         return (
             "reliance_denominator_eligible"
-            if _compute_denominator_result(self).is_eligible
+            if _compute_denominator_result(self).is_eligible()
             else "non_denominator_draft"
         )
 
-    @property
     def is_draft(self) -> bool:
         """DERIVED from the module-owned :func:`_compute_denominator_result` (never
         caller-set, never an overridable method): a manifest is a draft unless that
         result is eligible. Today: always ``True``. No consumer may treat
         ``is_draft=False`` as a reliance grant — use
         :func:`assert_reliance_denominator`."""
-        return not _compute_denominator_result(self).is_eligible
+        return not _compute_denominator_result(self).is_eligible()
 
     # -- keystone MapRoots ---------------------------------------------------- #
 
-    @property
     def declared_universe_root(self) -> str:
         return map_root(
             _DOMAIN_DECLARED_MAP,
-            {d.occurrence_id: d.declared_id for d in self.declared_universe},
+            {d.occurrence_id(): d.declared_id() for d in self.declared_universe},
         )
 
-    @property
     def row_map_root(self) -> str:
         return map_root(
             _DOMAIN_ROW_MAP,
-            {r.occurrence_id: r.row_id for r in self.rows},
+            {r.occurrence_id(): r.row_id for r in self.rows},
         )
 
     # -- omission-honest reconciliation --------------------------------------- #
@@ -1727,8 +1718,8 @@ class PilotScopeManifest(metaclass=_FinalMeta):
         to declared universe U", NEVER corpus coverage, and NEVER a reliance
         denominator unless :func:`assert_reliance_denominator` also passes.
         """
-        declared_by_id = {d.occurrence_id: d for d in self.declared_universe}
-        rows_by_id = {r.occurrence_id: r for r in self.rows}
+        declared_by_id = {d.occurrence_id(): d for d in self.declared_universe}
+        rows_by_id = {r.occurrence_id(): r for r in self.rows}
         declared_ids = set(declared_by_id)
         row_ids = set(rows_by_id)
 
@@ -1818,7 +1809,6 @@ class PilotScopeManifest(metaclass=_FinalMeta):
         # the module function, which rejects any non-exact instance.)
         return _manifest_canonical_dict(self)
 
-    @property
     def manifest_id(self) -> str:
         # manifest-canonicalization: hash the MODULE-owned exact-typed canonical body — NOT
         # ``self.to_canonical_dict()`` — so no overridden transport can be hashed as
@@ -1894,7 +1884,7 @@ def _compute_denominator_result(manifest: PilotScopeManifest) -> DenominatorResu
 def _manifest_canonical_dict(manifest: PilotScopeManifest) -> dict[str, JsonValue]:
     """The MODULE-OWNED, exact-typed canonical serialization of a manifest
     (manifest-canonicalization). Both the exact base :meth:`PilotScopeManifest.to_canonical_dict`
-    and :attr:`PilotScopeManifest.manifest_id` route through THIS function rather than
+    and :meth:`PilotScopeManifest.manifest_id` route through THIS function rather than
     an overridable instance method, so no subclass override can affect THIS module
     canonicalizer, ``_compute_denominator_result``, the exact base implementation
     invoked unbound, or the reliance gate — i.e. no subclass override can publish forged
@@ -1923,14 +1913,14 @@ def _manifest_canonical_dict(manifest: PilotScopeManifest) -> dict[str, JsonValu
         "denominator_result": result.to_canonical_dict(),
         "denominator_standing": (
             "reliance_denominator_eligible"
-            if result.is_eligible
+            if result.is_eligible()
             else "non_denominator_draft"
         ),
-        "is_draft": not result.is_eligible,
+        "is_draft": not result.is_eligible(),
         "universe": manifest.universe.to_canonical_dict(),
         "roots": {
-            "declared_universe_root": manifest.declared_universe_root,
-            "row_map_root": manifest.row_map_root,
+            "declared_universe_root": manifest.declared_universe_root(),
+            "row_map_root": manifest.row_map_root(),
         },
         "reconciliation": recon.to_canonical_dict(),
         # Scoped accounting only — NEVER coverage / "% of law".
@@ -1970,7 +1960,7 @@ def assert_reliance_denominator(manifest: PilotScopeManifest) -> PilotScopeManif
     # Re-derive from the module-owned computation (never a caller-supplied result,
     # never an overridable method — module-owned-denominator-computation).
     result = _compute_denominator_result(manifest)
-    if not result.is_eligible:
+    if not result.is_eligible():
         raise SourceInstructionScopeError(
             "manifest is not a reliance denominator (denominator-standing-contract); typed reasons: "
             f"{list(result.reasons)!r}. Denominator standing requires a RECONCILED "

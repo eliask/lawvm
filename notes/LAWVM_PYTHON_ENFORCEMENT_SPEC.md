@@ -126,7 +126,7 @@ debt under existing rules, not permission to add sites.
 |---|---|---|---|
 | Dynamic shape | AST curtain (+ typecheck support) | `tests/test_core_reflection_ratchet.py` + `tests/data/core_reflection_ratchet_baseline.json`; `tests/test_dataclass_reflection_ratchet.py`; `tests/test_descriptor_property_inertness_ratchet.py` + `scripts/inventory_descriptor_property_inertness.py`; `tests/test_object_setattr_discipline.py` + `scripts/inventory_object_setattr.py` (§4.0); `tests/test_module_getattr_lazy_export_ratchet.py`; `tests/test_runtime_annotation_curtain_ratchet.py`; `scripts/inventory_python_language_features.py` reflection features; CI `ty`/`ruff` | Shrink-only banks on reflection / descriptor / setattr / module-`__getattr__` residual sites. Metaclass discovery beyond named curtains is not separately hard-zeroed. |
 | Untyped shape | typecheck + AST curtain | CI `ty` on scoped packages; `tests/test_core_typing_budget_ratchet.py` + `scripts/inventory_python_language_features.py` (`typing_any_or_object`, `cast`); `tests/test_typed_carrier_boundary_ratchet.py`; `tests/test_half_quoted_union_ratchet.py`; `tests/test_typeguard_predicate_ratchet.py` + `scripts/inventory_typeguard_predicates.py`; §4.1 requirements | The Core `Any` / bare-`object` / `cast()` budget is hard zero. Typed-carrier adapter and TypeGuard banks remain shrink-only where their own gates say so. Semantic `TypedDict`/`NamedTuple` / variadic APIs rely on review + ty where no dedicated hard-zero tooth exists. |
-| Mutable escape | AST curtain + runtime falsifier | `tests/test_deep_ownership_ratchet.py` + `scripts/inventory_deep_ownership.py`; `tests/test_copy_deepcopy_ownership_ratchet.py`; `tests/test_semantic_decorator_caches_ratchet.py`; `tests/test_manual_semantic_caches_ratchet.py`; frozen/slots + `object.__setattr__` owners (§3 / §4.0 / §4.2); nested-mutation / alias runtime checks on selected carrier families (§4.2) | The ownership-shaped copy/deepcopy bank is hard zero. Cache banks remain shrink-only. Live `memoryview`/`mmap` admission is specified in §4.6; no separate whole-cone AST tooth beyond deep-ownership / codec tests. |
+| Mutable escape | AST curtain + runtime falsifier | `tests/test_deep_ownership_ratchet.py` + `scripts/inventory_deep_ownership.py`; `tests/test_copy_deepcopy_ownership_ratchet.py`; `tests/test_semantic_decorator_caches_ratchet.py`; `tests/test_manual_semantic_caches_ratchet.py`; frozen/slots + `object.__setattr__` owners (§3 / §4.0 / §4.2); nested-mutation / alias runtime checks on selected carrier families (§4.2) | The ownership-shaped copy/deepcopy bank is hard zero. The decorator- and manual-cache curtains are hard zero outside the PY-320 categorical forms. Manual-cache detection is name-based (a binding or `self` attribute named `*_cache` / `*_memo` in any case, or a non-`Protocol` class named `*Cache` / `*Memo`); a differently named cache, including closure-cell state, is not detected. Live `memoryview`/`mmap` admission is specified in §4.6; no separate whole-cone AST tooth beyond deep-ownership / codec tests. |
 | Implicit protocols | AST curtain | `tests/test_python_capability_gates_ratchet.py` + `scripts/inventory_python_capability_gates.py` (PY-223 dunder: `__bool__`, custom eq/hash, `order=True`, inert `__len__`/`__iter__`); `tests/test_match_args_discipline_ratchet.py`; `tests/test_class_pattern_profile_ratchet.py` (§4.5a) | Dunder / class-pattern sites banked shrink-only. Positional unpacking / length-as-status outside frozen-dataclass dunders is not fully AST-covered. |
 | Population loss | AST curtain (+ structural contract tests) | `tests/test_population_multiplicity_ratchet.py` + `scripts/population_multiplicity_census.py` (core hard-zero: `non_strict_zip`, `dict_zip_mapping`, incomplete-key selection); `tests/test_mutation_during_iteration_ratchet.py`; `tests/test_filter_conservation_ratchet.py`; `tests/test_population_first_last_subscript_ratchet.py`; §4.3 | Broader census families remain observation-only until subject-identified (§4.3). Filter conservation pins named producers — not every filter site. |
 | Accidental identity | runtime falsifier + partial AST + manual review | Runtime: `tests/test_semantic_effect_audit_perturbations.py` (`PYTHONHASHSEED` / `-O` parity); `tests/test_replay_determinism.py`; content-address / canonical-hash carrier tests (e.g. promotion / stage identity suites). Partial AST: `tests/test_determinism_spine_ratchet.py` (order→hash-sink heuristic); §4.6 forbids `hash()` in identity/root/cache keys in policy | **No** dedicated whole-cone AST hard-zero on `id()` / built-in `hash()` / address-alone identity. Residual owner for uncurtained forms: LawVM Python enforcement maintainer + manual adversarial review (manual review only until a capability gate lands). |
@@ -139,7 +139,7 @@ debt under existing rules, not permission to add sites.
 | Parser/store escape | AST curtain + manual review | `tests/test_corpus_xml_parser_ratchet.py`; capability-gate parser arm (PY-703 permissive recovery bank + live-sqlite-cursor export hard-zero) via `scripts/inventory_python_capability_gates.py`; `tests/test_third_party_object_protocols_ratchet.py` (lxml/pyarrow/ortools cone); §4.6 | Recovery call sites banked shrink-only. **Unordered SQL as semantic order** and live-cursor-across-waist completeness outside the export-stub tooth remain **manual review only** (owner: parser/store boundary / PY-703 follow-up). |
 | Publish escape | runtime falsifier + manual review | Named owner in §3: Atomic retained publish (PY-715). Runtime: `tests/test_stage_artifact_store.py` (same-key identity re-check; cross-process atomic publication). Spec text: language PY-715; enforcement §4.6 bullets | **No** whole-graph AST census of every retained writer’s temp→fsync→replace path. Last-writer-wins without identity re-check outside `LocalStageArtifactStore` (and similarly tested stores) is **manual review only** until a writer inventory gate exists. Owner: stage-artifact / retained-publish maintainers. |
 | Construction escape | AST curtain | `tests/test_semantic_custom_new_ratchet.py` + `scripts/inventory_semantic_custom_new.py` + `tests/data/semantic_custom_new_baseline.json`; companion frozen-carrier `has_custom_new` tooth; `tests/test_module_getattr_lazy_export_ratchet.py` (lazy semantic export API); §4.5a | Metaclass `__new__` and package `__getattr__` re-export shims are shrink-only banks. |
-| Generic same-type field patch | AST curtain | Capability gate: `tests/test_generic_semantic_patch_ratchet.py` + `scripts/inventory_generic_semantic_patch.py` + `tests/data/generic_semantic_patch_baseline.json` (successor contract §6.2; hard-zero growth on new `with_fields(**)` defs; other kinds no-growth). Dual-axis register: `scripts/inventory_replace_register_axes.py` + `tests/data/frozen_carrier_successor_policy_register.json` (successor default `NONE`). Call-site hard-zero: `scripts/inventory_replace_call_sites.py` / `tests/test_replace_call_site_curtain.py` + empty `tests/data/replace_call_site_transitional_bank.json` (production forbidden+unresolved; transitional admit = reconstruction `SAFE` only). Design: §4.2 here and §6.3 of `LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`. | Existing `with_fields` banked until deletion waves; **not** a complete type-resolved §6.3 dual clearance (`RECONSTRUCTION_SAFE + SEMANTIC_SUCCESSOR_ALLOWED`). Explicit-keyword `replace` admitted only on reconstruction-SAFE subjects. |
+| Generic same-type field patch | AST curtain | Capability hard-zero: `tests/test_generic_semantic_patch_ratchet.py` + `scripts/inventory_generic_semantic_patch.py` (no bank). Dual-axis register: `scripts/inventory_replace_register_axes.py` + `tests/data/frozen_carrier_successor_policy_register.json` (successor default `NONE`; class-keyed register empty). Call-site curtain: `scripts/inventory_replace_call_sites.py` / `tests/test_replace_call_site_curtain.py` (production forbidden+unresolved hard-zero; admitted successor-`NONE` sites shrink-only in `tests/data/replace_call_site_transitional_bank.json`). Frozen replace-safe register and shape-debt bank: `tests/test_frozen_carrier_replace_successor.py` + `tests/data/frozen_carrier_shape_debt_bank.json`. Design: §4.2 here and PY-124 of `LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`. | Banked admitted sites are **not** PY-124 C dual clearance (`RECONSTRUCTION_SAFE + SEMANTIC_SUCCESSOR_ALLOWED`); the operation-scoped successor row shape does not exist yet. Reconstruction-safety reclassification of replace subjects awaits a runtime replace-vs-fresh-construction falsifier. |
 
 **How to read strategies:** prefer the strongest live tooth. “Combination”
 means more than one mechanism class is required for honesty — not that every
@@ -242,12 +242,22 @@ does **not** mint successor permission. Positive successor entries belong in
 fields + falsifiers) before the first production grant — a class-wide
 `APPEND_ONLY` label is too coarse (normative §D: ordered version-carrier merge
 uses a named owner and prefers exact constructor initially; no class-wide
-register entry). Generic same-type field patching is a
-capability curtain (`scripts/inventory_generic_semantic_patch.py` — hard-zero
-growth on new `with_fields(**)` defs; remaining kinds shrink-only). The
-type-resolved `dataclasses.replace` call-site inventory remains transitional:
-admit uses reconstruction `SAFE` only and is **not** complete language-standard
-dual clearance (`RECONSTRUCTION_SAFE` + registered `SEMANTIC_SUCCESSOR_ALLOWED`).
+register entry); the class-keyed register stays empty. Generic same-type field
+patching is hard-zero (`scripts/inventory_generic_semantic_patch.py`: any
+`with_fields` / `with_status` / `copy_with` / `evolve` / `patch` / `with_*`
+definition taking `**kwargs` under `src/lawvm`, and `replace(**…)` in core and
+substrate). The type-resolved `dataclasses.replace` call-site curtain
+(`scripts/inventory_replace_call_sites.py`) holds production forbidden and
+unresolved sites at hard zero. A production site admitted on reconstruction
+`SAFE` alone (successor `NONE`) lacks dual clearance: it is banked exactly
+(path, lexical scope, subject class, call AST fingerprint, multiplicity) in
+`tests/data/replace_call_site_transitional_bank.json`, which only shrinks. A
+site leaves the bank when an exact constructor or named owner replaces the
+call, or an operation-scoped successor row clears it — never by a class-wide
+register fill. Reconstruction overrides are frozen: the replace-safe register
+key set may only shrink. A frozen carrier with a `compare=False` private seal
+or a custom `__init__` is shape debt, banked by class key and AST fingerprint
+in `tests/data/frozen_carrier_shape_debt_bank.json` (shrink-only).
 `copy.replace` / `__replace__` are in the normative capability set but are not
 yet separately curtained (no current `src/` hits). See the successor-replacement
 design contract and the §3.1 “Generic same-type field patch” row.
@@ -303,7 +313,9 @@ Gate:
 - `contextlib.suppress`;
 - `ExitStack` / `AsyncExitStack` in the semantic cone;
 - truthy / non-`False` `__exit__` / `__aexit__` returns;
-- unowned suppress-via-`@contextmanager` (sole banked owner: `named_swallow`);
+- unowned suppress-via-`@contextmanager` (sole owned primitive: `named_swallow`,
+  recognised by exact path, qualname and shape; categorical, neither counted nor
+  listed);
 - return/break/continue from `finally`;
 - `finally` raise of a new exception without cause when a primary may be active;
 - `assert` in semantic production (`typing.assert_never` allowed);
@@ -324,7 +336,11 @@ Gate:
 
 CM suppress/cleanup curtain (context-manager suppression curtain): shrink-only bank in
 ``tests/data/context_manager_suppress_cleanup_baseline.json`` via
-``scripts/inventory_context_manager_suppress_cleanup.py`` (core+substrate).
+``scripts/inventory_context_manager_suppress_cleanup.py`` (core+substrate), the
+sole owner of `@contextmanager` generators. A mechanical `@contextmanager`
+scope (PY-401: exactly one `yield` outside loops, every handler around it ends in
+an unconditional bare `raise`, no value returned) is categorical: neither
+counted nor listed.
 
 Run a maintained `python -O` semantic smoke suite.
 
@@ -340,17 +356,24 @@ Capability-level gates (not one scanner per token):
 - generators escaping semantic APIs (PY-204 / PY-205 / return-escape curtain): generator
   ``def`` bodies banked shrink-only; returning a genexp / ``map``/``filter`` /
   lambda / raise-bearing nested closure is hard-zero; returning
-  ``iter``/``zip``/``reversed``/``finditer`` is banked shrink-only;
+  ``iter``/``zip``/``reversed``/``finditer`` is banked shrink-only, except that
+  a `collections.abc` container's `__iter__` whose body only returns `iter` of
+  its own declared field or of a tuple projecting that field (standard §8.2
+  container iteration, PY-223) is categorical; `@contextmanager` generators belong to the CM
+  curtain (§4.5);
 - dangerous custom dunders that invent semantic protocols (PY-223);
 - `@lru_cache` / `@cache` / `@cached_property` in semantic-profile core+substrate
-  (PY-320 / decorator-cache curtain): `cached_property` hard zero; decorator caches banked
-  shrink-only; intish key domains require `typed=True`;
-- manual (non-decorator) caches in semantic-profile core+substrate (PY-320):
-  module-global ``*_cache`` / ``_CACHE`` dicts banked shrink-only with named
-  invalidation owners via ``scripts/inventory_manual_semantic_caches.py``;
-  lifecycle-owned instance/local/known_type sites are elevated into the same
-  bank with ``site_notes`` (locals default to ``call_scope_drop``; request/
-  bundle bags expose ``clear_*``); observation residual target is 0;
+  (PY-320 / decorator-cache curtain): every decorator cache is a bounded pure
+  scalar memo (`cached_property` hard zero), and each memo is in the shared
+  cold/warm parity test; every other decorator cache fails;
+- manual (non-decorator) caches in semantic-profile core+substrate (PY-320,
+  ``scripts/inventory_manual_semantic_caches.py``): every hit is a local memo
+  or a cache service, one site per owner class, and the curtain names each
+  service's cold/warm parity and changed-premise tests; module globals,
+  frozen-carrier cache fields, escaping locals and non-conforming owners
+  fail; hits are found by name only (a binding or ``self`` attribute named
+  ``*_cache`` / ``*_memo`` in any case, or a non-``Protocol`` class named
+  ``*Cache`` / ``*Memo``), so a differently named cache is not detected;
 - structural class/mapping/sequence patterns in core+substrate (PY-142 /
   class-pattern curtain): hard-zero positional class patterns, mapping/sequence patterns,
   class-pattern keyword binds that name `@property` attributes, and
@@ -392,8 +415,8 @@ Gate retained/hash-bearing/public boundaries for:
 - pickle-family formats;
 - carrier ``__copy__`` / ``__deepcopy__`` / ``__getstate__`` / ``__setstate__`` /
   ``__reduce__`` / ``__reduce_ex__`` / ``__getnewargs__*`` / ``copyreg`` hooks
-  outside the FrozenDict/FrozenList shrink-only allowlist or the literal
-  denial-only category below (carrier-lifecycle
+  outside the literal denial-only and constructor-replay categories below
+  (carrier-lifecycle
   curtain; ``tests/data/carrier_lifecycle_hooks_baseline.json`` via
   ``scripts/inventory_carrier_lifecycle_hooks.py``) — does not authorize pickle
   as a retained codec;
@@ -428,13 +451,22 @@ qualify. This proves the narrow absence of a reconstruction capability;
 process-bound evidence lifetime is still an owner review obligation. Denials
 need no permanent per-class exception and ordinary values need no denial hooks.
 
+Constructor-replay reducers (standard section 8.2) are likewise categorical and
+neither counted nor listed: synchronous methods (an `@override` decorator is
+allowed) with no defaults, whose body is exactly `return (OwnClass, (<self
+field, or dict/tuple/list of one>,))`, or a `__deepcopy__` that only builds
+`OwnClass(...)`, assigns `memo[id(self)]`, and returns it. A different class,
+extra state or arguments, other statements, or a rebound builtin do not
+qualify. The baseline declares scan roots only; there is no per-site allowlist.
+
 PY-221/501 runtime evidence includes species-confused scalars, nested fields,
 sequences and ordering in `tests/substrate/test_canonical_json.py`. PY-320
 language counterexamples in `tests/test_semantic_decorator_caches_ratchet.py`
 pin nested tuple/frozen-record collisions despite `typed=True`, and explicit
-species-preserving keys. The AST intish-parameter check supplies immediate-
-argument discrimination only; it cannot prove a composite domain homogeneous
-or its key complete. Those remain owner review obligations. Proposition-
+species-preserving keys. The memo predicate admits only scalar keys and
+homogeneous tuples of them and requires `typed=True` for int-bearing keys; it
+cannot prove a key complete, and neither curtain proves a service key
+complete. Those remain owner review obligations. Proposition-
 specific reuse is exercised by `tests/test_fi_exact_source_topology_check_reuse.py`;
 its same-computation evidence contract is not a generic trusted-value badge.
 
@@ -510,7 +542,9 @@ After adoption:
 - untyped escape: zero;
 - implicit semantic protocols: zero;
 - mutable carrier escape: zero;
-- broad/suppressed failure: zero;
+- broad/suppressed failure: zero outside the sole owned primitive `named_swallow`
+  (PY-401), whose call sites are count-only and no-growth
+  (`tests/test_core_exc_lazy_async_ratchet.py`);
 - accidental identity/order/ambient input: zero;
 - generic codec escape: zero;
 - semantic-profile exception deviations: exact register only.
@@ -574,10 +608,10 @@ required reliance gate remains red.
 
 A deterministic report may join the specialized gates. Day-one owners remain
 ``scripts/inventory_semantic_effect_audit.py``'s profile / ambient / exc /
-capability join. Post-boundary curtains that already expose scan + baseline APIs
-(decorator caches, manual module-global caches, context-manager
+capability join. Post-boundary curtains — the categorical decorator- and
+manual-cache gates and the scan + baseline curtains (context-manager
 suppress/cleanup, class-pattern profile, third-party object protocols,
-typeguard predicates, runtime annotation) are joined into the same dashboard;
+typeguard predicates, runtime annotation) — are joined into the same dashboard;
 each specialized inventory stays the semantic owner — the harness only
 aggregates. Bounded runtime perturbation evidence
 (cold/warm cache parity; ``PYTHONHASHSEED`` / ``python -O`` subprocess parity

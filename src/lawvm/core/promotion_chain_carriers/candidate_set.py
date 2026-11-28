@@ -253,8 +253,8 @@ class CandidateSet:
             raise TypeError("coverage must be a CandidateSetCoverage")
         for lane_name, lane in (
             ("accepted_items", self.candidates.accepted_items),
-            ("rejected_payloads", self.candidates.rejected_payloads),
-            ("pending_payloads", self.candidates.pending_payloads),
+            ("rejected_payloads", self.candidates.rejected_payloads()),
+            ("pending_payloads", self.candidates.pending_payloads()),
         ):
             for index, record in enumerate(lane):
                 if not isinstance(record, CandidateRecord):
@@ -419,7 +419,6 @@ class CandidateSet:
             "residuals": set_root(_DOMAIN_CANDIDATE_SET_RESIDUAL, residual_ids),
         }
 
-    @property
     def is_mintable(self) -> bool:
         if not self.candidates.accepted_items:
             return False
@@ -429,7 +428,7 @@ class CandidateSet:
             return False
         if any(rejected.blocking for rejected in self.candidates.rejected_items):
             return False
-        return not any(residual.is_open_blocking for residual in self.all_residuals)
+        return not any(residual.is_open_blocking() for residual in self.all_residuals)
 
     def recompute_all_residuals(self) -> tuple[PromotionResidual, ...]:
         """Return the live aggregate rather than the construction snapshot."""
@@ -447,7 +446,7 @@ class CandidateSet:
             return False
         if any(rejected.blocking for rejected in self.candidates.rejected_items):
             return False
-        return not any(residual.is_open_blocking for residual in self.recompute_all_residuals())
+        return not any(residual.is_open_blocking() for residual in self.recompute_all_residuals())
 
     def recompute_hash(self) -> str:
         return map_root(_DOMAIN_CANDIDATE_SET, self._root_mapping())
@@ -499,5 +498,5 @@ class CandidateSet:
             "coverage": _coverage_projection(self.coverage),
             "residual_ids": [residual.residual_id for residual in self.all_residuals],
             "caller_residuals": [residual.to_canonical_dict() for residual in self.residuals],
-            "is_mintable": self.is_mintable,
+            "is_mintable": self.is_mintable(),
         }

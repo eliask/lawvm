@@ -955,7 +955,7 @@ def test_prepare_skips_preamble_context_when_no_recovery_candidates(
     )
 
     assert preparation.has_body
-    assert preparation.cov_report.supplemental_candidates == ()
+    assert preparation.cov_report.supplemental_candidates() == ()
     assert preparation.context == UncoveredRecoveryContext.empty()
 
 

@@ -80,7 +80,7 @@ def test_pdf_text_observation_has_source_coordinates_and_neutral_authority() -> 
         locator="jp://law/406/revision/r/attachment/text.pdf",
     )
 
-    assert result.authority.is_neutral
+    assert result.authority.is_neutral()
     assert result.value.replay_authorized is False
     assert result.value.complete
     assert result.value.page_count == 1
@@ -90,7 +90,7 @@ def test_pdf_text_observation_has_source_coordinates_and_neutral_authority() -> 
         result.value.pages[0].text
     )
     assert result.coverage.is_partition()
-    assert result.coverage.is_clean
+    assert result.coverage.is_clean()
     assert not result.residuals
     assert result.evidence.witnesses[0].digest is not None
 
@@ -103,7 +103,7 @@ def test_pdf_geometry_layout_preserves_horizontal_lines() -> None:
     )
 
     assert isinstance(result.value, JPAttachmentLayoutObservation)
-    assert result.authority.is_neutral
+    assert result.authority.is_neutral()
     assert result.value.replay_authorized is False
     assert result.value.complete
     assert result.value.orientation == "horizontal"
@@ -114,7 +114,7 @@ def test_pdf_geometry_layout_preserves_horizontal_lines() -> None:
     assert result.value.lines[0].char_start == 0
     assert result.value.lines[0].char_end == len(result.value.lines[0].text)
     assert result.coverage.is_partition()
-    assert result.coverage.is_clean
+    assert result.coverage.is_clean()
     assert not result.residuals
 
 
@@ -132,7 +132,7 @@ def test_pdf_geometry_layout_separates_source_page_label_from_pdf_page_index() -
     assert result.value.physical_page_index == 1
     assert result.value.lines[0].page_number == 5
     assert result.value.lines[0].text == "Gazette page five"
-    assert result.coverage.is_clean
+    assert result.coverage.is_clean()
 
 
 def test_pdf_geometry_layout_reconstructs_vertical_columns(
@@ -175,14 +175,14 @@ def test_pdf_geometry_layout_reconstructs_vertical_columns(
         locator="jp://law/406/revision/r/attachment/vertical.pdf",
     )
 
-    assert result.authority.is_neutral
+    assert result.authority.is_neutral()
     assert result.value.orientation == "vertical"
     assert result.value.complete
     assert result.value.lines[0].text == "令和三年"
     assert result.value.lines[0].x0 == 80
     assert document.closed
     assert result.coverage.is_partition()
-    assert result.coverage.is_clean
+    assert result.coverage.is_clean()
     assert not result.residuals
 
 
@@ -227,7 +227,7 @@ def test_pdf_geometry_layout_keeps_malformed_word_residual_visible(
     assert result.value.omitted_word_count == 1
     assert result.coverage.is_partition()
     assert result.coverage.residual == 1
-    assert result.has_blocking_residual
+    assert result.has_blocking_residual()
     assert "japan_attachment_layout_word_bounds_invalid" in {
         residual.kind for residual in result.residuals
     }
@@ -245,7 +245,7 @@ def test_pdf_parse_failure_is_a_blocking_typed_residual() -> None:
     assert result.value.extraction_method == "unresolved"
     assert result.coverage.is_partition()
     assert result.coverage.residual == 1
-    assert result.has_blocking_residual
+    assert result.has_blocking_residual()
     assert result.residuals[0].kind == "japan_attachment_pdf_parse_failed"
 
 
@@ -306,7 +306,7 @@ def test_image_observation_keeps_raw_image_as_image_only_without_ocr() -> None:
     assert result.value.pages[0].status == "image_only"
     assert result.value.extraction_method == "source_image_no_ocr"
     assert result.value.complete
-    assert result.authority.is_neutral
+    assert result.authority.is_neutral()
     assert not result.residuals
 
 
@@ -347,7 +347,7 @@ def test_unknown_attachment_kind_does_not_become_replay_input() -> None:
     assert result.value.kind == "unknown"
     assert result.value.replay_authorized is False
     assert result.residuals[0].kind == "japan_attachment_media_type_unresolved"
-    assert result.has_blocking_residual
+    assert result.has_blocking_residual()
 
 
 def test_observe_attachment_cli_is_read_only_and_projects_residuals(

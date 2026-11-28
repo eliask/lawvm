@@ -265,7 +265,7 @@ def _section_versions_from_timelines(
             selection = select_active_version_ex(tl, as_of="9999-12-31")
             if selection.selection_status == "selected" and selection.version is not None:
                 tl_sections[key] = selection.version
-            elif selection.is_ambiguous:
+            elif selection.is_ambiguous():
                 selection_notes[key] = _selection_note(selection)
     return tl_sections, selection_notes
 

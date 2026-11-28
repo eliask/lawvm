@@ -164,7 +164,6 @@ class MustClause:
                 f"{sorted(MAPPING_KINDS)!r}, got {self.mapping_kind!r}"
             )
 
-    @property
     def is_enforced(self) -> bool:
         """True iff the clause lands in a LIVE accounting path (not deferred)."""
         return self.mapping_kind in ENFORCED_MAPPING_KINDS
@@ -179,7 +178,6 @@ class MustClause:
             "target_ref": nfc(self.target_ref),
         }
 
-    @property
     def clause_body_hash(self) -> str:
         return leaf_hash(_DOMAIN_MUST_CLAUSE, self.to_canonical_dict())
 
@@ -190,7 +188,7 @@ class MustTraceLedger:
 
     Carries the ``(must_trace_version, in_scope_files)`` pair: the ledger is
     complete RELATIVE to the declared in-scope files at this version, never
-    absolute. :attr:`ledger_root` is a ``MapRoot`` over
+    absolute. :meth:`ledger_root` is a ``MapRoot`` over
     ``{must_id: clause_body_hash}`` so adding / dropping / editing any clause
     changes the root.
     """
@@ -224,21 +222,18 @@ class MustTraceLedger:
     def for_kind(self, mapping_kind: str) -> tuple[MustClause, ...]:
         return tuple(c for c in self.clauses if c.mapping_kind == mapping_kind)
 
-    @property
     def deferred(self) -> tuple[MustClause, ...]:
         """The UNENFORCED MUSTs (``deferred_with_owner``) — the findings."""
         return self.for_kind("deferred_with_owner")
 
-    @property
     def enforced(self) -> tuple[MustClause, ...]:
         """The MUSTs that land in a live accounting path."""
-        return tuple(c for c in self.clauses if c.is_enforced)
+        return tuple(c for c in self.clauses if c.is_enforced())
 
-    @property
     def ledger_root(self) -> str:
         return map_root(
             _DOMAIN_MUST_TRACE_LEDGER_ROOT,
-            {c.must_id: c.clause_body_hash for c in self.clauses},
+            {c.must_id: c.clause_body_hash() for c in self.clauses},
         )
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
@@ -246,11 +241,10 @@ class MustTraceLedger:
             "schema": _SCHEMA_MUST_TRACE_LEDGER,
             "must_trace_version": self.must_trace_version,
             "in_scope_files": list(self.in_scope_files),
-            "ledger_root": self.ledger_root,
+            "ledger_root": self.ledger_root(),
             "clauses": [c.to_canonical_dict() for c in self.clauses],
         }
 
-    @property
     def clause_count(self) -> int:
         """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.clauses)

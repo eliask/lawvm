@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Generated semantic-profile exception, lazy, and async inventory (PY-EXC/LAZY/ASYNC).
 
-Scans semantic-profile modules (day-one scope: ``src/lawvm/core/**``) for
+Scans semantic-profile modules (``src/lawvm/core/**`` and
+``src/lawvm/substrate/**``) for
 PY-400–PY-404, PY-204/205, PY-313 delayed-callable escapes, and PY-603
 patterns listed in ``notes/LAWVM_PYTHON_ENFORCEMENT_SPEC.md`` §4.5 / §4.5a and
 ``notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`` §3.5–§3.9 / §3.11.
@@ -11,6 +12,12 @@ bodies: returning
 a genexp / ``map``/``filter`` / lambda, or a nested function whose body raises,
 is hard-zero; returning ``iter``/``zip``/``reversed``/``finditer`` is bankable
 shrink-only.
+
+``@contextmanager`` generators belong to the CM curtain
+(``scripts/inventory_context_manager_suppress_cleanup.py``), not this scanner.
+Categorical (not counted, not listed): the sole owned ``named_swallow`` primitive
+(exact path, qualname and shape) and a collections.abc container's ``__iter__``
+returning ``iter`` of its own declared field (PY-223).
 
 Joins ``scripts/inventory_python_profile_assignment.py`` so only modules assigned
 ``primary_profile == "semantic"`` are in scope. Does not claim a full effect-audit
@@ -33,6 +40,10 @@ from scripts.inventory_ast_bindings import (
     resolve_callee,
     resolve_type_label,
 )
+from scripts.inventory_context_manager_suppress_cleanup import (
+    is_contextmanager_function,
+    owned_named_swallow_try,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,7 +54,7 @@ SCHEMA_VERSION = 3
 
 BASELINE_PATH = Path("tests/data/semantic_exc_lazy_async_baseline.json")
 
-SCAN_ROOTS = ("src/lawvm/core",)
+SCAN_ROOTS = ("src/lawvm/core", "src/lawvm/substrate")
 
 # Bankable hit kinds (shrink-only baseline).
 BANKABLE_KINDS = frozenset(
@@ -52,7 +63,6 @@ BANKABLE_KINDS = frozenset(
         "exc_production_assert",
         "lazy_public_generator",
         "lazy_private_generator",
-        "lazy_contextmanager_yield",
         # Return-escape rule: iterator escape across a return (materialized-tuple
         # ``__iter__`` / operational finditer); shrink-only until paid down.
         "lazy_return_iterator",
@@ -87,7 +97,14 @@ KNOWN_KINDS = BANKABLE_KINDS | _HARD_ZERO_HIT_KINDS
 
 _HARD_ZERO_RESIDUAL_KINDS = frozenset({"parse_failure", "unknown_kind"})
 
-_CONTEXTMANAGER_DECORATORS = frozenset({"contextmanager", "asynccontextmanager"})
+_CONTAINER_ABC_BASES = frozenset(
+    {
+        "collections.abc.Mapping",
+        "collections.abc.Sequence",
+        "collections.abc.Set",
+        "collections.abc.Collection",
+    }
+)
 
 _BROAD_EXCEPT_TYPES = frozenset({"Exception", "BaseException"})
 
@@ -210,23 +227,6 @@ def _is_assert_never_test(node: ast.expr) -> bool:
     return False
 
 
-def _is_contextmanager_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    for decorator in node.decorator_list:
-        if isinstance(decorator, ast.Name):
-            if decorator.id in _CONTEXTMANAGER_DECORATORS:
-                return True
-        elif isinstance(decorator, ast.Attribute):
-            if decorator.attr in _CONTEXTMANAGER_DECORATORS:
-                return True
-        elif isinstance(decorator, ast.Call):
-            callee = decorator.func
-            if isinstance(callee, ast.Name) and callee.id in _CONTEXTMANAGER_DECORATORS:
-                return True
-            if isinstance(callee, ast.Attribute) and callee.attr in _CONTEXTMANAGER_DECORATORS:
-                return True
-    return False
-
-
 _NESTED_SCOPE_TYPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 
 
@@ -264,6 +264,67 @@ def _call_short_name(func: ast.expr) -> str:
     return ""
 
 
+def _is_name_target(node: ast.expr, name: str) -> bool:
+    return isinstance(node, ast.Name) and node.id == name
+
+
+def _is_declared_self_field(expr: ast.expr, self_name: str, fields: set[str]) -> bool:
+    """``self.<field>`` with ``<field>`` declared on the class."""
+    return (
+        isinstance(expr, ast.Attribute)
+        and isinstance(expr.value, ast.Name)
+        and expr.value.id == self_name
+        and expr.attr in fields
+    )
+
+
+def _is_field_tuple(expr: ast.expr, self_name: str, fields: set[str]) -> bool:
+    """``tuple(self.<field>)`` or ``tuple(<name> for <targets> in self.<field>)``.
+
+    The comprehension has one unfiltered generator and yields a name bound by
+    its target, so it only projects a component of each stored element.
+    """
+    if not (
+        isinstance(expr, ast.Call)
+        and isinstance(expr.func, ast.Name)
+        and expr.func.id == "tuple"
+        and len(expr.args) == 1
+        and not expr.keywords
+    ):
+        return False
+    arg = expr.args[0]
+    if _is_declared_self_field(arg, self_name, fields):
+        return True
+    if not (isinstance(arg, ast.GeneratorExp) and len(arg.generators) == 1):
+        return False
+    (generator,) = arg.generators
+    bound = {n.id for n in ast.walk(generator.target) if isinstance(n, ast.Name)}
+    return (
+        not generator.ifs
+        and not generator.is_async
+        and isinstance(arg.elt, ast.Name)
+        and arg.elt.id in bound
+        and _is_declared_self_field(generator.iter, self_name, fields)
+    )
+
+
+def count_named_swallow_call_sites(repo_root: Path) -> int:
+    """Count ``named_swallow(...)`` call sites across ``src/lawvm`` (no-growth count).
+
+    Count only: each site is a broad-failure containment the standard wants as a
+    narrow handler (PY-401); the count may fall, never rise.
+    """
+    total = 0
+    for path in sorted((repo_root / "src/lawvm").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        total += sum(
+            1
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and _call_short_name(node.func) == "named_swallow"
+        )
+    return total
+
+
 def _finally_has_control_flow(finalbody: list[ast.stmt]) -> tuple[str, int] | None:
     for stmt in finalbody:
         for inner in ast.walk(stmt):
@@ -293,6 +354,9 @@ class _PatternVisitor(ast.NodeVisitor):
         self._fn_stack: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
         self._nested_defs_by_owner: list[dict[str, ast.FunctionDef | ast.AsyncFunctionDef]] = []
         self._scope_stack: list[str] = []
+        self._class_stack: list[ast.ClassDef] = []
+        # Handlers of the sole owned ``named_swallow`` primitive (categorical).
+        self._owned_handlers: set[int] = set()
 
     def _current_owner(self) -> str:
         return ".".join(self._scope_stack) if self._scope_stack else "<module>"
@@ -325,6 +389,9 @@ class _PatternVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
+        if id(node) in self._owned_handlers:
+            self.generic_visit(node)
+            return
         line = _line_text(self.source_lines, node.lineno)
         is_except_star = _is_except_star_line(line)
         if node.type is None:
@@ -386,6 +453,9 @@ class _PatternVisitor(ast.NodeVisitor):
         self._visit_function_like(node)
 
     def _visit_function_like(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        owned = owned_named_swallow_try(self.rel_path, node, module_level=not self._scope_stack)
+        if owned is not None:
+            self._owned_handlers.update(id(handler) for handler in owned.handlers)
         self._record_generator_function(node)
         nested: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
         for stmt in node.body:
@@ -401,20 +471,75 @@ class _PatternVisitor(ast.NodeVisitor):
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self._scope_stack.append(node.name)
+        self._class_stack.append(node)
         self.generic_visit(node)
+        self._class_stack.pop()
         self._scope_stack.pop()
 
     def _record_generator_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         if not _function_has_own_yield(node):
             return
         owner = self._current_owner()
-        if _is_contextmanager_function(node):
-            self._record("lazy_contextmanager_yield", node.name, node, owner=owner)
-            return
+        if is_contextmanager_function(node):
+            return  # CM curtain owns @contextmanager generators
         if node.name.startswith("_"):
             self._record("lazy_private_generator", node.name, node, owner=owner)
         else:
             self._record("lazy_public_generator", node.name, node, owner=owner)
+
+    def _is_container_iter(
+        self, fn: ast.FunctionDef | ast.AsyncFunctionDef, value: ast.Call
+    ) -> bool:
+        """PY-223 categorical: ``__iter__`` of a collections.abc container class.
+
+        The class directly subclasses Mapping/Sequence/Set/Collection, the method
+        body is exactly ``return iter(self.<field>)`` or ``return iter`` of a
+        field tuple (``_is_field_tuple``), directly or after one assignment of
+        it to a local name, with ``<field>`` declared on that class.
+        """
+        if fn.name != "__iter__" or not self._class_stack or not fn.args.args:
+            return False
+        cls = self._class_stack[-1]
+        if not any(stmt is fn for stmt in cls.body) or _function_has_own_yield(fn):
+            return False
+        if not any(
+            resolve_type_label(base.value if isinstance(base, ast.Subscript) else base, self.bindings)
+            in _CONTAINER_ABC_BASES
+            for base in cls.bases
+        ):
+            return False
+        fields = {
+            stmt.target.id
+            for stmt in cls.body
+            if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
+        }
+        self_name = fn.args.args[0].arg
+        if not (isinstance(value.func, ast.Name) and value.func.id == "iter"):
+            return False
+        if len(value.args) != 1 or value.keywords:
+            return False
+        arg = value.args[0]
+        body = [
+            stmt
+            for stmt in fn.body
+            if not (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant))
+        ]
+        if not (body and isinstance(body[-1], ast.Return) and body[-1].value is value):
+            return False
+        if isinstance(arg, ast.Name):
+            if len(body) != 2:
+                return False
+            local = body[0]
+            return (
+                isinstance(local, ast.Assign)
+                and len(local.targets) == 1
+                and _is_name_target(local.targets[0], arg.id)
+                and _is_field_tuple(local.value, self_name, fields)
+            )
+        return len(body) == 1 and (
+            _is_declared_self_field(arg, self_name, fields)
+            or _is_field_tuple(arg, self_name, fields)
+        )
 
     def visit_Return(self, node: ast.Return) -> None:
         if self._fn_stack and node.value is not None:
@@ -459,6 +584,8 @@ class _PatternVisitor(ast.NodeVisitor):
                 )
                 return
             if short in {"iter", "zip", "reversed", "finditer"}:
+                if short == "iter" and self._is_container_iter(owner, value):
+                    return
                 self._record(
                     "lazy_return_iterator",
                     f"{owner_label}->{short}",
@@ -498,7 +625,7 @@ def scan_source(
     return visitor.hits, None
 
 
-def _semantic_core_modules(repo_root: Path) -> dict[str, Path]:
+def _semantic_modules(repo_root: Path) -> dict[str, Path]:
     _ensure_repo_import_path(repo_root)
     from scripts.inventory_python_profile_assignment import build_profile_assignment_report
 
@@ -530,7 +657,7 @@ def _semantic_core_modules(repo_root: Path) -> dict[str, Path]:
 
 def build_exc_lazy_async_report(repo_root: Path | None = None) -> dict[str, object]:
     root = (repo_root or _REPO_ROOT).resolve()
-    modules = _semantic_core_modules(root)
+    modules = _semantic_modules(root)
 
     hits: list[PatternHit] = []
     residuals: list[PatternResidual] = []
@@ -777,11 +904,6 @@ def assert_exc_lazy_async_gate(
 
 def _default_site_note(site_key: str) -> str:
     if ":exc_broad_handler:" in site_key:
-        if "named_swallow" in site_key:
-            return (
-                "Owned fail-loud primitive: broad handler emits typed Finding; "
-                "migrate callers to narrow handlers where possible."
-            )
         if "compile_metadata_default" in site_key:
             return (
                 "Fail-loud metadata diagnostic owner; broad handler converts to "
@@ -816,11 +938,6 @@ def _default_site_note(site_key: str) -> str:
             "Banked PY-205 private generator; verify immediate complete consumption "
             "by owner with terminal disposition for every yielded member."
         )
-    if ":lazy_contextmanager_yield:" in site_key:
-        return (
-            "Mechanical @contextmanager yield (not a lazy semantic API); keep "
-            "resource/lifetime scope local and non-semantic."
-        )
     if ":lazy_return_iterator:" in site_key:
         return (
             "Banked PY-204 iterator escape on return; materialize the complete "
@@ -839,7 +956,7 @@ def baseline_payload(report: dict[str, object]) -> dict[str, object]:
     return {
         "_doc": (
             "Shrink-only banked exception/lazy/async sites in semantic-profile "
-            "core modules (PY-EXC-1 / PY-LAZY-1 / PY-ASYNC-1 day-one; return-escape "
+            "core+substrate modules (PY-EXC-1 / PY-LAZY-1 / PY-ASYNC-1 day-one; return-escape "
             "curtain kinds). Identity is relative path + qualified lexical/structural "
             "owner + kind + label + structural fingerprint for every hit; "
             "exact duplicate declarations are accounted for by multiplicity; source "
@@ -847,7 +964,7 @@ def baseline_payload(report: dict[str, object]) -> dict[str, object]:
             "bare/broad except*, ExceptionGroup, finally control flow, async "
             "tokens, return genexp/map/filter/lambda/raise-bearing nested "
             "closure) are never banked. Regenerate with "
-            "`uv run python scripts/inventory_semantic_exc_lazy_async.py "
+            "`uv run python -m scripts.inventory_semantic_exc_lazy_async "
             "--update-baseline` after paying down sites. Does not authorize "
             "replay or prove full effect-audit completeness."
         ),

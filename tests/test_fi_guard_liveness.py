@@ -5987,7 +5987,7 @@ def drill_timeline_execution_issue_replay_products_stage() -> None:
     stage = products.materialization_stage
     assert stage is not None
     assert stage.coverage.violation > 0
-    assert stage.has_blocking_residual
+    assert stage.has_blocking_residual()
     with pytest.raises(BundleSelfCheckError):
         _require_clean_materialization_stage(stage)
 
@@ -6578,7 +6578,7 @@ def drill_operation_closure_required_apply_lane() -> None:
     assert materialized is False
     assert result.new_state is before
     assert result.applied is False
-    assert result.operation_closure.is_blocked
+    assert result.operation_closure.is_blocked()
     assert emitted and emitted[0].blocking
     assert "APPLY.OPERATION_CLOSURE_REQUIRED" in _verdict_barrier_codes_from_findings(
         findings=emitted

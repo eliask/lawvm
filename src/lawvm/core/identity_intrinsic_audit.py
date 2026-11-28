@@ -158,7 +158,6 @@ class IdentityAuditReport:
             )
         object.__setattr__(self, "findings", owned)
 
-    @property
     def clean(self) -> bool:
         return not self.findings
 

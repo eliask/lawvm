@@ -73,7 +73,7 @@ def test_apply_no_ops_conserved_partitions_accepted_and_skipped() -> None:
 
     assert isinstance(result, NOApplyResult)
     assert isinstance(result.filter_result, FilterResult)
-    assert result.conservation_report.is_conserved
+    assert result.conservation_report.is_conserved()
     assert result.conservation_report.input_count == len(ops)
     # The returned statute IS the replayed IRStatute — §2 was replaced; the
     # HEADING_REPLACE op was skipped (action not supported by NO replay).

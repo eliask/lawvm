@@ -59,7 +59,7 @@ def _artifact(*, source_sha256: str | None = None) -> CompiledSourceArtifactV0:
 def test_compiled_source_manifest_round_trips_and_keeps_loading_layered() -> None:
     artifact = _artifact()
 
-    assert artifact.complete
+    assert artifact.complete()
     assert artifact.layer("index").depends_on == ("raw", "structure")
     restored = CompiledSourceArtifactV0.from_bytes(artifact.canonical_bytes())
 
@@ -97,7 +97,7 @@ def test_stage_artifact_adapter_copies_only_complete_plane_facts() -> None:
     )
 
     assert layer.layer_schema == "fi.source.raw.v0"
-    assert layer.payload_digest == "sha256:" + stage.payload_digest
+    assert layer.payload_digest == "sha256:" + stage.payload_digest()
     assert layer.payload_length == len(stage.payload)
     assert layer.semantic_root == "value-root"
 

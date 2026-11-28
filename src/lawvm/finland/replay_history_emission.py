@@ -1249,7 +1249,7 @@ def _typed_divergence_failure_reason(receipt: WriteReceipt) -> str | None:
         if bound == landed
         else (
             DivergenceKind.EXPLAINED_BY_RULE
-            if receipt.named_rule_ids
+            if receipt.named_rule_ids()
             else (
                 DivergenceKind.PREFIX_OF_LANDED
                 if _paths_consistent_under_prefix(bound, landed)
@@ -1270,7 +1270,7 @@ def _landed_state_hash_account_failure_reason(
 ) -> str | None:
     """Bind every captured path state to the producer receipt hash account."""
 
-    paths = receipt.declared_footprint
+    paths = receipt.declared_footprint()
     states = evidence.path_states
     if (
         len(states) != len(paths)
@@ -1452,11 +1452,11 @@ def _landed_audit_account_failure_reason(
 ) -> str | None:
     path_account_holds = (
         bool(audit.observed_changed_paths)
-        and bool(receipt.declared_footprint)
+        and bool(receipt.declared_footprint())
         and all(
             any(
                 paths_related(observed, declared)
-                for declared in receipt.declared_footprint
+                for declared in receipt.declared_footprint()
             )
             for observed in audit.observed_changed_paths
         )
@@ -1465,18 +1465,18 @@ def _landed_audit_account_failure_reason(
                 paths_related(declared, observed)
                 for observed in audit.observed_changed_paths
             )
-            for declared in receipt.declared_footprint
+            for declared in receipt.declared_footprint()
         )
     )
     if (
         audit.audit_status == "violation"
-        or audit.receipt_declared_paths != receipt.declared_footprint
+        or audit.receipt_declared_paths != receipt.declared_footprint()
         or audit.undeclared_paths
         or audit.unobserved_declared_paths
         or (
             audit.audit_status == "clean"
             and audit.observed_changed_paths
-            != receipt.declared_footprint
+            != receipt.declared_footprint()
         )
         or (
             audit.audit_status == "qualified"
@@ -2327,7 +2327,7 @@ def _prove_permanent_section_reinsert_tombstone(
         or intent.contract.occupancy.result is not OccupancyClass.SUBSTANTIVE
         or source.expires
         or not source.effective
-        or not branch_context_from_source(source).is_enacted_default
+        or not branch_context_from_source(source).is_enacted_default()
         or evidence.disposition != "APPLIED"
         or evidence.boundary_account.disposition
         is not FiMutationBoundaryDisposition.CLEAR
@@ -2335,7 +2335,7 @@ def _prove_permanent_section_reinsert_tombstone(
         or evidence.write_audit is None
         or evidence.write_receipt.action != "insert"
         or evidence.write_receipt.bound_target_path != target_path
-        or evidence.write_receipt.declared_footprint != (target_path,)
+        or evidence.write_receipt.declared_footprint() != (target_path,)
         or evidence.write_audit.audit_status != "clean"
         or evidence.write_audit.matched_rule_ids
         or before is None
@@ -3847,13 +3847,13 @@ def _exact_subparagraph_recovery_projection(
         return None, f"exact_subparagraph_recovery_{binding_reason}"
     if (
         set(receipt.pre_hashes)
-        != {receipt_address_string(path) for path in receipt.declared_footprint}
+        != {receipt_address_string(path) for path in receipt.declared_footprint()}
         or set(receipt.post_hashes)
-        != {receipt_address_string(path) for path in receipt.declared_footprint}
+        != {receipt_address_string(path) for path in receipt.declared_footprint()}
     ):
         return None, "exact_subparagraph_recovery_hash_account_shape_invalid"
     if evidence.full_tree_before is not None and evidence.full_tree_after is not None:
-        for declared_path in receipt.declared_footprint:
+        for declared_path in receipt.declared_footprint():
             before_declared = _resolve_canonical_receipt_path(
                 evidence.full_tree_before,
                 declared_path,
@@ -3998,7 +3998,7 @@ def _exact_item_johd_recovery_projections(
     if receipt.landed_primary_path != target_path:
         return (), "exact_item_johd_recovery_landed_target_mismatch"
     if (
-        receipt.declared_footprint != (target_path,)
+        receipt.declared_footprint() != (target_path,)
         or receipt.replaced_paths != (target_path,)
         or receipt.created_paths
         or receipt.removed_paths
@@ -4028,9 +4028,9 @@ def _exact_item_johd_recovery_projections(
         return (), f"exact_item_johd_recovery_{binding_reason}"
     if (
         set(receipt.pre_hashes)
-        != {receipt_address_string(path) for path in receipt.declared_footprint}
+        != {receipt_address_string(path) for path in receipt.declared_footprint()}
         or set(receipt.post_hashes)
-        != {receipt_address_string(path) for path in receipt.declared_footprint}
+        != {receipt_address_string(path) for path in receipt.declared_footprint()}
     ):
         return (), "exact_item_johd_recovery_hash_account_shape_invalid"
     before_tree = evidence.full_tree_before
@@ -4451,7 +4451,7 @@ def _section_insert_chapter_merge_absorb_projection(
         or receipt.action != "insert"
         or receipt.bound_target_path != target_path
         or receipt.landed_primary_path != landed_path
-        or receipt.declared_footprint != (landed_path,)
+        or receipt.declared_footprint() != (landed_path,)
         or receipt.created_paths
         or receipt.replaced_paths != (landed_path,)
         or receipt.removed_paths
@@ -4655,7 +4655,7 @@ def _section_move_insert_destination_rebind_projection(
         or receipt.action != "insert"
         or bound_path != target_path
         or receipt.landed_primary_path != ()
-        or receipt.declared_footprint != ((),)
+        or receipt.declared_footprint() != ((),)
         or receipt.created_paths
         or receipt.replaced_paths != ((),)
         or receipt.removed_paths
@@ -4790,7 +4790,7 @@ def _source_complete_chapter_insert_occupied_projection(
         and not receipt.recovery_rule_ids
         and not receipt.migration_rule_ids
         and not receipt.fallback_rule_ids
-        and not receipt.named_rule_ids
+        and not receipt.named_rule_ids()
         and receipt.divergence_kind is DivergenceKind.EXACT_MATCH
     )
     if not candidate:
@@ -4825,7 +4825,7 @@ def _source_complete_chapter_insert_occupied_projection(
         or receipt.action != "insert"
         or receipt.bound_target_path != target_path
         or receipt.landed_primary_path != target_path
-        or receipt.declared_footprint != (target_path,)
+        or receipt.declared_footprint() != (target_path,)
         or receipt.created_paths
         or receipt.replaced_paths != (target_path,)
         or receipt.removed_paths
@@ -4836,7 +4836,7 @@ def _source_complete_chapter_insert_occupied_projection(
         or receipt.recovery_rule_ids
         or receipt.migration_rule_ids
         or receipt.fallback_rule_ids
-        or receipt.named_rule_ids
+        or receipt.named_rule_ids()
         or receipt.divergence_kind is not DivergenceKind.EXACT_MATCH
     ):
         return None, "source_complete_chapter_insert_occupied_receipt_invalid"
@@ -4924,7 +4924,7 @@ def _part_rebound_complete_section_projection_proof(
         or _mutation_boundary_failure_reason(evidence) is not None
         or receipt.bound_target_path is None
         or receipt.landed_primary_path is None
-        or not receipt.declared_footprint
+        or not receipt.declared_footprint()
         or receipt.migration_rule_ids
         or receipt.fallback_rule_ids
         or receipt.created_paths
@@ -4947,7 +4947,7 @@ def _part_rebound_complete_section_projection_proof(
         != target_path
         for path in (
             receipt.landed_primary_path,
-            *receipt.declared_footprint,
+            *receipt.declared_footprint(),
         )
     ):
         return None
@@ -5036,7 +5036,7 @@ def _part_rebound_exact_subsection_projection_proof(
         or _mutation_boundary_failure_reason(evidence) is not None
         or receipt.bound_target_path is None
         or receipt.landed_primary_path is None
-        or not receipt.declared_footprint
+        or not receipt.declared_footprint()
         or receipt.migration_rule_ids
         or receipt.fallback_rule_ids
         or receipt.created_paths
@@ -5058,7 +5058,7 @@ def _part_rebound_exact_subsection_projection_proof(
     if any(
         _normalize_receipt_path_for_comparison(path)[: len(target_path)]
         != target_path
-        for path in (receipt.landed_primary_path, *receipt.declared_footprint)
+        for path in (receipt.landed_primary_path, *receipt.declared_footprint())
     ):
         return None
 
@@ -5595,7 +5595,7 @@ def _part_rebound_fragmentary_section_projection_proof(
         or _mutation_boundary_failure_reason(evidence) is not None
         or receipt.bound_target_path is None
         or receipt.landed_primary_path is None
-        or receipt.declared_footprint != (receipt.landed_primary_path,)
+        or receipt.declared_footprint() != (receipt.landed_primary_path,)
         or receipt.replaced_paths != (receipt.landed_primary_path,)
         or receipt.created_paths
         or receipt.removed_paths
@@ -5607,8 +5607,8 @@ def _part_rebound_fragmentary_section_projection_proof(
         or receipt.fallback_rule_ids
         or audit.undeclared_paths
         or audit.unobserved_declared_paths
-        or audit.receipt_declared_paths != receipt.declared_footprint
-        or audit.observed_changed_paths != receipt.declared_footprint
+        or audit.receipt_declared_paths != receipt.declared_footprint()
+        or audit.observed_changed_paths != receipt.declared_footprint()
         or audit.audit_status not in {"clean", "qualified"}
         or evidence.full_tree_before is None
         or evidence.full_tree_after is None
@@ -5710,7 +5710,7 @@ def _part_rebound_heading_projection_proof(
         or _mutation_boundary_failure_reason(evidence) is not None
         or receipt.bound_target_path is None
         or receipt.landed_primary_path is None
-        or receipt.declared_footprint != (receipt.landed_primary_path,)
+        or receipt.declared_footprint() != (receipt.landed_primary_path,)
         or receipt.replaced_paths != (receipt.landed_primary_path,)
         or receipt.created_paths
         or receipt.removed_paths
@@ -5720,8 +5720,8 @@ def _part_rebound_heading_projection_proof(
         or receipt.placeholder_consumed_paths
         or receipt.migration_rule_ids
         or receipt.fallback_rule_ids
-        or audit.receipt_declared_paths != receipt.declared_footprint
-        or audit.observed_changed_paths != receipt.declared_footprint
+        or audit.receipt_declared_paths != receipt.declared_footprint()
+        or audit.observed_changed_paths != receipt.declared_footprint()
         or audit.undeclared_paths
         or audit.unobserved_declared_paths
         or audit.audit_status not in {"clean", "qualified"}
@@ -6660,8 +6660,8 @@ def emit_landed_recovery_timeline_ops(
             elif (
                 not target_path
                 or receipt.bound_target_path is None
-                or not receipt.declared_footprint
-                or target_path not in receipt.declared_footprint
+                or not receipt.declared_footprint()
+                or target_path not in receipt.declared_footprint()
                 or len(receipt.recovery_rule_ids) != 1
                 or receipt.migration_rule_ids
                 or receipt.fallback_rule_ids
@@ -6696,13 +6696,13 @@ def emit_landed_recovery_timeline_ops(
             elif audit.audit_status not in {"clean", "qualified"}:
                 reason = "landed_recovery_audit_not_authorized"
             elif (
-                audit.receipt_declared_paths != receipt.declared_footprint
+                audit.receipt_declared_paths != receipt.declared_footprint()
                 or audit.undeclared_paths
                 or audit.unobserved_declared_paths
                 or (
                     audit.audit_status == "clean"
                     and audit.observed_changed_paths
-                    != receipt.declared_footprint
+                    != receipt.declared_footprint()
                 )
             ):
                 reason = "landed_recovery_audit_account_mismatch"
@@ -6758,9 +6758,9 @@ def emit_landed_recovery_timeline_ops(
                 reason = "landed_recovery_landed_path_outside_group"
             elif (
                 len(evidence.path_states)
-                != len(receipt.declared_footprint)
+                != len(receipt.declared_footprint())
                 or {state.path for state in evidence.path_states}
-                != set(receipt.declared_footprint)
+                != set(receipt.declared_footprint())
             ):
                 reason = "landed_recovery_path_state_account_incomplete"
             if reason is None:
@@ -6816,7 +6816,7 @@ def emit_landed_recovery_timeline_ops(
         path_states = tuple(
             _unique_path_state(evidence, path)
             for path in (
-                receipt.declared_footprint if receipt is not None else ()
+                receipt.declared_footprint() if receipt is not None else ()
             )
         )
         if reason is None and any(state is None for state in path_states):
@@ -7696,7 +7696,7 @@ def _section_replace_bootstrap_projection_failure_reason(
     if (
         receipt.bound_target_path != resolved_path
         or not covering_is_ancestor
-        or receipt.declared_footprint != (covering_path,)
+        or receipt.declared_footprint() != (covering_path,)
         or receipt.created_paths
         or receipt.replaced_paths != (covering_path,)
         or receipt.removed_paths
@@ -7821,7 +7821,7 @@ def _expired_temporary_section_insert_proof_failure_reason(
         or proof.incoming_op_id != (rop.op_id or "")
         or proof.incoming_source_statute != source.statute_id
         or proof.incoming_effective != source.effective
-        or not branch_context_from_source(source).is_enacted_default
+        or not branch_context_from_source(source).is_enacted_default()
     ):
         return "incoming_operation_mismatch"
     temporal_events_frame = evidence.expired_temporary_section_temporal_events_frame
@@ -7957,10 +7957,10 @@ def _expired_temporary_section_insert_proof_failure_reason(
         or underlying_repeal.op_id == temporary_owner.op_id
         or not branch_context_from_source(
             underlying_source
-        ).is_enacted_default
+        ).is_enacted_default()
         or not branch_context_from_source(
             temporary_source
-        ).is_enacted_default
+        ).is_enacted_default()
     ):
         return "history_owner_mismatch"
     current_operation = rop.op.lo
@@ -8217,9 +8217,9 @@ def _source_complete_chapter_omission_proof(
         or receipt.landed_primary_path[: len(container_path)]
         != container_path
         or receipt.landed_primary_path[-1][0] != "heading"
-        or receipt.declared_footprint != (receipt.landed_primary_path,)
+        or receipt.declared_footprint() != (receipt.landed_primary_path,)
         or receipt.divergence_kind is not DivergenceKind.PREFIX_OF_LANDED
-        or receipt.named_rule_ids
+        or receipt.named_rule_ids()
         or receipt.recovery_rule_ids
         or receipt.fallback_rule_ids
         or receipt.migration_rule_ids
@@ -8601,7 +8601,7 @@ def _source_complete_chapter_insert_projection(
         or receipt.landed_primary_path is None
         or not receipt.landed_primary_path
         or receipt.landed_primary_path[-1][0] != "part"
-        or receipt.declared_footprint != (receipt.landed_primary_path,)
+        or receipt.declared_footprint() != (receipt.landed_primary_path,)
         or receipt.created_paths
         or receipt.replaced_paths != (receipt.landed_primary_path,)
         or receipt.removed_paths
@@ -8612,7 +8612,7 @@ def _source_complete_chapter_insert_projection(
         or receipt.recovery_rule_ids
         or receipt.migration_rule_ids
         or receipt.fallback_rule_ids
-        or receipt.named_rule_ids
+        or receipt.named_rule_ids()
         or receipt.divergence_kind is not DivergenceKind.UNEXPLAINED_DIVERGENCE
     ):
         return None, "source_complete_chapter_insert_receipt_invalid"
@@ -8782,7 +8782,7 @@ def _source_complete_chapter_insert_base_merge_projection(
         or receipt.action != "insert"
         or receipt.bound_target_path != target_path
         or receipt.landed_primary_path != landed
-        or receipt.declared_footprint != (landed,)
+        or receipt.declared_footprint() != (landed,)
         or receipt.created_paths
         or receipt.replaced_paths != (landed,)
         or receipt.removed_paths
@@ -8793,7 +8793,7 @@ def _source_complete_chapter_insert_base_merge_projection(
         or receipt.recovery_rule_ids
         or receipt.migration_rule_ids
         or receipt.fallback_rule_ids
-        or receipt.named_rule_ids
+        or receipt.named_rule_ids()
         or receipt.divergence_kind is not DivergenceKind.UNEXPLAINED_DIVERGENCE
     ):
         return None, "source_complete_chapter_insert_base_merge_receipt_invalid"
@@ -8991,7 +8991,7 @@ def _source_complete_chapter_replace_projection(
         or receipt.action != "replace"
         or receipt.bound_target_path != target_path
         or receipt.landed_primary_path != landed_path
-        or receipt.declared_footprint != (receipt.landed_primary_path,)
+        or receipt.declared_footprint() != (receipt.landed_primary_path,)
         or receipt.created_paths
         or receipt.replaced_paths != (receipt.landed_primary_path,)
         or receipt.removed_paths
@@ -9002,7 +9002,7 @@ def _source_complete_chapter_replace_projection(
         or receipt.recovery_rule_ids
         or receipt.migration_rule_ids
         or receipt.fallback_rule_ids
-        or receipt.named_rule_ids
+        or receipt.named_rule_ids()
         or receipt.divergence_kind
         is not (
             DivergenceKind.EXACT_MATCH
@@ -9207,7 +9207,7 @@ def _unscoped_chapter_repeal_projection(
         or audit.op_id != receipt.op_id
         or receipt.action != "repeal"
         or receipt.bound_target_path != target_path
-        or receipt.declared_footprint != (parent_path,)
+        or receipt.declared_footprint() != (parent_path,)
         or receipt.landed_primary_path != parent_path
         or receipt.created_paths
         or receipt.replaced_paths != (parent_path,)
@@ -9219,7 +9219,7 @@ def _unscoped_chapter_repeal_projection(
         or receipt.recovery_rule_ids
         or receipt.migration_rule_ids
         or receipt.fallback_rule_ids
-        or receipt.named_rule_ids
+        or receipt.named_rule_ids()
         or receipt.divergence_kind is not DivergenceKind.UNEXPLAINED_DIVERGENCE
     ):
         return None, "unscoped_chapter_repeal_receipt_invalid"
@@ -9357,7 +9357,7 @@ def _part_rebound_section_repeal_projection(
         or receipt.action != "repeal"
         or receipt.bound_target_path != qualified_path
         or receipt.landed_primary_path != qualified_path
-        or receipt.declared_footprint != (qualified_path,)
+        or receipt.declared_footprint() != (qualified_path,)
         or receipt.created_paths
         or receipt.replaced_paths
         or receipt.removed_paths
@@ -9463,7 +9463,7 @@ def _root_reparent_heading_projection(
         or receipt.bound_target_path
         != _normalize_receipt_path_for_comparison(tuple(address.path))
         or receipt.landed_primary_path != ()
-        or receipt.declared_footprint != ((),)
+        or receipt.declared_footprint() != ((),)
         or receipt.replaced_paths != ((),)
         or receipt.created_paths
         or receipt.removed_paths
@@ -9473,8 +9473,8 @@ def _root_reparent_heading_projection(
         or receipt.recovery_rule_ids
         != (RecoveryKind.SECTION_MATERIALIZATION_ROOT_MOVE_DESTINATION_REBIND.value,)
         or audit.audit_status != "clean"
-        or audit.receipt_declared_paths != receipt.declared_footprint
-        or audit.observed_changed_paths != receipt.declared_footprint
+        or audit.receipt_declared_paths != receipt.declared_footprint()
+        or audit.observed_changed_paths != receipt.declared_footprint()
         or audit.undeclared_paths
         or audit.unobserved_declared_paths
         or audit.matched_rule_ids
@@ -10514,11 +10514,11 @@ def emit_landed_exact_timeline_ops(
             and receipt.landed_primary_path is not None
             and len(receipt.landed_primary_path) > len(target_path)
             and receipt.landed_primary_path[: len(target_path)] == target_path
-            and bool(receipt.declared_footprint)
+            and bool(receipt.declared_footprint())
             and all(
                 len(path) > len(target_path)
                 and path[: len(target_path)] == target_path
-                for path in receipt.declared_footprint
+                for path in receipt.declared_footprint()
             )
         )
         boundary_reason = _mutation_boundary_failure_reason(evidence)
@@ -10607,7 +10607,7 @@ def emit_landed_exact_timeline_ops(
             reason = "landed_exact_target_mismatch"
         elif (
             reason is None
-            and receipt.declared_footprint != (target_path,)
+            and receipt.declared_footprint() != (target_path,)
             and not exact_target_contained_landing
         ):
             reason = "landed_exact_footprint_not_single_target"
@@ -10623,8 +10623,8 @@ def emit_landed_exact_timeline_ops(
         ):
             reason = "landed_exact_audit_not_clean"
         elif reason is None and (
-            audit.receipt_declared_paths != receipt.declared_footprint
-            or audit.observed_changed_paths != receipt.declared_footprint
+            audit.receipt_declared_paths != receipt.declared_footprint()
+            or audit.observed_changed_paths != receipt.declared_footprint()
             or audit.undeclared_paths
             or audit.unobserved_declared_paths
             or (
@@ -10642,7 +10642,7 @@ def emit_landed_exact_timeline_ops(
         ):
             reason = f"landed_exact_{divergence_reason}"
         elif reason is None and (
-            set(receipt.named_rule_ids) - set(authorized_exact_rule_ids)
+            set(receipt.named_rule_ids()) - set(authorized_exact_rule_ids)
         ):
             reason = "landed_exact_named_recovery_or_migration"
         elif (
@@ -11043,7 +11043,7 @@ def _exact_item_insert_suffix_migration_projection_failure_reason(
             )
         )
     )
-    if receipt.declared_footprint != expected_footprint:
+    if receipt.declared_footprint() != expected_footprint:
         return "exact_item_insert_suffix_migration_footprint_mismatch"
     events = evidence.migration_events
     if len(events) != len(expected_paths) or len({event.event_id for event in events}) != len(events):
@@ -11149,9 +11149,9 @@ def _exact_export_evidence_failure_reason(
     if binding_reason is not None:
         return f"exact_{binding_reason}"
     if (
-        len(evidence.path_states) != len(receipt.declared_footprint)
+        len(evidence.path_states) != len(receipt.declared_footprint())
         or {state.path for state in evidence.path_states}
-        != set(receipt.declared_footprint)
+        != set(receipt.declared_footprint())
     ):
         return "exact_landed_path_state_account_incomplete"
     state_hash_reason = _landed_state_hash_account_failure_reason(
@@ -11195,11 +11195,11 @@ def _exact_export_evidence_failure_reason(
         and receipt.landed_primary_path is not None
         and len(receipt.landed_primary_path) > len(target_path)
         and receipt.landed_primary_path[: len(target_path)] == target_path
-        and bool(receipt.declared_footprint)
+        and bool(receipt.declared_footprint())
         and all(
             len(path) > len(target_path)
             and path[: len(target_path)] == target_path
-            for path in receipt.declared_footprint
+            for path in receipt.declared_footprint()
         )
     )
     if recovery_rules:
@@ -11246,7 +11246,7 @@ def _exact_export_evidence_failure_reason(
             )
         ):
             return "exact_recovery_bound_target_mismatch"
-        if receipt.landed_primary_path is None or not receipt.declared_footprint:
+        if receipt.landed_primary_path is None or not receipt.declared_footprint():
             return "exact_recovery_landed_footprint_missing"
         if (
             recovery_kind is not RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER
@@ -11254,7 +11254,7 @@ def _exact_export_evidence_failure_reason(
                 not _paths_equal_or_prefix_consistent(path, target_path)
                 for path in (
                     receipt.landed_primary_path,
-                    *receipt.declared_footprint,
+                    *receipt.declared_footprint(),
                 )
             )
         ):
@@ -11265,7 +11265,7 @@ def _exact_export_evidence_failure_reason(
         ):
             return "exact_recovery_migration_unaccounted"
         if (
-            audit.receipt_declared_paths != receipt.declared_footprint
+            audit.receipt_declared_paths != receipt.declared_footprint()
             or audit.undeclared_paths
             or audit.unobserved_declared_paths
         ):
@@ -11387,7 +11387,7 @@ def _exact_export_evidence_failure_reason(
     if (
         not recovery_rules
         and not exact_target_contained_landing
-        and any(path != target_path for path in receipt.declared_footprint)
+        and any(path != target_path for path in receipt.declared_footprint())
     ):
         return "exact_landed_write_footprint_widened"
     if (
@@ -11496,7 +11496,7 @@ def _post_repeal_item_shift_projection_failure_reason(
             )
         )
     )
-    if receipt.declared_footprint != expected_footprint:
+    if receipt.declared_footprint() != expected_footprint:
         return "exact_item_shift_footprint_mismatch"
 
     state_reason = _landed_state_hash_account_failure_reason(
@@ -11792,7 +11792,7 @@ def _exact_intrinsic_text_facet_export_evidence_failure_reason(
             expected_path=host_path,
         )
         or receipt.landed_primary_path != target_path
-        or receipt.declared_footprint != (target_path,)
+        or receipt.declared_footprint() != (target_path,)
         or receipt.replaced_paths != (target_path,)
         or receipt.created_paths
         or receipt.removed_paths
@@ -12990,7 +12990,7 @@ def _exact_ancestor_recovery_projection_state(
         or len(landed_path) >= len(target_path)
         or target_path[: len(landed_path)] != landed_path
         or receipt.bound_target_path != target_path
-        or receipt.declared_footprint != (landed_path,)
+        or receipt.declared_footprint() != (landed_path,)
         or receipt.replaced_paths != (landed_path,)
         or receipt.created_paths
         or receipt.removed_paths
@@ -13043,7 +13043,7 @@ def _receipt_proves_exact_repeal_landing(
             in {"subsection", "paragraph", "item", "subitem"}
             and target_path[1:] == receipt.bound_target_path
             and receipt.landed_primary_path == target_path
-            and receipt.declared_footprint == (target_path,)
+            and receipt.declared_footprint() == (target_path,)
             and receipt.replaced_paths == (target_path,)
             and not receipt.created_paths
             and not receipt.removed_paths

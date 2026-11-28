@@ -602,7 +602,7 @@ def _receipt_to_jsonable(receipt: WriteReceipt | None) -> dict[str, JsonValue] |
         "removed_paths": [[list(step) for step in path] for path in receipt.removed_paths],
         "pre_hashes": dict(receipt.pre_hashes),
         "post_hashes": dict(receipt.post_hashes),
-        "named_rule_ids": list(receipt.named_rule_ids),
+        "named_rule_ids": list(receipt.named_rule_ids()),
     }
 
 

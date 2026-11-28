@@ -60,7 +60,7 @@ def test_supplementary_projection_binds_exact_checkpoint_node() -> None:
     assert result.value.complete
     assert result.value.matched_count == 1
     assert result.value.bindings[0].checkpoint_source_path
-    assert result.coverage.is_clean
+    assert result.coverage.is_clean()
     assert result.value.replay_authorized is False
 
 
@@ -76,7 +76,7 @@ def test_supplementary_projection_retains_missing_text_as_blocking() -> None:
     assert not result.value.complete
     assert result.value.unmatched_effect_ids
     assert result.residuals[0].kind == "japan_supplementary_projection_missing"
-    assert result.has_blocking_residual
+    assert result.has_blocking_residual()
 
 
 def test_supplementary_projection_refuses_duplicate_checkpoint_matches() -> None:
@@ -106,7 +106,7 @@ def test_supplementary_projection_admission_requires_complete_subject_bound_prof
     assert admitted.value.status == "admitted"
     assert admitted.value.effect_ids == admitted.value.binding_effect_ids
     assert admitted.value.replay_authorized is False
-    assert admitted.coverage.is_clean
+    assert admitted.coverage.is_clean()
 
 
 def test_supplementary_projection_admission_retains_incomplete_source_or_binding() -> None:

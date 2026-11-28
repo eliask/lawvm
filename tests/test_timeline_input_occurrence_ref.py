@@ -395,11 +395,11 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
         TimelineVersionExecutionDisposition.SKIPPED_EXCLUDED,
     ]
     assert type(index_account) is TimelineVersionIndexAccount
-    assert index_account.indexes_versions is True
-    assert index_account.executes_versions is False
+    assert index_account.indexes_versions() is True
+    assert index_account.executes_versions() is False
     assert index_account.authorizes_mutation is False
-    assert index_account.binds_targets is False
-    assert index_account.seeds_versions is False
+    assert index_account.binds_targets() is False
+    assert index_account.seeds_versions() is False
     assert [
         item.disposition for item in index_account.operation_items
     ] == [
@@ -2846,8 +2846,8 @@ class TestDeclaredProducerPopulation:
         (published_write,) = application.planning_outcome.writes
         published_origin = published_write.successor_version.replay_origin
         assert published_origin is not None
-        assert published_origin.compile_context_root == canonical_compile_root
-        assert published_origin.accepted_operation_root == (
+        assert published_origin.compile_context_root() == canonical_compile_root
+        assert published_origin.accepted_operation_root() == (
             canonical_operation_root
         )
         (receipt,) = application.transformation_receipts
@@ -2855,7 +2855,7 @@ class TestDeclaredProducerPopulation:
         assert type(transformation) is TimelineSuccessorEnrichmentTransformation
         transformation_origin = transformation.successor_version.replay_origin
         assert transformation_origin is not None
-        assert transformation_origin.compile_context_root == (
+        assert transformation_origin.compile_context_root() == (
             canonical_compile_root
         )
         timeline = workspace.get_timeline(address)
@@ -2863,8 +2863,8 @@ class TestDeclaredProducerPopulation:
         (published_version,) = timeline.versions
         workspace_origin = published_version.replay_origin
         assert workspace_origin is not None
-        assert workspace_origin.compile_context_root == canonical_compile_root
-        assert workspace_origin.accepted_operation_root == (
+        assert workspace_origin.compile_context_root() == canonical_compile_root
+        assert workspace_origin.accepted_operation_root() == (
             canonical_operation_root
         )
 

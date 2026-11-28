@@ -62,7 +62,6 @@ class DuplicateChildFinding:
         if not str(self.reason or "").strip():
             raise ValueError("DuplicateChildFinding.reason must be non-empty")
 
-    @property
     def child_address(self) -> LegalAddress:
         return _extend_legal_address(
             self.parent_address,

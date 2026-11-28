@@ -219,7 +219,7 @@ def test_materialization_gated_pin_refuses_and_matches_the_producer_account(
         query_type=query_type,
         admission_context=runtime.absence_admission_context,
     )
-    assert producer.is_degraded, (
+    assert producer.is_degraded(), (
         "the producer became clean: move this row back into _PINS with its "
         f"recovery hash {pinned_hash}"
     )

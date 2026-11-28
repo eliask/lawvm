@@ -141,7 +141,7 @@ def _source_normalization_fact_detail(
         "path": list(norm_fact.path),
         "before": norm_fact.before,
         "after": norm_fact.after,
-        "basis": norm_fact.basis_value,
+        "basis": norm_fact.basis_value(),
         "confidence": norm_fact.confidence,
         "explanation": norm_fact.explanation,
     }

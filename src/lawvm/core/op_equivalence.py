@@ -621,7 +621,6 @@ class TextEquivalence:
     left_canon: str
     right_canon: str
 
-    @property
     def residual(self) -> bool:
         return not self.equal
 

@@ -1,4 +1,4 @@
-'The FI HE assessment adapter — enumerate the complete PDF↔XML op universe, emit the bundle.\n\nThis is the Integration-M1 PRODUCER . It re-implements no equivalence and no promotion:\n\n  * SOURCE (candidate) enumeration — the PDF reading lowered through the SHARED clause parser\n    (:func:`lawvm.finland.he_branch_parser._parse_one_clause` off ``extract_enacting_clause_spans``),\n    the same pdfium-text + ``_parse_one_clause`` path the production comparator uses.\n  * REFERENCE enumeration — the trusted XML lowered through :func:`parse_he_branch` (the COMPLETE\n    answer-key op set, so the universe is total). Certification independence is NOT taken from\n    this shared-parser reference: it comes from a SECOND, genuinely independent AKN lowering\n    (:func:`lawvm.finland.he_independent_lowering.lower_xml_reference_independently`).\n  * MATCHED-cell resolution — :func:`lawvm.finland.he_independent_lowering.independent_promotion`,\n    which mints ``ReferenceExact`` ONLY under typed lineage-disjointness (PDF source vs\n    independent AKN reference) + op-tuple equality + an EMPTY masking-fold set (only a\n    byte-identical payload certifies). Shared-parser-only agreement is NEVER certified — it is a\n    typed ``Unresolved(INDEPENDENT_PATH_UNAVAILABLE)``.\n\nThis shared enumeration lineage does NOT taint certification: a ``ReferenceExact``\nis gated on the SECOND, provably-disjoint AKN reference lineage, and shared-parser-only\nagreement yields ``INDEPENDENT_PATH_UNAVAILABLE``. Enumeration-for-completeness and\ncertification-under-independence are deliberately separate lanes (Sol §4.1).\n\nUNIVERSAL ENUMERATION — no candidate silently dropped\n----------------------------------------------------------------\nThe op universe must be a TOTAL denominator: every op/clause candidate the lowering DETECTS but\ncannot turn into a comparable op enters the account as a typed terminal ``Unresolved`` SENTINEL,\nnever a silent drop. :func:`lower_source_universe` / :func:`lower_reference_universe` route each\nsuch candidate — an enacting-clause span that lowered to NO op (an unsupported construction), an\nop whose structural target could not be resolved (a targetless op, via\n:func:`lawvm.tools.fi_he_ir_compare.partition_branch_ops` instead of the drop-silently\n``flatten_branch_ops``), and a per-clause lowering EXCEPTION (mirroring the corpus driver\'s\nexception-as-row discipline) — into an ``Unresolved(CENSUS_INCOMPLETE)`` unit passed to\n:func:`assess_universe` as ``extra_units``. An UNSUPPORTED AKN construction on the certification\npath is NOT a new unit (that would double-count the shared-parser reference op that already exists\nin the universe); it manifests on its matched/reference unit as\n``Unresolved(INDEPENDENT_PATH_UNAVAILABLE)`` — a typed terminal state, not a silent absence. A\nlegitimately non-amending HE (no enacting clause on either witness, no sentinel) has an empty\nuniverse; a "text existed but produced no op" coverage gap now surfaces as a sentinel, so it can\nnever masquerade as that empty-success.\n\nThe generic accounting + wire emission live in the jurisdiction-neutral\n:mod:`lawvm.core.assessment_bundle`; this module supplies only the FI HE lowering + the\nmatched-cell resolver.\n'
+'The FI HE assessment adapter — enumerate the complete PDF↔XML op universe, emit the bundle.\n\nThis is the Integration-M1 PRODUCER . It re-implements no equivalence and no promotion:\n\n  * SOURCE (candidate) enumeration — the PDF reading lowered through the SHARED clause parser\n    (:func:`lawvm.finland.he_branch_parser._parse_one_clause` off ``extract_enacting_clause_spans``),\n    the same pdfium-text + ``_parse_one_clause`` path the production comparator uses.\n  * REFERENCE enumeration — the trusted XML lowered through :func:`parse_he_branch` (the COMPLETE\n    answer-key op set, so the universe is total). Certification independence is NOT taken from\n    this shared-parser reference: it comes from a SECOND, genuinely independent AKN lowering\n    (:func:`lawvm.finland.he_independent_lowering.lower_xml_reference_independently`).\n  * MATCHED-cell resolution — :func:`lawvm.finland.he_independent_lowering.independent_promotion`,\n    which mints ``ReferenceExact`` ONLY under typed lineage-disjointness (PDF source vs\n    independent AKN reference) + op-tuple equality + an EMPTY masking-fold set (only a\n    byte-identical payload certifies). Shared-parser-only agreement is NEVER certified — it is a\n    typed ``Unresolved(INDEPENDENT_PATH_UNAVAILABLE)``.\n\nThis shared enumeration lineage does NOT taint certification: a ``ReferenceExact``\nis gated on the SECOND, provably-disjoint AKN reference lineage, and shared-parser-only\nagreement yields ``INDEPENDENT_PATH_UNAVAILABLE``. Enumeration-for-completeness and\ncertification-under-independence are deliberately separate lanes (Sol §4.1).\n\nUNIVERSAL ENUMERATION — no candidate silently dropped\n----------------------------------------------------------------\nThe op universe must be a TOTAL denominator: every op/clause candidate the lowering DETECTS but\ncannot turn into a comparable op enters the account as a typed terminal ``Unresolved`` SENTINEL,\nnever a silent drop. :func:`lower_source_universe` / :func:`lower_reference_universe` route each\nsuch candidate — an enacting-clause span that lowered to NO op (an unsupported construction), an\nop whose structural target could not be resolved (a targetless op, via\n:func:`lawvm.tools.fi_he_ir_compare.partition_branch_ops` instead of the drop-silently\n``flatten_branch_ops``) — into an ``Unresolved(CENSUS_INCOMPLETE)`` unit passed to\n:func:`assess_universe` as ``extra_units``. An UNSUPPORTED AKN construction on the certification\npath is NOT a new unit (that would double-count the shared-parser reference op that already exists\nin the universe); it manifests on its matched/reference unit as\n``Unresolved(INDEPENDENT_PATH_UNAVAILABLE)`` — a typed terminal state, not a silent absence. A\nlegitimately non-amending HE (no enacting clause on either witness, no sentinel) has an empty\nuniverse; a "text existed but produced no op" coverage gap now surfaces as a sentinel, so it can\nnever masquerade as that empty-success.\n\nThe generic accounting + wire emission live in the jurisdiction-neutral\n:mod:`lawvm.core.assessment_bundle`; this module supplies only the FI HE lowering + the\nmatched-cell resolver.\n'
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -109,7 +109,7 @@ class HEOpDispositionReport:
 
     @property
     def lawvm_census(self) -> dict[str, int]:
-        return self.account.lawvm_census
+        return self.account.lawvm_census()
 
     @property
     def unit_count(self) -> int:
@@ -180,8 +180,7 @@ def _mint_drop_sentinel(
     """Mint ONE typed terminal ``Unresolved(CENSUS_INCOMPLETE)`` unit for a DROPPED op/clause.
 
     ``namespace`` names the drop SHAPE (``drop:source:targetless_op`` /
-    ``drop:source:unsupported_construction`` / ``drop:source:clause_exception`` and the
-    ``reference`` twins); ``content_parts`` are HASHED (never emitted as text) into a stable,
+    ``drop:source:unsupported_construction`` and the ``reference`` twins); ``content_parts`` are HASHED (never emitted as text) into a stable,
     NON-POSITIONAL id so a reordering of the reading does not renumber sentinels and NO real HE
     payload leaks into the id. ``used`` disambiguates a genuine hash collision with a stable
     ordinal suffix (two indistinguishable dropped candidates stay two distinct units). The reason
@@ -217,32 +216,20 @@ def lower_source_universe(
     (the universal-census discipline):
 
       * a span that lowered to NO op → ``drop:source:unsupported_construction``;
-      * a per-clause lowering EXCEPTION → ``drop:source:clause_exception`` (mirrors the corpus
-        driver's exception-as-row discipline: one bad clause never sinks the side, and never
-        vanishes);
       * an op whose structural target could not be resolved (empty ``target_provision_ref``) →
         ``drop:source:targetless_op``.
 
     A reading that yields no clause AND no sentinel returns an empty source universe (a genuinely
-    non-amending source; every reference op then becomes ``reference_only``).
+    non-amending source; every reference op then becomes ``reference_only``). The clause parser
+    reports unparseable text as a typed failure, so an exception it raises is a defect and
+    propagates (as on the production comparator path).
     """
     spans = extract_enacting_clause_spans(reading_text)
     pdf_ops: list[BranchProposedOp] = []
     sentinels: list[UnitRecord] = []
     used: dict[str, int] = {}
     for span in spans:
-        try:
-            new_ops, _findings = _parse_one_clause(span, len(pdf_ops), he_id, branch_id)
-        except Exception as exc:  # lawvm-failloud: one un-lowerable clause becomes a typed drop sentinel (never sinks the side, never silently gone)
-            sentinels.append(
-                _mint_drop_sentinel(
-                    "drop:source:clause_exception",
-                    (span, type(exc).__name__),
-                    f"reprocess_clause:{type(exc).__name__}",
-                    used,
-                )
-            )
-            continue
+        new_ops, _findings = _parse_one_clause(span, len(pdf_ops), he_id, branch_id)
         if not new_ops:
             # An enacting-clause span the shared parser could not lower to ANY op (an unsupported
             # construction): inventoried, never dropped.
@@ -414,64 +401,39 @@ def assess_he_operations(inputs: HEAssessmentInputs) -> HEOpDispositionReport:
     every ``(unit, dimension)`` EXACTLY ONE terminal disposition (a matched cell via the
     two-independent-paths promotion; source-only / reference-only / kind-mismatch / duplicate via
     the generic account), and emits a structurally-conformant ``lawvm.assessment_bundle/v1``
-    whose headline is the disposition census. A failure lowering EITHER witness degrades that side
-    to an EMPTY enumeration (the other side's ops then surface as source-only / reference-only) —
-    it never raises past the account, so the universe stays total.
+    whose headline is the disposition census. Structurally unparseable reference XML marks the
+    reference enumeration incomplete (a BLOCKING typed sentinel). Every lowering below reports
+    malformed input as typed residuals or findings, so an exception any of them raises is a
+    defect and propagates.
     """
     he_id = inputs.he_id or f"HE {inputs.he_number}/{inputs.he_year} vp"
 
-    # A lowering FAILURE (an exception) is distinct from a lane that legitimately produced no ops:
-    # the former marks the side's enumeration INCOMPLETE, so the generic account emits a BLOCKING
-    # typed sentinel (never an empty-success "total" — soundness hole #5).
-    reference_enumeration_complete = True
-    reference_occ: tuple[Occurrence, ...] = ()
-    reference_sentinels: tuple[UnitRecord, ...] = ()
-    branch_id = ""
-    try:
-        ref_universe = lower_reference_universe(
-            inputs.xml_bytes, he_year=inputs.he_year, he_number=inputs.he_number, he_id=he_id
-        )
-        reference_occ = ref_universe.occurrences
-        reference_sentinels = ref_universe.sentinels
-        branch_id = ref_universe.branch_id
-    except Exception:  # lawvm-failloud: an unreadable XML reference is a BLOCKING incomplete reference enumeration (typed enumeration:reference sentinel), never an empty-success total
-        reference_enumeration_complete = False
-
-    source_enumeration_complete = True
-    source_occ: tuple[Occurrence, ...] = ()
-    source_sentinels: tuple[UnitRecord, ...] = ()
-    try:
-        src_universe = lower_source_universe(inputs.reading_text, he_id, branch_id)
-        source_occ = src_universe.occurrences
-        source_sentinels = src_universe.sentinels
-    except Exception:  # lawvm-failloud: an unreadable PDF source is a BLOCKING incomplete source enumeration (typed enumeration:source sentinel), never an empty-success total
-        source_enumeration_complete = False
-
-    try:
-        akn_lowering = lower_xml_reference_independently(inputs.xml_bytes)
-    except Exception:  # lawvm-failloud: a malformed AKN reference degrades to NO independent certification (matched cells become Unresolved(INDEPENDENT_PATH_UNAVAILABLE)), never a fabricated ReferenceExact
-        akn_lowering = LoweringResult((), ())
+    ref_universe = lower_reference_universe(
+        inputs.xml_bytes, he_year=inputs.he_year, he_number=inputs.he_number, he_id=he_id
+    )
+    src_universe = lower_source_universe(inputs.reading_text, he_id, ref_universe.branch_id)
+    akn_lowering = lower_xml_reference_independently(inputs.xml_bytes)
 
     # A STRUCTURALLY-UNPARSEABLE reference XML is a BLOCKING incomplete reference enumeration, even
-    # though the shared ``parse_he_branch`` (a recover-mode parser) swallows the syntax error and
-    # returns an empty op set that would otherwise masquerade as an empty-success total. The
-    # independent AKN lowerer types this as an ``xml_parse_error`` residual; consume that as the
-    # honest failure signal so a broken reference never yields a clean-looking universe (hole #5).
-    if any(r.code == "xml_parse_error" for r in akn_lowering.residuals):
-        reference_enumeration_complete = False
+    # though the shared ``parse_he_branch`` types the syntax error as a parse finding and returns
+    # an empty op set that would otherwise masquerade as an empty-success total. The independent
+    # AKN lowerer types this as an ``xml_parse_error`` residual; consume that as the honest failure
+    # signal so a broken reference never yields a clean-looking universe (hole #5).
+    reference_enumeration_complete = not any(
+        r.code == "xml_parse_error" for r in akn_lowering.residuals
+    )
 
     account = assess_universe(
-        source_occ,
-        reference_occ,
+        src_universe.occurrences,
+        ref_universe.occurrences,
         resolve_matched=_make_resolver(inputs.xml_bytes, akn_lowering),
         source_lowering_id=PARSER_ID,
         reference_lowering_id=f"shared:{PARSER_ID}",
-        source_enumeration_complete=source_enumeration_complete,
         reference_enumeration_complete=reference_enumeration_complete,
         # Every op/clause candidate DETECTED but not lowerable to a comparable occurrence enters the
         # universe as a typed terminal Unresolved(CENSUS_INCOMPLETE) sentinel — never silently
         # dropped from the denominator (the universal-census discipline; holes #1/#2/#4).
-        extra_units=(*source_sentinels, *reference_sentinels),
+        extra_units=(*src_universe.sentinels, *ref_universe.sentinels),
     )
 
     bundle = build_assessment_bundle(

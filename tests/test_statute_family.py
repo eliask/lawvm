@@ -79,7 +79,7 @@ def test_successor_edge_effects_are_explicit_work_lifecycle_evidence() -> None:
         effects=(FamilyTransitionEffect.WORK_REPEAL, FamilyTransitionEffect.SAVINGS_RULE),
         effect_evidence=(repeal, savings),
     )
-    assert edge.ends_predecessor_work
+    assert edge.ends_predecessor_work()
     assert FamilyTransitionEffect.WORK_REPEAL in edge.effects
 
 
@@ -102,7 +102,7 @@ def test_partial_repeal_does_not_end_the_whole_predecessor_work() -> None:
         effects=(FamilyTransitionEffect.PARTIAL_REPEAL,),
         effect_evidence=(partial,),
     )
-    assert not edge.ends_predecessor_work
+    assert not edge.ends_predecessor_work()
 
 
 def test_scoped_work_repeal_does_not_end_the_whole_predecessor_work() -> None:
@@ -124,13 +124,13 @@ def test_scoped_work_repeal_does_not_end_the_whole_predecessor_work() -> None:
         effects=(FamilyTransitionEffect.WORK_REPEAL,),
         effect_evidence=(scoped,),
     )
-    assert not edge.ends_predecessor_work
+    assert not edge.ends_predecessor_work()
 
 
 def test_family_requires_explicit_single_chain() -> None:
     family = StatuteFamily(family_id="fi:test", segments=(_segment("1/2000", "a.db"), _segment("2/2000", "b.db")), edges=(_edge("1/2000", "2/2000"),))
-    assert family.ordered_segments[0].work_id == "1/2000"
-    assert family.ordered_segments[1].work_id == "2/2000"
+    assert family.ordered_segments()[0].work_id == "1/2000"
+    assert family.ordered_segments()[1].work_id == "2/2000"
 
     with pytest.raises(FamilyValidationError, match="branches"):
         StatuteFamily(

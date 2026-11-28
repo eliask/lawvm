@@ -453,7 +453,7 @@ class CorpusGraph:
                 for addr, tl in tl_for_statute.items():
                     if any(k == "section" and v == e.source_section for k, v in addr.path):
                         selection = select_active_version_ex(tl, as_of)
-                        if selection.is_ambiguous:
+                        if selection.is_ambiguous():
                             candidate_statuses.append(None)
                             ambiguity_statuses.add(selection.selection_status)
                         else:

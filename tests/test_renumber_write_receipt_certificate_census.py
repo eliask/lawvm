@@ -180,7 +180,7 @@ def _assert_renumber_receipt_dossier_ready(receipt: WriteReceipt, *, expected_ru
     assert receipt.action == "renumber"
     assert receipt.migration_rule_ids, "RENUMBER receipt must name at least one migration rule"
     assert expected_rule_id in receipt.migration_rule_ids
-    assert receipt.divergence_explained is True
+    assert receipt.divergence_explained() is True
     assert _receipt_boundary_authorized(receipt)
 
     consistency = assess_apply_outcome_consistency(write_receipts=(receipt,), findings=())
@@ -190,8 +190,8 @@ def _assert_renumber_receipt_dossier_ready(receipt: WriteReceipt, *, expected_ru
     stage = aggregate_structural_stage(materialized_ir=materialized_ir, write_receipts=(receipt,))
     assert stage.coverage.violation == 0
     assert stage.residuals == ()
-    assert not stage.has_blocking_residual
-    assert stage.coverage.is_clean
+    assert not stage.has_blocking_residual()
+    assert stage.coverage.is_clean()
 
 
 @pytest.mark.parametrize(

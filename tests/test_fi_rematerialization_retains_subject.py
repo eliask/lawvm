@@ -9,20 +9,22 @@ from typing import cast
 
 import pytest
 
-from lawvm.core.ir import IRNode, IRStatute
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.stage_result import Residual, StageResult, not_asserted_coverage
 from lawvm.core.timeline_results import TimelineRequiredEffectInfluenceAccount
 from lawvm.finland.replay_products import (
     FiMaterializedTimelinePopulationProjection,
     ReplayProducts,
 )
-from lawvm.finland.statute import ReplayState
+from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.transition_graph_replay import (
     FiRematerializationSubjectRefusal,
     materialize_fi_transition_graph_tree,
 )
-from lawvm.substrate.transition_graph_replay import ReplayBundle
+from lawvm.substrate.transition_graph_replay import ReplayBundle, ReplayMaterializationCache
 from lawvm.tools.certificate_bundle import (
     BundleSelfCheckError,
     BundleSpecError,
@@ -129,7 +131,7 @@ def test_same_instant_certificate_keeps_violating_stage() -> None:
         ir=ir,
     )
 
-    retained = _fi_materialization_stage(bundle, _AS_OF)
+    retained = _fi_materialization_stage(bundle, _AS_OF, ReplayMaterializationCache())
 
     assert retained is stage
     assert retained.coverage.violation == 1
@@ -147,7 +149,7 @@ def test_same_instant_tree_refuses_nonpositive_influence_without_ctx() -> None:
     )
 
     with pytest.raises(FiRematerializationSubjectRefusal, match=_NONPOSITIVE):
-        materialize_fi_transition_graph_tree(bundle, _AS_OF)
+        materialize_fi_transition_graph_tree(bundle, _AS_OF, ReplayMaterializationCache())
 
 
 def test_different_instant_with_influence_refuses_without_rebuild() -> None:
@@ -160,9 +162,9 @@ def test_different_instant_with_influence_refuses_without_rebuild() -> None:
     )
 
     with pytest.raises(FiRematerializationSubjectRefusal, match=_DIFFERENT_SUBJECT):
-        materialize_fi_transition_graph_tree(bundle, _OTHER_AS_OF)
+        materialize_fi_transition_graph_tree(bundle, _OTHER_AS_OF, ReplayMaterializationCache())
     with pytest.raises(BundleSpecError, match=_DIFFERENT_SUBJECT):
-        _fi_materialization_stage(bundle, _OTHER_AS_OF)
+        _fi_materialization_stage(bundle, _OTHER_AS_OF, ReplayMaterializationCache())
 
 
 def test_same_instant_without_influence_reuses_ir_and_stage() -> None:
@@ -175,8 +177,8 @@ def test_same_instant_without_influence_reuses_ir_and_stage() -> None:
         ir=ir,
     )
 
-    assert materialize_fi_transition_graph_tree(bundle, _AS_OF) is ir
-    assert _fi_materialization_stage(bundle, _AS_OF) is stage
+    assert materialize_fi_transition_graph_tree(bundle, _AS_OF, ReplayMaterializationCache()) is ir
+    assert _fi_materialization_stage(bundle, _AS_OF, ReplayMaterializationCache()) is stage
 
 
 def test_missing_population_with_influence_refuses_without_rebuild() -> None:
@@ -189,9 +191,9 @@ def test_missing_population_with_influence_refuses_without_rebuild() -> None:
     )
 
     with pytest.raises(FiRematerializationSubjectRefusal, match=_DIFFERENT_SUBJECT):
-        materialize_fi_transition_graph_tree(bundle, _AS_OF)
+        materialize_fi_transition_graph_tree(bundle, _AS_OF, ReplayMaterializationCache())
     with pytest.raises(BundleSpecError, match=_DIFFERENT_SUBJECT):
-        _fi_materialization_stage(bundle, _AS_OF)
+        _fi_materialization_stage(bundle, _AS_OF, ReplayMaterializationCache())
 
 
 def test_same_instant_positive_influence_reuses_ir() -> None:
@@ -204,8 +206,8 @@ def test_same_instant_positive_influence_reuses_ir() -> None:
         ir=ir,
     )
 
-    assert materialize_fi_transition_graph_tree(bundle, _AS_OF) is ir
-    assert _fi_materialization_stage(bundle, _AS_OF) is stage
+    assert materialize_fi_transition_graph_tree(bundle, _AS_OF, ReplayMaterializationCache()) is ir
+    assert _fi_materialization_stage(bundle, _AS_OF, ReplayMaterializationCache()) is stage
 
 
 def test_same_instant_blocking_residual_is_not_projected() -> None:
@@ -219,8 +221,8 @@ def test_same_instant_blocking_residual_is_not_projected() -> None:
     )
 
     with pytest.raises(FiRematerializationSubjectRefusal, match=_NONPOSITIVE):
-        materialize_fi_transition_graph_tree(bundle, _AS_OF)
-    assert _fi_materialization_stage(bundle, _AS_OF) is stage
+        materialize_fi_transition_graph_tree(bundle, _AS_OF, ReplayMaterializationCache())
+    assert _fi_materialization_stage(bundle, _AS_OF, ReplayMaterializationCache()) is stage
 
 
 def test_same_instant_missing_stage_is_not_projected() -> None:
@@ -233,9 +235,9 @@ def test_same_instant_missing_stage_is_not_projected() -> None:
     )
 
     with pytest.raises(FiRematerializationSubjectRefusal, match=_NONPOSITIVE):
-        materialize_fi_transition_graph_tree(bundle, _AS_OF)
+        materialize_fi_transition_graph_tree(bundle, _AS_OF, ReplayMaterializationCache())
     with pytest.raises(BundleSpecError, match="no materialization StageResult"):
-        _fi_materialization_stage(bundle, _AS_OF)
+        _fi_materialization_stage(bundle, _AS_OF, ReplayMaterializationCache())
 
 
 def test_different_instant_without_influence_still_attempts_rebuild() -> None:
@@ -248,6 +250,101 @@ def test_different_instant_without_influence_still_attempts_rebuild() -> None:
     )
 
     with pytest.raises(AssertionError, match="rebuild touched ctx"):
-        materialize_fi_transition_graph_tree(bundle, _OTHER_AS_OF)
+        materialize_fi_transition_graph_tree(bundle, _OTHER_AS_OF, ReplayMaterializationCache())
     with pytest.raises(AssertionError, match="rebuild touched ctx"):
-        _fi_materialization_stage(bundle, _OTHER_AS_OF)
+        _fi_materialization_stage(bundle, _OTHER_AS_OF, ReplayMaterializationCache())
+
+
+def _rebuildable_bundle(lo_ops: list[LegalOperation], effective: str) -> ReplayBundle:
+    """A bundle with no retained subject, so every instant is rebuilt."""
+    base_body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="base"),),
+            ),
+        ),
+    )
+    ctx = StatuteContext(
+        id="2000/1",
+        title="Synthetic rematerialization cache",
+        base_ir=base_body,
+        base_xml_bytes=b"<body/>",
+    )
+    state = ReplayState(ir=base_body)
+    events = tuple(
+        TemporalEvent(
+            event_id=f"commence:{op.op_id}",
+            kind="commence",
+            scope=TemporalScope(target_statute=ctx.id, exact_addresses=(op.target,)),
+            effective=effective,
+            source=op.source,
+            group_id=op.group_id,
+        )
+        for op in lo_ops
+    )
+    products = ReplayProducts(
+        replay_fold_state=state,
+        materialized_state=state,
+        timelines=None,
+        temporal_events=events,
+    )
+    return ReplayBundle(
+        statute_id="1/2000",
+        engine_id="2000/1",
+        title="synthetic",
+        result=SimpleNamespace(products=products, ctx=ctx),
+        lo_ops=lo_ops,
+        timelines={},
+        change_dates=[],
+    )
+
+
+def _replace_section_1(text: str) -> LegalOperation:
+    return LegalOperation(
+        op_id="replace-section-1",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        group_id="amendment-group",
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            children=(IRNode(kind=IRNodeKind.CONTENT, text=text),),
+        ),
+        source=OperationSource(statute_id="2020/1"),
+    )
+
+
+def test_replay_materialization_cache_cold_warm_parity() -> None:
+    """A warm rematerialization equals the cold one and a fresh cache's answer."""
+    bundle = _rebuildable_bundle([_replace_section_1("updated")], "2020-01-01")
+    cache = ReplayMaterializationCache()
+
+    cold = materialize_fi_transition_graph_tree(bundle, "2021-01-01", cache)
+    assert cache.entry_cache
+    warm = materialize_fi_transition_graph_tree(bundle, "2021-01-01", cache)
+    fresh = materialize_fi_transition_graph_tree(
+        bundle, "2021-01-01", ReplayMaterializationCache()
+    )
+    assert cold == warm == fresh
+    assert structural_subtree_hash(warm) == structural_subtree_hash(fresh)
+
+
+def test_replay_materialization_cache_changed_instant_recomputes() -> None:
+    """Changed premise: another instant never reuses the warm instant's tree."""
+    bundle = _rebuildable_bundle([_replace_section_1("updated")], "2020-01-01")
+    cache = ReplayMaterializationCache()
+    after = materialize_fi_transition_graph_tree(bundle, "2021-01-01", cache)
+    before = materialize_fi_transition_graph_tree(bundle, "2019-01-01", cache)
+
+    assert before == materialize_fi_transition_graph_tree(
+        bundle, "2019-01-01", ReplayMaterializationCache()
+    )
+    assert before != after
+
+    cache.clear()
+    assert cache.entry_cache == {}
+    assert materialize_fi_transition_graph_tree(bundle, "2021-01-01", cache) == after

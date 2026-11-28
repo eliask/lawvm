@@ -98,7 +98,7 @@ class TestModuleGetAttrCurtain:
         hits, residuals = _cached_scan_tree()
         baseline = load_baseline(_BASELINE_PATH)
         evaluate_against_baseline(hits, residuals, baseline)
-        assert len(bankable_semantic_site_keys(hits)) == 1
+        assert bankable_semantic_site_keys(hits) == []
         assert len(tooling_shim_site_keys(hits)) >= 1
 
     def test_baseline_only_shrinks(self) -> None:

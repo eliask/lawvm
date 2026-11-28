@@ -68,13 +68,13 @@ def test_partition_input_commits_boundary_owner_and_is_permutation_invariant() -
         boundaries=(foreign_owner,),
     )
 
-    assert owned.resolved
+    assert owned.resolved()
     assert owned.derive_cells() == (
         FiniteSelectionInterval("2020-01-01", "2021-01-01"),
         FiniteSelectionInterval("2021-01-01", "2023-01-01"),
     )
-    assert owned.partition_root == permuted.partition_root
-    assert owned.partition_root != foreign.partition_root
+    assert owned.partition_root() == permuted.partition_root()
+    assert owned.partition_root() != foreign.partition_root()
     assert owned.to_canonical_dict()["replay_authorized"] is False
 
 
@@ -91,9 +91,9 @@ def test_unresolved_boundary_is_retained_and_blocks_real_selector_path() -> None
         residuals=(residual,),
     )
 
-    assert partition.all_residuals == (residual,)
-    assert partition.blocking_residuals == (residual,)
-    assert not partition.resolved
+    assert partition.all_residuals() == (residual,)
+    assert partition.blocking_residuals() == (residual,)
+    assert not partition.resolved()
     with pytest.raises(SelectionPartitionError) as error:
         partition.derive_cells()
     assert error.value.residuals == (residual,)
@@ -106,11 +106,11 @@ def test_unresolved_boundary_is_retained_and_blocks_real_selector_path() -> None
             ),
         )
     )
-    production_input = dataset.effect_partition_input
-    assert production_input.all_residuals[0].code is SelectionPartitionResidualCode.BOUNDARY_OUTSIDE_HORIZON
+    production_input = dataset.effect_partition_input()
+    assert production_input.all_residuals()[0].code is SelectionPartitionResidualCode.BOUNDARY_OUTSIDE_HORIZON
     with pytest.raises(SelectionPartitionError) as production_error:
         derive_finite_selection_index(dataset)
-    assert production_error.value.residuals == production_input.blocking_residuals
+    assert production_error.value.residuals == production_input.blocking_residuals()
 
 
 def test_account_partition_reaches_index_with_account_owned_boundary() -> None:
@@ -124,8 +124,8 @@ def test_account_partition_reaches_index_with_account_owned_boundary() -> None:
         )
     )
 
-    assert dataset.account_partition_input.resolved
-    assert dataset.account_cells == (
+    assert dataset.account_partition_input().resolved()
+    assert dataset.account_cells() == (
         FiniteSelectionInterval("acct:1", "acct:2"),
         FiniteSelectionInterval("acct:2", "acct:3"),
     )
@@ -146,10 +146,10 @@ def test_partition_rejects_cross_axis_boundary_without_silent_reroute() -> None:
         ),
     )
 
-    assert production_input.all_residuals[0].code is SelectionPartitionResidualCode.BOUNDARY_AXIS_MISMATCH
+    assert production_input.all_residuals()[0].code is SelectionPartitionResidualCode.BOUNDARY_AXIS_MISMATCH
     with pytest.raises(SelectionPartitionError) as error:
         production_input.derive_cells()
-    assert error.value.residuals == production_input.blocking_residuals
+    assert error.value.residuals == production_input.blocking_residuals()
 
 
 def test_duplicate_boundary_owner_is_a_typed_blocking_residual() -> None:
@@ -165,7 +165,7 @@ def test_duplicate_boundary_owner_is_a_typed_blocking_residual() -> None:
 
     assert any(
         item.code is SelectionPartitionResidualCode.DUPLICATE_BOUNDARY
-        for item in partition.all_residuals
+        for item in partition.all_residuals()
     )
     with pytest.raises(SelectionPartitionError):
         partition.derive_cells()

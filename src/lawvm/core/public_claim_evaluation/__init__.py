@@ -420,7 +420,7 @@ class PublicClaimPolicy:
         _require_hash(self.rule_set_root, "PublicClaimPolicy.rule_set_root")
         manifest_root = self.claim_surface_manifest_root
         if not manifest_root:
-            manifest_root = v0_claim_surface_manifest().manifest_root
+            manifest_root = v0_claim_surface_manifest().manifest_root()
         _require_hash(manifest_root, "PublicClaimPolicy.claim_surface_manifest_root")
         object.__setattr__(self, "trusted_evaluators", bindings)
         object.__setattr__(self, "claim_surface_manifest_root", manifest_root)
@@ -512,14 +512,14 @@ def rule_for_claim(manifest: ClaimSurfaceManifest, claim: ClaimSpec) -> PublicCl
     """Build a declaration/result crosswalk row without cloning declarations."""
 
     declared = next((item for item in manifest.claims if item.claim_id == claim.claim_id), None)
-    if declared is None or declared.claim_body_hash != claim.claim_body_hash:
+    if declared is None or declared.claim_body_hash() != claim.claim_body_hash():
         raise PublicClaimEvaluationError(
             f"claim {claim.claim_id!r} is not the exact ClaimSpec body in the manifest"
         )
     return PublicClaimRule(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=claim.claim_id,
-        claim_body_hash=claim.claim_body_hash,
+        claim_body_hash=claim.claim_body_hash(),
     )
 
 
@@ -812,13 +812,11 @@ class PublicClaimEvaluation:
             "non_guarantees": list(self.non_guarantees),
         }
 
-    @property
     def claim_result_id(self) -> str:
         """Candidate-algebra spelling for the lifecycle-independent id."""
 
         return self.evaluation_id
 
-    @property
     def established(self) -> bool:
         return self.evaluator_verdict in {
             EvaluationVerdict.ESTABLISHED,
@@ -952,7 +950,6 @@ class PublicClaimEvaluationReport:
     def authorizes_mutation(self) -> bool:
         return False
 
-    @property
     def evaluation_rows(self) -> tuple[PublicClaimEvaluation, ...]:
         return self.rows
 
@@ -992,7 +989,6 @@ class PublicClaimEvaluationRebuild:
             raise PublicClaimEvaluationError("rebuild.issues must typed tuple")
         object.__setattr__(self, "rebuilt_report_root", self.rebuilt_report.report_root)
 
-    @property
     def valid(self) -> bool:
         return not self.issues and self.source_report_root == self.rebuilt_report_root
 
@@ -1223,12 +1219,12 @@ def evaluate_claim(
             "PublicClaimLifecycleStatus"
         )
 
-    if rule.manifest_root != manifest.manifest_root:
+    if rule.manifest_root != manifest.manifest_root():
         raise PublicClaimEvaluationError("rule manifest root does not match declaration manifest")
     claim = next((item for item in manifest.claims if item.claim_id == rule.claim_id), None)
-    if claim is None or claim.claim_body_hash != rule.claim_body_hash:
+    if claim is None or claim.claim_body_hash() != rule.claim_body_hash:
         raise PublicClaimEvaluationError("rule does not bind the exact declared ClaimSpec body")
-    if policy.claim_surface_manifest_root != manifest.manifest_root:
+    if policy.claim_surface_manifest_root != manifest.manifest_root():
         raise PublicClaimEvaluationError("policy is bound to a different ClaimSurfaceManifest root")
     if not context.context_id_matches_body():
         # A stale context commitment could otherwise still match an atomic
@@ -1236,9 +1232,9 @@ def evaluate_claim(
         # context waist: do not evaluate the result against an uncommitted
         # subject/scope, even when its old context_id remains a valid hash.
         return PublicClaimEvaluation(
-            manifest_root=manifest.manifest_root,
+            manifest_root=manifest.manifest_root(),
             claim_id=claim.claim_id,
-            claim_body_hash=claim.claim_body_hash,
+            claim_body_hash=claim.claim_body_hash(),
             context_id=context.context_id,
             policy_root=policy.policy_root,
             evaluator_verdict=EvaluationVerdict.INVALID,
@@ -1330,9 +1326,9 @@ def evaluate_claim(
         )
     )
     return PublicClaimEvaluation(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=claim.claim_id,
-        claim_body_hash=claim.claim_body_hash,
+        claim_body_hash=claim.claim_body_hash(),
         context_id=context.context_id,
         policy_root=policy.policy_root,
         evaluator_verdict=verdict,
@@ -1370,7 +1366,7 @@ def evaluate_manifest_root_fact(
         )
 
     bound_manifest_root = context.get("claim_surface_manifest_root")
-    if bound_manifest_root is not None and bound_manifest_root != manifest.manifest_root:
+    if bound_manifest_root is not None and bound_manifest_root != manifest.manifest_root():
         raise PublicClaimEvaluationError(
             "context claim_surface_manifest_root differs from the declaration manifest"
         )
@@ -1400,7 +1396,7 @@ def evaluate_manifest_root_fact(
             reason_codes=("manifest_root_observation_invalid",),
             evidence_roots=evidence_roots,
         )
-    verdict = EvaluationVerdict.ESTABLISHED if actual == manifest.manifest_root else EvaluationVerdict.REFUTED
+    verdict = EvaluationVerdict.ESTABLISHED if actual == manifest.manifest_root() else EvaluationVerdict.REFUTED
     reason_codes = () if verdict is EvaluationVerdict.ESTABLISHED else ("manifest_root_mismatch",)
     return AtomicClaimResult(
         context_id=context.context_id,
@@ -1877,7 +1873,7 @@ def evaluation_report(
             "tuple[PublicClaimEvaluationRejection, ...]"
         )
 
-    declared = {claim.claim_id: claim.claim_body_hash for claim in manifest.claims}
+    declared = {claim.claim_id: claim.claim_body_hash() for claim in manifest.claims}
     row_claim_ids = {row.claim_id for row in rows}
     rejection_claim_ids = {rejection.claim_id for rejection in rejections}
     unknown_claim_ids = (row_claim_ids | rejection_claim_ids) - declared.keys()
@@ -1905,7 +1901,7 @@ def evaluation_report(
         )
 
     return PublicClaimEvaluationReport(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         context_id=context.context_id,
         policy_root=policy.policy_root,
         rows=rows,
@@ -1947,7 +1943,7 @@ def rebuild_public_claim_evaluation_report(
             )
         )
     if manifest is not None:
-        if report.manifest_root != manifest.manifest_root:
+        if report.manifest_root != manifest.manifest_root():
             issues.append(
                 ClaimIssue(
                     code=ClaimIssueCode.REPORT_MANIFEST_MISMATCH,
@@ -1955,7 +1951,7 @@ def rebuild_public_claim_evaluation_report(
                     detail="report manifest root differs from the supplied declaration manifest",
                 )
             )
-        declared = set(manifest.claim_ids)
+        declared = set(manifest.claim_ids())
         for row in report.rows:
             if row.claim_id not in declared:
                 issues.append(

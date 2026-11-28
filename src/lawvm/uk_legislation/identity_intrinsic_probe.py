@@ -98,7 +98,7 @@ def probe_uk_identity_intrinsic(
                 )
             )
         return []
-    if report.clean:
+    if report.clean():
         return []
     emitted: list[CompileAdjudication] = []
     for finding in report.findings:

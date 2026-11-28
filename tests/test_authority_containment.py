@@ -1455,7 +1455,7 @@ def test_fire_drill_op_id_never_mints_replay_authorization() -> None:
         cast(Any, SimpleNamespace(op_id="forged-op-id"))
     )
     assert authorization is not None
-    assert authorization.assessment_satisfied is False
+    assert authorization.assessment_satisfied() is False
     # The absent-verifier proof is outstanding; no shortcut authorizes.
     assert authorization.required_proofs
     assert "op_id_as_execution_authorization" in authorization.forbidden_shortcuts

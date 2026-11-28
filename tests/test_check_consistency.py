@@ -511,7 +511,7 @@ def test_to_phase_result_observations_have_registered_kinds() -> None:
     pr = result.to_phase_result()
 
     all_registered = set(finding_codes_by_role("observation")) | {
-        code for code, spec in FINDING_REGISTRY.items() if spec.is_obligation
+        code for code, spec in FINDING_REGISTRY.items() if spec.is_obligation()
     }
     for obs in (finding for finding in pr.findings() if finding.role == "observation"):
         assert obs.kind in all_registered, f"Unregistered observation kind {obs.kind!r} emitted by to_phase_result"

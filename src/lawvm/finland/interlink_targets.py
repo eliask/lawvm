@@ -25,6 +25,7 @@ from lawvm.finland.interlink_projection import (
 )
 from lawvm.substrate.transition_graph_interlinks import (
     InterlinkProjector,
+    InterlinkTargetPreviewCache,
     InterlinkTargetPreviewContext,
     LawvmInterlinkExportProvider,
     LawvmInterlinkRow,
@@ -101,7 +102,7 @@ def build_fi_interlink_target_row(
     )
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class InterlinkProjection(PartitionResult[LawvmInterlinkRow]):
     """Conserving carrier for transition-graph interlink projection (Filter conservation audit).
 
@@ -115,7 +116,7 @@ class InterlinkProjection(PartitionResult[LawvmInterlinkRow]):
 
     @property
     def rows(self) -> tuple[LawvmInterlinkRow, ...]:
-        return self.accepted
+        return self.accepted()
 
 
 def project_fi_interlinks_partition(
@@ -207,13 +208,14 @@ def fi_transition_graph_overlay_provider() -> LawvmSurfaceOverlayExportProvider:
 def resolve_fi_interlink_target_row(
     target_ref: LawvmInterlinkTargetRef,
     context: InterlinkTargetPreviewContext,
+    preview_cache: InterlinkTargetPreviewCache,
 ) -> LawvmInterlinkTargetRow:
     if context.corpus is None:
         return _unsupported_fi_target_row(target_ref, preview_status="missing_local_corpus")
     return build_fi_interlink_target_row(
         target_ref,
         corpus=cast(_PreviewCorpus, context.corpus),
-        preview_cache=context.preview_cache,
+        preview_cache=preview_cache.entry_cache,
     )
 
 

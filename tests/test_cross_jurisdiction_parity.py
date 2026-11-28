@@ -267,7 +267,7 @@ def test_finding_code_registered_as_observation() -> None:
     assert spec is not None
     # Read-mostly analysis: never an authority, never blocking.
     assert spec.role == "observation"
-    assert spec.is_observation
+    assert spec.is_observation()
     assert spec.default_enforcement == "warn"
 
 

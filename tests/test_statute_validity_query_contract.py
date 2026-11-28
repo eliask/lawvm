@@ -90,8 +90,8 @@ def test_validity_account_is_order_invariant_and_checker_is_independent() -> Non
     assert account_a.disposition is ValidityDisposition.ACTIVE
     assert account_a.governing_bound is not None
     assert account_a.governing_bound.source_version_id == "2099/2"
-    assert check_statute_validity_account(account_a).valid
-    assert check_statute_validity_account(account_b).valid
+    assert check_statute_validity_account(account_a).valid()
+    assert check_statute_validity_account(account_b).valid()
 
 
 def test_validity_account_blocks_same_effective_conflict_regardless_of_order() -> None:
@@ -125,10 +125,10 @@ def test_validity_account_blocks_same_effective_conflict_regardless_of_order() -
     assert account_a.disposition is ValidityDisposition.UNRESOLVED
     assert account_a.governing_bound is None
     assert account_a.account_root == account_b.account_root
-    assert check_statute_validity_account(account_a).valid
+    assert check_statute_validity_account(account_a).valid()
     tampered = replace(account_a, account_root="0" * 64)
     check = check_statute_validity_account(tampered)
-    assert not check.valid
+    assert not check.valid()
     assert "account_root_mismatch" in check.issue_codes
 
 
@@ -162,8 +162,8 @@ def test_validity_account_residual_blocking_is_canonical_and_rooted() -> None:
 
     assert account_a.residuals == (nonblocking, blocking)
     assert account_a.account_root == account_b.account_root
-    assert check_statute_validity_account(account_a).valid
-    assert check_statute_validity_account(account_b).valid
+    assert check_statute_validity_account(account_a).valid()
+    assert check_statute_validity_account(account_b).valid()
 
 
 def test_validity_account_rejects_malformed_temporal_fields_without_guessing() -> None:
@@ -184,7 +184,7 @@ def test_validity_account_rejects_malformed_temporal_fields_without_guessing() -
     assert bound_account.disposition is ValidityDisposition.NOT_COMPUTED
     assert bound_account.diagnostic_code == "TEMPORAL.STATUTE_VALIDITY_ACCOUNT_INVALID"
     bound_check = check_statute_validity_account(bound_account)
-    assert not bound_check.valid
+    assert not bound_check.valid()
     assert "bound_temporal_fields_invalid" in bound_check.issue_codes
 
     malformed_residual = StatuteValidityResidual(
@@ -205,7 +205,7 @@ def test_validity_account_rejects_malformed_temporal_fields_without_guessing() -
     assert residual_account.disposition is ValidityDisposition.NOT_COMPUTED
     assert residual_account.diagnostic_code == "TEMPORAL.STATUTE_VALIDITY_ACCOUNT_INVALID"
     residual_check = check_statute_validity_account(residual_account)
-    assert not residual_check.valid
+    assert not residual_check.valid()
     assert "residual_effective_invalid" in residual_check.issue_codes
 
     delayed_bound = replace(_bound(), expires_on="2099-01-01")
@@ -219,7 +219,7 @@ def test_validity_account_rejects_malformed_temporal_fields_without_guessing() -
     )
     assert delayed_account.disposition is ValidityDisposition.NOT_COMPUTED
     delayed_check = check_statute_validity_account(delayed_account)
-    assert not delayed_check.valid
+    assert not delayed_check.valid()
     assert "bound_temporal_fields_invalid" in delayed_check.issue_codes
 
 
@@ -235,7 +235,7 @@ def test_validity_account_rejects_false_candidate_with_supplied_authority() -> N
     assert account.disposition is ValidityDisposition.NOT_COMPUTED
     assert account.diagnostic_code == "TEMPORAL.STATUTE_VALIDITY_ACCOUNT_INVALID"
     check = check_statute_validity_account(account)
-    assert not check.valid
+    assert not check.valid()
     assert "disposition_mismatch" not in check.issue_codes
     assert "account_root_mismatch" not in check.issue_codes
     assert "candidate_false_with_authority" in check.issue_codes
@@ -257,7 +257,7 @@ def test_validity_account_rejects_false_candidate_with_supplied_authority() -> N
     )
     assert residual_account.diagnostic_code == "TEMPORAL.STATUTE_VALIDITY_ACCOUNT_INVALID"
     residual_check = check_statute_validity_account(residual_account)
-    assert not residual_check.valid
+    assert not residual_check.valid()
     assert "candidate_false_with_authority" in residual_check.issue_codes
 
 
@@ -284,4 +284,4 @@ def test_validity_account_narrow_dispositions_are_typed(
     )
     assert isinstance(account, StatuteValidityAccount)
     assert account.disposition is expected
-    assert check_statute_validity_account(account).valid
+    assert check_statute_validity_account(account).valid()

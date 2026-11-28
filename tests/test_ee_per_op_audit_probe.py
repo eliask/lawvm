@@ -120,7 +120,7 @@ class TestEEMutationBoundaryProbe:
             source_statute="ee/boundary/1",
         )
         assert verdict is not None
-        assert not verdict.within_boundary
+        assert not verdict.within_boundary()
         violations = [a for a in adjudications if a.kind == _MB_KIND]
         assert violations, (
             "expected an ee_replay_mutation_boundary_per_op_violation_observed "
@@ -234,7 +234,7 @@ class TestEEMutationBoundaryProbe:
             source_statute="ee/boundary/recovery",
         )
         assert undeclared_verdict is not None
-        assert not undeclared_verdict.within_boundary
+        assert not undeclared_verdict.within_boundary()
         assert any(a.kind == _MB_KIND for a in undeclared)
 
         # With the recovered path DECLARED the same landing reads within-boundary.
@@ -284,7 +284,7 @@ class TestEEMutationBoundaryProbe:
             declared_recovery_prefixes=((("chapter", "1"), ("section", "3")),),
         )
         assert verdict is not None
-        assert not verdict.within_boundary
+        assert not verdict.within_boundary()
         violations = [a for a in adjudications if a.kind == _MB_KIND]
         assert violations, (
             "a genuine out-of-boundary change (sibling section 2) must STILL "

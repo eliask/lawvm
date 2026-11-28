@@ -58,7 +58,7 @@ def _proof(
         source_policy_root=None,
         selection_profile_root=None,
     )
-    bindings_root = bindings.policy_bindings_root
+    bindings_root = bindings.policy_bindings_root()
     bindings_body = bindings.to_canonical_dict()
 
     provisional_fact = ResidualFactRC0(
@@ -69,7 +69,7 @@ def _proof(
         residual_id="",
     )
     fact = dataclasses.replace(
-        provisional_fact, residual_id=provisional_fact.computed_residual_id
+        provisional_fact, residual_id=provisional_fact.computed_residual_id()
     )
     fact_body = fact.identity_body()
     fact_body["residual_id"] = fact.residual_id
@@ -86,7 +86,7 @@ def _proof(
     )
     disposition = dataclasses.replace(
         provisional_disposition,
-        disposition_id=provisional_disposition.computed_disposition_id,
+        disposition_id=provisional_disposition.computed_disposition_id(),
     )
     disposition_body = disposition.identity_body()
     disposition_body["disposition_id"] = disposition.disposition_id
@@ -377,7 +377,7 @@ def test_surplus_disposition_is_not_computed() -> None:
         supersedes_id=None,
         disposition_id="",
     )
-    surplus = dataclasses.replace(seed, disposition_id=seed.computed_disposition_id)
+    surplus = dataclasses.replace(seed, disposition_id=seed.computed_disposition_id())
     surplus_body = surplus.identity_body()
     surplus_body["disposition_id"] = surplus.disposition_id
     original_id = next(
@@ -434,7 +434,7 @@ def test_two_unsuperseded_current_dispositions_are_contradictory() -> None:
     )
     # A distinct canonical body with no supersession produces a second head.
     second_body = seed.identity_body()
-    second = dataclasses.replace(seed, disposition_id=seed.computed_disposition_id)
+    second = dataclasses.replace(seed, disposition_id=seed.computed_disposition_id())
     second_body["disposition_id"] = second.disposition_id
     original_id = cast("str", original["disposition_id"])
     disposition_root = set_root(

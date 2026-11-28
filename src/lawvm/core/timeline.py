@@ -1253,11 +1253,9 @@ class _TimelineCompileOwnerReturn:
     finish_bundle: TimelineMapWorkspaceFinishBundle
     plan_observation: TimelineCompilationPlan | None = None
 
-    @property
     def prewrite_plan(self) -> IncumbentPrewritePlan:
         return self.execution_account.prewrite_plan
 
-    @property
     def version_index_account(self) -> TimelineVersionIndexAccount:
         """Explicit compatibility view; modern history owns no supplied index."""
         return assemble_timeline_version_index(
@@ -3472,7 +3470,7 @@ def _write_admitted_timelines(
             {
                 "operation": _project_operation(core_operation),
                 "effective": row.resolution.effective,
-                "selected_event_ids": list(row.selected_event_ids),
+                "selected_event_ids": list(row.selected_event_ids()),
             }
         )
     accepted_operation_root = _absence_operation_root(tuple(executable_ops))
@@ -3886,7 +3884,7 @@ def _write_admitted_timelines(
         return TimelinePlanOperation(
             reference=_plan_ref(operation, occurrence_index=index), action=operation.action.value,
             effective=row.resolution.effective, disposition=disposition,
-            selected_event_ids=tuple(sorted(row.selected_event_ids)),
+            selected_event_ids=tuple(sorted(row.selected_event_ids())),
             claimed_event_ids=tuple(sorted(row.claimed_event_ids)),
             invalid_event_ids=tuple(sorted(row.invalid_event_ids)),
             applicability=tuple(sorted((TimelinePlanApplicability(dimension=predicate.dimension,
@@ -3900,7 +3898,7 @@ def _write_admitted_timelines(
     # rows already owned by the temporal accounts. No workspace/callback escapes.
     normalized_addresses: dict[LegalAddress, LegalAddress] = {}
     for row in temporal_selection_account.operation_rows:
-        candidates = (row.operation.target, *row.touched_addresses)
+        candidates = (row.operation.target, *row.touched_addresses())
         dependency = row.operation.target_version_dependency
         if dependency is not None:
             candidates = (*candidates, dependency.target)
@@ -4235,7 +4233,7 @@ def _write_admitted_timelines(
         prestate_boundaries[coordinate] = (actual.address, len(retained))
         return None
 
-    plan_operations = {row.reference.occurrence_index: row for row in prewrite_plan.operations}
+    plan_operations = {row.reference.occurrence_index: row for row in prewrite_plan.operations()}
     plan_events = {row.occurrence_coordinate: row for row in prewrite_plan.events}
     version_executions: list[TimelineVersionExecution] = []
     selected_iteration = tuple(
@@ -5527,7 +5525,6 @@ class TimelineCompilePhaseOrderEvaluation:
     cited_count: int
     competing_writer_count: int
 
-    @property
     def is_withheld(self) -> bool:
         return self.cited_count != 1 or self.competing_writer_count > 0
 
@@ -6519,8 +6516,8 @@ def _require_original_timeline_execution(
                 ProvisionWriteOrigin.__post_init__(origin)
                 if (
                     origin.op_id != original_operation.op_id
-                    or origin.compile_context_root != compiled.absence_admission_context.compile_context_root
-                    or origin.accepted_operation_root != compiled.absence_admission_context.accepted_operation_root
+                    or origin.compile_context_root() != compiled.absence_admission_context.compile_context_root
+                    or origin.accepted_operation_root() != compiled.absence_admission_context.accepted_operation_root
                     or origin._seal is None
                     or closed_legal_operation_projection(
                         build_legal_operation_without_scope_confidence(origin._seal.operation)
@@ -7775,12 +7772,12 @@ def _compile_timelines_ex_captured(
             ),
             declared_population_status=(
                 "complete"
-                if input_account.complete
+                if input_account.complete()
                 else "degraded"
             ),
             observation_status=(
                 "degraded"
-                if not input_account.complete
+                if not input_account.complete()
                 else timeline_plan.observation_status
             ),
         )
@@ -7789,7 +7786,7 @@ def _compile_timelines_ex_captured(
         population_status = (
             "complete"
             if timeline_plan.declared_population_status == "complete"
-            and base_seed_account.complete
+            and base_seed_account.complete()
             else "degraded"
         )
         dependency_status = (
@@ -7800,7 +7797,7 @@ def _compile_timelines_ex_captured(
         capture_status = (
             "available"
             if timeline_plan.observation_status == "complete"
-            and base_seed_account.complete
+            and base_seed_account.complete()
             else "degraded"
         )
         preexecution_observation = TimelinePreExecutionObservation(
@@ -8002,7 +7999,7 @@ def _compile_timelines_ex_captured(
         if verified_compilation is None or parent_output_binding is None:
             raise ValueError("verified parent compile requires complete original history binding")
         return verified_compilation
-    version_index_account = owned.version_index_account
+    version_index_account = owned.version_index_account()
     return _result_type(
         timelines=timelines,
         issues=tuple(issues),
@@ -8584,7 +8581,7 @@ def _materialize_pit_ex_captured(
                     "equal_rank_same_source_selection_conflict"
                 )
                 conflict_summary = "same-source equal-rank"
-                source_statute = conflict.source_statutes[0]
+                source_statute = conflict.source_statutes()[0]
             else:
                 issue_kind = "cross_source_same_moment_selection_conflict"
                 conflict_summary = "cross-source same-moment"
@@ -8597,14 +8594,14 @@ def _materialize_pit_ex_captured(
                     f"{conflict.candidate_count} {conflict_summary} "
                     f"{conflict.variant_kind} candidates at effective "
                     f"{conflict.effective} enacted {conflict.enacted} "
-                    f"from sources {conflict.source_statutes!r} at source-local "
-                    f"operation sequences {conflict.operation_sequences!r}; "
+                    f"from sources {conflict.source_statutes()!r} at source-local "
+                    f"operation sequences {conflict.operation_sequences()!r}; "
                     "withholding the address because no precedence proof owns "
                     "a winner"
                 ),
                 address=address,
                 source_statute=source_statute,
-                witness_source_statutes=conflict.source_statutes,
+                witness_source_statutes=conflict.source_statutes(),
                 witness_execution_dates=(conflict.effective, conflict.enacted),
                 emit_warnings=False,
             )
@@ -9343,7 +9340,7 @@ def _materialize_pit_ex_captured(
         migration_events=migration_events,
     )
     temporary_expiry_tombstones: tuple[TombstoneRecord, ...] = ()
-    if temporary_expiry_account.complete and temporary_expiry_check.valid:
+    if temporary_expiry_account.complete() and temporary_expiry_check.valid:
         temporary_expiry_tombstones = temporary_expiry_account.to_tombstone_records()
     else:
         if temporary_expiry_check.projectable_row_ids:

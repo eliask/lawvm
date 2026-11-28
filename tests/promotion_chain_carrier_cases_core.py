@@ -122,8 +122,8 @@ def _source_lane() -> SourceLaneSelectionEvidence:
 
 def _witness_record(*, text: str = "hello §1") -> SourceWitnessRecord:
     record = _source_record()
-    manifestation = _source_manifestation(record.source_record_id)
-    unit = _source_unit(manifestation.manifestation_id, record.source_record_id, text=text)
+    manifestation = _source_manifestation(record.source_record_id())
+    unit = _source_unit(manifestation.manifestation_id(), record.source_record_id(), text=text)
     return SourceWitnessRecord(
         source_record=record,
         source_unit=unit,
@@ -257,7 +257,7 @@ def _promotion_fixture():
         candidate_claim_id=claim.candidate_claim_id,
         dry_run_proof_id=proof.dry_run_proof_id,
         policy_id=assessment.policy_id,
-        authority_regime=claim.authority_regime,
+        authority_regime=claim.authority_regime(),
         resolution_status=AdjudicationStatus.SOURCE_PROOF_SUFFICIENT,
         finding_ids=("finding:nonblocking:1",),
         dependency_heads=(dependency,),
@@ -268,7 +268,7 @@ def _promotion_fixture():
         policy_profile_fingerprint=assessment.policy_profile_fingerprint,
         checker_id="checker:promotion:v1",
         code_id="lawvm:test-revision",
-        authority_regime=claim.authority_regime,
+        authority_regime=claim.authority_regime(),
         jurisdiction=claim.jurisdiction,
         source_witness_set=source_witness_set,
         candidate_set=candidate_set,

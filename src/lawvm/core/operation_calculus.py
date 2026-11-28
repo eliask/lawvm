@@ -88,7 +88,7 @@ class OperationIdentityProjectionError(TypeError):
     """Nominal refusal from a typed operation-identity projector."""
 
 
-@dataclass(slots=True, match_args=False)
+@dataclass(slots=True, eq=False, match_args=False)
 class _CanonicalNodeBytesCache:
     """Bounded identity cache for complete canonical IR subtree bytes.
 
@@ -195,7 +195,7 @@ class _CanonicalNodeBytesCache:
         self.encoded_bytes = 0
 
 
-@dataclass(slots=True, match_args=False)
+@dataclass(slots=True, eq=False, match_args=False)
 class StateHeadMemo:
     """Bounded cache for canonical IR state-head projections.
 
@@ -1242,7 +1242,6 @@ class OperationIdentityProjection:
             "replay_authorized": False,
         }
 
-    @property
     def legacy_crosswalk(self) -> OperationIdentityCrosswalk:
         """Return the explicit compatibility crosswalk for this projection."""
 
@@ -2885,7 +2884,6 @@ class OperationOutcome:
 
         return self.operation_identity.effect_id
 
-    @property
     def occurrence_id(self) -> str | None:
         """Convenience view; unresolved occurrences remain ``None``."""
 

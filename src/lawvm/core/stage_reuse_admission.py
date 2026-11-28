@@ -427,7 +427,7 @@ def compare_stage_reuse_dependencies(
         candidate_roots=tuple(
             (role, root)
             for role, root in candidate.identity.dependency_roots
-            if role in request.dependency_schema.required_roles
+            if role in request.dependency_schema.required_roles()
         ),
         missing_roles=tuple(sorted(missing)),
         stale_roles=tuple(sorted(stale)),

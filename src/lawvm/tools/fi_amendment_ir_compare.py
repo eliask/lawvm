@@ -716,7 +716,7 @@ def diff_op_payloads(
             continue
         compared += 1
         eq = text_equivalence(_strip_section_header(xml_text), _strip_section_header(pdf_text))
-        if eq.residual:
+        if eq.residual():
             folds = ",".join(f.value for f in eq.folds) or "none"
             out.append(
                 OpDivergence(

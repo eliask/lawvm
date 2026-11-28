@@ -266,7 +266,7 @@ def finland_corrigendum_overview_evidence_surface(
         "unresolved_unreviewed_count": int(status_counts.get("unresolved_unreviewed") or 0),
         "source_completeness_status_count": 1 if source_completeness_status is not None else 0,
         "source_completeness": (
-            source_completeness_status.counts if source_completeness_status is not None else {}
+            source_completeness_status.counts() if source_completeness_status is not None else {}
         ),
     }
     return EvidenceSurfaceReport(
@@ -815,7 +815,7 @@ def finland_corrigendum_sources_evidence_surface(
         "missing_date_count": missing_date_count,
         "source_completeness_status_count": 1 if source_completeness_status is not None else 0,
         "source_completeness": (
-            source_completeness_status.counts if source_completeness_status is not None else {}
+            source_completeness_status.counts() if source_completeness_status is not None else {}
         ),
         "source_bundle_assertion_count": int(source_bundle_summary.get("assertion_count") or 0),
         "source_bundle_admission_count": int(source_bundle_summary.get("admission_count") or 0),

@@ -64,7 +64,7 @@ def test_coverage_is_exact_char_partition() -> None:
     # clean gate below is has_blocking_residual.
     assert coverage.benign == 0
     assert coverage.violation == 0
-    assert not coverage.is_clean
+    assert not coverage.is_clean()
     assert coverage.owned + coverage.residual == coverage.total
 
 
@@ -85,12 +85,12 @@ def test_residuals_are_benign_whitespace_non_blocking() -> None:
     # the residual chars reconcile with the coverage residual count.
     assert residual_chars == stage.coverage.residual
     # benign whitespace must NOT forbid a clean claim.
-    assert not stage.has_blocking_residual
+    assert not stage.has_blocking_residual()
 
 
 def test_evidence_carries_typed_source_witness_over_body_hash() -> None:
     stage = build_surface_bundle_staged(_XML, _STATUTE_ID)
-    assert not stage.evidence.is_empty
+    assert not stage.evidence.is_empty()
     (witness,) = stage.evidence.witnesses
     assert isinstance(witness, SourceWitness)
     assert witness.source_role == "statute_body_source"
@@ -103,7 +103,7 @@ def test_evidence_carries_typed_source_witness_over_body_hash() -> None:
 
 def test_authority_is_neutral_firewall() -> None:
     stage = build_surface_bundle_staged(_XML, _STATUTE_ID)
-    assert stage.authority.is_neutral
+    assert stage.authority.is_neutral()
     assert stage.authority.effect_execution_authorization is False
     assert stage.findings == ()
 

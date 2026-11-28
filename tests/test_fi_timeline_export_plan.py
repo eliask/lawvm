@@ -3561,7 +3561,7 @@ def _post_repeal_item_shift_fixture() -> _PostRepealItemShiftFixture:
         },
         divergence_kind=DivergenceKind.EXACT_MATCH,
     )
-    paths = receipt.declared_footprint
+    paths = receipt.declared_footprint()
     audit = ObservedWriteAudit(
         op_id=op.op_id,
         observed_changed_paths=paths,
@@ -8568,7 +8568,7 @@ def _absent_source_renumber_evidence(
     audit = ObservedWriteAudit(
         op_id=receipt.op_id,
         observed_changed_paths=(source_path[:-1],),
-        receipt_declared_paths=receipt.declared_footprint,
+        receipt_declared_paths=receipt.declared_footprint(),
         undeclared_paths=(),
         unobserved_declared_paths=(),
         matched_rule_ids=(recovery_rule, migration_rule),
@@ -8746,7 +8746,7 @@ def test_landed_migration_export_requires_one_exact_typed_event() -> None:
     qualified_parent_audit = dc_replace(
         landed_audit,
         observed_changed_paths=(source_path[:-1],),
-        receipt_declared_paths=landed_receipt.declared_footprint,
+        receipt_declared_paths=landed_receipt.declared_footprint(),
         undeclared_paths=(),
         unobserved_declared_paths=(),
         audit_status="qualified",

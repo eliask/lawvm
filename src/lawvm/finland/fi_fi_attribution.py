@@ -2672,7 +2672,7 @@ def _source_anchored_receipt_join(
             for path in (
                 receipt.bound_target_path,
                 receipt.landed_primary_path,
-                *receipt.declared_footprint,
+                *receipt.declared_footprint(),
             )
             if path is not None
         )
@@ -2980,7 +2980,7 @@ def build_fi_fi_replay_evidence(
             )
         if not projection.qualified or projection.record is None:
             continue
-        manifestation_id = projection.record.manifestation.manifestation_id
+        manifestation_id = projection.record.manifestation.manifestation_id()
         if manifestation_id:
             source_manifestations.setdefault(projection.source_statute, set()).add(
                 manifestation_id
@@ -3037,11 +3037,11 @@ def build_fi_fi_replay_evidence(
             for candidate in (
                 receipt.bound_target_path,
                 receipt.landed_primary_path,
-                *receipt.declared_footprint,
+                *receipt.declared_footprint(),
             ):
                 if candidate:
                     target_paths.append(tuple(candidate))
-            receipt_rule_ids.extend(receipt.named_rule_ids)
+            receipt_rule_ids.extend(receipt.named_rule_ids())
         unique_paths = tuple(dict.fromkeys(sorted(target_paths)))
         action = operation.action.value
         primary_path = tuple(operation.target.path)
@@ -5538,8 +5538,8 @@ def _build_fi_fi_statute_result(
                 "effective": conflict.effective,
                 "enacted": conflict.enacted,
                 "variant_kind": conflict.variant_kind,
-                "source_statutes": list(conflict.source_statutes),
-                "operation_sequences": list(conflict.operation_sequences),
+                "source_statutes": list(conflict.source_statutes()),
+                "operation_sequences": list(conflict.operation_sequences()),
             }
             for conflict in exc.conflicts
         ]

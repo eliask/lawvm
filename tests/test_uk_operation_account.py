@@ -605,7 +605,7 @@ def test_top_level_schedule_repeal_accounts_for_normalized_physical_label() -> N
     )
     assert terminal.changed_paths == ((("lawvm_root", "supplements"),),)
     assert terminal.write_receipt.removed_paths == terminal.changed_paths
-    assert terminal.write_receipt.declared_footprint == terminal.changed_paths
+    assert terminal.write_receipt.declared_footprint() == terminal.changed_paths
     assert terminal.write_receipt.replaced_paths == ()
 
 
@@ -643,7 +643,7 @@ def test_body_crossheading_p1group_insert_recovery_is_reachable() -> None:
     receipt = terminals[0].write_receipt
     assert receipt is not None
     assert receipt.recovery_rule_ids == ("uk_replay_target_physical_path_bound",)
-    assert receipt.declared_footprint == terminals[0].changed_paths
+    assert receipt.declared_footprint() == terminals[0].changed_paths
 
 
 def test_body_crossheading_p1group_recovery_rejects_wrong_shape_or_target() -> None:
@@ -695,10 +695,10 @@ def test_schedule_root_insert_recovery_is_reachable() -> None:
     receipt = terminals[0].write_receipt
     assert receipt is not None
     assert receipt.recovery_rule_ids == ("uk_replay_target_physical_path_bound",)
-    assert receipt.declared_footprint == terminals[0].changed_paths
+    assert receipt.declared_footprint() == terminals[0].changed_paths
     assert any(
         path[-1] == ("schedule", "SCHEDULE 1")
-        for path in receipt.declared_footprint
+        for path in receipt.declared_footprint()
     )
 
 
@@ -805,7 +805,7 @@ def test_terminal_account_rejects_foreign_root_chain_and_changed_footprint() -> 
     assert "uk_apply_terminal_account_root_chain_mismatch:1" in account.violations
     # A matching bound path does not excuse an unlisted sibling. Prefix
     # overlap with one declared path is not the observed tuple.
-    assert first.write_receipt.declared_footprint == first.changed_paths
+    assert first.write_receipt.declared_footprint() == first.changed_paths
     sibling = (
         *first.changed_paths,
         (("lawvm_root", "body"), ("section", "9")),

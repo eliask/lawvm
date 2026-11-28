@@ -69,7 +69,7 @@ def _fixture():
         ContextKind.ARTIFACT,
         (
             ContextBinding("subject_root", _root("subject")),
-            ContextBinding("claim_surface_manifest_root", manifest.manifest_root),
+            ContextBinding("claim_surface_manifest_root", manifest.manifest_root()),
             ContextBinding("public_schema_registry_root", registry.registry_root),
             ContextBinding("public_schema_descriptor_root", descriptor.descriptor_root),
         ),
@@ -83,12 +83,12 @@ def _fixture():
         policy_id="lawvm.test.integration-policy:v1",
         trusted_evaluators=(evaluator,),
         rule_set_root=_root("rules"),
-        claim_surface_manifest_root=manifest.manifest_root,
+        claim_surface_manifest_root=manifest.manifest_root(),
     )
     rule = PublicClaimRule(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=manifest.claims[0].claim_id,
-        claim_body_hash=manifest.claims[0].claim_body_hash,
+        claim_body_hash=manifest.claims[0].claim_body_hash(),
         required_atoms=(AtomicClaimKind.ARTIFACT_INTEGRITY,),
         required_context_bindings=("public_schema_descriptor_root",),
     )
@@ -99,7 +99,7 @@ def _fixture():
     )
     evaluation = evaluate_claim(manifest, context, policy, rule, (result,))
     report = PublicClaimEvaluationReport(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         context_id=context.context_id,
         policy_root=policy.policy_root,
         rows=(evaluation,),
@@ -218,7 +218,7 @@ def test_real_projection_consumer_retains_schema_owner_frontier() -> None:
     )
 
     assert qualification.status is PublicSchemaQualificationStatus.BLOCKED_OWNER_FRONTIER
-    assert qualification.qualified is False
+    assert qualification.qualified() is False
     assert qualification.rebuilt_projection_root == projection.projection_root
     assert qualification.has_code(SurfaceResidualCode.SCHEMA_OWNER_RATIFICATION_MISSING)
     assert qualification.has_code(SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISSING)
@@ -226,7 +226,7 @@ def test_real_projection_consumer_retains_schema_owner_frontier() -> None:
     assert qualification.authorizes_mutation is False
     assert qualification.replay_authorized is False
     assert qualification.grants_execution_permit is False
-    assert qualification.schema_freeze is False
+    assert qualification.schema_freeze() is False
 
 
 def test_crosswalk_is_checked_but_does_not_ratify_schema() -> None:
@@ -261,7 +261,7 @@ def test_crosswalk_is_checked_but_does_not_ratify_schema() -> None:
     assert qualification.crosswalk_root == crosswalk.crosswalk_root
     assert qualification.has_code(SurfaceResidualCode.SCHEMA_OWNER_RATIFICATION_MISSING)
     assert not qualification.has_code(SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISSING)
-    assert qualification.schema_freeze is False
+    assert qualification.schema_freeze() is False
 
 
 def test_crosswalk_descriptor_root_is_bound_to_registered_projection_schema() -> None:
@@ -293,8 +293,8 @@ def test_crosswalk_descriptor_root_is_bound_to_registered_projection_schema() ->
     )
 
     assert qualification.has_code(SurfaceResidualCode.SCHEMA_CONSUMER_CROSSWALK_MISMATCH)
-    assert qualification.qualified is False
-    assert qualification.schema_freeze is False
+    assert qualification.qualified() is False
+    assert qualification.schema_freeze() is False
 
 
 def test_schema_audit_retains_missing_rebuild_evidence() -> None:
@@ -353,12 +353,12 @@ def test_schema_audit_rederives_descriptor_and_registry_roots() -> None:
     )
 
     assert qualification.status is PublicSchemaQualificationStatus.BLOCKED_OWNER_FRONTIER
-    assert qualification.qualified is False
+    assert qualification.qualified() is False
     assert qualification.has_code(SurfaceResidualCode.SCHEMA_DESCRIPTOR_ROOT_MISMATCH)
     assert qualification.has_code(SurfaceResidualCode.SCHEMA_REGISTRY_ROOT_MISMATCH)
     assert qualification.authorizes_mutation is False
     assert qualification.replay_authorized is False
-    assert qualification.schema_freeze is False
+    assert qualification.schema_freeze() is False
 
 
 def test_report_rebuild_detects_mutated_committed_root() -> None:
@@ -366,7 +366,7 @@ def test_report_rebuild_detects_mutated_committed_root() -> None:
     tampered = replace(report)
     object.__setattr__(tampered, "report_root", _root("tampered-report"))
     rebuilt = rebuild_public_claim_evaluation_report(tampered)
-    assert not rebuilt.valid
+    assert not rebuilt.valid()
     assert any(item.code.value == "report_root_mismatch" for item in rebuilt.issues)
 
 
@@ -389,7 +389,7 @@ def test_lifecycle_bounded_query_reports_applied_head_and_unknown_subject() -> N
     assert query.status is not None
     assert query.status.status is PublicClaimLifecycleStatus.ACTIVE
     assert query.projection.head_sequence == 0
-    assert query.valid
+    assert query.valid()
 
     unknown = query_lifecycle_status(
         (evaluation,),
@@ -397,7 +397,7 @@ def test_lifecycle_bounded_query_reports_applied_head_and_unknown_subject() -> N
         evaluation_id=_root("unknown-evaluation"),
     )
     assert unknown.status is None
-    assert not unknown.valid
+    assert not unknown.valid()
 
 
 def test_lifecycle_rebuild_detects_persisted_root_mutation() -> None:
@@ -407,5 +407,5 @@ def test_lifecycle_rebuild_detects_persisted_root_mutation() -> None:
     tampered = replace(ledger)
     object.__setattr__(tampered, "ledger_root", _root("tampered-ledger"))
     rebuilt = rebuild_lifecycle_ledger(tampered)
-    assert not rebuilt.valid
+    assert not rebuilt.valid()
     assert any(item.code.value == "ledger_root_mismatch" for item in rebuilt.residuals)

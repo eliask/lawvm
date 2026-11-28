@@ -81,16 +81,16 @@ def test_authority_is_firewalled_and_admission_carried(corpus: CorpusStore) -> N
     staged = corpus.read_source_staged(sid)
     assert type(staged.value) is SourceReadProduced
     # Firewall: source footing is never replay authority.
-    assert staged.authority.effect_execution_authorization is False
-    admission = staged.authority.source_admission
+    assert staged.authority().effect_execution_authorization is False
+    admission = staged.authority().source_admission
     assert admission is not None
     assert admission.admitted is True
     assert admission.admission_status == "source_bundle_admitted"
     # Coverage: one requested source unit has exactly one terminal.
-    assert staged.coverage.is_partition()
-    assert staged.coverage.unit == "source_request"
-    assert staged.coverage.total == 1
-    assert staged.coverage.owned == 1
+    assert staged.coverage().is_partition()
+    assert staged.coverage().unit == "source_request"
+    assert staged.coverage().total == 1
+    assert staged.coverage().owned == 1
     assert staged.residuals == ()
 
 
@@ -99,8 +99,8 @@ def test_absent_read_returns_typed_terminal(corpus: CorpusStore) -> None:
     staged = corpus.read_source_staged("9999/99999")
     assert type(staged.value) is SourceReadUnavailable
     assert staged.value.disposition is SourceReadDisposition.SOURCE_NOT_PRESENT
-    assert staged.coverage.total == 1
-    assert staged.coverage.owned == 1
+    assert staged.coverage().total == 1
+    assert staged.coverage().owned == 1
 
 
 def test_empty_bytes_are_produced_not_treated_as_absent() -> None:
@@ -115,7 +115,7 @@ def test_empty_bytes_are_produced_not_treated_as_absent() -> None:
     assert type(staged.value) is SourceReadProduced
     assert staged.value.data == b""
     assert store.read_source("2099/1") == b""
-    assert staged.coverage.owned == 1
+    assert staged.coverage().owned == 1
 
 
 def test_provider_read_failure_is_a_closed_unavailable_terminal() -> None:
@@ -130,8 +130,8 @@ def test_provider_read_failure_is_a_closed_unavailable_terminal() -> None:
     assert type(staged.value) is SourceReadUnavailable
     assert staged.value.disposition is SourceReadDisposition.PROVIDER_READ_FAILURE
     assert "synthetic archive I/O failure" in staged.value.reason
-    assert staged.coverage.total == 1
-    assert staged.coverage.owned == 1
+    assert staged.coverage().total == 1
+    assert staged.coverage().owned == 1
 
 
 @_corpus_skip
@@ -313,7 +313,7 @@ class _DivergentWitnessStore(CorpusStore):
                     digest=witness.digest.digest,
                 ),
             )
-            admission = staged.authority.source_admission
+            admission = staged.authority().source_admission
             assert admission is not None
             forged_admission = replace(
                 admission,
@@ -337,7 +337,7 @@ class _DivergentWitnessStore(CorpusStore):
                 claim=forged_claim,
                 account=replace(
                     staged.account,
-                    request_population_id=forged_claim.request_population_id,
+                    request_population_id=forged_claim.request_population_id(),
                 ),
             )
 

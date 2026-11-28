@@ -110,7 +110,7 @@ def test_apply_eu_ops_conserved_partitions_accepted_and_skipped() -> None:
 
     assert isinstance(result, EUApplyResult)
     assert isinstance(result.filter_result, FilterResult)
-    assert result.conservation_report.is_conserved
+    assert result.conservation_report.is_conserved()
     assert result.conservation_report.input_count == len(ops)
     # The returned statute IS the replayed IRStatute — §1's children were
     # replaced; §2's op was skipped (payload missing).
@@ -1022,7 +1022,7 @@ def test_apply_eu_ops_conserved_emit_receipts_writes_receipt_for_supported_actio
     # True via the equality short-circuit without a named migration rule.
     assert receipt.bound_target_path == (("section", "1"),)
     assert receipt.landed_primary_path == (("section", "1"),)
-    assert receipt.divergence_explained is True
+    assert receipt.divergence_explained() is True
     # Negative case for the migration_rule_ids stamp: REPLACE is NOT a
     # RENUMBER, so no migration_rule_id applies — bound==landed already.
     assert receipt.migration_rule_ids == ()
@@ -1152,7 +1152,7 @@ def test_eu_emit_one_op_receipt_stamps_eu_renumber_relabel_for_renumber_op() -> 
     )
     assert receipt.recovery_rule_ids == ()
     assert receipt.fallback_rule_ids == ()
-    assert receipt.divergence_explained is True, (
+    assert receipt.divergence_explained() is True, (
         "RENUMBER receipt with bound != landed should have divergence_explained=True "
         "via the migration_rule_ids stamp — the §4 receipt-contract property."
     )
@@ -1207,7 +1207,7 @@ def test_eu_emit_one_op_receipt_carries_empty_migration_rule_ids_for_replace() -
     assert receipt.bound_target_path == (("section", "1"),)
     assert receipt.landed_primary_path == (("section", "1"),)
     assert receipt.migration_rule_ids == (), receipt.migration_rule_ids
-    assert receipt.divergence_explained is True  # via equality short-circuit
+    assert receipt.divergence_explained() is True  # via equality short-circuit
     # The REPLACE footprint lands in replaced_paths.
     assert receipt.replaced_paths, receipt.replaced_paths
     assert receipt.renumbered_paths == ()

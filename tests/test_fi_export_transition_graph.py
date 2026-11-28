@@ -409,7 +409,9 @@ def patched_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     ) -> etg.ReplayBundle:
         return bundle
 
-    def fake_materialize(_bundle: etg.ReplayBundle, as_of: str) -> IRNode:
+    def fake_materialize(
+        _bundle: etg.ReplayBundle, as_of: str, _cache: etg.ReplayMaterializationCache
+    ) -> IRNode:
         return _TREES_BY_DATE[as_of]
 
     class _FakeCorpus:
@@ -445,7 +447,9 @@ def patched_same_day_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     ) -> etg.ReplayBundle:
         return bundle
 
-    def fake_materialize(_bundle: etg.ReplayBundle, as_of: str) -> IRNode:
+    def fake_materialize(
+        _bundle: etg.ReplayBundle, as_of: str, _cache: etg.ReplayMaterializationCache
+    ) -> IRNode:
         return trees[as_of]
 
     class _FakeCorpus:
@@ -529,7 +533,9 @@ def _patch_deep_engine(monkeypatch: pytest.MonkeyPatch, trees: dict[str, IRNode]
     ) -> etg.ReplayBundle:
         return bundle
 
-    def fake_materialize(_bundle: etg.ReplayBundle, as_of: str) -> IRNode:
+    def fake_materialize(
+        _bundle: etg.ReplayBundle, as_of: str, _cache: etg.ReplayMaterializationCache
+    ) -> IRNode:
         return trees[as_of]
 
     class _FakeCorpus:
@@ -832,7 +838,7 @@ def test_export_preserves_duplicate_labels_across_unlabeled_wrappers(
     monkeypatch.setattr(
         etg,
         "materialize_oracle_tree",
-        lambda _bundle, _as_of: duplicate_tree,
+        lambda _bundle, _as_of, _cache: duplicate_tree,
     )
 
     out = tmp_path / "duplicate-labels.db"
@@ -939,7 +945,9 @@ def test_export_accepts_non_fi_profile_and_runtime_hooks(
     ) -> etg.ReplayBundle:
         return bundle
 
-    def tree_materializer(_bundle: etg.ReplayBundle, as_of: str) -> IRNode:
+    def tree_materializer(
+        _bundle: etg.ReplayBundle, as_of: str, _cache: etg.ReplayMaterializationCache
+    ) -> IRNode:
         return _TREES_BY_DATE[as_of]
 
     out = tmp_path / "non_fi_runtime.db"
@@ -994,7 +1002,9 @@ def test_export_non_fi_interlink_provider_does_not_require_corpus(
     ) -> etg.ReplayBundle:
         return bundle
 
-    def tree_materializer(_bundle: etg.ReplayBundle, as_of: str) -> IRNode:
+    def tree_materializer(
+        _bundle: etg.ReplayBundle, as_of: str, _cache: etg.ReplayMaterializationCache
+    ) -> IRNode:
         return _TREES_BY_DATE[as_of]
 
     def project_interlinks(statute_id: str, corpus: object | None) -> list[etg.LawvmInterlinkRow]:
@@ -1002,7 +1012,9 @@ def test_export_non_fi_interlink_provider_does_not_require_corpus(
         assert corpus is None
         return [row]
 
-    def resolve_target(target_ref: Any, context: Any) -> LawvmInterlinkTargetRow:
+    def resolve_target(
+        target_ref: Any, context: Any, _preview_cache: Any
+    ) -> LawvmInterlinkTargetRow:
         assert context.source_statute_id == "zz:act-1"
         assert context.corpus is None
         return LawvmInterlinkTargetRow(
@@ -1194,6 +1206,51 @@ def test_surface_text_placer_known_locator_index_matches_default_index() -> None
     assert [(date, segment.address, start) for date, segment, start in known] == [
         ("2010-01-01", "part:1/chapter:2/section:3/subsection:4", 0),
         ("2015-01-01", "part:1/chapter:2/section:3/subsection:4", 0),
+    ]
+
+
+def _placer_segments() -> dict[str, list[etg.RenderedTextSegment]]:
+    return {
+        "2010-01-01": [
+            etg.RenderedTextSegment(
+                date="2010-01-01",
+                address="part:1/chapter:2/section:3",
+                segment_index=0,
+                text="alpha beta",
+            ),
+            etg.RenderedTextSegment(
+                date="2010-01-01",
+                address="part:1/chapter:2/section:5",
+                segment_index=1,
+                text="beta alpha beta",
+            ),
+        ],
+    }
+
+
+def test_surface_text_placer_cold_warm_parity() -> None:
+    """A warm placement equals the cold one and a fresh placer's answer."""
+    placer = SurfaceTextSpanPlacer(_placer_segments())
+    cold = placer.place("beta", "section:5")
+    warm = placer.place("beta", "section:5")
+    fresh = SurfaceTextSpanPlacer(_placer_segments()).place("beta", "section:5")
+    assert cold == warm == fresh
+    assert [(segment.address, start) for _date, segment, start in warm] == [
+        ("part:1/chapter:2/section:5", 0),
+    ]
+
+
+def test_surface_text_placer_changed_key_recomputes() -> None:
+    """Changed premise: another locator or surface never reuses a warm entry."""
+    placer = SurfaceTextSpanPlacer(_placer_segments())
+    warmed = placer.place("beta", "section:5")
+    other_locator = placer.place("beta", "section:3")
+    other_surface = placer.place("alpha", "section:5")
+    fresh = SurfaceTextSpanPlacer(_placer_segments())
+    assert other_locator == fresh.place("beta", "section:3") != warmed
+    assert other_surface == fresh.place("alpha", "section:5") != warmed
+    assert [(segment.address, start) for _date, segment, start in other_locator] == [
+        ("part:1/chapter:2/section:3", 6),
     ]
 
 

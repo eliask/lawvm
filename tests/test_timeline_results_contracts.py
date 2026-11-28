@@ -167,7 +167,7 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
     assert with_plan.preexecution_observation.base_seed_account is with_plan.base_seed_account
     assert with_plan.preexecution_observation.footprint_status == "not_computed"
     assert with_plan.preexecution_observation.replay_authorized is False
-    assert with_plan.preexecution_observation.observation_root.startswith("sha256:")
+    assert with_plan.preexecution_observation.observation_root().startswith("sha256:")
     assert "base_seed_account" not in with_plan.to_wire_artifact().payload
     assert "preexecution_observation" not in with_plan.to_wire_artifact().payload
     assert without_plan.base_seed_account is None
@@ -193,16 +193,16 @@ def test_timeline_plan_observation_is_typed_and_noninterfering() -> None:
     assert applicability_by_dimension["territory"].includes == ("FI",)
     assert applicability_by_dimension["authority"].includes == ("pilot",)
     assert plan.operations[0].unsupported_applicability_dimensions == ("authority",)
-    assert plan.operations[0].authority_context.is_enacted_default
+    assert plan.operations[0].authority_context.is_enacted_default()
     assert plan.events[0].event_id == "event-1"
     assert plan.events[0].selected is True
     assert plan.selected_operation_order == (plan.operations[0].reference,)
-    assert plan.observation_root.startswith("sha256:")
-    assert plan.to_wire()["observation_root"] == plan.observation_root
+    assert plan.observation_root().startswith("sha256:")
+    assert plan.to_wire()["observation_root"] == plan.observation_root()
     assert plan.issue_count == len(plan.issues) == 0
     assert plan.input_residuals == ()
     assert with_plan_again.timeline_plan is not None
-    assert with_plan_again.timeline_plan.observation_root == plan.observation_root
+    assert with_plan_again.timeline_plan.observation_root() == plan.observation_root()
 
     durable_artifact = with_plan.to_wire_artifact()
     assert "timeline_plan" not in durable_artifact.payload
@@ -243,7 +243,7 @@ def test_complete_history_input_account_is_always_live_and_projects_legacy_byte_
     assert baseline_complete_account is not None
     assert complete_account.legacy_input_account is legacy_account
     assert complete_account.contribution_count == 0
-    assert complete_account.complete == legacy_account.complete
+    assert complete_account.complete() == legacy_account.complete()
     assert complete_account.account_root.startswith("sha256:")
     # The complete root uses a distinct hash domain from the legacy account
     # root it wraps, even though both project empty populations
@@ -272,11 +272,11 @@ def test_contribution_policy_admits_only_registered_policies() -> None:
 
     empty = TimelineContributionPolicy()
     assert empty.policy_id == _TIMELINE_CONTRIBUTION_POLICY_EMPTY
-    assert empty.policy_root.startswith("sha256:")
+    assert empty.policy_root().startswith("sha256:")
 
     checked = TimelineContributionPolicy(policy_id=_TIMELINE_CONTRIBUTION_POLICY_CHECKED)
     assert checked.policy_id == _TIMELINE_CONTRIBUTION_POLICY_CHECKED
-    assert checked.policy_root != empty.policy_root
+    assert checked.policy_root() != empty.policy_root()
 
     with pytest.raises(ValueError, match="not a registered"):
         TimelineContributionPolicy(policy_id="timeline.contribution_policy.internal.enabling")
@@ -607,18 +607,18 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert executed.deltas[0].version.content is not None
     assert executed.deltas[0].version.content.text == "new"
     assert type(index_account) is TimelineVersionIndexAccount
-    assert index_account.indexes_versions is True
-    assert index_account.executes_versions is False
+    assert index_account.indexes_versions() is True
+    assert index_account.executes_versions() is False
     assert index_account.authorizes_mutation is False
-    assert index_account.binds_targets is False
-    assert index_account.seeds_versions is False
+    assert index_account.binds_targets() is False
+    assert index_account.seeds_versions() is False
     indexed = index_account.operation_items[0]
     assert indexed.disposition is TimelineVersionIndexDisposition.INDEXED
     assert indexed.address == address
     assert indexed.version is executed.deltas[0].version
     assert indexed.snapshot_ownership is not None
     assert indexed.snapshot_ownership is not TimelineSnapshotOwnership.UNRESOLVED
-    assert index_account.names_snapshot_ownership is True
+    assert index_account.names_snapshot_ownership() is True
     assert any(version == indexed.version for version in result.timelines[address].versions)
     assert all(version is not indexed.version for version in result.timelines[address].versions)
     content = result.timelines[address].versions[-1].content
@@ -4168,14 +4168,15 @@ def test_timeline_observer_failure_is_unavailable_without_mutating_timelines() -
     ordinary = compile_timelines(base, [operation], issue_sink=[])
 
     assert dict(owned.finish_bundle.timelines) == ordinary
-    assert owned.prewrite_plan.input_account_root.startswith("sha256:")
-    assert owned.prewrite_plan.input_account_root != "not-a-root"
+    assert owned.prewrite_plan().input_account_root.startswith("sha256:")
+    assert owned.prewrite_plan().input_account_root != "not-a-root"
     assert owned.plan_observation is None
-    assert len(owned.prewrite_plan.operation_members) == len(owned.execution_account.original_operations)
-    assert owned.prewrite_plan.operation_members[0].selection_row is not None
-    assert owned.prewrite_plan.operation_members[0].selection_row.operation is operation
-    assert owned.prewrite_plan.selected_operation_order
-    assert owned.prewrite_plan.selected_operation_order[0].occurrence_index == 0
+    assert len(owned.prewrite_plan().operation_members) == len(owned.execution_account.original_operations)
+    first_selection_row = owned.prewrite_plan().operation_members[0].selection_row
+    assert first_selection_row is not None
+    assert first_selection_row.operation is operation
+    assert owned.prewrite_plan().selected_operation_order
+    assert owned.prewrite_plan().selected_operation_order[0].occurrence_index == 0
     rejected = cast(Any, compile_timelines_ex)
     with pytest.raises(TypeError):
         rejected(base, [operation], complete_history_input_account_out=[])
@@ -4263,7 +4264,7 @@ def test_timeline_plan_retains_input_account_residuals() -> None:
     assert plan.input_residuals[0].blocking is True
     assert plan.input_residuals[0].detail
     assert result.input_account is not None
-    assert not result.input_account.complete
+    assert not result.input_account.complete()
     assert result.base_seed_account is not None
     assert result.base_seed_account.seed_status == "degraded"
     assert [residual.code for residual in result.base_seed_account.residuals] == [
@@ -4288,7 +4289,7 @@ def test_timeline_input_account_closes_enacted_date_and_label_policy_pair() -> N
     assert rooted.input_account is not None
     assert rooted.input_account.base_enacted_date == "2023-06-01"
     assert rooted.input_account.label_normalization_policy_id == "test.labels.v1"
-    assert rooted.input_account.complete
+    assert rooted.input_account.complete()
     promotion_subject = "test/input-account-regression|overlay|section|1"
     promotion = ExecutionAuthorization(
         assessment_verdict=AssessmentVerdict.SATISFIED,
@@ -4306,7 +4307,7 @@ def test_timeline_input_account_closes_enacted_date_and_label_policy_pair() -> N
     )
     assert authorized.input_account is not None
     assert authorized.input_account.authorization_count == 1
-    assert authorized.input_account.complete
+    assert authorized.input_account.complete()
     assert authorized.input_account.authorization_root != rooted.input_account.authorization_root
     plain = compile_timelines(
         base,

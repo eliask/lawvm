@@ -127,8 +127,8 @@ def operation_overlay_for_unit(unit: UnitRecord) -> OperationReferenceExact | No
         payload_present=payload_present,
         payload_equivalence_id=equivalence_id,
         operation_materiality_id=f"lawvm.operation_tuple_equality.v1|{equivalence_id}",
-        source_lineage_id=SOURCE_SHARED_PARSER_LINEAGE.lineage_id,
-        reference_lineage_id=INDEPENDENT_AKN_LINEAGE.lineage_id,
+        source_lineage_id=SOURCE_SHARED_PARSER_LINEAGE.lineage_id(),
+        reference_lineage_id=INDEPENDENT_AKN_LINEAGE.lineage_id(),
         reference_id=disposition.reference_id,
         claim_id=_claim_id(
             unit_id=unit.unit_id,

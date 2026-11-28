@@ -579,7 +579,7 @@ def _observation_account_projection(
         "effect_id": identity.effect_id,
         "occurrence_id": identity.occurrence_id,
         "outcome": outcome.to_projection(),
-        "declared_paths": _path_projection(declared.all_paths),
+        "declared_paths": _path_projection(declared.all_paths()),
         "expected_paths": _path_projection(declared.expected_paths),
         "observed_paths": _path_projection(observed.changed_paths),
         "receipt_paths": (
@@ -604,7 +604,7 @@ def _independent_account_projection(account: NeutralTransitionAccount) -> dict[s
         "effect_id": account.identity.effect_id,
         "occurrence_id": account.identity.occurrence_id,
         "outcome": account.outcome.to_projection(),
-        "declared_paths": _path_projection(account.declared_footprint.all_paths),
+        "declared_paths": _path_projection(account.declared_footprint.all_paths()),
         "expected_paths": _path_projection(account.declared_footprint.expected_paths),
         "observed_paths": _path_projection(account.observed_footprint.changed_paths),
         "receipt_paths": (
@@ -628,7 +628,7 @@ def _independent_account_projection(account: NeutralTransitionAccount) -> dict[s
 
 
 def _check_footprint(account: NeutralTransitionAccount) -> tuple[OperationAccountCheckResidual, ...]:
-    declared = account.declared_footprint.all_paths
+    declared = account.declared_footprint.all_paths()
     observed = account.observed_footprint.changed_paths
     expected = account.declared_footprint.expected_paths
     unexplained = tuple(path for path in observed if not path_has_prefix(path, declared))
@@ -770,7 +770,7 @@ def check_operation_observations(
     unexplained = tuple(
         path
         for path in observed.changed_paths
-        if not path_has_prefix(path, declared.all_paths)
+        if not path_has_prefix(path, declared.all_paths())
     )
     unobserved = tuple(
         path

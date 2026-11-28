@@ -26,11 +26,11 @@ def _pilot() -> FiOccurrenceScope:
     assert staged is not None
     assert isinstance(staged.value, SourceReadProduced)
     assert staged.evidence.witnesses
-    assert staged.authority.source_admission is not None
+    assert staged.authority().source_admission is not None
     result = build_fi_2000_1021_occurrence_scope(
         staged.value.data,
         staged_source_witness=staged.evidence.witnesses[0],
-        source_admission=staged.authority.source_admission,
+        source_admission=staged.authority().source_admission,
     )
     assert type(result) is FiOccurrenceScope
     return result
@@ -57,7 +57,7 @@ def test_occurrence_identity_is_only_source_unit_span_and_text_kind() -> None:
     pilot = _pilot()
     occurrence = pilot.binding.occurrence
     assert occurrence.to_canonical_dict() == {
-        "source_unit_id": pilot.source_unit.source_unit_id,
+        "source_unit_id": pilot.source_unit.source_unit_id(),
         "instruction_unit_kind": "text_instruction_container",
         "coordinate": {
             "coordinate_kind": "unicode_codepoint_span",
@@ -83,7 +83,7 @@ def test_span_is_nonempty_half_open_unicode_coordinate() -> None:
 
 def test_clean_account_is_still_explicitly_non_authorizing() -> None:
     result = _pilot().scope_validation
-    assert result.supplied_populations_reconciled
+    assert result.supplied_populations_reconciled()
     assert not result.authorizes_mutation
     assert not result.grants_execution_permit
     assert not result.effect_execution_authorization
@@ -99,7 +99,7 @@ def test_declared_shortfall_is_owned() -> None:
         occurrences=(),
     )
     result = _validate(pilot, observed=observed, bindings=())
-    assert not result.supplied_populations_reconciled
+    assert not result.supplied_populations_reconciled()
     assert result.shortfall_occurrence_ids == (pilot.binding.occurrence.occurrence_id,)
     assert any(issue.code == "source_occurrence_shortfall" for issue in result.issues)
 
@@ -113,7 +113,7 @@ def test_observed_surplus_is_owned() -> None:
         occurrences=(),
     )
     result = _validate(pilot, declared=declared)
-    assert not result.supplied_populations_reconciled
+    assert not result.supplied_populations_reconciled()
     assert result.surplus_occurrence_ids == (pilot.binding.occurrence.occurrence_id,)
     assert any(issue.code == "source_occurrence_surplus" for issue in result.issues)
 
@@ -127,7 +127,7 @@ def test_duplicate_observation_is_not_deduplicated_silently() -> None:
         occurrences=(occurrence, occurrence),
     )
     result = _validate(pilot, observed=observed)
-    assert not result.supplied_populations_reconciled
+    assert not result.supplied_populations_reconciled()
     assert any(issue.code == "observed_occurrence_duplicate" for issue in result.issues)
 
 
@@ -142,7 +142,7 @@ def test_missing_and_duplicate_bindings_are_owned() -> None:
 def test_out_of_bounds_span_is_a_semantic_issue_not_a_silent_clip() -> None:
     pilot = _pilot()
     occurrence = TextSourceInstructionOccurrence(
-        source_unit_id=pilot.source_unit.source_unit_id,
+        source_unit_id=pilot.source_unit.source_unit_id(),
         span=SourceUnitCharSpan(0, len(pilot.source_unit.canonical_text) + 1),
     )
     declared = DeclaredTextInstructionPopulation(
@@ -158,7 +158,7 @@ def test_out_of_bounds_span_is_a_semantic_issue_not_a_silent_clip() -> None:
     )
     binding = TextInstructionOccurrenceSourceBinding(
         occurrence=occurrence,
-        source_bundle_version_id=pilot.source_bundle_version.source_bundle_version_id,
+        source_bundle_version_id=pilot.source_bundle_version.source_bundle_version_id(),
         source_witness_record_leaf_hash=pilot.source_witness_record.record_leaf_hash,
         canonical_text_hash=canonical_text_hash(pilot.source_unit.canonical_text),
         extraction_rule_id="test_extraction",
@@ -209,7 +209,7 @@ def test_declared_expected_cardinality_blocks_symmetric_omission() -> None:
         occurrences=(),
     )
     result = _validate(pilot, declared=declared, observed=observed, bindings=())
-    assert not result.supplied_populations_reconciled
+    assert not result.supplied_populations_reconciled()
     assert any(
         issue.code == "declared_population_cardinality_mismatch"
         for issue in result.issues
@@ -220,10 +220,9 @@ def test_nested_source_unit_subclass_cannot_forge_witness_projection() -> None:
     pilot = _pilot()
 
     class EvilSourceUnit(SourceUnit):
-        honest_id = pilot.source_unit.source_unit_id
+        honest_id = pilot.source_unit.source_unit_id()
         honest_projection = pilot.source_unit.to_canonical_dict()
 
-        @property
         def source_unit_id(self) -> str:
             return self.honest_id
 

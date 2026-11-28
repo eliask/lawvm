@@ -2,7 +2,9 @@
 
 Design: .
 Scanner: ``scripts/inventory_replace_call_sites.py``.
-Hard-zero bank: ``tests/data/replace_call_site_transitional_bank.json``.
+Production forbidden/unresolved sites are hard-zero. Production sites admitted
+on reconstruction ``SAFE`` with successor ``NONE`` are shrink-only debt in
+``tests/data/replace_call_site_transitional_bank.json``.
 """
 
 import ast
@@ -17,17 +19,21 @@ from scripts.inventory_frozen_carrier_successors import (
     _count_replace_calls,
 )
 from scripts.inventory_replace_call_sites import (
-    TransitionalReplaceException,
+    ReplaceCallSite,
+    TransitionalBankRow,
     build_payload,
     hard_zero_violations,
-    kpi_b_hard_zero_numerator,
     kpi_b_illegal_production,
     kpi_c_required_successor_missing,
     load_axis_maps,
-    load_transitional_exception_bank,
+    load_transitional_bank,
     scan_roots,
     scan_source_text,
-    stale_transitional_exceptions,
+    stale_transitional_rows,
+    successor_debt_sites,
+    transitional_bank_rows,
+    unbanked_successor_debt,
+    write_transitional_bank,
     _DEFAULT_PRODUCTION_ROOTS,
     _REPO_ROOT,
 )
@@ -289,7 +295,7 @@ def go(x: NeedsHelp) -> NeedsHelp:
     assert kpi_c_required_successor_missing(sites, [with_successor]) == []
 
 
-def test_payload_exposes_three_kpis() -> None:
+def test_payload_exposes_kpis_and_successor_debt() -> None:
     records = [
         ClassRecord(
             key="lawvm.core.x:A",
@@ -324,16 +330,13 @@ def test_payload_exposes_three_kpis() -> None:
     kpi_raw = payload["kpi"]
     assert isinstance(kpi_raw, dict)
     kpi = cast(dict[str, object], kpi_raw)
-    a_raw = kpi.get("A_non_replace_safe_carrier_inventory")
-    assert isinstance(a_raw, dict)
-    a = cast(dict[str, object], a_raw)
-    assert a.get("count") == 1
-    assert a.get("zero_target") is None
-    assert "B_illegal_generic_replace_call_sites" in kpi
-    assert "C_required_successor_missing" in kpi
-    dual = payload.get("dual_axis")
-    assert isinstance(dual, dict)
-    assert "admitted_sites_with_successor_none" in dual
+    assert set(kpi) == {
+        "B_illegal_generic_replace_call_sites",
+        "C_required_successor_missing",
+    }
+    debt = payload.get("successor_debt")
+    assert isinstance(debt, dict)
+    assert cast(dict[str, object], debt)["production_admitted_successor_none_count"] == 0
 
 
 def test_reconstruction_safe_admits_with_successor_none_reported() -> None:
@@ -424,8 +427,7 @@ def retarget(op: Op) -> Op:
         text=text,
         disposition_by_key=_disp(key, "FACTORY_ONLY"),
     )
-    assert kpi_b_hard_zero_numerator(sites)
-    assert hard_zero_violations(sites, bank=()) == sites
+    assert hard_zero_violations(sites) == sites
 
 
 def test_nearby_replace_safe_is_not_hard_zero_violation() -> None:
@@ -448,11 +450,10 @@ def inc(leaf: Leaf) -> Leaf:
         reconstruction_by_key={key: "SAFE"},
     )
     assert sites[0].verdict == "admitted"
-    assert kpi_b_hard_zero_numerator(sites) == []
-    assert hard_zero_violations(sites, bank=()) == []
+    assert hard_zero_violations(sites) == []
 
 
-def test_semantic_production_hard_zero_is_clear() -> None:
+def _live_production_sites() -> list[ReplaceCallSite]:
     disposition, reconstruction, successor, _records = load_axis_maps(
         repo_root=_REPO_ROOT
     )
@@ -463,9 +464,11 @@ def test_semantic_production_hard_zero_is_clear() -> None:
         reconstruction_by_key=reconstruction,
         successor_by_key=successor,
     )
-    bank = load_transitional_exception_bank(_BANK_PATH)
-    assert bank == ()
-    violations = hard_zero_violations(sites, bank=bank)
+    return sites
+
+
+def test_semantic_production_hard_zero_is_clear() -> None:
+    violations = hard_zero_violations(_live_production_sites())
     assert violations == [], (
         "semantic-production replace hard-zero must stay clear:\n"
         + "\n".join(
@@ -473,101 +476,113 @@ def test_semantic_production_hard_zero_is_clear() -> None:
             for s in violations
         )
     )
-    assert stale_transitional_exceptions(sites, bank) == []
 
 
-def test_transitional_bank_is_exact_and_shrink_only() -> None:
-    site_text = '''\
+def test_successor_debt_bank_only_shrinks() -> None:
+    sites = _live_production_sites()
+    bank = load_transitional_bank(_BANK_PATH)
+    unbanked = unbanked_successor_debt(sites, bank)
+    assert unbanked == [], (
+        "New production replace site lacks a successor proposition (PY-124 C). "
+        "Use an exact constructor or a named owner instead:\n"
+        + "\n".join(f"  {s.path}:{s.line} {s.site_key}" for s in unbanked)
+    )
+    stale = stale_transitional_rows(sites, bank)
+    assert stale == [], (
+        "Paid-down successor debt is still banked; shrink with "
+        "`uv run python scripts/inventory_replace_call_sites.py "
+        "--update-transitional-bank`:\n"
+        + "\n".join(f"  {row.bank_key}" for row in stale)
+    )
+
+
+_LEAF_SITE_TEXT = """\
 from dataclasses import dataclass, replace
 
 @dataclass(frozen=True, slots=True)
-class Row:
-    detail: str
+class Leaf:
+    n: int
 
-def with_detail(row: Row, detail: str) -> Row:
-    return replace(row, detail=detail)
-'''
-    key = "lawvm.core.sample:Row"
+def inc(leaf: Leaf) -> Leaf:
+    return replace(leaf, n=leaf.n + 1)
+"""
+_LEAF_KEY = "lawvm.core.sample:Leaf"
+
+
+def _leaf_sites(
+    text: str = _LEAF_SITE_TEXT, *, successor: str = "NONE"
+) -> list[ReplaceCallSite]:
     sites, _ = scan_source_text(
         rel_path="src/lawvm/core/sample.py",
-        text=site_text,
-        disposition_by_key=_disp(key, "NAMED_SUCCESSOR_ONLY"),
+        text=text,
+        disposition_by_key=_disp(_LEAF_KEY, "REPLACE_SAFE"),
+        reconstruction_by_key={_LEAF_KEY: "SAFE"},
+        successor_by_key={_LEAF_KEY: successor},
     )
-    assert len(sites) == 1
-    matching = TransitionalReplaceException(
-        path=sites[0].path,
-        enclosing=sites[0].enclosing,
-        verdict=sites[0].verdict,
-        subject_key=key,
-        structural_fingerprint=sites[0].structural_fingerprint,
-        reason="reviewed named-successor body",
-    )
-    assert hard_zero_violations(sites, bank=(matching,)) == []
-    stale = TransitionalReplaceException(
-        path="src/lawvm/core/sample.py",
-        enclosing=sites[0].enclosing,
-        verdict=sites[0].verdict,
-        subject_key=key,
-        structural_fingerprint="0000000000000000",
-        reason="paid down",
-    )
-    assert stale_transitional_exceptions(sites, (stale,)) == [stale]
+    return sites
 
 
-def test_transitional_bank_multiplicity_cannot_hide_duplicate_calls() -> None:
-    """One exact bank occurrence admits one call, never every duplicate."""
+def test_new_unbanked_admitted_site_fails_the_bank() -> None:
+    sites = _leaf_sites()
+    assert successor_debt_sites(sites) == sites
+    assert unbanked_successor_debt(sites, ()) == sites
+    banked = tuple(transitional_bank_rows(sites))
+    assert unbanked_successor_debt(sites, banked) == []
+    assert stale_transitional_rows(sites, banked) == []
 
-    site_text = '''\
-from dataclasses import dataclass, replace
 
-@dataclass(frozen=True, slots=True)
-class Row:
-    detail: str
+def test_removed_banked_site_requires_shrink() -> None:
+    banked = tuple(transitional_bank_rows(_leaf_sites()))
+    assert stale_transitional_rows([], banked) == list(banked)
+    edited = _leaf_sites(_LEAF_SITE_TEXT.replace("leaf.n + 1", "leaf.n + 2"))
+    assert unbanked_successor_debt(edited, banked) == edited
+    assert stale_transitional_rows(edited, banked) == list(banked)
 
-def with_detail(row: Row, detail: str) -> tuple[Row, Row]:
-    first = replace(row, detail=detail)
-    second = replace(row, detail=detail)
-    return first, second
-'''
-    key = "lawvm.core.sample:Row"
+
+def test_registered_successor_and_test_surface_are_not_successor_debt() -> None:
+    """The scanner honours the successor axis; the class-keyed policy register
+    is held empty by ``test_committed_policy_register_is_empty_default_deny``."""
+    assert successor_debt_sites(_leaf_sites(successor="OWNER_RECOMPUTE")) == []
     sites, _ = scan_source_text(
-        rel_path="src/lawvm/core/sample.py",
-        text=site_text,
-        disposition_by_key=_disp(key, "NAMED_SUCCESSOR_ONLY"),
+        rel_path="tests/test_sample.py",
+        text=_LEAF_SITE_TEXT,
+        disposition_by_key=_disp("tests.test_sample:Leaf", "REPLACE_SAFE"),
+        reconstruction_by_key={"tests.test_sample:Leaf": "SAFE"},
     )
-    assert len(sites) == 2
-    assert sites[0].site_key == sites[1].site_key
-    one = TransitionalReplaceException(
-        path=sites[0].path,
-        enclosing=sites[0].enclosing,
-        verdict=sites[0].verdict,
-        subject_key=key,
-        structural_fingerprint=sites[0].structural_fingerprint,
-        reason="one reviewed occurrence",
-        multiplicity=1,
+    assert sites[0].verdict == "admitted"
+    assert successor_debt_sites(sites) == []
+
+
+def test_bank_multiplicity_cannot_hide_duplicate_calls() -> None:
+    """One banked occurrence covers one call, never every duplicate."""
+    text = _LEAF_SITE_TEXT.replace(
+        "    return replace(leaf, n=leaf.n + 1)\n",
+        "    replace(leaf, n=leaf.n + 1)\n    return replace(leaf, n=leaf.n + 1)\n",
     )
-    assert len(hard_zero_violations(sites, bank=(one,))) == 1
-    two = TransitionalReplaceException(
-        path=one.path,
-        enclosing=one.enclosing,
-        verdict=one.verdict,
-        subject_key=one.subject_key,
-        structural_fingerprint=one.structural_fingerprint,
-        reason=one.reason,
-        multiplicity=2,
+    sites = _leaf_sites(text)
+    assert len(sites) == 2 and sites[0].site_key == sites[1].site_key
+    (two,) = transitional_bank_rows(sites)
+    assert two.multiplicity == 2
+    one = TransitionalBankRow(
+        path=two.path,
+        enclosing=two.enclosing,
+        subject_key=two.subject_key,
+        structural_fingerprint=two.structural_fingerprint,
     )
-    assert hard_zero_violations(sites, bank=(two,)) == []
-    assert stale_transitional_exceptions(sites, (two,)) == []
-    three = TransitionalReplaceException(
-        path=one.path,
-        enclosing=one.enclosing,
-        verdict=one.verdict,
-        subject_key=one.subject_key,
-        structural_fingerprint=one.structural_fingerprint,
-        reason=one.reason,
-        multiplicity=3,
-    )
-    assert stale_transitional_exceptions(sites, (three,)) == [three]
+    assert len(unbanked_successor_debt(sites, (one,))) == 1
+    assert stale_transitional_rows(sites[:1], (two,)) == [two]
+
+
+def test_bank_update_shrinks_and_refuses_growth(tmp_path: Path) -> None:
+    bank_path = tmp_path / "bank.json"
+    sites = _leaf_sites()
+    assert write_transitional_bank(sites, bank_path) == []
+    assert load_transitional_bank(bank_path) == tuple(transitional_bank_rows(sites))
+    grown = sites + _leaf_sites(_LEAF_SITE_TEXT.replace("leaf.n + 1", "leaf.n + 3"))
+    assert write_transitional_bank(grown, bank_path) == grown[1:]
+    assert load_transitional_bank(bank_path) == tuple(transitional_bank_rows(sites))
+    assert write_transitional_bank([], bank_path) == []
+    assert load_transitional_bank(bank_path) == ()
 
 
 def test_replace_identity_is_line_free_and_body_exact() -> None:
@@ -622,4 +637,4 @@ def test_transitional_bank_rejects_missing_or_mutated_schema(tmp_path: Path) -> 
         path = tmp_path / f"bank-{mutation}.json"
         path.write_text(json.dumps(payload), encoding="utf-8")
         with pytest.raises(ValueError, match="schema_version"):
-            load_transitional_exception_bank(path)
+            load_transitional_bank(path)

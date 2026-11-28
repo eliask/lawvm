@@ -39,8 +39,8 @@ def test_witnessed_downgrade_passes() -> None:
         reclassification_rule_id="no_sort_order_spurious_roman_recheck",
         reclassification_reason="sibling group is ordered under roman semantics",
     )
-    assert rec.requires_witness
-    assert rec.is_witnessed
+    assert rec.requires_witness()
+    assert rec.is_witnessed()
     assert downgrade_witness_violation(rec) is None
     check_downgrade_witness(rec)  # does not raise
 
@@ -91,7 +91,7 @@ def test_finding_that_stays_blocking_needs_no_witness() -> None:
         bug_kind="sort_order",
         downgraded_to_nonblocking=False,
     )
-    assert not rec.requires_witness
+    assert not rec.requires_witness()
     assert downgrade_witness_violation(rec) is None
 
 
@@ -102,7 +102,7 @@ def test_non_bug_observation_needs_no_witness() -> None:
         bug_kind="",  # not a bug-kind — a plain informational observation
         downgraded_to_nonblocking=True,
     )
-    assert not rec.requires_witness
+    assert not rec.requires_witness()
     assert downgrade_witness_violation(rec) is None
 
 
@@ -179,7 +179,7 @@ def test_uk_source_pathology_downgrade_is_witnessed() -> None:
     assert rejections[0]["blocking"] is False
 
     record = _uk_rejection_to_downgrade_record(rejections[0], was_blocking=True)
-    assert record.requires_witness, "a real bug-kind downgrade must require a witness"
+    assert record.requires_witness(), "a real bug-kind downgrade must require a witness"
     # The crux: the real downgrade carries BOTH witness fields, so the invariant
     # passes. If the UK path ever dropped the reason, this would fire.
     assert downgrade_witness_violation(record) is None, downgrade_witness_violation(record)
@@ -201,4 +201,4 @@ def test_uk_out_of_scope_source_pathology_does_not_downgrade() -> None:
     assert not changed
     assert rejections[0]["blocking"] is True
     record = _uk_rejection_to_downgrade_record(rejections[0], was_blocking=True)
-    assert not record.requires_witness  # stayed blocking -> no downgrade
+    assert not record.requires_witness()  # stayed blocking -> no downgrade

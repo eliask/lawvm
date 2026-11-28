@@ -533,7 +533,7 @@ class TestElaborationSnapshotPurity:
             subsection_slots=(),
         )
 
-        assert ctx.target_exists is False
+        assert ctx.target_exists() is False
 
     def test_target_context_exists_true_when_live_node_present(self):
         """Replace context: target_exists is True when live_node is provided."""
@@ -552,7 +552,7 @@ class TestElaborationSnapshotPurity:
             subsection_slots=(),
         )
 
-        assert ctx.target_exists is True
+        assert ctx.target_exists() is True
 
     def test_target_context_subsection_slots_reflect_live_structure(self):
         """LiveSubsectionSlot correctly captures ordinal, label and intro presence."""

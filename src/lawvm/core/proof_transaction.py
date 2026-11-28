@@ -445,14 +445,13 @@ class TransactionProofReport:
             raise TypeError("TransactionProofReport.independent_frontier is malformed")
         object.__setattr__(self, "reasons", reasons)
 
-    @property
     def valid(self) -> bool:
         return self.proof_status == "valid"
 
     def require_valid(self) -> None:
         """Raise when a caller attempts to promote an invalid candidate."""
 
-        if not self.valid:
+        if not self.valid():
             raise ValueError("transaction proof is invalid: " + "; ".join(self.reasons))
 
 
@@ -462,7 +461,7 @@ def _entry_for(snapshot: IndexedTreeSnapshot, address: LegalAddress, role: str) 
         raise ValueError(
             f"transaction {role} address is {lookup.status}; exact unique target required"
         )
-    return lookup.entry
+    return lookup.entry()
 
 
 def _entry_chain(snapshot: IndexedTreeSnapshot, entry: SnapshotEntry) -> tuple[SnapshotEntry, ...]:
@@ -989,7 +988,7 @@ def _check_edit_semantics(
         moved = after.lookup(expected_destination)
         if moved.status != "unique":
             reasons.append("move destination is not uniquely addressable after the edit")
-        elif moved.entry.node is not old.node:
+        elif moved.entry().node is not old.node:
             reasons.append("move does not preserve moved subtree identity")
         if after.lookup(edit.target).status != "missing":
             reasons.append("move leaves the source address occupied")

@@ -50,7 +50,7 @@ def test_emit_us_op_receipt_records_audited_fields_and_text_hashes() -> None:
     # Section text changed -> hashes differ; both non-empty (present subtree).
     assert receipt.pre_hashes[key] and receipt.post_hashes[key]
     assert receipt.pre_hashes[key] != receipt.post_hashes[key]
-    assert receipt.divergence_explained is True
+    assert receipt.divergence_explained() is True
 
 
 def test_us_receipt_text_hash_uses_documented_synthetic_kind() -> None:
@@ -96,7 +96,7 @@ def test_us_redesignate_receipt_carries_named_migration_rule() -> None:
         ((("title", "11"), ("section", "109")), (("title", "11"), ("section", "110"))),
     )
     assert receipt.migration_rule_ids == (US_SECTION_REDESIGNATE_RELABEL_RULE_ID,)
-    assert receipt.divergence_explained is True
+    assert receipt.divergence_explained() is True
 
 
 def test_us_redesignate_rule_registered_and_confidence_resolves() -> None:

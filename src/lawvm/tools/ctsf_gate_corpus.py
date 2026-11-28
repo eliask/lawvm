@@ -1219,42 +1219,42 @@ def run_gate(baseline_path: Path | None = None) -> int:
     if real_anchor_corpus_available():
         result = run_gate_report(baseline_path)
         emit_verdict_signals(result)
-        if result.failed:
+        if result.failed():
             rc = 1
     if ee_anchor_corpus_available():
         ee_result = run_ee_gate_report()
         emit_verdict_signals(ee_result)
-        if ee_result.failed:
+        if ee_result.failed():
             rc = 1
     if uk_anchor_corpus_available():
         uk_result = run_uk_gate_report()
         emit_verdict_signals(uk_result)
-        if uk_result.failed:
+        if uk_result.failed():
             rc = 1
     if eu_anchor_corpus_available():
         eu_result = run_eu_gate_report()
         emit_verdict_signals(eu_result)
-        if eu_result.failed:
+        if eu_result.failed():
             rc = 1
     if nz_anchor_corpus_available():
         nz_result = run_nz_gate_report()
         emit_verdict_signals(nz_result)
-        if nz_result.failed:
+        if nz_result.failed():
             rc = 1
     if se_anchor_corpus_available():
         se_result = run_se_gate_report()
         emit_verdict_signals(se_result)
-        if se_result.failed:
+        if se_result.failed():
             rc = 1
     if no_anchor_corpus_available():
         no_result = run_no_gate_report()
         emit_verdict_signals(no_result)
-        if no_result.failed:
+        if no_result.failed():
             rc = 1
     if us_anchor_corpus_available():
         us_result = run_us_gate_report()
         emit_verdict_signals(us_result)
-        if us_result.failed:
+        if us_result.failed():
             rc = 1
     return rc
 
@@ -1462,7 +1462,7 @@ def main(argv: list[str] | None = None) -> int:
         print(format_report(result))
     # PRIMARY GATE: a new billable residual (FAIL) flips the exit code red; WARN/PASS
     # exit 0. Fold the EE + UK jurisdictions' verdicts into the same exit code.
-    rc = 1 if result.failed else 0
+    rc = 1 if result.failed() else 0
     rc = _fold_ee_gate_into_rc(rc, json_mode=args.json)
     rc = _fold_uk_gate_into_rc(rc, json_mode=args.json)
     rc = _fold_eu_gate_into_rc(rc, json_mode=args.json)
@@ -1498,7 +1498,7 @@ def _fold_ee_gate_into_rc(rc: int, *, json_mode: bool) -> int:
                 corpus_label="the REAL #205 EE touch-relation anchor corpus",
             )
         )
-    return 1 if ee_result.failed else rc
+    return 1 if ee_result.failed() else rc
 
 
 def _fold_uk_gate_into_rc(rc: int, *, json_mode: bool) -> int:
@@ -1527,7 +1527,7 @@ def _fold_uk_gate_into_rc(rc: int, *, json_mode: bool) -> int:
                 corpus_label="the REAL #205 UK touch-relation anchor corpus",
             )
         )
-    return 1 if uk_result.failed else rc
+    return 1 if uk_result.failed() else rc
 
 
 def _fold_eu_gate_into_rc(rc: int, *, json_mode: bool) -> int:
@@ -1559,7 +1559,7 @@ def _fold_eu_gate_into_rc(rc: int, *, json_mode: bool) -> int:
                 ),
             )
         )
-    return 1 if eu_result.failed else rc
+    return 1 if eu_result.failed() else rc
 
 
 def _fold_nz_gate_into_rc(rc: int, *, json_mode: bool) -> int:
@@ -1583,7 +1583,7 @@ def _fold_nz_gate_into_rc(rc: int, *, json_mode: bool) -> int:
                 corpus_label="the REAL #205 NZ touch-relation anchor corpus",
             )
         )
-    return 1 if nz_result.failed else rc
+    return 1 if nz_result.failed() else rc
 
 
 def _fold_se_gate_into_rc(rc: int, *, json_mode: bool) -> int:
@@ -1605,7 +1605,7 @@ def _fold_se_gate_into_rc(rc: int, *, json_mode: bool) -> int:
                 corpus_label="the REAL #205 SE touch-relation anchor corpus",
             )
         )
-    return 1 if se_result.failed else rc
+    return 1 if se_result.failed() else rc
 
 
 def _fold_no_gate_into_rc(rc: int, *, json_mode: bool) -> int:
@@ -1627,7 +1627,7 @@ def _fold_no_gate_into_rc(rc: int, *, json_mode: bool) -> int:
                 corpus_label="the REAL #205 NO touch-relation anchor corpus",
             )
         )
-    return 1 if no_result.failed else rc
+    return 1 if no_result.failed() else rc
 
 
 def _fold_us_gate_into_rc(rc: int, *, json_mode: bool) -> int:
@@ -1650,7 +1650,7 @@ def _fold_us_gate_into_rc(rc: int, *, json_mode: bool) -> int:
                 corpus_label="the REAL #205 US touch-relation anchor corpus",
             )
         )
-    return 1 if us_result.failed else rc
+    return 1 if us_result.failed() else rc
 
 
 if __name__ == "__main__":  # pragma: no cover

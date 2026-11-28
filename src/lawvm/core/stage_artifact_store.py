@@ -210,11 +210,9 @@ class StageArtifact:
         if not isinstance(self.plane_roots, StagePlaneRoots):
             raise TypeError("StageArtifact.plane_roots must be StagePlaneRoots")
 
-    @property
     def payload_digest(self) -> str:
         return _sha256(self.payload)
 
-    @property
     def key(self) -> str:
         return self.identity.digest
 
@@ -224,7 +222,7 @@ class StageArtifact:
             "artifact_schema": self.artifact_schema,
             "identity": self.identity.to_wire(),
             "payload_schema": self.payload_schema,
-            "payload_digest": self.payload_digest,
+            "payload_digest": self.payload_digest(),
             "payload_length": len(self.payload),
             "plane_roots": self.plane_roots.to_wire(),
             "payload_b64": base64.b64encode(self.payload).decode("ascii"),

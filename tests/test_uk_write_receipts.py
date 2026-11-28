@@ -105,7 +105,7 @@ def test_emit_uk_op_receipt_unit_records_audited_fields() -> None:
     key = "lawvm_root:body/section:1"
     assert key in receipt.pre_hashes and key in receipt.post_hashes
     assert receipt.pre_hashes[key] != receipt.post_hashes[key]
-    assert receipt.divergence_explained is True
+    assert receipt.divergence_explained() is True
 
 
 def test_emit_uk_op_receipt_returns_none_on_no_op() -> None:
@@ -133,7 +133,7 @@ def test_replay_uk_ops_emits_one_receipt_per_applied_op() -> None:
         root_statute_tree_path((("section", "2"),), root=None),
     ]
     for r in receipts:
-        assert r.divergence_explained is True
+        assert r.divergence_explained() is True
 
 
 def test_replay_uk_ops_emits_independent_write_audits_with_receipts() -> None:
@@ -207,7 +207,7 @@ def test_uk_write_receipt_retains_declared_physical_recovery_boundary() -> None:
         declared_recovery_rule_ids=("uk_replay_target_physical_path_bound",),
     )
     assert receipt is not None
-    assert physical_path in receipt.declared_footprint
+    assert physical_path in receipt.declared_footprint()
     assert receipt.recovery_rule_ids == ("uk_replay_target_physical_path_bound",)
 
 
@@ -325,9 +325,9 @@ def test_uk_renumber_receipt_carries_named_migration_rule() -> None:
     assert observed == (root_statute_tree_path((), root=None),)
     assert receipt.renumbered_paths == ()
     assert receipt.replaced_paths == observed
-    assert receipt.declared_footprint == observed
+    assert receipt.declared_footprint() == observed
     assert receipt.migration_rule_ids == (UK_SECTION_RENUMBER_RELABEL_RULE_ID,)
-    assert receipt.divergence_explained is True
+    assert receipt.divergence_explained() is True
     # The identity-pruned diff is the body. The migration rule names the
     # section relabel; it does not replace the body path in the footprint.
     audit = build_observed_write_audit(
@@ -339,8 +339,8 @@ def test_uk_renumber_receipt_carries_named_migration_rule() -> None:
     assert audit.audit_status == "clean"
     assert audit.undeclared_paths == ()
     assert audit.unobserved_declared_paths == ()
-    assert source_path not in receipt.declared_footprint
-    assert destination_path not in receipt.declared_footprint
+    assert source_path not in receipt.declared_footprint()
+    assert destination_path not in receipt.declared_footprint()
 
 
 def test_uk_renumber_rule_registered_in_catalog() -> None:
@@ -364,7 +364,7 @@ def test_uk_repeal_receipt_marks_removed_and_blanks_post_hash() -> None:
     assert receipt.action == "repeal"
     observed = diff_ir_statute_paths_identity_pruned(before, after)
     assert receipt.removed_paths == observed
-    assert receipt.declared_footprint == observed
+    assert receipt.declared_footprint() == observed
     assert receipt.post_hashes["lawvm_root:body/section:2"] == ""
     assert receipt.pre_hashes["lawvm_root:body/section:2"] != ""
 
@@ -407,7 +407,7 @@ def test_uk_schedule_replace_repeal_and_insert_receipts_are_rooted() -> None:
         receipt = receipts[0]
         assert receipt.bound_target_path is not None
         assert receipt.bound_target_path[0] == ("lawvm_root", "supplements")
-        assert receipt.declared_footprint
+        assert receipt.declared_footprint()
         assert receipt.pre_hashes or receipt.post_hashes
 
 
@@ -427,7 +427,7 @@ def test_uk_insert_receipt_lists_the_observed_copy_on_write_parent() -> None:
     receipt = receipts[0]
     observed = diff_ir_statute_paths_identity_pruned(before, after)
     assert receipt.created_paths == observed
-    assert receipt.declared_footprint == observed
+    assert receipt.declared_footprint() == observed
     assert receipt.recovery_rule_ids == (UK_INSERT_COPY_ON_WRITE_PARENT_RULE_ID,)
     assert UK_INSERT_COPY_ON_WRITE_PARENT_RULE_ID in _UK_RULE_SPECS
     audit = build_observed_write_audit(

@@ -85,7 +85,7 @@ def test_complete_locus_outcomes_keep_absence_empty_multiplicity_and_full_source
     assert result.candidate_count == len(versions)
     assert result.producer_terminals[0].output_count == 0
     assert selection._check_timeline_raw_query(original, result) == ()
-    assert result.missing_complete_state_premises == (
+    assert result.missing_complete_state_premises() == (
         "checked_base_origin", "legal_topology", "negative_occupancy", "snapshot_composition",
     )
     assert result.authorizes_mutation is result.qualifies_legal_state is False
@@ -269,7 +269,7 @@ def test_actual_modern_fi_consumer_uses_same_total_observation_without_old_popul
     result = fi_timeline_raw_query_observation(replay)
     assert type(result) is selection.TimelineRawQueryObservation
     assert result is replay.products.materialized_timeline_population
-    assert result.locus_count == 7 and result.candidate_count == 9
+    assert result.locus_count() == 7 and result.candidate_count == 9
     assert len(result.producer_terminals) == 11
     assert sum(row.output_count == 0 for row in result.producer_terminals) == 2
     assert len(result.effects) == 2 and all(row.active for row in result.effects)

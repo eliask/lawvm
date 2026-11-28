@@ -1543,7 +1543,7 @@ def _oracle_suspect_candidates(
                 target_address=target_address,
                 source_effective=source_effective,
                 oracle_cutoff_date=evidence.oracle_cutoff_date.strip(),
-                source_provision_witness_id=source_provision.witness_id,
+                source_provision_witness_id=source_provision.witness_id(),
                 checkpoint_proof_id=evidence.oracle_checkpoint_proof_id.strip(),
             )
         )

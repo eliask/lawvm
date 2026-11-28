@@ -495,9 +495,18 @@ class ReplayBundle:
     replay_findings: list[Any] = dataclasses.field(default_factory=list)
     failed_ops: list[Any] = dataclasses.field(default_factory=list)
     source_pathologies: list[Any] = dataclasses.field(default_factory=list)
-    materialization_cache: dict[object, object] = dataclasses.field(default_factory=dict)
 
-    def clear_materialization_cache(self) -> None:
-        """Drop bundle-lifetime materialization acceleration entries."""
 
-        self.materialization_cache.clear()
+@dataclasses.dataclass(slots=True, eq=False, match_args=False)
+class ReplayMaterializationCache:
+    """Acceleration entries for rematerializing one ``ReplayBundle`` at several dates.
+
+    The caller that walks one bundle's dates owns one instance and passes it to
+    the tree materializer. Entries key on objects the bundle owns, so an
+    instance must not outlive that bundle. Clearing loses only acceleration.
+    """
+
+    entry_cache: dict[object, object] = dataclasses.field(default_factory=dict)
+
+    def clear(self) -> None:
+        self.entry_cache.clear()

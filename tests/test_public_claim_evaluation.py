@@ -66,7 +66,7 @@ def _context(manifest: ClaimSurfaceManifest) -> ClaimContext:
         (
             ContextBinding("subject_root", _root("subject")),
             ContextBinding("source_bundle_root", _root("source")),
-            ContextBinding("claim_surface_manifest_root", manifest.manifest_root),
+            ContextBinding("claim_surface_manifest_root", manifest.manifest_root()),
         ),
     )
 
@@ -79,7 +79,7 @@ def _policy(
         policy_id="policy:test:v1",
         trusted_evaluators=tuple(bindings),
         rule_set_root=_root("rules"),
-        claim_surface_manifest_root=manifest.manifest_root,
+        claim_surface_manifest_root=manifest.manifest_root(),
     )
 
 
@@ -139,7 +139,7 @@ def test_manifest_root_fact_is_typed_and_non_authorizing() -> None:
         context,
         evaluator,
         manifest,
-        observed_root=manifest.manifest_root,
+        observed_root=manifest.manifest_root(),
     )
     assert established.verdict is EvaluationVerdict.ESTABLISHED
     assert established.authorizes_mutation is False
@@ -240,9 +240,9 @@ def test_evaluate_claim_rejects_tampered_atomic_carrier_at_production_waist() ->
     )
     policy = _policy(manifest, evaluator)
     rule = PublicClaimRule(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=manifest.claims[0].claim_id,
-        claim_body_hash=manifest.claims[0].claim_body_hash,
+        claim_body_hash=manifest.claims[0].claim_body_hash(),
         required_atoms=(AtomicClaimKind.ARTIFACT_INTEGRITY,),
     )
     result = evaluate_artifact_integrity_fact(
@@ -274,9 +274,9 @@ def test_evaluate_claim_rejects_stale_context_commitment_before_atom_assessment(
     )
     policy = _policy(manifest, evaluator)
     rule = PublicClaimRule(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=manifest.claims[0].claim_id,
-        claim_body_hash=manifest.claims[0].claim_body_hash,
+        claim_body_hash=manifest.claims[0].claim_body_hash(),
         required_atoms=(AtomicClaimKind.ARTIFACT_INTEGRITY,),
     )
     result = evaluate_artifact_integrity_fact(
@@ -364,7 +364,7 @@ def test_evaluation_identity_excludes_lifecycle_status() -> None:
     from lawvm.core.public_claim_evaluation import PublicClaimEvaluation
 
     active = PublicClaimEvaluation(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=row.claim_id,
         claim_body_hash=row.claim_body_hash,
         context_id=context.context_id,
@@ -386,7 +386,7 @@ def test_report_rows_are_typed_tuple_and_root_is_deterministic() -> None:
     from lawvm.core.public_claim_evaluation import PublicClaimEvaluation
 
     row = PublicClaimEvaluation(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=row_spec.claim_id,
         claim_body_hash=row_spec.claim_body_hash,
         context_id=context.context_id,
@@ -395,13 +395,13 @@ def test_report_rows_are_typed_tuple_and_root_is_deterministic() -> None:
         issues=(),
     )
     report_a = PublicClaimEvaluationReport(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         context_id=context.context_id,
         policy_root=policy.policy_root,
         rows=(row,),
     )
     report_b = PublicClaimEvaluationReport(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         context_id=context.context_id,
         policy_root=policy.policy_root,
         rows=tuple(reversed((row,))),
@@ -412,7 +412,7 @@ def test_report_rows_are_typed_tuple_and_root_is_deterministic() -> None:
 
     withdrawn_row = replace(row, lifecycle_status=PublicClaimLifecycleStatus.WITHDRAWN)
     withdrawn_report = PublicClaimEvaluationReport(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         context_id=context.context_id,
         policy_root=policy.policy_root,
         rows=(withdrawn_row,),
@@ -437,7 +437,7 @@ def test_evaluation_report_conserves_each_declared_claim_across_lanes() -> None:
     from lawvm.core.public_claim_evaluation import PublicClaimEvaluation
 
     row = PublicClaimEvaluation(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=row_spec.claim_id,
         claim_body_hash=row_spec.claim_body_hash,
         context_id=context.context_id,
@@ -449,7 +449,7 @@ def test_evaluation_report_conserves_each_declared_claim_across_lanes() -> None:
         claim_id=manifest.claims[1].claim_id,
         code=ClaimIssueCode.TRUSTED_RESULT_MISSING,
         detail="synthetic rejection",
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
     )
     report = evaluation_report(manifest, context, policy, (row,), (rejection,))
     assert report.rows == (row,)
@@ -473,7 +473,7 @@ def test_evaluation_report_strictly_rejects_unknown_or_overlapping_claim() -> No
     from lawvm.core.public_claim_evaluation import PublicClaimEvaluation
 
     row = PublicClaimEvaluation(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=row_spec.claim_id,
         claim_body_hash=row_spec.claim_body_hash,
         context_id=context.context_id,
@@ -485,7 +485,7 @@ def test_evaluation_report_strictly_rejects_unknown_or_overlapping_claim() -> No
         claim_id=row.claim_id,
         code=ClaimIssueCode.TRUSTED_RESULT_MISSING,
         detail="synthetic rejection",
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
     )
     with pytest.raises(PublicClaimEvaluationError, match="report_claim_accounting_mismatch"):
         evaluation_report(manifest, context, policy, (row,), (rejection,))
@@ -494,7 +494,7 @@ def test_evaluation_report_strictly_rejects_unknown_or_overlapping_claim() -> No
         claim_id="lawvm.test.unknown.v1",
         code=ClaimIssueCode.UNKNOWN_CLAIM,
         detail="synthetic unknown claim",
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
     )
     with pytest.raises(PublicClaimEvaluationError, match="report_claim_accounting_mismatch"):
         evaluation_report(manifest, context, policy, (row,), (unknown,))
@@ -508,7 +508,7 @@ def test_evaluation_report_strictly_rejects_stale_claim_body() -> None:
     from lawvm.core.public_claim_evaluation import PublicClaimEvaluation
 
     row = PublicClaimEvaluation(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=row_spec.claim_id,
         claim_body_hash=_root("stale-claim-body"),
         context_id=context.context_id,
@@ -548,7 +548,7 @@ def test_af2_verifier_adapter_is_live_through_claim_evaluation_and_stays_blocked
             ContextBinding("subject_root", report.expected_subject_root),
             ContextBinding("transition_account_root", report.expected_account_root),
             ContextBinding("transition_trace_root", report.input_binding_root),
-            ContextBinding("claim_surface_manifest_root", manifest.manifest_root),
+            ContextBinding("claim_surface_manifest_root", manifest.manifest_root()),
         ),
     )
     evaluator = EvaluatorPolicyBinding(
@@ -558,9 +558,9 @@ def test_af2_verifier_adapter_is_live_through_claim_evaluation_and_stays_blocked
     )
     policy = _policy(manifest, evaluator)
     rule = PublicClaimRule(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=manifest.claims[0].claim_id,
-        claim_body_hash=manifest.claims[0].claim_body_hash,
+        claim_body_hash=manifest.claims[0].claim_body_hash(),
         required_atoms=(AtomicClaimKind.INDEPENDENT_RECONSTRUCTION_VERIFIED,),
         required_context_bindings=(
             "subject_root",
@@ -572,7 +572,7 @@ def test_af2_verifier_adapter_is_live_through_claim_evaluation_and_stays_blocked
     atomic = evaluate_authority_verification_fact(context, evaluator, report)
     evaluation = evaluate_claim(manifest, context, policy, rule, (atomic,))
     evaluation_report = PublicClaimEvaluationReport(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         context_id=context.context_id,
         policy_root=policy.policy_root,
         rows=(evaluation,),
@@ -613,7 +613,7 @@ def test_af2_verifier_adapter_rejects_stale_report_or_context_roots() -> None:
             ContextBinding("subject_root", report.expected_subject_root),
             ContextBinding("transition_account_root", report.expected_account_root),
             ContextBinding("transition_trace_root", _root("wrong-trace")),
-            ContextBinding("claim_surface_manifest_root", manifest.manifest_root),
+            ContextBinding("claim_surface_manifest_root", manifest.manifest_root()),
         ),
     )
 
@@ -665,7 +665,7 @@ def test_af2_verifier_adapter_never_promotes_forged_verified_model_shape() -> No
             ContextBinding("subject_root", forged_verified.expected_subject_root),
             ContextBinding("transition_account_root", forged_verified.expected_account_root),
             ContextBinding("transition_trace_root", forged_verified.input_binding_root),
-            ContextBinding("claim_surface_manifest_root", manifest.manifest_root),
+            ContextBinding("claim_surface_manifest_root", manifest.manifest_root()),
         ),
     )
     evaluator = EvaluatorPolicyBinding(

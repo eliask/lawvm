@@ -784,7 +784,7 @@ def test_real_2023_127_private_history_reaches_a_completed_selected_cut(
     assert evaluation.checked_commencement == "2023-01-31"
     assert evaluation.checked_origin is not None
     assert evaluation.planned_genesis_origin is not None
-    assert evaluation.planned_genesis_origin.single_wave_instant == "2023-01-31"
+    assert evaluation.planned_genesis_origin.single_wave_instant() == "2023-01-31"
     assert len(evaluation.planned_genesis_origin.waves) == 1
     assert len(evaluation.planned_genesis_origin.waves[0].member_refs) == 9
     crosswalk = evaluation.genesis_base_seed_crosswalk

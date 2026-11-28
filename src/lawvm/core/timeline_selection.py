@@ -328,7 +328,6 @@ class VersionSelectionResult:
                 "VersionSelectionResult certificate required_dimensions must match result"
             )
 
-    @property
     def is_ambiguous(self) -> bool:
         """Whether selection deliberately withheld a candidate."""
         return self.selection_status in {
@@ -439,7 +438,7 @@ class VersionSelectionConflict:
             raise ValueError(
                 "VersionSelectionConflict requires at least two distinct candidate states"
             )
-        source_count = len(self.source_statutes)
+        source_count = len(self.source_statutes())
         if self.conflict_kind == "same_source_equal_rank" and source_count != 1:
             raise ValueError(
                 "same_source_equal_rank conflict requires exactly one source statute"
@@ -453,17 +452,14 @@ class VersionSelectionConflict:
     def candidate_count(self) -> int:
         return len(self.candidate_states)
 
-    @property
     def source_statutes(self) -> tuple[str, ...]:
         return tuple(sorted({candidate.source_statute for candidate in self.candidate_states}))
 
-    @property
     def operation_sequences(self) -> tuple[int, ...]:
         return tuple(
             sorted({candidate.operation_sequence for candidate in self.candidate_states})
         )
 
-    @property
     def content_hashes(self) -> tuple[str, ...]:
         return tuple(sorted({candidate.content_hash for candidate in self.candidate_states}))
 
@@ -860,10 +856,14 @@ def _selection_conflicts(
             materialization_hash_cache,
         )
 
-    def candidate_sort_key(
-        state: VersionSelectionCandidateState,
-    ) -> _CandidateStateSortKey:
-        return _candidate_state_sort_key(state, source_key_cache)
+    def sorted_candidate_states(
+        versions: list[ProvisionVersion],
+    ) -> tuple[VersionSelectionCandidateState, ...]:
+        states = [candidate_state(version) for version in versions]
+        sort_keys = [_candidate_state_sort_key(state, source_key_cache) for state in states]
+        # Stable order by sort key, as ``sorted(states, key=...)`` would give.
+        order = sorted(range(len(states)), key=sort_keys.__getitem__)
+        return tuple(states[index] for index in order)
 
     groups_by_source: dict[str, list[ProvisionVersion]] = {}
     source_order: list[str] = []
@@ -877,12 +877,7 @@ def _selection_conflicts(
     conflicts: list[VersionSelectionConflict] = []
     for source_statute in source_order:
         source_candidates = groups_by_source[source_statute]
-        candidate_states = tuple(
-            sorted(
-                (candidate_state(version) for version in source_candidates),
-                key=candidate_sort_key,
-            )
-        )
+        candidate_states = sorted_candidate_states(source_candidates)
         if len(set(candidate_states)) < 2:
             continue
         # Conflict envelope only — shared effective/enacted/variant across the
@@ -908,12 +903,7 @@ def _selection_conflicts(
                 effective=representative.effective,
                 enacted=representative.enacted,
                 variant_kind=representative.variant_kind,
-                candidate_states=tuple(
-                    sorted(
-                        (candidate_state(version) for version in candidates),
-                        key=candidate_sort_key,
-                    )
-                ),
+                candidate_states=sorted_candidate_states(candidates),
             )
         )
     return tuple(conflicts)
@@ -958,7 +948,6 @@ class TimelinePitPhaseOrderEvaluation:
     candidate_count: int
     conflicts: tuple[VersionSelectionConflict, ...]
 
-    @property
     def is_withheld(self) -> bool:
         return bool(self.conflicts)
 
@@ -1876,7 +1865,6 @@ class TimelineRawQueryObservation:
         _raw_strings(self.unsupported_reasons)
         object.__setattr__(self, "observation_root", _raw_digest(timeline_raw_query_projection(self)))
 
-    @property
     def locus_count(self) -> int:
         return len(self.loci)
 
@@ -1884,7 +1872,6 @@ class TimelineRawQueryObservation:
     def candidate_count(self) -> int:
         return sum(len(row.candidates) for row in self.loci)
 
-    @property
     def missing_complete_state_premises(self) -> tuple[str, ...]:
         return RAW_QUERY_MISSING_PREMISES
 
@@ -1907,7 +1894,6 @@ class TimelineRawQueryRejection:
         if not self.disagreements:
             raise ValueError("raw rejection needs an owning disagreement")
 
-    @property
     def locus_count(self) -> int:
         return self.original_locus_count
 

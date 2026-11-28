@@ -321,7 +321,7 @@ def test_real_item_range_replace_records_narrowing_and_receipt_gap() -> None:
         assert normal_receipt.removed_paths == ()
         assert normal_receipt.pre_hashes == normal_receipt.post_hashes
         assert normal_receipt.pre_hashes == {"section:6/subsection:10/item:7": ""}
-        assert normal_receipt.divergence_explained
+        assert normal_receipt.divergence_explained()
 
         captures = (
             capture_operation_observation(

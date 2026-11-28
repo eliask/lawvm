@@ -278,7 +278,7 @@ class SparseReplacementReplayPrefix:
             or path[1:] != cited_section_path
             or receipt.bound_target_path != path
             or receipt.landed_primary_path != path
-            or receipt.declared_footprint != (path,)
+            or receipt.declared_footprint() != (path,)
             or receipt.created_paths != (path,)
             or receipt.replaced_paths
             or receipt.removed_paths
@@ -368,7 +368,7 @@ class SparseReplacementReplayPrefix:
             if any(
                 _receipt_paths_related(effect, path)
                 for row in terminal_receipts
-                for effect in row.declared_footprint
+                for effect in row.declared_footprint()
             ):
                 return None
             for step in terminal_members:
@@ -1962,7 +1962,7 @@ def _effects_touch_section(
 ) -> bool:
     paths: list[TreePath | None] = [
         *audit.observed_changed_paths,
-        *receipt.declared_footprint,
+        *receipt.declared_footprint(),
         receipt.bound_target_path,
         receipt.landed_primary_path,
     ]
@@ -3534,7 +3534,7 @@ def check_subsection_replace_context_transition(
             ),
             prefix=prefix,
         )
-    if not write_receipt.divergence_explained:
+    if not write_receipt.divergence_explained():
         return _unresolved(
             _residual(
                 SubsectionReplaceContextResidualCode.LANDED_TRANSITION_MISMATCH,

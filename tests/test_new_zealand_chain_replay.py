@@ -331,7 +331,7 @@ def test_apply_transition_emits_write_receipt_for_landed_repeal() -> None:
     assert receipt.pre_hashes
     assert receipt.post_hashes
     assert receipt.pre_hashes != receipt.post_hashes
-    assert receipt.divergence_explained
+    assert receipt.divergence_explained()
 
 
 def test_apply_nz_transition_conserved_accounts_for_every_op() -> None:

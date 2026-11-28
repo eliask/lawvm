@@ -191,7 +191,7 @@ def _expected_landed_timeline_operation(
         or receipt_record.receipt_ordinal != 0
         or receipt.op_id != publication.scheduled_op_id
         or receipt.action != "replace"
-        or receipt.declared_footprint != (target_path,)
+        or receipt.declared_footprint() != (target_path,)
         or receipt.landed_primary_path != target_path
         or receipt.recovery_rule_ids
         or receipt.migration_rule_ids

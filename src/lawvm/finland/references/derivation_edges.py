@@ -966,7 +966,7 @@ def classify_textual(
     )
     result.assessments.append(assessment)
 
-    if assessment.is_verified:
+    if assessment.is_verified():
         relation = DerivationEvidenceRelation.from_assessment(
             assessment,
             relation_kind=RelationKind.VERIFIED_TEXTUAL_DERIVATION,

@@ -1154,13 +1154,11 @@ class ProvisionWriteOrigin:
             ),
         )
 
-    @property
     def compile_context_root(self) -> str:
         """Return the compile invocation root, or empty for caller evidence."""
 
         return self._seal.compile_context_root if self._seal is not None else ""
 
-    @property
     def accepted_operation_root(self) -> str:
         """Return the compile-owned accepted operation population root."""
 

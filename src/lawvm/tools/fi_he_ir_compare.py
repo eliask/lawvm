@@ -834,7 +834,7 @@ def diff_proposed_payloads(
         # (tools.fi_he_equivalence_masking) shows the shared fold set masks 0/N material mutants,
         # so the common mode is not (yet) the priority to break — do not refactor before re-measuring.
         eq = text_equivalence(xml_text, pdf_text)
-        if not eq.residual:
+        if not eq.residual():
             # An ACCEPTED payload unit: the source body reproduced the reference under the
             # inert-fold quotient. Record it (source reading only) to seed the accepted-unit
             # audit; this never touches the count or the wire, only the audit projection.
@@ -985,7 +985,7 @@ def _corroborate_payload(
     frozen_source = rec.repaired_text  # FROZEN pixel-adjudicated source reading
     # ---- Stage 2: REFERENCE comparison (separate) — decides agrees / disagrees, not the read --
     eq = text_equivalence(xml_text, frozen_source)
-    agrees_with_reference = not eq.residual
+    agrees_with_reference = not eq.residual()
     subs = ", ".join(f"{s.geom_token}→{s.vision_token}" for s in rec.substitutions)
     classes = sorted({c for s in rec.substitutions for c in s.corroborating_lineages})
     reads = f"cross-class vision corroboration ({'+'.join(classes)})"

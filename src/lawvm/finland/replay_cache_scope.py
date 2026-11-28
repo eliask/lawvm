@@ -21,7 +21,6 @@ from contextlib import contextmanager
 from functools import wraps
 from typing import ParamSpec, TypeVar
 
-from lawvm.core.elaboration_context import clear_replay_lookup_caches
 from lawvm.finland.frontend_compile import clear_cited_scope_caches
 from lawvm.finland.metadata import clear_replay_source_caches
 from lawvm.finland.source_model import clear_source_model_root_caches
@@ -38,7 +37,6 @@ def clear_fi_replay_local_caches() -> None:
     loop or after the last amendment has returned.
     """
 
-    clear_replay_lookup_caches()
     clear_cited_scope_caches()
     clear_scope_caches()
     clear_replay_source_caches()

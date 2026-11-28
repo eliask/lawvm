@@ -57,7 +57,7 @@ def test_minted_receipt_conserves_collapsed_distinction() -> None:
         reversibility_class=ReversibilityClass.RECOVERABLE_FROM_LOCATOR,
         retained_exact_source_locator="lawvm.test:fine_grained",
     )
-    assert receipt.is_lossy
+    assert receipt.is_lossy()
     assert receipt.authorizes_mutation is False
     assert receipt.replay_authorized is False
     assert_lossy_projection_conserved(
@@ -126,9 +126,9 @@ def test_universe_account_surfaces_projection_loss_receipts() -> None:
         source_lowering_id="source",
         reference_lowering_id="reference",
     )
-    receipts = account.projection_loss_receipts
+    receipts = account.projection_loss_receipts()
     assert len(receipts) == 1
     assert receipts[0].collapsed_distinctions[0].source_value == (
         UnresolvedReason.OWNERSHIP_CONFLICT.value
     )
-    assert account.projection_loss_receipts_root.startswith("sha256:")
+    assert account.projection_loss_receipts_root().startswith("sha256:")

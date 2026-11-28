@@ -226,7 +226,6 @@ class SelectionCandidateUniverseCheckResultRC0:
         except (AttributeError, TypeError, ValueError):
             return False
 
-    @property
     def selection_universe_status(self) -> SelectionUniverseVerificationStatusRC0:
         return self.verification.selection_universe_status
 
@@ -236,11 +235,9 @@ class SelectionCandidateUniverseCheckResultRC0:
 
         return self.verification.selection_universe_status
 
-    @property
     def derived_universe_root(self) -> str | None:
         return self.verification.derived_universe_root
 
-    @property
     def checker_derived_selected_address_ids(self) -> tuple[str, ...]:
         return self.verification.checker_derived_selected_address_ids
 
@@ -256,7 +253,6 @@ class SelectionCandidateUniverseCheckResultRC0:
 
         return False
 
-    @property
     def valid(self) -> bool:
         return (
             self.status is SelectionUniverseVerificationStatusRC0.VERIFIED_EXACT
@@ -958,8 +954,8 @@ class FiniteSelectionTrustAnchorRC0:
             precedence_override_root=index.precedence_override_root,
             effect_boundary_root=index.effect_boundary_root,
             account_boundary_root=index.account_boundary_root,
-            candidate_universe_root=index.candidate_universe_root,
-            selection_universe_root=index.selection_universe_root,
+            candidate_universe_root=index.candidate_universe_root(),
+            selection_universe_root=index.selection_universe_root(),
         )
 
 
@@ -1033,7 +1029,6 @@ class FiniteSelectionCheckResultRC0:
         except (AttributeError, TypeError, ValueError):
             return False
 
-    @property
     def valid(self) -> bool:
         return (
             self.status is FiniteSelectionVerificationStatusRC0.VERIFIED_EXACT
@@ -1047,7 +1042,6 @@ class FiniteSelectionCheckResultRC0:
     def replay_authorized(self) -> bool:
         return False
 
-    @property
     def selection_authorized(self) -> bool:
         """Exact checking is evidence, never a portable selection permit."""
 
@@ -1103,29 +1097,29 @@ def _finite_compare_blocker_set(
                 FiniteSelectionCheckCodeRC0.BLOCKER_SET_MISMATCH,
                 f"{subject}.blocker_set",
                 "claimed blocker records differ from externally expected records",
-                expected=expected_blockers.blocker_set_id,
-                actual=claimed_blockers.blocker_set_id,
+                expected=expected_blockers.blocker_set_id(),
+                actual=claimed_blockers.blocker_set_id(),
             )
         )
     claimed_reason = claimed_row.block_reason
     expected_reason = expected_row.block_reason
-    if claimed_reason != claimed_blockers.display_reason:
+    if claimed_reason != claimed_blockers.display_reason():
         issues.append(
             _finite_check_issue(
                 FiniteSelectionCheckCodeRC0.BLOCK_REASON_PROJECTION_MISMATCH,
                 f"{subject}.block_reason",
                 "claimed block_reason is not the registered blocker-set display projection",
-                expected=claimed_blockers.display_reason,
+                expected=claimed_blockers.display_reason(),
                 actual=claimed_reason,
             )
         )
-    if expected_reason != expected_blockers.display_reason:
+    if expected_reason != expected_blockers.display_reason():
         issues.append(
             _finite_check_issue(
                 FiniteSelectionCheckCodeRC0.BLOCK_REASON_PROJECTION_MISMATCH,
                 f"{subject}.expected_block_reason",
                 "externally expected block_reason is not the registered blocker-set display projection",
-                expected=expected_blockers.display_reason,
+                expected=expected_blockers.display_reason(),
                 actual=expected_reason,
             )
         )
@@ -1181,14 +1175,14 @@ def _finite_compare_claimed_index(
                 )
             )
             continue
-        if claimed_candidates.candidate_set_id != expected_candidates.candidate_set_id:
+        if claimed_candidates.candidate_set_id() != expected_candidates.candidate_set_id():
             issues.append(
                 _finite_check_issue(
                     FiniteSelectionCheckCodeRC0.CANDIDATE_SET_MISMATCH,
                     cell_id,
                     "claimed candidate set differs from externally expected typed set",
-                    expected=expected_candidates.candidate_set_id,
-                    actual=claimed_candidates.candidate_set_id,
+                    expected=expected_candidates.candidate_set_id(),
+                    actual=claimed_candidates.candidate_set_id(),
                 )
             )
         claimed_by_fact = {
@@ -1208,8 +1202,8 @@ def _finite_compare_claimed_index(
                         FiniteSelectionCheckCodeRC0.BLOCKER_SET_MISMATCH,
                         f"{cell_id}.candidate:{fact_id}.blocker_set",
                         "claimed candidate blocker records differ from externally expected records",
-                        expected=expected_candidate.blocker_set.blocker_set_id,
-                        actual=claimed_candidate.blocker_set.blocker_set_id,
+                        expected=expected_candidate.blocker_set.blocker_set_id(),
+                        actual=claimed_candidate.blocker_set.blocker_set_id(),
                     )
                 )
         claimed_population = claimed.cell_fact_population_roots.get(cell_id)
@@ -1245,7 +1239,7 @@ def _finite_compare_candidate_fact_closure(
     typed dataset facts and never derives eligibility or a selected result.
     """
 
-    facts_by_id = {fact.fact_id: fact for fact in dataset.facts}
+    facts_by_id = {fact.fact_id(): fact for fact in dataset.facts}
     issues: list[FiniteSelectionCheckIssueRC0] = []
     for cell_id, candidate_set in sorted(index.candidate_sets.items()):
         for candidate in candidate_set.candidates:
@@ -1302,7 +1296,7 @@ def _finite_compare_declared_cell_domain(
     not derive candidates, choose results, or grant selection authority.
     """
 
-    declared_cells = frozenset(cell.cell_id for cell in dataset.cells())
+    declared_cells = frozenset(cell.cell_id() for cell in dataset.cells())
     expected_cells = frozenset(expected.rows)
     if declared_cells == expected_cells:
         return []
@@ -1447,8 +1441,8 @@ def check_finite_selection_universe_rc0(
         )
     )
     issues.extend(_finite_compare_declared_cell_domain(check_input.dataset, expected))
-    expected_binding_root = expected.binding.binding_id
-    actual_binding_root = check_input.claimed_index.binding.binding_id
+    expected_binding_root = expected.binding.binding_id()
+    actual_binding_root = check_input.claimed_index.binding.binding_id()
     if expected_binding_root != actual_binding_root:
         issues.append(
             _finite_check_issue(
@@ -1459,7 +1453,7 @@ def check_finite_selection_universe_rc0(
                 actual=actual_binding_root,
             )
         )
-    dataset_binding_root = check_input.dataset.binding.binding_id
+    dataset_binding_root = check_input.dataset.binding.binding_id()
     if dataset_binding_root != expected_binding_root:
         issues.append(
             _finite_check_issue(
@@ -1475,56 +1469,56 @@ def check_finite_selection_universe_rc0(
         "profile_root",
         expected.profile_root,
         check_input.claimed_index.profile_root,
-        check_input.dataset.profile_root,
+        check_input.dataset.profile_root(),
     )
     _compare_index_root_field(
         issues,
         "fact_root",
         expected.fact_root,
         check_input.claimed_index.fact_root,
-        check_input.dataset.fact_root,
+        check_input.dataset.fact_root(),
     )
     _compare_index_root_field(
         issues,
         "scope_predicate_root",
         expected.scope_predicate_root,
         check_input.claimed_index.scope_predicate_root,
-        check_input.dataset.scope_predicate_root,
+        check_input.dataset.scope_predicate_root(),
     )
     _compare_index_root_field(
         issues,
         "scope_query_root",
         expected.scope_query_root,
         check_input.claimed_index.scope_query_root,
-        check_input.dataset.scope_query_root,
+        check_input.dataset.scope_query_root(),
     )
     _compare_index_root_field(
         issues,
         "residual_policy_root",
         expected.residual_policy_root,
         check_input.claimed_index.residual_policy_root,
-        check_input.dataset.residual_policy_root,
+        check_input.dataset.residual_policy_root(),
     )
     _compare_index_root_field(
         issues,
         "precedence_override_root",
         expected.precedence_override_root,
         check_input.claimed_index.precedence_override_root,
-        check_input.dataset.precedence_override_root,
+        check_input.dataset.precedence_override_root(),
     )
     _compare_index_root_field(
         issues,
         "effect_boundary_root",
         expected.effect_boundary_root,
         check_input.claimed_index.effect_boundary_root,
-        check_input.dataset.effect_boundary_root,
+        check_input.dataset.effect_boundary_root(),
     )
     _compare_index_root_field(
         issues,
         "account_boundary_root",
         expected.account_boundary_root,
         check_input.claimed_index.account_boundary_root,
-        check_input.dataset.account_boundary_root,
+        check_input.dataset.account_boundary_root(),
     )
     _compare_anchor_root_field(
         issues,
@@ -1583,13 +1577,13 @@ def check_finite_selection_universe_rc0(
     _compare_anchor_root_field(
         issues,
         "candidate_universe_root",
-        expected.candidate_universe_root,
+        expected.candidate_universe_root(),
         anchor.candidate_universe_root,
     )
     _compare_anchor_root_field(
         issues,
         "selection_universe_root",
-        expected.selection_universe_root,
+        expected.selection_universe_root(),
         anchor.selection_universe_root,
     )
 
@@ -1612,7 +1606,7 @@ def check_finite_selection_universe_rc0(
             else FiniteSelectionVerificationStatusRC0.MISMATCH
         ),
         issues=ordered,
-        expected_index_root=expected.finite_index_root,
+        expected_index_root=expected.finite_index_root(),
     )
 
 

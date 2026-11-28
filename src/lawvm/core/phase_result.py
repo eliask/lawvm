@@ -571,27 +571,22 @@ class PhaseResult[T]:
         """True if any projected finding is blocking in the runtime ledger."""
         return any(finding.blocking for finding in self.finding_ledger)
 
-    @property
     def migration_event_kinds(self) -> tuple[str, ...]:
         """Return the distinct migration-event kinds carried by this phase."""
         return distinct_event_kinds(self.migration_events)
 
-    @property
     def temporal_event_kinds(self) -> tuple[str, ...]:
         """Return the distinct temporal-event kinds carried by this phase."""
         return distinct_event_kinds(self.temporal_events)
 
-    @property
     def temporal_events_with_activation_rules(self) -> int:
         """Return the number of temporal events carrying an embedded activation rule."""
         return count_events_with_activation_rules(self.temporal_events)
 
-    @property
     def temporal_events_with_source(self) -> int:
         """Return the number of temporal events carrying provenance source data."""
         return count_events_with_source(self.temporal_events)
 
-    @property
     def temporal_event_activation_rule_kinds(self) -> tuple[str, ...]:
         """Return the distinct activation-rule kinds carried by this phase."""
         return distinct_activation_rule_kinds(self.temporal_events)

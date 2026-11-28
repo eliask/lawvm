@@ -47,7 +47,7 @@ def test_owner_frontier_keeps_identity_occupancy_and_account_heads_distinct() ->
     assert report.identity_status is CNFOwnerBindingStatus.MISSING
     assert report.occupancy_status is CNFOwnerBindingStatus.MISSING
     assert report.account_head_status is CNFOwnerBindingStatus.MISSING
-    assert report.selected_state_root_present is False
+    assert report.selected_state_root_present() is False
     assert {
         item.code for item in report.blockers
     } == {
@@ -60,7 +60,7 @@ def test_owner_frontier_keeps_identity_occupancy_and_account_heads_distinct() ->
     assert "IRNode.label" in report.evidence_only
     assert "IRNode.attrs[eId or id]" in report.evidence_only
     assert "rendered/source text" in report.evidence_only
-    assert report.qualified is False
+    assert report.qualified() is False
     assert report.authorizes_mutation is False
     assert report.replay_authorized is False
     # This is an evidence report, not a fabricated selected-state commitment.
@@ -172,7 +172,7 @@ def test_uk_replay_state_fold_exit_reports_owner_frontier() -> None:
     assert report.identity_status is CNFOwnerBindingStatus.MISSING
     assert report.occupancy_status is CNFOwnerBindingStatus.MISSING
     assert report.account_head_status is CNFOwnerBindingStatus.MISSING
-    assert report.selected_state_root_present is False
+    assert report.selected_state_root_present() is False
     assert {
         item.code for item in report.blockers
     } >= {
@@ -204,13 +204,13 @@ def test_uk_replay_owner_frontier_retains_exact_state_root_without_qualification
     # The production adapter preserves the exact owner-supplied commitment;
     # it does not replace it with the structural IR witness or a boolean.
     assert report.selected_state_root == selected_state_root
-    assert report.selected_state_root_present is True
+    assert report.selected_state_root_present() is True
     assert report.to_canonical_dict()["selected_state_root"] == selected_state_root
     assert any(
         item.code is CNFReplayOwnerFrontierCode.INTRINSIC_IDENTITY_OWNER_MISSING
         for item in report.blockers
     )
-    assert report.qualified is False
+    assert report.qualified() is False
     assert report.authorizes_mutation is False
     assert report.replay_authorized is False
 

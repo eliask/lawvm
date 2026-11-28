@@ -243,7 +243,7 @@ class FiCandidateApplyJoin:
             or self.qualification_root != self.qualification.qualification_root
             or self.qualification.candidate_account_root != expected_account_root
             or self.qualification.accepted_candidate_id
-            != candidate_account.selected_claim.candidate_id
+            != candidate_account.selected_claim.candidate_id()
             or self.qualification.target_address
             != candidate_account.selected_claim.target_address
         ):
@@ -284,7 +284,7 @@ class FiCandidateApplyJoin:
             )
         operation = cast("dict[str, JsonValue]", self.capture.closed_operation())
         identity = cast("dict[str, JsonValue]", operation["operation_identity"])
-        if self.member.operation_id != identity["op_id"]:
+        if self.member.operation_id() != identity["op_id"]:
             raise ValueError("member operation id differs from the captured projection")
 
 

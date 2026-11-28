@@ -73,7 +73,7 @@ def _base_tree_with_part5() -> IRNode:
 def test_universe_from_tree_enumerates_section_units() -> None:
     base = _base_tree_with_part5()
     uni = universe_from_tree(base, work_id="1929/234", pit_date="2026-06-23")
-    assert uni.unit_count == 6
+    assert uni.unit_count() == 6
     assert set(uni.expected_units) == {
         "sec_108",
         "sec_109",
@@ -90,13 +90,13 @@ def test_universe_root_is_deterministic_and_commits_membership() -> None:
     uni_a = universe_from_tree(base, work_id="1929/234", pit_date="2026-06-23")
     uni_b = universe_from_tree(base, work_id="1929/234", pit_date="2026-06-23")
     # Deterministic: same members -> same root.
-    assert uni_a.universe_root == uni_b.universe_root
+    assert uni_a.universe_root() == uni_b.universe_root()
     # Dropping a member changes the root (omission is detectable).
     dropped = {k: v for k, v in uni_a.expected_units.items() if k != "sec_110"}
     uni_dropped = UniverseSpec(
         work_id="1929/234", pit_date="2026-06-23", expected_units=dropped
     )
-    assert uni_dropped.universe_root != uni_a.universe_root
+    assert uni_dropped.universe_root() != uni_a.universe_root()
 
 
 def test_universe_membership_evidence_is_frozen() -> None:
@@ -177,9 +177,9 @@ def test_fires_silent_drop_violation_naming_1929_234_masked_sections() -> None:
     assert "110 §" in detail_110
     assert "SILENT DROP" in detail_110
     # The universe root is carried so the claimed set is checkable.
-    assert res.universe_root == uni.universe_root
-    assert res.violation_count == 4
-    assert res.present_count == 2
+    assert res.universe_root == uni.universe_root()
+    assert res.violation_count() == 4
+    assert res.present_count() == 2
 
 
 def test_silent_on_corrected_materialization() -> None:
@@ -191,8 +191,8 @@ def test_silent_on_corrected_materialization() -> None:
     res = check_materialization_totality(uni, corrected)
     assert res.verdict is MaterializationTotalityVerdict.TOTAL
     assert res.shortfalls == ()
-    assert res.violation_count == 0
-    assert res.present_count == 6
+    assert res.violation_count() == 0
+    assert res.present_count() == 6
 
 
 def test_materialization_disposition_evidence_is_frozen() -> None:
@@ -249,7 +249,7 @@ def test_repeal_tombstone_is_benign_absent_not_violation() -> None:
     res = check_materialization_totality(uni, materialized)
     assert res.dispositions["sec_110"] == UnitDisposition.BENIGN_ABSENT.value
     assert res.verdict is MaterializationTotalityVerdict.TOTAL_WITH_RESIDUALS
-    assert res.violation_count == 0
+    assert res.violation_count() == 0
 
 
 def test_caller_typed_absence_makes_drop_benign() -> None:
@@ -265,8 +265,8 @@ def test_caller_typed_absence_makes_drop_benign() -> None:
         ],
     )
     assert res.verdict is MaterializationTotalityVerdict.TOTAL_WITH_RESIDUALS
-    assert res.violation_count == 0
-    assert res.benign_absent_count == 4
+    assert res.violation_count() == 0
+    assert res.benign_absent_count() == 4
 
 
 def test_caller_typed_residual_makes_drop_owned() -> None:
@@ -279,8 +279,8 @@ def test_caller_typed_residual_makes_drop_owned() -> None:
         typed_residual_keys=["sec_110", "sec_111", "sec_112", "sec_113"],
     )
     assert res.verdict is MaterializationTotalityVerdict.TOTAL_WITH_RESIDUALS
-    assert res.violation_count == 0
-    assert res.typed_residual_count == 4
+    assert res.violation_count() == 0
+    assert res.typed_residual_count() == 4
 
 
 def test_typed_absence_reason_requires_a_kind() -> None:

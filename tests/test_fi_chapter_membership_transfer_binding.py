@@ -2089,4 +2089,4 @@ def test_source_section_write_keeps_complete_physical_binding(
     assert receipts[0].bound_target_path == (
         ("part", raw_part), ("chapter", raw_chapter), ("section", label),
     )
-    assert receipts[0].divergence_explained
+    assert receipts[0].divergence_explained()

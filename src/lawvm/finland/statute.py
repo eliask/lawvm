@@ -1012,7 +1012,7 @@ def _source_read_projection(result: SourceReadResult) -> dict[str, JsonValue]:
         source_admission = to_wire_jsonable(authority.source_admission.to_dict())
     return {
         "request_id": result.claim.request_id,
-        "request_population_id": result.claim.request_population_id,
+        "request_population_id": result.claim.request_population_id(),
         "source_role": result.claim.source_role,
         "provider_profile_id": result.claim.provider_profile_id,
         "locator": result.claim.locator,
@@ -1198,7 +1198,7 @@ def _source_program_component(
     source_read_results: "tuple[SourceReadResult, ...]",
     source_compilation: FiSourceCompilationProduct,
 ) -> FiReplayRunComponentAccount:
-    produced_count = sum(1 for item in source_read_results if item.is_produced)
+    produced_count = sum(1 for item in source_read_results if item.is_produced())
     unavailable_count = len(source_read_results) - produced_count
     stages = source_compilation.stages
     source_request_ids = {item.claim.request_id for item in source_read_results}
@@ -1298,10 +1298,10 @@ def build_fi_replay_run_account(
         pit_component = FiReplayRunComponentAccount(
             component=FiReplayRunComponent.PIT_INPUT,
             status=FiReplayComponentStatus.PARTIAL if unsupported else FiReplayComponentStatus.AVAILABLE,
-            coverage=_component_coverage(unit="timeline_row", total=population.locus_count,
-                owned=0 if unsupported else population.locus_count,
-                residual=population.locus_count if unsupported and not rejected else 0,
-                violation=population.locus_count if rejected else 0),
+            coverage=_component_coverage(unit="timeline_row", total=population.locus_count(),
+                owned=0 if unsupported else population.locus_count(),
+                residual=population.locus_count() if unsupported and not rejected else 0,
+                violation=population.locus_count() if rejected else 0),
         )
     elif population is None or not population.available:
         pit_reason = (

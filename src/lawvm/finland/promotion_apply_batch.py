@@ -529,7 +529,7 @@ class FiTransitionAccountPreflightChecked:
         if not (
             len(self.authorized_noops)
             == len(self.noop_occurrences)
-            and self.core_checks.retained_authorized_noops
+            and self.core_checks.retained_authorized_noops()
             == self.authorized_noops
             and self.execution_subject.recompute_root()
             == self.core_checks.execution_subject_root
@@ -562,7 +562,7 @@ class FiTransitionAccountPreflightChecked:
         }
         if (
             tuple(resolver_by_ordinal.values())
-            != self.core_checks.retained_resolver_bindings
+            != self.core_checks.retained_resolver_bindings()
         ):
             raise ValueError(
                 "FI adapter resolver evidence differs from the retained core lane"
@@ -624,7 +624,7 @@ class FiTransitionAccountPreflightChecked:
             for event in occurrence.mutation_events:
                 event_issue = _validate_mutation_event(
                     event,
-                    expected_operation_id=member.operation_id,
+                    expected_operation_id=member.operation_id(),
                 )
                 if event_issue:
                     raise ValueError(
@@ -750,7 +750,7 @@ class FiAuthorizedNoOpTransitionAccountQualificationRC0:
 
     @property
     def account(self) -> _TransitionAccountRC0:
-        return self.preflight.core_checks.provisional_account_value
+        return self.preflight.core_checks.provisional_account_value()
 
 
 FiPromotionTransitionPreflightResult: TypeAlias = (
@@ -879,8 +879,8 @@ def _validate_population(
             record.member_ordinal == member.member_ordinal,
             record.member_leaf_hash == member.member_leaf_hash,
             record.candidate_claim_id == member.candidate_claim.candidate_claim_id,
-            record.candidate_id == member.candidate_claim.candidate_id,
-            record.op_id_trace == member.operation_id,
+            record.candidate_id == member.candidate_claim.candidate_id(),
+            record.op_id_trace == member.operation_id(),
             record.resolver_binding_id == member.resolver_binding_id,
         )
         if not all(expected_fields):
@@ -1218,7 +1218,7 @@ def _mutation_events_cover_receipt(
     )
     receipt_paths = tuple(
         _normalize_receipt_path_for_comparison(path)
-        for path in receipt.declared_footprint
+        for path in receipt.declared_footprint()
     )
 
     return bool(event_paths) and bool(receipt_paths) and all(
@@ -1247,7 +1247,7 @@ def _migration_events_cover_receipt(
 ) -> bool:
     receipt_paths = tuple(
         _normalize_receipt_path_for_comparison(path)
-        for path in receipt.declared_footprint
+        for path in receipt.declared_footprint()
     )
     if not receipt_paths:
         return False
@@ -1513,7 +1513,7 @@ def finalize_fi_promotion_apply_batch(
                 action_family = reconcile_action_family(
                     occurrence.resolved_op,
                     presented_projection=member.closed_executable_operation,
-                    presented_action_family=member.candidate_claim.action_family,
+                    presented_action_family=member.candidate_claim.action_family(),
                 )
                 frame = occurrence.operation_frame
                 if type(frame) is not FiAppliedOperationValidationFrame:
@@ -1589,7 +1589,7 @@ def finalize_fi_promotion_apply_batch(
             elif (
                 occurrence.apply_audit is None
                 or occurrence.apply_audit.disposition is not occurrence.terminal_status
-                or occurrence.apply_audit.op_id != member.operation_id
+                or occurrence.apply_audit.op_id != member.operation_id()
             ):
                 return _rejected(
                     FiPromotionBatchRejectionCode.TERMINAL_SUBJECT_BINDING_MISMATCH,
@@ -1849,7 +1849,7 @@ def finalize_fi_promotion_apply_batch(
         for event_index, event in enumerate(occurrence.mutation_events):
             event_issue = _validate_mutation_event(
                 event,
-                expected_operation_id=member.operation_id,
+                expected_operation_id=member.operation_id(),
             )
             if event_issue:
                 return _rejected(
@@ -2075,8 +2075,8 @@ def finalize_fi_promotion_apply_batch(
             )
         if evidence is not None:
             if (
-                evidence.receipt.op_id != member.operation_id
-                or evidence.audit.op_id != member.operation_id
+                evidence.receipt.op_id != member.operation_id()
+                or evidence.audit.op_id != member.operation_id()
             ):
                 return _rejected(
                     FiPromotionBatchRejectionCode.LANDED_EVIDENCE_CONTRADICTION,
@@ -2117,7 +2117,7 @@ def finalize_fi_promotion_apply_batch(
                         or exact.before_node is None
                         or exact.after_node is None
                         or evidence.audit.observed_changed_paths != (exact.path,)
-                        or exact.path not in evidence.receipt.declared_footprint
+                        or exact.path not in evidence.receipt.declared_footprint()
                         or _resolve_canonical_receipt_path(
                             evidence.full_tree_before,
                             exact.path,
@@ -2798,7 +2798,7 @@ def validate_fi_promotion_transition_account_rc0(
     if (
         result.validation_status
         is TransitionAccountValidationStatusRC0.VERIFIED
-        and result.account != checked.core_checks.provisional_account_value
+        and result.account != checked.core_checks.provisional_account_value()
     ):
         return _transition_preflight_rejected(
             TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT,

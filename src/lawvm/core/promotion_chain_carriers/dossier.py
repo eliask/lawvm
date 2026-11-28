@@ -887,7 +887,6 @@ class FirstLinkValidationResult:
     grants_execution_permit = False
     authorizes_mutation = False
 
-    @property
     def valid(self) -> bool:
         return self.rejection_code is None
 
@@ -1313,12 +1312,12 @@ def _first_link_graph_type_mismatch(
     for path, value, exact_type in (
         (
             "candidate_claim.effective_time_scope",
-            claim.effective_time_scope,
+            claim.effective_time_scope(),
             EffectiveTimeScope,
         ),
         (
             "candidate_claim.payload_materiality_kind",
-            claim.payload_materiality_kind,
+            claim.payload_materiality_kind(),
             PayloadMaterialityKind,
         ),
     ):
@@ -1957,7 +1956,7 @@ def _first_link_normalization_mismatch(
             normalized_records.add(id(record))
     if id(claim.candidate) not in normalized_records:
         for path, value, carrier_type in (
-            ("candidate_claim.candidate.effective_time_scope", claim.effective_time_scope, EffectiveTimeScope),
+            ("candidate_claim.candidate.effective_time_scope", claim.effective_time_scope(), EffectiveTimeScope),
             ("candidate_claim.candidate", claim.candidate, CandidateRecord),
         ):
             found = _normalized_carrier_mismatch(path, value, carrier_type)
@@ -2073,13 +2072,13 @@ def _validate_selected_candidate_membership(
     The owning first-link boundary has already checked the exact live graph.
     The candidate set remains the independent declared membership population.
     """
-    selected_count = candidate_set.coverage.selected_candidate_ids.count(claim.candidate_id)
+    selected_count = candidate_set.coverage.selected_candidate_ids.count(claim.candidate_id())
     if selected_count == 0:
         return _first_link_rejection(
             PermitMintRejectionCode.SELECTED_CANDIDATE_ABSENT,
             "candidate-set coverage does not select the dossier claim",
             carrier="candidate_set.coverage.selected_candidate_ids",
-            expected=claim.candidate_id,
+            expected=claim.candidate_id(),
             actual=",".join(candidate_set.coverage.selected_candidate_ids),
         )
     if selected_count > 1:
@@ -2095,19 +2094,19 @@ def _validate_selected_candidate_membership(
             PermitMintRejectionCode.SELECTION_NOT_SINGLETON,
             "a single-claim dossier requires exactly one globally selected candidate",
             carrier="candidate_set.coverage.selected_candidate_ids",
-            expected=claim.candidate_id,
+            expected=claim.candidate_id(),
             actual=",".join(candidate_set.coverage.selected_candidate_ids),
         )
 
     matching_records = tuple(
-        record for record in candidate_set.candidates.accepted_items if record.candidate_id == claim.candidate_id
+        record for record in candidate_set.candidates.accepted_items if record.candidate_id == claim.candidate_id()
     )
     if not matching_records:
         return _first_link_rejection(
             PermitMintRejectionCode.CANDIDATE_RECORD_ABSENT,
             "no accepted candidate record has the selected claim id",
             carrier="candidate_set.candidates.accepted_items",
-            expected=claim.candidate_id,
+            expected=claim.candidate_id(),
         )
     if len(matching_records) > 1:
         return _first_link_rejection(
@@ -2120,13 +2119,13 @@ def _validate_selected_candidate_membership(
     record = matching_records[0]
     live_record_region = record.recompute_target_region_commitment()
     live_claim_region = live_record_region if claim.candidate is record else claim.recompute_target_region_commitment()
-    if record.target_region_commitment != live_record_region or claim.target_region_commitment != live_claim_region:
+    if record.target_region_commitment != live_record_region or claim.target_region_commitment() != live_claim_region:
         return _first_link_rejection(
             PermitMintRejectionCode.CANDIDATE_MATERIALITY_INTEGRITY_MISMATCH,
             "stored target-region commitment differs from live primitive recomputation",
             carrier="target_region_commitment",
             expected=f"record={live_record_region};claim={live_claim_region}",
-            actual=(f"record={record.target_region_commitment};claim={claim.target_region_commitment}"),
+            actual=(f"record={record.target_region_commitment};claim={claim.target_region_commitment()}"),
         )
     live_record_materiality = record.recompute_operation_materiality_commitment()
     live_claim_materiality = (
@@ -2134,14 +2133,14 @@ def _validate_selected_candidate_membership(
     )
     if (
         record.operation_materiality_commitment != live_record_materiality
-        or claim.operation_materiality_commitment != live_claim_materiality
+        or claim.operation_materiality_commitment() != live_claim_materiality
     ):
         return _first_link_rejection(
             PermitMintRejectionCode.CANDIDATE_MATERIALITY_INTEGRITY_MISMATCH,
             "stored operation materiality differs from live primitive recomputation",
             carrier="operation_materiality_commitment",
             expected=f"record={live_record_materiality};claim={live_claim_materiality}",
-            actual=(f"record={record.operation_materiality_commitment};claim={claim.operation_materiality_commitment}"),
+            actual=(f"record={record.operation_materiality_commitment};claim={claim.operation_materiality_commitment()}"),
         )
     if live_record_materiality != live_claim_materiality:
         return _first_link_rejection(
@@ -2387,7 +2386,7 @@ def _validate_first_link_bindings_unchecked(
             expected="true",
             actual="false",
         )
-    unverified_source_residuals = tuple(item for item in source_set.residuals if not item.is_open_blocking)
+    unverified_source_residuals = tuple(item for item in source_set.residuals if not item.is_open_blocking())
     if unverified_source_residuals:
         return _first_link_rejection(
             PermitMintRejectionCode.UNVERIFIED_RESIDUAL_DISPOSITION,
@@ -2529,7 +2528,7 @@ def _validate_first_link_bindings_unchecked(
             actual=",".join(disposition_residual_ids),
         )
     downstream = _validate_downstream_promotion_bindings(dossier, claim)
-    if not downstream.valid:
+    if not downstream.valid():
         return downstream
     decision = dossier.adjudication_decision
     if decision is not None:
@@ -2560,7 +2559,7 @@ def _validate_first_link_bindings_unchecked(
                         [head.to_canonical_dict() for head in dossier_heads]
                     ),
                 )
-    unverified_candidate_residuals = tuple(item for item in candidate_set.residuals if not item.is_open_blocking)
+    unverified_candidate_residuals = tuple(item for item in candidate_set.residuals if not item.is_open_blocking())
     if unverified_candidate_residuals:
         return _first_link_rejection(
             PermitMintRejectionCode.UNVERIFIED_RESIDUAL_DISPOSITION,

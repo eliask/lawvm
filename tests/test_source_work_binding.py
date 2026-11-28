@@ -35,7 +35,7 @@ def source_account_fixture() -> tuple[SourceAccount, SourceUnitCoordinate, Sourc
     """Minimal designated account with one coordinate and one revision."""
     record = SourceRecord("ee", "keeper", "official_xml", "synthetic-work-binding")
     manifestation = SourceManifestation(
-        source_record_id=record.source_record_id,
+        source_record_id=record.source_record_id(),
         raw_witness_hash=_hash("bytes"),
         media_type="application/xml",
         fetched_at="2026-08-16T00:00:00Z",
@@ -43,7 +43,7 @@ def source_account_fixture() -> tuple[SourceAccount, SourceUnitCoordinate, Sourc
         availability=Availability.AVAILABLE_IN_BUNDLE,
     )
     coordinate = SourceUnitCoordinate(
-        source_record_id=record.source_record_id,
+        source_record_id=record.source_record_id(),
         work_id="ee:one",
         unit_kind="section",
         unit_key="4",
@@ -52,8 +52,8 @@ def source_account_fixture() -> tuple[SourceAccount, SourceUnitCoordinate, Sourc
         source_anchor_hash=_hash("anchor"),
     )
     revision = SourceUnitRevision(
-        coordinate_id=coordinate.coordinate_id,
-        manifestation_id=manifestation.manifestation_id,
+        coordinate_id=coordinate.coordinate_id(),
+        manifestation_id=manifestation.manifestation_id(),
         extraction_profile_id="ee:xml:v1",
         semantic_text_hash=_hash("text"),
         structure_root=_hash("structure"),
@@ -61,28 +61,28 @@ def source_account_fixture() -> tuple[SourceAccount, SourceUnitCoordinate, Sourc
         source_anchor_hash=_hash("revision-anchor"),
     )
     events = (
-        ManifestationObservationEvent(1, record.source_record_id, manifestation.manifestation_id),
+        ManifestationObservationEvent(1, record.source_record_id(), manifestation.manifestation_id()),
         ManifestationDesignationEvent(
             2,
             "2026-08-16T00:00:00Z",
             "keeper",
-            record.source_record_id,
+            record.source_record_id(),
             DesignationAction.DESIGNATE,
-            manifestation.manifestation_id,
+            manifestation.manifestation_id(),
         ),
         UnitRevisionDesignationEvent(
             3,
             "2026-08-16T00:00:00Z",
             "extractor",
-            coordinate.coordinate_id,
+            coordinate.coordinate_id(),
             DesignationAction.DESIGNATE,
-            revision.revision_id,
+            revision.revision_id(),
         ),
         AvailabilityEvent(
             4,
             "2026-08-16T00:00:00Z",
             "observer",
-            manifestation.manifestation_id,
+            manifestation.manifestation_id(),
             Availability.AVAILABLE_IN_BUNDLE,
         ),
     )
@@ -107,44 +107,44 @@ def test_work_and_role_reclassification_do_not_rekey_coordinate() -> None:
         source_role="comparison",
     )
 
-    assert coordinate.coordinate_id == reclassified.coordinate_id
+    assert coordinate.coordinate_id() == reclassified.coordinate_id()
     assert "work_id" not in coordinate.identity_body()
     assert "source_role" not in coordinate.identity_body()
-    assert coordinate.source_local_topology == ("chapter:1", "section:4")
+    assert coordinate.source_local_topology() == ("chapter:1", "section:4")
 
 
 def test_source_local_topology_separates_duplicate_labels() -> None:
     _account, coordinate, _revision = source_account_fixture()
     sibling = replace(coordinate, topology_path=("chapter:2", "section:4"))
 
-    assert sibling.coordinate_id != coordinate.coordinate_id
+    assert sibling.coordinate_id() != coordinate.coordinate_id()
 
 
 def test_legacy_coordinate_id_is_explicitly_crosswalked() -> None:
     _account, coordinate, _revision = source_account_fixture()
     legacy = replace(coordinate, topology_path=(), source_anchor_hash=None)
 
-    assert legacy.identity_mode == "legacy"
-    assert legacy.coordinate_id == legacy.legacy_coordinate_id
-    assert legacy.coordinate_id != legacy.canonical_coordinate_id
+    assert legacy.identity_mode() == "legacy"
+    assert legacy.coordinate_id() == legacy.legacy_coordinate_id()
+    assert legacy.coordinate_id() != legacy.canonical_coordinate_id()
 
 
 def test_supporting_evidence_does_not_rekey_revision() -> None:
     _account, _coordinate, revision = source_account_fixture()
     with_evidence = replace(revision, source_evidence_refs=("review:one",))
 
-    assert with_evidence.revision_id == revision.revision_id
+    assert with_evidence.revision_id() == revision.revision_id()
     assert with_evidence.to_canonical_dict()["source_evidence_refs"] == ["review:one"]
 
 
 def test_binding_assessment_closes_over_exact_source_head_and_is_non_authorizing() -> None:
     account, coordinate, revision = source_account_fixture()
     assessment = SourceWorkBindingAssessment(
-        revision_id=revision.revision_id,
+        revision_id=revision.revision_id(),
         candidate_work_id="ee:one",
         proposition="ee.repeal.target-work",
-        source_account_head=account.account_head.source_ledger_head,
-        source_account_root=account.account_head.source_account_root,
+        source_account_head=account.account_head().source_ledger_head,
+        source_account_root=account.account_head().source_account_root,
         policy_id="ee:binding-policy:v1",
         protocol_id="ee:binding-protocol:v1",
         verdict=SourceWorkBindingVerdict.BOUND,
@@ -157,24 +157,24 @@ def test_binding_assessment_closes_over_exact_source_head_and_is_non_authorizing
     assert assessment.replay_authorized is False
 
     crosswalk = SourceCoordinateCrosswalk(
-        legacy_coordinate_id=coordinate.legacy_coordinate_id,
-        source_local_coordinate_id=coordinate.coordinate_id,
-        revision_ids=(revision.revision_id,),
-        assessment_ids=(assessment.assessment_id,),
+        legacy_coordinate_id=coordinate.legacy_coordinate_id(),
+        source_local_coordinate_id=coordinate.coordinate_id(),
+        revision_ids=(revision.revision_id(),),
+        assessment_ids=(assessment.assessment_id(),),
         disposition=SourceCoordinateCrosswalkDisposition.MAPPED,
         source_evidence_refs=("ee:source:crosswalk",),
     )
-    assert crosswalk.crosswalk_id.startswith("sha256:")
+    assert crosswalk.crosswalk_id().startswith("sha256:")
     assert crosswalk.legacy_coordinate_id != crosswalk.source_local_coordinate_id
 
 
 def test_binding_assessment_preserves_stale_and_unknown_residuals() -> None:
     account, _coordinate, revision = source_account_fixture()
     stale = SourceWorkBindingAssessment(
-        revision_id=revision.revision_id,
+        revision_id=revision.revision_id(),
         candidate_work_id="ee:one",
         proposition="ee.repeal.target-work",
-        source_account_head=account.account_head.source_ledger_head - 1,
+        source_account_head=account.account_head().source_ledger_head - 1,
         source_account_root=_hash("stale-account"),
         policy_id="ee:binding-policy:v1",
         protocol_id="ee:binding-protocol:v1",

@@ -86,7 +86,7 @@ def test_source_manifest_is_permutation_stable_and_population_bound() -> None:
 
     assert manifest.entry_manifest_root == reversed_manifest.entry_manifest_root
     assert manifest.raw_witness_root == reversed_manifest.raw_witness_root
-    assert manifest.source_entry_manifest_id == reversed_manifest.source_entry_manifest_id
+    assert manifest.source_entry_manifest_id() == reversed_manifest.source_entry_manifest_id()
 
     changed = replace(
         manifest.entries[0],
@@ -102,8 +102,8 @@ def test_source_manifest_is_permutation_stable_and_population_bound() -> None:
 
 def test_snapshot_binds_population_and_each_import_axis() -> None:
     snapshot = _snapshot()
-    assert snapshot.corpus_snapshot_id.startswith("sha256:")
-    assert snapshot.source_entry_manifest_id == _manifest().source_entry_manifest_id
+    assert snapshot.corpus_snapshot_id().startswith("sha256:")
+    assert snapshot.source_entry_manifest_id() == _manifest().source_entry_manifest_id()
     assert snapshot.to_canonical_dict()["archive_container_witness_hash"] == _hash("c")
 
     for field_name, replacement in (
@@ -113,7 +113,7 @@ def test_snapshot_binds_population_and_each_import_axis() -> None:
         ("extraction_profile", "extract.fi.akn.v3"),
         ("selection_policy_id", "selection.fi.keeper_latest.v1"),
     ):
-        assert replace(snapshot, **{field_name: replacement}).corpus_snapshot_id != snapshot.corpus_snapshot_id
+        assert replace(snapshot, **{field_name: replacement}).corpus_snapshot_id() != snapshot.corpus_snapshot_id()
 
 
 def test_context_identities_are_distinct_and_verification_has_no_outcome_flag() -> None:
@@ -122,23 +122,23 @@ def test_context_identities_are_distinct_and_verification_has_no_outcome_flag() 
     capability = _capability()
     run = VerificationRunIdentity(
         run_label="fi-fixture-run-1",
-        corpus_snapshot_id=snapshot.corpus_snapshot_id,
+        corpus_snapshot_id=snapshot.corpus_snapshot_id(),
         source_bundle_version_id=_hash("1"),
-        execution_environment_id=environment.execution_environment_id,
-        capability_profile_identity_id=capability.capability_profile_identity_id,
+        execution_environment_id=environment.execution_environment_id(),
+        capability_profile_identity_id=capability.capability_profile_identity_id(),
         checker_profile_id="checker.l1.structure.v1",
         checker_profile_root=_hash("2"),
         selection_policy_id="selection.fi.archival_exact.v1",
         verification_scope="fi:fixture:2026-08-13",
     )
 
-    assert environment.execution_environment_id != capability.capability_profile_identity_id
-    assert run.verification_run_id.startswith("sha256:")
+    assert environment.execution_environment_id() != capability.capability_profile_identity_id()
+    assert run.verification_run_id().startswith("sha256:")
     assert "valid" not in run.to_canonical_dict()
     assert "status" not in run.to_canonical_dict()
     assert capability.to_canonical_dict()["replay_authorized"] is False
     assert capability.to_canonical_dict()["authorizes_mutation"] is False
-    assert replace(run, checker_profile_id="checker.l2.source.v1").verification_run_id != run.verification_run_id
+    assert replace(run, checker_profile_id="checker.l2.source.v1").verification_run_id() != run.verification_run_id()
 
 
 @pytest.mark.parametrize(

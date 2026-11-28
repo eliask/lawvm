@@ -39,11 +39,11 @@ def _build(xml_bytes: bytes | None = None):
     assert staged is not None
     assert isinstance(staged.value, SourceReadProduced)
     assert staged.evidence.witnesses
-    assert staged.authority.source_admission is not None
+    assert staged.authority().source_admission is not None
     return build_fi_2000_1021_occurrence_scope(
         xml_bytes if xml_bytes is not None else staged.value.data,
         staged_source_witness=staged.evidence.witnesses[0],
-        source_admission=staged.authority.source_admission,
+        source_admission=staged.authority().source_admission,
     )
 
 
@@ -148,9 +148,10 @@ class _PilotStageStore(CorpusStore):
                     locator="wrong",
                     source_lane="wrong",
                 )
-                assert staged.authority.source_admission is not None
+                staged_admission = staged.authority().source_admission
+                assert staged_admission is not None
                 changed_admission = replace(
-                    staged.authority.source_admission,
+                    staged_admission,
                     assertion_id="forged:assertion",
                     policy_id="forged:policy",
                     source_lane="wrong",
@@ -255,7 +256,7 @@ def test_direct_builder_rejects_every_noncanonical_admission_field() -> None:
     assert staged is not None
     assert isinstance(staged.value, SourceReadProduced)
     witness = staged.evidence.witnesses[0]
-    admission = staged.authority.source_admission
+    admission = staged.authority().source_admission
     assert admission is not None
     changes = (
         {"assertion_id": "forged:assertion"},

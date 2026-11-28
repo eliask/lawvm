@@ -63,7 +63,7 @@ def _serialize_source_normalization_fact(fact: Any) -> dict[str, Any]:
     return {
         "statute_id": fact.statute_id,
         "kind": fact.kind_value,
-        "basis": fact.basis_value,
+        "basis": fact.basis_value(),
         "before": fact.before,
         "after": fact.after,
         "explanation": fact.explanation,

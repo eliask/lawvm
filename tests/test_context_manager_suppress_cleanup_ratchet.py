@@ -5,14 +5,16 @@ Baseline: ``tests/data/context_manager_suppress_cleanup_baseline.json``.
 
 Hard-zero: ``contextlib.suppress``, ``ExitStack``, truthy ``__exit__`` returns,
 unowned suppress-via-``@contextmanager``, finally control flow, finally
-raise-without-cause. Shrink-only bank: mechanical resource CMs + owned
-``named_swallow``.
+raise-without-cause. Categorical (not counted, not listed): the sole owned
+``named_swallow`` (exact path, qualname, shape) and mechanical ``@contextmanager``
+scopes (PY-401). Shrink-only bank: any other non-suppressing ``@contextmanager``.
 """
 
 import argparse
 import functools
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -39,6 +41,28 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 def _cached_scan_tree():
     return scan_tree(_REPO_ROOT)
 _BASELINE_PATH = _REPO_ROOT / "tests/data/context_manager_suppress_cleanup_baseline.json"
+
+_NAMED_SWALLOW_PATH = "src/lawvm/core/named_swallow.py"
+_NAMED_SWALLOW_SRC = (
+    "from contextlib import contextmanager\n"
+    "@contextmanager\n"
+    "def named_swallow(*, default):\n"
+    "    try:\n"
+    "        yield default\n"
+    "    except _PROGRAMMING_BUG_EXCEPTIONS:\n"
+    "        raise\n"
+    "    except Exception as exc:\n"
+    "        emit(exc)\n"
+    "        return\n"
+)
+_CM_PREFIX = "from contextlib import contextmanager\n@contextmanager\ndef scope():\n"
+
+
+def _cm_kinds(text: str) -> list[str]:
+    hits, residual = scan_source(rel_path="src/lawvm/core/x.py", module="m", text=text)
+    assert residual is None
+    return [h.kind for h in hits]
+
 
 
 class TestCmSuppressCleanupCurtain:
@@ -67,7 +91,6 @@ class TestCmSuppressCleanupCurtain:
         hits, residuals = _cached_scan_tree()
         baseline = load_baseline(_BASELINE_PATH)
         evaluate_against_baseline(hits, residuals, baseline)
-        assert len(bankable_site_keys(hits)) >= 1
 
     def test_baseline_only_shrinks(self) -> None:
         hits, _residuals = _cached_scan_tree()
@@ -82,14 +105,12 @@ class TestCmSuppressCleanupCurtain:
             + "\n  ".join(stale)
         )
 
-    def test_named_swallow_is_owned_suppress(self) -> None:
-        hits, _ = _cached_scan_tree()
-        owned = [
-            h
-            for h in hits
-            if h.kind == "cm_contextmanager_suppress_owned" and h.label == "named_swallow"
-        ]
-        assert len(owned) == 1
+    def test_real_named_swallow_is_categorical(self) -> None:
+        rel = "src/lawvm/core/named_swallow.py"
+        text = (_REPO_ROOT / rel).read_text(encoding="utf-8")
+        hits, residual = scan_source(rel_path=rel, module="m", text=text)
+        assert residual is None
+        assert not any(h.label == "named_swallow" for h in hits)
 
     def test_new_unbanked_mechanical_cm_fails(self) -> None:
         hits = [
@@ -97,7 +118,7 @@ class TestCmSuppressCleanupCurtain:
                 path="src/lawvm/core/example.py",
                 module="lawvm.core.example",
                 line=1,
-                kind="cm_contextmanager_mechanical",
+                kind="cm_contextmanager_non_mechanical",
                 label="_fresh",
             )
         ]
@@ -111,12 +132,12 @@ class TestCmSuppressCleanupCurtain:
                 path="src/lawvm/core/example.py",
                 module="lawvm.core.example",
                 line=line,
-                kind="cm_contextmanager_mechanical",
+                kind="cm_contextmanager_non_mechanical",
                 label="scope",
             )
             for line in (10, 40)
         ]
-        key = "src/lawvm/core/example.py:cm_contextmanager_mechanical:scope"
+        key = "src/lawvm/core/example.py:cm_contextmanager_non_mechanical:scope"
         banked_once: dict[str, object] = {"banked_sites": [key]}
         banked_twice: dict[str, object] = {"banked_sites": [key, key]}
         with pytest.raises(CmSuppressCleanupCurtainError, match="New unbanked"):
@@ -190,6 +211,113 @@ class TestCmSuppressCleanupCurtain:
         )
         assert residual is None
         assert any(h.kind == "cm_contextmanager_suppress_unowned" for h in hits)
+
+    def test_unowned_suppress_cm_named_swallow_is_hard_zero(self) -> None:
+        hits, residual = scan_source(
+            rel_path="src/lawvm/core/other.py", module="m", text=_NAMED_SWALLOW_SRC
+        )
+        assert residual is None
+        assert [h.kind for h in hits] == ["cm_contextmanager_suppress_unowned"]
+
+    def test_owned_named_swallow_is_categorical(self) -> None:
+        hits, residual = scan_source(
+            rel_path=_NAMED_SWALLOW_PATH, module="m", text=_NAMED_SWALLOW_SRC
+        )
+        assert residual is None
+        assert hits == []
+
+    def test_nested_named_swallow_is_hard_zero(self) -> None:
+        text = "class C:\n" + "".join(
+            "    " + line + "\n" for line in _NAMED_SWALLOW_SRC.splitlines()[1:]
+        )
+        text = "from contextlib import contextmanager\n" + text
+        hits, _ = scan_source(rel_path=_NAMED_SWALLOW_PATH, module="m", text=text)
+        assert [h.kind for h in hits] == ["cm_contextmanager_suppress_unowned"]
+
+    @pytest.mark.parametrize(
+        "mutate",
+        [
+            lambda t: t.replace("yield default", "yield 1"),
+            lambda t: t.replace("        raise\n", "        pass\n"),
+            lambda t: t.replace("_PROGRAMMING_BUG_EXCEPTIONS", "ValueError"),
+            lambda t: t.replace(
+                "    except Exception as exc:",
+                "    except KeyError:\n        pass\n    except Exception as exc:",
+            ),
+        ],
+        ids=["yield-other", "first-handler-swallows", "wrong-first-type", "extra-handler"],
+    )
+    def test_changed_named_swallow_shape_is_not_owned(self, mutate: Any) -> None:
+        mutated = mutate(_NAMED_SWALLOW_SRC)
+        assert mutated != _NAMED_SWALLOW_SRC
+        hits, _ = scan_source(rel_path=_NAMED_SWALLOW_PATH, module="m", text=mutated)
+        assert [h.kind for h in hits] == ["cm_contextmanager_suppress_unowned"]
+
+    def test_mechanical_try_finally_cm_is_categorical(self) -> None:
+        assert _cm_kinds(_CM_PREFIX + "    try:\n        yield\n    finally:\n        release()\n") == []
+
+    def test_mechanical_with_cm_is_categorical(self) -> None:
+        assert _cm_kinds(_CM_PREFIX + "    with lock:\n        yield\n") == []
+
+    def test_reraising_handler_cm_is_categorical(self) -> None:
+        body = (
+            "    try:\n        yield\n    except KeyboardInterrupt:\n"
+            "        stop()\n        raise\n    finally:\n        release()\n"
+        )
+        assert _cm_kinds(_CM_PREFIX + body) == []
+
+    def test_cm_yielding_value_without_return_is_categorical(self) -> None:
+        assert _cm_kinds(_CM_PREFIX + "    ex = make()\n    try:\n        yield ex\n    finally:\n        ex.close()\n") == []
+
+    def test_conditional_raise_in_handler_is_suppressing(self) -> None:
+        body = (
+            "    try:\n        yield\n    except ValueError as exc:\n"
+            "        if exc.args:\n            raise\n"
+        )
+        assert _cm_kinds(_CM_PREFIX + body) == ["cm_contextmanager_suppress_unowned"]
+
+    def test_handler_raising_other_exception_is_suppressing(self) -> None:
+        body = (
+            "    try:\n        yield\n    except ValueError:\n"
+            "        raise RuntimeError('x')\n"
+        )
+        assert _cm_kinds(_CM_PREFIX + body) == ["cm_contextmanager_suppress_unowned"]
+
+    def test_handler_with_early_return_before_raise_is_suppressing(self) -> None:
+        body = (
+            "    try:\n        yield\n    except ValueError:\n"
+            "        if quiet():\n            return\n        raise\n"
+        )
+        assert _cm_kinds(_CM_PREFIX + body) == ["cm_contextmanager_suppress_unowned"]
+
+    def test_two_yields_is_not_mechanical(self) -> None:
+        body = "    yield 1\n    yield 2\n"
+        assert _cm_kinds(_CM_PREFIX + body) == ["cm_contextmanager_non_mechanical"]
+
+    def test_yield_in_loop_is_not_mechanical(self) -> None:
+        body = "    for x in xs:\n        yield x\n"
+        assert _cm_kinds(_CM_PREFIX + body) == ["cm_contextmanager_non_mechanical"]
+
+    def test_yield_from_is_not_mechanical(self) -> None:
+        assert _cm_kinds(_CM_PREFIX + "    yield from other()\n") == [
+            "cm_contextmanager_non_mechanical"
+        ]
+
+    def test_value_returned_after_yield_is_not_mechanical(self) -> None:
+        body = "    try:\n        yield\n    finally:\n        release()\n    return 1\n"
+        assert _cm_kinds(_CM_PREFIX + body) == ["cm_contextmanager_non_mechanical"]
+
+    def test_real_resource_scopes_are_categorical(self) -> None:
+        for rel, name in (
+            ("src/lawvm/core/stage_artifact_store.py", "_publication_lock"),
+            ("src/lawvm/substrate/transition_graph_jurisdictions.py", "transition_graph_task_scope"),
+            ("src/lawvm/substrate/worker_pool.py", "managed_executor"),
+        ):
+            text = (_REPO_ROOT / rel).read_text(encoding="utf-8")
+            assert f"def {name}(" in text
+            hits, residual = scan_source(rel_path=rel, module="m", text=text)
+            assert residual is None
+            assert not any(h.label == name for h in hits), (rel, name)
 
     def test_finally_return_is_hard_zero(self) -> None:
         src = "def f():\n    try:\n        return 1\n    finally:\n        return 2\n"

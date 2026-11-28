@@ -147,8 +147,8 @@ def _row(
 )
 def test_id_recompute_matches_leaf_hash_of_body(obj, id_attr, body_key) -> None:
     """``<name>_id`` is a pure function of ``to_canonical_dict()`` and is stable."""
-    first = getattr(obj, id_attr)
-    second = getattr(obj, id_attr)
+    first = getattr(obj, id_attr)()
+    second = getattr(obj, id_attr)()
     assert first == second  # deterministic / re-entrant
     assert first.startswith("sha256:")
     # The id is not a member of the hashed body (§1.3).
@@ -166,7 +166,7 @@ def test_object_hash_wrapper_round_trips() -> None:
 def test_content_change_changes_id() -> None:
     base = _fact()
     changed = _fact(effect_interval=("2024-01-01", "2025-01-01"))
-    assert base.fact_id != changed.fact_id
+    assert base.fact_id() != changed.fact_id()
 
 
 # --------------------------------------------------------------------------- #
@@ -205,7 +205,7 @@ def test_scope_predicate_canonical_dict_lists_all_closed_dimensions() -> None:
 def test_scope_predicate_values_sorted_and_deduped() -> None:
     a = ScopePredicate(dimensions={"extent": ["W", "E", "E"]})
     b = ScopePredicate(dimensions={"extent": ["E", "W"]})
-    assert a.scope_predicate_id == b.scope_predicate_id  # order/dup-insensitive
+    assert a.scope_predicate_id() == b.scope_predicate_id()  # order/dup-insensitive
 
 
 # --------------------------------------------------------------------------- #
@@ -219,10 +219,10 @@ def _adapter_cell() -> SelectionCellCoordinateRC0:
     return SelectionCellCoordinateRC0(
         work_id="fi:act:301/2004",
         query_profile_id=PROFILE_GOVERNING_TEXT,
-        profile_content_id=profile.profile_content_id,
+        profile_content_id=profile.profile_content_id(),
         branch_id="actual",
         address_id="addr:section:7",
-        scope_query_id=scope.scope_predicate_id,
+        scope_query_id=scope.scope_predicate_id(),
         effect_interval=("2024-01-01", "2025-01-01"),
         account_interval=("corpus:2026-06-21", None),
         source_policy_id="archival_exact",
@@ -264,16 +264,16 @@ def test_timeline_selection_adapter_uses_core_result_and_keeps_cell_neutral() ->
     # The query coordinate is independent of the result carrier.  Rendering
     # the result cannot turn the outcome into part of the cell identity.
     body = adapted.to_canonical_dict()
-    assert body["cell_id"] == cell.cell_id
+    assert body["cell_id"] == cell.cell_id()
     assert "selection_status" not in body
-    assert cell.cell_id == _adapter_cell().cell_id
+    assert cell.cell_id() == _adapter_cell().cell_id()
 
 
 def test_public_row_status_is_not_selection_authority() -> None:
     cell = _adapter_cell()
     producer_row = _row(status="selected", selected_node_version_id="sha256:nv1")
     producer_candidates = SelectionCandidateSet(
-        selection_key=cell.cell_id,
+        selection_key=cell.cell_id(),
         candidates=(
             SelectionCandidate(
                 node_version_id="sha256:nv1",
@@ -291,7 +291,7 @@ def test_public_row_status_is_not_selection_authority() -> None:
     )
     changed_producer_row = _row(status="absent", selected_node_version_id=None)
     changed_candidates = SelectionCandidateSet(
-        selection_key=cell.cell_id,
+        selection_key=cell.cell_id(),
         candidates=(
             SelectionCandidate(
                 node_version_id="sha256:nv1",
@@ -312,7 +312,7 @@ def test_public_row_status_is_not_selection_authority() -> None:
     assert adapted.outcome is SelectionAdapterOutcome.NOT_COMPUTED
     assert adapted.selected_version is None
     assert adapted.replay_authorized is False
-    assert adapted.has_blocking_residuals
+    assert adapted.has_blocking_residuals()
     assert [residual.code for residual in adapted.residuals] == [
         SelectionAdapterResidualCode.PRODUCER_OUTCOME_NOT_AUTHORITY
     ]
@@ -331,7 +331,7 @@ def test_unsupported_timeline_scope_dimension_is_typed_residual() -> None:
     # The existing core selector's typed result is retained for observation,
     # but the unsupported dimension is not silently treated as executable.
     assert adapted.outcome is SelectionAdapterOutcome.SELECTED
-    assert adapted.has_blocking_residuals
+    assert adapted.has_blocking_residuals()
     residual = adapted.residuals[0]
     assert residual.code is SelectionAdapterResidualCode.UNSUPPORTED_SCOPE_DIMENSION
     assert residual.dimension == "language"
@@ -345,7 +345,7 @@ def test_selection_and_materialization_universe_roots_are_distinct() -> None:
         expected_units={"sha256:cell": "sha256:row"},
     )
 
-    assert selection.selection_key_root != materialization.universe_root
+    assert selection.selection_key_root() != materialization.universe_root()
 
 
 # --------------------------------------------------------------------------- #
@@ -386,7 +386,7 @@ def test_absent_and_out_of_scope_are_distinct_statuses() -> None:
     out_of_scope = _row(status="out_of_scope", selected_node_version_id=None)
     assert absent.selection_status == "absent"
     assert out_of_scope.selection_status == "out_of_scope"
-    assert absent.selection_key != out_of_scope.selection_key
+    assert absent.selection_key() != out_of_scope.selection_key()
 
 
 def test_ambiguous_missing_scope_must_name_required_dimensions() -> None:
@@ -507,31 +507,31 @@ def _universe(keys: dict[str, str]) -> SelectionUniverse:
 def test_universe_root_detects_dropped_key() -> None:
     full = _universe({"sha256:k1": "sha256:r1", "sha256:k2": "sha256:r2"})
     dropped = _universe({"sha256:k1": "sha256:r1"})
-    assert full.selection_key_root != dropped.selection_key_root
+    assert full.selection_key_root() != dropped.selection_key_root()
 
 
 def test_universe_root_detects_added_key() -> None:
     base = _universe({"sha256:k1": "sha256:r1"})
     added = _universe({"sha256:k1": "sha256:r1", "sha256:k2": "sha256:r2"})
-    assert base.selection_key_root != added.selection_key_root
+    assert base.selection_key_root() != added.selection_key_root()
 
 
 def test_universe_root_detects_value_change() -> None:
     a = _universe({"sha256:k1": "sha256:r1"})
     b = _universe({"sha256:k1": "sha256:r1_PRIME"})
-    assert a.selection_key_root != b.selection_key_root
+    assert a.selection_key_root() != b.selection_key_root()
 
 
 def test_empty_universe_root_is_valid() -> None:
     empty = _universe({})
-    assert empty.selection_key_root.startswith("sha256:")
-    assert empty.universe_id.startswith("sha256:")
+    assert empty.selection_key_root().startswith("sha256:")
+    assert empty.universe_id().startswith("sha256:")
 
 
 def test_universe_key_order_insensitive() -> None:
     a = _universe({"sha256:k1": "sha256:r1", "sha256:k2": "sha256:r2"})
     b = _universe({"sha256:k2": "sha256:r2", "sha256:k1": "sha256:r1"})
-    assert a.selection_key_root == b.selection_key_root  # MapRoot sorts keys
+    assert a.selection_key_root() == b.selection_key_root()  # MapRoot sorts keys
 
 
 # --------------------------------------------------------------------------- #
@@ -547,7 +547,7 @@ def test_v0_profiles_are_the_three_pinned() -> None:
 
 def test_profile_content_id_distinguishes_contracts() -> None:
     gov, in_force, _viewer = v0_profiles()
-    assert gov.profile_content_id != in_force.profile_content_id
+    assert gov.profile_content_id() != in_force.profile_content_id()
 
 
 def test_profile_content_id_stable_on_reconstruction() -> None:
@@ -563,7 +563,7 @@ def test_profile_content_id_stable_on_reconstruction() -> None:
         ultra_activity_policy=a.ultra_activity_policy,
         description=a.description,
     )
-    assert a.profile_content_id == b.profile_content_id
+    assert a.profile_content_id() == b.profile_content_id()
 
 
 # --------------------------------------------------------------------------- #
@@ -596,7 +596,7 @@ def test_state_selection_root_is_set_root_over_eight_subroots() -> None:
         "temporal_residual_root",
     }
     expected = set_root("state_selection", sub.values())
-    assert roots.state_selection_root == expected
+    assert roots.state_selection_root() == expected
 
 
 def test_empty_temporal_subroots_still_committed() -> None:
@@ -616,11 +616,11 @@ def test_changing_one_subroot_changes_state_selection_root() -> None:
         candidate_set_object_hashes=["sha256:cs1"],
         selection_row_object_hashes=["sha256:r1"],
     )
-    assert base.state_selection_root != perturbed.state_selection_root
+    assert base.state_selection_root() != perturbed.state_selection_root()
 
 
 def test_selection_index_root_has_four_children_including_state_selection() -> None:
-    state_root = _state_roots().state_selection_root
+    state_root = _state_roots().state_selection_root()
     index = build_selection_index_roots(
         content_leaf_root="sha256:cl",
         node_version_root="sha256:nv",
@@ -635,10 +635,10 @@ def test_selection_index_root_has_four_children_including_state_selection() -> N
         "projection_root",
     }
     # selection_index_root (manifest-level) != state_selection_root (its child).
-    assert index.selection_index_root != state_root
+    assert index.selection_index_root() != state_root
     assert index.children()["state_selection_root"] == state_root
     expected = set_root("selection_index", children.values())
-    assert index.selection_index_root == expected
+    assert index.selection_index_root() == expected
 
 
 def test_duplicate_subroot_rejected() -> None:
@@ -654,7 +654,7 @@ def test_duplicate_subroot_rejected() -> None:
         temporal_residual_root="sha256:h",
     )
     with pytest.raises(RootError):
-        _ = dup.state_selection_root
+        _ = dup.state_selection_root()
 
 
 # --------------------------------------------------------------------------- #
@@ -678,7 +678,7 @@ def test_temporary_twin_window_clean_disjoint_versions() -> None:
         rail="permanent",
         effect_interval=("2023-07-01", None),
     )
-    assert temp.fact_id != perm.fact_id
+    assert temp.fact_id() != perm.fact_id()
     cs = SelectionCandidateSet(
         selection_key="sha256:cell-gap",
         candidates=(
@@ -707,13 +707,13 @@ def test_temporary_twin_window_clean_disjoint_versions() -> None:
     )
     assert row.selection_status == "selected"
     assert row.candidate_set_hash is not None
-    assert cs.candidate_set_id.startswith("sha256:")
+    assert cs.candidate_set_id().startswith("sha256:")
 
 
 def test_scope_ambiguity_without_territory() -> None:
     """§10.5 — no-territory query over E+W vs S versions → ambiguous_missing_scope."""
-    ew = _scope(["E", "W"]).scope_predicate_id
-    s = _scope(["S"]).scope_predicate_id
+    ew = _scope(["E", "W"]).scope_predicate_id()
+    s = _scope(["S"]).scope_predicate_id()
     assert ew != s
     row = _row(
         status="ambiguous_missing_scope",
@@ -731,7 +731,7 @@ def test_scope_specific_selection_with_territory() -> None:
         query_profile_id=PROFILE_GOVERNING_TEXT,
         branch_id="actual",
         address_id="addr:section:1",
-        scope_query_id=_scope(["E"]).scope_predicate_id,
+        scope_query_id=_scope(["E"]).scope_predicate_id(),
         effect_interval=("2020-01-01", None),
         account_interval=("corpus:2026-06-21", None),
         source_policy_id="keeper_latest_semantic",
@@ -764,7 +764,7 @@ def test_retroactivity_account_axis_two_answers() -> None:
         account_interval=("corpus:2026-03-01", None),
     )
     assert pre.selected_node_version_id != post.selected_node_version_id
-    assert pre.selection_key != post.selection_key
+    assert pre.selection_key() != post.selection_key()
     retro_fact = _fact(basis_kind="retroactive")
     assert retro_fact.temporal_basis.kind == "retroactive"
 

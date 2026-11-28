@@ -2856,7 +2856,7 @@ def make_finland_genesis_initial_history(
 
     if type(crosswalk) is not GenesisBaseSeedLocusCrosswalk:
         raise TypeError("genesis initial history requires the exact crosswalk")
-    wave_instant = origin.single_wave_instant
+    wave_instant = origin.single_wave_instant()
     if wave_instant is None:
         raise ValueError(
             "genesis initial history requires one wave and no withheld members"

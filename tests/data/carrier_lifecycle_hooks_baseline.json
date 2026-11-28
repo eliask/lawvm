@@ -1,25 +1,9 @@
 {
-  "_doc": "Shrink-only allowlist for carrier pickle/copy lifecycle hooks (carrier-lifecycle-hook curtain). Identity is path + qualified class owner + hook kind + stable AST fingerprint for every hit; exact duplicates are accounted for by multiplicity and hit line numbers are diagnostic evidence only. Unauthorized hooks in core+substrate are hard-zero. Tip allowlist is FrozenDict/FrozenList hooks only. Does not authorize pickle as a LawVM codec (PY-002). Regenerate: uv run python scripts/inventory_carrier_lifecycle_hooks.py --update-baseline",
+  "_doc": "Scan-root declaration for the carrier pickle/copy lifecycle-hook curtain. Every hook outside the denial-only and constructor-replay categories (standard section 8.2) in core+substrate is hard-zero; there is no per-site allowlist. Does not authorize pickle as a LawVM codec (PY-002). Regenerate: uv run python scripts/inventory_carrier_lifecycle_hooks.py --update-baseline",
   "schema_id": "lawvm.carrier_lifecycle_hooks_baseline",
-  "schema_version": 4,
+  "schema_version": 5,
   "scan_roots": [
     "src/lawvm/core",
     "src/lawvm/substrate"
-  ],
-  "allowlisted_sites": [
-    "src/lawvm/core/frozen_values.py:FrozenDict:__deepcopy__:ast=45b364221d5f5fc3",
-    "src/lawvm/core/frozen_values.py:FrozenDict:__reduce_ex__:ast=081549380e3e46d9"
-  ],
-  "allowlisted_site_multiplicities": {
-    "src/lawvm/core/frozen_values.py:FrozenDict:__deepcopy__:ast=45b364221d5f5fc3": 1,
-    "src/lawvm/core/frozen_values.py:FrozenDict:__reduce_ex__:ast=081549380e3e46d9": 1
-  },
-  "site_notes": {
-    "src/lawvm/core/frozen_values.py:FrozenDict:__deepcopy__:ast=45b364221d5f5fc3": "Immutable dict subclass; deep-copies and re-closes nested containers through _freeze_value.",
-    "src/lawvm/core/frozen_values.py:FrozenDict:__reduce_ex__:ast=081549380e3e46d9": "Reconstruction via (FrozenDict, (dict(self),)); does NOT admit pickle as a LawVM integrity/codec path (PY-002)."
-  },
-  "kind_counts": {
-    "__deepcopy__": 1,
-    "__reduce_ex__": 1
-  }
+  ]
 }

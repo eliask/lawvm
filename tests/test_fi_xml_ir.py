@@ -1800,7 +1800,7 @@ def test_normalize_source_ir_folds_content_item_subsection_run_with_relabelling(
 
     assert len(facts) == 1
     assert facts[0].kind_value == "base_section_item_subsection_fold"
-    assert facts[0].basis_value == "profile_invalid"
+    assert facts[0].basis_value() == "profile_invalid"
     assert "subsection:3" in facts[0].before
     assert "5->3" in facts[0].after
     assert check_invariants(normalized) == []

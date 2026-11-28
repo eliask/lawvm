@@ -132,12 +132,10 @@ class ParallelClaimComposition:
     parallel_effect_account: str = ""
     parallel_residual_account: str = ""
 
-    @property
     def has_multilingual_state_root(self) -> bool:
         """The composition NEVER claims a single multilingual state root."""
         return False
 
-    @property
     def components(self) -> tuple[str, ...]:
         return (
             self.fi_expression_certificate,

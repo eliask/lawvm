@@ -66,7 +66,7 @@ def _checked_result() -> tuple[DeltaVerificationAssessment, DerivationEvidenceRe
     )
     (assessment,) = result.assessments
     (relation,) = result.relations
-    assert assessment.is_verified
+    assert assessment.is_verified()
     return assessment, relation
 
 
@@ -535,7 +535,7 @@ def test_checker_fires_on_illegal_edge_authority() -> None:
     )
     pack = _edges_only_pack([_surface_citation(), bad])
     verdict = check_pack(pack, mode=CheckMode.BROWSE)
-    assert verdict.top_line_verdict is TopLineVerdict.INVALID_EDGE_AUTHORITY
+    assert verdict.top_line_verdict() is TopLineVerdict.INVALID_EDGE_AUTHORITY
     assert verdict.has_code(ViolationCode.INVALID_EDGE_AUTHORITY)
     detail = next(
         v.detail for v in verdict.violations if v.code is ViolationCode.INVALID_EDGE_AUTHORITY

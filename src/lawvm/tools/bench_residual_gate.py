@@ -214,7 +214,7 @@ def run_gate(
     else:
         for line in render_report(diff):
             print(line)
-    return 0 if diff.passed else 1
+    return 0 if diff.passed() else 1
 
 
 def main(args: "argparse.Namespace") -> None:

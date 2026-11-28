@@ -43,7 +43,7 @@ def test_named_lint_pass_registry_preserves_declared_order() -> None:
     second = _SurfaceOnlyPass()
     registry = SurfaceLintPassRegistry(passes=(first, second))
 
-    assert registry.pass_count == 2
+    assert registry.pass_count() == 2
     assert registry[0] is first
     assert registry.passes == (first, second)
     graph = cast(LegalSurfaceGraph, SimpleNamespace(nodes={}))

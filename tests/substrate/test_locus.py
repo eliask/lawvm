@@ -74,7 +74,7 @@ from lawvm.substrate.totality import TotalityVerdict
 def test_induce_address_dotted(header: str, expected: str) -> None:
     induced = induce_address(header)
     assert induced is not None, header
-    assert induced.address_path == expected
+    assert induced.address_path() == expected
     assert induced.method == METHOD_EXACT_DOTTED
 
 
@@ -111,14 +111,14 @@ def test_fold_word_container_and_relative_items() -> None:
     # A word container pushes a typed container segment.
     a = inducer.induce("## ARTICLE II")
     assert a is not None and a.method == METHOD_WORD_CONTAINER
-    assert a.address_path == "article:II"
+    assert a.address_path() == "article:II"
     # A relative ordinal appends under the current parent (positionally unique).
     b = inducer.induce("(a) Definitions.")
     assert b is not None and b.method == METHOD_SEQUENTIAL_STACK
-    assert b.address_path == "article:II/item:a"
+    assert b.address_path() == "article:II/item:a"
     # A sibling relative item stays flat (one item level), not ever-deepening.
     c = inducer.induce("(b) Scope.")
-    assert c is not None and c.address_path == "article:II/item:b"
+    assert c is not None and c.address_path() == "article:II/item:b"
 
 
 def test_fold_absolute_resets_stack() -> None:
@@ -128,7 +128,7 @@ def test_fold_absolute_resets_stack() -> None:
     inducer.induce("(1) something")
     reset = inducer.induce("### 5.10.020 Real section.")
     assert reset is not None and reset.method == METHOD_EXACT_DOTTED
-    assert reset.address_path == "title:5/chapter:10/section:020"
+    assert reset.address_path() == "title:5/chapter:10/section:020"
 
 
 def test_fold_container_rank_reopens_at_right_level() -> None:
@@ -137,7 +137,7 @@ def test_fold_container_rank_reopens_at_right_level() -> None:
     inducer.induce("CHAPTER 1")
     inducer.induce("ARTICLE 5")  # deeper than chapter
     ch2 = inducer.induce("CHAPTER 2")  # pops the article, replaces the chapter
-    assert ch2 is not None and ch2.address_path == "chapter:2"
+    assert ch2 is not None and ch2.address_path() == "chapter:2"
 
 
 def test_fold_orphan_relative_residualizes() -> None:
@@ -202,7 +202,7 @@ def test_snapshot_pack_is_valid_and_total(synthetic_pack: Path) -> None:
         v.to_canonical_dict() for v in verdict.violations
     ]
     assert (
-        verdict.top_line_verdict
+        verdict.top_line_verdict()
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     )
     assert verdict.certification.value == "NOT_COMPUTED"
@@ -338,7 +338,7 @@ def test_no_overlay_flag_excludes_overlay(tmp_path: Path) -> None:
         v.to_canonical_dict() for v in verdict.violations
     ]
     assert (
-        verdict.top_line_verdict
+        verdict.top_line_verdict()
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     )
 

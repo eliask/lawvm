@@ -101,7 +101,7 @@ def test_mismatched_accounts_are_rejected_with_one_exact_issue() -> None:
     assert tuple(issue.code for issue in result.issues) == (
         TransitionAccountReconstructionIssueCodeRC0.ACCOUNT_MISMATCH,
     )
-    assert result.issues[0].carrier_path == "transition_account"
+    assert result.issues[0].carrier_path() == "transition_account"
     assert result.proposed_account_root != result.reconstructed_account_root
 
 
@@ -163,7 +163,7 @@ def test_missing_accounts_use_only_explicit_uncheckable_paths() -> None:
         TransitionAccountReconstructionIssueCodeRC0.PROPOSED_ACCOUNT_MISSING,
         TransitionAccountReconstructionIssueCodeRC0.RECONSTRUCTED_ACCOUNT_MISSING,
     )
-    assert tuple(issue.carrier_path for issue in both_missing.issues) == (
+    assert tuple(issue.carrier_path() for issue in both_missing.issues) == (
         "proposed_account",
         "reconstructed_account",
     )
@@ -230,7 +230,7 @@ def test_unsupported_profile_has_an_explicit_non_comparing_path() -> None:
         TransitionAccountReconstructionIssueCodeRC0.RECONSTRUCTION_PROFILE_UNSUPPORTED,
     )
     assert result.issues[0].requested_profile_id == unsupported_profile
-    assert result.issues[0].carrier_path == "reconstruction_profile_id"
+    assert result.issues[0].carrier_path() == "reconstruction_profile_id"
 
     assert (
         TransitionAccountReconstructionResultRC0.unsupported_profile(

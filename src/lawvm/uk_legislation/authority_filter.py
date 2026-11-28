@@ -124,7 +124,7 @@ def _apply_uk_authority_mode(
         ops,
         authority_mode,
     )
-    rejected_ops = partition.rejected_payloads
+    rejected_ops = partition.rejected_payloads()
     if rejected_ops and diagnostics_out is not None:
         diagnostics_out.append(
             _uk_authority_filter_diagnostic(

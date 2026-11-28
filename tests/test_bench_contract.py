@@ -89,7 +89,7 @@ def test_bench_result_rejects_malformed_residue_counts() -> None:
 def test_none_axis_is_allowed_not_attempted() -> None:
     r = _scored("x", structural_err=None, text_err=0.0)
     assert r.structural_err is None
-    assert r.attempted_axes == (0.0,)
+    assert r.attempted_axes() == (0.0,)
 
 
 def test_non_scored_unit_may_not_carry_axis_errors() -> None:
@@ -100,8 +100,8 @@ def test_non_scored_unit_may_not_carry_axis_errors() -> None:
 
 def test_non_scored_unit_with_no_axes_is_valid() -> None:
     r = BenchUnitResult(unit_id="x", bench_unit_status=BenchStatus.NO_TRUTH)
-    assert not r.is_scored
-    assert not r.is_failure
+    assert not r.is_scored()
+    assert not r.is_failure()
     assert r.headline_error() is None
     assert r.headline_accuracy() is None
     blocked = BenchUnitResult(
@@ -109,8 +109,8 @@ def test_non_scored_unit_with_no_axes_is_valid() -> None:
         bench_unit_status=BenchStatus.BLOCKED_RESIDUAL,
         witnesses=("fi_cross_act_commencement_target_unqualified",),
     )
-    assert not blocked.is_scored
-    assert not blocked.is_failure
+    assert not blocked.is_scored()
+    assert not blocked.is_failure()
     assert blocked.headline_error() is None
     with pytest.raises(BenchContractError, match="BLOCKED_RESIDUAL requires"):
         BenchUnitResult(
@@ -120,18 +120,18 @@ def test_non_scored_unit_with_no_axes_is_valid() -> None:
 
 
 def test_crash_is_failure_other_nonscored_are_not() -> None:
-    assert BenchUnitResult(unit_id="x", bench_unit_status=BenchStatus.CRASH).is_failure
+    assert BenchUnitResult(unit_id="x", bench_unit_status=BenchStatus.CRASH).is_failure()
     assert not BenchUnitResult(
         unit_id="x", bench_unit_status=BenchStatus.NO_TRUTH
-    ).is_failure
+    ).is_failure()
     assert not BenchUnitResult(
         unit_id="x", bench_unit_status=BenchStatus.ORACLE_STALE
-    ).is_failure
+    ).is_failure()
     assert not BenchUnitResult(
         unit_id="x",
         bench_unit_status=BenchStatus.BLOCKED_RESIDUAL,
         witnesses=("typed-blocker",),
-    ).is_failure
+    ).is_failure()
 
 
 # ---------------------------------------------------------------------------
@@ -360,7 +360,7 @@ def test_find_regressions_sorted_worst_first() -> None:
     curr = {"a": 0.5, "b": 0.8995, "c": 0.95}  # a regressed 0.5, b within tol, c improved
     regs = find_regressions(prev, curr, tolerance=0.001)
     assert [r.unit_id for r in regs] == ["a"]
-    assert regs[0].delta == pytest.approx(-0.5)
+    assert regs[0].delta() == pytest.approx(-0.5)
 
 
 def test_find_regressions_requires_both_runs() -> None:

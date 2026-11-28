@@ -326,7 +326,6 @@ class CheckerVerdict:
     checked_levels: tuple[str, ...] = ()
     unsupported_layers: tuple[str, ...] = ()
 
-    @property
     def top_line_verdict(self) -> TopLineVerdict:
         """Derive the top line; callers cannot supply or cache this control value."""
 
@@ -337,7 +336,7 @@ class CheckerVerdict:
             "integrity": self.integrity.value,
             "certification": self.certification.value,
             "totality": self.totality.to_canonical_dict(),
-            "top_line_verdict": self.top_line_verdict.value,
+            "top_line_verdict": self.top_line_verdict().value,
             "violations": [v.to_canonical_dict() for v in self.violations],
             "checked_levels": list(self.checked_levels),
             "unsupported_layers": list(self.unsupported_layers),
@@ -905,19 +904,19 @@ def assemble_manifest_roots(
     index_roots = build_selection_index_roots(
         content_leaf_root=set_root("content_leaf", _dedup(content_leaf_hashes)),
         node_version_root=set_root("node_version", _dedup(node_version_hashes)),
-        state_selection_root=state_roots.state_selection_root,
+        state_selection_root=state_roots.state_selection_root(),
         projection_root=set_root("projection", _dedup(projection_hashes)),
     )
     materialization_root = seq_root("materialization", list(trace_hashes))
     certificate_root = set_root(
-        "certificate", [materialization_root, index_roots.selection_index_root]
+        "certificate", [materialization_root, index_roots.selection_index_root()]
     )
     source_bundle_root = leaf_hash(
         "source_bundle", {"source_refs": list(source_refs)}
     )
     return {
         "materialization_root": materialization_root,
-        "selection_index_root": index_roots.selection_index_root,
+        "selection_index_root": index_roots.selection_index_root(),
         "certificate_root": certificate_root,
         "source_bundle_root": source_bundle_root,
     }
@@ -1682,7 +1681,7 @@ class Checker:
             if bindings is None:
                 return None
             try:
-                return bindings.policy_bindings_root
+                return bindings.policy_bindings_root()
             except (CanonicalJsonError, RootError, TypeError, ValueError):
                 return None
         field_name = _RC0_BINDING_FIELD_ROOTS.get(name)
@@ -1992,7 +1991,7 @@ class Checker:
             and pack.manifest.signature_attestation_root is None
         ):
             return
-        ids = tuple(item.attestation_id for item in attestations)
+        ids = tuple(item.attestation_id() for item in attestations)
         unique_ids = frozenset(ids)
         duplicate_decoded_ids = len(ids) != len(unique_ids)
         if duplicate_decoded_ids:
@@ -2453,7 +2452,7 @@ class Checker:
             work_id, branch_id, address_id, scope_query_id, source_policy_id = cast(
                 tuple[str, str, str, str, str], coordinate_fields
             )
-            if scope_query_id != total_scope.scope_predicate_id:
+            if scope_query_id != total_scope.scope_predicate_id():
                 parity_status = self._candidate_parity_not_computed_status(
                     parity_status
                 )
@@ -2467,14 +2466,14 @@ class Checker:
             cell_id = SelectionCellCoordinateRC0(
                 work_id=work_id,
                 query_profile_id=PROFILE_GOVERNING_TEXT,
-                profile_content_id=governing_profile.profile_content_id,
+                profile_content_id=governing_profile.profile_content_id(),
                 branch_id=branch_id,
                 address_id=address_id,
                 scope_query_id=scope_query_id,
                 effect_interval=effect_interval,
                 account_interval=account_interval,
                 source_policy_id=source_policy_id,
-            ).cell_id
+            ).cell_id()
             if candidate_set.get("selection_key") != cell_id:
                 parity_status = _CandidateParityStatusRC0.MISMATCH
                 violations.append(
@@ -3215,7 +3214,7 @@ class Checker:
                     code=ViolationCode.CERTIFICATION_INPUTS_MISSING,
                     level="CERT",
                     layer="cert",
-                    subject=pack.manifest.pack_id,
+                    subject=pack.manifest.pack_id(),
                     detail=(
                         "certification not computed: no checker-local policy trust "
                         "anchor or independently checkable residual/candidate proof "
@@ -3304,7 +3303,7 @@ class Checker:
                     code=ViolationCode.CERTIFICATION_ACTIVATION_DEFERRED,
                     level="CERT",
                     layer="cert",
-                    subject=pack.manifest.pack_id,
+                    subject=pack.manifest.pack_id(),
                     detail=(
                         "residual disposition and exact selection-candidate "
                         "universe components both verified, but positive "

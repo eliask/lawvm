@@ -3223,7 +3223,7 @@ def _gate_mutation_boundary_at_op(
             declared_editorial_projection_prefixes
         ),
     )
-    if verdict.within_boundary:
+    if verdict.within_boundary():
         return
     detail: dict[str, object] = {
         "message": (
@@ -4462,13 +4462,13 @@ def _prove_expired_temporary_section_insert_occupancy(
         or receipt.action != "insert"
         or receipt.bound_target_path != target_path
         or audit.audit_status != "clean"
-        or not receipt.declared_footprint
+        or not receipt.declared_footprint()
         or (
-            receipt.declared_footprint != (target_path,)
+            receipt.declared_footprint() != (target_path,)
             and any(
                 len(path) <= len(target_path)
                 or path[: len(target_path)] != target_path
-                for path in receipt.declared_footprint
+                for path in receipt.declared_footprint()
             )
         )
     ):
@@ -4476,7 +4476,7 @@ def _prove_expired_temporary_section_insert_occupancy(
     if (
         not (rop.op_id or "").strip()
         or not source.effective
-        or not branch_context_from_source(source).is_enacted_default
+        or not branch_context_from_source(source).is_enacted_default()
     ):
         return None
 
@@ -4558,7 +4558,7 @@ def _prove_expired_temporary_section_insert_occupancy(
             return None
         if (
             not row.op_id.strip()
-            or not branch_context_from_source(row.source).is_enacted_default
+            or not branch_context_from_source(row.source).is_enacted_default()
         ):
             return None
         related_history.append(row)
@@ -5238,7 +5238,7 @@ def _classify_receipt_divergence_kind(
         ):
             return DivergenceKind.PREFIX_OF_LANDED
         return DivergenceKind.UNEXPLAINED_DIVERGENCE
-    if receipt.named_rule_ids:
+    if receipt.named_rule_ids():
         return DivergenceKind.EXPLAINED_BY_RULE
     # Both sides already canonical: the prefix check passes them through as-is
     # (no normalize_fn) so the helper trusts the typed input per §1.12.
@@ -5567,7 +5567,7 @@ def _collect_op_write_receipt(
         compute_hashes=False,
         recovery_rule_ids=recovery_rule_ids,
     )
-    raw_declared_paths = receipt.declared_footprint
+    raw_declared_paths = receipt.declared_footprint()
 
     def _canonical_hashes(
         hashes: Mapping[str, str],
@@ -6849,7 +6849,7 @@ def _collect_op_write_receipt(
                 op_id=rop.op_id or "",
                 bound_path=normalized_bound_path,
                 landed_path=normalized_landed_path,
-                rule_ids=receipt.named_rule_ids,
+                rule_ids=receipt.named_rule_ids(),
                 source_statute=source_statute,
             )
         )
@@ -6890,13 +6890,13 @@ def _collect_op_write_receipt(
         receipt_address_string(path): structural_subtree_hash(
             _resolve_canonical_ir_path(prev_state.ir, path)
         )
-        for path in receipt.declared_footprint
+        for path in receipt.declared_footprint()
     }
     final_post_hashes = {
         receipt_address_string(path): structural_subtree_hash(
             _resolve_canonical_ir_path(new_state.ir, path)
         )
-        for path in receipt.declared_footprint
+        for path in receipt.declared_footprint()
     }
     # Some recovery receipts already carry the exact final hash maps from an
     # earlier typed refinement.  Avoid allocating an equivalent receipt when
@@ -6989,7 +6989,7 @@ def _collect_op_write_receipt(
             before_node=_resolve_receipt_path(prev_state, path),
             after_node=_resolve_receipt_path(new_state, path),
         )
-        for path in receipt.declared_footprint
+        for path in receipt.declared_footprint()
     )
     exact_target_state = (
         FiLandedPathState(
@@ -7177,7 +7177,7 @@ def _staged_apply_coverage(
     undeclared_touch_present: bool,
 ) -> CoverageCertificate:
     """The receipt declared-footprint partition (violation iff undeclared touch)."""
-    declared = len(receipt.declared_footprint) if receipt is not None else 0
+    declared = len(receipt.declared_footprint()) if receipt is not None else 0
     return CoverageCertificate(
         unit="paths",
         total=declared,
@@ -7202,7 +7202,7 @@ def _staged_apply_residuals(
     if (
         receipt is not None
         and receipt.bound_target_path is not None
-        and not receipt.divergence_explained
+        and not receipt.divergence_explained()
     ):
         residuals.append(
             Residual(

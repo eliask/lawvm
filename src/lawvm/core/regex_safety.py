@@ -865,15 +865,14 @@ class PrefilteredPattern:
     ``finditer``/``findall`` evaluate the plan against the text.  If the plan
     fails the call is short-circuited and the appropriate empty value returned.
     Only these five lookup methods are prefiltered; ``sub``/``subn``/``split``
-    and any other attribute access delegate straight to the underlying pattern
-    (``__getattr__``) and bypass the prefilter.
+    delegate straight to the underlying pattern and bypass the prefilter.
+    ``finditer`` returns a tuple of all matches, not a lazy iterator.
 
     The plan is a NECESSARY CONDITION only — it never produces false negatives.
     False positives (plan passes but regex doesn't match) are fine.
 
     Attributes mirror ``re.Pattern``: ``pattern``, ``flags``, ``groups``,
-    ``groupindex``.  ``sub``/``subn``/``split`` delegate to the underlying
-    pattern and bypass the prefilter.
+    ``groupindex``.
     """
 
     def __init__(
@@ -1025,11 +1024,11 @@ class PrefilteredPattern:
         string: str,
         pos: int = 0,
         endpos: int | None = None,
-    ) -> Iterable[re.Match[str]]:
+    ) -> tuple[re.Match[str], ...]:
         ok, pos, ep = self._prefilter_ok(string, pos, endpos)
         if not ok:
-            return iter([])
-        return self._rx.finditer(string, pos, ep)
+            return ()
+        return tuple(self._rx.finditer(string, pos, ep))
 
     def findall(
         self,

@@ -21,9 +21,9 @@ from tests.test_source_history import _correction_vertical_fixture
 def _assertion(account: SourceAccount) -> ExtractionCorrectionAssertion:
     old_revision, new_revision = account.revisions
     return ExtractionCorrectionAssertion(
-        manifestation_id=account.manifestations[0].manifestation_id,
-        old_source_unit_id=old_revision.revision_id,
-        new_source_unit_id=new_revision.revision_id,
+        manifestation_id=account.manifestations[0].manifestation_id(),
+        old_source_unit_id=old_revision.revision_id(),
+        new_source_unit_id=new_revision.revision_id(),
         reason="reviewed extraction correction",
         legal_effect=LegalEffect.EVIDENCE_ONLY,
         asserted_under_review=True,
@@ -37,17 +37,17 @@ def _attestation(
     assertion: ExtractionCorrectionAssertion,
 ) -> ExtractionCorrectionReviewAttestation:
     return ExtractionCorrectionReviewAttestation(
-        correction_event_id=assertion.correction_event_id,
-        delta_account_id=delta.delta_account_id,
+        correction_event_id=assertion.correction_event_id(),
+        delta_account_id=delta.delta_account_id(),
         old_revision_root=set_root("source_unit_revision", delta.old_revision_ids),
         new_revision_root=set_root("source_unit_revision", delta.new_revision_ids),
         manifestation_id=assertion.manifestation_id,
         input_root=account.manifestations[0].raw_witness_hash,
-        subject_root=delta.correspondence_root,
+        subject_root=delta.correspondence_root(),
         reviewer_id="fi:reviewer:extraction",
         reviewer_capacity="extraction-reviewer",
         protocol_id="fi:extraction-review:v1",
-        policy_root=policy.policy_root,
+        policy_root=policy.policy_root(),
         conclusion=ExtractionCorrectionReviewConclusion.ACCEPTED,
         recorded_at="2026-08-16T00:00:00Z",
         evidence_root=account.manifestations[0].raw_witness_hash,
@@ -65,7 +65,7 @@ def test_extraction_review_attestation_closes_over_real_delta_fixture() -> None:
         account,
         assertion,
         attestation,
-        expected_policy_root=policy.policy_root,
+        expected_policy_root=policy.policy_root(),
     )
     assert not attestation.authorizes_mutation
     assert not attestation.replay_authorized
@@ -89,7 +89,7 @@ def test_extraction_review_keeps_stale_roots_and_policy_typed() -> None:
             account,
             assertion,
             stale,
-            expected_policy_root=policy.policy_root,
+            expected_policy_root=policy.policy_root(),
         )
     }
     assert SourceResidualCode.EXTRACTION_REVIEW_OLD_ROOT_MISMATCH in codes
@@ -106,14 +106,14 @@ def test_subject_change_is_an_explicit_invalidating_review_relation() -> None:
         attestation,
         conclusion=ExtractionCorrectionReviewConclusion.WITHDRAWN,
         subject_status=ExtractionCorrectionSubjectStatus.INVALIDATED,
-        retracts_attestation_id=attestation.attestation_id,
+        retracts_attestation_id=attestation.attestation_id(),
     )
 
     assert not check_extraction_correction_review(
         account,
         assertion,
         invalidated,
-        expected_policy_root=policy.policy_root,
+        expected_policy_root=policy.policy_root(),
     )
     accepted_invalidated = replace(
         invalidated,
@@ -126,7 +126,7 @@ def test_subject_change_is_an_explicit_invalidating_review_relation() -> None:
             account,
             assertion,
             accepted_invalidated,
-            expected_policy_root=policy.policy_root,
+            expected_policy_root=policy.policy_root(),
         )
     }
     assert SourceResidualCode.EXTRACTION_REVIEW_SUBJECT_INVALIDATION in codes
@@ -137,7 +137,7 @@ def test_review_relation_retraction_requires_withdrawn_conclusion() -> None:
     assert correction is not None
     assertion = _assertion(account)
     attestation = _attestation(account, policy, delta, assertion)
-    retracted = replace(attestation, retracts_attestation_id=attestation.attestation_id)
+    retracted = replace(attestation, retracts_attestation_id=attestation.attestation_id())
 
     codes = {
         item.code
@@ -145,7 +145,7 @@ def test_review_relation_retraction_requires_withdrawn_conclusion() -> None:
             account,
             assertion,
             retracted,
-            expected_policy_root=policy.policy_root,
+            expected_policy_root=policy.policy_root(),
         )
     }
     assert SourceResidualCode.EXTRACTION_REVIEW_RELATION_INVALID in codes

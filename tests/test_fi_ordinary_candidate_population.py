@@ -1934,4 +1934,4 @@ def test_actual_candidate_construction_and_receiving_use_shared_record_without_f
         assert member.selected_claim.candidate is record
         FiOrdinaryCandidateMember.__post_init__(member)
         assert member.member_id == member.recompute_member_id()
-        assert member.selected_claim.operation_materiality_commitment == record.operation_materiality_commitment
+        assert member.selected_claim.operation_materiality_commitment() == record.operation_materiality_commitment

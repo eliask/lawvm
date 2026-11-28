@@ -13646,7 +13646,7 @@ def bind_genesis_initial_history_to_frozen_output(
             path="base_seed_account.effective_seed_date",
             detail="base seed date differs from the genesis wave instant",
         )
-    if not base_seed_account.complete:
+    if not base_seed_account.complete():
         return TimelineCheckedHistoryOutputBindingDisagreement(
             code=TimelineCheckedHistoryOutputBindingDisagreementCode.INPUT_OUTPUT_MISMATCH,
             path="base_seed_account.seed_status",

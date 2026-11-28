@@ -94,7 +94,7 @@ def test_minted_proof_names_the_affecting_act() -> None:
     assert proof is not None
     assert isinstance(proof, ExecutionAuthorization)
     assert proof.authorization_rule_id == "uk_affecting_act:ukpga/2020/7"
-    assert proof.assessment_satisfied is True
+    assert proof.assessment_satisfied() is True
     assert proof.assessment_verdict.value == "satisfied"
     assert proof.detail["affecting_act"] == "ukpga/2020/7"
 

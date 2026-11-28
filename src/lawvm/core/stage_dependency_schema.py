@@ -78,7 +78,6 @@ class StageDependencySchema:
             )
         object.__setattr__(self, "dimensions", dims)
 
-    @property
     def required_roles(self) -> frozenset[str]:
         return frozenset(dim.role for dim in self.dimensions)
 
@@ -199,7 +198,7 @@ def validate_stage_dependency_declaration(
         )
     declared = _as_declaration(declaration)
     declared_roles = frozenset(role for role, _root in declared.roots)
-    required = schema.required_roles
+    required = schema.required_roles()
     missing = tuple(sorted(required - declared_roles))
     unknown = tuple(sorted(declared_roles - required))
     if missing or unknown:

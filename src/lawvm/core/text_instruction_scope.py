@@ -396,7 +396,6 @@ class TextInstructionScopeValidation:
         object.__setattr__(self, "issues", fresh_issues)
         object.__setattr__(self, "validation_id", self.recompute_id())
 
-    @property
     def supplied_populations_reconciled(self) -> bool:
         """Whether the two supplied populations reconcile without residuals.
 
@@ -850,10 +849,10 @@ def validate_text_instruction_scope(
     def issue(code: str, subject_id: str, detail: str) -> None:
         issues.append(TextInstructionScopeIssue(code=code, subject_id=subject_id, detail=detail))
 
-    unit_id = unit.source_unit_id
-    bundle_id = bundle.source_bundle_version_id
+    unit_id = unit.source_unit_id()
+    bundle_id = bundle.source_bundle_version_id()
     witness_leaf = witness.recompute_leaf_hash()
-    if witness.source_unit.source_unit_id != unit_id:
+    if witness.source_unit.source_unit_id() != unit_id:
         issue("source_witness_unit_mismatch", unit_id, "witness record binds a different source unit")
     if witness.source_unit.to_canonical_dict() != unit.to_canonical_dict():
         issue(

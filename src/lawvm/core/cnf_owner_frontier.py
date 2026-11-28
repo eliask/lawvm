@@ -265,19 +265,16 @@ class CNFReplayOwnerFrontier:
             raise CNFReplayOwnerFrontierError("report.rule_id is outside this audit lane")
         object.__setattr__(self, "report_root", leaf_hash(_DOMAIN + ".report", self._body()))
 
-    @property
     def owner_join_complete(self) -> bool:
         """Whether all required owner fields are explicit and complete."""
 
         return not self.blockers
 
-    @property
     def selected_state_root_present(self) -> bool:
         """Whether the exact owner-supplied selected-state commitment is bound."""
 
         return self.selected_state_root is not None
 
-    @property
     def qualified(self) -> bool:
         """Always false: this report is not a CNF projection or permit."""
 
@@ -293,7 +290,7 @@ class CNFReplayOwnerFrontier:
             "identity_status": self.identity_status.value,
             "occupancy_status": self.occupancy_status.value,
             "selected_state_root": self.selected_state_root,
-            "selected_state_root_present": self.selected_state_root_present,
+            "selected_state_root_present": self.selected_state_root_present(),
             "account_head_status": self.account_head_status.value,
             "missing_context_fields": list(self.missing_context_fields),
             "lineage_event_count": self.lineage_event_count,
@@ -320,7 +317,7 @@ def _binding_status(
     if not bindings:
         return CNFOwnerBindingStatus.MISSING
     binding_ids = [id(binding.node) for binding in bindings]
-    identity_keys = [binding.identity.key for binding in bindings]
+    identity_keys = [binding.identity.key() for binding in bindings]
     complete = bool(node_ids) and not malformed_links and len(bindings) == len(node_ids)
     complete = complete and len(set(binding_ids)) == len(binding_ids)
     complete = complete and set(binding_ids) == node_ids
@@ -517,7 +514,7 @@ def qualify_cnf_replay_owner_frontier(
         assert_never(account_head_status)
     non_head_missing = tuple(
         field_name
-        for field_name in context.missing_fields
+        for field_name in context.missing_fields()
         if field_name
         not in {
             "context.history_head",
@@ -542,9 +539,9 @@ def qualify_cnf_replay_owner_frontier(
         occupancy_status=occupancy_status,
         selected_state_root=selected_state_root_value,
         account_head_status=account_head_status,
-        missing_context_fields=context.missing_fields,
-        lineage_event_count=owner.lineage_event_count,
-        intrinsic_identity_residual_count=owner.intrinsic_identity_residual_count,
+        missing_context_fields=context.missing_fields(),
+        lineage_event_count=owner.lineage_event_count(),
+        intrinsic_identity_residual_count=owner.intrinsic_identity_residual_count(),
         timeline_row_count=len(owner.timeline_rows),
         evidence_only=_EVIDENCE_ONLY,
         blockers=tuple(blockers),

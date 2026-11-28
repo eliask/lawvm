@@ -41,7 +41,7 @@ def test_every_observation_kind_has_finding_spec() -> None:
 
 def test_every_obligation_kind_has_finding_spec() -> None:
     """Every obligation-typed code in FINDING_REGISTRY has a corresponding FindingSpec."""
-    for code in (code for code, spec in FINDING_REGISTRY.items() if spec.is_obligation):
+    for code in (code for code, spec in FINDING_REGISTRY.items() if spec.is_obligation()):
         assert code in FINDING_REGISTRY, (
             f"obligation registry entry {code!r} missing from FINDING_REGISTRY"
         )
@@ -200,7 +200,7 @@ def test_tree_invariant_registry_code_is_runtime_violation() -> None:
     spec = get_finding_spec("APPLY.TREE_INVARIANT_VIOLATION")
     assert spec is not None
     assert spec.role == "violation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "violation", True)
 
 
@@ -208,7 +208,7 @@ def test_uncovered_body_recovery_registry_code_is_runtime_obligation() -> None:
     spec = get_finding_spec("APPLY.UNCOVERED_BODY_RECOVERY")
     assert spec is not None
     assert spec.role == "obligation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "obligation", True)
 
 
@@ -216,7 +216,7 @@ def test_fallback_whole_section_replace_registry_code_is_runtime_obligation() ->
     spec = get_finding_spec("APPLY.FALLBACK_WHOLE_SECTION_REPLACE")
     assert spec is not None
     assert spec.role == "obligation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "obligation", True)
 
 
@@ -224,7 +224,7 @@ def test_omission_expansion_registry_code_is_runtime_obligation() -> None:
     spec = get_finding_spec("ELAB.OMISSION_EXPANSION")
     assert spec is not None
     assert spec.role == "obligation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "obligation", True)
 
 
@@ -232,7 +232,7 @@ def test_source_pathology_detected_registry_code_is_runtime_obligation() -> None
     spec = get_finding_spec("APPLY.SOURCE_PATHOLOGY_DETECTED")
     assert spec is not None
     assert spec.role == "obligation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "obligation", True)
 
 
@@ -240,7 +240,7 @@ def test_restructure_plan_deferred_op_registry_code_is_runtime_observation() -> 
     spec = get_finding_spec("APPLY.RESTRUCTURE_PLAN_OP_DEFERRED")
     assert spec is not None
     assert spec.role == "observation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "observation", False)
 
 
@@ -265,7 +265,7 @@ def test_failed_operation_registry_code_is_runtime_obligation() -> None:
     spec = get_finding_spec("APPLY.FAILED_OPERATION")
     assert spec is not None
     assert spec.role == "obligation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "obligation", True)
 
 
@@ -275,7 +275,7 @@ def test_intent_compat_mismatch_registry_code_is_runtime_observation() -> None:
     assert spec.family == "violation"
     assert spec.default_enforcement == "warn"
     assert spec.role == "observation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "observation", False)
 
 
@@ -285,7 +285,7 @@ def test_occupancy_policy_violation_registry_code_is_runtime_observation() -> No
     assert spec.family == "violation"
     assert spec.default_enforcement == "warn"
     assert spec.role == "observation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "observation", False)
 
 
@@ -293,7 +293,7 @@ def test_explicit_chunk_scope_registry_code_is_runtime_obligation() -> None:
     spec = get_finding_spec("LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED")
     assert spec is not None
     assert spec.role == "obligation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "obligation", True)
 
 
@@ -301,7 +301,7 @@ def test_explicit_scope_rewrite_registry_code_is_runtime_obligation() -> None:
     spec = get_finding_spec("LOWER.EXPLICIT_SCOPE_REWRITE_REQUIRED")
     assert spec is not None
     assert spec.role == "obligation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "obligation", True)
 
 
@@ -309,7 +309,7 @@ def test_extraction_fallback_registry_code_is_runtime_obligation() -> None:
     spec = get_finding_spec("PARSE.EXTRACTION_FALLBACK")
     assert spec is not None
     assert spec.role == "obligation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "obligation", True)
 
 
@@ -317,7 +317,7 @@ def test_target_guessing_registry_code_is_runtime_obligation() -> None:
     spec = get_finding_spec("PARSE.TARGET_GUESSING")
     assert spec is not None
     assert spec.role == "obligation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "obligation", True)
 
 
@@ -325,7 +325,7 @@ def test_context_dependent_anchor_registry_code_is_runtime_obligation() -> None:
     spec = get_finding_spec("LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION")
     assert spec is not None
     assert spec.role == "obligation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "obligation", True)
 
 
@@ -333,7 +333,7 @@ def test_trigger_coverage_incomplete_registry_code_is_runtime_obligation() -> No
     spec = get_finding_spec("TIME.TRIGGER_COVERAGE_INCOMPLETE")
     assert spec is not None
     assert spec.role == "obligation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "obligation", True)
 
 
@@ -341,7 +341,7 @@ def test_empty_same_day_interval_registry_code_is_nonblocking_observation() -> N
     spec = get_finding_spec("TIME.EMPTY_SAME_DAY_INTERVAL")
     assert spec is not None
     assert spec.role == "observation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "observation", False)
 
 
@@ -349,7 +349,7 @@ def test_timeline_execution_issue_registry_code_is_blocking_obligation() -> None
     spec = get_finding_spec("TIME.TIMELINE_EXECUTION_ISSUE")
     assert spec is not None
     assert spec.role == "obligation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "obligation", True)
 
 
@@ -357,7 +357,7 @@ def test_flattened_sublist_registry_code_is_nonblocking_observation() -> None:
     spec = get_finding_spec("flattened_sublist_family_warning")
     assert spec is not None
     assert spec.role == "observation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "observation", False)
 
 
@@ -365,7 +365,7 @@ def test_label_sequence_gap_registry_code_is_nonblocking_observation() -> None:
     spec = get_finding_spec("label_sequence_gap_warning")
     assert spec is not None
     assert spec.role == "observation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "observation", False)
 
 
@@ -373,7 +373,7 @@ def test_base_section_item_subsection_fold_registry_code_is_observation() -> Non
     spec = get_finding_spec("BASE_SECTION_ITEM_SUBSECTION_FOLD")
     assert spec is not None
     assert spec.role == "observation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "observation", False)
 
 
@@ -381,7 +381,7 @@ def test_base_dash_bullet_item_continuation_registry_code_is_observation() -> No
     spec = get_finding_spec("BASE_DASH_BULLET_ITEM_CONTINUATION")
     assert spec is not None
     assert spec.role == "observation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "observation", False)
 
 
@@ -389,7 +389,7 @@ def test_base_intro_list_tail_moment_split_registry_code_is_observation() -> Non
     spec = get_finding_spec("BASE_INTRO_LIST_TAIL_MOMENT_SPLIT")
     assert spec is not None
     assert spec.role == "observation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "observation", False)
 
 
@@ -397,7 +397,7 @@ def test_base_treaty_protocol_moment_split_registry_code_is_observation() -> Non
     spec = get_finding_spec("BASE_TREATY_PROTOCOL_MOMENT_SPLIT")
     assert spec is not None
     assert spec.role == "observation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "observation", False)
 
 
@@ -405,7 +405,7 @@ def test_base_dotted_paragraph_subsection_promotion_registry_code_is_observation
     spec = get_finding_spec("BASE_DOTTED_PARAGRAPH_SUBSECTION_PROMOTION")
     assert spec is not None
     assert spec.role == "observation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "observation", False)
 
 
@@ -413,7 +413,7 @@ def test_base_table_continuation_subsection_merge_registry_code_is_observation()
     spec = get_finding_spec("BASE_TABLE_CONTINUATION_SUBSECTION_MERGE")
     assert spec is not None
     assert spec.role == "observation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "observation", False)
 
 
@@ -421,7 +421,7 @@ def test_base_table_continuation_header_repair_registry_code_is_observation() ->
     spec = get_finding_spec("BASE_TABLE_CONTINUATION_HEADER_REPAIR")
     assert spec is not None
     assert spec.role == "observation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "observation", False)
 
 
@@ -429,7 +429,7 @@ def test_source_corrected_by_patch_registry_code_is_runtime_obligation() -> None
     spec = get_finding_spec("APPLY.SOURCE_CORRECTED_BY_PATCH")
     assert spec is not None
     assert spec.role == "obligation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "obligation", True)
 
 
@@ -437,7 +437,7 @@ def test_source_incomplete_registry_code_is_runtime_obligation() -> None:
     spec = get_finding_spec("APPLY.SOURCE_INCOMPLETE")
     assert spec is not None
     assert spec.role == "obligation"
-    assert spec.is_barrier is False
+    assert spec.is_barrier() is False
     validate_finding_projection(spec.code, "obligation", True)
 
 
@@ -551,7 +551,7 @@ def test_finding_registry_covers_all_legacy_registries() -> None:
     """FINDING_REGISTRY is a superset of all three legacy registries."""
     all_legacy = (
         set(finding_codes_by_role("observation"))
-        | {code for code, spec in FINDING_REGISTRY.items() if spec.is_obligation}
+        | {code for code, spec in FINDING_REGISTRY.items() if spec.is_obligation()}
         | set(finding_codes_by_role("barrier"))
     )
     missing = all_legacy - set(FINDING_REGISTRY)

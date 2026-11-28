@@ -290,7 +290,6 @@ class CNFSelectedStateOwnerCrosswalk:
 
         return tuple(row.binding for row in self.rows)
 
-    @property
     def lineage_event_count(self) -> int:
         return sum(len(row.lineage_event_ids) for row in self.rows)
 
@@ -370,15 +369,13 @@ class CNFSelectedStateOwnerEvidence:
         object.__setattr__(self, "identity_bindings", bindings)
         object.__setattr__(self, "timeline_rows", timeline_rows)
 
-    @property
     def lineage_event_count(self) -> int:
         return len(self.lineage_ledger.events) if self.lineage_ledger is not None else 0
 
-    @property
     def intrinsic_identity_residual_count(self) -> int:
         if self.lineage_ledger is None:
             return 0
-        return len(self.lineage_ledger.intrinsic_identity_residuals)
+        return len(self.lineage_ledger.intrinsic_identity_residuals())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -387,13 +384,13 @@ class CNFSelectedStateOwnerEvidence:
             "identity_binding_count": len(self.identity_bindings),
             "owner_crosswalk_root": (self.owner_crosswalk.crosswalk_root if self.owner_crosswalk is not None else None),
             "owner_crosswalk_lineage_event_count": (
-                self.owner_crosswalk.lineage_event_count if self.owner_crosswalk is not None else 0
+                self.owner_crosswalk.lineage_event_count() if self.owner_crosswalk is not None else 0
             ),
             "owner_crosswalk_operation_count": (
                 len(self.owner_crosswalk.operation_crosswalks) if self.owner_crosswalk is not None else 0
             ),
-            "lineage_event_count": self.lineage_event_count,
-            "intrinsic_identity_residual_count": self.intrinsic_identity_residual_count,
+            "lineage_event_count": self.lineage_event_count(),
+            "intrinsic_identity_residual_count": self.intrinsic_identity_residual_count(),
             "timeline_row_count": len(self.timeline_rows),
             "replay_authorized": False,
         }
@@ -511,7 +508,6 @@ class CNFSelectedStateQualification:
             leaf_hash("cnf.selected_state.qualification", self.to_canonical_dict()),
         )
 
-    @property
     def qualified(self) -> bool:
         return self.status is CNFQualificationStatus.QUALIFIED
 
@@ -583,8 +579,8 @@ def qualify_materialized_ir_owner(
                 owner_name=owner.owner_name,
                 materialized_node_count=node_count,
                 supplied_binding_count=len(owner.identity_bindings),
-                lineage_event_count=owner.lineage_event_count,
-                intrinsic_identity_residual_count=owner.intrinsic_identity_residual_count,
+                lineage_event_count=owner.lineage_event_count(),
+                intrinsic_identity_residual_count=owner.intrinsic_identity_residual_count(),
                 timeline_row_count=len(owner.timeline_rows),
                 missing_fields=(
                     "owner_crosswalk.rows",
@@ -613,8 +609,8 @@ def qualify_materialized_ir_owner(
                 owner_name=owner.owner_name,
                 materialized_node_count=node_count,
                 supplied_binding_count=len(owner.identity_bindings),
-                lineage_event_count=owner.lineage_event_count,
-                intrinsic_identity_residual_count=owner.intrinsic_identity_residual_count,
+                lineage_event_count=owner.lineage_event_count(),
+                intrinsic_identity_residual_count=owner.intrinsic_identity_residual_count(),
                 timeline_row_count=len(owner.timeline_rows),
                 missing_fields=("owner_crosswalk.rows", "identity_bindings"),
                 detail=(
@@ -631,8 +627,8 @@ def qualify_materialized_ir_owner(
                 owner_name=owner.owner_name,
                 materialized_node_count=node_count,
                 supplied_binding_count=0,
-                lineage_event_count=owner.lineage_event_count,
-                intrinsic_identity_residual_count=owner.intrinsic_identity_residual_count,
+                lineage_event_count=owner.lineage_event_count(),
+                intrinsic_identity_residual_count=owner.intrinsic_identity_residual_count(),
                 timeline_row_count=len(owner.timeline_rows),
                 missing_fields=_REQUIRED_JOIN_FIELDS[1:],
                 detail=(
@@ -658,8 +654,8 @@ def qualify_materialized_ir_owner(
                 owner_name=owner.owner_name,
                 materialized_node_count=node_count,
                 supplied_binding_count=len(owner.identity_bindings),
-                lineage_event_count=owner.lineage_event_count,
-                intrinsic_identity_residual_count=owner.intrinsic_identity_residual_count,
+                lineage_event_count=owner.lineage_event_count(),
+                intrinsic_identity_residual_count=owner.intrinsic_identity_residual_count(),
                 timeline_row_count=len(owner.timeline_rows),
                 missing_fields=_REQUIRED_JOIN_FIELDS[1:],
                 detail=(
@@ -669,15 +665,15 @@ def qualify_materialized_ir_owner(
                 crosswalk_root=crosswalk_root,
             )
         )
-    if owner.intrinsic_identity_residual_count:
+    if owner.intrinsic_identity_residual_count():
         blockers.append(
             CNFQualificationBlocker(
                 code=CNFQualificationCode.UNBOUND_LINEAGE_OWNER,
                 owner_name=owner.owner_name,
                 materialized_node_count=node_count,
                 supplied_binding_count=len(owner.identity_bindings),
-                lineage_event_count=owner.lineage_event_count,
-                intrinsic_identity_residual_count=owner.intrinsic_identity_residual_count,
+                lineage_event_count=owner.lineage_event_count(),
+                intrinsic_identity_residual_count=owner.intrinsic_identity_residual_count(),
                 timeline_row_count=len(owner.timeline_rows),
                 missing_fields=("lineage-bound entity/incarnation continuity",),
                 detail=(
@@ -687,15 +683,15 @@ def qualify_materialized_ir_owner(
                 crosswalk_root=crosswalk_root,
             )
         )
-    if adaptation.blocked and not blockers:
+    if adaptation.blocked() and not blockers:
         blockers.append(
             CNFQualificationBlocker(
                 code=CNFQualificationCode.ADAPTER_RESIDUAL,
                 owner_name=owner.owner_name,
                 materialized_node_count=node_count,
                 supplied_binding_count=len(owner.identity_bindings),
-                lineage_event_count=owner.lineage_event_count,
-                intrinsic_identity_residual_count=owner.intrinsic_identity_residual_count,
+                lineage_event_count=owner.lineage_event_count(),
+                intrinsic_identity_residual_count=owner.intrinsic_identity_residual_count(),
                 timeline_row_count=len(owner.timeline_rows),
                 missing_fields=("adapter-owned structural input",),
                 detail=("selected-state adapter emitted blocking residuals; the owner join cannot be qualified"),

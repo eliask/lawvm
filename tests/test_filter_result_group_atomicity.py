@@ -84,7 +84,7 @@ def test_exact_instance_conservation_handles_duplicate_equal_inputs() -> None:
 
     report = assert_filter_result_conservation((first, second), result)
 
-    assert report.is_conserved
+    assert report.is_conserved()
     assert report.input_count == 2
     assert report.accepted_count == 1
     assert report.rejected_count == 1
@@ -98,7 +98,7 @@ def test_exact_instance_conservation_exposes_clone_substitution_and_drop() -> No
         (original,), FilterResult(accepted_items=(clone,))
     )
 
-    assert not report.is_conserved
+    assert not report.is_conserved()
     assert report.missing_count == 1
     assert report.duplicated_or_foreign_count == 1
     with pytest.raises(FilterConservationError, match="missing=1"):

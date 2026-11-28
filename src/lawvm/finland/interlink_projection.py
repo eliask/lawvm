@@ -25,7 +25,7 @@ from lawvm.finland.interlinks import (
 from lawvm.finland.legal_surface.overlay_projection import graph_to_overlay_rows
 from lawvm.core.interlinks import legal_interlink_to_row
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class FiProjectionResult(PartitionResult[dict[str, Any]]):
     """Conserving carrier for a Finnish viewer/overlay projection (WAIST #10).
 
@@ -51,7 +51,7 @@ class FiProjectionResult(PartitionResult[dict[str, Any]]):
     @property
     def rows(self) -> tuple[dict[str, Any], ...]:
         """Convenience alias for the accepted (emitted) projection rows."""
-        return self.accepted
+        return self.accepted()
 
 
 def _projection_residual_from_diagnostic(

@@ -409,7 +409,7 @@ def create_app(
                 "X-LawVM-Projection-Profile": result.profile,
                 "X-LawVM-Projection-Kind": result.kind,
                 "X-LawVM-Projection-Status": result.status,
-                "X-LawVM-Projection-Diagnostics": str(result.diagnostic_count),
+                "X-LawVM-Projection-Diagnostics": str(result.diagnostic_count()),
                 "X-LawVM-Projection-Diagnostics-Mode": result.diagnostic_mode or "none",
                 "X-LawVM-Projection-Query-Type": result.query_type,
                 **({"X-LawVM-Projection-Territory": result.territory} if result.territory else {}),

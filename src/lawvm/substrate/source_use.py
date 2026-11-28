@@ -11,6 +11,7 @@ Public/replay consumers close referential integrity through
 private implementation details and are not an authority path.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, TypeAlias, TypeVar
@@ -180,10 +181,9 @@ class SourceUseDeclaration:
             "source_evidence_refs": list(self.source_evidence_refs),
         }
         if include_id:
-            body["declaration_id"] = self.declaration_id
+            body["declaration_id"] = self.declaration_id()
         return body
 
-    @property
     def declaration_id(self) -> str:
         return leaf_hash("source_use_declaration", self.to_canonical_dict(include_id=False))
 
@@ -247,7 +247,7 @@ class SourceUseAssessment:
         )
         if self.supersedes_assessment_id is not None:
             _hash(self.supersedes_assessment_id, "supersedes_assessment_id")
-            if self.supersedes_assessment_id == self.assessment_id:
+            if self.supersedes_assessment_id == self.assessment_id():
                 raise ValueError("assessment cannot supersede itself")
 
     def to_canonical_dict(self, *, include_id: bool = True) -> dict[str, JsonValue]:
@@ -273,10 +273,9 @@ class SourceUseAssessment:
             "supersedes_assessment_id": self.supersedes_assessment_id,
         }
         if include_id:
-            body["assessment_id"] = self.assessment_id
+            body["assessment_id"] = self.assessment_id()
         return body
 
-    @property
     def assessment_id(self) -> str:
         return leaf_hash("source_use_assessment", self.to_canonical_dict(include_id=False))
 
@@ -403,10 +402,9 @@ class SourceUseOccurrence:
             "source_evidence_refs": list(self.source_evidence_refs),
         }
         if include_id:
-            body["occurrence_id"] = self.occurrence_id
+            body["occurrence_id"] = self.occurrence_id()
         return body
 
-    @property
     def occurrence_id(self) -> str:
         return leaf_hash("source_use_occurrence", self.to_canonical_dict(include_id=False))
 
@@ -455,9 +453,9 @@ def _check_source_use_assessment(
     residuals: list[SourceHistoryResidual] = []
     _compare(
         residuals,
-        expected=declaration.declaration_id,
+        expected=declaration.declaration_id(),
         actual=assessment.declaration_id,
-        subject=assessment.assessment_id,
+        subject=assessment.assessment_id(),
         detail="assessment does not name the supplied declaration",
         code=SourceResidualCode.SOURCE_USE_DECLARATION_MISMATCH,
     )
@@ -479,16 +477,16 @@ def _check_source_use_assessment(
             residuals,
             expected=expected,
             actual=actual,
-            subject=assessment.assessment_id,
+            subject=assessment.assessment_id(),
             detail=f"assessment {name} differs from its declaration",
             code=SourceResidualCode.SOURCE_USE_DECLARATION_MISMATCH,
         )
-    head = account.account_head
+    head = account.account_head()
     _compare(
         residuals,
         expected=head.source_ledger_head,
         actual=assessment.source_account_head,
-        subject=assessment.assessment_id,
+        subject=assessment.assessment_id(),
         detail="source-use assessment was evaluated at a different account head",
         code=SourceResidualCode.SOURCE_USE_ACCOUNT_HEAD_MISMATCH,
     )
@@ -496,16 +494,16 @@ def _check_source_use_assessment(
         residuals,
         expected=head.source_account_root,
         actual=assessment.source_account_root,
-        subject=assessment.assessment_id,
+        subject=assessment.assessment_id(),
         detail="source-use assessment does not close over the account root",
         code=SourceResidualCode.SOURCE_USE_ACCOUNT_ROOT_MISMATCH,
     )
-    revision = account.revision_map.get(assessment.revision_id)
+    revision = account.revision_map().get(assessment.revision_id)
     if revision is None:
         residuals.append(
             _residual(
                 SourceResidualCode.SOURCE_USE_REVISION_UNKNOWN,
-                assessment.assessment_id,
+                assessment.assessment_id(),
                 "source-use assessment names a revision outside the retained account",
                 (assessment.revision_id,),
             )
@@ -515,7 +513,7 @@ def _check_source_use_assessment(
             residuals,
             expected=revision.coordinate_id,
             actual=assessment.coordinate_id,
-            subject=assessment.assessment_id,
+            subject=assessment.assessment_id(),
             detail="source-use assessment coordinate does not close over the revision",
             code=SourceResidualCode.SOURCE_USE_COORDINATE_MISMATCH,
         )
@@ -523,7 +521,7 @@ def _check_source_use_assessment(
             residuals,
             expected=revision.manifestation_id,
             actual=assessment.manifestation_id,
-            subject=assessment.assessment_id,
+            subject=assessment.assessment_id(),
             detail="source-use assessment manifestation does not close over the revision",
             code=SourceResidualCode.SOURCE_USE_MANIFESTATION_MISMATCH,
         )
@@ -546,17 +544,17 @@ def _check_source_use_occurrence(
     residuals: list[SourceHistoryResidual] = []
     _compare(
         residuals,
-        expected=declaration.declaration_id,
+        expected=declaration.declaration_id(),
         actual=occurrence.declaration_id,
-        subject=occurrence.occurrence_id,
+        subject=occurrence.occurrence_id(),
         detail="occurrence does not name the supplied declaration",
         code=SourceResidualCode.SOURCE_USE_OCCURRENCE_MISMATCH,
     )
     _compare(
         residuals,
-        expected=assessment.assessment_id,
+        expected=assessment.assessment_id(),
         actual=occurrence.assessment_id,
-        subject=occurrence.occurrence_id,
+        subject=occurrence.occurrence_id(),
         detail="occurrence does not name the supplied assessment",
         code=SourceResidualCode.SOURCE_USE_OCCURRENCE_MISMATCH,
     )
@@ -578,7 +576,7 @@ def _check_source_use_occurrence(
             residuals,
             expected=expected,
             actual=actual,
-            subject=occurrence.occurrence_id,
+            subject=occurrence.occurrence_id(),
             detail=f"occurrence {name} differs from its declaration",
             code=SourceResidualCode.SOURCE_USE_OCCURRENCE_MISMATCH,
         )
@@ -604,7 +602,7 @@ def _check_source_use_occurrence(
             residuals,
             expected=expected,
             actual=actual,
-            subject=occurrence.occurrence_id,
+            subject=occurrence.occurrence_id(),
             detail=f"occurrence {name} differs from its assessment",
             code=SourceResidualCode.SOURCE_USE_OCCURRENCE_MISMATCH,
         )
@@ -615,16 +613,16 @@ def _check_source_use_occurrence(
         residuals.append(
             _residual(
                 SourceResidualCode.SOURCE_USE_OCCURRENCE_NOT_FIT,
-                occurrence.occurrence_id,
+                occurrence.occurrence_id(),
                 "selected source-use occurrence requires a fit assessment",
-                (assessment.assessment_id, assessment.verdict.value),
+                (assessment.assessment_id(), assessment.verdict.value),
             )
         )
     if occurrence.status is SourceUseOccurrenceStatus.REPLACED and not occurrence.alternative_occurrence_ids:
         residuals.append(
             _residual(
                 SourceResidualCode.SOURCE_USE_OCCURRENCE_STATUS_INVALID,
-                occurrence.occurrence_id,
+                occurrence.occurrence_id(),
                 "replaced occurrence has no alternative disposition",
             )
         )
@@ -708,12 +706,12 @@ def _index_unique(
     residuals: list[SourceHistoryResidual],
     *,
     items: tuple[_T, ...],
-    id_attr: str,
+    id_of: Callable[[_T], str],
     label: str,
 ) -> dict[str, _T]:
     indexed: dict[str, _T] = {}
     for item in items:
-        item_id = getattr(item, id_attr)
+        item_id = id_of(item)
         if type(item_id) is not str:
             raise TypeError(f"{label} id must be str")
         if item_id in indexed:
@@ -780,14 +778,14 @@ def _repetition_cycle(
     occurrences_by_id: dict[str, SourceUseOccurrence],
 ) -> None:
     seen: list[str] = []
-    current: str | None = occurrence.occurrence_id
+    current: str | None = occurrence.occurrence_id()
     visiting: set[str] = set()
     while current is not None:
         if current in visiting:
             residuals.append(
                 _residual(
                     SourceResidualCode.SOURCE_USE_REPETITION_CYCLE,
-                    occurrence.occurrence_id,
+                    occurrence.occurrence_id(),
                     "repeated occurrence chain is cyclic",
                     tuple(seen),
                 )
@@ -819,25 +817,25 @@ def check_source_use_closure(
     bindings_by_id = _index_unique(
         residuals,
         items=closure_input.work_binding_assessments,
-        id_attr="assessment_id",
+        id_of=SourceWorkBindingAssessment.assessment_id,
         label="work-binding assessment",
     )
     declarations_by_id = _index_unique(
         residuals,
         items=closure_input.declarations,
-        id_attr="declaration_id",
+        id_of=SourceUseDeclaration.declaration_id,
         label="source-use declaration",
     )
     assessments_by_id = _index_unique(
         residuals,
         items=closure_input.assessments,
-        id_attr="assessment_id",
+        id_of=SourceUseAssessment.assessment_id,
         label="source-use assessment",
     )
     occurrences_by_id = _index_unique(
         residuals,
         items=closure_input.occurrences,
-        id_attr="occurrence_id",
+        id_of=SourceUseOccurrence.occurrence_id,
         label="source-use occurrence",
     )
 
@@ -881,7 +879,7 @@ def check_source_use_closure(
                     (binding_id,),
                 )
             )
-        head = account.account_head
+        head = account.account_head()
         if declaration.source_account_head != head.source_ledger_head:
             residuals.append(
                 _residual(
@@ -900,7 +898,7 @@ def check_source_use_closure(
                     (declaration.source_account_root, head.source_account_root),
                 )
             )
-        revision = account.revision_map.get(declaration.revision_id)
+        revision = account.revision_map().get(declaration.revision_id)
         if revision is None:
             residuals.append(
                 _residual(
@@ -1040,8 +1038,8 @@ def check_source_use_closure(
             )
         if declaration is not None and assessment is not None:
             residuals.extend(_check_source_use_occurrence(declaration, assessment, occurrence))
-            declaration_occurrence_counts[declaration.declaration_id] = (
-                declaration_occurrence_counts.get(declaration.declaration_id, 0) + 1
+            declaration_occurrence_counts[declaration.declaration_id()] = (
+                declaration_occurrence_counts.get(declaration.declaration_id(), 0) + 1
             )
         for edge_id in occurrence.alternative_occurrence_ids:
             peer = occurrences_by_id.get(edge_id)

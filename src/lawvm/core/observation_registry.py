@@ -152,17 +152,14 @@ class FindingSpec:
 
     # Role predicates -----------------------------------------------------
 
-    @property
     def is_observation(self) -> bool:
         """True if this finding was originally an observation (informational)."""
         return self.role == "observation"
 
-    @property
     def is_obligation(self) -> bool:
         """True if this finding was originally an obligation (blocking requirement)."""
         return self.role == "obligation"
 
-    @property
     def is_barrier(self) -> bool:
         """True if this finding is a strict-mode barrier diagnostic."""
         return self.role == "barrier"

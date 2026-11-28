@@ -83,7 +83,7 @@ def _group_surface_target_view(op: AmendmentOp) -> _GroupSurfaceTargetView:
         None,
     )
     return _GroupSurfaceTargetView(
-        target_unit_kind=selector.major_kind,
+        target_unit_kind=selector.major_kind(),
         target_part=next(
             (segment.label for segment in selector.scope.path if segment.kind == "part"),
             None,

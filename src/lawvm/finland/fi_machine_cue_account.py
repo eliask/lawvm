@@ -354,7 +354,7 @@ def build_fi_2000_1021_machine_cue_account(
         )
         return FiMachineCueAccount(
             source_scope_id=occurrence_result.occurrence_account_root,
-            source_unit_id=occurrence_result.source_unit.source_unit_id,
+            source_unit_id=occurrence_result.source_unit.source_unit_id(),
             source_root=supplied_root,
             source_text=source_text,
             source_text_hash=canonical_text_hash(source_text),

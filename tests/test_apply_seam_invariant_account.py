@@ -105,7 +105,7 @@ def test_clean_landed_write_carries_positive_results_not_silence() -> None:
     assert account.mutation_boundary_status == "proved"
     assert isinstance(account.mutation_boundary_proof, PerOpMutationBoundaryAudit)
     assert account.receipt_totality_status == "proved"
-    assert account.receipt_totality_report.is_total
+    assert account.receipt_totality_report.is_total()
     assert account.authorization_assessment_status == "positive_assessment"
     # A reporting carrier is deliberately not a portable replay permit.
     assert account.phase_local_admission_status == "not_evaluated"

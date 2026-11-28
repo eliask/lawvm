@@ -322,7 +322,6 @@ class ScopePredicate:
             "scope_status": self.scope_status,
         }
 
-    @property
     def scope_predicate_id(self) -> str:
         return leaf_hash(_DOMAIN_SCOPE_PREDICATE, self.to_canonical_dict())
 
@@ -410,7 +409,6 @@ class ApplicabilityFact:
             "residual_refs": _str_list(self.residual_refs, field_name="residual_refs"),
         }
 
-    @property
     def fact_id(self) -> str:
         return applicability_fact_id_from_canonical_dict(self.to_canonical_dict())
 
@@ -498,7 +496,6 @@ class SelectionCellCoordinateRC0:
             "source_policy_id": self.source_policy_id,
         }
 
-    @property
     def cell_id(self) -> str:
         return leaf_hash("selection_cell_rc0", self.to_identity_dict())
 
@@ -631,7 +628,6 @@ class OutcomeNeutralSelectionResult:
 
         return False
 
-    @property
     def has_blocking_residuals(self) -> bool:
         return any(residual.blocking for residual in self.residuals)
 
@@ -640,7 +636,7 @@ class OutcomeNeutralSelectionResult:
 
         return {
             "rule_id": SELECTION_RESULT_ADAPTER_RULE_ID,
-            "cell_id": self.cell.cell_id,
+            "cell_id": self.cell.cell_id(),
             "outcome": self.outcome.value,
             # Core ``ProvisionVersion`` has no portable node-version id.  The
             # selected object remains typed on the carrier and is deliberately
@@ -738,7 +734,7 @@ class SelectionResultAdapter:
         residuals = tuple(
             SelectionAdapterResidual(
                 code=SelectionAdapterResidualCode.UNSUPPORTED_SCOPE_DIMENSION,
-                subject=cell.cell_id,
+                subject=cell.cell_id(),
                 dimension=dimension,
                 detail=(
                     "core timeline carries typed applicability dimension "
@@ -775,7 +771,7 @@ class SelectionResultAdapter:
             residuals += tuple(
                 SelectionAdapterResidual(
                     code=SelectionAdapterResidualCode.UNSUPPORTED_SCOPE_DIMENSION,
-                    subject=cell.cell_id,
+                    subject=cell.cell_id(),
                     dimension=dimension,
                     detail=(
                         "core selector required an unsupported scope dimension; "
@@ -838,7 +834,7 @@ class SelectionResultAdapter:
             residuals=(
                 SelectionAdapterResidual(
                     code=SelectionAdapterResidualCode.PRODUCER_OUTCOME_NOT_AUTHORITY,
-                    subject=cell.cell_id,
+                    subject=cell.cell_id(),
                     detail=(
                         "SelectionRow.selection_status and candidate eligibility/"
                         "rejection fields are producer-authored transport evidence; "
@@ -902,7 +898,6 @@ class SelectionCandidateSet:
             "completion_basis": self.completion_basis,
         }
 
-    @property
     def candidate_set_id(self) -> str:
         return leaf_hash(_DOMAIN_CANDIDATE_SET, self.to_canonical_dict())
 
@@ -1023,7 +1018,6 @@ class SelectionRow:
             ),
         }
 
-    @property
     def selection_key(self) -> str:
         """Content-addressed legacy row id (wire name ``selection_key``).
 
@@ -1074,7 +1068,6 @@ class SelectionProfile:
             "description": nfc(self.description),
         }
 
-    @property
     def profile_content_id(self) -> str:
         """Content hash of the profile contract (distinct from the stable ``profile_id``).
 
@@ -1162,7 +1155,6 @@ class SelectionUniverse:
         if len(set(keys)) != len(keys):
             raise SelectionError("SelectionUniverse has duplicate expected selection keys")
 
-    @property
     def selection_key_root(self) -> str:
         """``MapRoot`` over ``{selection_key: row_object_hash}`` (the keystone, §6).
 
@@ -1182,10 +1174,9 @@ class SelectionUniverse:
             "effect_boundary_root": self.effect_boundary_root,
             "account_boundary_root": self.account_boundary_root,
             "scope_query_root": self.scope_query_root,
-            "selection_key_root": self.selection_key_root,
+            "selection_key_root": self.selection_key_root(),
         }
 
-    @property
     def universe_id(self) -> str:
         return leaf_hash(_DOMAIN_SELECTION_UNIVERSE, self.to_canonical_dict())
 
@@ -1238,7 +1229,6 @@ class StateSelectionRoots:
     def subroots(self) -> dict[str, str]:
         return {name: getattr(self, name) for name in STATE_SELECTION_SUBROOT_NAMES}
 
-    @property
     def state_selection_root(self) -> str:
         """``SetRoot`` over the eight sub-roots (§7). Duplicate sub-root → RootError.
 
@@ -1307,7 +1297,6 @@ class SelectionIndexRoots:
             "projection_root": self.projection_root,
         }
 
-    @property
     def selection_index_root(self) -> str:
         """``SetRoot`` over the four children (§2.4). Duplicate child → RootError."""
         return set_root("selection_index", self.children().values())
@@ -1525,7 +1514,6 @@ class FiniteSelectionBoundary:
             "axis": self.axis,
         }
 
-    @property
     def boundary_id(self) -> str:
         return leaf_hash("selection_boundary_finite", self.to_canonical())
 
@@ -1664,7 +1652,6 @@ class SelectionPartitionInput:
             tuple(sorted(self.residuals, key=lambda item: item.residual_id)),
         )
 
-    @property
     def boundary_residuals(self) -> tuple[SelectionPartitionResidual, ...]:
         """Derive only deterministic boundary-accounting residuals."""
 
@@ -1678,7 +1665,7 @@ class SelectionPartitionInput:
                 derived.append(
                     SelectionPartitionResidual(
                         code=SelectionPartitionResidualCode.BOUNDARY_AXIS_MISMATCH,
-                        subject=boundary.boundary_id,
+                        subject=boundary.boundary_id(),
                         detail=(
                             f"boundary axis {boundary.axis!r} cannot populate "
                             f"{self.axis!r} partition"
@@ -1687,22 +1674,22 @@ class SelectionPartitionInput:
                     )
                 )
                 continue
-            if boundary.boundary_id in seen_ids:
+            if boundary.boundary_id() in seen_ids:
                 derived.append(
                     SelectionPartitionResidual(
                         code=SelectionPartitionResidualCode.DUPLICATE_BOUNDARY,
-                        subject=boundary.boundary_id,
+                        subject=boundary.boundary_id(),
                         detail="the same typed boundary owner was supplied more than once",
                         axis=self.axis,
                     )
                 )
                 continue
-            seen_ids.add(boundary.boundary_id)
+            seen_ids.add(boundary.boundary_id())
             if boundary.token < self.horizon.start or boundary.token > horizon_end:
                 derived.append(
                     SelectionPartitionResidual(
                         code=SelectionPartitionResidualCode.BOUNDARY_OUTSIDE_HORIZON,
-                        subject=boundary.boundary_id,
+                        subject=boundary.boundary_id(),
                         detail=(
                             f"boundary token {boundary.token!r} lies outside the "
                             f"closed horizon {self.horizon.to_canonical()!r}"
@@ -1712,29 +1699,26 @@ class SelectionPartitionInput:
                 )
         return tuple(sorted(derived, key=lambda item: item.residual_id))
 
-    @property
     def all_residuals(self) -> tuple[SelectionPartitionResidual, ...]:
         """Complete deterministic residual population for this input."""
 
         return tuple(
             sorted(
-                (*self.residuals, *self.boundary_residuals),
+                (*self.residuals, *self.boundary_residuals()),
                 key=lambda item: item.residual_id,
             )
         )
 
-    @property
     def blocking_residuals(self) -> tuple[SelectionPartitionResidual, ...]:
-        return tuple(item for item in self.all_residuals if item.blocking)
+        return tuple(item for item in self.all_residuals() if item.blocking)
 
-    @property
     def resolved(self) -> bool:
-        return not self.blocking_residuals
+        return not self.blocking_residuals()
 
     def derive_cells(self) -> tuple[FiniteSelectionInterval, ...]:
         """Enumerate cells only after typed boundary validation succeeds."""
 
-        blocking = self.blocking_residuals
+        blocking = self.blocking_residuals()
         if blocking:
             raise SelectionPartitionError(blocking)
         return finite_atomic_intervals(
@@ -1747,10 +1731,9 @@ class SelectionPartitionInput:
             ),
         )
 
-    @property
     def partition_root(self) -> str:
         cells: tuple[FiniteSelectionInterval, ...] | None
-        if self.resolved:
+        if self.resolved():
             cells = self.derive_cells()
         else:
             cells = None
@@ -1769,11 +1752,11 @@ class SelectionPartitionInput:
             "horizon": self.horizon.to_canonical(),
             "intervals": [item.to_canonical() for item in self.intervals],
             "boundaries": [item.to_canonical() for item in self.boundaries],
-            "residuals": [item.to_canonical_dict() for item in self.all_residuals],
+            "residuals": [item.to_canonical_dict() for item in self.all_residuals()],
             "replay_authorized": False,
         }
         if include_root:
-            body["partition_root"] = self.partition_root
+            body["partition_root"] = self.partition_root()
         return body
 
 
@@ -1821,7 +1804,6 @@ class FiniteSelectionBinding:
             "account_horizon": self.account_horizon.to_canonical(),
         }
 
-    @property
     def binding_id(self) -> str:
         return leaf_hash("selection_binding_finite", self.to_canonical_dict())
 
@@ -1855,7 +1837,7 @@ class FiniteSourceBundleBinding:
         if type(bundle) is not _SourceBundleVersion:
             raise TypeError("bundle must be exactly SourceBundleVersion")
         return cls(
-            source_bundle_root=bundle.source_bundle_version_id,
+            source_bundle_root=bundle.source_bundle_version_id(),
             corpus_version=bundle.corpus_version,
             built_under_source_policy=(
                 bundle.built_under_source_policy.value
@@ -1867,9 +1849,9 @@ class FiniteSourceBundleBinding:
                 if isinstance(bundle.checkable_under_source_policy, Enum)
                 else bundle.checkable_under_source_policy
             ),
-            manifestation_set_root=bundle.manifestation_set_root,
-            source_unit_set_root=bundle.source_unit_set_root,
-            correction_event_root=bundle.correction_event_root,
+            manifestation_set_root=bundle.manifestation_set_root(),
+            source_unit_set_root=bundle.source_unit_set_root(),
+            correction_event_root=bundle.correction_event_root(),
         )
 
     def __post_init__(self) -> None:
@@ -1910,7 +1892,6 @@ class FiniteSourceBundleBinding:
             "replay_authorized": False,
         }
 
-    @property
     def binding_id(self) -> str:
         return leaf_hash("selection_source_bundle_binding", self.to_canonical_dict())
 
@@ -1953,7 +1934,6 @@ class FiniteScopeQuery:
             },
         }
 
-    @property
     def scope_query_id(self) -> str:
         return leaf_hash("scope_query_finite", self.to_canonical_dict())
 
@@ -2113,7 +2093,7 @@ class FiniteApplicabilityFact:
             "enactment_interval": self.enactment_interval.to_canonical(),
             "account_interval": self.account_interval.to_canonical(),
             "rail": self.rail,
-            "scope_predicate_id": self.scope_predicate.scope_predicate_id,
+            "scope_predicate_id": self.scope_predicate.scope_predicate_id(),
             "precedence_class": self.precedence_class,
             "precedence": self.precedence.to_canonical_dict(),
             "temporal_basis": self.temporal_basis.to_canonical_dict(),
@@ -2121,7 +2101,6 @@ class FiniteApplicabilityFact:
             "residual_refs": list(self.residual_refs),
         }
 
-    @property
     def fact_id(self) -> str:
         return leaf_hash("applicability_fact_finite", self.to_canonical_dict())
 
@@ -2159,7 +2138,6 @@ class FiniteResidualDisposition:
             "policy_root": self.policy_root,
         }
 
-    @property
     def disposition_id(self) -> str:
         return leaf_hash("selection_residual_disposition_finite", self.to_canonical_dict())
 
@@ -2193,7 +2171,6 @@ class FiniteBlockerRecord:
             "residual_refs": list(self.residual_refs),
         }
 
-    @property
     def blocker_id(self) -> str:
         return leaf_hash("selection_blocker_record_finite", self.to_canonical_dict())
 
@@ -2219,7 +2196,6 @@ class FiniteBlockerSet:
             raise FiniteSelectionError("blocker set contains duplicate records")
         object.__setattr__(self, "records", ordered)
 
-    @property
     def display_reason(self) -> str | None:
         """Legacy ``block_reason`` projection; never the semantic blocker set."""
 
@@ -2231,7 +2207,6 @@ class FiniteBlockerSet:
             "records": [record.to_canonical_dict() for record in self.records],
         }
 
-    @property
     def blocker_set_id(self) -> str:
         return leaf_hash("selection_blocker_set_finite", self.to_canonical_dict())
 
@@ -2261,7 +2236,6 @@ class FinitePrecedenceOverride:
             "proof_refs": list(self.proof_refs),
         }
 
-    @property
     def override_id(self) -> str:
         return leaf_hash("selection_precedence_override_finite", self.to_canonical_dict())
 
@@ -2330,7 +2304,6 @@ class FiniteSelectionProfile:
             "description": self.description,
         }
 
-    @property
     def profile_content_id(self) -> str:
         return leaf_hash("selection_profile_finite", self.to_canonical_dict())
 
@@ -2403,7 +2376,6 @@ class FiniteSelectionCell:
             "source_policy_id": self.source_policy_id,
         }
 
-    @property
     def cell_id(self) -> str:
         return leaf_hash("selection_cell_finite", self.to_identity_dict())
 
@@ -2508,11 +2480,9 @@ class FiniteCandidateSet:
             "completion_basis": self.completion_basis,
         }
 
-    @property
     def candidate_set_id(self) -> str:
         return leaf_hash("selection_candidate_set_finite", self.to_canonical_dict())
 
-    @property
     def blocker_set(self) -> FiniteBlockerSet:
         """All candidate blockers, canonically sorted for the cell."""
 
@@ -2524,7 +2494,6 @@ class FiniteCandidateSet:
             )
         )
 
-    @property
     def fact_population_root(self) -> str:
         return set_root(
             "selection_cell_fact_population_finite",
@@ -2594,7 +2563,7 @@ class FiniteSelectionRow:
         if self.status is FiniteSelectionStatus.BLOCKED:
             if not self.blocker_set.records:
                 raise FiniteSelectionError("blocked row requires blocker records")
-            display_reason = self.blocker_set.display_reason
+            display_reason = self.blocker_set.display_reason()
             if self.block_reason is None:
                 object.__setattr__(self, "block_reason", display_reason)
             elif self.block_reason != display_reason:
@@ -2615,7 +2584,7 @@ class FiniteSelectionRow:
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             "schema": "lawvm.selection_row.finite.v1",
-            "cell_id": self.cell.cell_id,
+            "cell_id": self.cell.cell_id(),
             "work_id": self.cell.work_id,
             "query_profile_id": self.cell.profile_id,
             "profile_content_id": self.cell.profile_content_id,
@@ -2678,16 +2647,16 @@ class FiniteSelectionDataset:
         if len({profile.profile_id for profile in profiles}) != len(profiles) or not profiles:
             raise FiniteSelectionError("dataset profiles must be non-empty and unique")
         object.__setattr__(self, "profiles", profiles)
-        queries = tuple(sorted(self.scope_queries, key=lambda query: query.scope_query_id))
+        queries = tuple(sorted(self.scope_queries, key=lambda query: query.scope_query_id()))
         if any(type(query) is not FiniteScopeQuery for query in queries):
             raise TypeError("dataset.scope_queries must contain FiniteScopeQuery")
-        if len({query.scope_query_id for query in queries}) != len(queries) or not queries:
+        if len({query.scope_query_id() for query in queries}) != len(queries) or not queries:
             raise FiniteSelectionError("dataset scope queries must be non-empty and unique")
         object.__setattr__(self, "scope_queries", queries)
-        facts = tuple(sorted(self.facts, key=lambda fact: fact.fact_id))
+        facts = tuple(sorted(self.facts, key=lambda fact: fact.fact_id()))
         if any(type(fact) is not FiniteApplicabilityFact for fact in facts):
             raise TypeError("dataset.facts must contain FiniteApplicabilityFact")
-        if len({fact.fact_id for fact in facts}) != len(facts):
+        if len({fact.fact_id() for fact in facts}) != len(facts):
             raise FiniteSelectionError("dataset facts must have unique fact IDs")
         if len({(fact.branch_id, fact.address_id, fact.node_version_id) for fact in facts}) != len(facts):
             raise FiniteSelectionError("duplicate node version in one address/branch requires an explicit crosswalk")
@@ -2713,12 +2682,12 @@ class FiniteSelectionDataset:
         if len({(item.profile_id, item.residual_id) for item in dispositions}) != len(dispositions):
             raise FiniteSelectionError("duplicate residual disposition for profile/residual")
         object.__setattr__(self, "residual_dispositions", dispositions)
-        overrides = tuple(sorted(self.precedence_overrides, key=lambda item: item.override_id))
+        overrides = tuple(sorted(self.precedence_overrides, key=lambda item: item.override_id()))
         if any(type(item) is not FinitePrecedenceOverride for item in overrides):
             raise TypeError("dataset.precedence_overrides must contain FinitePrecedenceOverride")
         if len({(item.winner_fact_id, item.loser_fact_id) for item in overrides}) != len(overrides):
             raise FiniteSelectionError("duplicate precedence override edge")
-        fact_ids = {fact.fact_id for fact in facts}
+        fact_ids = {fact.fact_id() for fact in facts}
         if any(item.winner_fact_id not in fact_ids or item.loser_fact_id not in fact_ids for item in overrides):
             raise FiniteSelectionError("precedence override refers to an absent fact")
         object.__setattr__(self, "precedence_overrides", overrides)
@@ -2733,23 +2702,18 @@ class FiniteSelectionDataset:
             account_horizon=self.account_horizon,
         )
 
-    @property
     def profile_by_id(self) -> dict[str, FiniteSelectionProfile]:
         return {profile.profile_id: profile for profile in self.profiles}
 
-    @property
     def scope_query_by_id(self) -> dict[str, FiniteScopeQuery]:
-        return {query.scope_query_id: query for query in self.scope_queries}
+        return {query.scope_query_id(): query for query in self.scope_queries}
 
-    @property
     def disposition_by_key(self) -> dict[tuple[str, str], FiniteResidualDisposition]:
         return {(item.profile_id, item.residual_id): item for item in self.residual_dispositions}
 
-    @property
     def override_by_pair(self) -> dict[tuple[str, str], FinitePrecedenceOverride]:
         return {(item.winner_fact_id, item.loser_fact_id): item for item in self.precedence_overrides}
 
-    @property
     def effect_partition_input(self) -> SelectionPartitionInput:
         """Typed owner input for the effect-axis partition."""
 
@@ -2764,7 +2728,6 @@ class FiniteSelectionDataset:
             boundaries=self.effect_boundaries,
         )
 
-    @property
     def account_partition_input(self) -> SelectionPartitionInput:
         """Typed owner input for the account-axis partition."""
 
@@ -2775,61 +2738,51 @@ class FiniteSelectionDataset:
             boundaries=self.account_boundaries,
         )
 
-    @property
     def effect_cells(self) -> tuple[FiniteSelectionInterval, ...]:
-        return self.effect_partition_input.derive_cells()
+        return self.effect_partition_input().derive_cells()
 
-    @property
     def account_cells(self) -> tuple[FiniteSelectionInterval, ...]:
-        return self.account_partition_input.derive_cells()
+        return self.account_partition_input().derive_cells()
 
-    @property
     def profile_root(self) -> str:
-        return set_root("selection_profile_finite", [profile.profile_content_id for profile in self.profiles])
+        return set_root("selection_profile_finite", [profile.profile_content_id() for profile in self.profiles])
 
-    @property
     def fact_root(self) -> str:
-        return set_root("applicability_fact_finite", [fact.fact_id for fact in self.facts])
+        return set_root("applicability_fact_finite", [fact.fact_id() for fact in self.facts])
 
-    @property
     def scope_predicate_root(self) -> str:
-        return set_root("scope_predicate_finite", {fact.scope_predicate.scope_predicate_id for fact in self.facts})
+        return set_root("scope_predicate_finite", {fact.scope_predicate.scope_predicate_id() for fact in self.facts})
 
-    @property
     def scope_query_root(self) -> str:
-        return set_root("scope_query_finite", [query.scope_query_id for query in self.scope_queries])
+        return set_root("scope_query_finite", [query.scope_query_id() for query in self.scope_queries])
 
-    @property
     def residual_policy_root(self) -> str:
-        return set_root("selection_residual_disposition_finite", [item.disposition_id for item in self.residual_dispositions])
+        return set_root("selection_residual_disposition_finite", [item.disposition_id() for item in self.residual_dispositions])
 
-    @property
     def precedence_override_root(self) -> str:
-        return set_root("selection_precedence_override_finite", [item.override_id for item in self.precedence_overrides])
+        return set_root("selection_precedence_override_finite", [item.override_id() for item in self.precedence_overrides])
 
-    @property
     def effect_boundary_root(self) -> str:
         return set_root(
             "selection_effect_boundary_finite",
             [
                 *(
                     leaf_hash("selection_effect_cell_finite", interval.to_canonical())
-                    for interval in self.effect_cells
+                    for interval in self.effect_cells()
                 ),
-                *(boundary.boundary_id for boundary in self.effect_boundaries),
+                *(boundary.boundary_id() for boundary in self.effect_boundaries),
             ],
         )
 
-    @property
     def account_boundary_root(self) -> str:
         return set_root(
             "selection_account_boundary_finite",
             [
                 *(
                     leaf_hash("selection_account_cell_finite", interval.to_canonical())
-                    for interval in self.account_cells
+                    for interval in self.account_cells()
                 ),
-                *(boundary.boundary_id for boundary in self.account_boundaries),
+                *(boundary.boundary_id() for boundary in self.account_boundaries),
             ],
         )
 
@@ -2838,10 +2791,10 @@ class FiniteSelectionDataset:
             FiniteSelectionCell(
                 work_id=self.work_id,
                 profile_id=profile.profile_id,
-                profile_content_id=profile.profile_content_id,
+                profile_content_id=profile.profile_content_id(),
                 branch_id=branch,
                 address_id=address,
-                scope_query_id=query.scope_query_id,
+                scope_query_id=query.scope_query_id(),
                 effect_interval=effect,
                 account_interval=account,
                 source_policy_id=self.source_policy_id,
@@ -2851,11 +2804,11 @@ class FiniteSelectionDataset:
                 self.branches,
                 self.profiles,
                 self.scope_queries,
-                self.effect_cells,
-                self.account_cells,
+                self.effect_cells(),
+                self.account_cells(),
             )
         )
-        return tuple(sorted(cells, key=lambda cell: cell.cell_id))
+        return tuple(sorted(cells, key=lambda cell: cell.cell_id()))
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -2886,15 +2839,15 @@ class FiniteSelectionIndex:
         if not isinstance(self.binding, FiniteSelectionBinding):
             raise TypeError("finite index binding must be FiniteSelectionBinding")
         for cell_id, row in rows.items():
-            if row.cell.cell_id != cell_id or candidate_sets[cell_id].cell_id != cell_id:
+            if row.cell.cell_id() != cell_id or candidate_sets[cell_id].cell_id != cell_id:
                 raise FiniteSelectionError("finite index map key differs from cell identity")
-            if row.candidate_set_id != candidate_sets[cell_id].candidate_set_id:
+            if row.candidate_set_id != candidate_sets[cell_id].candidate_set_id():
                 raise FiniteSelectionError("finite row does not bind its candidate set")
-            if row.blocker_set != candidate_sets[cell_id].blocker_set:
+            if row.blocker_set != candidate_sets[cell_id].blocker_set():
                 raise FiniteSelectionError(
                     "finite row blocker set differs from its candidate blocker set"
                 )
-            if populations[cell_id] != candidate_sets[cell_id].fact_population_root:
+            if populations[cell_id] != candidate_sets[cell_id].fact_population_root():
                 raise FiniteSelectionError("finite population root differs from candidate set")
         for field_name in (
             "profile_root",
@@ -2911,19 +2864,15 @@ class FiniteSelectionIndex:
         object.__setattr__(self, "candidate_sets", candidate_sets)
         object.__setattr__(self, "cell_fact_population_roots", populations)
 
-    @property
     def candidate_set_root(self) -> str:
-        return set_root("selection_candidate_set_finite", [candidate_set.candidate_set_id for candidate_set in self.candidate_sets.values()])
+        return set_root("selection_candidate_set_finite", [candidate_set.candidate_set_id() for candidate_set in self.candidate_sets.values()])
 
-    @property
     def selection_row_root(self) -> str:
         return set_root("selection_row_finite", [row.row_id for row in self.rows.values()])
 
-    @property
     def candidate_universe_root(self) -> str:
         return map_root("selection_candidate_universe_finite", self.cell_fact_population_roots)
 
-    @property
     def selection_universe_root(self) -> str:
         return map_root("selection_universe_finite", {cell_id: row.row_id for cell_id, row in self.rows.items()})
 
@@ -2944,10 +2893,10 @@ class FiniteSelectionIndex:
                 "precedence_override_root": self.precedence_override_root,
                 "effect_boundary_root": self.effect_boundary_root,
                 "account_boundary_root": self.account_boundary_root,
-                "candidate_set_root": self.candidate_set_root,
-                "selection_row_root": self.selection_row_root,
-                "candidate_universe_root": self.candidate_universe_root,
-                "selection_universe_root": self.selection_universe_root,
+                "candidate_set_root": self.candidate_set_root(),
+                "selection_row_root": self.selection_row_root(),
+                "candidate_universe_root": self.candidate_universe_root(),
+                "selection_universe_root": self.selection_universe_root(),
             },
             "rows": {cell_id: row.to_canonical_dict() for cell_id, row in sorted(self.rows.items())},
             "candidate_sets": {
@@ -2957,12 +2906,11 @@ class FiniteSelectionIndex:
             "replay_authorized": self.replay_authorized,
         }
 
-    @property
     def finite_index_root(self) -> str:
         return map_root(
             "selection_index_finite",
             {
-                "binding_root": self.binding.binding_id,
+                "binding_root": self.binding.binding_id(),
                 "profile_root": self.profile_root,
                 "fact_root": self.fact_root,
                 "scope_predicate_root": self.scope_predicate_root,
@@ -2971,10 +2919,10 @@ class FiniteSelectionIndex:
                 "precedence_override_root": self.precedence_override_root,
                 "effect_boundary_root": self.effect_boundary_root,
                 "account_boundary_root": self.account_boundary_root,
-                "candidate_set_root": self.candidate_set_root,
-                "selection_row_root": self.selection_row_root,
-                "candidate_universe_root": self.candidate_universe_root,
-                "selection_universe_root": self.selection_universe_root,
+                "candidate_set_root": self.candidate_set_root(),
+                "selection_row_root": self.selection_row_root(),
+                "candidate_universe_root": self.candidate_universe_root(),
+                "selection_universe_root": self.selection_universe_root(),
             },
         )
 
@@ -3011,7 +2959,7 @@ def _finite_candidate_base(
     if not fact.effect_interval.covers(cell.effect_interval):
         return (
             FiniteCandidateRecord(
-                fact_id=fact.fact_id,
+                fact_id=fact.fact_id(),
                 node_version_id=fact.node_version_id,
                 rail=fact.rail,
                 disposition=FiniteCandidateDisposition.EFFECT_INTERVAL_MISS,
@@ -3024,7 +2972,7 @@ def _finite_candidate_base(
     if not fact.account_interval.covers(cell.account_interval):
         return (
             FiniteCandidateRecord(
-                fact_id=fact.fact_id,
+                fact_id=fact.fact_id(),
                 node_version_id=fact.node_version_id,
                 rail=fact.rail,
                 disposition=FiniteCandidateDisposition.ACCOUNT_INTERVAL_MISS,
@@ -3037,7 +2985,7 @@ def _finite_candidate_base(
     if profile.require_enactment and not fact.enactment_interval.covers(cell.effect_interval):
         return (
             FiniteCandidateRecord(
-                fact_id=fact.fact_id,
+                fact_id=fact.fact_id(),
                 node_version_id=fact.node_version_id,
                 rail=fact.rail,
                 disposition=FiniteCandidateDisposition.ENACTMENT_INTERVAL_MISS,
@@ -3050,7 +2998,7 @@ def _finite_candidate_base(
     if fact.rail not in profile.allowed_rails:
         return (
             FiniteCandidateRecord(
-                fact_id=fact.fact_id,
+                fact_id=fact.fact_id(),
                 node_version_id=fact.node_version_id,
                 rail=fact.rail,
                 disposition=FiniteCandidateDisposition.RAIL_EXCLUDED,
@@ -3064,16 +3012,16 @@ def _finite_candidate_base(
     temporal_reason = _finite_temporal_block_reason(dataset, fact.temporal_basis)
     if temporal_reason is not None:
         blocker_set = FiniteBlockerSet(
-            (FiniteBlockerRecord(fact_id=fact.fact_id, reason=temporal_reason),)
+            (FiniteBlockerRecord(fact_id=fact.fact_id(), reason=temporal_reason),)
         )
         return (
             FiniteCandidateRecord(
-                fact_id=fact.fact_id,
+                fact_id=fact.fact_id(),
                 node_version_id=fact.node_version_id,
                 rail=fact.rail,
                 disposition=FiniteCandidateDisposition.TEMPORAL_UNRESOLVED,
                 eligible=False,
-                rejected_reason=f"typed temporal basis unresolved: {blocker_set.display_reason}",
+                rejected_reason=f"typed temporal basis unresolved: {blocker_set.display_reason()}",
                 blocker_set=blocker_set,
             ),
             blocker_set,
@@ -3085,14 +3033,14 @@ def _finite_candidate_base(
         blocker_set = FiniteBlockerSet(
             (
                 FiniteBlockerRecord(
-                    fact_id=fact.fact_id,
+                    fact_id=fact.fact_id(),
                     reason="scope_predicate_unsupported",
                 ),
             )
         )
         return (
             FiniteCandidateRecord(
-                fact_id=fact.fact_id,
+                fact_id=fact.fact_id(),
                 node_version_id=fact.node_version_id,
                 rail=fact.rail,
                 disposition=FiniteCandidateDisposition.SCOPE_UNSUPPORTED,
@@ -3106,7 +3054,7 @@ def _finite_candidate_base(
     if scope.missing_dimensions:
         return (
             FiniteCandidateRecord(
-                fact_id=fact.fact_id,
+                fact_id=fact.fact_id(),
                 node_version_id=fact.node_version_id,
                 rail=fact.rail,
                 disposition=FiniteCandidateDisposition.SCOPE_MISSING,
@@ -3120,7 +3068,7 @@ def _finite_candidate_base(
     if not scope.matched:
         return (
             FiniteCandidateRecord(
-                fact_id=fact.fact_id,
+                fact_id=fact.fact_id(),
                 node_version_id=fact.node_version_id,
                 rail=fact.rail,
                 disposition=FiniteCandidateDisposition.SCOPE_MISMATCH,
@@ -3135,14 +3083,14 @@ def _finite_candidate_base(
     qualifying: list[str] = []
     disposition_ids: list[str] = []
     blocking_by_reason: dict[str, list[str]] = {}
-    dispositions = dataset.disposition_by_key
+    dispositions = dataset.disposition_by_key()
     for residual_id in fact.residual_refs:
         disposition = dispositions.get((profile.profile_id, residual_id))
         if disposition is None:
             blocking.append(residual_id)
             blocking_by_reason.setdefault("source_policy_unclassified", []).append(residual_id)
             continue
-        disposition_ids.append(disposition.disposition_id)
+        disposition_ids.append(disposition.disposition_id())
         if disposition.effect is FiniteResidualEffect.BLOCKS:
             blocking.append(residual_id)
             if disposition.block_reason is None:
@@ -3156,7 +3104,7 @@ def _finite_candidate_base(
         blocker_set = FiniteBlockerSet(
             tuple(
                 FiniteBlockerRecord(
-                    fact_id=fact.fact_id,
+                    fact_id=fact.fact_id(),
                     reason=reason,
                     residual_refs=tuple(residual_refs),
                 )
@@ -3165,14 +3113,14 @@ def _finite_candidate_base(
         )
         return (
             FiniteCandidateRecord(
-                fact_id=fact.fact_id,
+                fact_id=fact.fact_id(),
                 node_version_id=fact.node_version_id,
                 rail=fact.rail,
                 disposition=FiniteCandidateDisposition.RESIDUAL_BLOCKED,
                 eligible=False,
                 rejected_reason=(
                     "typed residual policy blocks candidate: "
-                    f"{blocker_set.display_reason}"
+                    f"{blocker_set.display_reason()}"
                 ),
                 blocking_residual_refs=tuple(sorted(blocking)),
                 qualifying_residual_refs=tuple(sorted(qualifying)),
@@ -3183,7 +3131,7 @@ def _finite_candidate_base(
         )
     return (
         FiniteCandidateRecord(
-            fact_id=fact.fact_id,
+            fact_id=fact.fact_id(),
             node_version_id=fact.node_version_id,
             rail=fact.rail,
             disposition=FiniteCandidateDisposition.ELIGIBLE,
@@ -3208,18 +3156,18 @@ def _finite_compare_facts(
     profile: FiniteSelectionProfile,
     overrides: Mapping[tuple[str, str], FinitePrecedenceOverride],
 ) -> tuple[_FiniteComparison, tuple[str, ...]]:
-    if left.fact_id == right.fact_id:
+    if left.fact_id() == right.fact_id():
         return _FiniteComparison.EQUIVALENT, ()
-    left_override = overrides.get((left.fact_id, right.fact_id))
-    right_override = overrides.get((right.fact_id, left.fact_id))
+    left_override = overrides.get((left.fact_id(), right.fact_id()))
+    right_override = overrides.get((right.fact_id(), left.fact_id()))
     if left_override is not None and right_override is not None:
         return _FiniteComparison.INCOMPARABLE, tuple(
-            sorted((left_override.override_id, right_override.override_id))
+            sorted((left_override.override_id(), right_override.override_id()))
         )
     if left_override is not None:
-        return _FiniteComparison.LEFT_WINS, (left_override.override_id,)
+        return _FiniteComparison.LEFT_WINS, (left_override.override_id(),)
     if right_override is not None:
-        return _FiniteComparison.RIGHT_WINS, (right_override.override_id,)
+        return _FiniteComparison.RIGHT_WINS, (right_override.override_id(),)
 
     left_priority = profile.priority(left.rail)
     right_priority = profile.priority(right.rail)
@@ -3285,19 +3233,19 @@ def _finite_maxima(
     profile: FiniteSelectionProfile,
     overrides: Mapping[tuple[str, str], FinitePrecedenceOverride],
 ) -> tuple[tuple[FiniteApplicabilityFact, ...], tuple[str, ...], bool, tuple[str, ...]]:
-    by_id = {fact.fact_id: fact for fact in facts}
-    incoming: dict[str, set[str]] = {fact.fact_id: set() for fact in facts}
-    outgoing: dict[str, set[str]] = {fact.fact_id: set() for fact in facts}
+    by_id = {fact.fact_id(): fact for fact in facts}
+    incoming: dict[str, set[str]] = {fact.fact_id(): set() for fact in facts}
+    outgoing: dict[str, set[str]] = {fact.fact_id(): set() for fact in facts}
     used_overrides: set[str] = set()
     for left, right in combinations(facts, 2):
         comparison, override_ids = _finite_compare_facts(left, right, profile, overrides)
         used_overrides.update(override_ids)
         if comparison is _FiniteComparison.LEFT_WINS:
-            outgoing[left.fact_id].add(right.fact_id)
-            incoming[right.fact_id].add(left.fact_id)
+            outgoing[left.fact_id()].add(right.fact_id())
+            incoming[right.fact_id()].add(left.fact_id())
         elif comparison is _FiniteComparison.RIGHT_WINS:
-            outgoing[right.fact_id].add(left.fact_id)
-            incoming[left.fact_id].add(right.fact_id)
+            outgoing[right.fact_id()].add(left.fact_id())
+            incoming[left.fact_id()].add(right.fact_id())
 
     indegree = {fact_id: len(parents) for fact_id, parents in incoming.items()}
     queue = [fact_id for fact_id, degree in indegree.items() if degree == 0]
@@ -3314,7 +3262,7 @@ def _finite_maxima(
     maxima = tuple(
         sorted(
             (by_id[fact_id] for fact_id, parents in incoming.items() if not parents),
-            key=lambda fact: fact.fact_id,
+            key=lambda fact: fact.fact_id(),
         )
     )
     dominated = tuple(sorted(fact_id for fact_id, parents in incoming.items() if parents))
@@ -3345,23 +3293,23 @@ def derive_finite_selection_cell(
         raise TypeError("derive_finite_selection_cell.dataset must be FiniteSelectionDataset")
     if not isinstance(cell, FiniteSelectionCell):
         raise TypeError("derive_finite_selection_cell.cell must be FiniteSelectionCell")
-    profile = dataset.profile_by_id.get(cell.profile_id)
+    profile = dataset.profile_by_id().get(cell.profile_id)
     if (
         profile is None
-        or profile.profile_content_id != cell.profile_content_id
+        or profile.profile_content_id() != cell.profile_content_id
         or (profile.branch_axis == "actual" and cell.branch_id != "actual")
     ):
-        candidate_set = FiniteCandidateSet(cell_id=cell.cell_id, candidates=())
+        candidate_set = FiniteCandidateSet(cell_id=cell.cell_id(), candidates=())
         return (
             FiniteSelectionRow(
                 cell=cell,
                 status=FiniteSelectionStatus.UNSUPPORTED_PROFILE,
-                candidate_set_id=candidate_set.candidate_set_id,
+                candidate_set_id=candidate_set.candidate_set_id(),
                 decision_basis=_finite_row_basis(candidate_set),
             ),
             candidate_set,
         )
-    query = dataset.scope_query_by_id.get(cell.scope_query_id)
+    query = dataset.scope_query_by_id().get(cell.scope_query_id)
     if query is None:
         raise FiniteSelectionError("cell refers to an undeclared typed scope query")
 
@@ -3382,7 +3330,7 @@ def derive_finite_selection_cell(
         record, _blocker_set, used_disposition_refs = _finite_candidate_base(
             dataset, cell, profile, query, fact
         )
-        records[fact.fact_id] = record
+        records[fact.fact_id()] = record
         disposition_refs.update(used_disposition_refs)
 
     missing_dimensions = tuple(
@@ -3398,7 +3346,7 @@ def derive_finite_selection_cell(
     eligible_facts = [
         fact
         for fact in potential
-        if records[fact.fact_id].eligible
+        if records[fact.fact_id()].eligible
     ]
     selected_fact: FiniteApplicabilityFact | None = None
     override_refs: tuple[str, ...] = ()
@@ -3407,31 +3355,31 @@ def derive_finite_selection_cell(
     maxima: tuple[FiniteApplicabilityFact, ...] = ()
     if eligible_facts:
         maxima, override_refs, precedence_cycle, dominated_ids = _finite_maxima(
-            eligible_facts, profile, dataset.override_by_pair
+            eligible_facts, profile, dataset.override_by_pair()
         )
         if len(maxima) == 1 and not precedence_cycle:
             selected_fact = maxima[0]
 
     if selected_fact is not None:
         for fact in eligible_facts:
-            if fact.fact_id == selected_fact.fact_id:
+            if fact.fact_id() == selected_fact.fact_id():
                 continue
-            dominated: FiniteCandidateRecord = records[fact.fact_id]
-            records[fact.fact_id] = replace(
+            dominated: FiniteCandidateRecord = records[fact.fact_id()]
+            records[fact.fact_id()] = replace(
                 dominated,
                 disposition=FiniteCandidateDisposition.LOWER_PRECEDENCE,
                 eligible=False,
-                rejected_reason=f"dominated by selected fact {selected_fact.fact_id}",
+                rejected_reason=f"dominated by selected fact {selected_fact.fact_id()}",
             )
     elif eligible_facts and (precedence_cycle or len(maxima) != 1):
-        maximal_ids = {fact.fact_id for fact in maxima}
+        maximal_ids = {fact.fact_id() for fact in maxima}
         conflict_ids = {
-            fact.fact_id for fact in eligible_facts
+            fact.fact_id() for fact in eligible_facts
         } if precedence_cycle else maximal_ids
         for fact in eligible_facts:
-            if fact.fact_id in conflict_ids:
-                conflicted: FiniteCandidateRecord = records[fact.fact_id]
-                records[fact.fact_id] = replace(
+            if fact.fact_id() in conflict_ids:
+                conflicted: FiniteCandidateRecord = records[fact.fact_id()]
+                records[fact.fact_id()] = replace(
                     conflicted,
                     disposition=FiniteCandidateDisposition.PRECEDENCE_CONFLICT,
                     eligible=False,
@@ -3439,34 +3387,34 @@ def derive_finite_selection_cell(
                     blocker_set=FiniteBlockerSet(
                         (
                             FiniteBlockerRecord(
-                                fact_id=fact.fact_id,
+                                fact_id=fact.fact_id(),
                                 reason="same_day_precedence_unresolved",
                             ),
                         )
                     ),
                 )
-            elif fact.fact_id in dominated_ids:
-                dominated_maximal: FiniteCandidateRecord = records[fact.fact_id]
-                records[fact.fact_id] = replace(
+            elif fact.fact_id() in dominated_ids:
+                dominated_maximal: FiniteCandidateRecord = records[fact.fact_id()]
+                records[fact.fact_id()] = replace(
                     dominated_maximal,
                     disposition=FiniteCandidateDisposition.LOWER_PRECEDENCE,
                     eligible=False,
                     rejected_reason="dominated by at least one maximal candidate",
                 )
 
-    candidate_set = FiniteCandidateSet(cell_id=cell.cell_id, candidates=tuple(records.values()))
+    candidate_set = FiniteCandidateSet(cell_id=cell.cell_id(), candidates=tuple(records.values()))
     basis = _finite_row_basis(
         candidate_set,
         override_refs=override_refs,
         disposition_refs=disposition_refs,
     )
-    blocker_set = candidate_set.blocker_set
+    blocker_set = candidate_set.blocker_set()
     if blocker_set.records:
         return (
             FiniteSelectionRow(
                 cell=cell,
                 status=FiniteSelectionStatus.BLOCKED,
-                candidate_set_id=candidate_set.candidate_set_id,
+                candidate_set_id=candidate_set.candidate_set_id(),
                 decision_basis=basis,
                 blocker_set=blocker_set,
             ),
@@ -3477,7 +3425,7 @@ def derive_finite_selection_cell(
             FiniteSelectionRow(
                 cell=cell,
                 status=FiniteSelectionStatus.AMBIGUOUS_MISSING_SCOPE,
-                candidate_set_id=candidate_set.candidate_set_id,
+                candidate_set_id=candidate_set.candidate_set_id(),
                 required_scope_dimensions=missing_dimensions,
                 decision_basis=basis,
             ),
@@ -3488,19 +3436,19 @@ def derive_finite_selection_cell(
             FiniteSelectionRow(
                 cell=cell,
                 status=FiniteSelectionStatus.BLOCKED,
-                candidate_set_id=candidate_set.candidate_set_id,
+                candidate_set_id=candidate_set.candidate_set_id(),
                 decision_basis=basis,
                 blocker_set=blocker_set,
             ),
             candidate_set,
         )
     if selected_fact is not None:
-        selected_record = records[selected_fact.fact_id]
+        selected_record = records[selected_fact.fact_id()]
         return (
             FiniteSelectionRow(
                 cell=cell,
                 status=FiniteSelectionStatus.SELECTED,
-                candidate_set_id=candidate_set.candidate_set_id,
+                candidate_set_id=candidate_set.candidate_set_id(),
                 selected_node_version_id=selected_fact.node_version_id,
                 qualifying_residual_refs=selected_record.qualifying_residual_refs,
                 decision_basis=basis,
@@ -3529,7 +3477,7 @@ def derive_finite_selection_cell(
         FiniteSelectionRow(
             cell=cell,
             status=status,
-            candidate_set_id=candidate_set.candidate_set_id,
+            candidate_set_id=candidate_set.candidate_set_id(),
             decision_basis=basis,
         ),
         candidate_set,
@@ -3546,24 +3494,24 @@ def derive_finite_selection_index(dataset: FiniteSelectionDataset) -> FiniteSele
     population_roots: dict[str, str] = {}
     for cell in dataset.cells():
         row, candidate_set = derive_finite_selection_cell(dataset, cell)
-        if cell.cell_id in rows:
+        if cell.cell_id() in rows:
             raise FiniteSelectionError("finite cell identity collision")
-        rows[cell.cell_id] = row
-        candidate_sets[cell.cell_id] = candidate_set
-        population_roots[cell.cell_id] = candidate_set.fact_population_root
+        rows[cell.cell_id()] = row
+        candidate_sets[cell.cell_id()] = candidate_set
+        population_roots[cell.cell_id()] = candidate_set.fact_population_root()
     return FiniteSelectionIndex(
         rows=rows,
         candidate_sets=candidate_sets,
         cell_fact_population_roots=population_roots,
         binding=dataset.binding,
-        profile_root=dataset.profile_root,
-        fact_root=dataset.fact_root,
-        scope_predicate_root=dataset.scope_predicate_root,
-        scope_query_root=dataset.scope_query_root,
-        residual_policy_root=dataset.residual_policy_root,
-        precedence_override_root=dataset.precedence_override_root,
-        effect_boundary_root=dataset.effect_boundary_root,
-        account_boundary_root=dataset.account_boundary_root,
+        profile_root=dataset.profile_root(),
+        fact_root=dataset.fact_root(),
+        scope_predicate_root=dataset.scope_predicate_root(),
+        scope_query_root=dataset.scope_query_root(),
+        residual_policy_root=dataset.residual_policy_root(),
+        precedence_override_root=dataset.precedence_override_root(),
+        effect_boundary_root=dataset.effect_boundary_root(),
+        account_boundary_root=dataset.account_boundary_root(),
     )
 
 

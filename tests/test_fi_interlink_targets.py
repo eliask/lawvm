@@ -1,6 +1,13 @@
 import json
 
-from lawvm.finland.interlink_targets import build_fi_interlink_target_row
+from lawvm.finland.interlink_targets import (
+    build_fi_interlink_target_row,
+    resolve_fi_interlink_target_row,
+)
+from lawvm.substrate.transition_graph_interlinks import (
+    InterlinkTargetPreviewCache,
+    InterlinkTargetPreviewContext,
+)
 from lawvm.tools.transition_graph_interlinks import LawvmInterlinkTargetRef
 
 class _Corpus:
@@ -119,3 +126,49 @@ def test_fi_interlink_target_row_rejects_unstatute_target_id() -> None:
     assert row.preview_status == "unsupported_fi_target_id"
     assert row.target_url is None
     assert row.target_links_json == "[]"
+
+
+def _section_35_ref(locator: str | None) -> LawvmInterlinkTargetRef:
+    return LawvmInterlinkTargetRef(
+        key=f"fi|normative_act|9/2023|{locator or ''}",
+        jurisdiction="fi",
+        work_kind="normative_act",
+        local_id="9/2023",
+        work_id="fi:normative_act:9/2023",
+        locator=locator,
+    )
+
+
+def _preview_context() -> InterlinkTargetPreviewContext:
+    return InterlinkTargetPreviewContext(source_statute_id="1/2000", corpus=_Corpus())
+
+
+def test_interlink_target_preview_cache_cold_warm_parity() -> None:
+    """A warm preview equals the cold one and a fresh cache's answer."""
+    context = _preview_context()
+    cache = InterlinkTargetPreviewCache()
+    ref = _section_35_ref("section:35")
+
+    cold = resolve_fi_interlink_target_row(ref, context, cache)
+    assert cache.entry_cache
+    warm = resolve_fi_interlink_target_row(ref, context, cache)
+    fresh = resolve_fi_interlink_target_row(ref, context, InterlinkTargetPreviewCache())
+    assert cold == warm == fresh
+    assert warm.preview_text == "Arviointi tehdään asianmukaisella tavalla."
+
+
+def test_interlink_target_preview_cache_changed_locator_recomputes() -> None:
+    """Changed premise: a warm statute entry never leaks into another locator."""
+    context = _preview_context()
+    cache = InterlinkTargetPreviewCache()
+    section = resolve_fi_interlink_target_row(_section_35_ref("section:35"), context, cache)
+    whole_law = resolve_fi_interlink_target_row(_section_35_ref(None), context, cache)
+
+    assert whole_law == resolve_fi_interlink_target_row(
+        _section_35_ref(None), context, InterlinkTargetPreviewCache()
+    )
+    assert whole_law.preview_text != section.preview_text
+
+    cache.clear()
+    assert cache.entry_cache == {}
+    assert resolve_fi_interlink_target_row(_section_35_ref("section:35"), context, cache) == section

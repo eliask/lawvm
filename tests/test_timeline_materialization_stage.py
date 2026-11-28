@@ -189,7 +189,7 @@ def _absence_binding_roots(
     context = result.absence_admission_context
     assert context is not None
     return (
-        context.write_bindings_root,
+        context.write_bindings_root(),
         tuple(binding.version_state_root for binding in context.write_bindings),
     )
 
@@ -807,10 +807,10 @@ def test_post_compile_retarget_cannot_authorize_absence_at_unrelated_address() -
     origin = original.replay_origin
     assert origin is not None
     assert type(origin) is ProvisionWriteOrigin
-    assert origin.compile_context_root
+    assert origin.compile_context_root()
 
     retargeted_origin = origin._retarget_for_compilation(section_two)
-    assert retargeted_origin.compile_context_root == ""
+    assert retargeted_origin.compile_context_root() == ""
     forged_version = dc_replace(original, replay_origin=retargeted_origin)
     forged_timelines = dict(compiled.timelines)
     forged_timelines[section_two] = ProvisionTimeline(
@@ -2097,7 +2097,7 @@ def test_clean_materialization_passes_the_clean_guard() -> None:
     staged = materialize_pit_staged(timelines, "2020-01-01", base=statute)
 
     assert staged.coverage.violation == 0
-    assert not staged.has_blocking_residual
+    assert not staged.has_blocking_residual()
     # The cert self-check guard accepts a clean materialization.
     _require_clean_materialization_stage(staged)
 
@@ -2115,7 +2115,7 @@ def test_incomplete_materialization_partition_forbids_clean_guard() -> None:
 
     assert staged.coverage.violation == 0
     assert staged.coverage.is_partition() is False
-    assert not staged.has_blocking_residual
+    assert not staged.has_blocking_residual()
     with pytest.raises(BundleSelfCheckError, match="complete total partition"):
         _require_clean_materialization_stage(staged)
 
@@ -2190,7 +2190,7 @@ def test_plain_materialization_refuses_any_degraded_result() -> None:
         for residual in staged.residuals
         if residual.reason == "timeline.duplicate_same_label_child_carried_continuity"
     )
-    assert staged.has_blocking_residual
+    assert staged.has_blocking_residual()
     assert len(continuity_residuals) == 1
     assert tuple(
         (child.label, child.text)
@@ -2450,7 +2450,7 @@ def test_degraded_materialization_account_carries_a_blocking_violation() -> None
     staged = materialization_result_to_stage_account(_degraded_materialization_result())
     # The missing-scope degradation is an unowned-signal violation, not silent.
     assert staged.coverage.violation == 1
-    assert staged.has_blocking_residual
+    assert staged.has_blocking_residual()
     blocking = [r for r in staged.residuals if r.blocking]
     assert blocking and blocking[0].kind == "unowned_violation"
     assert blocking[0].reason == "materialization_degraded_missing_scope"
@@ -2495,7 +2495,7 @@ def test_not_asserted_default_stage_fails_clean_guard() -> None:
     fail the clean-materialization guard — silence is not a totality claim.
     """
     severed_like = StageResult(value=None)
-    assert severed_like.coverage.is_clean is False
+    assert severed_like.coverage.is_clean() is False
     assert severed_like.coverage.is_partition() is False
     with pytest.raises(BundleSelfCheckError):
         _require_clean_materialization_stage(severed_like)
@@ -2524,7 +2524,7 @@ def test_ambiguous_addresses_are_nonblocking_typed_residue() -> None:
     assert staged.coverage.violation == 0
     assert staged.coverage.residual == 1
     assert staged.coverage.is_partition()
-    assert not staged.has_blocking_residual
+    assert not staged.has_blocking_residual()
     typed = [r for r in staged.residuals if r.kind == "typed_residual"]
     assert typed and typed[0].reason == "ambiguous_address"
 

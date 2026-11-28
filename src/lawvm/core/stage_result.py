@@ -217,7 +217,6 @@ class EvidenceBundle:
                 )
         object.__setattr__(self, "witnesses", witnesses)
 
-    @property
     def is_empty(self) -> bool:
         return not self.witnesses
 
@@ -271,7 +270,7 @@ class CoverageCertificate:
 
     ``is_clean`` is residual-free total accounting, not reliance-grade population
     closure. Producer-declared receipts satisfy accounting predicates only;
-    :attr:`is_reliance_grade_coverage` stays false for that policy.
+    :meth:`is_reliance_grade_coverage` stays false for that policy.
     """
 
     unit: str = ""
@@ -337,9 +336,9 @@ class CoverageCertificate:
         ):
             # Named legacy partition → explicit producer-declared receipt.
             receipt = producer_declared_partition_receipt(self.unit.strip())
-            object.__setattr__(self, "universe_identity", receipt.universe_identity)
+            object.__setattr__(self, "universe_identity", receipt.universe_identity())
             object.__setattr__(
-                self, "universe_enumeration_root", receipt.receipt_root
+                self, "universe_enumeration_root", receipt.receipt_root()
             )
             object.__setattr__(
                 self, "assertion_state", CoverageAssertionState.ASSERTED_COMPLETE
@@ -370,15 +369,13 @@ class CoverageCertificate:
                 "is NOT_ASSERTED"
             )
 
-    @property
     def partition_total(self) -> int:
         return self.owned + self.benign + self.residual + self.violation
 
     def is_partition(self) -> bool:
         """The four classes sum to ``total`` (no leak) — the totality check."""
-        return self.totality_claimed and self.partition_total == self.total
+        return self.totality_claimed and self.partition_total() == self.total
 
-    @property
     def is_no_violation_partition(self) -> bool:
         """Asserted partition with no violation; residuals may still remain.
 
@@ -390,28 +387,25 @@ class CoverageCertificate:
             and self.violation == 0
         )
 
-    @property
     def is_clean(self) -> bool:
         """Residual-free asserted partition with no violation signal.
 
         Still not reliance-grade when enumeration is producer-declared; see
-        :attr:`is_reliance_grade_coverage`.
+        :meth:`is_reliance_grade_coverage`.
         """
-        return self.is_no_violation_partition and self.residual == 0
+        return self.is_no_violation_partition() and self.residual == 0
 
-    @property
     def is_producer_declared_enumeration(self) -> bool:
         """True when the enumeration root matches a producer-declared unit receipt."""
         unit = self.unit.strip()
         root = self.universe_enumeration_root.strip()
         if not unit or not root:
             return False
-        return producer_declared_partition_receipt(unit).receipt_root == root
+        return producer_declared_partition_receipt(unit).receipt_root() == root
 
-    @property
     def is_reliance_grade_coverage(self) -> bool:
         """Residual-free coverage under a non-producer-declared enumeration."""
-        return self.is_clean and not self.is_producer_declared_enumeration
+        return self.is_clean() and not self.is_producer_declared_enumeration()
 
 
 def not_asserted_coverage(
@@ -453,7 +447,7 @@ def asserted_complete_coverage(
     """Complete coverage over a receipt-backed universe (member count may be zero)."""
     if type(receipt) is not UniverseEnumerationReceipt:
         raise TypeError("asserted_complete_coverage.receipt must be UniverseEnumerationReceipt")
-    if not receipt.supports_asserted_complete:
+    if not receipt.supports_asserted_complete():
         raise ValueError(
             "asserted_complete_coverage requires EnumerationTermination.COMPLETE "
             f"(got {receipt.termination_status!s})"
@@ -467,8 +461,8 @@ def asserted_complete_coverage(
         violation=violation,
         totality_claimed=True,
         assertion_state=CoverageAssertionState.ASSERTED_COMPLETE,
-        universe_identity=receipt.universe_identity,
-        universe_enumeration_root=receipt.receipt_root,
+        universe_identity=receipt.universe_identity(),
+        universe_enumeration_root=receipt.receipt_root(),
     )
 
 
@@ -493,8 +487,8 @@ def asserted_partial_coverage(
             raise TypeError(
                 "asserted_partial_coverage.receipt must be UniverseEnumerationReceipt"
             )
-        identity = receipt.universe_identity
-        enumeration_root = receipt.receipt_root
+        identity = receipt.universe_identity()
+        enumeration_root = receipt.receipt_root()
     if not identity.strip():
         raise ValueError(
             "asserted_partial_coverage requires a non-empty universe_identity"
@@ -532,8 +526,8 @@ def blocked_coverage(
     if receipt is not None:
         if type(receipt) is not UniverseEnumerationReceipt:
             raise TypeError("blocked_coverage.receipt must be UniverseEnumerationReceipt")
-        identity = receipt.universe_identity
-        enumeration_root = receipt.receipt_root
+        identity = receipt.universe_identity()
+        enumeration_root = receipt.receipt_root()
         if receipt.termination_status is EnumerationTermination.COMPLETE:
             # A complete receipt may still back a blocked coverage account when
             # a later partition check fails; keep the receipt roots.
@@ -599,7 +593,6 @@ class AuthoritySurface:
                 "AuthoritySurface.source_admission must be a SourceBundleAdmission or None"
             )
 
-    @property
     def assessment_satisfied(self) -> bool:
         """True when an attached assessment carries verdict ``SATISFIED``.
 
@@ -613,14 +606,13 @@ class AuthoritySurface:
 
     @property
     def effect_execution_authorization(self) -> bool:
-        """Deprecated alias of :attr:`assessment_satisfied`.
+        """Deprecated alias of :meth:`assessment_satisfied`.
 
         Kept only for staged callers; it is not a bearer capability and must
         not be projected as ``replay_authorized``.
         """
-        return self.assessment_satisfied
+        return self.assessment_satisfied()
 
-    @property
     def is_neutral(self) -> bool:
         return self.authorization is None and self.source_admission is None
 
@@ -677,7 +669,6 @@ class StageResult[T]:
         if not isinstance(self.authority, AuthoritySurface):
             raise ValueError("StageResult.authority must be an AuthoritySurface")
 
-    @property
     def has_blocking_residual(self) -> bool:
         """Any residual that should forbid a clean claim (the §LEDGER requirement)."""
         return any(residual.blocking for residual in self.residuals)
@@ -737,11 +728,9 @@ class PartitionResult[T]:
         if not isinstance(self.coverage, CoverageCertificate):
             raise ValueError("PartitionResult.coverage must be a CoverageCertificate")
 
-    @property
     def accepted(self) -> tuple[T, ...]:
         return self.filter_result.accepted_items
 
-    @property
     def rejected(self) -> tuple[RejectedItem[T], ...]:
         return self.filter_result.rejected_items
 
@@ -749,6 +738,5 @@ class PartitionResult[T]:
     def pending(self) -> tuple[PendingItem[T], ...]:
         return self.filter_result.pending_items
 
-    @property
     def has_blocking_residual(self) -> bool:
         return any(residual.blocking for residual in self.residuals)

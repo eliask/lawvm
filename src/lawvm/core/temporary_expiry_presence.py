@@ -172,7 +172,6 @@ class TemporaryExpiryPresenceRow:
         if type(self.disposition) is not TemporaryExpiryPresenceDisposition:
             raise TypeError("TemporaryExpiryPresenceRow.disposition must be typed")
 
-    @property
     def version_discriminator(self) -> str:
         return leaf_hash(
             "core.temporary_expiry_presence.version.v1",
@@ -192,7 +191,7 @@ class TemporaryExpiryPresenceRow:
             {
                 "source_address": _address_payload(self.source_address),
                 "address": _address_payload(self.address),
-                "version_discriminator": self.version_discriminator,
+                "version_discriminator": self.version_discriminator(),
                 "disposition": self.disposition.value,
             },
         )
@@ -207,7 +206,7 @@ class TemporaryExpiryPresenceRow:
             "enacted": self.enacted,
             "expires": self.expires,
             "content_hash": self.content_hash,
-            "version_discriminator": self.version_discriminator,
+            "version_discriminator": self.version_discriminator(),
             "disposition": self.disposition.value,
         }
 
@@ -271,7 +270,7 @@ def _row_sort_key(
     return _TemporaryExpiryPresenceSortKey(
         address_key,
         source_key,
-        row.version_discriminator,
+        row.version_discriminator(),
         row.row_id,
     )
 
@@ -376,7 +375,6 @@ class TemporaryExpiryPresenceAccount:
         object.__setattr__(self, "rows", rows)
         object.__setattr__(self, "residuals", residuals)
 
-    @property
     def complete(self) -> bool:
         return not self.residuals
 
@@ -408,7 +406,7 @@ class TemporaryExpiryPresenceAccount:
         unresolved; the residual stays visible on the account and materializer.
         """
 
-        if row_ids is None and not self.complete:
+        if row_ids is None and not self.complete():
             return ()
         selected_ids = set(row_ids) if row_ids is not None else None
         return tuple(

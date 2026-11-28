@@ -55,9 +55,9 @@ def test_every_v0_claim_has_a_live_accounting_path():
     inv_set = v0_invariant_set()
 
     uncovered: list[str] = []
-    for claim_id in manifest.claim_ids:
+    for claim_id in manifest.claim_ids():
         invariants = inv_set.for_claim(claim_id)
-        if not any(inv.is_allowed for inv in invariants):
+        if not any(inv.is_allowed() for inv in invariants):
             uncovered.append(claim_id)
 
     assert not uncovered, (
@@ -70,7 +70,7 @@ def test_every_v0_claim_has_a_live_accounting_path():
 def test_zero_invariants_in_forbidden_implicit_convention_bucket():
     """GATE: ZERO invariants sit in the forbidden ``implicit_convention`` bucket (Pro §4)."""
     inv_set = v0_invariant_set()
-    forbidden = inv_set.forbidden
+    forbidden = inv_set.forbidden()
     assert forbidden == (), (
         f"{len(forbidden)} invariant(s) in the FORBIDDEN {FORBIDDEN_BUCKET!r} bucket "
         f"— an implicit convention is the enemy: "
@@ -82,7 +82,7 @@ def test_every_invariant_cites_a_declared_claim():
     """No orphan invariant: every invariant's claim_id is in the declared manifest."""
     manifest = v0_claim_surface_manifest()
     inv_set = v0_invariant_set()
-    declared = set(manifest.claim_ids)
+    declared = set(manifest.claim_ids())
     orphans = [inv.id for inv in inv_set.invariants if inv.claim_id not in declared]
     assert not orphans, (
         f"invariants citing a claim NOT in the declared surface: {orphans!r}"
@@ -107,7 +107,7 @@ def test_wave1_objects_are_cited_as_first_class_claims():
     # KNOW family is a first-class claim with a live check.
     know = next(c for c in V0_CLAIMS if c.claim_id == "lawvm.know.source_monotonicity.v1")
     know_invs = inv_set.for_claim(know.claim_id)
-    assert any(inv.id == "KNOW-01" and inv.is_allowed for inv in know_invs)
+    assert any(inv.id == "KNOW-01" and inv.is_allowed() for inv in know_invs)
 
     # AssumptionRegister entries back the declared_non_guarantee invariants of
     # the bench claim (the apply-seam non-guarantee objects).
@@ -146,10 +146,10 @@ def test_manifest_root_is_deterministic_and_membership_sensitive():
     """manifest_root is stable and changes when the claim set changes."""
     m1 = v0_claim_surface_manifest()
     m2 = v0_claim_surface_manifest()
-    assert m1.manifest_root == m2.manifest_root  # deterministic
+    assert m1.manifest_root() == m2.manifest_root()  # deterministic
 
     dropped = ClaimSurfaceManifest(V0_CLAIMS[:-1])
-    assert dropped.manifest_root != m1.manifest_root  # dropping a claim moves it
+    assert dropped.manifest_root() != m1.manifest_root()  # dropping a claim moves it
 
     edited = ClaimSpec(
         claim_id=V0_CLAIMS[0].claim_id,
@@ -160,23 +160,23 @@ def test_manifest_root_is_deterministic_and_membership_sensitive():
         checker_level=V0_CLAIMS[0].checker_level,
     )
     edited_manifest = ClaimSurfaceManifest((edited, *V0_CLAIMS[1:]))
-    assert edited_manifest.manifest_root != m1.manifest_root  # editing moves it
+    assert edited_manifest.manifest_root() != m1.manifest_root()  # editing moves it
 
 
 def test_invariant_set_root_is_deterministic_and_membership_sensitive():
     s1 = v0_invariant_set()
     s2 = v0_invariant_set()
-    assert s1.invariant_set_root == s2.invariant_set_root
+    assert s1.invariant_set_root() == s2.invariant_set_root()
     dropped = InvariantSet(invariants=V0_INVARIANTS[:-1])
-    assert dropped.invariant_set_root != s1.invariant_set_root
+    assert dropped.invariant_set_root() != s1.invariant_set_root()
 
 
 def test_empty_manifest_has_a_valid_root():
     """An empty claim surface is a valid deterministic (empty) MapRoot."""
     empty = ClaimSurfaceManifest(())
-    assert isinstance(empty.manifest_root, str)
-    assert empty.manifest_root.startswith("sha256:")
-    assert empty.claim_count == 0
+    assert isinstance(empty.manifest_root(), str)
+    assert empty.manifest_root().startswith("sha256:")
+    assert empty.claim_count() == 0
 
 
 # --------------------------------------------------------------------------- #
@@ -263,5 +263,5 @@ def test_forbidden_bucket_would_fail_the_gate_if_used():
         bucket="implicit_convention",
     )
     polluted = InvariantSet(invariants=(*V0_INVARIANTS, bad))
-    assert polluted.forbidden == (bad,)
-    assert not bad.is_allowed and bad.is_forbidden
+    assert polluted.forbidden() == (bad,)
+    assert not bad.is_allowed() and bad.is_forbidden()

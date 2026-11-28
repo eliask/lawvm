@@ -116,7 +116,7 @@ def test_nested_item_anchors_do_not_collide_across_subsections() -> None:
     assert len(item_anchors) == 2
     assert item_anchors[0].span_path == (0, 0)
     assert item_anchors[1].span_path == (1, 0)
-    assert item_anchors[0].anchor_id != item_anchors[1].anchor_id
+    assert item_anchors[0].anchor_id() != item_anchors[1].anchor_id()
 
 
 # ---------------------------------------------------------------------------
@@ -155,8 +155,8 @@ def test_anchor_id_is_deterministic() -> None:
         text_hash="abc123def456",
         text_preview="Some text here",
     )
-    assert anchor1.anchor_id == anchor2.anchor_id
-    assert len(anchor1.anchor_id) == 24  # 24 hex chars
+    assert anchor1.anchor_id() == anchor2.anchor_id()
+    assert len(anchor1.anchor_id()) == 24  # 24 hex chars
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +178,7 @@ def test_anchor_id_changes_when_content_changes() -> None:
         text_hash="bbbb" * 16,
         text_preview="Modified text",
     )
-    assert anchor_v1.anchor_id != anchor_v2.anchor_id
+    assert anchor_v1.anchor_id() != anchor_v2.anchor_id()
 
 
 # ---------------------------------------------------------------------------

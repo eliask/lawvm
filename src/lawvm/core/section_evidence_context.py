@@ -605,7 +605,7 @@ class SectionEvidenceContext:
         """Compatibility projection of chain incompleteness reasons."""
         if self.chain_completeness is None:
             return []
-        return self.chain_completeness.incompleteness_reasons
+        return self.chain_completeness.incompleteness_reasons()
 
     def strict_status(self) -> str:
         """Strict verdict status or an empty value when unavailable."""

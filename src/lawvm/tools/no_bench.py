@@ -435,7 +435,7 @@ def _render_regressions_from_runs(args: object) -> int:
         print("  unit_id                          delta      prev_acc   curr_acc")
         for r in regressions:
             print(
-                f"  {r.unit_id:<33} {r.delta:+.4f}   {r.previous_accuracy:.4f}     {r.current_accuracy:.4f}"
+                f"  {r.unit_id:<33} {r.delta():+.4f}   {r.previous_accuracy:.4f}     {r.current_accuracy:.4f}"
             )
     return 0
 

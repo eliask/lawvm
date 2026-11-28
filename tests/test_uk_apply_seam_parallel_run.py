@@ -291,7 +291,7 @@ def test_uk_apply_seam_matches_conserved_wrapper_statute_and_lo_ops() -> None:
             f"{name}: lo_ops_out diverged between bare fold and conserved wrapper"
         )
         fr = conserved.filter_result
-        assert conserved.conservation_report.is_conserved
+        assert conserved.conservation_report.is_conserved()
         assert conserved.conservation_report.input_count == len(ops)
         assert len(fr.accepted_items) + len(fr.rejected_items) == len(ops), (
             f"{name}: conserved partition is not total"
@@ -342,7 +342,7 @@ def test_uk_apply_seam_conserved_tolerates_duplicate_op_ids() -> None:
     #     (both "dup" legs + the "skipdup" REPLACE) + 1 apply-skipped (the
     #     "skipdup" unresolved REPEAL).
     fr = conserved.filter_result
-    assert conserved.conservation_report.is_conserved
+    assert conserved.conservation_report.is_conserved()
     assert conserved.conservation_report.input_count == len(ops)
     assert len(fr.accepted_items) + len(fr.rejected_items) == len(ops)
     from collections import Counter as _Counter
@@ -404,11 +404,11 @@ def test_uk_apply_seam_receipts_are_well_formed_explained_and_stable() -> None:
             assert ra.landed_primary_path == rb.landed_primary_path
             assert dict(ra.pre_hashes) == dict(rb.pre_hashes)
             assert dict(ra.post_hashes) == dict(rb.post_hashes)
-            assert ra.divergence_explained, (
+            assert ra.divergence_explained(), (
                 f"{name}: receipt for op {ra.op_id} has an unexplained "
                 f"bound→landed divergence (action={ra.action})"
             )
-            assert ra.declared_footprint, (
+            assert ra.declared_footprint(), (
                 f"{name}: receipt for op {ra.op_id} declares an empty footprint"
             )
             assert ra.helper.startswith("UKReplayExecutor.apply_op::"), (
@@ -432,8 +432,8 @@ def test_uk_apply_seam_conserved_emit_receipts_surfaces_explained_receipts() -> 
     assert [receipt.op_id for receipt in conserved.write_receipts] == list(footprints)
     assert [audit.op_id for audit in conserved.write_audits] == list(footprints)
     for receipt, audit in zip(conserved.write_receipts, conserved.write_audits, strict=True):
-        assert receipt.divergence_explained
-        assert receipt.declared_footprint == footprints[receipt.op_id]
+        assert receipt.divergence_explained()
+        assert receipt.declared_footprint() == footprints[receipt.op_id]
         assert audit.observed_changed_paths == audit.receipt_declared_paths == footprints[audit.op_id]
         assert audit.audit_status == "clean"
 

@@ -9,7 +9,12 @@ assigns each frozen @dataclass one **legacy** disposition bucket:
 
 Applies the machine replace-safe register
 (``tests/data/frozen_carrier_replace_safe_register.json``) so reviewed
-validation/normalization carriers can override a conservative heuristic.
+validation/normalization carriers can override a conservative heuristic. The
+register is frozen: its key set may only shrink.
+
+Shape debt: frozen carriers with a ``compare=False`` private seal or a custom
+``__init__`` are banked by class key and AST fingerprint in
+``tests/data/frozen_carrier_shape_debt_bank.json`` (shrink-only).
 
 **Dual-axis split (Pro SUCCESSOR-4):** this legacy disposition conflates
 mechanical reconstruction safety with semantic successor permission. Prefer
@@ -22,6 +27,7 @@ Evidence only — does not authorize replay or amend the standard.
 
 import argparse
 import ast
+import hashlib
 import json
 import re
 import sys
@@ -37,9 +43,7 @@ _DEFAULT_ROOTS = (
     _REPO_ROOT / "src" / "lawvm" / "substrate",
 )
 _REGISTER_PATH = _REPO_ROOT / "tests" / "data" / "frozen_carrier_replace_safe_register.json"
-_DEBT_BASELINE_PATH = (
-    _REPO_ROOT / "tests" / "data" / "frozen_carrier_successor_disposition_debt_baseline.json"
-)
+_SHAPE_DEBT_BANK_PATH = _REPO_ROOT / "tests" / "data" / "frozen_carrier_shape_debt_bank.json"
 
 DISPOSITIONS = (
     "REPLACE_SAFE",
@@ -61,7 +65,8 @@ SCHEMA_ID = "lawvm.frozen_carrier_successor_inventory"
 SCHEMA_VERSION = 1
 REGISTER_SCHEMA_ID = "lawvm.frozen_carrier_replace_safe_register"
 REGISTER_SCHEMA_VERSION = 1
-DEBT_SCHEMA_ID = "lawvm.frozen_carrier_successor_disposition_debt"
+SHAPE_DEBT_SCHEMA_ID = "lawvm.frozen_carrier_shape_debt_bank"
+SHAPE_DEBT_SCHEMA_VERSION = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +92,14 @@ class ClassRecord:
     reasons: tuple[str, ...]
     override_applied: bool = False
     override_reason: str | None = None
+    # Shape-debt kinds (private compare=False seal, custom __init__) and the
+    # AST fingerprint of the statements that carry them; empty when clean.
+    shape_debt: tuple[str, ...] = ()
+    shape_fingerprint: str = ""
+
+    @property
+    def shape_debt_key(self) -> str:
+        return f"{self.key}:{'+'.join(self.shape_debt)}:ast={self.shape_fingerprint}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,11 +263,41 @@ def _identity_like_fields(fields: list[tuple[str, ast.AST | None]]) -> list[str]
     return sorted(name for name, _ in fields if _IDENTITY_FIELD_RE.search(name))
 
 
+def _is_private_seal_field(name: str) -> bool:
+    return name.startswith("_") or "seal" in name or "token" in name
+
+
+def _shape_debt(
+    class_node: ast.ClassDef, compare_false_fields: Sequence[str]
+) -> tuple[tuple[str, ...], str]:
+    """Shape-debt kinds and the fingerprint of the statements carrying them."""
+    seals = {f for f in compare_false_fields if _is_private_seal_field(f)}
+    kinds: list[str] = []
+    shape_nodes: list[ast.stmt] = []
+    for stmt in class_node.body:
+        if (
+            isinstance(stmt, ast.AnnAssign)
+            and isinstance(stmt.target, ast.Name)
+            and stmt.target.id in seals
+        ):
+            shape_nodes.append(stmt)
+        elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)) and stmt.name == "__init__":
+            shape_nodes.append(stmt)
+    if seals:
+        kinds.append("compare_false_private_seal")
+    if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in shape_nodes):
+        kinds.append("custom_init")
+    if not kinds:
+        return (), ""
+    shape = "\n".join(
+        ast.dump(n, annotate_fields=True, include_attributes=False) for n in shape_nodes
+    )
+    return tuple(kinds), hashlib.sha256(shape.encode("utf-8")).hexdigest()[:16]
+
+
 def _classify(record: ClassRecord) -> tuple[str, tuple[str, ...]]:
     reasons: list[str] = []
-    if record.compare_false_fields and any(
-        f.startswith("_") or "seal" in f or "token" in f for f in record.compare_false_fields
-    ):
+    if any(_is_private_seal_field(f) for f in record.compare_false_fields):
         reasons.append("compare_false_private_seal")
         return "FORBIDDEN_SHAPE", tuple(reasons)
     if record.initvar_fields:
@@ -317,6 +360,7 @@ def scan_source_text(*, rel_path: str, text: str) -> list[ClassRecord]:
             m for m in methods if _FACTORY_METHOD_RE.match(m) and m not in {"__post_init__", "__init__"}
         )
         identity_fields = tuple(_identity_like_fields(fields))
+        shape_debt, shape_fingerprint = _shape_debt(node, compare_false)
         draft = ClassRecord(
             key=key,
             path=rel_path,
@@ -337,6 +381,8 @@ def scan_source_text(*, rel_path: str, text: str) -> list[ClassRecord]:
             factory_methods=factories,
             replace_call_count=replace_calls,
             reasons=(),
+            shape_debt=shape_debt,
+            shape_fingerprint=shape_fingerprint,
         )
         disposition, reasons = _classify(draft)
         records.append(
@@ -537,10 +583,6 @@ def apply_disposition_overrides(
     return out, summary
 
 
-def disposition_debt_keys(records: Sequence[ClassRecord]) -> list[str]:
-    return sorted(r.key for r in records if r.disposition != "REPLACE_SAFE")
-
-
 def build_inventory_payload(
     records: Sequence[ClassRecord],
     *,
@@ -557,7 +599,7 @@ def build_inventory_payload(
         "total_frozen_dataclasses": len(records),
         "disposition_counts": dict(sorted(counts.items())),
         "heuristic_disposition_counts": dict(sorted(heuristic_counts.items())),
-        "disposition_debt_count": len(disposition_debt_keys(records)),
+        "shape_debt_count": len(shape_debt_keys(records)),
         "records": [asdict(r) for r in records],
     }
     if override_summary is not None:
@@ -565,49 +607,64 @@ def build_inventory_payload(
     return payload
 
 
-def write_debt_baseline(
-    records: Sequence[ClassRecord],
-    *,
-    path: Path | None = None,
-) -> Path:
-    baseline_path = path if path is not None else _DEBT_BASELINE_PATH
-    debt_keys = disposition_debt_keys(records)
-    by_disposition = Counter(
-        r.disposition for r in records if r.disposition != "REPLACE_SAFE"
-    )
-    reviewed: dict[str, object] = {}
-    if baseline_path.is_file():
-        try:
-            prior = json.loads(baseline_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            prior = {}
-        raw_reviewed = prior.get("reviewed_debt_additions")
-        if isinstance(raw_reviewed, dict):
-            # Preserve explicit factory-reason reviews across regenerate.
-            reviewed = {
-                str(key): value
-                for key, value in raw_reviewed.items()
-                if str(key) in debt_keys
-            }
-    baseline = {
+def shape_debt_keys(records: Sequence[ClassRecord]) -> list[str]:
+    """Sorted shape-debt identities; duplicates are kept as multiplicity."""
+    return sorted(r.shape_debt_key for r in records if r.shape_debt)
+
+
+def load_shape_debt_bank(path: Path | None = None) -> tuple[str, ...]:
+    bank_path = path if path is not None else _SHAPE_DEBT_BANK_PATH
+    raw = json.loads(bank_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise TypeError(f"{bank_path}: shape-debt bank must be a JSON object")
+    if raw.get("schema_id") != SHAPE_DEBT_SCHEMA_ID:
+        raise ValueError(f"{bank_path}: expected schema_id={SHAPE_DEBT_SCHEMA_ID!r}")
+    if raw.get("schema_version") != SHAPE_DEBT_SCHEMA_VERSION:
+        raise ValueError(
+            f"{bank_path}: expected schema_version={SHAPE_DEBT_SCHEMA_VERSION}"
+        )
+    keys = raw.get("shape_debt_keys")
+    if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
+        raise TypeError(f"{bank_path}: shape_debt_keys must be a list of strings")
+    return tuple(keys)
+
+
+def shape_debt_delta(
+    current: Sequence[str], bank: Sequence[str]
+) -> tuple[list[str], list[str]]:
+    """Return (unbanked, stale) shape-debt identities, counting multiplicity."""
+    live = Counter(current)
+    banked = Counter(bank)
+    return sorted((live - banked).elements()), sorted((banked - live).elements())
+
+
+def write_shape_debt_bank(records: Sequence[ClassRecord], path: Path | None = None) -> list[str]:
+    """Write the live shape debt; an existing bank may only shrink.
+
+    Returns the unbanked identities that blocked the write (empty on success).
+    The bank is seeded only when no bank file exists.
+    """
+    bank_path = path if path is not None else _SHAPE_DEBT_BANK_PATH
+    current = shape_debt_keys(records)
+    if bank_path.exists():
+        unbanked, _stale = shape_debt_delta(current, load_shape_debt_bank(bank_path))
+        if unbanked:
+            return unbanked
+    payload = {
         "_doc": (
-            "Shrink-only disposition debt for frozen-carrier replace-safe "
-            "qualification (PY-124). debt_keys are census keys whose effective "
-            "disposition is not REPLACE_SAFE after register overrides. Current "
-            "debt set must be a subset of this baseline (new keys fail). "
-            "Paid-down shrink is allowed without rewriting. Regenerate: "
-            "uv run python scripts/inventory_frozen_carrier_successors.py "
-            "--update-debt-baseline"
+            "Shrink-only shape debt for frozen carriers (PY-124 A): a "
+            "compare=False private seal or a custom __init__. Identity is "
+            "module:Class:kinds:ast=<fingerprint of the seal fields and __init__>. "
+            "New or changed shapes fail; paid-down rows must be removed. "
+            "Shrink: uv run python scripts/inventory_frozen_carrier_successors.py "
+            "--update-shape-debt-bank"
         ),
-        "schema_id": DEBT_SCHEMA_ID,
-        "schema_version": 1,
-        "total_debt": len(debt_keys),
-        "debt_by_disposition": dict(sorted(by_disposition.items())),
-        "debt_keys": debt_keys,
-        "reviewed_debt_additions": reviewed,
+        "schema_id": SHAPE_DEBT_SCHEMA_ID,
+        "schema_version": SHAPE_DEBT_SCHEMA_VERSION,
+        "shape_debt_keys": current,
     }
-    baseline_path.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
-    return baseline_path
+    bank_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return []
 
 
 def scan_with_register(
@@ -641,15 +698,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Path to replace-safe register JSON",
     )
     parser.add_argument(
-        "--update-debt-baseline",
+        "--update-shape-debt-bank",
         action="store_true",
-        help="Rewrite frozen_carrier_successor_disposition_debt_baseline.json",
-    )
-    parser.add_argument(
-        "--debt-baseline",
-        type=Path,
-        default=None,
-        help="Debt baseline path (with --update-debt-baseline)",
+        help=(
+            "Shrink frozen_carrier_shape_debt_bank.json to the live shape debt "
+            "(refuses growth; seeds only when the file is absent)"
+        ),
     )
     parser.add_argument(
         "--no-register",
@@ -664,9 +718,14 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_register:
         register = load_replace_safe_register(args.register)
         records, override_summary = apply_disposition_overrides(records, register)
-    if args.update_debt_baseline:
-        out = write_debt_baseline(records, path=args.debt_baseline)
-        print(f"Wrote {len(disposition_debt_keys(records))} debt keys to {out}")
+    if args.update_shape_debt_bank:
+        unbanked = write_shape_debt_bank(records)
+        if unbanked:
+            print("refusing to grow the shape-debt bank:", file=sys.stderr)
+            for key in unbanked:
+                print(f"  {key}", file=sys.stderr)
+            return 1
+        print(f"Wrote {len(shape_debt_keys(records))} shape-debt keys to {_SHAPE_DEBT_BANK_PATH}")
         return 0
     payload = build_inventory_payload(
         records,
@@ -681,7 +740,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"total={payload['total_frozen_dataclasses']}")
     for disp, n in Counter(payload["disposition_counts"]).most_common():
         print(f"  {n:5d}  {disp}")
-    print(f"debt={payload['disposition_debt_count']}")
+    print(f"shape_debt={payload['shape_debt_count']}")
     if override_summary is not None:
         applied = override_summary["overrides_applied"]
         print(f"overrides_applied={len(applied)}")

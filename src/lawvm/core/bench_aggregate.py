@@ -272,7 +272,6 @@ class Regression:
     previous_accuracy: float
     current_accuracy: float
 
-    @property
     def delta(self) -> float:
         return self.current_accuracy - self.previous_accuracy
 
@@ -301,5 +300,5 @@ def find_regressions(
                     current_accuracy=curr_acc,
                 )
             )
-    regressions.sort(key=lambda r: r.delta)
+    regressions.sort(key=lambda r: r.delta())
     return regressions

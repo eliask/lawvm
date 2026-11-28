@@ -1406,7 +1406,7 @@ def test_mixed_unresolved_clause_is_explicit_beside_a_list_item() -> None:
         history = _precompile_history_sections(xml, "1979/925")
         assert set(history) == {"3"}
         partition = extract_voimaantulo_repeals_partition(xml, "1979/925")
-        assert {_target_section(op) for op in partition.accepted} == {"3"}
+        assert {_target_section(op) for op in partition.accepted()} == {"3"}
         assert [record.reason_code for record in partition.source_diagnostics] == [reason]
         assert partition.skipped_targets == ()
         assert partition.residuals

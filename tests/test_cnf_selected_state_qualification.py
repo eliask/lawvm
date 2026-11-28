@@ -114,10 +114,10 @@ def test_explicit_owner_crosswalk_qualifies_without_surface_identity_fallback() 
     )
 
     assert qualification.status is CNFQualificationStatus.QUALIFIED
-    assert qualification.projection.adaptation.qualified
+    assert qualification.projection.adaptation.qualified()
     assert qualification.projection.projection.status == CNFStatus.COMPLETE.value
     assert owner.identity_bindings == crosswalk.bindings
-    assert crosswalk.lineage_event_count == 2
+    assert crosswalk.lineage_event_count() == 2
     assert len(crosswalk.operation_crosswalks) == 1
     assert qualification.replay_authorized is False
     # The commitment contains owner identity/evidence only; source labels and
@@ -156,7 +156,7 @@ def test_lineage_and_operation_crosswalk_evidence_without_rows_stays_blocked() -
         CNFQualificationCode.OWNER_CROSSWALK_INCOMPLETE,
         CNFQualificationCode.MISSING_OWNER_BINDINGS,
     } <= codes
-    assert qualification.projection.projection.cnf_root is None
+    assert qualification.projection.projection.cnf_root() is None
     assert qualification.blockers[0].crosswalk_root == crosswalk.crosswalk_root
 
 

@@ -183,7 +183,7 @@ class UniverseSpec:
     """The declared UNIVERSE of expected provision units for a work at a PIT.
 
     ``expected_units`` maps a stable per-unit ``address_key`` to a
-    human-readable ``address_text``. The keystone is :attr:`universe_root`, a
+    human-readable ``address_text``. The keystone is :meth:`universe_root`, a
     :func:`lawvm.substrate.roots.map_root` over ``{address_key: address_text}``
     so that adding, dropping, or renaming a member changes the root — the claim
     ranges over a checkable, committed set.
@@ -230,7 +230,6 @@ class UniverseSpec:
         # itself remains immutable for its full lifetime.
         object.__setattr__(self, "expected_units", freeze_mapping(self.expected_units))
 
-    @property
     def universe_root(self) -> str:
         """``MapRoot`` over ``{address_key: address_text}`` — the keystone.
 
@@ -240,7 +239,6 @@ class UniverseSpec:
         """
         return map_root(self.domain, dict(self.expected_units))
 
-    @property
     def unit_count(self) -> int:
         """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.expected_units)
@@ -327,23 +325,19 @@ class MaterializationTotalityResult:
         object.__setattr__(self, "shortfalls", shortfalls)
         object.__setattr__(self, "dispositions", freeze_mapping(disposition_map))
 
-    @property
     def present_count(self) -> int:
         return sum(1 for d in self.dispositions.values() if d == UnitDisposition.PRESENT.value)
 
-    @property
     def benign_absent_count(self) -> int:
         return sum(
             1 for d in self.dispositions.values() if d == UnitDisposition.BENIGN_ABSENT.value
         )
 
-    @property
     def typed_residual_count(self) -> int:
         return sum(
             1 for d in self.dispositions.values() if d == UnitDisposition.TYPED_RESIDUAL.value
         )
 
-    @property
     def violation_count(self) -> int:
         return sum(1 for d in self.dispositions.values() if d == UnitDisposition.VIOLATION.value)
 
@@ -489,7 +483,7 @@ def check_materialization_totality(
 
     return MaterializationTotalityResult(
         verdict=verdict,
-        universe_root=universe.universe_root,
+        universe_root=universe.universe_root(),
         shortfalls=tuple(shortfalls),
         dispositions=dispositions,
     )

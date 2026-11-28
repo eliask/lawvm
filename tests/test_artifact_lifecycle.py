@@ -53,7 +53,7 @@ def _evaluation() -> PublicClaimEvaluation:
     )
     rule = manifest_rules(manifest)[0]
     return PublicClaimEvaluation(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=rule.claim_id,
         claim_body_hash=rule.claim_body_hash,
         context_id=_root("claim-context"),

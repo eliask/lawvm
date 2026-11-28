@@ -177,7 +177,6 @@ class BranchContext:
         if self.scenario_id and not self.branch_id:
             raise ValueError("scenario_id requires a branch_id")
 
-    @property
     def is_enacted_default(self) -> bool:
         return (
             self.authority_layer == ENACTED_AUTHORITY
@@ -186,7 +185,6 @@ class BranchContext:
             and not self.scenario_id
         )
 
-    @property
     def is_unbound(self) -> bool:
         return self.authority_layer == UNBOUND_AUTHORITY
 
@@ -419,11 +417,11 @@ def source_matches_overlay_context(source: OperationSource | None, context: Bran
     """
 
     source_context = branch_context_from_source(source)
-    if source_context.is_unbound:
+    if source_context.is_unbound():
         return False
-    if context.is_enacted_default:
-        return source_context.is_enacted_default
-    return source_context.is_enacted_default or source_context == context
+    if context.is_enacted_default():
+        return source_context.is_enacted_default()
+    return source_context.is_enacted_default() or source_context == context
 
 
 def operation_matches_overlay_context(op: LegalOperation, context: BranchContext) -> bool:
@@ -436,7 +434,7 @@ def enacted_materialization_ops(ops: Sequence["LegalOperation"]) -> tuple["Legal
     Sourceless operations resolve to unbound authority and are excluded.
     """
 
-    return tuple(op for op in ops if branch_context_from_operation(op).is_enacted_default)
+    return tuple(op for op in ops if branch_context_from_operation(op).is_enacted_default())
 
 
 def branch_materialization_ops(

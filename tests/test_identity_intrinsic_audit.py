@@ -232,12 +232,12 @@ def test_identity_audit_report_rejects_non_finding_items() -> None:
 
 def test_clean_dossier_passes_positional_sweep() -> None:
     report = sweep_positional_id_leaks(_clean_dossier())
-    assert report.clean, report.findings
+    assert report.clean(), report.findings
 
 
 def test_clean_dossier_passes_synthetic_sweep() -> None:
     report = sweep_synthetic_label_leaks(_clean_dossier())
-    assert report.clean, report.findings
+    assert report.clean(), report.findings
 
 
 def test_source_rule_id_synthetic_marker_is_sanctioned() -> None:
@@ -254,8 +254,8 @@ def test_source_rule_id_synthetic_marker_is_sanctioned() -> None:
         label="1",
         attrs={"source_rule_id": "fi_synthetic_n3_stub"},
     )
-    assert sweep_synthetic_label_leaks(clean_node).clean
-    assert not sweep_synthetic_label_leaks(node).clean  # the note key leaks
+    assert sweep_synthetic_label_leaks(clean_node).clean()
+    assert not sweep_synthetic_label_leaks(node).clean()  # the note key leaks
 
 
 def test_nested_source_rule_id_keeps_dataclass_field_path() -> None:
@@ -271,7 +271,7 @@ def test_nested_source_rule_id_keeps_dataclass_field_path() -> None:
         ),
     )
 
-    assert sweep_synthetic_label_leaks(node).clean
+    assert sweep_synthetic_label_leaks(node).clean()
 
 
 # ── (b) positional-id leaks go RED per surface ──────────────────────────────────
@@ -285,7 +285,7 @@ def test_positional_id_in_legal_address_path_is_red() -> None:
     )
     dossier["timelines"] = [bad_timeline]
     report = sweep_positional_id_leaks(dossier)
-    assert not report.clean
+    assert not report.clean()
     assert any(f.vocab == "expr_counter" for f in report.findings)
     assert any("expr#42" in f.value for f in report.findings)
 
@@ -303,7 +303,7 @@ def test_positional_id_in_timeline_version_content_is_red() -> None:
     )
     dossier["timelines"] = [bad]
     report = sweep_positional_id_leaks(dossier)
-    assert not report.clean
+    assert not report.clean()
     assert any(f.vocab == "tuple_index" for f in report.findings)
 
 
@@ -317,7 +317,7 @@ def test_positional_id_in_edge_payload_is_red() -> None:
     )
     dossier["edges"] = [bad_edge]
     report = sweep_positional_id_leaks(dossier)
-    assert not report.clean
+    assert not report.clean()
     assert any(f.vocab == "row_ordinal" for f in report.findings)
 
 
@@ -330,7 +330,7 @@ def test_positional_id_lxml_ptr_in_projection_row_is_red() -> None:
         detail=cast(Any, {"node_id": "lxml_ptr=0x7f3ab1c0"}),
     )
     report = sweep_positional_id_leaks(row)
-    assert not report.clean
+    assert not report.clean()
     assert any(f.vocab == "lxml_ptr" for f in report.findings)
 
 
@@ -348,7 +348,7 @@ def test_raise_if_dirty_fails_loud() -> None:
 def test_synthetic_marker_in_legal_address_path_is_red() -> None:
     addr = LegalAddress(path=(("section", "1"), ("subsection", "sec_1__n3")))
     report = sweep_synthetic_label_leaks(addr)
-    assert not report.clean
+    assert not report.clean()
     assert any(f.vocab == "synthetic_n_ordinal" for f in report.findings)
     assert any("__n3" in f.value for f in report.findings)
 
@@ -356,7 +356,7 @@ def test_synthetic_marker_in_legal_address_path_is_red() -> None:
 def test_synthetic_marker_in_irnode_label_is_red() -> None:
     node = IRNode(kind=IRNodeKind.SUBSECTION, label="n5")
     report = sweep_synthetic_label_leaks(node)
-    assert not report.clean
+    assert not report.clean()
     assert any(f.vocab == "synthetic_n_ordinal" for f in report.findings)
 
 
@@ -367,7 +367,7 @@ def test_synthetic_test_marker_in_statute_id_is_red() -> None:
         body=IRNode(kind=IRNodeKind.BODY),
     )
     report = sweep_synthetic_label_leaks(statute)
-    assert not report.clean
+    assert not report.clean()
     assert any(f.vocab == "synthetic_test_marker" for f in report.findings)
 
 
@@ -379,5 +379,5 @@ def test_synthetic_marker_in_edge_payload_is_red() -> None:
         target_address="section:__n7",
     )
     report = sweep_synthetic_label_leaks(edge)
-    assert not report.clean
+    assert not report.clean()
     assert any(f.vocab == "synthetic_n_ordinal" for f in report.findings)

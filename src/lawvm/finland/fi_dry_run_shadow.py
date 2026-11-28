@@ -568,7 +568,7 @@ class FiRepeatedShadowAgreed:
                 or occurrence_after != batch.batch_after
                 or audit is None
                 or audit.op_id
-                != self.reconstruction.execution_subject_member.operation_id
+                != self.reconstruction.execution_subject_member.operation_id()
                 or landed is None
                 or landed.receipt.op_id != audit.op_id
                 or landed.audit.op_id != audit.op_id
@@ -609,8 +609,8 @@ def _fi_draft_transition_inputs(
                     member_ordinal=member.member_ordinal,
                     member_leaf_hash=member.member_leaf_hash,
                     candidate_claim_id=member.candidate_claim.candidate_claim_id,
-                    candidate_id=member.candidate_claim.candidate_id,
-                    op_id_trace=member.operation_id,
+                    candidate_id=member.candidate_claim.candidate_id(),
+                    op_id_trace=member.operation_id(),
                     resolver_binding_id=member.resolver_binding_id,
                 ),
             )
@@ -857,13 +857,13 @@ def _validate_fi_draft_invocation_context(
             "pilot context has no exact V2 checkpoint",
             carrier_path="transition_context.checkpoint",
         )
-    if transition_context.transition_context_root != context_root:
+    if transition_context.transition_context_root() != context_root:
         return _draft_transition_preflight_rejected(
             TransitionAccountPreflightRejectionCode.CONTEXT_ROOT_INVALID,
             "pilot transition context root is stale",
             carrier_path="transition_context.transition_context_root",
             expected=context_root,
-            actual=transition_context.transition_context_root,
+            actual=transition_context.transition_context_root(),
         )
     if selection.selection_id != selection_id:
         return _draft_transition_preflight_rejected(
@@ -914,7 +914,7 @@ def _validate_fi_draft_invocation_context(
             "pilot checkpoint branch differs from the selected candidate claim",
             carrier_path="transition_context.checkpoint.branch_id",
         )
-    if checkpoint.as_of != claim.effective_time_scope.valid_from:
+    if checkpoint.as_of != claim.effective_time_scope().valid_from:
         return _draft_transition_preflight_rejected(
             TransitionAccountPreflightRejectionCode.FRONTEND_EFFECTIVE_TIME_MISMATCH,
             "pilot checkpoint date differs from the source-proven effective date",
@@ -1023,7 +1023,7 @@ def _check_fi_draft_transition_results(
                 carrier_path="transition_context.checkpoint.work_id",
             )
         valid_from = (
-            agreement.upstream_join.member.candidate_claim.effective_time_scope.valid_from
+            agreement.upstream_join.member.candidate_claim.effective_time_scope().valid_from
         )
         if checkpoint.as_of != valid_from:
             return _draft_transition_preflight_rejected(
@@ -1090,8 +1090,8 @@ def _check_fi_draft_transition_results(
     if (
         first_checks is second_checks
         or first_checks.core_checks is second_checks.core_checks
-        or first_checks.core_checks.provisional_account_value
-        is second_checks.core_checks.provisional_account_value
+        or first_checks.core_checks.provisional_account_value()
+        is second_checks.core_checks.provisional_account_value()
         or first_checks != second_checks
     ):
         return _draft_transition_preflight_rejected(
@@ -1359,8 +1359,8 @@ class FiDryRunTransitionVerified:
         if (
             self.first_checks is self.second_checks
             or self.first_checks.core_checks is self.second_checks.core_checks
-            or self.first_checks.core_checks.provisional_account_value
-            is self.second_checks.core_checks.provisional_account_value
+            or self.first_checks.core_checks.provisional_account_value()
+            is self.second_checks.core_checks.provisional_account_value()
         ):
             raise ValueError("dry-run proof requires distinct checked objects")
         if self.first_checks != self.second_checks:
@@ -1457,8 +1457,8 @@ class FiDryRunTransitionVerified:
     def _checked_repeatability_evidence_body(self) -> dict[str, JsonValue]:
         first = self.first_checks.core_checks
         second = self.second_checks.core_checks
-        first_account = first.provisional_account_value
-        second_account = second.provisional_account_value
+        first_account = first.provisional_account_value()
+        second_account = second.provisional_account_value()
         claim = self.agreement.upstream_join.member.candidate_claim
         assessment = self.agreement.authorization_assessment
         return {
@@ -1626,7 +1626,7 @@ def project_fi_draft_promotion_dossier(
         candidate_claim_id=claim.candidate_claim_id,
         dry_run_proof_id=dry_run.dry_run_proof_id,
         policy_id=assessment.policy_id,
-        authority_regime=claim.authority_regime,
+        authority_regime=claim.authority_regime(),
         resolution_status=AdjudicationStatus.SOURCE_PROOF_SUFFICIENT,
         dependency_heads=terminal.transition_context.dependency_heads,
         revocation_heads=terminal.transition_context.revocation_heads,
@@ -1642,7 +1642,7 @@ def project_fi_draft_promotion_dossier(
         policy_profile_fingerprint=assessment.policy_profile_fingerprint,
         checker_id=terminal.transition_context.checker_ref.artifact_id,
         code_id=terminal.transition_context.apply_code_ref.artifact_id,
-        authority_regime=claim.authority_regime,
+        authority_regime=claim.authority_regime(),
         jurisdiction=claim.jurisdiction,
         source_witness_set=candidate_account.source_witness_set,
         candidate_set=candidate_account.candidate_set,
@@ -1706,7 +1706,7 @@ def _fi_draft_temporal_selection_proof_root(
     )
     if (
         not effective_date
-        or claim.effective_time_scope.valid_from != effective_date
+        or claim.effective_time_scope().valid_from != effective_date
         or selection.as_of != effective_date
         or checkpoint.as_of != effective_date
         or selection.work_id != FI_DRAFT_TARGET_WORK_ID
@@ -1729,7 +1729,7 @@ def _fi_draft_temporal_selection_proof_root(
             "candidate_account_root": account.recompute_account_root(),
             "qualification_root": join.qualification.recompute_qualification_root(),
             "candidate_claim_id": claim.recompute_id(),
-            "effective_time_scope": claim.effective_time_scope.to_canonical_dict(),
+            "effective_time_scope": claim.effective_time_scope().to_canonical_dict(),
             "temporal_authority": _temporal_authority_projection(temporal),
             "transition_context_root": context.recompute_root(),
             "selection_id": selection.recompute_id(),

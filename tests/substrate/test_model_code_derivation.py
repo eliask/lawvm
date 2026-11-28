@@ -71,8 +71,8 @@ def _edges_by_kind(edges, kind):
 
 
 def test_trivial_delta_replays_byte_for_byte() -> None:
-    base = _BASELINE_337_17.derivation_text
-    sib = _SIBLING_337_17.derivation_text
+    base = _BASELINE_337_17.derivation_text()
+    sib = _SIBLING_337_17.derivation_text()
     assert base != sib  # the markdown level differs
     script = compute_edit_script(base, sib)
     assert apply_edit_script(base, script) == sib  # replay reproduces exactly
@@ -88,8 +88,8 @@ def test_provision_ref_components_cannot_contain_separator() -> None:
 
 
 def test_edit_script_is_deterministic() -> None:
-    base = _BASELINE_337_17.derivation_text
-    sib = _SIBLING_337_17.derivation_text
+    base = _BASELINE_337_17.derivation_text()
+    sib = _SIBLING_337_17.derivation_text()
     a = compute_edit_script(base, sib)
     b = compute_edit_script(base, sib)
     assert a.edit_script_id == b.edit_script_id
@@ -101,11 +101,11 @@ def test_checked_model_delta_rejects_replay_equivalent_noncanonical_script() -> 
 
     baseline = Provision(address="1.1", header="## 1.1", body="abc")
     sibling = Provision(address="1.1", header="### 1.1", body="abc")
-    canonical = compute_edit_script(baseline.derivation_text, sibling.derivation_text)
+    canonical = compute_edit_script(baseline.derivation_text(), sibling.derivation_text())
     candidate = EditScript(
         ops=(
             module.EditOp("copy", 0, 1),
-            module.EditOp("copy", 1, len(baseline.derivation_text)),
+            module.EditOp("copy", 1, len(baseline.derivation_text())),
         ),
         baseline_text_hash=canonical.baseline_text_hash,
         sibling_text_hash=canonical.sibling_text_hash,
@@ -124,8 +124,8 @@ def test_checked_model_delta_rejects_replay_equivalent_noncanonical_script() -> 
             baseline_work_id="canonical:baseline",
             sibling_work_id="canonical:sibling",
             address=baseline.address,
-            baseline_text=baseline.derivation_text,
-            sibling_text=sibling.derivation_text,
+            baseline_text=baseline.derivation_text(),
+            sibling_text=sibling.derivation_text(),
             script=candidate,
             baseline_provision=baseline,
             sibling_provision=sibling,
@@ -219,7 +219,7 @@ def test_divergent_pair_is_kinship_plus_residual_not_verified() -> None:
     # The kinship edge (shared skeleton) still owns the resemblance.
     assert _edges_by_kind(res.edges, RelationKind.KINSHIP)
     assert len(res.assessments) == 1
-    assert not res.assessments[0].is_verified
+    assert not res.assessments[0].is_verified()
     assert res.assessments[0].residual_code
     assert res.relations == []
 
@@ -263,8 +263,8 @@ def test_orc_cite_is_not_a_verified_derivation() -> None:
 
 
 def test_corrupted_delta_replay_is_not_byte_identical() -> None:
-    base = _BASELINE_337_17.derivation_text
-    sib = _SIBLING_337_17.derivation_text
+    base = _BASELINE_337_17.derivation_text()
+    sib = _SIBLING_337_17.derivation_text()
     script = compute_edit_script(base, sib)
     # Corrupt the first copy op (drop its last char) → replay no longer matches.
     from lawvm.substrate.model_code_derivation import EditOp, EditScript
@@ -304,8 +304,8 @@ def test_malformed_copy_range_is_accounted_as_assessment_residual(monkeypatch) -
     from lawvm.substrate import model_code_derivation as module
     from lawvm.substrate.model_code_derivation import EditOp, EditScript
 
-    baseline_text = _BASELINE_337_17.derivation_text
-    sibling_text = _SIBLING_337_17.derivation_text
+    baseline_text = _BASELINE_337_17.derivation_text()
+    sibling_text = _SIBLING_337_17.derivation_text()
     candidate = EditScript(
         ops=(EditOp(op="copy", start=cast(int, "bad"), end=1),),
         baseline_text_hash=module._text_hash(baseline_text),
@@ -331,7 +331,7 @@ def test_malformed_copy_range_is_accounted_as_assessment_residual(monkeypatch) -
         corpus_version=CV,
     )
     assert len(result.assessments) == 1
-    assert not result.assessments[0].is_verified
+    assert not result.assessments[0].is_verified()
     assert result.assessments[0].residual_code == "DERIVATION_COPY_RANGE_INVALID"
 
 
@@ -342,8 +342,8 @@ def test_malformed_operation_carrier_is_accounted_as_assessment_residual(monkeyp
     sibling = _SIBLING_337_17
     candidate = EditScript(
         ops=(cast(EditOp, object()),),
-        baseline_text_hash=module._text_hash(baseline.derivation_text),
-        sibling_text_hash=module._text_hash(sibling.derivation_text),
+        baseline_text_hash=module._text_hash(baseline.derivation_text()),
+        sibling_text_hash=module._text_hash(sibling.derivation_text()),
         copy_coverage=1.0,
         edit_script_id="malformed",
     )
@@ -366,7 +366,7 @@ def test_stale_script_id_keeps_script_residual_not_coverage_residual(monkeypatch
     baseline = _BASELINE_337_17
     sibling = _SIBLING_337_17
     real_compute = module.compute_edit_script
-    script = real_compute(baseline.derivation_text, sibling.derivation_text)
+    script = real_compute(baseline.derivation_text(), sibling.derivation_text())
     monkeypatch.setattr(
         module,
         "compute_edit_script",
@@ -454,8 +454,8 @@ def test_direct_verified_edge_builder_rejects_unverified_script() -> None:
     """The verified-relation builder must verify a caller-supplied script itself."""
     from lawvm.substrate.model_code_derivation import EditOp, EditScript
 
-    baseline_text = _BASELINE_337_17.derivation_text
-    sibling_text = _SIBLING_337_17.derivation_text
+    baseline_text = _BASELINE_337_17.derivation_text()
+    sibling_text = _SIBLING_337_17.derivation_text()
     script = compute_edit_script(baseline_text, sibling_text)
     corrupted_ops = list(script.ops)
     for index, op in enumerate(corrupted_ops):
@@ -490,14 +490,14 @@ def test_verified_relation_with_tampered_id_fails_recompute() -> None:
     # A verified-derivation edge whose body is mutated post-hoc no longer hashes
     # to its declared edge_id (the L0.8 identity check the checker enforces).
     script = compute_edit_script(
-        _BASELINE_337_17.derivation_text, _SIBLING_337_17.derivation_text
+        _BASELINE_337_17.derivation_text(), _SIBLING_337_17.derivation_text()
     )
     edge = build_verified_derivation_edge(
         baseline_work_id=BASELINE,
         sibling_work_id=SIBLING,
         address="337.17",
-        baseline_text=_BASELINE_337_17.derivation_text,
-        sibling_text=_SIBLING_337_17.derivation_text,
+        baseline_text=_BASELINE_337_17.derivation_text(),
+        sibling_text=_SIBLING_337_17.derivation_text(),
         script=script,
         baseline_provision=_BASELINE_337_17,
         sibling_provision=_SIBLING_337_17,

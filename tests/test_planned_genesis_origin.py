@@ -64,7 +64,7 @@ def test_one_wave_partitions_every_member_and_derives_its_root() -> None:
     origin = _origin()
     assert origin.member_population_root.startswith("sha256:")
     assert origin.origin_root.startswith("sha256:")
-    assert origin.single_wave_instant == "2023-01-31"
+    assert origin.single_wave_instant() == "2023-01-31"
     assert _check(origin) == ()
 
 
@@ -75,7 +75,7 @@ def test_multi_wave_origin_keeps_source_owned_instants() -> None:
             GenesisWave(instant="2023-06-01", member_refs=_MEMBERS[2:]),
         )
     )
-    assert origin.single_wave_instant is None
+    assert origin.single_wave_instant() is None
     assert _check(
         origin,
         (
@@ -106,7 +106,7 @@ def test_withheld_member_is_not_placed_in_a_wave() -> None:
             ),
         ),
     )
-    assert origin.single_wave_instant is None
+    assert origin.single_wave_instant() is None
     assert _check(origin, bindings=_BINDINGS[:2]) == ()
 
 

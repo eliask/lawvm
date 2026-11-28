@@ -78,7 +78,7 @@ def test_core_domain_distinguishes_two_jurisdiction_universes() -> None:
     # Same membership ...
     assert set(uni_fi.expected_units) == set(uni_ee.expected_units) == {"sec_1", "sec_2"}
     # ... but distinct, self-describing roots.
-    assert uni_fi.universe_root != uni_ee.universe_root
+    assert uni_fi.universe_root() != uni_ee.universe_root()
 
 
 def test_core_fires_named_silent_drop_independent_of_jurisdiction() -> None:
@@ -171,7 +171,7 @@ def test_fi_facade_is_the_core_bound_to_the_fi_domain() -> None:
         unit_kind="section",
         domain="fi.materialization_universe.section.v0",
     )
-    assert uni_fi.universe_root == uni_core.universe_root
+    assert uni_fi.universe_root() == uni_core.universe_root()
     assert uni_fi.domain == "fi.materialization_universe.section.v0"
 
 
@@ -252,13 +252,13 @@ def test_real_ee_replay_self_check_is_total() -> None:
         domain="ee.materialization_universe.section.v0",
     )
     # The Ehitisregister act materializes a known multi-section universe.
-    assert uni.unit_count >= 20, (
-        f"expected a real multi-section EE universe, got {uni.unit_count}"
+    assert uni.unit_count() >= 20, (
+        f"expected a real multi-section EE universe, got {uni.unit_count()}"
     )
     res = check_materialization_totality(uni, body)
     assert res.verdict is MaterializationTotalityVerdict.TOTAL
-    assert res.violation_count == 0
-    assert res.present_count == uni.unit_count
+    assert res.violation_count() == 0
+    assert res.present_count() == uni.unit_count()
     assert all(
         d == UnitDisposition.PRESENT.value for d in res.dispositions.values()
     )
@@ -286,7 +286,7 @@ def test_real_ee_section_drop_fires_named_violation() -> None:
 
     res = check_materialization_totality(uni, masked)
     assert res.verdict is MaterializationTotalityVerdict.INCOMPLETE
-    assert res.violation_count == 1
+    assert res.violation_count() == 1
     short = res.shortfalls[0]
     assert short.code is MaterializationTotalityCode.SILENTLY_DROPPED_UNIT
     assert short.address_key == dropped_key
@@ -294,4 +294,4 @@ def test_real_ee_section_drop_fires_named_violation() -> None:
     assert "SILENT DROP" in short.detail
     assert _EE_BASE_ID in short.detail
     # The universe root the claim ranges over is carried + EE-domain-distinct.
-    assert res.universe_root == uni.universe_root
+    assert res.universe_root == uni.universe_root()

@@ -162,7 +162,7 @@ class FiPromotionDependencyEvidence:
     def status(self) -> Literal["qualified", "blocked"]:
         return (
             "qualified"
-            if self.graph is not None and self.graph.qualified and not self.blockers
+            if self.graph is not None and self.graph.qualified() and not self.blockers
             else "blocked"
         )
 
@@ -254,7 +254,7 @@ def build_fi_promotion_dependency_evidence(
             )
         operation = occurrence.operation_frame.legal_operation
         closure = close_operation(operation)
-        if closure.is_blocked:
+        if closure.is_blocked():
             if closure.blocked is None:
                 raise AssertionError("invariant violated: closure.blocked is not None")
             blockers.append(

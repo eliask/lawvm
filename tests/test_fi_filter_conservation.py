@@ -11,6 +11,8 @@ in-process consumers (no replay/corpus fixtures needed).
 """
 from typing import cast
 
+import pytest
+
 import lawvm.finland.amendment_selection as sel
 from lawvm.corpus_store import CorpusStore
 from lawvm.finland.body_coverage import (
@@ -50,7 +52,7 @@ def test_coverage_claims_partition_conserves_rejected() -> None:
     assert isinstance(partition, CoverageClaimPartition)
 
     # Accepted lane: only the well-formed op produced a claim.
-    accepted_ids = [cast(AmendmentOp, claim.target).op_id for claim in partition.accepted]
+    accepted_ids = [cast(AmendmentOp, claim.target).op_id for claim in partition.accepted()]
     assert accepted_ids == ["good"]
 
     # Rejected lane: the malformed op (no target section) is conserved with a
@@ -94,7 +96,7 @@ _VTS_NO_TRIGGER = (
 def test_vts_partition_no_trigger_returns_clean_partition() -> None:
     partition = extract_voimaantulo_repeals_partition(_VTS_NO_TRIGGER, "2000/1")
     assert isinstance(partition, VtsRepealPartition)
-    assert partition.accepted == ()
+    assert partition.accepted() == ()
     # Conserving fields exist even when empty (total-accounting identity).
     assert partition.skipped_targets == ()
 
@@ -110,7 +112,7 @@ def test_vts_shim_drains_partition_into_out_params() -> None:
     )
     # Accepted set byte-identical to legacy list return.
     partition = extract_voimaantulo_repeals_partition(_VTS_NO_TRIGGER, "2000/1")
-    assert ops == list(partition.accepted)
+    assert ops == list(partition.accepted())
     # The shim forwards the same typed records the partition holds (single path).
     assert skipped == list(partition.skipped_targets)
     assert diagnostics == list(partition.source_diagnostics)
@@ -183,12 +185,12 @@ def test_filter_candidates_partition_conserves_out_of_scope(monkeypatch) -> None
     )
 
     # Accepted lane = the in-scope candidate only (acceptance unchanged).
-    assert [c.amendment_id for c in partition.accepted] == ["2001/1"]
+    assert [c.amendment_id for c in partition.accepted()] == ["2001/1"]
     # Rejected lane conserves the out-of-scope candidate with a typed reason.
-    assert [r.item.amendment_id for r in partition.rejected] == ["2005/1"]
+    assert [r.item.amendment_id for r in partition.rejected()] == ["2005/1"]
     assert all(
         r.reason_code == sel.AMENDMENT_OUT_OF_SCOPE_REASON_CODE
-        for r in partition.rejected
+        for r in partition.rejected()
     )
 
 
@@ -267,10 +269,10 @@ def test_seed_skip_partition_conserves_dropped_ops() -> None:
 
     partition = ctx._drop_seeded_chapter_ops(ctx.ops)
     # Accepted = kept ops; rejected = the seeded-chapter op (typed reason code).
-    assert [op.op_id for op in partition.accepted] == ["sec1"]
-    assert [r.item.op_id for r in partition.rejected] == ["chap2"]
+    assert [op.op_id for op in partition.accepted()] == ["sec1"]
+    assert [r.item.op_id for r in partition.rejected()] == ["chap2"]
     assert all(
-        r.reason_code == FI_CHAPTER_SEED_SKIP_RULE_ID for r in partition.rejected
+        r.reason_code == FI_CHAPTER_SEED_SKIP_RULE_ID for r in partition.rejected()
     )
 
     # prepare() is the production consumer: it reads the rejected lane and
@@ -298,8 +300,8 @@ def test_seed_skip_no_match_returns_all_accepted() -> None:
         replay_print=lambda _msg: None,
     )
     partition = ctx._drop_seeded_chapter_ops(ctx.ops)
-    assert [o.op_id for o in partition.accepted] == ["sec1"]
-    assert partition.rejected == ()
+    assert [o.op_id for o in partition.accepted()] == ["sec1"]
+    assert partition.rejected() == ()
     # No observation emitted when nothing is dropped.
     ctx.prepare()
     assert elaboration == []
@@ -334,3 +336,17 @@ def test_restructure_preseed_keeps_only_relabel_ops() -> None:
     assert [op.op_id for op in kept] == ["renumber_1", "insert_2"]
     assert len(ctx.restructure_plans) == 1
     assert [op.target for op in ctx.restructure_plans[0].ops] == ["section:1"]
+
+
+def test_partition_result_subclasses_cannot_shadow_methods_per_instance() -> None:
+    from lawvm.core.stage_result import PartitionResult
+    from lawvm.finland.interlink_projection import FiProjectionResult
+    from lawvm.finland.interlink_targets import InterlinkProjection
+
+    subclasses = (CoverageClaimPartition, VtsRepealPartition, FiProjectionResult, InterlinkProjection)
+    assert all(issubclass(cls, PartitionResult) for cls in subclasses)
+    for cls in subclasses:
+        carrier = cls()
+        for method in ("accepted", "rejected", "has_blocking_residual"):
+            with pytest.raises(AttributeError):
+                object.__setattr__(carrier, method, lambda: True)

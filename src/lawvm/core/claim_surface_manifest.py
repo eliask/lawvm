@@ -37,7 +37,7 @@ THIS version". Three things v0 explicitly does NOT do:
 The manifest is a DECLARATION plane object: like
 :mod:`lawvm.core.assumption_register`, it is computed ABOUT the semantic objects
 and never enters any semantic object's hash. Its only hash is
-:attr:`ClaimSurfaceManifest.manifest_root` (a ``MapRoot`` over claim bodies).
+:meth:`ClaimSurfaceManifest.manifest_root` (a ``MapRoot`` over claim bodies).
 """
 
 from collections.abc import Sequence
@@ -140,7 +140,6 @@ class ClaimSpec:
             "checker_level": self.checker_level,
         }
 
-    @property
     def claim_body_hash(self) -> str:
         """Content hash of the claim body (the value committed by the manifest root)."""
         return leaf_hash(_DOMAIN_CLAIM_SPEC, self.to_canonical_dict())
@@ -151,7 +150,7 @@ class ClaimSurfaceManifest:
     """``lawvm.claim_surface_manifest.v0`` — the declared SET of public claims.
 
     Holds the v0 declared subset of LawVM's public claims as a single
-    root-committed artifact. :attr:`manifest_root` is a ``MapRoot`` over
+    root-committed artifact. :meth:`manifest_root` is a ``MapRoot`` over
     ``{claim_id: claim_body_hash}`` so adding, dropping, or editing any claim
     changes the root — the claim surface itself is a checkable, committed set
     (exactly as ``UniverseSpec.universe_root`` makes a unit universe checkable).
@@ -184,11 +183,9 @@ class ClaimSurfaceManifest:
                 "— completeness is claim-relative and VERSIONED (Pro §12)"
             )
 
-    @property
     def claim_ids(self) -> tuple[str, ...]:
         return tuple(claim.claim_id for claim in self.claims)
 
-    @property
     def manifest_root(self) -> str:
         """``MapRoot`` over ``{claim_id: claim_body_hash}`` — the keystone.
 
@@ -198,18 +195,17 @@ class ClaimSurfaceManifest:
         """
         return map_root(
             _DOMAIN_CLAIM_SURFACE_MANIFEST_ROOT,
-            {claim.claim_id: claim.claim_body_hash for claim in self.claims},
+            {claim.claim_id: claim.claim_body_hash() for claim in self.claims},
         )
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             "schema": _SCHEMA_CLAIM_SURFACE_MANIFEST,
             "claim_surface_version": self.claim_surface_version,
-            "manifest_root": self.manifest_root,
+            "manifest_root": self.manifest_root(),
             "claims": [claim.to_canonical_dict() for claim in self.claims],
         }
 
-    @property
     def claim_count(self) -> int:
         """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.claims)
@@ -217,7 +213,7 @@ class ClaimSurfaceManifest:
 
 def claim_surface_manifest_root(claims: Sequence[ClaimSpec]) -> str:
     """``MapRoot`` over the claim ids — convenience over a bare claim sequence."""
-    return ClaimSurfaceManifest(tuple(claims)).manifest_root
+    return ClaimSurfaceManifest(tuple(claims)).manifest_root()
 
 
 # --------------------------------------------------------------------------- #

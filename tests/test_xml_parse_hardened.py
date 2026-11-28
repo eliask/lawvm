@@ -335,14 +335,14 @@ class TestRecoveringLovdataMarkupBoundary:
         parsed = parse_recovering_lovdata_markup(xml)
         assert parsed.recovery_mode is CorpusXmlRecoveryMode.RECOVERING_XML
         assert parsed.root.tag == "root"
-        assert not parsed.admits_clean_semantic_input
+        assert not parsed.admits_clean_semantic_input()
 
     def test_html_fallback_marks_recovering_html(self) -> None:
         html = b"not markup at all"
         parsed = parse_recovering_lovdata_markup(html)
         assert parsed.recovery_mode is CorpusXmlRecoveryMode.RECOVERING_HTML
         assert parsed.root.tag == "html"
-        assert not parsed.admits_clean_semantic_input
+        assert not parsed.admits_clean_semantic_input()
 
     def test_unparseable_markup_raises(self) -> None:
         with pytest.raises(ValueError, match="unable to parse Lovdata document"):

@@ -1411,7 +1411,7 @@ def _checked_account_pilot_inputs(
     source_evidence_root = _source_binding_root(
         account.source_nodes,
         operation_rows,
-        account.source_account.account_head.source_account_root,
+        account.source_account.account_head().source_account_root,
         account.identity_crosswalk.crosswalk_root,
         account.instruction_fanout.fanout_id,
     )

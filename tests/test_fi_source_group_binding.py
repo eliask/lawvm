@@ -239,7 +239,7 @@ def test_exact_two_member_binding_is_neutral_and_order_stable() -> None:
         forward.value[0].execution_status
         is FiSourceGroupExecutionStatus.ATOMICITY_UNPROVED
     )
-    assert forward.authority.is_neutral
+    assert forward.authority.is_neutral()
     assert not forward.authority.effect_execution_authorization
     assert forward.findings[0].kind == FI_SOURCE_GROUP_BINDING_QUALIFIED
     assert forward.coverage.is_partition()
@@ -528,7 +528,7 @@ def test_grammar_group_never_reaches_back_into_operation_group_id() -> None:
         "fi_source_group_canonical_operation_group_id_present"
         in _residual_kinds(result)
     )
-    assert result.authority.is_neutral
+    assert result.authority.is_neutral()
 
 
 def test_late_waist_override_cannot_qualify_compatibility_operation() -> None:
@@ -702,7 +702,7 @@ def test_missing_member_guard_is_live_on_real_production_path(
     assert len(replay.write_receipts) == 2
     assert len(binding_results) == 1
     assert binding_results[0].value == ()
-    assert binding_results[0].has_blocking_residual
+    assert binding_results[0].has_blocking_residual()
 
 
 def test_nearby_production_path_does_not_activate_pinned_binding() -> None:

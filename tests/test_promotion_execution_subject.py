@@ -1163,10 +1163,10 @@ def test_frozen_projection_decouples_from_caller_dict():
     closed = _closed_op()
     member = _member(closed=closed)
     stored = member.member_leaf_hash
-    assert member.operation_id == "op:fi:1"
+    assert member.operation_id() == "op:fi:1"
     closed["operation_identity"]["op_id"] = "op:caller-forged"
     closed["source_execution_slice"]["effective"] = "2099-12-31"
-    assert member.operation_id == "op:fi:1"
+    assert member.operation_id() == "op:fi:1"
     assert member.recompute_leaf_hash() == stored
 
 
@@ -1185,7 +1185,7 @@ def test_adversarial_dict_descriptor_is_inapplicable():
     with pytest.raises(TypeError):
         dict.__setitem__(inner, "op_id", "op:forged")
     assert member.closed_executable_operation["operation_identity"]["op_id"] == "op:fi:1"
-    assert member.operation_id == "op:fi:1"
+    assert member.operation_id() == "op:fi:1"
     assert member.recompute_leaf_hash() == stored
 
 

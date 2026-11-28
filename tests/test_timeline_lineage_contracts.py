@@ -10,11 +10,13 @@ from lawvm.core.timeline_lineage import (
     LineageSegment,
     MaterializationLineageBridgeClassification,
     PrefixMigrationEventSignature,
+    PrefixMigrationWavePlanMemo,
     ScopeMigrationClassification,
     TimelineSplitBucket,
     current_address_from_migration_events,
     current_address_with_prefix_migrations_from_event_signatures,
     current_address_with_prefix_migrations_from_events,
+    prefix_migration_event_signatures,
     replace_address_prefix,
     rekey_timelines_with_migration_events,
 )
@@ -146,6 +148,7 @@ def test_rekey_timelines_uses_precomputed_prefix_migration_signatures() -> None:
         event_signatures: tuple[PrefixMigrationEventSignature, ...],
         as_of_date: str,
         not_before: str,
+        wave_plans: PrefixMigrationWavePlanMemo,
     ) -> LegalAddress:
         nonlocal signature_calls
         signature_calls += 1
@@ -154,6 +157,7 @@ def test_rekey_timelines_uses_precomputed_prefix_migration_signatures() -> None:
             event_signatures,
             as_of_date=as_of_date,
             not_before=not_before,
+            wave_plans=wave_plans,
         )
 
     rekeyed = rekey_timelines_with_migration_events(
@@ -167,6 +171,53 @@ def test_rekey_timelines_uses_precomputed_prefix_migration_signatures() -> None:
 
     assert signature_calls == 1
     assert tuple(str(address) for address in rekeyed) == ("section:2",)
+
+
+def test_prefix_migration_wave_plan_memo_cold_warm_parity_and_changed_premise() -> None:
+    """A caller-owned wave-plan memo never changes the resolved address.
+
+    The memo key is the full (signatures, as_of_date, not_before) premise: a
+    changed date premise builds and keeps its own plan instead of reusing the
+    warm one.
+    """
+    first = MigrationEvent(
+        event_id="mig:test:wave:1",
+        kind="renumber",
+        from_address=_address("1"),
+        to_address=_address("2"),
+        effective="2020-01-01",
+    )
+    second = MigrationEvent(
+        event_id="mig:test:wave:2",
+        kind="renumber",
+        from_address=_address("2"),
+        to_address=_address("3"),
+        effective="2022-01-01",
+    )
+    events = (first, second)
+    signatures = prefix_migration_event_signatures(events)
+    memo: PrefixMigrationWavePlanMemo = {}
+
+    def resolve(as_of_date: str, wave_plans: PrefixMigrationWavePlanMemo | None) -> str:
+        return str(
+            current_address_with_prefix_migrations_from_event_signatures(
+                _address("1"),
+                signatures,
+                as_of_date=as_of_date,
+                wave_plans=wave_plans,
+            )
+        )
+
+    cold = resolve("2021-01-01", memo)
+    (warm_plan,) = memo.values()
+    warm = resolve("2021-01-01", memo)
+    assert cold == warm == resolve("2021-01-01", None) == "section:2"
+    assert tuple(memo.values()) == (warm_plan,)
+
+    changed = resolve("2023-01-01", memo)
+    assert changed == resolve("2023-01-01", None) == "section:3" != warm
+    assert len(memo) == 2
+    assert memo[(signatures, "2021-01-01", "")] is warm_plan
 
 
 def test_rekey_source_path_index_matches_full_prefix_scan() -> None:

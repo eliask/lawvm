@@ -132,9 +132,12 @@ def managed_executor(
             # shutdown(cancel_futures=True) leaves active calls running.
             # Public since Python 3.14 (the project's minimum version).
             executor.kill_workers()
-        except Exception as exc:
-            # A partial failure can occur after the executor discards its
-            # process handles. Do not claim exit or retry without custody.
+        except OSError as exc:
+            # kill_workers() absorbs ProcessLookupError (worker already gone);
+            # the remaining failure is the OS refusing the kill signal or the
+            # wakeup pipe write. That can occur after the executor discards its
+            # process handles, so do not claim exit or retry without custody.
+            # Any other exception is a defect and propagates unchanged.
             raise RuntimeError(
                 "worker pool forcible shutdown failed; worker exit is unconfirmed"
             ) from exc

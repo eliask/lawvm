@@ -77,7 +77,6 @@ class SourceReadClaim:
         _optional_text("SourceReadClaim.locator", self.locator)
         _optional_text("SourceReadClaim.source_lane", self.source_lane)
 
-    @property
     def request_population_id(self) -> str:
         """Stable identity of the one requested unit being accounted for."""
 
@@ -224,7 +223,7 @@ class SourceReadResult:
                 reason=reason,
             ),
             account=SourceReadAccount(
-                request_population_id=claim.request_population_id,
+                request_population_id=claim.request_population_id(),
                 terminal_disposition=disposition,
                 evidence=EvidenceBundle(),
                 residuals=(),
@@ -253,7 +252,7 @@ class SourceReadResult:
             )
         if type(self.account) is not SourceReadAccount:
             raise TypeError("SourceReadResult.account must be SourceReadAccount")
-        if self.account.request_population_id != self.claim.request_population_id:
+        if self.account.request_population_id != self.claim.request_population_id():
             raise ValueError(
                 "SourceReadResult account is not bound to its exact request population"
             )
@@ -280,15 +279,12 @@ class SourceReadResult:
     def findings(self) -> tuple[Finding, ...]:
         return self.account.findings
 
-    @property
     def coverage(self) -> CoverageCertificate:
         return self.account.coverage
 
-    @property
     def authority(self) -> AuthoritySurface:
         return self.account.authority
 
-    @property
     def is_produced(self) -> bool:
         return type(self.value) is SourceReadProduced
 

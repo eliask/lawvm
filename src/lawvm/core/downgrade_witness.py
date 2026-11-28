@@ -63,21 +63,19 @@ class DowngradeRecord:
     reclassification_rule_id: str = ""
     reclassification_reason: str = ""
 
-    @property
     def requires_witness(self) -> bool:
         """A downgrade of a (non-empty) bug-kind to non-blocking needs a witness."""
         return self.downgraded_to_nonblocking and bool(self.bug_kind)
 
-    @property
     def is_witnessed(self) -> bool:
         return bool(self.reclassification_rule_id) and bool(self.reclassification_reason)
 
 
 def downgrade_witness_violation(record: DowngradeRecord) -> str | None:
     """Return a violation message if *record* is a witnessless downgrade, else None."""
-    if not record.requires_witness:
+    if not record.requires_witness():
         return None
-    if record.is_witnessed:
+    if record.is_witnessed():
         return None
     missing: list[str] = []
     if not record.reclassification_rule_id:

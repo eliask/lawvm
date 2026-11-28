@@ -542,7 +542,7 @@ def qualify_se_source_correction_verticals(
                     correction.source_evidence_refs,
                 )
             )
-        plan = plan_by_change.get(assessment.assessment_id)
+        plan = plan_by_change.get(assessment.assessment_id())
         if plan is None:
             vertical_residuals.append(
                 SESourceCorrectionVerticalResidual(
@@ -556,8 +556,8 @@ def qualify_se_source_correction_verticals(
             correction_event_id=correction.correction_event_id,
             delta_account_id=correction.delta_account_id,
             kind=kind,
-            change_id=assessment.assessment_id,
-            plan_id=plan.plan_id if plan is not None else None,
+            change_id=assessment.assessment_id(),
+            plan_id=plan.plan_id() if plan is not None else None,
             from_manifestation_id=correction.from_manifestation_id,
             to_manifestation_id=correction.to_manifestation_id,
             legal_effect=correction.legal_effect,
@@ -578,7 +578,7 @@ def qualify_se_source_correction_verticals(
         vertical_residuals.append(
             SESourceCorrectionVerticalResidual(
                 SESourceCorrectionVerticalResidualCode.REQUIRED_KIND_MISSING,
-                account.records[0].source_record_id if account.records else "se:source-account",
+                account.records[0].source_record_id() if account.records else "se:source-account",
                 f"source correction account has no {kind.value} transition witness",
             )
         )
@@ -724,8 +724,8 @@ class SESourceHistoryQualification:
     @property
     def qualified(self) -> bool:
         return (
-            self.account_check.valid
-            and self.correction_closure.closed
+            self.account_check.valid()
+            and self.correction_closure.closed()
             and (
                 self.currentness is None
                 or self.currentness.status is SourceCurrentnessStatus.EXACT_CURRENT
@@ -801,7 +801,7 @@ def build_se_source_history(
         work_id_hint=record_data.sfs_id,
     )
     manifestation = SourceManifestation(
-        source_record_id=record.source_record_id,
+        source_record_id=record.source_record_id(),
         raw_witness_hash=source_input.raw_witness_hash,
         media_type=source_input.media_type,
         fetched_at=source_input.fetched_at,
@@ -809,15 +809,15 @@ def build_se_source_history(
         availability=source_input.availability,
     )
     coordinate = SourceUnitCoordinate(
-        source_record_id=record.source_record_id,
+        source_record_id=record.source_record_id(),
         work_id=f"se:{record_data.sfs_id}",
         unit_kind="statute",
         unit_key=record_data.sfs_id,
         source_role="enacted",
     )
     revision = SourceUnitRevision(
-        coordinate_id=coordinate.coordinate_id,
-        manifestation_id=manifestation.manifestation_id,
+        coordinate_id=coordinate.coordinate_id(),
+        manifestation_id=manifestation.manifestation_id(),
         extraction_profile_id=source_input.extraction_profile_id,
         semantic_text_hash=source_input.semantic_text_hash,
         structure_root=source_input.structure_root,
@@ -832,33 +832,33 @@ def build_se_source_history(
     events = (
         ManifestationObservationEvent(
             1,
-            record.source_record_id,
-            manifestation.manifestation_id,
+            record.source_record_id(),
+            manifestation.manifestation_id(),
             source_evidence_refs=(source_input.locator,),
         ),
         ManifestationDesignationEvent(
             2,
             source_input.fetched_at,
             "se:sfs:keeper",
-            record.source_record_id,
+            record.source_record_id(),
             DesignationAction.DESIGNATE,
-            manifestation.manifestation_id,
+            manifestation.manifestation_id(),
             source_evidence_refs=(f"se:sfs:{record_data.sfs_id}",),
         ),
         UnitRevisionDesignationEvent(
             3,
             source_input.fetched_at,
             "se:sfs:extraction",
-            coordinate.coordinate_id,
+            coordinate.coordinate_id(),
             DesignationAction.DESIGNATE,
-            revision.revision_id,
+            revision.revision_id(),
             source_evidence_refs=(source_input.locator,),
         ),
         AvailabilityEvent(
             4,
             source_input.fetched_at,
             "se:sfs:archive",
-            manifestation.manifestation_id,
+            manifestation.manifestation_id(),
             source_input.availability,
             source_evidence_refs=(source_input.locator,),
         ),
@@ -891,10 +891,10 @@ def build_se_source_history(
         policy=policy,
         selection=selection,
         bundle=history_bundle,
-        source_record_id=record.source_record_id,
-        manifestation_id=manifestation.manifestation_id,
-        coordinate_id=coordinate.coordinate_id,
-        revision_id=revision.revision_id,
+        source_record_id=record.source_record_id(),
+        manifestation_id=manifestation.manifestation_id(),
+        coordinate_id=coordinate.coordinate_id(),
+        revision_id=revision.revision_id(),
         qualification_status=(
             SESourceHistoryQualificationStatus.BLOCKED_MULTI_VERSION
             if blockers
@@ -1030,7 +1030,7 @@ def build_se_source_history_versions(
         work_id_hint=source_work_id,
     )
     coordinate = SourceUnitCoordinate(
-        source_record_id=record.source_record_id,
+        source_record_id=record.source_record_id(),
         work_id=source_work_id,
         unit_kind="statute",
         unit_key=source_work_id,
@@ -1084,7 +1084,7 @@ def build_se_source_history_versions(
                 f"version {index} source record has no SFS identifier"
             )
         manifestation = SourceManifestation(
-            source_record_id=record.source_record_id,
+            source_record_id=record.source_record_id(),
             raw_witness_hash=source_input.raw_witness_hash,
             media_type=source_input.media_type,
             fetched_at=source_input.fetched_at,
@@ -1092,8 +1092,8 @@ def build_se_source_history_versions(
             availability=source_input.availability,
         )
         revision = SourceUnitRevision(
-            coordinate_id=coordinate.coordinate_id,
-            manifestation_id=manifestation.manifestation_id,
+            coordinate_id=coordinate.coordinate_id(),
+            manifestation_id=manifestation.manifestation_id(),
             extraction_profile_id=source_input.extraction_profile_id,
             semantic_text_hash=source_input.semantic_text_hash,
             structure_root=source_input.structure_root,
@@ -1105,8 +1105,8 @@ def build_se_source_history_versions(
                 source_input.locator,
             ),
         )
-        repeated_manifestation = manifestation.manifestation_id in {
-            item.manifestation_id for item in manifestations
+        repeated_manifestation = manifestation.manifestation_id() in {
+            item.manifestation_id() for item in manifestations
         }
         if repeated_manifestation:
             # Extraction correction is the one SM6 transition whose raw
@@ -1118,14 +1118,14 @@ def build_se_source_history_versions(
                 transition is None
                 or transition.kind is not SESourceHistoryTransitionKind.EXTRACTION_REVISION
                 or not manifestations
-                or manifestations[-1].manifestation_id != manifestation.manifestation_id
+                or manifestations[-1].manifestation_id() != manifestation.manifestation_id()
             ):
                 raise SESourceHistoryAdapterError(
                     "version tuple repeats a manifestation identity outside an "
                     "adjacent extraction revision; supply one observation per "
                     "immutable manifestation"
                 )
-        if revision.revision_id in {item.revision_id for item in revisions}:
+        if revision.revision_id() in {item.revision_id() for item in revisions}:
             raise SESourceHistoryAdapterError(
                 "version tuple repeats a source-unit revision identity"
             )
@@ -1139,8 +1139,8 @@ def build_se_source_history_versions(
             events.append(
                 ManifestationObservationEvent(
                     next_sequence,
-                    record.source_record_id,
-                    manifestation.manifestation_id,
+                    record.source_record_id(),
+                    manifestation.manifestation_id(),
                     source_evidence_refs=(source_input.locator,),
                 )
             )
@@ -1150,9 +1150,9 @@ def build_se_source_history_versions(
                     next_sequence,
                     source_input.fetched_at,
                     "se:sfs:keeper",
-                    record.source_record_id,
+                    record.source_record_id(),
                     DesignationAction.DESIGNATE,
-                    manifestation.manifestation_id,
+                    manifestation.manifestation_id(),
                     source_evidence_refs=(f"se:sfs:{source_data.sfs_id}",),
                 )
             )
@@ -1162,9 +1162,9 @@ def build_se_source_history_versions(
                     next_sequence,
                     source_input.fetched_at,
                     "se:sfs:extraction",
-                    coordinate.coordinate_id,
+                    coordinate.coordinate_id(),
                     DesignationAction.DESIGNATE,
-                    revision.revision_id,
+                    revision.revision_id(),
                     source_evidence_refs=(source_input.locator,),
                 )
             )
@@ -1174,7 +1174,7 @@ def build_se_source_history_versions(
                     next_sequence,
                     source_input.fetched_at,
                     "se:sfs:archive",
-                    manifestation.manifestation_id,
+                    manifestation.manifestation_id(),
                     source_input.availability,
                     source_evidence_refs=(source_input.locator,),
                 )
@@ -1187,14 +1187,14 @@ def build_se_source_history_versions(
             raise AssertionError("invariant violated: transition is not None")
         if (
             transition.kind is SESourceHistoryTransitionKind.KEEPER_REPUBLICATION
-            and previous_manifestation.manifestation_id == manifestation.manifestation_id
+            and previous_manifestation.manifestation_id() == manifestation.manifestation_id()
         ):
             raise SESourceHistoryAdapterError(
                 "keeper republication requires two distinct manifestation commitments"
             )
         if (
             transition.kind is SESourceHistoryTransitionKind.EXTRACTION_REVISION
-            and previous_manifestation.manifestation_id != manifestation.manifestation_id
+            and previous_manifestation.manifestation_id() != manifestation.manifestation_id()
         ):
             raise SESourceHistoryAdapterError(
                 "extraction revision requires the same raw manifestation commitment"
@@ -1208,23 +1208,23 @@ def build_se_source_history_versions(
         )
         correction_source = _transition_correction(
             transition,
-            source_record_id=record.source_record_id,
-            old_manifestation_id=previous_manifestation.manifestation_id,
-            new_manifestation_id=manifestation.manifestation_id,
-            old_revision_id=previous_revision.revision_id,
-            new_revision_id=revision.revision_id,
+            source_record_id=record.source_record_id(),
+            old_manifestation_id=previous_manifestation.manifestation_id(),
+            new_manifestation_id=manifestation.manifestation_id(),
+            old_revision_id=previous_revision.revision_id(),
+            new_revision_id=revision.revision_id(),
         )
         delta = SourceUnitDeltaAccount(
-            source_record_id=record.source_record_id,
-            from_manifestation_id=previous_manifestation.manifestation_id,
-            to_manifestation_id=manifestation.manifestation_id,
-            old_revision_ids=(previous_revision.revision_id,),
-            new_revision_ids=(revision.revision_id,),
+            source_record_id=record.source_record_id(),
+            from_manifestation_id=previous_manifestation.manifestation_id(),
+            to_manifestation_id=manifestation.manifestation_id(),
+            old_revision_ids=(previous_revision.revision_id(),),
+            new_revision_ids=(revision.revision_id(),),
             correspondences=(
                 UnitCorrespondence(
                     relation=transition.relation,
-                    old_revision_ids=(previous_revision.revision_id,),
-                    new_revision_ids=(revision.revision_id,),
+                    old_revision_ids=(previous_revision.revision_id(),),
+                    new_revision_ids=(revision.revision_id(),),
                     rationale_code=_correspondence_rationale_code(transition),
                     source_evidence_refs=transition.source_evidence_refs,
                 ),
@@ -1244,20 +1244,20 @@ def build_se_source_history_versions(
         correction_record = SourceCorrectionRecord.from_existing(
             correction_source,
             account_seq=next_sequence
-            + (1 if manifestation.manifestation_id != previous_manifestation.manifestation_id else 0),
-            source_record_id=record.source_record_id,
-            from_manifestation_id=previous_manifestation.manifestation_id,
-            to_manifestation_id=manifestation.manifestation_id,
-            delta_account_id=delta.delta_account_id,
+            + (1 if manifestation.manifestation_id() != previous_manifestation.manifestation_id() else 0),
+            source_record_id=record.source_record_id(),
+            from_manifestation_id=previous_manifestation.manifestation_id(),
+            to_manifestation_id=manifestation.manifestation_id(),
+            delta_account_id=delta.delta_account_id(),
             source_evidence_refs=evidence_refs,
             effect_from=transition.effect_from,
         )
-        if manifestation.manifestation_id != previous_manifestation.manifestation_id:
+        if manifestation.manifestation_id() != previous_manifestation.manifestation_id():
             events.append(
                 ManifestationObservationEvent(
                     next_sequence,
-                    record.source_record_id,
-                    manifestation.manifestation_id,
+                    record.source_record_id(),
+                    manifestation.manifestation_id(),
                     source_evidence_refs=(source_input.locator,),
                 )
             )
@@ -1269,24 +1269,24 @@ def build_se_source_history_versions(
                 correction_source,
                 account_seq=correction_seq,
                 recorded_at=source_input.fetched_at,
-                source_record_id=record.source_record_id,
-                from_manifestation_id=previous_manifestation.manifestation_id,
-                to_manifestation_id=manifestation.manifestation_id,
-                delta_account_id=delta.delta_account_id,
+                source_record_id=record.source_record_id(),
+                from_manifestation_id=previous_manifestation.manifestation_id(),
+                to_manifestation_id=manifestation.manifestation_id(),
+                delta_account_id=delta.delta_account_id(),
                 source_evidence_refs=evidence_refs,
                 effect_from=transition.effect_from,
             )
         )
         next_sequence += 1
-        if manifestation.manifestation_id != previous_manifestation.manifestation_id:
+        if manifestation.manifestation_id() != previous_manifestation.manifestation_id():
             events.append(
                 ManifestationDesignationEvent(
                     next_sequence,
                     source_input.fetched_at,
                     "se:sfs:keeper",
-                    record.source_record_id,
+                    record.source_record_id(),
                     DesignationAction.DESIGNATE,
-                    manifestation.manifestation_id,
+                    manifestation.manifestation_id(),
                     source_evidence_refs=(f"se:sfs:{source_data.sfs_id}",),
                 )
             )
@@ -1296,9 +1296,9 @@ def build_se_source_history_versions(
                 next_sequence,
                 source_input.fetched_at,
                 "se:sfs:extraction",
-                coordinate.coordinate_id,
+                coordinate.coordinate_id(),
                 DesignationAction.DESIGNATE,
-                revision.revision_id,
+                revision.revision_id(),
                 source_evidence_refs=(source_input.locator,),
             )
         )
@@ -1306,7 +1306,7 @@ def build_se_source_history_versions(
         previous_availability = str(previous_manifestation.availability)
         current_availability = str(manifestation.availability)
         if (
-            manifestation.manifestation_id != previous_manifestation.manifestation_id
+            manifestation.manifestation_id() != previous_manifestation.manifestation_id()
             or previous_availability != current_availability
         ):
             events.append(
@@ -1314,7 +1314,7 @@ def build_se_source_history_versions(
                     next_sequence,
                     source_input.fetched_at,
                     "se:sfs:archive",
-                    manifestation.manifestation_id,
+                    manifestation.manifestation_id(),
                     source_input.availability,
                     source_evidence_refs=(source_input.locator,),
                 )
@@ -1363,10 +1363,10 @@ def build_se_source_history_versions(
         policy=policy,
         selection=selection,
         bundle=history_bundle,
-        source_record_id=record.source_record_id,
-        manifestation_id=manifestations[-1].manifestation_id,
-        coordinate_id=coordinate.coordinate_id,
-        revision_id=revisions[-1].revision_id,
+        source_record_id=record.source_record_id(),
+        manifestation_id=manifestations[-1].manifestation_id(),
+        coordinate_id=coordinate.coordinate_id(),
+        revision_id=revisions[-1].revision_id(),
         qualification_status=qualification_status,
         blockers=tuple(blockers),
     )
@@ -1499,9 +1499,9 @@ def qualify_se_source_history(
         )
     for delta in sorted(
         projection.account.delta_accounts,
-        key=lambda item: item.delta_account_id,
+        key=lambda item: item.delta_account_id(),
     ):
-        if delta.delta_account_id in correction_delta_ids:
+        if delta.delta_account_id() in correction_delta_ids:
             continue
         assessment = assess_source_delta(projection.account, delta)
         change = source_change_from_delta(assessment)
@@ -1523,7 +1523,7 @@ def qualify_se_source_history(
                 + residual.detail
             ),
             evidence_refs=(
-                plan.plan_id,
+                plan.plan_id(),
                 residual.residual_id,
                 *residual.source_evidence_refs,
             ),

@@ -57,9 +57,9 @@ def _bundle(units: tuple[CNFStateUnit, ...] | None = None):
     )
     selected = CNFSelectedState(
         context=context,
-        context_root=context.context_root,
+        context_root=context.context_root(),
         profile_id=profile.profile_id,
-        profile_root=profile.profile_root,
+        profile_root=profile.profile_root(),
         legal_state_root=_root("legal-state"),
         units=units
         if units is not None
@@ -89,12 +89,12 @@ def _expected(projection):
         "selected_state_root": projection.selected_state_root,
         "status": projection.status,
         "input_unit_hashes": [item.input_unit_hash for item in projection.dispositions],
-        "disposition_hashes": [item.disposition_hash for item in projection.dispositions],
-        "output_unit_hashes": [item.output_unit_hash for item in projection.projected_units],
-        "witness_ids": [item.witness_id for item in projection.witnesses],
+        "disposition_hashes": [item.disposition_hash() for item in projection.dispositions],
+        "output_unit_hashes": [item.output_unit_hash() for item in projection.projected_units],
+        "witness_ids": [item.witness_id() for item in projection.witnesses],
         "residual_ids": [item.residual_id for item in projection.residuals],
         "account_root": projection.account_root,
-        "cnf_root": projection.cnf_root,
+        "cnf_root": projection.cnf_root(),
     }
     return CNFExpectedUniverse(
         context_root=projection.context_root,
@@ -107,7 +107,7 @@ def _expected(projection):
         witness_ids=tuple(body["witness_ids"]),
         residual_ids=tuple(body["residual_ids"]),
         account_root=projection.account_root,
-        cnf_root=projection.cnf_root,
+        cnf_root=projection.cnf_root(),
         expected_universe_root=leaf_hash("lawvm.cnf.independent_expected_universe.v1", body),
     )
 
@@ -116,7 +116,7 @@ def test_independent_checker_is_live_on_constructive_production_path() -> None:
     projection, _profile = _projection()
     result = check_cnf_projection_against_expected(projection, _expected(projection))
     assert result.status is CNFIndependentCheckStatus.VERIFIED
-    assert result.valid
+    assert result.valid()
     assert result.authorizes_mutation is False
 
 
@@ -242,7 +242,7 @@ def test_forged_blocked_status_without_blocking_population_is_not_valid() -> Non
 
     projection, selected, profile = _bundle()
     assert projection.status == CNFStatus.COMPLETE.value
-    assert projection.cnf_root is not None
+    assert projection.cnf_root() is not None
     assert projection.residuals == ()
     assert all(
         record.disposition != CNFDisposition.BLOCKED.value
@@ -260,19 +260,19 @@ def test_forged_blocked_status_without_blocking_population_is_not_valid() -> Non
     )
     in_process = check_cnf_projection(forged, selected, profile)
     independent = check_cnf_projection_against_expected(forged, _expected(forged))
-    assert in_process.valid is False
+    assert in_process.valid() is False
     assert "CNF.ACCOUNT_ROOT_MISMATCH" in {item.code for item in in_process.issues}
-    assert independent.valid is False
+    assert independent.valid() is False
     assert independent.status is CNFIndependentCheckStatus.MISMATCH
     assert independent.has_code(CNFIndependentCheckCode.ACCOUNT_ROOT_MISMATCH)
     assert independent.has_code(CNFIndependentCheckCode.CNF_ROOT_MISMATCH)
 
     clean = check_cnf_projection(projection, selected, profile)
     agreed = check_cnf_projection_against_expected(projection, _expected(projection))
-    assert clean.valid is True
-    assert clean.blocked is False
+    assert clean.valid() is True
+    assert clean.blocked() is False
     assert agreed.status is CNFIndependentCheckStatus.VERIFIED
-    assert agreed.valid is True
+    assert agreed.valid() is True
 
 
 def test_real_blocked_projection_stays_blocked_on_both_checkers() -> None:
@@ -287,7 +287,7 @@ def test_real_blocked_projection_stays_blocked_on_both_checkers() -> None:
         )
     )
     assert projection.status == CNFStatus.BLOCKED.value
-    assert projection.cnf_root is None
+    assert projection.cnf_root() is None
     assert projection.residuals
     assert any(
         record.disposition == CNFDisposition.BLOCKED.value
@@ -295,8 +295,8 @@ def test_real_blocked_projection_stays_blocked_on_both_checkers() -> None:
     )
     in_process = check_cnf_projection(projection, selected, profile)
     independent = check_cnf_projection_against_expected(projection, _expected(projection))
-    assert in_process.valid is True
-    assert in_process.blocked is True
+    assert in_process.valid() is True
+    assert in_process.blocked() is True
     assert independent.status is CNFIndependentCheckStatus.BLOCKED
-    assert independent.valid is True
+    assert independent.valid() is True
     assert independent.issues == ()

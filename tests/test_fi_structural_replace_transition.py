@@ -366,7 +366,7 @@ def test_archived_checked_wave_installs_the_written_occurrences(
     witness = computation.live_witness
     assert witness is not None and type(computation.result) is TransitionApplied
     assert witness.audit.audit_status == "clean"
-    assert witness.receipt.declared_footprint == (witness.native_mutation_path,)
+    assert witness.receipt.declared_footprint() == (witness.native_mutation_path,)
     assert computation.result.outcome.receipt_root == structural_replace_receipt_root(witness.receipt)
     assert after.ir == account.folded_state.to_ir_node()
 

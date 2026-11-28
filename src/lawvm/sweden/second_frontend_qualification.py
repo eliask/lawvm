@@ -341,7 +341,7 @@ def _source_facts(
             "Sweden source-history projection must expose exactly one typed coordinate"
         )
     coordinate = coordinates[0]
-    head = projection.account.account_head
+    head = projection.account.account_head()
     return SESourceOwnerFacts(
         source_work_id=coordinate.work_id,
         source_record_id=projection.source_record_id,
@@ -455,14 +455,14 @@ def qualify_se_second_frontend(
         _REPORT_DOMAIN + ".source_history_qualification",
         {
             "account_check": qualification.account_check.to_canonical_dict(),
-            "correction_closed": qualification.correction_closure.closed,
+            "correction_closed": qualification.correction_closure.closed(),
             "currentness": (
                 qualification.currentness.status.value
                 if qualification.currentness is not None
                 else None
             ),
             "invalidation_plan_ids": [
-                item.plan_id for item in qualification.invalidation_plans
+                item.plan_id() for item in qualification.invalidation_plans
             ],
             "blocker_ids": [item.blocker_id for item in qualification.blockers],
         },

@@ -264,7 +264,6 @@ class BenchAnchorSet:
         if len(set(self.statute_ids)) != len(self.statute_ids):
             raise ValueError("BenchAnchorSet.statute_ids must not contain duplicates")
 
-    @property
     def statute_id_set(self) -> frozenset[str]:
         return frozenset(self.statute_ids)
 
@@ -489,14 +488,13 @@ class ResidualSetDiff:
     movements: tuple[TypedMovement, ...]
     scalar_telemetry: ScalarTelemetry
 
-    @property
     def passed(self) -> bool:
         return not self.failures
 
     def to_dict(self) -> dict[str, WireValue]:
         return {
             "anchor_set_id": self.anchor_set_id,
-            "passed": self.passed,
+            "passed": self.passed(),
             "failures": [
                 {"sid": f.sid, "reason": f.reason, "detail": f.detail} for f in self.failures
             ],
@@ -602,7 +600,7 @@ def diff_residual_sets(
     failures: list[ResidualDiffFailure] = []
 
     # Gate 1: both residual sets must cover exactly the frozen statute population.
-    anchor_sids = head.anchor_set.statute_id_set
+    anchor_sids = head.anchor_set.statute_id_set()
     base_by_sid = base.by_sid()
     head_by_sid = head.by_sid()
     for label, by_sid in (("base", base_by_sid), ("head", head_by_sid)):

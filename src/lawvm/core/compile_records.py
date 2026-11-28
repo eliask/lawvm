@@ -88,7 +88,6 @@ class CompileRecord:
             extra=extra or None,
         )
 
-    @property
     def is_blocking(self) -> bool:
         """Whether this record blocks strict replay.
 
@@ -104,7 +103,7 @@ class CompileRecord:
     def disposition(self) -> BlockingDisposition:
         """The typed authority verdict for this record."""
 
-        return BlockingDisposition.BLOCK if self.is_blocking else BlockingDisposition.RECORD
+        return BlockingDisposition.BLOCK if self.is_blocking() else BlockingDisposition.RECORD
 
 
 def is_blocking_compile_record(record: CompileRecord | Mapping[str, JsonValue]) -> bool:
@@ -119,5 +118,5 @@ def is_blocking_compile_record(record: CompileRecord | Mapping[str, JsonValue]) 
     ``strict_disposition="record"``.
     """
     if isinstance(record, CompileRecord):
-        return record.is_blocking
-    return CompileRecord.from_mapping(record).is_blocking
+        return record.is_blocking()
+    return CompileRecord.from_mapping(record).is_blocking()

@@ -146,16 +146,16 @@ class SourceWitnessRecord:
 
     def _compute_residuals(self) -> list[PromotionResidual]:
         residuals: list[PromotionResidual] = []
-        subject = self.source_unit.source_unit_id
+        subject = self.source_unit.source_unit_id()
 
         def add(code: str, detail_hash: str = "") -> None:
             residuals.append(PromotionResidual(code=code, blocking=True, subject_id=subject, detail_hash=detail_hash))
 
-        if self.manifestation.source_record_id != self.source_record.source_record_id:
+        if self.manifestation.source_record_id != self.source_record.source_record_id():
             add("source_witness_manifestation_record_mismatch")
-        if self.source_unit.manifestation_id != self.manifestation.manifestation_id:
+        if self.source_unit.manifestation_id != self.manifestation.manifestation_id():
             add("source_witness_unit_manifestation_mismatch")
-        if self.source_unit.source_record_id != self.source_record.source_record_id:
+        if self.source_unit.source_record_id != self.source_record.source_record_id():
             add("source_witness_unit_record_mismatch")
 
         raw_availability = self.manifestation.availability
@@ -322,7 +322,7 @@ class SourceWitnessSet:
         # Correspondence conflict: two records claiming the same extracted unit.
         occurrence_counts: dict[str, int] = {}
         for record in self.records:
-            unit_id = record.source_unit.source_unit_id
+            unit_id = record.source_unit.source_unit_id()
             occurrence_counts[unit_id] = (occurrence_counts[unit_id] if unit_id in occurrence_counts else 0) + 1
         for unit_id, occurrence_count in sorted(occurrence_counts.items()):
             if occurrence_count < 2:
@@ -348,9 +348,8 @@ class SourceWitnessSet:
         distinct = sorted({record.recompute_leaf_hash() for record in self.records})
         return set_root(_DOMAIN_SOURCE_WITNESS_RECORD, distinct)
 
-    @property
     def is_complete(self) -> bool:
-        return bool(self.records) and not any(residual.is_open_blocking for residual in self.all_residuals)
+        return bool(self.records) and not any(residual.is_open_blocking() for residual in self.all_residuals)
 
     def recompute_all_residuals(self) -> tuple[PromotionResidual, ...]:
         """Return the live aggregate rather than the construction snapshot."""
@@ -360,7 +359,7 @@ class SourceWitnessSet:
     def recompute_completeness(self) -> bool:
         """Re-evaluate completeness from the live record graph."""
 
-        return bool(self.records) and not any(residual.is_open_blocking for residual in self.recompute_all_residuals())
+        return bool(self.records) and not any(residual.is_open_blocking() for residual in self.recompute_all_residuals())
 
     def _identity_body(self) -> dict[str, JsonValue]:
         # Recomputed live: never trusts the cached root/residual snapshot.
@@ -386,5 +385,5 @@ class SourceWitnessSet:
             "source_witness_set_id": self.source_witness_set_id,
             "records": [record.to_canonical_dict() for record in ordered],
             "caller_residuals": [residual.to_canonical_dict() for residual in self.residuals],
-            "is_complete": self.is_complete,
+            "is_complete": self.is_complete(),
         }

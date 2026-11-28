@@ -47,8 +47,8 @@ def test_transition_artifact_roundtrip_and_key_bind_all_governed_inputs() -> Non
 
     assert decoded == artifact
     assert artifact.digest.startswith("sha256:")
-    assert artifact.transition_key.startswith("sha256:")
-    assert len(artifact.complete_account_roots) == 10
+    assert artifact.transition_key().startswith("sha256:")
+    assert len(artifact.complete_account_roots()) == 10
 
 
 def test_transition_artifact_rejects_missing_or_duplicate_account_fields() -> None:
@@ -111,7 +111,7 @@ def test_transition_journal_validates_adjacent_complete_artifacts() -> None:
         ),
     )
 
-    assert journal.complete is True
+    assert journal.complete() is True
     assert journal.digest.startswith("sha256:")
     assert journal.to_wire()["replay_authorized"] is False
     assert journal.to_wire()["complete"] is True
@@ -142,7 +142,7 @@ def test_transition_journal_retains_incomplete_step_as_typed_residual() -> None:
         residuals=(residual,),
     )
 
-    assert journal.complete is False
+    assert journal.complete() is False
     assert journal.residuals == (residual,)
     assert journal.to_wire()["complete"] is False
     assert journal.to_wire()["residuals"] == [residual.to_wire()]

@@ -65,7 +65,6 @@ class RecoveredCorpusMarkup:
     root: etree._Element
     recovery_mode: CorpusXmlRecoveryMode
 
-    @property
     def admits_clean_semantic_input(self) -> bool:
         """Permissive recovery never mints clean semantic input."""
         return False

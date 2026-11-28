@@ -187,7 +187,7 @@ def test_textual_relation_is_evidence_plane_and_byte_reproducible() -> None:
     assert scope["means"] == "independently_checked_derivation_relation"
     assert "mutation_permission" in _str_list(scope["does_not_imply"])
     assert len(edges.assessments) == 1
-    assert edges.assessments[0].is_verified
+    assert edges.assessments[0].is_verified()
     assert len(edges.relations) == 1
 
 
@@ -328,7 +328,7 @@ def test_malformed_textual_candidate_is_retained_as_assessment_residual(monkeypa
     monkeypatch.setattr(module, "compute_edit_script", lambda _source, _target: bogus)
     result = classify_textual(source=source, target=target, corpus_version=CV)
     assert len(result.assessments) == 1
-    assert not result.assessments[0].is_verified
+    assert not result.assessments[0].is_verified()
     assert result.assessments[0].residual_code == "DERIVATION_EDIT_OP_UNKNOWN"
 
 
@@ -429,7 +429,7 @@ def test_same_titled_diverging_body_is_typed_unknown_resemblance_plus_residual()
     # And a self-evidencing residual was recorded — nothing dropped silently.
     assert len(result.residuals) == 1
     assert len(result.assessments) == 1
-    assert not result.assessments[0].is_verified
+    assert not result.assessments[0].is_verified()
     assert result.assessments[0].residual_code
     assert result.relations == []
 

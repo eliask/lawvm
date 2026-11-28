@@ -394,12 +394,12 @@ def test_receipt_for_op_a_attached_to_attempt_b_is_not_total() -> None:
                 attempt_key="attempt-B",
                 landed=True,
                 receipt=receipt,
-                observed_changed_paths=receipt.declared_footprint,
+                observed_changed_paths=receipt.declared_footprint(),
             ),
         ),
         receipts_expected=True,
     )
-    assert report.is_total is False
+    assert report.is_total() is False
     assert report.unbound_receipt_op_ids == ("B",)
     assert report.findings[0].detail["arm"] == "unbound_receipt"
 
@@ -413,19 +413,19 @@ def test_reused_receipt_object_is_not_a_bijection_but_op_ids_may_repeat() -> Non
                 attempt_key="attempt-1",
                 landed=True,
                 receipt=shared,
-                observed_changed_paths=shared.declared_footprint,
+                observed_changed_paths=shared.declared_footprint(),
             ),
             ReceiptLedgerEntry(
                 op_id="legacy",
                 attempt_key="attempt-2",
                 landed=True,
                 receipt=shared,
-                observed_changed_paths=shared.declared_footprint,
+                observed_changed_paths=shared.declared_footprint(),
             ),
         ),
         receipts_expected=True,
     )
-    assert reused.is_total is False
+    assert reused.is_total() is False
     assert "attempt-2" in reused.reused_receipt_keys
     assert any(finding.detail["arm"] == "reused_receipt" for finding in reused.findings)
 
@@ -436,19 +436,19 @@ def test_reused_receipt_object_is_not_a_bijection_but_op_ids_may_repeat() -> Non
                 attempt_key="attempt-1",
                 landed=True,
                 receipt=_receipt("legacy"),
-                observed_changed_paths=_receipt("legacy").declared_footprint,
+                observed_changed_paths=_receipt("legacy").declared_footprint(),
             ),
             ReceiptLedgerEntry(
                 op_id="legacy",
                 attempt_key="attempt-2",
                 landed=True,
                 receipt=_receipt("legacy"),
-                observed_changed_paths=_receipt("legacy").declared_footprint,
+                observed_changed_paths=_receipt("legacy").declared_footprint(),
             ),
         ),
         receipts_expected=True,
     )
-    assert distinct.is_total is True
+    assert distinct.is_total() is True
     assert distinct.footprint_verified is True
 
 
@@ -458,9 +458,9 @@ def test_missing_observation_is_not_footprint_verified() -> None:
         (ReceiptLedgerEntry(op_id="A", landed=True, receipt=receipt),),
         receipts_expected=True,
     )
-    assert report.is_total is True
+    assert report.is_total() is True
     assert report.footprint_verified is False
-    assert report.account_violated is True
+    assert report.account_violated() is True
     assert report.footprint_mismatch_op_ids == ()
     assert report.footprint_unobserved_op_ids == ("A",)
     assert report.findings == ()

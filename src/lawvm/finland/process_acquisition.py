@@ -314,7 +314,7 @@ def project_fi_source_witness(
             byte_count=len(raw_bytes) if raw_bytes is not None else None,
         )
         manifestation = SourceManifestation(
-            source_record_id=source_record.source_record_id,
+            source_record_id=source_record.source_record_id(),
             raw_witness_hash=raw_hash,
             media_type="application/xml",
             fetched_at="not_recorded_in_local_farchive",
@@ -326,8 +326,8 @@ def project_fi_source_witness(
             f"sha256:{hashlib.sha256(canonical_text.encode('utf-8')).hexdigest()}"
         )
         source_unit = SourceUnit(
-            manifestation_id=manifestation.manifestation_id,
-            source_record_id=source_record.source_record_id,
+            manifestation_id=manifestation.manifestation_id(),
+            source_record_id=source_record.source_record_id(),
             work_id=amendment_id,
             source_role=SourceRole.AMENDMENT,
             extraction_profile=FI_SOURCE_WITNESS_PROJECTION_RULE_ID,

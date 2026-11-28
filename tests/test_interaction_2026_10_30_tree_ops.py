@@ -65,7 +65,7 @@ def test_witnessed_resolved_noop_may_report_the_bound_path() -> None:
 
     outcome = replace_at_witnessed(tree, [("section", "1")], replacement)
 
-    assert outcome.receipt.declared_footprint == ()
+    assert outcome.receipt.declared_footprint() == ()
     assert outcome.receipt.landed_primary_path == (("section", "1"),)
     assert outcome.receipt.bound_target_path == (("section", "1"),)
     assert tree.children[0] is section
@@ -84,7 +84,7 @@ def test_empty_diff_receipt_does_not_land_an_absent_bound_path() -> None:
         bound_target_path=(("section", "9"),),
     )
 
-    assert receipt.declared_footprint == ()
+    assert receipt.declared_footprint() == ()
     assert receipt.landed_primary_path is None
     assert receipt.bound_target_path == (("section", "9"),)
 
@@ -387,19 +387,19 @@ def test_unexplained_divergence_counts_one_violation_outside_the_footprint() -> 
         landed_primary_path=landed,
         replaced_paths=(landed,),
     )
-    assert receipt.divergence_explained is False
-    assert bound not in receipt.declared_footprint
+    assert receipt.divergence_explained() is False
+    assert bound not in receipt.declared_footprint()
 
     staged = structural_stage_result(_body(_section("1", "one")), receipt)
 
-    assert staged.has_blocking_residual
+    assert staged.has_blocking_residual()
     assert len(staged.residuals) == 1
     assert staged.coverage.violation == 1
     assert staged.coverage.residual == 0
     assert staged.coverage.owned == 1
     assert staged.coverage.total == 2
     assert staged.coverage.is_partition()
-    assert staged.coverage.is_clean is False
+    assert staged.coverage.is_clean() is False
 
 
 def test_witnessed_collision_without_a_raw_exact_walk_is_ambiguous_before_write() -> None:
@@ -758,4 +758,4 @@ def test_explained_divergence_coverage_stays_fully_owned() -> None:
     assert staged.coverage.residual == 0
     assert staged.coverage.owned == 1
     assert staged.coverage.total == 1
-    assert staged.coverage.is_clean
+    assert staged.coverage.is_clean()

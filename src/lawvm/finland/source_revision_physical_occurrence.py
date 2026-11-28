@@ -1254,9 +1254,9 @@ def _formula_witness_failure(
             or type(manifestation) is not SourceManifestation
         ):
             raise TypeError("source witness contains an unexpected source carrier")
-        source_record_id = record.source_record_id
-        source_unit_id = unit.source_unit_id
-        manifestation_id = manifestation.manifestation_id
+        source_record_id = record.source_record_id()
+        source_unit_id = unit.source_unit_id()
+        manifestation_id = manifestation.manifestation_id()
         _require_hash(source_record_id, "source_record_id")
         _require_hash(source_unit_id, "source_unit_id")
         _require_hash(manifestation_id, "manifestation_id")

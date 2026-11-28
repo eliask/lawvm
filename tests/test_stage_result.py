@@ -52,22 +52,22 @@ def test_stage_result_empty_defaults_construct_trivially() -> None:
     assert result.coverage is NOT_ASSERTED_COVERAGE
     assert result.authority is NEUTRAL_AUTHORITY
     assert result.coverage.assertion_state is CoverageAssertionState.NOT_ASSERTED
-    assert result.coverage.is_clean is False
+    assert result.coverage.is_clean() is False
     # empty residuals == no residual rows emitted (not a universe-complete claim)
-    assert result.has_blocking_residual is False
+    assert result.has_blocking_residual() is False
 
 
 def test_empty_evidence_is_empty() -> None:
-    assert EMPTY_EVIDENCE.is_empty is True
-    assert EvidenceBundle().is_empty is True
+    assert EMPTY_EVIDENCE.is_empty() is True
+    assert EvidenceBundle().is_empty() is True
 
 
 def test_not_asserted_coverage_is_not_clean() -> None:
     assert NOT_ASSERTED_COVERAGE.is_partition() is False
-    assert NOT_ASSERTED_COVERAGE.is_clean is False
-    assert NOT_ASSERTED_COVERAGE.partition_total == 0
+    assert NOT_ASSERTED_COVERAGE.is_clean() is False
+    assert NOT_ASSERTED_COVERAGE.partition_total() == 0
     assert NOT_ASSERTED_COVERAGE.assertion_state is CoverageAssertionState.NOT_ASSERTED
-    assert CoverageCertificate().is_clean is False
+    assert CoverageCertificate().is_clean() is False
 
 
 def test_asserted_complete_requires_universe_identity() -> None:
@@ -93,7 +93,7 @@ def test_asserted_complete_requires_universe_identity() -> None:
         total=0,
         owned=0,
     )
-    assert empty_pop.is_clean is True
+    assert empty_pop.is_clean() is True
     assert empty_pop.universe_identity
     assert empty_pop.universe_enumeration_root
 
@@ -135,8 +135,8 @@ def test_deleting_source_unit_changes_universe_identity_or_blocks() -> None:
         totality_claimed=False,
     )
     assert blocked.assertion_state is CoverageAssertionState.BLOCKED
-    assert blocked.is_clean is False
-    assert not_asserted_coverage(unit="source_units", total=3, owned=3).is_clean is False
+    assert blocked.is_clean() is False
+    assert not_asserted_coverage(unit="source_units", total=3, owned=3).is_clean() is False
 
 
 # ---------------------------------------------------------------------------
@@ -145,7 +145,7 @@ def test_deleting_source_unit_changes_universe_identity_or_blocks() -> None:
 
 
 def test_neutral_authority_is_not_effect_execution_authorization() -> None:
-    assert NEUTRAL_AUTHORITY.is_neutral is True
+    assert NEUTRAL_AUTHORITY.is_neutral() is True
     assert NEUTRAL_AUTHORITY.effect_execution_authorization is False
     assert AuthoritySurface().effect_execution_authorization is False
 
@@ -167,8 +167,8 @@ def test_authority_surface_replay_authority_requires_explicit_grant() -> None:
         safe_default="record",
     )
     surface = AuthoritySurface(authorization=granting)
-    assert surface.assessment_satisfied is True
-    assert surface.is_neutral is False
+    assert surface.assessment_satisfied() is True
+    assert surface.is_neutral() is False
 
     non_granting = ExecutionAuthorization(
         assessment_verdict=AssessmentVerdict.UNSATISFIED,
@@ -179,7 +179,7 @@ def test_authority_surface_replay_authority_requires_explicit_grant() -> None:
         required_proofs=("proof.a",),
         safe_default="block",
     )
-    assert AuthoritySurface(authorization=non_granting).assessment_satisfied is False
+    assert AuthoritySurface(authorization=non_granting).assessment_satisfied() is False
 
 
 def test_authority_surface_rejects_wrong_types() -> None:
@@ -255,7 +255,7 @@ def test_coverage_certificate_partition_and_clean() -> None:
         violation=0,
         totality_claimed=True,
     )
-    assert cert.partition_total == 10
+    assert cert.partition_total() == 10
     assert cert.is_partition() is True
     assert cert.assertion_state is CoverageAssertionState.ASSERTED_COMPLETE
     assert cert.universe_identity  # receipt-backed, not the bare unit label
@@ -263,10 +263,10 @@ def test_coverage_certificate_partition_and_clean() -> None:
     assert cert.universe_identity != "tokens"
     # Residual-bearing producer-declared accounts are accounting-complete for
     # violations only — never residual-free or reliance-grade.
-    assert cert.is_no_violation_partition is True
-    assert cert.is_clean is False
-    assert cert.is_producer_declared_enumeration is True
-    assert cert.is_reliance_grade_coverage is False
+    assert cert.is_no_violation_partition() is True
+    assert cert.is_clean() is False
+    assert cert.is_producer_declared_enumeration() is True
+    assert cert.is_reliance_grade_coverage() is False
 
 
 def test_coverage_certificate_residual_free_producer_declared_not_reliance() -> None:
@@ -279,9 +279,9 @@ def test_coverage_certificate_residual_free_producer_declared_not_reliance() -> 
         violation=0,
         totality_claimed=True,
     )
-    assert cert.is_clean is True
-    assert cert.is_producer_declared_enumeration is True
-    assert cert.is_reliance_grade_coverage is False
+    assert cert.is_clean() is True
+    assert cert.is_producer_declared_enumeration() is True
+    assert cert.is_reliance_grade_coverage() is False
 
 
 def test_coverage_certificate_violation_is_not_clean() -> None:
@@ -294,7 +294,7 @@ def test_coverage_certificate_violation_is_not_clean() -> None:
         violation=1,
         totality_claimed=True,
     )
-    assert cert.is_clean is False
+    assert cert.is_clean() is False
     assert cert.is_partition() is True
 
 
@@ -305,14 +305,14 @@ def test_coverage_certificate_non_total_when_classes_do_not_sum() -> None:
     assert cert.is_partition() is False
     # Zero known violations does not turn an incomplete denominator into a
     # clean claim.  ``is_clean`` must carry the totality guard as well.
-    assert cert.is_clean is False
+    assert cert.is_clean() is False
 
 
 def test_coverage_certificate_open_account_not_a_partition() -> None:
     # totality not claimed -> not a partition even if balanced
     cert = CoverageCertificate(unit="tokens", total=5, owned=5, totality_claimed=False)
     assert cert.is_partition() is False
-    assert cert.is_clean is False
+    assert cert.is_clean() is False
     assert cert.assertion_state is CoverageAssertionState.NOT_ASSERTED
 
 
@@ -322,7 +322,7 @@ def test_anonymous_totality_claim_is_demoted_not_clean() -> None:
     )
     assert cert.assertion_state is CoverageAssertionState.NOT_ASSERTED
     assert cert.totality_claimed is False
-    assert cert.is_clean is False
+    assert cert.is_clean() is False
     assert cert.is_partition() is False
 
 
@@ -389,7 +389,7 @@ def test_evidence_bundle_accepts_witness_types() -> None:
     witness = SourceWitness(source_role="oracle")
     digest = DigestWitness(digest_algorithm="sha256", digest="abc")
     bundle = EvidenceBundle(witnesses=(witness, digest))
-    assert bundle.is_empty is False
+    assert bundle.is_empty() is False
     assert len(bundle.witnesses) == 2
 
 
@@ -426,14 +426,14 @@ def test_stage_result_full_construction() -> None:
     )
     assert result.value == ("a", "b")
     assert result.residuals == (residual,)
-    assert result.has_blocking_residual is False  # the only residual is non-blocking
+    assert result.has_blocking_residual() is False  # the only residual is non-blocking
     assert result.coverage.is_partition() is True
 
 
 def test_stage_result_blocking_residual_flag() -> None:
     blocking = Residual(kind="unowned_violation", reason="unaccounted signal")
     result = StageResult(value=None, residuals=(blocking,))
-    assert result.has_blocking_residual is True
+    assert result.has_blocking_residual() is True
 
 
 def test_stage_result_rejects_wrong_member_types() -> None:
@@ -461,9 +461,9 @@ def test_partition_result_relationship_to_filter_result() -> None:
     )
     part = PartitionResult(filter_result=fr)
     # the accepted/rejected accessors delegate to the wrapped FilterResult
-    assert part.accepted == (1, 2)
-    assert len(part.rejected) == 1
-    assert part.rejected[0].item == 3
+    assert part.accepted() == (1, 2)
+    assert len(part.rejected()) == 1
+    assert part.rejected()[0].item == 3
     # composition, not aliasing
     assert isinstance(part.filter_result, FilterResult)
     assert not isinstance(part, FilterResult)
@@ -471,13 +471,13 @@ def test_partition_result_relationship_to_filter_result() -> None:
 
 def test_partition_result_empty_defaults() -> None:
     part: PartitionResult[int] = PartitionResult()
-    assert part.accepted == ()
-    assert part.rejected == ()
+    assert part.accepted() == ()
+    assert part.rejected() == ()
     assert part.residuals == ()
     assert part.findings == ()
     assert part.coverage is NOT_ASSERTED_COVERAGE
-    assert part.coverage.is_clean is False
-    assert part.has_blocking_residual is False
+    assert part.coverage.is_clean() is False
+    assert part.has_blocking_residual() is False
 
 
 def test_partition_result_carries_residuals_and_coverage() -> None:
@@ -490,7 +490,7 @@ def test_partition_result_carries_residuals_and_coverage() -> None:
         findings=(_finding(),),
         coverage=cert,
     )
-    assert part.has_blocking_residual is True
+    assert part.has_blocking_residual() is True
     assert part.coverage.is_partition() is True
     assert len(part.findings) == 1
 
@@ -504,3 +504,20 @@ def test_partition_result_rejects_wrong_member_types() -> None:
         PartitionResult(findings=("nope",))  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValueError):
         PartitionResult(coverage="nope")  # ty: ignore[invalid-argument-type]
+
+
+@pytest.mark.parametrize(
+    ("carrier", "method"),
+    [
+        (StageResult(value=0), "has_blocking_residual"),
+        (PartitionResult(), "accepted"),
+        (PartitionResult(), "has_blocking_residual"),
+    ],
+)
+def test_stage_carrier_methods_cannot_be_shadowed_per_instance(
+    carrier: object, method: str
+) -> None:
+    # A slotted frozen carrier has no instance __dict__, so object.__setattr__
+    # cannot plant a per-instance override of a derived-value method.
+    with pytest.raises(AttributeError):
+        object.__setattr__(carrier, method, lambda: True)

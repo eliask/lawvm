@@ -4,12 +4,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from lxml import etree
+
 from lawvm.core.assessment_bundle import (
     ENGINE_LINEAGE_KIND,
     MatchedOutcome,
     Occurrence,
     UniverseAccount,
-    UnitRecord,
     assess_universe,
     build_assessment_bundle,
     canonical_json,
@@ -99,7 +100,7 @@ class StatuteDispositionReport:
 
     @property
     def lawvm_census(self) -> dict[str, int]:
-        return self.account.lawvm_census
+        return self.account.lawvm_census()
 
     @property
     def unit_count(self) -> int:
@@ -198,8 +199,9 @@ def assess_statute_sections(inputs: StatuteAssessmentInputs) -> StatuteDispositi
     the COMPLETE comparison universe up front, assigns every ``(unit, dimension)`` EXACTLY ONE
     terminal disposition (a matched cell via the byte-identity resolver; source-only / reference-only
     / duplicate via the generic account), and emits a structurally-conformant bundle whose headline is
-    the disposition census. A failure lowering EITHER witness marks that side's enumeration incomplete
-    (a BLOCKING typed sentinel), never an empty-success total.
+    the disposition census. Malformed reference XML marks the reference enumeration incomplete (a
+    BLOCKING typed sentinel), never an empty-success total; any other lowering exception is a defect
+    and propagates.
     """
     statute_id = inputs.statute_id or f"{inputs.number}/{inputs.year}"
 
@@ -207,28 +209,21 @@ def assess_statute_sections(inputs: StatuteAssessmentInputs) -> StatuteDispositi
     reference_occ: tuple[Occurrence, ...] = ()
     try:
         reference_occ = lower_reference_sections(inputs.xml_bytes)
-    except Exception:  # lawvm-failloud: an unreadable XML reference is a BLOCKING incomplete reference enumeration (typed enumeration:reference sentinel), never an empty-success total
+    except etree.XMLSyntaxError:  # lawvm-failloud: malformed reference XML is a BLOCKING incomplete reference enumeration (typed enumeration:reference sentinel), never an empty-success total
         reference_enumeration_complete = False
 
-    source_enumeration_complete = True
-    source_occ: tuple[Occurrence, ...] = ()
-    source_sentinels: tuple[UnitRecord, ...] = ()
-    try:
-        src_universe = lower_pdf_statute_sections(inputs.reading_text, statute_id)
-        source_occ = src_universe.occurrences
-        source_sentinels = src_universe.sentinels
-    except Exception:  # lawvm-failloud: an unreadable PDF source is a BLOCKING incomplete source enumeration (typed enumeration:source sentinel), never an empty-success total
-        source_enumeration_complete = False
+    # The source lane is a pure text parser over the already-extracted PDF reading; it has no
+    # data-condition exception, so any raise is a defect and propagates.
+    src_universe = lower_pdf_statute_sections(inputs.reading_text, statute_id)
 
     account = assess_universe(
-        source_occ,
+        src_universe.occurrences,
         reference_occ,
         resolve_matched=_resolve,
         source_lowering_id=SOURCE_LOWERING_ID,
         reference_lowering_id=REFERENCE_LOWERING_ID,
-        source_enumeration_complete=source_enumeration_complete,
         reference_enumeration_complete=reference_enumeration_complete,
-        extra_units=source_sentinels,
+        extra_units=src_universe.sentinels,
     )
 
     bundle = build_assessment_bundle(

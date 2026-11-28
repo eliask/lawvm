@@ -24,7 +24,7 @@ def canonical_state_head(state: StateHeadState) -> str:
     return semantic_hash(state.to_jsonable_dict())
 
 
-@dataclass(slots=True, match_args=False)
+@dataclass(slots=True, eq=False, match_args=False)
 class StateHeadCache:
     """Two-entry identity cache for sequential immutable replay states."""
 

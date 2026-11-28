@@ -266,7 +266,6 @@ class OperationGroupResult(Generic[State]):
                 "a rolled-back operation group must return the exact pre-group state"
             )
 
-    @property
     def committed(self) -> bool:
         """Whether every admitted member landed and the final state was returned."""
 

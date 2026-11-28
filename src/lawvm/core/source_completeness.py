@@ -149,30 +149,27 @@ class SourceCompletenessStatus:
             ),
         )
 
-    @property
     def missing_sources(self) -> int:
         return max(self.chain_length - self.source_available, 0)
 
-    @property
     def missing_dates(self) -> int:
         return max(self.chain_length - self.dates_available, 0)
 
     @property
     def status(self) -> str:
-        return "complete" if self.missing_sources == 0 and self.missing_dates == 0 else "incomplete"
+        return "complete" if self.missing_sources() == 0 and self.missing_dates() == 0 else "incomplete"
 
     @property
     def row_id(self) -> str:
         return f"{self.jurisdiction}:{self.statute_id or 'unknown'}:source-completeness"
 
-    @property
     def counts(self) -> dict[str, int]:
         return {
             "chain_length": self.chain_length,
             "source_available": self.source_available,
             "dates_available": self.dates_available,
-            "missing_sources": self.missing_sources,
-            "missing_dates": self.missing_dates,
+            "missing_sources": self.missing_sources(),
+            "missing_dates": self.missing_dates(),
         }
 
     def to_execution_authorization(self) -> ExecutionAuthorization:
@@ -180,7 +177,7 @@ class SourceCompletenessStatus:
             **dict(self.detail),
             "jurisdiction": self.jurisdiction,
             "statute_id": self.statute_id,
-            "counts": self.counts,
+            "counts": self.counts(),
             "row_status": self.status,
         }
         return ExecutionAuthorization(
@@ -214,7 +211,7 @@ class SourceCompletenessStatus:
                 "must encode as a string"
             )
         counts_wire = _wire_mapping(
-            self.counts,
+            self.counts(),
             path="SourceCompletenessStatus.counts",
         )
         forbidden_shortcuts_wire = _wire_list(
@@ -338,8 +335,8 @@ def source_completeness_evidence_report(
     total_missing_dates = 0
     for status in status_rows:
         status_counts[status.status] = (status_counts[status.status] if status.status in status_counts else 0) + 1
-        total_missing_sources += status.missing_sources
-        total_missing_dates += status.missing_dates
+        total_missing_sources += status.missing_sources()
+        total_missing_dates += status.missing_dates()
     summary = {
         "source_completeness_status_count": len(status_rows),
         "status_counts": status_counts,

@@ -159,7 +159,6 @@ class ClosedOperation:
     def effect_id(self) -> str:
         return self.identity.effect_id
 
-    @property
     def occurrence_id(self) -> str:
         occurrence_id = self.identity.occurrence_id
         if occurrence_id is None:
@@ -226,21 +225,17 @@ class OperationClosureResult:
         if self.status == "blocked" and self.closed is not None:
             raise ValueError("blocked result cannot carry closed operation")
 
-    @property
     def is_closed(self) -> bool:
         return self.status == "closed"
 
-    @property
     def is_blocked(self) -> bool:
         return self.status == "blocked"
 
-    @property
     def closed_operation(self) -> ClosedOperation | None:
         """Named view used by lowering callers."""
 
         return self.closed
 
-    @property
     def blocked_candidate(self) -> BlockedOperationCandidate | None:
         """Named view used by residual/account callers."""
 

@@ -4115,7 +4115,7 @@ def _se_write_receipt_to_projection(receipt: WriteReceipt) -> dict[str, Any]:
         "fallback_rule_ids": list(receipt.fallback_rule_ids),
         "pre_hashes": dict(receipt.pre_hashes),
         "post_hashes": dict(receipt.post_hashes),
-        "divergence_explained": receipt.divergence_explained,
+        "divergence_explained": receipt.divergence_explained(),
     }
 
 

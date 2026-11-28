@@ -585,7 +585,7 @@ def build_family_projection(
         raise StatuteFamilyExportError(f"missing baseline artifacts for family segments: {', '.join(missing)}")
 
     segment_rows: list[dict[str, Any]] = []
-    for segment in family.ordered_segments:
+    for segment in family.ordered_segments():
         baseline = by_id[segment.work_id]
         segment_rows.append(
             {
@@ -609,7 +609,7 @@ def build_family_projection(
     }
     comparisons: list[dict[str, Any]] = []
     boundaries: list[dict[str, Any]] = []
-    ordered = family.ordered_segments
+    ordered = family.ordered_segments()
     for predecessor, successor in zip(ordered, ordered[1:], strict=False):
         edge = edge_by_pair[(predecessor.work_id, successor.work_id)]
         predecessor_snapshot_date, predecessor_snapshot = by_id[predecessor.work_id].snapshot_before(
@@ -684,7 +684,7 @@ def build_family_projection(
                     }
                     for item in edge.effect_evidence
                 ],
-                "ends_predecessor_work": edge.ends_predecessor_work,
+                "ends_predecessor_work": edge.ends_predecessor_work(),
                 "predecessor_snapshot_date": predecessor_snapshot_date,
                 "successor_snapshot_date": successor_snapshot_date,
             }
@@ -772,7 +772,7 @@ def export_statute_family(
                 else None
             ),
         )
-        for segment in validated_undated_family.ordered_segments
+        for segment in validated_undated_family.ordered_segments()
     )
     family = StatuteFamily(family_id=family_id, segments=segments, edges=tuple(edges))
     projection = build_family_projection(
@@ -980,7 +980,7 @@ def export_statute_family_db(
         segment_specs=segment_specs,
         edge_path=edge_path,
     )
-    if not family.ordered_segments:
+    if not family.ordered_segments():
         raise StatuteFamilyExportError("family must contain at least one segment")
     if len({(baseline.jurisdiction, baseline.language) for baseline in baselines}) != 1:
         raise StatuteFamilyExportError(
@@ -990,7 +990,7 @@ def export_statute_family_db(
     by_id = {baseline.work_id: baseline for baseline in baselines}
     incoming = {edge.successor_work_id: edge for edge in family.edges}
     outgoing = {edge.predecessor_work_id: edge for edge in family.edges}
-    ordered = family.ordered_segments
+    ordered = family.ordered_segments()
     segment_ids = {segment.work_id: f"segment:{segment.work_id}" for segment in ordered}
 
     # A segment's local checkpoints are already validated in its own date
@@ -1126,7 +1126,7 @@ def _prepare_family_inputs(
             if segment.work_id in incoming
             else None,
         )
-        for segment in initial_family.ordered_segments
+        for segment in initial_family.ordered_segments()
     )
     family = StatuteFamily(family_id=family_id, segments=dated_segments, edges=edges)
     return family, tuple(baselines), resolutions
@@ -1205,7 +1205,7 @@ def _write_family_projection(
     by_id = {baseline.work_id: baseline for baseline in baselines}
     incoming = {edge.successor_work_id: edge for edge in family.edges}
     outgoing = {edge.predecessor_work_id: edge for edge in family.edges}
-    ordered = family.ordered_segments
+    ordered = family.ordered_segments()
     for ordinal, segment in enumerate(ordered):
         baseline = by_id[segment.work_id]
         incoming_edge = incoming.get(segment.work_id)
@@ -1225,7 +1225,7 @@ def _write_family_projection(
                 incoming_edge.effective_from.isoformat() if incoming_edge else None,
                 (
                     outgoing_edge.effective_from.isoformat()
-                    if outgoing_edge is not None and outgoing_edge.ends_predecessor_work
+                    if outgoing_edge is not None and outgoing_edge.ends_predecessor_work()
                     else None
                 ),
                 baseline.artifact,

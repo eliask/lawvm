@@ -204,16 +204,14 @@ class SelectionCandidateUniverseMemberRC0:
             "scope_predicate_id": self.scope_predicate_id,
         }
 
-    @property
     def member_leaf_hash(self) -> str:
         return leaf_hash(_MEMBER_DOMAIN, self.to_leaf_body())
 
-    @property
     def cell_population_root(self) -> str:
         # RC0 admits exactly one fact per cell. The SetRoot shape deliberately
         # survives into the heterogeneous successor without changing fact
         # identity or silently collapsing projection-equivalent facts.
-        return set_root(_CELL_POPULATION_DOMAIN, [self.member_leaf_hash])
+        return set_root(_CELL_POPULATION_DOMAIN, [self.member_leaf_hash()])
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -237,7 +235,7 @@ def build_selection_candidate_universe_root_rc0(
             raise SelectionCandidateUniverseRC0Error(
                 f"duplicate RC0 selection cell {member.cell_id!r}"
             )
-        by_cell[member.cell_id] = member.cell_population_root
+        by_cell[member.cell_id] = member.cell_population_root()
     try:
         return map_root(SELECTION_CANDIDATE_UNIVERSE_ROOT_NAME_RC0, by_cell)
     except RootError as exc:

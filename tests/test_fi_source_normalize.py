@@ -279,7 +279,7 @@ class TestTagReclassify:
             fact for fact in facts if fact.kind_value == BASE_TREATY_PROTOCOL_MOMENT_SPLIT
         ]
         assert len(split_facts) == 1
-        assert split_facts[0].basis_value == SourceNormalizationBasis.PROFILE_INVALID.value
+        assert split_facts[0].basis_value() == SourceNormalizationBasis.PROFILE_INVALID.value
         assert "subsection:1" in split_facts[0].path
 
     def test_treaty_protocol_split_requires_explicit_second_moment_reference(self) -> None:
@@ -373,7 +373,7 @@ class TestTagReclassify:
             fact for fact in facts if fact.kind_value == BASE_INTRO_LIST_TAIL_MOMENT_SPLIT
         ]
         assert len(split_facts) == 1
-        assert split_facts[0].basis_value == SourceNormalizationBasis.PROFILE_INVALID.value
+        assert split_facts[0].basis_value() == SourceNormalizationBasis.PROFILE_INVALID.value
         assert "subsection:1" in split_facts[0].path
 
     def test_splits_conditional_intro_list_tail_moments_into_peer_subsections(self) -> None:
@@ -431,7 +431,7 @@ class TestTagReclassify:
             fact for fact in facts if fact.kind_value == BASE_INTRO_LIST_TAIL_MOMENT_SPLIT
         ]
         assert len(split_facts) == 1
-        assert split_facts[0].basis_value == SourceNormalizationBasis.PROFILE_INVALID.value
+        assert split_facts[0].basis_value() == SourceNormalizationBasis.PROFILE_INVALID.value
         assert "peer momentti subsections" in split_facts[0].explanation
 
     def test_splits_swedish_previous_moment_tail_cue(self) -> None:
@@ -686,7 +686,7 @@ class TestTagReclassify:
         suspicious_facts = [f for f in facts if f.kind_value == SourceNormalizationKind.SUSPICIOUS_SHAPE.value]
         assert len(suspicious_facts) == 1
         fact = suspicious_facts[0]
-        assert fact.basis_value == SourceNormalizationBasis.PROFILE_INVALID.value
+        assert fact.basis_value() == SourceNormalizationBasis.PROFILE_INVALID.value
         assert "section-scoped subsection" in fact.before
         assert "illegal section -> paragraph edge" in fact.after
 
@@ -725,7 +725,7 @@ class TestTagReclassify:
 
         tag_facts = [f for f in facts if f.kind_value == SourceNormalizationKind.TAG_RECLASSIFY.value]
         assert len(tag_facts) == 1
-        assert tag_facts[0].basis_value == SourceNormalizationBasis.IMPOSSIBLE_NUMBERING.value
+        assert tag_facts[0].basis_value() == SourceNormalizationBasis.IMPOSSIBLE_NUMBERING.value
         assert "section-scoped subsection continuation" in tag_facts[0].before
         assert "folded into previous subsection" in tag_facts[0].after
 
@@ -774,7 +774,7 @@ class TestTagReclassify:
 
         fold_facts = [f for f in facts if f.kind_value == BASE_SECTION_ITEM_SUBSECTION_FOLD]
         assert len(fold_facts) == 1
-        assert fold_facts[0].basis_value == SourceNormalizationBasis.IMPOSSIBLE_NUMBERING.value
+        assert fold_facts[0].basis_value() == SourceNormalizationBasis.IMPOSSIBLE_NUMBERING.value
         assert "subsection:2" in fold_facts[0].before
         assert "3->2" in fold_facts[0].after
 
@@ -856,7 +856,7 @@ class TestTagReclassify:
 
         fold_facts = [fact for fact in facts if fact.kind_value == BASE_SECTION_ITEM_SUBSECTION_FOLD]
         assert len(fold_facts) == 1
-        assert fold_facts[0].basis_value == SourceNormalizationBasis.IMPOSSIBLE_NUMBERING.value
+        assert fold_facts[0].basis_value() == SourceNormalizationBasis.IMPOSSIBLE_NUMBERING.value
 
     def test_attaches_same_subsection_dash_bullet_peers_to_numbered_items(self) -> None:
         """Dash bullet paragraph peers are item content, not tail-prose wrapUps."""
@@ -952,7 +952,7 @@ class TestTagReclassify:
         assert any(fact.kind_value == BASE_SECTION_ITEM_SUBSECTION_FOLD for fact in facts)
         assert any(
             fact.kind_value == SourceNormalizationKind.NUMBERING_REPAIR.value
-            and fact.basis_value == SourceNormalizationBasis.MONOTONIC_LOCAL_REPAIR.value
+            and fact.basis_value() == SourceNormalizationBasis.MONOTONIC_LOCAL_REPAIR.value
             for fact in facts
         )
 
@@ -1029,7 +1029,7 @@ class TestTagReclassify:
         assert irnode_to_text(paragraphs[1]) == "5) rakentamista koskevat tiedot."
         split_facts = [fact for fact in facts if fact.kind_value == BASE_DIGIT_RESET_SPLIT]
         assert len(split_facts) == 1
-        assert split_facts[0].basis_value == SourceNormalizationBasis.MONOTONIC_LOCAL_REPAIR.value
+        assert split_facts[0].basis_value() == SourceNormalizationBasis.MONOTONIC_LOCAL_REPAIR.value
 
     def test_real_1980_687_section_51_splits_glued_seka5_item(self) -> None:
         """Regression: 1980/687 section 51 glues item 5 into item 4 text."""
@@ -1415,7 +1415,7 @@ class TestTagReclassify:
         assert check_invariants(normalized) == []
         fold_facts = [fact for fact in facts if fact.kind_value == BASE_SECTION_ITEM_SUBSECTION_FOLD]
         assert len(fold_facts) == 1
-        assert fold_facts[0].basis_value == SourceNormalizationBasis.PROFILE_INVALID.value
+        assert fold_facts[0].basis_value() == SourceNormalizationBasis.PROFILE_INVALID.value
         assert "unlabelled paragraph-list wrapper" in fold_facts[0].before
 
     def test_does_not_fold_unlabelled_paragraph_list_after_closed_subsection(self) -> None:
@@ -1874,7 +1874,7 @@ class TestTagReclassify:
             fact for fact in facts if fact.kind_value == BASE_DOTTED_PARAGRAPH_SUBSECTION_PROMOTION
         ]
         assert len(dotted_facts) == 2
-        assert dotted_facts[0].basis_value == SourceNormalizationBasis.PROFILE_INVALID.value
+        assert dotted_facts[0].basis_value() == SourceNormalizationBasis.PROFILE_INVALID.value
         assert "dotted paragraph rows" in dotted_facts[0].before
         assert "peer subsections" in dotted_facts[0].after
         assert "dotted intro moment" in dotted_facts[1].before
@@ -2034,7 +2034,7 @@ class TestUnnumberedSubparagraphMomentSplit:
             fact for fact in facts if fact.kind_value == BASE_UNNUMBERED_SUBPARAGRAPH_MOMENT_SPLIT
         ]
         assert len(split_facts) == 1
-        assert split_facts[0].basis_value == SourceNormalizationBasis.PROFILE_INVALID.value
+        assert split_facts[0].basis_value() == SourceNormalizationBasis.PROFILE_INVALID.value
         assert "peer subsection:2" in split_facts[0].after
 
     def test_preserves_open_item_subparagraph_intro_list(self) -> None:
@@ -2234,7 +2234,7 @@ class TestTrailingChapterReparent:
 
         reparent_facts = [f for f in facts if f.kind_value == TRAILING_CHAPTER_REPARENT]
         assert len(reparent_facts) == 1
-        assert reparent_facts[0].basis_value == SourceNormalizationBasis.PROFILE_INVALID.value
+        assert reparent_facts[0].basis_value() == SourceNormalizationBasis.PROFILE_INVALID.value
         assert "top-level chapter '19'" in reparent_facts[0].before
         assert "reparented under part 6" in reparent_facts[0].after
 
@@ -3210,7 +3210,7 @@ class TestSparsePayloadRepairs:
 
         repair_facts = [f for f in facts if f.kind_value == BASE_DUPLICATE_TAIL_SPLIT]
         assert len(repair_facts) == 1
-        assert repair_facts[0].basis_value == SourceNormalizationBasis.MONOTONIC_LOCAL_REPAIR.value
+        assert repair_facts[0].basis_value() == SourceNormalizationBasis.MONOTONIC_LOCAL_REPAIR.value
         assert not any(f.kind_value == SourceNormalizationKind.NUMBERING_REPAIR.value for f in facts)
 
     def test_duplicate_tail_split_ignores_unlabelled_paragraph_rows(self) -> None:

@@ -262,7 +262,7 @@ def _receipt_changed_paths(
     paths = tuple(
         dict.fromkeys(
             _require_address_path(path, field_name="receipt.declared_footprint")
-            for path in receipt.declared_footprint
+            for path in receipt.declared_footprint()
         )
     )
     if require_nonempty and not paths:
@@ -609,7 +609,7 @@ def project_finland_exact_node_replace_transition(
         raise ValueError("witnessed audit status does not admit a positive seal")
     if tuple(audit.matched_rule_ids):
         raise ValueError("clean witnessed audit cannot carry matched rule ids")
-    if receipt.named_rule_ids:
+    if receipt.named_rule_ids():
         raise ValueError("witnessed REPLACE receipt cannot carry named rule ids")
     if receipt.divergence_kind is not None:
         raise ValueError("witnessed REPLACE receipt cannot carry a divergence kind")

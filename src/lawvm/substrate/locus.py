@@ -237,11 +237,9 @@ class InducedAddress:
     segments: tuple[tuple[str, str], ...]
     method: str = METHOD_EXACT_DOTTED
 
-    @property
     def address_path(self) -> str:
         return "/".join(f"{kind}:{value}" for kind, value in self.segments)
 
-    @property
     def leaf_kind(self) -> str:
         return self.segments[-1][0]
 
@@ -458,18 +456,17 @@ class WorkKey:
     county: str | None
     jurisdiction_type: str
 
-    @property
     def locality(self) -> str:
         return self.city if self.city else (self.county or "")
 
     @property
     def work_id(self) -> str:
         # us-local:<jtype>:<state>/<locality> — stable, jurisdiction-neutral.
-        return f"{JURISDICTION}:{self.jurisdiction_type}:{self.state}/{self.locality}"
+        return f"{JURISDICTION}:{self.jurisdiction_type}:{self.state}/{self.locality()}"
 
     @property
     def title(self) -> str:
-        loc = self.locality.replace("_", " ").title()
+        loc = self.locality().replace("_", " ").title()
         return f"{loc}, {self.state.upper()} ({self.jurisdiction_type})"
 
 
@@ -761,7 +758,7 @@ def _export_snapshot_pack(
     )
     base_w.write(source_record.to_canonical_dict())
     manifestation = SourceManifestation(
-        source_record_id=source_record.source_record_id,
+        source_record_id=source_record.source_record_id(),
         # Digest of the observed snapshot text set (a stable per-work anchor that
         # does not churn on re-fetch — the immutable creation-event anchor §8.2).
         raw_witness_hash=_witness_hash(rows),
@@ -777,7 +774,7 @@ def _export_snapshot_pack(
     base_w.write(_work_body(work_id, key.title, JURISDICTION, corpus_version))
 
     total_scope = ScopePredicate(dimensions={}, scope_status="total")
-    scope_predicate_id = total_scope.scope_predicate_id
+    scope_predicate_id = total_scope.scope_predicate_id()
     scope_predicate_hashes = [state_w.write(total_scope.to_canonical_dict())]
 
     profiles = v0_profiles()
@@ -796,7 +793,7 @@ def _export_snapshot_pack(
         prior_history_status=PriorHistoryStatus.UNMODELED,
         source_refs=(source_ref,),
         # Snapshot genesis: the immutable manifestation id is the creation anchor.
-        creation_event_id=manifestation.manifestation_id,
+        creation_event_id=manifestation.manifestation_id(),
     )
     base_w.write(genesis.to_canonical_dict())
 
@@ -868,7 +865,7 @@ def _export_snapshot_pack(
             all_addresses.add(ancestor_path)
             container_addresses.add(ancestor_path)
 
-        leaf_path = induced.address_path
+        leaf_path = induced.address_path()
         if leaf_path in claimed_leaf_addresses:
             # Two rows induced to the same leaf address — a duplicate-address
             # collision (design §16 ``duplicate_address_label``). Own it as a
@@ -883,7 +880,7 @@ def _export_snapshot_pack(
             continue
         claimed_leaf_addresses.add(leaf_path)
 
-        struct_id = _ensure_address_node(leaf_path, induced.leaf_kind)
+        struct_id = _ensure_address_node(leaf_path, induced.leaf_kind())
         all_addresses.add(leaf_path)
         n_addressable += 1
         method_counts[induced.method] = method_counts.get(induced.method, 0) + 1
@@ -923,14 +920,14 @@ def _export_snapshot_pack(
             selection_key=SelectionCellCoordinateRC0(
                 work_id=work_id,
                 query_profile_id=_PROFILE_ID,
-                profile_content_id=governing_profile.profile_content_id,
+                profile_content_id=governing_profile.profile_content_id(),
                 branch_id=_BRANCH_ID,
                 address_id=struct_id,
                 scope_query_id=scope_predicate_id,
                 effect_interval=(SNAPSHOT_DATE, None),
                 account_interval=(corpus_version, None),
                 source_policy_id="archival_exact",
-            ).cell_id,
+            ).cell_id(),
             candidates=(cand,),
             complete=True,
             completion_basis=SELECTION_CELL_EXACT_FACT_RC0_RULE_ID,
@@ -952,10 +949,10 @@ def _export_snapshot_pack(
             selected_node_version_id=nv_id,
             decision_basis=DecisionBasis(
                 selection_rule_id=_PROFILE_ID,
-                applicability_fact_refs=(fact.fact_id,),
+                applicability_fact_refs=(fact.fact_id(),),
             ),
         )
-        selection_key = selrow.selection_key
+        selection_key = selrow.selection_key()
         row_body = selrow.to_canonical_dict()
         row_body["selection_key"] = selection_key
         row_object_hash = state_w.write(row_body)
@@ -989,7 +986,7 @@ def _export_snapshot_pack(
             source_policy_id="archival_exact",
             selection_status="absent",
         )
-        absent_key = absent_row.selection_key
+        absent_key = absent_row.selection_key()
         absent_body = absent_row.to_canonical_dict()
         absent_body["selection_key"] = absent_key
         absent_hash = state_w.write(absent_body)
@@ -1069,7 +1066,7 @@ def _export_snapshot_pack(
     index_roots = build_selection_index_roots(
         content_leaf_root=content_leaf_root,
         node_version_root=node_version_root,
-        state_selection_root=state_roots.state_selection_root,
+        state_selection_root=state_roots.state_selection_root(),
         projection_root=projection_root,
     )
     # The trace layer is empty for a snapshot (no transitions); its
@@ -1079,7 +1076,7 @@ def _export_snapshot_pack(
     certificate_root, cert_body = _build_certificate(
         work_id=work_id,
         materialization_root=materialization_root,
-        selection_index_root=index_roots.selection_index_root,
+        selection_index_root=index_roots.selection_index_root(),
         n_residuals=n_residuals,
     )
     cert_dir = out / "cert"
@@ -1092,7 +1089,7 @@ def _export_snapshot_pack(
     source_bundle_root = leaf_hash("source_bundle", {"source_refs": [source_ref]})
     roots = {
         "materialization_root": materialization_root,
-        "selection_index_root": index_roots.selection_index_root,
+        "selection_index_root": index_roots.selection_index_root(),
         "certificate_root": certificate_root,
         "source_bundle_root": source_bundle_root,
     }
@@ -1147,7 +1144,7 @@ def _export_snapshot_pack(
     return SnapshotResult(
         work_id=work_id,
         out_dir=str(out),
-        pack_id=manifest.pack_id,
+        pack_id=manifest.pack_id(),
         n_rows=len(rows),
         n_addressable_leaves=n_addressable,
         n_content_leaves=len(content_leaf_hashes),

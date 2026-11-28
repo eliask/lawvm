@@ -69,16 +69,16 @@ def _projection() -> SESourceHistoryProjection:
 def _expected(projection: SESourceHistoryProjection) -> SourceAccountExpectedUniverse:
     account = projection.account
     return SourceAccountExpectedUniverse(
-        source_record_ids=tuple(item.source_record_id for item in account.records),
-        manifestation_ids=tuple(item.manifestation_id for item in account.manifestations),
-        coordinate_ids=tuple(item.coordinate_id for item in account.coordinates),
-        revision_ids=tuple(item.revision_id for item in account.revisions),
-        delta_account_ids=tuple(item.delta_account_id for item in account.delta_accounts),
+        source_record_ids=tuple(item.source_record_id() for item in account.records),
+        manifestation_ids=tuple(item.manifestation_id() for item in account.manifestations),
+        coordinate_ids=tuple(item.coordinate_id() for item in account.coordinates),
+        revision_ids=tuple(item.revision_id() for item in account.revisions),
+        delta_account_ids=tuple(item.delta_account_id() for item in account.delta_accounts),
         correction_event_ids=tuple(
             item.correction_event_id for item in account.corrections
         ),
         events=tuple(
-            SourceAccountExpectedEvent(event.account_seq, event.event_id)
+            SourceAccountExpectedEvent(event.account_seq, event.event_id())
             for event in account.events
         ),
     )
@@ -91,7 +91,7 @@ def test_real_sweden_source_path_reports_exact_second_frontend_owner_blockers() 
         projection,
         _expected(projection),
     )
-    assert account_check.valid
+    assert account_check.valid()
     assert qualification.qualified
 
     report = qualify_se_second_frontend(projection, qualification)
@@ -99,7 +99,7 @@ def test_real_sweden_source_path_reports_exact_second_frontend_owner_blockers() 
     assert report.status is SESecondFrontendQualificationStatus.BLOCKED_MISSING_OWNER
     assert not report.qualified
     assert report.source_facts.source_account_head_root == (
-        projection.account.account_head.source_account_root
+        projection.account.account_head().source_account_root
     )
     assert report.source_facts.source_account_check_status is account_check.status
     assert report.authorizes_mutation is False

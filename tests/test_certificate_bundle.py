@@ -101,6 +101,7 @@ _corpus_skip = pytest.mark.skipif(
 
 def test_experimental_checker_exports_are_retired_and_l0_l1_remain() -> None:
     import lawvm.substrate as substrate
+    import lawvm.substrate.checker as checker
 
     retired_exports = (
         "TRACE_SCHEMA_V0",
@@ -118,16 +119,12 @@ def test_experimental_checker_exports_are_retired_and_l0_l1_remain() -> None:
         "check_certificate_bundle",
     )
 
-    assert set(retired_exports).isdisjoint(substrate.__all__)
-    assert set(retired_exports).isdisjoint(substrate._LAZY_EXPORTS)
-    for name in retired_exports:
-        with pytest.raises(AttributeError):
-            getattr(substrate, name)
+    for module in (substrate, checker):
+        for name in retired_exports:
+            assert not hasattr(module, name), (module.__name__, name)
 
     for name in ("CheckLevel", "Checker", "CheckerVerdict", "check_pack"):
-        assert name in substrate.__all__
-        assert substrate._LAZY_EXPORTS[name] == "lawvm.substrate.checker"
-        assert getattr(substrate, name) is not None
+        assert getattr(checker, name).__module__ == "lawvm.substrate.checker"
 
 JsonObj = dict[str, Any]
 
@@ -3577,11 +3574,11 @@ def _install_certificate_source_inputs(monkeypatch, trees: tuple[IRNode, ...], *
             calls.append("replay")
         return bundle
 
-    def materialize(_bundle, date):
+    def materialize(_bundle, date, _cache):
         calls.append(f"materialize:{date}")
         return trees[dates.index(date)]
 
-    def materialization_stage(_bundle, date):
+    def materialization_stage(_bundle, date, _cache):
         calls.append(f"stage:{date}")
         return stage
 

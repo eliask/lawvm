@@ -22,14 +22,14 @@ class TestParseSectionSelector:
             chapter="3", section="1", subsection=None, paragraph=None,
             locator="chapter:3/section:1",
         )
-        assert p is not None and p.is_section_scope
+        assert p is not None and p.is_section_scope()
 
     def test_chapter_section_subsection(self):
         p = parse_section_selector("§3:1.2")
         assert p is not None
         assert p.locator == "chapter:3/section:1/subsection:2"
         assert p.subsection == "2"  # momentti 2
-        assert not p.is_section_scope
+        assert not p.is_section_scope()
 
     def test_flat_section(self):
         p = parse_section_selector("§7")

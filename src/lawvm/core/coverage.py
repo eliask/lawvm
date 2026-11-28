@@ -375,7 +375,6 @@ class CoverageReport:
                     "CoverageReport.gaps must not contain identical duplicate rows"
                 )
 
-    @property
     def uncovered_count(self) -> int:
         """Number of actionable gaps.
 
@@ -386,7 +385,6 @@ class CoverageReport:
             1 for g in self.gaps if g.disposition not in NON_ACTIONABLE_GAP_DISPOSITIONS
         )
 
-    @property
     def supplemental_candidates(self) -> tuple[CoverageGap, ...]:
         """Gaps that should produce supplemental operations.
 
@@ -398,7 +396,6 @@ class CoverageReport:
             g for g in self.gaps if g.disposition in ACTIONABLE_GAP_DISPOSITIONS
         )
 
-    @property
     def obligations(self) -> tuple[CoverageGap, ...]:
         """Gaps that cannot be resolved automatically.
 

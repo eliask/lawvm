@@ -1,4 +1,4 @@
-'\n\nSo the account here enumerates the COMPLETE set of\ncomparison units UP FRONT (:func:`assess_universe`): every source occurrence and every\nreference occurrence, each with a stable side-local id, classified as\nmatched / kind_mismatch / source_only / reference_only / duplicate, and each mapped to\nEXACTLY ONE terminal :class:`~lawvm.core.source_document.disposition.Disposition`. No unit is\ndropped by an overlap gate; an exception while resolving a matched cell yields a typed\n``Unresolved(CENSUS_INCOMPLETE)``, never a silent drop or a ``(0,0,0)`` — the universe stays\nTOTAL and the census sums to ``|universe|``.\n\nDOMAIN NEUTRALITY\n-----------------\nThis module carries NO jurisdiction vocabulary and imports nothing from the jurisdiction\nfrontends. It takes generic op-occurrences and a caller-supplied matched-cell resolver, and it\nemits the document-general wire (unit, dimension, claim, evidence, equivalence spec, dependency\nsignature, disposition, census). The FI-specific lowering + promotion lives in the Finland HE\ndisposition adapter (``finland/he_disposition_adapter.py``), which calls THIS.\n'
+'\n\nSo the account here enumerates the COMPLETE set of\ncomparison units UP FRONT (:func:`assess_universe`): every source occurrence and every\nreference occurrence, each with a stable side-local id, classified as\nmatched / kind_mismatch / source_only / reference_only / duplicate, and each mapped to\nEXACTLY ONE terminal :class:`~lawvm.core.source_document.disposition.Disposition`. No unit is\ndropped by an overlap gate, and the matched-cell resolver is total (it returns a typed\ndisposition, never raises for a data condition), so the universe stays TOTAL and the census sums\nto ``|universe|``.\n\nDOMAIN NEUTRALITY\n-----------------\nThis module carries NO jurisdiction vocabulary and imports nothing from the jurisdiction\nfrontends. It takes generic op-occurrences and a caller-supplied matched-cell resolver, and it\nemits the document-general wire (unit, dimension, claim, evidence, equivalence spec, dependency\nsignature, disposition, census). The FI-specific lowering + promotion lives in the Finland HE\ndisposition adapter (``finland/he_disposition_adapter.py``), which calls THIS.\n'
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -157,7 +157,7 @@ REFERENCE_ENGINE_LINEAGE_CLASSES: Final[tuple[str, ...]] = (
 
 
 # the module report as a schema-fidelity gap — the PRECISE lawvm reason survives in the
-# lawvm-native headline census (:attr:`UniverseAccount.lawvm_census`), never fabricated away.
+# lawvm-native headline census (:meth:`UniverseAccount.lawvm_census`), never fabricated away.
 _ASSESSMENT_REASON: Final[Mapping[str, str]] = {
     UnresolvedReason.WITNESS_DISAGREEMENT.value: "witness_disagreement",
     UnresolvedReason.SOURCE_AMBIGUOUS.value: "source_ambiguous",
@@ -182,7 +182,7 @@ _ASSESSMENT_REASON: Final[Mapping[str, str]] = {
 
 
 def reason_projection(reason: UnresolvedReason) -> str:
-    '\n    Lossy collapses are conserved by :func:`reason_projection_loss`:\n    the precise LawVM reason remains recoverable via the retained locator and\n    :attr:`UniverseAccount.lawvm_census`.  Projecting a lossy member without a\n    receipt is refused by :func:`assert_reason_projection_conserved`.\n    '
+    '\n    Lossy collapses are conserved by :func:`reason_projection_loss`:\n    the precise LawVM reason remains recoverable via the retained locator and\n    :meth:`UniverseAccount.lawvm_census`.  Projecting a lossy member without a\n    receipt is refused by :func:`assert_reason_projection_conserved`.\n    '
     try:
         target = _ASSESSMENT_REASON[reason.value]
     except KeyError as exc:  # pragma: no cover - closed enum, defensive
@@ -273,12 +273,13 @@ class UnitRecord:
 class UniverseAccount:
     """The TOTAL account: every unit with exactly one disposition + the two enumeration receipts.
 
-    ``source_enumeration_complete`` / ``reference_enumeration_complete`` record whether each side's
-    lowering lane ENUMERATED SUCCESSFULLY. A ``False`` (a lane that FAILED, distinct from a lane
-    that legitimately produced no occurrences) is a BLOCKING incomplete-enumeration condition: the
-    account carries a typed ``Unresolved(CENSUS_INCOMPLETE)`` sentinel unit for that side and the
-    coverage receipt marks the universe non-clean — a failed lane never yields an empty-success
-    "total" universe that looks complete (soundness hole #5).
+    ``reference_enumeration_complete`` records whether the reference lowering lane ENUMERATED
+    SUCCESSFULLY. A ``False`` (a lane that FAILED, distinct from a lane that legitimately produced
+    no occurrences) is a BLOCKING incomplete-enumeration condition: the account carries a typed
+    ``Unresolved(CENSUS_INCOMPLETE)`` sentinel unit for that side and the coverage receipt marks the
+    universe non-clean — a failed lane never yields an empty-success "total" universe that looks
+    complete (soundness hole #5). The source lane has no such state: a source lowering either
+    returns its occurrences (with typed sentinels for what it could not lower) or raises.
     """
 
     units: tuple[UnitRecord, ...]
@@ -286,10 +287,8 @@ class UniverseAccount:
     reference_occurrences: tuple[Occurrence, ...]
     source_lowering_id: str
     reference_lowering_id: str
-    source_enumeration_complete: bool = True
     reference_enumeration_complete: bool = True
 
-    @property
     def lawvm_census(self) -> dict[str, int]:
         """The lawvm-native HEADLINE census — counts keyed by :func:`census_key` (precise reasons)."""
         out: dict[str, int] = {}
@@ -298,7 +297,6 @@ class UniverseAccount:
             out[k] = (out[k] if k in out else 0) + 1
         return out
 
-    @property
     def projection_loss_receipts(self) -> tuple[ProjectionLossReceipt, ...]:
         ''
 
@@ -309,11 +307,10 @@ class UniverseAccount:
                 reasons.append(disposition.reason.value)
         return iter_reason_projection_losses(reasons)
 
-    @property
     def projection_loss_receipts_root(self) -> str:
-        """Permutation-stable root over :attr:`projection_loss_receipts`."""
+        """Permutation-stable root over :meth:`projection_loss_receipts`."""
 
-        return projection_loss_receipts_root(self.projection_loss_receipts)
+        return projection_loss_receipts_root(self.projection_loss_receipts())
 
 
 def _group_by_key(
@@ -364,7 +361,6 @@ def assess_universe(
     resolve_matched: Callable[[Occurrence, Occurrence], MatchedOutcome],
     source_lowering_id: str,
     reference_lowering_id: str,
-    source_enumeration_complete: bool = True,
     reference_enumeration_complete: bool = True,
     extra_units: Sequence[UnitRecord] = (),
 ) -> UniverseAccount:
@@ -372,10 +368,10 @@ def assess_universe(
 
     ``resolve_matched(source_occ, reference_occ)`` is the caller's matched-cell resolver (the
     only place equivalence/promotion is decided); it is invoked ONLY for a same-action matched
-    pair and is wrapped fail-closed here — any exception becomes ``Unresolved(CENSUS_INCOMPLETE)``
-    for that unit, so a resolver failure NEVER drops a unit or sinks the whole account (the
-    universe stays total). ``source_lowering_id`` / ``reference_lowering_id`` are recorded in the
-    replayable enumeration receipts.
+    pair. A resolver is total: it returns a typed disposition (e.g. ``Unresolved``) for every data
+    condition and must not raise; an exception it raises is a defect and propagates unchanged.
+    ``source_lowering_id`` / ``reference_lowering_id`` are recorded in the replayable enumeration
+    receipts.
 
     Classification (every occurrence maps to EXACTLY ONE unit):
 
@@ -387,16 +383,15 @@ def assess_universe(
                                (the source unit is missing);
       * ``duplicate``        — a within-side duplicate/contradiction occurrence (typed, never merged).
 
-    ``source_enumeration_complete`` / ``reference_enumeration_complete`` — ``False`` marks a
-    lane whose lowering FAILED (never merely empty). Each failed lane contributes a BLOCKING
-    typed ``Unresolved(CENSUS_INCOMPLETE)`` sentinel unit (``enumeration:<side>``), so a dual
-    failure yields a non-empty, visibly-incomplete universe rather than an empty-success "total"
-    (soundness hole #5).
+    ``reference_enumeration_complete`` — ``False`` marks a reference lane whose lowering FAILED
+    (never merely empty). It contributes a BLOCKING typed ``Unresolved(CENSUS_INCOMPLETE)``
+    sentinel unit (``enumeration:reference``), so a failed reference lane yields a
+    visibly-incomplete universe rather than an empty-success "total" (soundness hole #5).
 
     ``extra_units`` are caller-supplied PRE-TYPED terminal units for op/clause candidates the
     lowering DETECTED but could NOT turn into a comparable op-occurrence — an enacting-clause span
     that lowered to no op (an unsupported construction), an op whose structural target could not be
-    resolved (a targetless op), or a per-clause lowering exception. Rather than DROPPING such a
+    resolved (a targetless op). Rather than DROPPING such a
     candidate (which would silently shrink the denominator — the universal-census hole this closes),
     the caller mints it as a typed ``Unresolved`` unit and passes it here; it joins the account
     verbatim, so every detected candidate is inventoried and the census stays a TOTAL denominator.
@@ -407,42 +402,23 @@ def assess_universe(
     reference_reps, reference_dups = _group_by_key(reference)
 
     units: list[UnitRecord] = list(extra_units)
-    for side, complete in (
-        ("source", source_enumeration_complete),
-        ("reference", reference_enumeration_complete),
-    ):
-        if not complete:
-            units.append(
-                UnitRecord(
-                    unit_id=f"enumeration:{side}",
-                    classification="enumeration_incomplete",
-                    disposition=Unresolved(
-                        reason=UnresolvedReason.CENSUS_INCOMPLETE,
-                        required_action=f"reprocess_{side}_lowering",
-                    ),
-                )
+    if not reference_enumeration_complete:
+        units.append(
+            UnitRecord(
+                unit_id="enumeration:reference",
+                classification="enumeration_incomplete",
+                disposition=Unresolved(
+                    reason=UnresolvedReason.CENSUS_INCOMPLETE,
+                    required_action="reprocess_reference_lowering",
+                ),
             )
+        )
     for key in sorted(set(source_reps) | set(reference_reps)):
         s = source_reps.get(key)
         r = reference_reps.get(key)
         unit_id = f"unit:{key}"
         if s is not None and r is not None and s.action == r.action:
-            try:
-                outcome = resolve_matched(s, r)
-            except Exception as exc:  # lawvm-failloud: emits typed Unresolved(CENSUS_INCOMPLETE) below — the error becomes a production-visible disposition, never a dropped unit
-                units.append(
-                    UnitRecord(
-                        unit_id=unit_id,
-                        classification="matched",
-                        disposition=Unresolved(
-                            reason=UnresolvedReason.CENSUS_INCOMPLETE,
-                            required_action=f"reprocess:{type(exc).__name__}",
-                        ),
-                        source_occ=s,
-                        reference_occ=r,
-                    )
-                )
-                continue
+            outcome = resolve_matched(s, r)
             units.append(
                 UnitRecord(
                     unit_id=unit_id,
@@ -520,7 +496,6 @@ def assess_universe(
         reference_occurrences=tuple(reference),
         source_lowering_id=source_lowering_id,
         reference_lowering_id=reference_lowering_id,
-        source_enumeration_complete=source_enumeration_complete,
         reference_enumeration_complete=reference_enumeration_complete,
     )
 
@@ -810,16 +785,18 @@ def _coverage_receipts(account: UniverseAccount) -> list[dict[str, JsonValue]]:
     """A single totality receipt: the class tally + the per-side enumeration-completeness verdict.
 
     ``enumeration_complete`` is the AND of both lanes' completeness; ``blocking_incomplete_enumeration``
-    is its negation. A failed lowering lane (``*_enumeration_complete == False``) makes this receipt
-    BLOCKING — the universe is NOT a clean total — so a dual failure can never present as an
-    empty-success "total" that looks complete (soundness hole #5).
+    is its negation. A failed reference lane (``reference_enumeration_complete == False``) makes this
+    receipt BLOCKING — the universe is NOT a clean total — so it can never present as an
+    empty-success "total" that looks complete (soundness hole #5). ``source_enumeration_complete``
+    is always ``True``: an account exists only if the source lowering returned (a source lowering
+    failure raises instead of producing an account).
     """
     by_class: dict[str, int] = {}
     for u in account.units:
         by_class[u.classification] = (
             by_class[u.classification] if u.classification in by_class else 0
         ) + 1
-    complete = account.source_enumeration_complete and account.reference_enumeration_complete
+    complete = account.reference_enumeration_complete
     return [
         {
             "receipt_kind": "universe_totality",
@@ -827,7 +804,7 @@ def _coverage_receipts(account: UniverseAccount) -> list[dict[str, JsonValue]]:
             "source_occurrence_count": len(account.source_occurrences),
             "reference_occurrence_count": len(account.reference_occurrences),
             "units_by_classification": dict(sorted(by_class.items())),
-            "source_enumeration_complete": account.source_enumeration_complete,
+            "source_enumeration_complete": True,
             "reference_enumeration_complete": account.reference_enumeration_complete,
             "enumeration_complete": complete,
             "blocking_incomplete_enumeration": not complete,

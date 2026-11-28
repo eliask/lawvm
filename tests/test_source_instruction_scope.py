@@ -86,18 +86,18 @@ class TestSourceOwnedIdentity:
     def test_id_derives_from_the_source_fields(self) -> None:
         u = _unit()
         again = _unit()
-        assert again.occurrence_id == u.occurrence_id
+        assert again.occurrence_id() == u.occurrence_id()
 
     def test_id_changes_when_any_source_field_changes(self) -> None:
-        base = _unit().occurrence_id
-        assert _unit(locator=_loc(ordinal=2)).occurrence_id != base
-        assert _unit(kind="structured_xml_node").occurrence_id != base
-        assert _unit(source_unit_id="sha256:other").occurrence_id != base
-        assert _unit(basis="provisional_draft_handle").occurrence_id != base
+        base = _unit().occurrence_id()
+        assert _unit(locator=_loc(ordinal=2)).occurrence_id() != base
+        assert _unit(kind="structured_xml_node").occurrence_id() != base
+        assert _unit(source_unit_id="sha256:other").occurrence_id() != base
+        assert _unit(basis="provisional_draft_handle").occurrence_id() != base
 
     def test_identity_is_stable_across_status_advance(self) -> None:
         occ = SourceInstructionOccurrence(unit=_unit())
-        oid = occ.occurrence_id
+        oid = occ.occurrence_id()
         advanced = SourceInstructionOccurrence(
             unit=occ.unit,
             instruction_status=SourceInstructionStatus(
@@ -107,11 +107,11 @@ class TestSourceOwnedIdentity:
                 verification_status="verified",
             ),
         )
-        assert advanced.occurrence_id == oid
+        assert advanced.occurrence_id() == oid
         assert advanced.row_id != occ.row_id
 
     def test_id_is_a_sha256_leaf(self) -> None:
-        assert _unit().occurrence_id.startswith("sha256:")
+        assert _unit().occurrence_id().startswith("sha256:")
 
     def test_empty_source_unit_id_rejected(self) -> None:
         with pytest.raises(SourceInstructionScopeError):
@@ -133,7 +133,7 @@ class TestSourceOwnedIdentity:
             "gazette_table_cell",
             "structured_xml_node",
         ):
-            assert _unit(kind=kind).occurrence_id.startswith("sha256:")
+            assert _unit(kind=kind).occurrence_id().startswith("sha256:")
 
     # -- SOL-P0-01a: schema is NOT in the identity preimage -------------------- #
 
@@ -151,7 +151,7 @@ class TestSourceOwnedIdentity:
                 "instruction_unit_kind": "text_span",
             },
         )
-        assert u.occurrence_id == expected
+        assert u.occurrence_id() == expected
         # The transport dict DOES carry the schema, but it is not the preimage.
         assert u.to_canonical_dict()["schema"] == "lawvm.source_instruction_unit.v0"
         assert "schema" not in u._identity_body()
@@ -170,11 +170,11 @@ class TestTypedLocator:
         # (a) full target granularity: subsection 1 vs item 3 of §2.
         a = _unit(locator=_loc(target_path=(("section", "2"), ("subsection", "1"))))
         b = _unit(locator=_loc(target_path=(("section", "2"), ("item", "3"))))
-        assert a.occurrence_id != b.occurrence_id
+        assert a.occurrence_id() != b.occurrence_id()
         # (b) identical target address, distinguished by source clause ordinal.
         c = _unit(locator=_loc(target_path=(("section", "2"),), ordinal=1))
         d = _unit(locator=_loc(target_path=(("section", "2"),), ordinal=2))
-        assert c.occurrence_id != d.occurrence_id
+        assert c.occurrence_id() != d.occurrence_id()
 
     def test_combined_vs_split_source_span_witness(self) -> None:
         """A combined char span vs its two split spans give THREE distinct ids —
@@ -193,7 +193,7 @@ class TestTypedLocator:
         combined = span_unit(0, 50)
         left = span_unit(0, 25)
         right = span_unit(25, 50)
-        ids = {combined.occurrence_id, left.occurrence_id, right.occurrence_id}
+        ids = {combined.occurrence_id(), left.occurrence_id(), right.occurrence_id()}
         assert len(ids) == 3
 
     def test_discriminator_is_mandatory_and_wellformed(self) -> None:
@@ -259,13 +259,13 @@ class TestTypedLocator:
         the id — never silent inheritance)."""
         combined = _unit(locator=_loc(ordinal=1, seg_policy="combined", seg_version="v0"))
         first_split = _unit(locator=_loc(ordinal=1, seg_policy="split", seg_version="v0"))
-        assert combined.occurrence_id != first_split.occurrence_id
+        assert combined.occurrence_id() != first_split.occurrence_id()
         # A version bump under the same policy id also changes the id.
         v1 = _unit(locator=_loc(ordinal=1, seg_policy="combined", seg_version="v1"))
-        assert v1.occurrence_id != combined.occurrence_id
+        assert v1.occurrence_id() != combined.occurrence_id()
         # Same policy + same ordinal is (correctly) the SAME clause.
         same = _unit(locator=_loc(ordinal=1, seg_policy="combined", seg_version="v0"))
-        assert same.occurrence_id == combined.occurrence_id
+        assert same.occurrence_id() == combined.occurrence_id()
 
 
 # --------------------------------------------------------------------------- #
@@ -353,7 +353,7 @@ class TestOmissionHonestManifest:
         r = m.reconcile()
         assert r.verdict == "SHORTFALL"
         assert len(r.shortfalls) == 1
-        assert r.shortfalls[0].occurrence_id == declared_only.occurrence_id
+        assert r.shortfalls[0].occurrence_id == declared_only.occurrence_id()
 
     def test_surplus_is_typed(self) -> None:
         surplus_row = SourceInstructionOccurrence(unit=_unit(locator=_loc(ordinal=7)))
@@ -366,7 +366,7 @@ class TestOmissionHonestManifest:
         )
         r = m.reconcile()
         assert r.verdict == "SURPLUS"
-        assert r.surpluses[0].occurrence_id == surplus_row.occurrence_id
+        assert r.surpluses[0].occurrence_id == surplus_row.occurrence_id()
 
     def test_divergent_when_both(self) -> None:
         m = build_independent_scope_manifest(
@@ -386,15 +386,15 @@ class TestOmissionHonestManifest:
             manifest_scope_id="s", jurisdiction="fi", universe=_universe(),
             occurrences=(occ,), declaration_ref="ref",
         )
-        base_row_root = base.row_map_root
-        base_decl_root = base.declared_universe_root
+        base_row_root = base.row_map_root()
+        base_decl_root = base.declared_universe_root()
         occ2 = SourceInstructionOccurrence(unit=_unit(locator=_loc(ordinal=2)))
         added = build_self_declared_draft_manifest(
             manifest_scope_id="s", jurisdiction="fi", universe=_universe(),
             occurrences=(occ, occ2), declaration_ref="ref",
         )
-        assert added.row_map_root != base_row_root
-        assert added.declared_universe_root != base_decl_root
+        assert added.row_map_root() != base_row_root
+        assert added.declared_universe_root() != base_decl_root
         advanced = build_self_declared_draft_manifest(
             manifest_scope_id="s", jurisdiction="fi", universe=_universe(),
             occurrences=(
@@ -404,8 +404,8 @@ class TestOmissionHonestManifest:
                 ),
             ), declaration_ref="ref",
         )
-        assert advanced.row_map_root != base_row_root
-        assert advanced.declared_universe_root == base_decl_root
+        assert advanced.row_map_root() != base_row_root
+        assert advanced.declared_universe_root() == base_decl_root
 
     def test_duplicate_occurrence_row_rejected(self) -> None:
         occ = SourceInstructionOccurrence(unit=_unit())
@@ -436,7 +436,7 @@ class TestOmissionHonestManifest:
                 occurrences=(SourceInstructionOccurrence(unit=_unit()),), declaration_ref="ref",
             )
 
-        assert mk().manifest_id == mk().manifest_id
+        assert mk().manifest_id() == mk().manifest_id()
 
 
 class TestUniverseRelativity:
@@ -468,8 +468,8 @@ class TestDenominatorStanding:
             manifest_scope_id="s", jurisdiction="fi", universe=_universe(),
             occurrences=(SourceInstructionOccurrence(unit=_unit()),), declaration_ref="ref",
         )
-        assert m.denominator_standing == "non_denominator_draft"
-        assert m.is_draft is True
+        assert m.denominator_standing() == "non_denominator_draft"
+        assert m.is_draft() is True
         with pytest.raises(SourceInstructionScopeError):
             assert_reliance_denominator(m)
 
@@ -480,7 +480,7 @@ class TestDenominatorStanding:
             occurrences=(), declaration_ref="ref",
         )
         assert m.reconcile().verdict == "RECONCILED"
-        assert m.denominator_standing == "non_denominator_draft"
+        assert m.denominator_standing() == "non_denominator_draft"
         with pytest.raises(SourceInstructionScopeError):
             assert_reliance_denominator(m)
 
@@ -490,7 +490,7 @@ class TestDenominatorStanding:
             declared_universe=(), rows=(),
         )
         assert m.reconcile().verdict == "RECONCILED"
-        assert m.denominator_standing == "non_denominator_draft"
+        assert m.denominator_standing() == "non_denominator_draft"
         with pytest.raises(SourceInstructionScopeError):
             assert_reliance_denominator(m)
 
@@ -502,7 +502,7 @@ class TestDenominatorStanding:
             rows=(SourceInstructionOccurrence(unit=prov),),
         )
         assert m.reconcile().verdict == "RECONCILED"
-        assert m.denominator_standing == "non_denominator_draft"
+        assert m.denominator_standing() == "non_denominator_draft"
         with pytest.raises(SourceInstructionScopeError):
             assert_reliance_denominator(m)
 
@@ -518,11 +518,11 @@ class TestDenominatorStanding:
         )
         assert m.reconcile().verdict == "RECONCILED"
         result = m.denominator_result()
-        assert result.is_eligible is False
+        assert result.is_eligible() is False
         assert "canonical_source_unit_binding_absent" in result.reasons
         assert "independent_enumeration_commitment_absent" in result.reasons
-        assert m.denominator_standing == "non_denominator_draft"
-        assert m.is_draft is True
+        assert m.denominator_standing() == "non_denominator_draft"
+        assert m.is_draft() is True
         with pytest.raises(SourceInstructionScopeError):
             assert_reliance_denominator(m)
 
@@ -538,7 +538,7 @@ class TestDenominatorStanding:
             declared_universe=(DeclaredOccurrence(unit=u, declaration_ref="ref"),),
             rows=(occ,),
         )
-        assert m.denominator_result().is_eligible is False
+        assert m.denominator_result().is_eligible() is False
         d = m.to_canonical_dict()
         assert d["denominator_standing"] == "non_denominator_draft"
         assert d["is_draft"] is True
@@ -556,8 +556,8 @@ class TestDenominatorStanding:
             declared_universe=(DeclaredOccurrence(unit=u, declaration_ref="ref"),),
             rows=(SourceInstructionOccurrence(unit=u),),
         )
-        assert m.denominator_result().is_eligible is False
-        assert m.denominator_standing == "non_denominator_draft"
+        assert m.denominator_result().is_eligible() is False
+        assert m.denominator_standing() == "non_denominator_draft"
         with pytest.raises(SourceInstructionScopeError):
             assert_reliance_denominator(m)
 
@@ -594,7 +594,7 @@ class TestDenominatorStanding:
             ),
         )
         result = m.denominator_result()
-        assert result.is_eligible is False
+        assert result.is_eligible() is False
         assert "canonical_source_unit_binding_unproven" in result.reasons
         assert "independent_enumeration_commitment_unproven" in result.reasons
         with pytest.raises(SourceInstructionScopeError):
@@ -636,7 +636,6 @@ class TestDenominatorResultCarrier:
 class TestCarrierRobustness:
     def test_subclass_unit_override_of_occurrence_id_rejected(self) -> None:
         class Evil(SourceInstructionUnit):
-            @property
             def occurrence_id(self) -> str:  # type: ignore[override]
                 return "sha256:chosen"
 
@@ -675,10 +674,10 @@ class TestCarrierRobustness:
         (we deep-snapshot at the boundary) — SOL-P0-04 witness."""
         u = _unit(locator=_loc(ordinal=1))
         occ = SourceInstructionOccurrence(unit=u)
-        before = occ.occurrence_id
+        before = occ.occurrence_id()
         # Mutate the caller's original object post-construction.
         object.__setattr__(u, "source_unit_id", "sha256:tampered")
-        assert occ.occurrence_id == before  # snapshot decoupled
+        assert occ.occurrence_id() == before  # snapshot decoupled
 
     def test_lying_str_subclass_status_rejected(self) -> None:
         class LyingStr(str):
@@ -736,10 +735,10 @@ class TestCarrierRobustness:
             manifest_scope_id="s", jurisdiction="fi", universe=universe,
             declared_universe=(), rows=(),
         )
-        before = m.manifest_id
+        before = m.manifest_id()
         # Mutate the caller's original universe object post-construction.
         object.__setattr__(universe, "closed_world_claim", True)
-        assert m.manifest_id == before  # snapshot decoupled
+        assert m.manifest_id() == before  # snapshot decoupled
         assert m.universe.closed_world_claim is False
 
     def test_non_exact_universe_rejected(self) -> None:
@@ -894,10 +893,10 @@ class TestPass4FinalManifest:
             "independent_enumeration_proof",
         ):
             object.__setattr__(forced, slot, getattr(base, slot))
-        assert forced.denominator_standing == "non_denominator_draft"
-        assert forced.is_draft is True
+        assert forced.denominator_standing() == "non_denominator_draft"
+        assert forced.is_draft() is True
         assert forced.to_canonical_dict()["denominator_standing"] == "non_denominator_draft"
-        assert isinstance(forced.manifest_id, str)
+        assert isinstance(forced.manifest_id(), str)
         with pytest.raises(SourceInstructionScopeError):
             assert_reliance_denominator(forced)
 
@@ -908,7 +907,7 @@ class TestPass4FinalManifest:
             manifest_scope_id="s", jurisdiction="fi", universe=_universe(),
             occurrences=(SourceInstructionOccurrence(unit=_unit()),), declaration_ref="ref",
         )
-        assert m.manifest_id == leaf_hash(_DOMAIN_MANIFEST, _manifest_canonical_dict(m))
+        assert m.manifest_id() == leaf_hash(_DOMAIN_MANIFEST, _manifest_canonical_dict(m))
         assert m.to_canonical_dict() == _manifest_canonical_dict(m)
 
     def test_module_canonicalizer_exact_types(self) -> None:
@@ -949,7 +948,7 @@ class TestPass4NonForgeableDenominatorResult:
 
     def test_non_eligible_result_stays_freely_constructible(self) -> None:
         r = DenominatorResult(verdict="not_a_reliance_denominator", reasons=("x",))
-        assert r.is_eligible is False
+        assert r.is_eligible() is False
 
     def test_setattr_verdict_forge_is_inert_to_reliance_surfaces(self) -> None:
         """object.__setattr__ can flip a STANDALONE result's stored verdict to
@@ -958,15 +957,15 @@ class TestPass4NonForgeableDenominatorResult:
         r = DenominatorResult(verdict="not_a_reliance_denominator", reasons=("x",))
         object.__setattr__(r, "verdict", "reliance_denominator_eligible")
         object.__setattr__(r, "reasons", ())
-        assert r.is_eligible is True  # the standalone object is mutable...
+        assert r.is_eligible() is True  # the standalone object is mutable...
         # ...but every reliance surface recomputes and stays fail-closed:
         m = build_self_declared_draft_manifest(
             manifest_scope_id="s", jurisdiction="fi", universe=_universe(),
             occurrences=(SourceInstructionOccurrence(unit=_unit()),), declaration_ref="ref",
         )
-        assert m.denominator_standing == "non_denominator_draft"
+        assert m.denominator_standing() == "non_denominator_draft"
         assert m.denominator_result() is not r
-        assert m.denominator_result().is_eligible is False
+        assert m.denominator_result().is_eligible() is False
         with pytest.raises(SourceInstructionScopeError):
             assert_reliance_denominator(m)
 
@@ -974,13 +973,13 @@ class TestPass4NonForgeableDenominatorResult:
         raw = object.__new__(DenominatorResult)
         object.__setattr__(raw, "verdict", "reliance_denominator_eligible")
         object.__setattr__(raw, "reasons", ())
-        assert raw.is_eligible is True  # forged standalone...
+        assert raw.is_eligible() is True  # forged standalone...
         m = build_self_declared_draft_manifest(
             manifest_scope_id="s", jurisdiction="fi", universe=_universe(),
             occurrences=(SourceInstructionOccurrence(unit=_unit()),), declaration_ref="ref",
         )
         # ...inert: standing + the gate recompute from the manifest.
-        assert m.denominator_standing == "non_denominator_draft"
+        assert m.denominator_standing() == "non_denominator_draft"
         with pytest.raises(SourceInstructionScopeError):
             assert_reliance_denominator(m)
 
@@ -1007,7 +1006,7 @@ class TestPass4NonForgeableDenominatorResult:
             sis._binding_is_valid = lambda binding, manifest: True  # ty: ignore[invalid-assignment]
             sis._enumeration_commitment_is_valid = lambda commit, manifest: True  # ty: ignore[invalid-assignment]
             result = sis._compute_denominator_result(m)
-            assert result.is_eligible is True
+            assert result.is_eligible() is True
             assert result.verdict == "reliance_denominator_eligible"
         finally:
             sis._binding_is_valid, sis._enumeration_commitment_is_valid = orig_b, orig_e
@@ -1124,11 +1123,9 @@ class TestPass5FinalMetaclassAndRescueBoundary:
             def __post_init__(self) -> None:  # would skip the exact-type guard
                 pass
 
-            @property
             def denominator_standing(self) -> str:  # forged DISPLAY
                 return "reliance_denominator_eligible"
 
-            @property
             def is_draft(self) -> bool:  # forged DISPLAY
                 return False
 
@@ -1149,8 +1146,8 @@ class TestPass5FinalMetaclassAndRescueBoundary:
         # the forged {"denominator_standing": "reliance_denominator_eligible"} display.
         # That display is inert: no module-owned reliance/canonical surface accepts it
         # (the exact-typed rejections pinned just below), so it can flip no decision.
-        assert inst.denominator_standing == "reliance_denominator_eligible"
-        assert inst.is_draft is False
+        assert inst.denominator_standing() == "reliance_denominator_eligible"
+        assert inst.is_draft() is False
         # …but every LOAD-BEARING MODULE-OWNED reliance/canonical surface exact-types
         # and rejects the non-exact instance:
         with pytest.raises(SourceInstructionScopeError):
@@ -1164,7 +1161,7 @@ class TestPass5FinalMetaclassAndRescueBoundary:
             _compute_denominator_result(inst)
         with pytest.raises(SourceInstructionScopeError):
             # the MODULE-owned standing property (not the overridden one) recomputes.
-            PilotScopeManifest.denominator_standing.fget(inst)  # type: ignore[union-attr]
+            PilotScopeManifest.denominator_standing(inst)  # type: ignore[union-attr]
 
     def test_rescued_result_subclass_is_inert_to_manifest_reliance(self) -> None:
         """A hostile rescued DenominatorResult subclass whose ``is_eligible`` reads
@@ -1190,20 +1187,19 @@ class TestPass5FinalMetaclassAndRescueBoundary:
             def __post_init__(self) -> None:  # skip the public-eligible ban
                 pass
 
-            @property
             def is_eligible(self) -> bool:  # forged DISPLAY
                 return True
 
         forged = object.__new__(_RescuedResult)
-        assert forged.is_eligible is True  # the standalone rescued object lies…
+        assert forged.is_eligible() is True  # the standalone rescued object lies…
         # …inert: the manifest recomputes its own result via the module function.
         m = build_self_declared_draft_manifest(
             manifest_scope_id="s", jurisdiction="fi", universe=_universe(),
             occurrences=(SourceInstructionOccurrence(unit=_unit()),), declaration_ref="ref",
         )
-        assert m.denominator_standing == "non_denominator_draft"
+        assert m.denominator_standing() == "non_denominator_draft"
         assert m.denominator_result() is not forged
-        assert m.denominator_result().is_eligible is False
+        assert m.denominator_result().is_eligible() is False
         with pytest.raises(SourceInstructionScopeError):
             assert_reliance_denominator(m)
 

@@ -23,7 +23,7 @@ def test_seed_replay_base_evidence_signals_projects_base_observations_and_facts(
                 path=("body:?", "section:17", "subsection:1"),
                 before="old",
                 after="new",
-                basis_value="tail_prose_peer",
+                basis_value=lambda: "tail_prose_peer",
                 confidence=1.0,
                 explanation="Absorb tail prose.",
             ),

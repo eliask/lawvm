@@ -296,7 +296,7 @@ def census_untouched_sv_units(
                 correction_kind=kind,
                 raw_witness_hash=comparison.raw_hash,
                 corrected_text_hash=_text_hash(comparison.consolidated_text),
-                correction_event_id=(event.correction_event_id if event is not None else ""),
+                correction_event_id=(event.correction_event_id() if event is not None else ""),
                 reason=(
                     comparison.correction_reason.strip()
                     or ("untouched source differs from consolidation" if disposition is SvSourceUnitDisposition.UNTOUCHED_DIFFERENCE else disposition.value)

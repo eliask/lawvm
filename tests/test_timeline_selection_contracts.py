@@ -324,7 +324,7 @@ def test_version_selection_result_carries_equal_rank_conflict_witness() -> None:
     )
 
     assert result.version is None
-    assert result.is_ambiguous
+    assert result.is_ambiguous()
     assert result.precedence_conflicts == (conflict,)
 
 
@@ -407,8 +407,8 @@ def test_active_selection_withholds_cross_source_same_moment_in_any_input_order(
         assert len(result.precedence_conflicts) == 1
         conflict = result.precedence_conflicts[0]
         assert conflict.conflict_kind == "cross_source_same_moment"
-        assert conflict.source_statutes == ("2023/10", "2023/11")
-        assert conflict.operation_sequences == (2, 4)
+        assert conflict.source_statutes() == ("2023/10", "2023/11")
+        assert conflict.operation_sequences() == (2, 4)
 
 
 def test_pit_phase_order_evaluator_reproduces_cross_source_conflict() -> None:
@@ -440,7 +440,7 @@ def test_pit_phase_order_evaluator_reproduces_cross_source_conflict() -> None:
 
     assert isinstance(evaluation, TimelinePitPhaseOrderEvaluation)
     assert evaluation.policy_id == TimelineHistoryOrderPolicy().policy_id
-    assert evaluation.is_withheld is True
+    assert evaluation.is_withheld() is True
     assert evaluation.outcome == TimelineOccurrenceCompetitionOutcome.WITHHELD_CONFLICT
     assert len(evaluation.conflicts) == 1
     assert evaluation.conflicts[0].conflict_kind == "cross_source_same_moment"
@@ -459,7 +459,7 @@ def test_pit_phase_order_evaluator_empty_for_non_competing_candidates() -> None:
 
     evaluation = evaluate_pit_phase_order(address, candidates)
 
-    assert evaluation.is_withheld is False
+    assert evaluation.is_withheld() is False
     assert evaluation.conflicts == ()
     assert evaluation.outcome == TimelineOccurrenceCompetitionOutcome.NOT_COMPETING
 
@@ -488,7 +488,7 @@ def test_pit_phase_order_evaluator_state_equivalent_same_source_repeat() -> None
 
     evaluation = evaluate_pit_phase_order(address, candidates)
 
-    assert evaluation.is_withheld is False
+    assert evaluation.is_withheld() is False
     assert evaluation.conflicts == ()
     assert (
         evaluation.outcome
@@ -951,7 +951,7 @@ def test_compile_phase_order_evaluator_withholds_on_non_unique_producer() -> Non
 
     assert isinstance(evaluation, TimelineCompilePhaseOrderEvaluation)
     assert evaluation.policy_id == TimelineHistoryOrderPolicy().policy_id
-    assert evaluation.is_withheld is True
+    assert evaluation.is_withheld() is True
     assert evaluation.cited_count == 0
     assert evaluation.competing_writer_count == 0
 
@@ -962,7 +962,7 @@ def test_compile_phase_order_evaluator_withholds_on_competing_writer() -> None:
         competing_writer_count=1,
     )
 
-    assert evaluation.is_withheld is True
+    assert evaluation.is_withheld() is True
 
 
 def test_compile_phase_order_evaluator_admits_unique_uncontested_producer() -> None:
@@ -971,7 +971,7 @@ def test_compile_phase_order_evaluator_admits_unique_uncontested_producer() -> N
         competing_writer_count=0,
     )
 
-    assert evaluation.is_withheld is False
+    assert evaluation.is_withheld() is False
 
 
 def test_compile_phase_order_evaluator_is_the_live_decision_path_in_compile_timelines() -> None:
@@ -1238,7 +1238,7 @@ def test_missing_materialization_base_identity_is_an_observation() -> None:
     finding = timeline_issue_to_finding(issue)
 
     assert issue.blocking is False
-    assert issue.strict_disposition == "record"
+    assert issue.strict_disposition() == "record"
     assert issue.rule_id == "timeline.missing_materialization_base_identity"
     assert finding.kind == "TIME.MATERIALIZATION_BASE_IDENTITY_MISSING"
     assert finding.role == "observation"
@@ -1438,7 +1438,7 @@ def test_temporal_event_account_owns_resolution_and_source_stamp_comparison() ->
     account = _temporal_account((op,), events)
     row = account.operation_rows[0]
 
-    assert row.selected_event_ids == (
+    assert row.selected_event_ids() == (
         "exact-commence",
         "group-expiry",
         "territory",
@@ -1844,7 +1844,7 @@ def test_temporal_same_kind_conflict_is_deterministic_and_never_standalone(
     issue = forward.selection_diagnostics[0]
 
     assert forward.selection_diagnostics == reverse.selection_diagnostics
-    assert row.selected_event_ids == ()
+    assert row.selected_event_ids() == ()
     assert row.claimed_event_ids == ("a-event", "z-event")
     assert row.invalid_event_ids == ("a-event", "z-event")
     assert row.superseded_event_ids == ()
@@ -1915,7 +1915,7 @@ def test_cross_kind_temporal_authority_conflict_is_withheld(
     )
 
     row = account.operation_rows[0]
-    assert row.selected_event_ids == ()
+    assert row.selected_event_ids() == ()
     assert row.invalid_event_ids == ("first", "second")
     assert row.conflicting_fields == (authority_field,)
     assert row.conflicting_kinds == tuple(
@@ -1982,7 +1982,7 @@ def test_exact_supersession_displaces_grouped_authority_family(
     )
 
     row = account.operation_rows[0]
-    assert row.selected_event_ids == ("exact",)
+    assert row.selected_event_ids() == ("exact",)
     assert row.invalid_event_ids == ()
     assert row.superseded_event_ids == ("grouped",)
     assert len(row.supersessions) == 1
@@ -2007,9 +2007,9 @@ def test_group_conflict_disposition_is_per_operation() -> None:
     account = _temporal_account((first, second), (broad, first_only))
     rows = {row.operation.op_id: row for row in account.operation_rows}
 
-    assert rows["first"].selected_event_ids == ()
+    assert rows["first"].selected_event_ids() == ()
     assert rows["first"].invalid_event_ids == ("broad", "first-only")
-    assert rows["second"].selected_event_ids == ("broad",)
+    assert rows["second"].selected_event_ids() == ("broad",)
     assert rows["second"].invalid_event_ids == ()
     assert account.selected_event_ids == ("broad",)
     assert account.invalid_event_ids == ()
@@ -2034,7 +2034,7 @@ def test_temporal_conflict_and_supersession_do_not_leak_group_events() -> None:
         ),
     )
     conflict_row = conflicting.operation_rows[0]
-    assert conflict_row.selected_event_ids == ("commence",)
+    assert conflict_row.selected_event_ids() == ("commence",)
     assert conflict_row.resolution.effective == "2019-01-01"
     assert conflict_row.resolution.expires == ""
     assert conflicting.standalone_events == ()
@@ -2063,7 +2063,7 @@ def test_temporal_conflict_and_supersession_do_not_leak_group_events() -> None:
         ),
     )
     superseded_row = superseded.operation_rows[0]
-    assert superseded_row.selected_event_ids == ("commence", "exact-expiry")
+    assert superseded_row.selected_event_ids() == ("commence", "exact-expiry")
     assert superseded_row.resolution.expires == "2021-01-01"
     assert superseded.standalone_events == ()
 
@@ -2107,7 +2107,7 @@ def test_explicit_grouped_standalone_event_is_not_inferred_from_match_failure() 
             invalid_exact,
         ),
     )
-    assert account.operation_rows[0].selected_event_ids == ("group-default",)
+    assert account.operation_rows[0].selected_event_ids() == ("group-default",)
     assert account.operation_rows[0].resolution.effective == "2020-01-01"
     assert account.invalid_event_ids == ("wrong-scope",)
     assert account.standalone_events == ()
@@ -2187,7 +2187,7 @@ def test_unsuperseded_exact_group_date_and_input_permutations_are_owned() -> Non
             sorted(
                 (
                     row.operation.op_id,
-                    row.selected_event_ids,
+                    row.selected_event_ids(),
                     row.resolution.effective,
                 )
                 for row in account.operation_rows
@@ -2217,7 +2217,7 @@ def test_unsuperseded_exact_group_date_and_input_permutations_are_owned() -> Non
             ),
         ),
     )
-    assert unsuperseded.operation_rows[0].selected_event_ids == ()
+    assert unsuperseded.operation_rows[0].selected_event_ids() == ()
     assert unsuperseded.selection_diagnostics[0].kind == (
         "temporal_operation_selector_conflict"
     )
@@ -2254,7 +2254,7 @@ def test_compatible_selected_event_order_and_applicability_are_canonical() -> No
 
     signatures = {
         (
-            account.operation_rows[0].selected_event_ids,
+            account.operation_rows[0].selected_event_ids(),
             account.operation_rows[0].resolution.applicability,
         )
         for event_order in permutations(events)

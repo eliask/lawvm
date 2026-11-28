@@ -212,7 +212,7 @@ class VtsSourceDiagnostic:
         }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class VtsRepealPartition(PartitionResult[AmendmentOp]):
     """Conserving carrier for voimaantulosäännös repeal extraction (Filter conservation audit).
 
@@ -1161,7 +1161,7 @@ def extract_voimaantulo_repeals(
         skipped_targets_out.extend(partition.skipped_targets)
     if source_diagnostics_out is not None:
         source_diagnostics_out.extend(partition.source_diagnostics)
-    return list(partition.accepted)
+    return list(partition.accepted())
 
 
 def extract_voimaantulo_repeals_partition(

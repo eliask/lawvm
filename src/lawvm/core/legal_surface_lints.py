@@ -84,7 +84,6 @@ class SurfaceLintPassRegistry:
 
     passes: tuple[SurfaceLintPass, ...]
 
-    @property
     def pass_count(self) -> int:
         """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.passes)

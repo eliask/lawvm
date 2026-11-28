@@ -72,7 +72,7 @@ def _fixture():
         ContextKind.ARTIFACT,
         (
             ContextBinding("subject_root", _root("subject")),
-            ContextBinding("claim_surface_manifest_root", manifest.manifest_root),
+            ContextBinding("claim_surface_manifest_root", manifest.manifest_root()),
             ContextBinding("public_schema_registry_root", registry.registry_root),
             ContextBinding("public_schema_descriptor_root", descriptor.descriptor_root),
         ),
@@ -86,12 +86,12 @@ def _fixture():
         policy_id="lawvm.test.schema-ratification-policy:v1",
         trusted_evaluators=(evaluator,),
         rule_set_root=_root("rules"),
-        claim_surface_manifest_root=manifest.manifest_root,
+        claim_surface_manifest_root=manifest.manifest_root(),
     )
     rule = PublicClaimRule(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=manifest.claims[0].claim_id,
-        claim_body_hash=manifest.claims[0].claim_body_hash,
+        claim_body_hash=manifest.claims[0].claim_body_hash(),
         required_atoms=(AtomicClaimKind.ARTIFACT_INTEGRITY,),
         required_context_bindings=("public_schema_descriptor_root",),
     )
@@ -102,7 +102,7 @@ def _fixture():
     )
     evaluation = evaluate_claim(manifest, context, policy, rule, (result,))
     report = PublicClaimEvaluationReport(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         context_id=context.context_id,
         policy_root=policy.policy_root,
         rows=(evaluation,),
@@ -155,8 +155,8 @@ def test_omit_owner_ratification_keeps_blocked_frontier() -> None:
     )
 
     assert qualification.status is PublicSchemaQualificationStatus.BLOCKED_OWNER_FRONTIER
-    assert qualification.qualified is False
-    assert qualification.schema_freeze is False
+    assert qualification.qualified() is False
+    assert qualification.schema_freeze() is False
     assert qualification.has_code(SurfaceResidualCode.SCHEMA_OWNER_RATIFICATION_MISSING)
     assert qualification.authorizes_mutation is False
     assert qualification.replay_authorized is False
@@ -176,8 +176,8 @@ def test_landed_projection_owner_ratifies_boundary() -> None:
 
     # Caller-built ratification is candidate-consistent only — not a freeze.
     assert qualification.status is PublicSchemaQualificationStatus.CANDIDATE_CONSISTENT
-    assert qualification.qualified is False
-    assert qualification.schema_freeze is False
+    assert qualification.qualified() is False
+    assert qualification.schema_freeze() is False
     assert qualification.ratification_root == ratification.ratification_root
     assert qualification.residuals == ()
     assert qualification.authorizes_mutation is False
@@ -203,8 +203,8 @@ def test_landed_projection_owner_ratifies_boundary() -> None:
         expected_consumer_census=descriptor.consumers,
     )
     assert admitted.status is PublicSchemaQualificationStatus.OWNER_RATIFIED
-    assert admitted.qualified is True
-    assert admitted.schema_freeze is True
+    assert admitted.qualified() is True
+    assert admitted.schema_freeze() is True
     assert admitted.ratification_root != ratification.ratification_root
 
 
@@ -248,8 +248,8 @@ def test_wrong_consumer_census_blocks_ratification() -> None:
     )
 
     assert qualification.status is PublicSchemaQualificationStatus.BLOCKED_OWNER_FRONTIER
-    assert qualification.qualified is False
-    assert qualification.schema_freeze is False
+    assert qualification.qualified() is False
+    assert qualification.schema_freeze() is False
     assert qualification.has_code(SurfaceResidualCode.SCHEMA_CONSUMER_CENSUS_MISMATCH)
 
 

@@ -2,56 +2,78 @@
 """Manual semantic-profile cache census (PY-320).
 
 Scans ``src/lawvm/core`` and ``src/lawvm/substrate`` for manual (non-decorator)
-caches: module-global ``*_cache`` / ``_CACHE`` dicts, instance ``*_cache`` fields,
-function-local ``*_cache`` dicts, and known service types (``StateHeadCache``).
+caches, found by name: module-global and function-local ``*_cache`` / ``*_memo``
+bindings (any case) of a mutable container, and owner classes (one site per
+class) named ``*Cache`` / ``*Memo`` or holding a cache-named field or ``self``
+attribute.  A differently named cache is not detected.
 
-Shrink-only bank: **module globals** are always bankable (must stay registered).
-Lifecycle-owned instance/local/known_type hits may be **elevated** into the same
-``banked_sites`` list with ``site_notes`` (named invalidation / owner). Locals
-without an explicit ``.clear``/``.pop`` default to ``call_scope_drop``. Request/
-bundle bags expose ``clear_*`` seams. Observation residual target is **0**.
-Evidence only — does not authorize replay or claim every hit is a defect. Does
-not replace the decorator curtain (``inventory_semantic_decorator_caches.py``).
+Two categorical forms are allowed and not counted (PY-320):
+
+- ``LOCAL_MEMO``: a function-local ``{}``/``dict()`` memo that never escapes
+  its call (not returned, aliased, stored to an attribute, container or
+  global, captured by a closure used other than by direct call, or passed to
+  or through any call but a bare lowercase function name, or into a result
+  stored to an attribute, container or global);
+- ``PY320_SERVICE``: a non-frozen ``@dataclass(slots=True, eq=False)`` or
+  ``__slots__`` owner class with a ``clear()`` that resets every cache
+  attribute, no equality/hash/codec surface, whose instances are never a
+  frozen-dataclass field or a module-scope binding.
+
+Every other hit — module globals, cache fields on frozen carriers, escaping
+locals, non-conforming owners — fails the gate, which names the site and each
+unmet clause. Evidence only — does not authorize replay or prove cache-key
+completeness. Does not replace the decorator curtain
+(``inventory_semantic_decorator_caches.py``).
 """
 
 import argparse
 import ast
-import hashlib
 import json
 import re
 import sys
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 SCHEMA_ID = "lawvm.manual_semantic_caches"
-# Version 2 removes source line numbers from cache identities.  Lines remain
-# attached to hits as diagnostic evidence only.
-# Version 3 records multiplicity for each banked structural identity.  A
-# duplicate declaration must remain visible even when its line-free site key
-# is the same as another declaration's key.
-SCHEMA_VERSION = 3
-
-BASELINE_PATH = Path("tests/data/manual_semantic_caches_baseline.json")
+# ``--json`` report version 5: ``gate_failures`` names every hard-zero residual
+# and every hit matching no categorical allowance; class-owned caches are one
+# site per owner class.
+SCHEMA_VERSION = 5
 
 SCAN_ROOTS = (
     Path("src/lawvm/core"),
     Path("src/lawvm/substrate"),
 )
+# Production code searched for frozen-field and module-scope service bindings.
+PRODUCTION_ROOT = Path("src/lawvm")
 
-KNOWN_SERVICE_TYPE_NAMES = frozenset(
+# Detection is name-based: a binding or ``self`` attribute named ``*_cache`` /
+# ``*_memo`` (any case) or a class named ``*Cache`` / ``*Memo``.
+_CACHE_NAME_RE = re.compile(r"(^_?(CACHE|MEMO)$|_(cache|memo|CACHE|MEMO)$)")
+_SERVICE_CLASS_RE = re.compile(r"(Cache|Memo)$")
+_HARD_ZERO_RESIDUAL_KINDS = frozenset({"parse_failure", "unknown_kind"})
+_FORBIDDEN_SERVICE_METHODS = frozenset({"__eq__", "__hash__"})
+_CODEC_METHOD_RE = re.compile(r"^(to|from)_json")
+_MUTABLE_FACTORIES = frozenset(
     {
-        "StateHeadCache",
-        "StateHeadMemo",
-        "_CanonicalNodeBytesCache",
+        "dict",
+        "list",
+        "set",
+        "OrderedDict",
+        "defaultdict",
+        "Counter",
+        "deque",
+        "WeakValueDictionary",
+        "WeakKeyDictionary",
+        "WeakSet",
     }
 )
+_MODULE_GLOBAL_VIOLATION = "module-global cache; no categorical allowance"
 
-_CACHE_NAME_RE = re.compile(r"(^_?CACHE$|_cache$|_CACHE$)")
-_HARD_ZERO_RESIDUAL_KINDS = frozenset({"parse_failure", "unknown_kind"})
-_INVALIDATION_NAME_RE = re.compile(r"clear_.*cache|evict_.*cache|reset_.*cache", re.I)
+_FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,27 +82,23 @@ class ManualCacheHit:
     module: str
     line: int
     symbol: str
-    scope: str  # module | instance | local | known_type
+    scope: str  # module | service | local
     kind: str
-    key_type_hint: str
-    invalidation_hint: str
+    # Unmet clauses of the categorical allowance for this scope; empty means
+    # the hit is a LOCAL_MEMO or PY320_SERVICE.
+    violations: tuple[str, ...] = ()
     snippet: str = ""
     # Dotted lexical owner (for example ``Outer.Inner.method``).  A module
     # declaration uses ``<module>``; the path already supplies module identity.
     owner: str = "<module>"
-    # Stable AST-shape evidence is part of every semantic identity. Exact
-    # duplicates share this key and are accounted for by multiplicity.
-    structural_fingerprint: str = ""
-    occurrence_fingerprint: str = ""
 
     @property
-    def site_key(self) -> str:
-        # ``line`` is diagnostic evidence, never identity.  ``kind`` is part
-        # of the key so a symbol changing cache representation cannot silently
-        # collide with its former declaration.
-        base = f"{self.path}:{self.owner}:{self.scope}:{self.symbol}:{self.kind}"
-        fingerprint = self.structural_fingerprint or self.occurrence_fingerprint
-        return f"{base}:ast={fingerprint}"
+    def site(self) -> str:
+        return f"{self.path}:{self.line} {self.owner}:{self.symbol} ({self.scope})"
+
+    @property
+    def is_categorical(self) -> bool:
+        return not self.violations
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,10 +107,6 @@ class ManualCacheResidual:
     module: str
     detail: str
     path: str = ""
-
-
-class ManualCacheCurtainError(RuntimeError):
-    """Raised when the manual-cache module-global curtain gate fails."""
 
 
 def _path_to_module(path: Path, src_root: Path) -> str:
@@ -107,78 +121,70 @@ def _is_cache_symbol(name: str) -> bool:
     return bool(_CACHE_NAME_RE.search(name))
 
 
-def _ann_text(ann: ast.AST | None) -> str:
-    if ann is None:
-        return ""
-    try:
-        return ast.unparse(ann)
-    except Exception:
-        return type(ann).__name__
+def _callee_name(node: ast.AST | None) -> str | None:
+    if not isinstance(node, ast.Call):
+        return None
+    func = node.func
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return None
 
 
-def _value_looks_like_dict_cache(value: ast.AST | None) -> bool:
-    if value is None:
-        return False
-    if isinstance(value, ast.Dict):
+def _default_factory(value: ast.AST | None) -> str | None:
+    """Name of ``field(default_factory=<name>)``, if that is the value."""
+
+    if _callee_name(value) not in {"field", "Field"} or not isinstance(value, ast.Call):
+        return None
+    for kw in value.keywords:
+        if kw.arg == "default_factory":
+            if isinstance(kw.value, ast.Name):
+                return kw.value.id
+            if isinstance(kw.value, ast.Attribute):
+                return kw.value.attr
+            return "<expr>"
+    return None
+
+
+def _is_service_type_name(name: str | None) -> bool:
+    return name is not None and bool(_SERVICE_CLASS_RE.search(name))
+
+
+def _value_is_mutable_cache(value: ast.AST | None) -> bool:
+    """A mutable container, or a service instance, as the bound value."""
+
+    if isinstance(value, (ast.Dict, ast.List, ast.Set)):
         return True
-    if isinstance(value, ast.Call):
-        if isinstance(value.func, ast.Name) and value.func.id in {"dict", "Dict"}:
+    for name in (_callee_name(value), _default_factory(value)):
+        if name in _MUTABLE_FACTORIES or _is_service_type_name(name):
             return True
-        if isinstance(value.func, ast.Name) and value.func.id in KNOWN_SERVICE_TYPE_NAMES:
-            return True
-        if isinstance(value.func, ast.Attribute) and value.func.attr in {
-            "field",
-            "Field",
-        }:
-            for kw in value.keywords:
-                if kw.arg == "default_factory" and isinstance(kw.value, ast.Name):
-                    if kw.value.id in {"dict", "Dict"}:
-                        return True
-                    if kw.value.id in KNOWN_SERVICE_TYPE_NAMES:
-                        return True
-                if kw.arg == "default" and isinstance(kw.value, ast.Dict):
-                    return True
     return False
 
 
-def _key_type_hint(ann: ast.AST | None, value: ast.AST | None) -> str:
-    text = _ann_text(ann)
-    if text:
-        return text[:120]
-    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
-        if value.func.id in KNOWN_SERVICE_TYPE_NAMES:
-            return value.func.id
-        if value.func.id == "dict":
-            return "dict"
-    if isinstance(value, ast.Dict):
-        return "dict"
-    return ""
+def _annotation_names(ann: ast.AST | None) -> set[str]:
+    names: set[str] = set()
+    if ann is None:
+        return names
+    for node in ast.walk(ann):
+        if isinstance(node, ast.Name):
+            names.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            names.add(node.attr)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            try:
+                names |= _annotation_names(ast.parse(node.value, mode="eval"))
+            except SyntaxError:
+                continue
+    return names
 
 
-def _collect_invalidation_hints(tree: ast.AST) -> dict[str, str]:
-    """Map cache symbol → heuristic invalidation callee name in the same module."""
-    hints: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef) and node.name in KNOWN_SERVICE_TYPE_NAMES:
-            for item in node.body:
-                if isinstance(item, ast.FunctionDef) and (
-                    item.name == "clear" or _INVALIDATION_NAME_RE.search(item.name)
-                ):
-                    hints.setdefault(node.name, f"{node.name}.{item.name}")
-        if isinstance(node, ast.FunctionDef) and _INVALIDATION_NAME_RE.search(node.name):
-            for child in ast.walk(node):
-                if isinstance(child, ast.Name) and _is_cache_symbol(child.id):
-                    hints.setdefault(child.id, node.name)
-                if isinstance(child, ast.Attribute) and _is_cache_symbol(child.attr):
-                    hints.setdefault(child.attr, node.name)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            if node.func.attr in {"clear", "pop", "popitem"}:
-                base = node.func.value
-                if isinstance(base, ast.Name) and _is_cache_symbol(base.id):
-                    hints.setdefault(base.id, f"{base.id}.{node.func.attr}")
-                if isinstance(base, ast.Attribute) and _is_cache_symbol(base.attr):
-                    hints.setdefault(base.attr, f"{base.attr}.{node.func.attr}")
-    return hints
+def _is_known_service_value(ann: ast.AST | None, value: ast.AST | None) -> bool:
+    return (
+        any(_is_service_type_name(name) for name in _annotation_names(ann))
+        or _is_service_type_name(_callee_name(value))
+        or _is_service_type_name(_default_factory(value))
+    )
 
 
 def _scope_for_stack(stack: list[ast.AST]) -> str:
@@ -194,8 +200,7 @@ def _lexical_owner(stack: list[ast.AST], *, current: ast.AST | None = None) -> s
     """Return a source-structural dotted lexical owner.
 
     AST declaration names, unlike source line numbers or visitor ordinals, do
-    not change when blank lines/comments are inserted.  The current declaration
-    is included for service-class hits, whose visitor emits before descending.
+    not change when blank lines/comments are inserted.
     """
 
     parts: list[str] = []
@@ -207,11 +212,337 @@ def _lexical_owner(stack: list[ast.AST], *, current: ast.AST | None = None) -> s
     return ".".join(parts) if parts else "<module>"
 
 
-def _stable_ast_fingerprint(node: ast.AST) -> str:
-    """Hash syntax shape without source locations or traversal ordinals."""
+# ---------------------------------------------------------------------------
+# LOCAL_MEMO
+# ---------------------------------------------------------------------------
 
-    shape = ast.dump(node, annotate_fields=True, include_attributes=False)
-    return hashlib.sha256(shape.encode("utf-8")).hexdigest()[:16]
+
+def _store_escape(stmt: ast.stmt, global_names: set[str]) -> str | None:
+    """Why a statement storing a value lets it escape the call, if it does."""
+
+    if not isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+        return None
+    targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+    for target in targets:
+        for node in ast.walk(target):
+            if isinstance(node, (ast.Attribute, ast.Subscript)):
+                return "stored to an attribute or container"
+            if isinstance(node, ast.Name) and node.id in global_names:
+                return "stored to a global"
+    return None
+
+
+def _helper_call_escape(
+    call: ast.Call, parents: dict[ast.AST, ast.AST], global_names: set[str]
+) -> str | None:
+    """Why passing the memo as an argument of ``call`` lets it escape, if it does.
+
+    Every call receiving the memo, or that call's result through enclosing
+    expressions, is a bare lowercase function name (not a method, constructor
+    or computed callee), and the result is not stored to an attribute,
+    container or global.  What the callee does with its parameter is not
+    checked.
+    """
+
+    node: ast.AST = call
+    receiver: ast.Call | None = call
+    while True:
+        if receiver is not None:
+            func = receiver.func
+            if isinstance(func, ast.Attribute):
+                return f"passed to method {func.attr}()"
+            if not isinstance(func, ast.Name):
+                return "passed to a computed callee"
+            if func.id.lstrip("_")[:1].isupper():
+                return f"passed to constructor {func.id}()"
+        parent = parents.get(node)
+        if parent is None or isinstance(parent, ast.Lambda):
+            return None
+        if isinstance(parent, ast.stmt):
+            break
+        receiver = None
+        if isinstance(parent, ast.keyword):
+            parent = parents[parent]
+            assert isinstance(parent, ast.Call)
+            receiver = parent
+        elif isinstance(parent, ast.Call) and parent.func is not node:
+            receiver = parent
+        node = parent
+    reason = _store_escape(parent, global_names)
+    return None if reason is None else f"passed to a helper whose result is {reason}"
+
+
+def _memo_use_escape(
+    node: ast.Name, parents: dict[ast.AST, ast.AST], global_names: set[str]
+) -> str | None:
+    """Why one load of the memo name lets the memo escape its call, if it does."""
+
+    parent = parents.get(node)
+    if isinstance(parent, (ast.Attribute, ast.Subscript)) and parent.value is node:
+        return None
+    if isinstance(parent, ast.Compare):
+        return None
+    if isinstance(parent, ast.Call) and node in parent.args:
+        return _helper_call_escape(parent, parents, global_names)
+    if isinstance(parent, ast.keyword):
+        call = parents[parent]
+        assert isinstance(call, ast.Call)
+        return _helper_call_escape(call, parents, global_names)
+    if isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension)) and parent.iter is node:
+        return None
+    if isinstance(parent, (ast.If, ast.While, ast.IfExp)) and parent.test is node:
+        return None
+    if isinstance(parent, ast.UnaryOp) and isinstance(parent.op, ast.Not):
+        return None
+    if isinstance(parent, ast.Return):
+        return "returned"
+    if isinstance(parent, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+        targets = parent.targets if isinstance(parent, ast.Assign) else [parent.target]
+        if any(isinstance(t, (ast.Attribute, ast.Subscript)) for t in targets):
+            return "stored to an attribute or container"
+        return "aliased"
+    return f"escapes as {type(parent).__name__}"
+
+
+def _local_memo_violations(name: str, value: ast.AST | None, fn: _FunctionNode) -> list[str]:
+    violations: list[str] = []
+    is_empty_dict = isinstance(value, ast.Dict) and not value.keys
+    is_dict_call = (
+        isinstance(value, ast.Call)
+        and _callee_name(value) == "dict"
+        and not value.args
+        and not value.keywords
+    )
+    if not (is_empty_dict or is_dict_call):
+        violations.append("not an empty {}/dict() memo")
+    parents: dict[ast.AST, ast.AST] = {}
+    for parent in ast.walk(fn):
+        for child in ast.iter_child_nodes(parent):
+            parents[child] = parent
+    capturing: set[ast.AST] = set()
+    global_names = {
+        declared
+        for node in ast.walk(fn)
+        if isinstance(node, (ast.Global, ast.Nonlocal))
+        for declared in node.names
+    }
+    for node in ast.walk(fn):
+        if isinstance(node, (ast.Global, ast.Nonlocal)) and name in node.names:
+            violations.append(f"declared global/nonlocal at line {node.lineno}")
+        if not (isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Load)):
+            continue
+        reason = _memo_use_escape(node, parents, global_names)
+        if reason is not None:
+            violations.append(f"{reason} at line {node.lineno}")
+        scope = parents.get(node)
+        while scope is not None and scope is not fn:
+            if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                capturing.add(scope)
+            scope = parents.get(scope)
+    for closure in capturing:
+        if isinstance(closure, ast.Lambda):
+            violations.append(f"captured by a lambda at line {closure.lineno}")
+            continue
+        assert isinstance(closure, (ast.FunctionDef, ast.AsyncFunctionDef))
+        for node in ast.walk(fn):
+            if not (
+                isinstance(node, ast.Name)
+                and node.id == closure.name
+                and isinstance(node.ctx, ast.Load)
+            ):
+                continue
+            parent = parents.get(node)
+            if not (isinstance(parent, ast.Call) and parent.func is node):
+                violations.append(
+                    f"captured by closure {closure.name!r} that escapes at line {node.lineno}"
+                )
+    return sorted(set(violations))
+
+
+# ---------------------------------------------------------------------------
+# PY320_SERVICE
+# ---------------------------------------------------------------------------
+
+
+def _dataclass_flags(node: ast.ClassDef) -> dict[str, object] | None:
+    for dec in node.decorator_list:
+        target = dec.func if isinstance(dec, ast.Call) else dec
+        name = (
+            target.id
+            if isinstance(target, ast.Name)
+            else target.attr
+            if isinstance(target, ast.Attribute)
+            else None
+        )
+        if name != "dataclass":
+            continue
+        if not isinstance(dec, ast.Call):
+            return {}
+        return {
+            kw.arg: kw.value.value
+            for kw in dec.keywords
+            if kw.arg is not None and isinstance(kw.value, ast.Constant)
+        }
+    return None
+
+
+def _self_attr(node: ast.AST) -> str | None:
+    if (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "self"
+    ):
+        return node.attr
+    return None
+
+
+def _service_cache_attributes(cls: ast.ClassDef, *, is_dataclass: bool) -> tuple[set[str], list[str]]:
+    """Return ``(cache attributes, class-level cache violations)``."""
+
+    attrs: set[str] = set()
+    violations: list[str] = []
+    for stmt in cls.body:
+        if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
+            if "ClassVar" in _annotation_names(stmt.annotation):
+                continue
+            target = stmt.target.id
+            if is_dataclass:
+                if _default_factory(stmt.value) is not None or _is_cache_symbol(target):
+                    attrs.add(target)
+            elif stmt.value is not None and _is_cache_symbol(target):
+                violations.append(f"class-level cache attribute {target!r}")
+        elif isinstance(stmt, ast.Assign):
+            for target_node in stmt.targets:
+                if isinstance(target_node, ast.Name) and _is_cache_symbol(target_node.id):
+                    violations.append(f"class-level cache attribute {target_node.id!r}")
+    for stmt in cls.body:
+        if not isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        in_init = stmt.name == "__init__" and not is_dataclass
+        for node in ast.walk(stmt):
+            if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target_node in targets:
+                attr = _self_attr(target_node)
+                if attr is None:
+                    continue
+                if _is_cache_symbol(attr) or (in_init and _value_is_mutable_cache(node.value)):
+                    attrs.add(attr)
+    return attrs, violations
+
+
+def _service_violations(cls: ast.ClassDef, tree: ast.Module) -> list[str]:
+    flags = _dataclass_flags(cls)
+    if flags is not None and flags.get("frozen") is True:
+        return ["frozen carrier holds a cache field"]
+    violations: list[str] = []
+    if flags is not None:
+        if flags.get("slots") is not True:
+            violations.append("dataclass without slots=True")
+        if flags.get("eq") is not False:
+            violations.append("dataclass without eq=False generates __eq__")
+        if flags.get("unsafe_hash") is True:
+            violations.append("dataclass with unsafe_hash=True generates __hash__")
+    elif not any(
+        isinstance(stmt, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "__slots__" for t in stmt.targets)
+        for stmt in cls.body
+    ):
+        violations.append("neither a slots dataclass nor a __slots__ class")
+    attrs, class_level = _service_cache_attributes(cls, is_dataclass=flags is not None)
+    violations.extend(class_level)
+    methods = {
+        stmt.name: stmt
+        for stmt in cls.body
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    violations.extend(
+        f"assigns {target.id}"
+        for stmt in cls.body
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign))
+        for target in (stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target])
+        if isinstance(target, ast.Name) and target.id in _FORBIDDEN_SERVICE_METHODS
+    )
+    clear = methods.get("clear")
+    if clear is None:
+        violations.append("defines no clear()")
+    else:
+        reset: set[str] = set()
+        for node in ast.walk(clear):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr == "clear" and (attr := _self_attr(node.func.value)):
+                    reset.add(attr)
+            elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                reset.update(attr for t in targets if (attr := _self_attr(t)))
+        violations.extend(
+            f"clear() does not reset {attr!r}" for attr in sorted(attrs - reset)
+        )
+    violations.extend(
+        f"defines {name}"
+        for name in sorted(methods)
+        if name in _FORBIDDEN_SERVICE_METHODS or _CODEC_METHOD_RE.match(name)
+    )
+    for node in ast.walk(tree):
+        callee = _callee_name(node)
+        if callee is not None and "codec" in callee.lower() and isinstance(node, ast.Call):
+            if cls.name in {
+                n.id for arg in node.args for n in ast.walk(arg) if isinstance(n, ast.Name)
+            }:
+                violations.append(f"registered by {callee}()")
+    return violations
+
+
+def _binding_violations(owner: str, tree: ast.Module, rel_path: str) -> list[str]:
+    """Instances of ``owner`` held by a frozen dataclass field or bound at module scope."""
+
+    violations: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        flags = _dataclass_flags(node)
+        if flags is None or flags.get("frozen") is not True:
+            continue
+        for stmt in node.body:
+            if isinstance(stmt, ast.AnnAssign) and owner in _annotation_names(stmt.annotation):
+                violations.append(
+                    f"instance is a field of frozen dataclass {node.name} ({rel_path})"
+                )
+    for stmt in _module_scope_statements(tree.body):
+        if not isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            continue
+        constructs = stmt.value is not None and any(
+            _callee_name(node) == owner for node in ast.walk(stmt.value)
+        )
+        annotated = isinstance(stmt, ast.AnnAssign) and owner in _annotation_names(
+            stmt.annotation
+        )
+        if constructs or annotated:
+            violations.append(f"instance bound at module scope ({rel_path}:{stmt.lineno})")
+    return violations
+
+
+def _module_scope_statements(body: list[ast.stmt]) -> list[ast.stmt]:
+    """Statements executed at module scope, through compound statements."""
+
+    found: list[ast.stmt] = []
+    for stmt in body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        found.append(stmt)
+        for field in ("body", "orelse", "finalbody"):
+            found.extend(_module_scope_statements(getattr(stmt, field, [])))
+        for handler in getattr(stmt, "handlers", []):
+            found.extend(_module_scope_statements(handler.body))
+        for case in getattr(stmt, "cases", []):
+            found.extend(_module_scope_statements(case.body))
+    return found
+
+
+# ---------------------------------------------------------------------------
+# Scanner
+# ---------------------------------------------------------------------------
 
 
 def scan_source(
@@ -228,45 +559,49 @@ def scan_source(
             path=rel_path,
         )
 
-    invalidation = _collect_invalidation_hints(tree)
-    def _emit(
-        *,
+    stack: list[ast.AST] = []
+    owners: dict[str, ast.ClassDef] = {}
+
+    def nearest(kind: type[ast.AST] | tuple[type[ast.AST], ...]) -> ast.AST:
+        return next(node for node in reversed(stack) if isinstance(node, kind))
+
+    def record(
+        node: ast.AnnAssign | ast.Assign,
         name: str,
-        line: int,
-        scope: str,
-        kind: str,
         ann: ast.AST | None,
         value: ast.AST | None,
-        snippet: str,
-        owner: str,
-        structure: ast.AST,
     ) -> None:
-        hint = invalidation.get(name, "")
-        if not hint and isinstance(value, ast.Call):
-            # Local/instance construction of a known service inherits its clear.
-            func = value.func
-            if isinstance(func, ast.Name) and func.id in KNOWN_SERVICE_TYPE_NAMES:
-                hint = invalidation.get(func.id, f"{func.id}.clear")
-        if not hint and scope == "local":
-            # Function-local memo: lifetime ends with the frame (honest owner).
-            hint = "call_scope_drop"
+        known = _is_known_service_value(ann, value)
+        scope = _scope_for_stack(stack)
+        if scope == "instance":
+            cls = nearest(ast.ClassDef)
+            assert isinstance(cls, ast.ClassDef)
+            owner = _lexical_owner(stack[: stack.index(cls)], current=cls)
+            owners.setdefault(owner, cls)
+            return
+        if scope == "local" and _is_service_type_name(_callee_name(value)):
+            return  # a use of a service instance; the owner class is the site
+        if scope == "local" and not (_is_cache_symbol(name) or _value_is_mutable_cache(value)):
+            return  # a typed reference to a service, not cache storage
+        if scope == "module":
+            violations: tuple[str, ...] = (_MODULE_GLOBAL_VIOLATION,)
+        else:
+            fn = nearest((ast.FunctionDef, ast.AsyncFunctionDef))
+            assert isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+            violations = tuple(_local_memo_violations(name, value, fn))
         hits.append(
             ManualCacheHit(
                 path=rel_path,
                 module=module,
-                line=line,
+                line=node.lineno,
                 symbol=name,
                 scope=scope,
-                kind=kind,
-                key_type_hint=_key_type_hint(ann, value),
-                invalidation_hint=hint,
-                snippet=snippet[:200],
-                owner=owner,
-                structural_fingerprint=_stable_ast_fingerprint(structure),
+                kind="typed_service" if known else "dict_assign",
+                violations=violations,
+                snippet=(ast.get_source_segment(text, node) or name)[:200],
+                owner=_lexical_owner(stack),
             )
         )
-
-    stack: list[ast.AST] = []
 
     class Visitor(ast.NodeVisitor):
         def generic_visit(self, node: ast.AST) -> None:
@@ -275,90 +610,65 @@ def scan_source(
             stack.pop()
 
         def visit_ClassDef(self, node: ast.ClassDef) -> None:
-            if node.name in KNOWN_SERVICE_TYPE_NAMES:
-                _emit(
-                    name=node.name,
-                    line=node.lineno,
-                    scope="known_type",
-                    kind="named_service_class",
-                    ann=None,
-                    value=None,
-                    snippet=f"class {node.name}",
-                    owner=_lexical_owner(stack, current=node),
-                    structure=node,
-                )
+            # A Protocol declares an interface and holds no cache storage.
+            is_protocol = "Protocol" in {
+                name for base in node.bases for name in _annotation_names(base)
+            }
+            if _is_service_type_name(node.name) and not is_protocol:
+                owners.setdefault(_lexical_owner(stack, current=node), node)
             self.generic_visit(node)
+
+        def record_self_attribute(self, target: ast.AST, value: ast.AST | None) -> None:
+            attr = _self_attr(target)
+            if attr is None or not (_is_cache_symbol(attr) or _is_known_service_value(None, value)):
+                return
+            classes = [n for n in stack if isinstance(n, ast.ClassDef)]
+            if classes:
+                cls = classes[-1]
+                owners.setdefault(_lexical_owner(stack[: stack.index(cls)], current=cls), cls)
 
         def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
             if isinstance(node.target, ast.Name):
                 name = node.target.id
-                ann_text = _ann_text(node.annotation)
-                is_known_type = any(t in ann_text for t in KNOWN_SERVICE_TYPE_NAMES)
-                if _is_cache_symbol(name) or is_known_type:
-                    if _is_cache_symbol(name) or _value_looks_like_dict_cache(node.value) or is_known_type:
-                        scope = _scope_for_stack(stack)
-                        kind = (
-                            "typed_service"
-                            if is_known_type
-                            else "dataclass_field"
-                            if scope == "instance"
-                            else "dict_assign"
-                        )
-                        snippet = ast.get_source_segment(text, node) or name
-                        _emit(
-                            name=name,
-                            line=node.lineno,
-                            scope=scope,
-                            kind=kind,
-                            ann=node.annotation,
-                            value=node.value,
-                            snippet=snippet,
-                            owner=_lexical_owner(stack),
-                            structure=node,
-                        )
+                if _is_cache_symbol(name) or _is_known_service_value(node.annotation, None):
+                    record(node, name, node.annotation, node.value)
+            else:
+                self.record_self_attribute(node.target, node.value)
             self.generic_visit(node)
 
         def visit_Assign(self, node: ast.Assign) -> None:
             for target in node.targets:
-                names: list[str] = []
-                if isinstance(target, ast.Name):
-                    names.append(target.id)
-                elif isinstance(target, ast.Tuple):
-                    for elt in target.elts:
-                        if isinstance(elt, ast.Name):
-                            names.append(elt.id)
-                for name in names:
-                    if not _is_cache_symbol(name):
-                        continue
-                    if not _value_looks_like_dict_cache(node.value):
-                        # Still census name-hit assigns that look cache-shaped
-                        # (e.g. StateHeadCache()) via known type call.
-                        if not (
-                            isinstance(node.value, ast.Call)
-                            and isinstance(node.value.func, ast.Name)
-                            and node.value.func.id in KNOWN_SERVICE_TYPE_NAMES
-                        ):
-                            continue
-                    scope = _scope_for_stack(stack)
-                    snippet = ast.get_source_segment(text, node) or name
-                    _emit(
-                        name=name,
-                        line=node.lineno,
-                        scope=scope,
-                        kind="dict_assign",
-                        ann=None,
-                        value=node.value,
-                        snippet=snippet,
-                        owner=_lexical_owner(stack),
-                        structure=node,
-                    )
+                elts = target.elts if isinstance(target, ast.Tuple) else [target]
+                for elt in elts:
+                    if (
+                        isinstance(elt, ast.Name)
+                        and _is_cache_symbol(elt.id)
+                        and _value_is_mutable_cache(node.value)
+                    ):
+                        record(node, elt.id, None, node.value)
+                    else:
+                        self.record_self_attribute(elt, node.value)
             self.generic_visit(node)
 
     Visitor().visit(tree)
 
-    # Exact duplicates share the structural identity and are accounted for by
-    # ``site_multiplicities``; distinct declarations already differ by their
-    # always-present structural fingerprint.
+    for owner, cls in owners.items():
+        hits.append(
+            ManualCacheHit(
+                path=rel_path,
+                module=module,
+                line=cls.lineno,
+                symbol=cls.name,
+                scope="service",
+                kind="service_owner",
+                violations=tuple(
+                    _service_violations(cls, tree)
+                    + _binding_violations(cls.name, tree, rel_path)
+                ),
+                snippet=f"class {cls.name}",
+                owner=owner,
+            )
+        )
     return hits, None
 
 
@@ -378,359 +688,110 @@ def scan_tree(repo_root: Path) -> tuple[list[ManualCacheHit], list[ManualCacheRe
             hits.extend(file_hits)
             if residual is not None:
                 residuals.append(residual)
+    # Service bindings anywhere in production code falsify the service form.
+    owner_names = {h.symbol for h in hits if h.scope == "service"}
+    external: dict[tuple[str, str], list[str]] = {}
+    for path in sorted((repo_root / PRODUCTION_ROOT).rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        present = sorted(name for name in owner_names if name in text)
+        if not present:
+            continue
+        rel = path.relative_to(repo_root).as_posix()
+        try:
+            tree = ast.parse(text, filename=rel)
+        except SyntaxError as exc:
+            residuals.append(
+                ManualCacheResidual(
+                    kind="parse_failure",
+                    module=_path_to_module(path, src_root),
+                    detail=str(exc),
+                    path=rel,
+                )
+            )
+            continue
+        for name in present:
+            found = _binding_violations(name, tree, rel)
+            if found:
+                external.setdefault((name, rel), []).extend(found)
+    if external:
+        hits = [
+            replace(
+                hit,
+                violations=hit.violations
+                + tuple(
+                    violation
+                    for (name, rel), found in sorted(external.items())
+                    if name == hit.symbol and rel != hit.path
+                    for violation in found
+                ),
+            )
+            if hit.scope == "service"
+            else hit
+            for hit in hits
+        ]
     return hits, residuals
 
 
-def module_global_hits(hits: list[ManualCacheHit]) -> list[ManualCacheHit]:
-    return [h for h in hits if h.scope == "module"]
+def violating_hits(hits: list[ManualCacheHit]) -> list[ManualCacheHit]:
+    """Hits matching no categorical allowance (LOCAL_MEMO / PY320_SERVICE)."""
 
-
-def bankable_site_keys(hits: list[ManualCacheHit]) -> list[str]:
-    """Module globals that must appear in the shrink-only bank."""
-    return sorted(h.site_key for h in module_global_hits(hits))
-
-
-def all_site_keys(hits: list[ManualCacheHit]) -> set[str]:
-    return {h.site_key for h in hits}
-
-
-def site_multiplicities(hits: list[ManualCacheHit]) -> dict[str, int]:
-    """Count every hit by its stable identity without laundering duplicates.
-
-    ``site_key`` deliberately has no source-line or traversal-ordinal component.
-    Exact duplicate declarations therefore share an identity, and their count
-    is the required accounting for distinguishing one declaration from two.
-    """
-
-    return dict(sorted(Counter(hit.site_key for hit in hits).items()))
-
-
-_LEGACY_SITE_KEY_RE = re.compile(
-    r"^(?P<path>.+):(?P<line>[0-9]+):(?P<scope>module|instance|local|known_type):"
-    r"(?P<symbol>[^:]+)$"
-)
-_PRE_FINGERPRINT_SITE_KEY_RE = re.compile(
-    r"^(?P<path>.+):(?P<owner>[^:]+):(?P<scope>module|instance|local|known_type):"
-    r"(?P<symbol>[^:]+):(?P<kind>[^:]+)$"
-)
-
-
-def migrate_site_keys(
-    keys: list[str], hits: list[ManualCacheHit]
-) -> list[str]:
-    """Map v1 line-based keys to v2 structural keys during one baseline update.
-
-    The source line is consulted only as migration evidence when an old key is
-    ambiguous (for example, repeated symbols in one file).  Returned keys are
-    always the v2 path/owner/scope/symbol/kind identities; unresolved old sites
-    are treated as paid-down and omitted by the shrink-only updater.
-    """
-
-    by_current = {hit.site_key: hit for hit in hits}
-    migrated: list[str] = []
-    for raw in keys:
-        if raw in by_current:
-            migrated.append(raw)
-            continue
-        match = _LEGACY_SITE_KEY_RE.fullmatch(raw)
-        if match is None:
-            old = _PRE_FINGERPRINT_SITE_KEY_RE.fullmatch(raw)
-            if old is None:
-                continue
-            candidates = [
-                hit
-                for hit in hits
-                if hit.path == old.group("path")
-                and hit.owner == old.group("owner")
-                and hit.scope == old.group("scope")
-                and hit.symbol == old.group("symbol")
-                and hit.kind == old.group("kind")
-            ]
-            if len(candidates) == 1:
-                migrated.append(candidates[0].site_key)
-                continue
-            if len(candidates) > 1:
-                raise ManualCacheCurtainError(
-                    "Cannot migrate ambiguous pre-fingerprint cache key; "
-                    f"provide an explicit owner/fingerprint mapping: {raw}"
-                )
-            continue
-        path = match.group("path")
-        scope = match.group("scope")
-        symbol = match.group("symbol")
-        candidates = [
-            hit
-            for hit in hits
-            if hit.path == path and hit.scope == scope and hit.symbol == symbol
-        ]
-        if len(candidates) == 1:
-            migrated.append(candidates[0].site_key)
-            continue
-        if len(candidates) > 1:
-            line = int(match.group("line"))
-            exact = [candidate for candidate in candidates if candidate.line == line]
-            if len(exact) == 1:
-                migrated.append(exact[0].site_key)
-                continue
-            raise ManualCacheCurtainError(
-                "Cannot migrate ambiguous legacy cache key; provide an explicit "
-                f"owner mapping (path={path}, line={line}, scope={scope}, "
-                f"symbol={symbol})"
-            )
-    return sorted(set(migrated))
-
-
-def default_site_note(hit: ManualCacheHit) -> str:
-    return (
-        f"owner={hit.module}; scope={hit.scope}; kind={hit.kind}; "
-        f"key={hit.key_type_hint or '?'}; "
-        f"invalidation={hit.invalidation_hint or 'none-detected'}"
-    )
-
-
-def baseline_payload(
-    hits: list[ManualCacheHit],
-    *,
-    site_notes: dict[str, str] | None = None,
-    elevated_sites: list[str] | None = None,
-) -> dict[str, object]:
-    module_hits = module_global_hits(hits)
-    module_keys = bankable_site_keys(hits)
-    elevated = sorted(elevated_sites or [])
-    banked = sorted(set(module_keys) | set(elevated))
-    current_multiplicities = site_multiplicities(hits)
-    hit_by_key = {h.site_key: h for h in hits}
-    notes = dict(site_notes or {})
-    for key in banked:
-        if key not in notes:
-            hit = hit_by_key.get(key)
-            notes[key] = default_site_note(hit) if hit is not None else "missing-hit"
-    return {
-        "_doc": (
-            "Shrink-only banked manual caches in semantic-profile core+substrate "
-            "(PY-320). Identity is path + qualified lexical owner + scope + "
-            "symbol + cache kind; hit line numbers are diagnostic evidence only. "
-            "Module-global *_cache / _CACHE dicts must stay banked. "
-            "Lifecycle-owned instance/local/known_type sites are elevated into "
-            "banked_sites with site_notes (named invalidation/owner). Locals "
-            "without an explicit clear/pop use call_scope_drop; request/bundle "
-            "bags expose clear_* seams. Observation residual target is 0. New "
-            "unbanked module globals fail; removed banked sites must shrink the "
-            "baseline. Regenerate with `uv run python "
-            "scripts/inventory_manual_semantic_caches.py --update-baseline` "
-            "after paydown or conscious elevation. Does not authorize replay or "
-            "prove full cache-key lifecycle completeness."
-        ),
-        "schema_id": SCHEMA_ID,
-        "schema_version": SCHEMA_VERSION,
-        "banked_sites": banked,
-        "banked_site_multiplicities": {
-            key: current_multiplicities.get(key, 0) for key in banked
-        },
-        "elevated_sites": elevated,
-        "scope_counts": dict(sorted(Counter(h.scope for h in hits).items())),
-        "module_global_count": len(module_hits),
-        "site_notes": {k: notes[k] for k in sorted(notes)},
-    }
-
-
-def load_baseline(path: Path) -> dict[str, object]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(payload, dict):
-        raise ManualCacheCurtainError("baseline must be a JSON object")
-    if payload.get("schema_id") != SCHEMA_ID:
-        raise ManualCacheCurtainError(
-            f"baseline schema_id must be exactly {SCHEMA_ID!r}"
-        )
-    if payload.get("schema_version") != SCHEMA_VERSION:
-        raise ManualCacheCurtainError(
-            f"baseline schema_version must be exactly {SCHEMA_VERSION}"
-        )
-    return payload
+    return [h for h in hits if not h.is_categorical]
 
 
 def hard_zero_residuals(residuals: list[ManualCacheResidual]) -> list[ManualCacheResidual]:
     return [r for r in residuals if r.kind in _HARD_ZERO_RESIDUAL_KINDS]
 
 
-def evaluate_against_baseline(
-    hits: list[ManualCacheHit],
-    residuals: list[ManualCacheResidual],
-    baseline: dict[str, object],
-) -> None:
-    hard_r = hard_zero_residuals(residuals)
-    if hard_r:
-        raise ManualCacheCurtainError(
-            "Hard-zero residuals:\n"
-            + "\n".join(f"  {r.kind} {r.path} {r.detail}" for r in hard_r)
-        )
-    banked_raw = baseline.get("banked_sites", [])
-    if not isinstance(banked_raw, list):
-        raise ManualCacheCurtainError("baseline banked_sites must be a list")
-    banked_items = [str(item) for item in banked_raw]
-    if len(set(banked_items)) != len(banked_items):
-        raise ManualCacheCurtainError(
-            "baseline banked_sites contains duplicate identities; use "
-            "banked_site_multiplicities for explicit occurrence accounting"
-        )
-    banked = set(banked_items)
-    current_module = set(bankable_site_keys(hits))
-    current_all = all_site_keys(hits)
-    new_module = sorted(current_module - banked)
-    if new_module:
-        raise ManualCacheCurtainError(
-            "New unbanked manual module-global caches "
-            "(route to session/service or bank with a named lifecycle owner):\n  "
-            + "\n  ".join(new_module)
-        )
-    expected_raw = baseline.get("banked_site_multiplicities")
-    if expected_raw is None:
-        # v2 baselines had one list entry per identity.  Treat each old entry
-        # as one occurrence, but still reject a newly discovered duplicate.
-        expected = {key: 1 for key in banked}
-    elif not isinstance(expected_raw, dict):
-        raise ManualCacheCurtainError(
-            "baseline banked_site_multiplicities must be a dict"
-        )
-    else:
-        expected = {}
-        for raw_key, raw_count in expected_raw.items():
-            key = str(raw_key)
-            if isinstance(raw_count, bool) or not isinstance(raw_count, int):
-                raise ManualCacheCurtainError(
-                    "baseline banked_site_multiplicities values must be "
-                    f"positive integers: {key}"
-                )
-            if raw_count <= 0:
-                raise ManualCacheCurtainError(
-                    "baseline banked_site_multiplicities values must be "
-                    f"positive integers: {key}"
-                )
-            expected[key] = raw_count
-        if set(expected) != banked:
-            missing = sorted(banked - set(expected))
-            extra = sorted(set(expected) - banked)
-            raise ManualCacheCurtainError(
-                "baseline banked_site_multiplicities must exactly cover "
-                f"banked_sites (missing={missing}, extra={extra})"
-            )
-    current_multiplicities = site_multiplicities(hits)
-    mismatched = [
-        (key, expected[key], current_multiplicities.get(key, 0))
-        for key in sorted(banked)
-        if current_multiplicities.get(key, 0) != expected[key]
+def gate_failures(
+    hits: list[ManualCacheHit], residuals: list[ManualCacheResidual]
+) -> list[str]:
+    """One message per hard-zero residual and per non-categorical hit.
+
+    A hit message names the site and every unmet clause of its scope's
+    categorical allowance.
+    """
+
+    failures = [
+        f"{r.kind} {r.path}: {r.detail}" for r in hard_zero_residuals(residuals)
     ]
-    if mismatched:
-        detail = "\n".join(
-            f"  {key}: expected {expected_count}, observed {observed_count}"
-            for key, expected_count, observed_count in mismatched
-        )
-        raise ManualCacheCurtainError(
-            "Banked manual-cache identity multiplicity mismatch:\n" + detail
-        )
-    stale = sorted(banked - current_all)
-    if stale:
-        raise ManualCacheCurtainError(
-            "Baseline lists paid-down banked caches — shrink the baseline:\n  "
-            + "\n  ".join(stale)
-        )
-    notes_raw = baseline.get("site_notes", {})
-    if not isinstance(notes_raw, dict):
-        raise ManualCacheCurtainError("baseline site_notes must be a dict")
-    notes: dict[str, str] = {
-        str(key): str(value) for key, value in notes_raw.items()
-    }
-    missing_notes = sorted(
-        key for key in banked if key not in notes or not notes[key].strip()
+    failures.extend(
+        f"{h.site} is neither a LOCAL_MEMO nor a PY320_SERVICE (PY-320): "
+        + "; ".join(h.violations)
+        for h in violating_hits(hits)
     )
-    if missing_notes:
-        raise ManualCacheCurtainError(
-            "Banked sites missing site_notes (owner/invalidation):\n  "
-            + "\n  ".join(missing_notes)
-        )
+    return failures
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true")
-    parser.add_argument("--update-baseline", action="store_true")
-    parser.add_argument(
-        "--baseline",
-        type=Path,
-        default=_REPO_ROOT / BASELINE_PATH,
-    )
     args = parser.parse_args(argv)
     hits, residuals = scan_tree(_REPO_ROOT)
-    module_hits = module_global_hits(hits)
-    existing_elevated: list[str] = []
-    existing_notes: dict[str, str] = {}
-    if args.baseline.exists():
-        existing = load_baseline(args.baseline)
-        elev_raw = existing.get("elevated_sites", [])
-        if isinstance(elev_raw, list):
-            existing_elevated = migrate_site_keys(
-                [str(item) for item in elev_raw], hits
-            )
-        notes_raw = existing.get("site_notes", {})
-        if isinstance(notes_raw, dict):
-            for raw_key, raw_value in notes_raw.items():
-                migrated = migrate_site_keys([str(raw_key)], hits)
-                if migrated:
-                    existing_notes[migrated[0]] = str(raw_value)
-    notes = dict(existing_notes)
-    for h in hits:
-        if h.scope == "module" or h.site_key in existing_elevated:
-            notes.setdefault(h.site_key, default_site_note(h))
-    if args.update_baseline:
-        payload = baseline_payload(
-            hits,
-            site_notes=notes,
-            elevated_sites=existing_elevated,
-        )
-        args.baseline.write_text(
-            json.dumps(payload, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        banked = payload["banked_sites"]
-        assert isinstance(banked, list)
-        print(
-            f"Wrote {len(banked)} banked sites "
-            f"({len(module_hits)} module globals, "
-            f"{len(existing_elevated)} elevated; {len(hits)} total hits) "
-            f"to {args.baseline}"
-        )
-        return 0
-    payload = {
-        "schema_id": SCHEMA_ID,
-        "schema_version": SCHEMA_VERSION,
-        "hit_count": len(hits),
-        "module_global_count": len(module_hits),
-        "scope_counts": dict(sorted(Counter(h.scope for h in hits).items())),
-        "hits": [asdict(h) for h in hits],
-        "site_multiplicities": site_multiplicities(hits),
-        "residuals": [asdict(r) for r in residuals],
-        "bankable_sites": bankable_site_keys(hits),
-        "elevated_sites": existing_elevated,
-    }
+    failures = gate_failures(hits, residuals)
     if args.json:
+        payload = {
+            "schema_id": SCHEMA_ID,
+            "schema_version": SCHEMA_VERSION,
+            "hit_count": len(hits),
+            "scope_counts": dict(sorted(Counter(h.scope for h in hits).items())),
+            "hits": [asdict(h) for h in hits],
+            "residuals": [asdict(r) for r in residuals],
+            "gate_failures": failures,
+        }
         json.dump(payload, sys.stdout, indent=2, sort_keys=True)
         sys.stdout.write("\n")
-        return 0
+        return 1 if failures else 0
+    violating = violating_hits(hits)
     print(
-        f"hits={len(hits)} module_globals={len(module_hits)} "
-        f"elevated={len(existing_elevated)} residuals={len(residuals)}"
+        f"hits={len(hits)} categorical={len(hits) - len(violating)} "
+        f"violations={len(violating)}"
     )
-    for scope, n in Counter(h.scope for h in hits).most_common():
-        print(f"  {n:5d}  {scope}")
-    print("module globals:")
-    for h in module_hits:
-        inv = h.invalidation_hint or "none-detected"
-        print(f"  {h.site_key}  inv={inv}")
-    if existing_elevated:
-        print("elevated:")
-        for key in existing_elevated:
-            print(f"  {key}")
-    return 0
+    for h in hits:
+        if h.is_categorical:
+            print(f"  ok    {h.scope:7s}  {h.module}:{h.owner}:{h.symbol}")
+    for failure in failures:
+        print(f"  FAIL  {failure}")
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

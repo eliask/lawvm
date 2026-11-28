@@ -122,7 +122,7 @@ def observe_japan_clause_execution(
     lowering_status: Literal["owned", "blocked"] = (
         "owned"
         if (operation is not None or operation_group is not None)
-        and not lowered.has_blocking_residual
+        and not lowered.has_blocking_residual()
         else "blocked"
     )
     if replay is None:

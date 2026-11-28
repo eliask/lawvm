@@ -285,8 +285,8 @@ def test_analyze_coverage_one_gap() -> None:
     gap = report.gaps[0]
     assert gap.unit.observed_label == "4"
     assert gap.disposition == "supplemental_candidate"
-    assert report.uncovered_count == 1
-    assert len(report.supplemental_candidates) == 1
+    assert report.uncovered_count() == 1
+    assert len(report.supplemental_candidates()) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -322,7 +322,7 @@ def test_voimaantulo_section_ignore() -> None:
     assert gap_labels["6"] == "ignore_nonoperative"
 
     # uncovered_count excludes nonoperative
-    assert report.uncovered_count == 1
+    assert report.uncovered_count() == 1
 
 
 def test_section_content_sellaisenaan_remains_operative_body() -> None:
@@ -397,7 +397,7 @@ def test_uncovered_count_excludes_broad_scope_coverage() -> None:
         ),
     )
 
-    assert report.uncovered_count == 0
+    assert report.uncovered_count() == 0
 
 
 def test_coverage_report_partitions_actionable_and_obligation_gaps() -> None:
@@ -440,11 +440,11 @@ def test_coverage_report_partitions_actionable_and_obligation_gaps() -> None:
         ),
     )
 
-    assert report.uncovered_count == 4
-    assert [gap.disposition for gap in report.supplemental_candidates] == [
+    assert report.uncovered_count() == 4
+    assert [gap.disposition for gap in report.supplemental_candidates()] == [
         "supplemental_candidate"
     ]
-    assert [gap.disposition for gap in report.obligations] == [
+    assert [gap.disposition for gap in report.obligations()] == [
         "ambiguous_uncovered",
         "container_overbundle_pathology",
         "duplicate_standalone_and_bundled",
@@ -607,8 +607,8 @@ def test_container_chapters_scoping_section_edits_are_not_dropped_ops() -> None:
     report = analyze_coverage(units, claims)
 
     # No false "dropped op?" — container chapters are not actionable gaps.
-    assert report.uncovered_count == 0
-    assert report.supplemental_candidates == ()
+    assert report.uncovered_count() == 0
+    assert report.supplemental_candidates() == ()
     chapter_dispositions = {
         g.unit.observed_label: g.disposition for g in report.gaps if g.unit.kind == "chapter"
     }

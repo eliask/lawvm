@@ -86,7 +86,6 @@ class ReferenceExpr:
     target_kind: str  # internal_section | internal_container | external_usc | external_cfr | external_state_law
     target_token: str  # the normalized target (e.g. "5.30.090", "26 §501")
 
-    @property
     def is_internal(self) -> bool:
         return self.target_kind.startswith("internal_")
 
@@ -184,7 +183,7 @@ def _claimed_leaf_addresses(rows: list[LocusRow]) -> dict[str, str]:
         induced = inducer.induce(row.header)
         if induced is None:
             continue
-        path = induced.address_path
+        path = induced.address_path()
         if path not in claimed:
             claimed[path] = path
     return claimed
@@ -221,7 +220,7 @@ def resolve_work_citations(
     for row in rows:
         induced = inducer.induce(row.header)
         if induced is not None:
-            row_addr[row.row_index] = induced.address_path
+            row_addr[row.row_index] = induced.address_path()
 
     for row in rows:
         refs = extract_references(row.content, row.row_index)
@@ -229,7 +228,7 @@ def resolve_work_citations(
         for ref in refs:
             res.refs_total += 1
             by_kind[ref.target_kind] += 1
-            if ref.is_internal:
+            if ref.is_internal():
                 res.internal_refs += 1
                 target_path: str | None = None
                 if ref.target_kind == "internal_section":

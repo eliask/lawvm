@@ -16,7 +16,7 @@ from lawvm.finland.fi_draft_scope_manifest import (
 class TestFiPilotDraft:
     def test_manifest_is_draft_and_relative(self) -> None:
         m = build_fi_draft_scope_manifest()
-        assert m.is_draft is True
+        assert m.is_draft() is True
         assert m.jurisdiction == "fi"
         assert m.universe.universe_kind == "curated_slice"
         assert m.universe.closed_world_claim is False
@@ -27,7 +27,7 @@ class TestFiPilotDraft:
         on both counts by assert_reliance_denominator."""
         m = build_fi_draft_scope_manifest()
         assert m.declaration_provenance == "self_declared_draft"
-        assert m.denominator_standing == "non_denominator_draft"
+        assert m.denominator_standing() == "non_denominator_draft"
         with pytest.raises(SourceInstructionScopeError):
             assert_reliance_denominator(m)
 
@@ -56,7 +56,7 @@ class TestFiPilotDraft:
     def test_occurrence_id_is_source_owned_not_parser_derived(self) -> None:
         m = build_fi_draft_scope_manifest()
         occ = m.rows[0]
-        oid = occ.occurrence_id
+        oid = occ.occurrence_id()
         from lawvm.core.source_instruction_scope import (
             SourceInstructionOccurrence,
             SourceInstructionStatus,
@@ -69,7 +69,7 @@ class TestFiPilotDraft:
                 verification_status="verified",
             ),
         )
-        assert advanced.occurrence_id == oid
+        assert advanced.occurrence_id() == oid
 
     def test_pre_d2_statuses_are_honest(self) -> None:
         s = build_fi_draft_scope_manifest().rows[0].instruction_status
@@ -86,4 +86,4 @@ class TestFiPilotDraft:
         assert s.derived_top_line() == "enumerated_only"
 
     def test_manifest_id_deterministic(self) -> None:
-        assert build_fi_draft_scope_manifest().manifest_id == build_fi_draft_scope_manifest().manifest_id
+        assert build_fi_draft_scope_manifest().manifest_id() == build_fi_draft_scope_manifest().manifest_id()

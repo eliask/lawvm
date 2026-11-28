@@ -152,7 +152,6 @@ class SpanAnchor:
                 "SpanAnchor.span_path must terminate at span_index"
             )
 
-    @property
     def anchor_id(self) -> str:
         """Stable content-addressed anchor ID (24 hex chars)."""
         path = self.span_path or (self.span_index,)

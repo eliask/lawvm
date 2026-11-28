@@ -55,11 +55,9 @@ class CandidateClaim:
         object.__setattr__(self, "forbidden_shortcuts", _normalize_set(self.forbidden_shortcuts, "forbidden_shortcuts"))
         object.__setattr__(self, "candidate_claim_id", content_address(_DOMAIN_CANDIDATE_CLAIM, self._identity_body()))
 
-    @property
     def candidate_id(self) -> str:
         return self.candidate.candidate_id
 
-    @property
     def action_family(self) -> str:
         return self.candidate.action_family
 
@@ -67,23 +65,18 @@ class CandidateClaim:
     def target_address(self) -> tuple[tuple[str, str], ...]:
         return self.candidate.target_address
 
-    @property
     def target_region(self) -> tuple[str, ...]:
         return self.candidate.target_region
 
-    @property
     def payload_materiality_kind(self) -> PayloadMaterialityKind:
         return self.candidate.payload_materiality_kind
 
-    @property
     def payload_materiality_commitment(self) -> str:
         return self.candidate.payload_materiality_commitment
 
-    @property
     def effective_time_scope(self) -> EffectiveTimeScope:
         return self.candidate.effective_time_scope
 
-    @property
     def extent_commitment(self) -> str:
         return self.candidate.extent_commitment
 
@@ -91,7 +84,6 @@ class CandidateClaim:
     def branch_id(self) -> str:
         return self.candidate.branch_id
 
-    @property
     def authority_regime(self) -> str:
         return self.candidate.authority_regime
 
@@ -99,23 +91,18 @@ class CandidateClaim:
     def jurisdiction(self) -> str:
         return self.candidate.jurisdiction
 
-    @property
     def expected_migration_paths(self) -> tuple[str, ...]:
         return self.candidate.expected_migration_paths
 
-    @property
     def expected_recovery_paths(self) -> tuple[str, ...]:
         return self.candidate.expected_recovery_paths
 
-    @property
     def expected_editorial_projection_paths(self) -> tuple[str, ...]:
         return self.candidate.expected_editorial_projection_paths
 
-    @property
     def target_region_commitment(self) -> str:
         return self.candidate.target_region_commitment
 
-    @property
     def operation_materiality_commitment(self) -> str:
         return self.candidate.operation_materiality_commitment
 

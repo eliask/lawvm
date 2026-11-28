@@ -46,7 +46,7 @@ def test_uk_register_root_is_order_independent() -> None:
 def test_uk_register_assumption_ids_are_unique() -> None:
     # An assumption is declared once — set_root rejects duplicate ids.
     register = build_uk_assumption_register()
-    ids = [a.assumption_id for a in register]
+    ids = [a.assumption_id() for a in register]
     assert len(ids) == len(set(ids))
 
 

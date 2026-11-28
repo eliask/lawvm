@@ -347,7 +347,6 @@ class TargetResolution:
     resolved_depth: str | None
     reason: str  # ``resolved`` | ``not_ingested`` | ``article_window_absent`` | ``node_absent``
 
-    @property
     def is_resolved(self) -> bool:
         return self.resolved is not None
 
@@ -473,11 +472,11 @@ def resolve_fi_eu_edge(
     # resolved against the proved act. A mixed edge with one unresolved CELEX
     # target stays opaque — we do not partially fabricate.
     celex_targets = [r for r in per_target if str(r.opaque).startswith("celex:")]
-    if not has_celex or not celex_targets or not all(r.is_resolved for r in celex_targets):
+    if not has_celex or not celex_targets or not all(r.is_resolved() for r in celex_targets):
         return EdgeResolution(edge, False, tuple(per_target))
 
     new_targets = sorted(
-        (r.resolved if r.is_resolved and r.resolved is not None else r.opaque)
+        (r.resolved if r.is_resolved() and r.resolved is not None else r.opaque)
         for r in per_target
     )
 
@@ -496,7 +495,8 @@ def resolve_fi_eu_edge(
         evidence_refs=tuple(str(e) for e in cast("list[Any]", edge.get("evidence_refs", []))),
     )
     reason = edge_authority_violation(rebuilt)
-    assert reason is None, f"eu_ingest produced a matrix-ILLEGAL resolved edge: {reason}"
+    if reason is not None:
+        raise AssertionError(f"eu_ingest produced a matrix-ILLEGAL resolved edge: {reason}")
     return EdgeResolution(rebuilt, True, tuple(per_target))
 
 
@@ -648,7 +648,7 @@ def _export_eu_regulation_pack(
     )
     base_w.write(source_record.to_canonical_dict())
     manifestation = SourceManifestation(
-        source_record_id=source_record.source_record_id,
+        source_record_id=source_record.source_record_id(),
         raw_witness_hash=witness,
         media_type="application/xml",
         fetched_at=observed_at,
@@ -723,14 +723,14 @@ def _export_eu_regulation_pack(
     index_roots = build_selection_index_roots(
         content_leaf_root=set_root("content_leaf", []),
         node_version_root=set_root("node_version", []),
-        state_selection_root=state_roots.state_selection_root,
+        state_selection_root=state_roots.state_selection_root(),
         projection_root=set_root("projection", []),
     )
     materialization_root = seq_root("materialization", writers["trace"].hashes)
     certificate_root, cert_body = _build_certificate(
         work_id=work_id,
         materialization_root=materialization_root,
-        selection_index_root=index_roots.selection_index_root,
+        selection_index_root=index_roots.selection_index_root(),
         n_residuals=n_residuals,
     )
     cert_dir = out / "cert"
@@ -743,7 +743,7 @@ def _export_eu_regulation_pack(
     source_bundle_root = leaf_hash("source_bundle", {"source_refs": [source_ref]})
     roots = {
         "materialization_root": materialization_root,
-        "selection_index_root": index_roots.selection_index_root,
+        "selection_index_root": index_roots.selection_index_root(),
         "certificate_root": certificate_root,
         "source_bundle_root": source_bundle_root,
     }
@@ -793,7 +793,7 @@ def _export_eu_regulation_pack(
         work_id=work_id,
         celex=celex,
         out_dir=str(out),
-        pack_id=manifest.pack_id,
+        pack_id=manifest.pack_id(),
         n_nodes=len(nodes),
         n_articles=n_articles,
         n_parags=n_parags,

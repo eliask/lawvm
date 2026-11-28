@@ -249,7 +249,6 @@ class PromotionResidual:
             content_address(_DOMAIN_PROMOTION_RESIDUAL, self._identity_body()),
         )
 
-    @property
     def is_open_blocking(self) -> bool:
         return bool(self.blocking and self.open)
 

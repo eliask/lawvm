@@ -162,7 +162,6 @@ class EffectReceipt:
                     "per effect)"
                 )
 
-    @property
     def is_typed_receipt(self) -> bool:
         """True — every well-formed receipt is a typed receipt (closed enum)."""
         return self.disposition in TYPED_DISPOSITIONS
@@ -219,7 +218,6 @@ class EffectLedger:
         object.__setattr__(self, "source_effect_ids", source_effect_ids)
         object.__setattr__(self, "receipts", receipts)
 
-    @property
     def emitted_op_total(self) -> int:
         return sum(r.op_count for r in self.receipts)
 
@@ -386,7 +384,6 @@ class PartitionCensus:
         object.__setattr__(self, "unaccounted_bucket_ids", unaccounted_bucket_ids)
         object.__setattr__(self, "counts", freeze_mapping(self.counts))
 
-    @property
     def partition_total(self) -> int:
         # Values exact-int admitted in __post_init__ (bool rejected).
         return sum(self.counts.values())
@@ -405,7 +402,7 @@ class PartitionCensus:
         present = set(self.counts)
         return (
             present == declared
-            and self.partition_total == self.total
+            and self.partition_total() == self.total
             and all(
                 self.counts[bucket_id] == 0
                 for bucket_id in self.unaccounted_bucket_ids
@@ -431,9 +428,9 @@ def partition_violations(census: PartitionCensus) -> list[str]:
             f"census has undeclared bucket(s) {extra} — a bucket outside the closed set "
             "is an untyped 'other' bucket (partition leak)"
         )
-    if census.partition_total != census.total:
+    if census.partition_total() != census.total:
         violations.append(
-            f"partition sum {census.partition_total} != total {census.total} — items "
+            f"partition sum {census.partition_total()} != total {census.total} — items "
             "vanished untyped or were double-counted"
         )
     for bid in census.unaccounted_bucket_ids:

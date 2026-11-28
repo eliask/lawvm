@@ -192,7 +192,6 @@ class StatuteFamilyEdge:
                 f"missing {missing}"
             )
 
-    @property
     def ends_predecessor_work(self) -> bool:
         """Whether a witnessed *whole-work* repeal closes the predecessor.
 
@@ -281,7 +280,6 @@ class StatuteFamily:
             if len(visited) != len(self.segments):
                 raise FamilyValidationError("family segments are not one unbroken chain")
 
-    @property
     def ordered_segments(self) -> tuple[StatuteFamilySegment, ...]:
         """Return the explicit chain order, never lexical/id order."""
         if not self.edges:

@@ -264,12 +264,12 @@ def _creation_reasons(
             occurrence.apply_audit is None
             or receipt.op_id != audit.op_id
             or occurrence.apply_audit.op_id != receipt.op_id
-            or not receipt.declared_footprint
+            or not receipt.declared_footprint()
         ):
             reasons.append(FiCreationCensusReason.RECEIPT_INCOMPLETE)
         elif any(
             not _path_within(tuple(path), target)
-            for path in receipt.declared_footprint
+            for path in receipt.declared_footprint()
         ):
             reasons.append(FiCreationCensusReason.CHANGED_PATH_OUTSIDE_TARGET)
 
@@ -375,7 +375,7 @@ class FiCreationCensusRow:
                         "op_id": evidence.receipt.op_id,
                         "declared_footprint": [
                             _path_projection(tuple(path))
-                            for path in evidence.receipt.declared_footprint
+                            for path in evidence.receipt.declared_footprint()
                         ],
                         "bound_target_path": _optional_path_projection(
                             evidence.receipt.bound_target_path

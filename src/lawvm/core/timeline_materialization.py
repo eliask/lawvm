@@ -618,7 +618,7 @@ def _record_duplicate_child_classifications(
         if _duplicate_issue_already_recorded(
             issue_sink,
             kind=issue_kind,
-            address=finding.child_address,
+            address=finding.child_address(),
         ):
             continue
         record_issue(
@@ -629,7 +629,7 @@ def _record_duplicate_child_classifications(
                 f"under {finding.parent_address} classified as {finding.classification}: "
                 f"{finding.reason}"
             ),
-            address=finding.child_address,
+            address=finding.child_address(),
             emit_warnings=emit_warnings,
         )
 
@@ -656,7 +656,7 @@ def _record_duplicate_child_family_classification(
     if _duplicate_issue_already_recorded(
         issue_sink,
         kind=issue_kind,
-        address=finding.child_address,
+        address=finding.child_address(),
     ):
         return
     record_issue(
@@ -667,7 +667,7 @@ def _record_duplicate_child_family_classification(
             f"under {finding.parent_address} classified as {finding.classification}: "
             f"{finding.reason}"
         ),
-        address=finding.child_address,
+        address=finding.child_address(),
         emit_warnings=emit_warnings,
     )
 
@@ -1989,7 +1989,7 @@ def _close_reconstructed_body(source: IRNode, children: Sequence[IRNode]) -> IRN
     if source.text and not profile.text_allowed:
         raise ValueError("BODY reconstruction closure rejected an unsupported field: text")
     unknown = tuple(
-        sorted(str(key) for key in source.attrs if str(key) not in profile.known_attrs)
+        sorted(str(key) for key in source.attrs if str(key) not in profile.known_attrs())
     )
     if unknown:
         raise ValueError(
@@ -2624,8 +2624,8 @@ def admit_replay_bound_absences(
                     f"caller-supplied write origin at {address} does not identify "
                     "exactly one accepted operation occurrence",
                 )
-            if origin.compile_context_root and (
-                origin.compile_context_root != admission_context.compile_context_root
+            if origin.compile_context_root() and (
+                origin.compile_context_root() != admission_context.compile_context_root
             ):
                 _issue(
                     "selected_absence_compile_context_mismatch",
@@ -2633,8 +2633,8 @@ def admit_replay_bound_absences(
                     f"write origin at {address} belongs to a different compile "
                     "invocation than the supplied admission context",
                 )
-            if origin.accepted_operation_root and (
-                origin.accepted_operation_root
+            if origin.accepted_operation_root() and (
+                origin.accepted_operation_root()
                 != admission_context.accepted_operation_root
             ):
                 _issue(
@@ -2659,13 +2659,13 @@ def admit_replay_bound_absences(
                     and binding.version_state_root
                     == _version_state_root(version)
                     and (
-                        not origin.compile_context_root
-                        or binding.compile_context_root == origin.compile_context_root
+                        not origin.compile_context_root()
+                        or binding.compile_context_root == origin.compile_context_root()
                     )
                     and (
-                        not origin.accepted_operation_root
+                        not origin.accepted_operation_root()
                         or binding.accepted_operation_root
-                        == origin.accepted_operation_root
+                        == origin.accepted_operation_root()
                     )
                     and binding.accepted_operation_root
                     == admission_context.accepted_operation_root

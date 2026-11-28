@@ -516,7 +516,7 @@ def validate_oracle_suspect_proof(
     receipt_map = {receipt.op_id: receipt for receipt in receipt_rows}
     if any(op_id not in receipt_map for op_id in claim.receipt_op_ids):
         return reject("claim is missing one or more named landed write receipts")
-    if any(not receipt_map[op_id].divergence_explained for op_id in claim.receipt_op_ids):
+    if any(not receipt_map[op_id].divergence_explained() for op_id in claim.receipt_op_ids):
         return reject("a named write receipt carries an unexplained bound-to-landed divergence")
     expected_target_path = rooted_tree_path_from_legal_address(claim.subject.address)
     if any(

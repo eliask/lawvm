@@ -2150,7 +2150,7 @@ def _apply_container_op(
         # and no residual fires (0-delta); the finding only fires on a genuinely
         # unexplained divergence.
         staged = _tops.structural_stage_result(post_ir, receipt)
-        if staged.has_blocking_residual:
+        if staged.has_blocking_residual():
             blocking = next(r for r in staged.residuals if r.blocking)
             logger.warning(
                 "  %s → APPLY.WRITE_RECEIPT_UNEXPLAINED_DIVERGENCE: %s bound=%s landed=%s scope=%s",

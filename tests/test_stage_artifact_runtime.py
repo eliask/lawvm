@@ -427,7 +427,7 @@ def test_runtime_completes_prior_observers_failed_durability_barrier(tmp_path: P
         monkeypatch.setattr(owner, "_fsync_directory", failure)
         with pytest.raises(OSError, match="durability failure"):
             store.record_contradiction(first, third)
-        retained.append((store.quarantine / f"{first.key}.json").read_bytes())
+        retained.append((store.quarantine / f"{first.key()}.json").read_bytes())
         if not retry_fails:
             monkeypatch.setattr(owner, "_fsync_directory", sync)
         return second
@@ -439,7 +439,7 @@ def test_runtime_completes_prior_observers_failed_durability_barrier(tmp_path: P
         assert run.served_result == "reference" and run.artifact == second
         assert run.metrics.parity_status == "mismatch"
         assert calls == [*store.quarantine.parents, store.quarantine]
-    assert (store.quarantine / f"{first.key}.json").read_bytes() == retained[0]
+    assert (store.quarantine / f"{first.key()}.json").read_bytes() == retained[0]
 
 
 def test_semantically_invalid_hit_is_rejected_then_repaired(tmp_path: Path) -> None:

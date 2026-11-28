@@ -87,11 +87,11 @@ def test_production_checker_seam_verifies_exact_population_and_owner(
     result = check_selection_candidate_universe_rc0(check_input)
 
     assert result.status is SelectionUniverseVerificationStatusRC0.VERIFIED_EXACT
-    assert result.derived_universe_root == check_input.trust_anchor.expected_universe_root
-    assert result.checker_derived_selected_address_ids == ("section:1", "section:2")
+    assert result.derived_universe_root() == check_input.trust_anchor.expected_universe_root
+    assert result.checker_derived_selected_address_ids() == ("section:1", "section:2")
     assert result.replay_authorized is False
     assert result.effect_execution_authorization is False
-    assert result.valid
+    assert result.valid()
 
 
 def test_checker_result_commitment_rejects_post_construction_status_tamper(
@@ -111,7 +111,7 @@ def test_checker_result_commitment_rejects_post_construction_status_tamper(
 
     assert result.verification.result_root_matches_body() is False
     assert result.result_root_matches_body() is False
-    assert result.valid is False
+    assert result.valid() is False
 
 
 def test_named_checker_facade_is_the_same_production_seam(
@@ -122,7 +122,7 @@ def test_named_checker_facade_is_the_same_production_seam(
 ) -> None:
     _members, check_input = baseline
     result = SelectionCandidateUniverseCheckerRC0.check(check_input)
-    assert result.valid
+    assert result.valid()
 
 
 @pytest.mark.parametrize(
@@ -159,7 +159,7 @@ def test_population_mutations_are_named_and_do_not_own_addresses(
 
     assert result.status is SelectionUniverseVerificationStatusRC0.MISMATCH
     assert result.has_code(code)
-    assert result.checker_derived_selected_address_ids == ()
+    assert result.checker_derived_selected_address_ids() == ()
     assert result.replay_authorized is False
 
 
@@ -177,7 +177,7 @@ def test_coherent_reroot_under_stale_anchor_still_fails(
 
     assert result.status is SelectionUniverseVerificationStatusRC0.MISMATCH
     assert result.has_code(SelectionCandidateUniverseCheckCodeRC0.CANDIDATE_ROOT_MISMATCH)
-    assert result.checker_derived_selected_address_ids == ()
+    assert result.checker_derived_selected_address_ids() == ()
 
 
 def test_profile_and_source_roots_are_external_bindings_not_producer_status(
@@ -195,8 +195,8 @@ def test_profile_and_source_roots_are_external_bindings_not_producer_status(
 
     assert profile_result.has_code(SelectionCandidateUniverseCheckCodeRC0.PROFILE_ROOT_MISMATCH)
     assert source_result.has_code(SelectionCandidateUniverseCheckCodeRC0.SOURCE_ROOT_MISMATCH)
-    assert not profile_result.valid
-    assert not source_result.valid
+    assert not profile_result.valid()
+    assert not source_result.valid()
 
 
 def test_input_order_does_not_change_root_status_or_issues(
@@ -211,7 +211,7 @@ def test_input_order_does_not_change_root_status_or_issues(
     second = check_selection_candidate_universe_rc0(reordered)
 
     assert second.status is first.status is SelectionUniverseVerificationStatusRC0.VERIFIED_EXACT
-    assert second.derived_universe_root == first.derived_universe_root
+    assert second.derived_universe_root() == first.derived_universe_root()
     assert second.issues == first.issues == ()
 
 
@@ -228,7 +228,7 @@ def test_missing_observed_binding_is_not_computed_and_owns_no_address(
 
     assert result.status is SelectionUniverseVerificationStatusRC0.NOT_COMPUTED
     assert result.has_code(SelectionCandidateUniverseCheckCodeRC0.INPUT_MISSING)
-    assert result.checker_derived_selected_address_ids == ()
+    assert result.checker_derived_selected_address_ids() == ()
     assert result.replay_authorized is False
 
 

@@ -562,7 +562,7 @@ def run_invariant_detector(
             InvariantDetectorResult(
                 detector=detector,
                 kind=violation.kind,
-                path_text=violation.path_text,
+                path_text=violation.path_text(),
                 message=violation.message,
                 detail={
                     "parent_kind": violation.parent_kind,
@@ -577,7 +577,7 @@ def run_invariant_detector(
                 },
             )
             for violation in iter_tree_invariant_violations(ir, families=selected_families)
-            if path_matches_target(violation.path_text, target_path)
+            if path_matches_target(violation.path_text(), target_path)
         ]
 
     if detector == "text_duplication":

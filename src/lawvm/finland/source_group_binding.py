@@ -494,14 +494,14 @@ def bind_fi_source_groups_to_canonical_stage(
         )
     stage_coverage = canonical_stage.coverage
     if (
-        canonical_stage.has_blocking_residual
+        canonical_stage.has_blocking_residual()
         or not stage_coverage.is_partition()
         or stage_coverage.total != len(canonical_stage.value)
         or stage_coverage.owned != len(canonical_stage.value)
         or stage_coverage.benign
         or stage_coverage.residual
         or stage_coverage.violation
-        or not canonical_stage.authority.is_neutral
+        or not canonical_stage.authority.is_neutral()
         or any(finding.blocking for finding in canonical_stage.findings)
     ):
         residuals.append(

@@ -253,7 +253,6 @@ class ReplaySignalRange:
         if self.end < self.start:
             raise ValueError("ReplaySignalRange.end must be >= start")
 
-    @property
     def length(self) -> int:
         return self.end - self.start
 

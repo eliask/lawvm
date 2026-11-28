@@ -177,7 +177,7 @@ def test_complete_fi_scope_artifact_adapts_to_layered_source_manifest() -> None:
         source_byte_length=len(source_bytes),
     )
 
-    assert manifest.complete
+    assert manifest.complete()
     layer = manifest.layer(CITED_SCOPE_COMPILED_LAYER_ID)
     assert layer.source_sha256 == artifact.source_sha256
     assert layer.layer_schema == CITED_SCOPE_ARTIFACT_SCHEMA

@@ -213,7 +213,7 @@ class FiSM2ManifestationObservation:
 
     @property
     def manifestation_id(self) -> str:
-        return self.manifestation.manifestation_id
+        return self.manifestation.manifestation_id()
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -376,7 +376,7 @@ class FiSM2OfficialCorrectionObservation:
             FI_SM2_OFFICIAL_CORRECTION_RULE_ID,
             {
                 "source_record": self.source_record.to_canonical_dict(),
-                "source_account_head": self.source_account.account_head.to_canonical_dict(),
+                "source_account_head": self.source_account.account_head().to_canonical_dict(),
                 "manifestations": [item.to_canonical_dict() for item in self.manifestations],
                 "events": [event.to_canonical_dict() for event in self.events],
                 "relation": self.relation.to_canonical_dict(),
@@ -394,7 +394,7 @@ class FiSM2OfficialCorrectionObservation:
         return {
             "schema": "lawvm.fi.sm2.official_correction_observation.v1",
             "source_record": self.source_record.to_canonical_dict(),
-            "source_account_head": self.source_account.account_head.to_canonical_dict(),
+            "source_account_head": self.source_account.account_head().to_canonical_dict(),
             "manifestations": [item.to_canonical_dict() for item in self.manifestations],
             "events": [event.to_canonical_dict() for event in self.events],
             "relation": self.relation.to_canonical_dict(),
@@ -500,7 +500,7 @@ def check_fi_sm2_official_correction_observation(
                 "SM2 requires exactly one original, corrected, and notice manifestation",
             )
         )
-    record_id = observation.source_record.source_record_id
+    record_id = observation.source_record.source_record_id()
     if any(item.manifestation.source_record_id != record_id for item in observation.manifestations):
         issues.append(
             _fi_sm2_issue(
@@ -514,17 +514,17 @@ def check_fi_sm2_official_correction_observation(
         or tuple(
             sorted(
                 observation.source_account.manifestations,
-                key=lambda item: item.manifestation_id,
+                key=lambda item: item.manifestation_id(),
             )
         )
         != tuple(
             sorted(
                 (item.manifestation for item in observation.manifestations),
-                key=lambda item: item.manifestation_id,
+                key=lambda item: item.manifestation_id(),
             )
         )
-        or tuple(sorted(observation.source_account.events, key=lambda item: item.event_id))
-        != tuple(sorted(observation.events, key=lambda item: item.event_id))
+        or tuple(sorted(observation.source_account.events, key=lambda item: item.event_id()))
+        != tuple(sorted(observation.events, key=lambda item: item.event_id()))
         or observation.source_account.validate()
     ):
         issues.append(
@@ -814,7 +814,7 @@ def fi_sm2_sdk_100_2013_observation() -> FiSM2OfficialCorrectionObservation:
         work_id_hint=FI_SM2_SDK_100_2013_WORK_ID,
     )
     original = _fi_sm2_fixed_manifestation(
-        record.source_record_id,
+        record.source_record_id(),
         role=FiSM2ManifestationRole.ORIGINAL_STATUTORY_SURFACE,
         locator="https://www.finlex.fi/fi/lainsaadanto/saadoskokoelma/2013/100",
         digest=FI_SM2_SDK_100_2013_ORIGINAL_HASH,
@@ -827,7 +827,7 @@ def fi_sm2_sdk_100_2013_observation() -> FiSM2OfficialCorrectionObservation:
         source_role="original_statutory_surface",
     )
     corrected = _fi_sm2_fixed_manifestation(
-        record.source_record_id,
+        record.source_record_id(),
         role=FiSM2ManifestationRole.CORRECTED_KEEPER_SURFACE,
         locator="https://www.finlex.fi/api/media/statute/704807/mainPdf/main.pdf?timestamp=2013-01-30T22%3A00%3A00.000Z",
         digest=FI_SM2_SDK_100_2013_CORRECTED_HASH,
@@ -840,7 +840,7 @@ def fi_sm2_sdk_100_2013_observation() -> FiSM2OfficialCorrectionObservation:
         source_role="corrected_keeper_surface",
     )
     notice = _fi_sm2_fixed_manifestation(
-        record.source_record_id,
+        record.source_record_id(),
         role=FiSM2ManifestationRole.OFFICIAL_CORRECTION_NOTICE,
         locator="https://data.finlex.fi/assets/oikaisu_fi.pdf",
         digest=FI_SM2_SDK_100_2013_NOTICE_HASH,
@@ -856,14 +856,14 @@ def fi_sm2_sdk_100_2013_observation() -> FiSM2OfficialCorrectionObservation:
     events = tuple(
         ManifestationObservationEvent(
             account_seq=index,
-            source_record_id=record.source_record_id,
+            source_record_id=record.source_record_id(),
             manifestation_id=item.manifestation_id,
             source_evidence_refs=(item.final_locator,),
         )
         for index, item in enumerate(manifestations, start=1)
     )
     relation = FiSM2CorrectionRelation(
-        source_record_id=record.source_record_id,
+        source_record_id=record.source_record_id(),
         from_manifestation_id=original.manifestation_id,
         to_manifestation_id=corrected.manifestation_id,
         notice_manifestation_id=notice.manifestation_id,
@@ -1218,8 +1218,8 @@ def census_untouched_fi_units(
                 correction_kind=comparison.correction_kind,
                 raw_witness_hash=comparison.raw_witness_hash,
                 consolidated_witness_hash=comparison.consolidated_witness_hash,
-                correction_event_id=(event.correction_event_id if event is not None else ""),
-                delta_id=(delta.delta_id if delta is not None else ""),
+                correction_event_id=(event.correction_event_id() if event is not None else ""),
+                delta_id=(delta.delta_id() if delta is not None else ""),
                 reason=reason[:400],
             )
         )

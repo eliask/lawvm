@@ -223,12 +223,9 @@ class FrozenDict(Mapping[str, _FrozenValueT]):
         raise TypeError("FrozenDict is immutable")
 
     def __deepcopy__(self, memo: dict[int, JsonValue]) -> FrozenDict:
-        """Deep-copy and re-close raw nested containers at this boundary."""
+        """Deep-copy values; the constructor re-closes raw nested containers."""
 
-        frozen = FrozenDict({
-            key: _freeze_value(deepcopy(value, memo), path=f"FrozenDict.{key}")
-            for key, value in self.items()
-        })
+        frozen = FrozenDict({key: deepcopy(value, memo) for key, value in self.items()})
         memo[id(self)] = frozen
         return frozen
 
@@ -236,10 +233,11 @@ class FrozenDict(Mapping[str, _FrozenValueT]):
     def __reduce_ex__(self, protocol: SupportsIndex) -> tuple[type[FrozenDict], tuple[dict[str, _FrozenValueT]]]:
         """Provide the sole copy/pickle reconstruction boundary.
 
-        ``dict``'s default reducer rebuilds through the overridden mutators,
-        which correctly fail for this immutable subclass.  Copy and pickle
-        therefore share this constructor-shaped owner; nested values are
-        deep-copied by the standard copy machinery before reconstruction.
+        The default slots-dataclass reducer restores the backing mapping proxy
+        without running the constructor, and a mapping proxy cannot be
+        pickled.  Copy and pickle therefore share this constructor-shaped
+        owner; nested values are deep-copied by the standard copy machinery
+        before reconstruction.
         """
         return (FrozenDict, (dict(self),))
 

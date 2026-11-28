@@ -428,7 +428,7 @@ def bind_cnf_operation_account(
                 references=(operation_account.account_root,),
             )
         )
-    if not operation_account.qualified:
+    if not operation_account.qualified():
         residual_codes = tuple(
             sorted(str(item.code) for item in operation_account.residuals)
         )
@@ -439,7 +439,7 @@ def bind_cnf_operation_account(
                 references=(operation_account.account_root, *residual_codes),
             )
         )
-    if before_projection.status != CNFStatus.COMPLETE.value or before_projection.cnf_root is None:
+    if before_projection.status != CNFStatus.COMPLETE.value or before_projection.cnf_root() is None:
         residuals.append(
             CNFCongruenceResidual(
                 code=CNFCongruenceResidualCode.BEFORE_BLOCKED,
@@ -447,7 +447,7 @@ def bind_cnf_operation_account(
                 references=(before_projection.account.account_root,),
             )
         )
-    if after_projection.status != CNFStatus.COMPLETE.value or after_projection.cnf_root is None:
+    if after_projection.status != CNFStatus.COMPLETE.value or after_projection.cnf_root() is None:
         residuals.append(
             CNFCongruenceResidual(
                 code=CNFCongruenceResidualCode.AFTER_BLOCKED,
@@ -455,17 +455,19 @@ def bind_cnf_operation_account(
                 references=(after_projection.account.account_root,),
             )
         )
+    before_cnf_root = before_projection.cnf_root()
+    after_cnf_root = after_projection.cnf_root()
     if (
         outcome.disposition is OperationOutcomeDisposition.DECLARED_NOOP
-        and before_projection.cnf_root is not None
-        and after_projection.cnf_root is not None
-        and before_projection.cnf_root != after_projection.cnf_root
+        and before_cnf_root is not None
+        and after_cnf_root is not None
+        and before_cnf_root != after_cnf_root
     ):
         residuals.append(
             CNFCongruenceResidual(
                 code=CNFCongruenceResidualCode.NOOP_PROJECTION_MISMATCH,
                 detail="CNF4 declared-noop requires equal before/after CNF roots",
-                references=(before_projection.cnf_root, after_projection.cnf_root),
+                references=(before_cnf_root, after_cnf_root),
             )
         )
 
@@ -480,24 +482,24 @@ def bind_cnf_operation_account(
             residuals=ordered_residuals,
         )
 
-    if before_projection.cnf_root is None:
+    if before_cnf_root is None:
         raise ValueError(
             "CNF operation account binding requires a complete before CNF root"
         )
-    if after_projection.cnf_root is None:
+    if after_cnf_root is None:
         raise ValueError(
             "CNF operation account binding requires a complete after CNF root"
         )
     transition_account = CNFTransitionAccount(
-        before_projection_root=before_projection.cnf_root,
-        after_projection_root=after_projection.cnf_root,
+        before_projection_root=before_cnf_root,
+        after_projection_root=after_cnf_root,
         before_state_head=operation_account.outcome.before_state_head,
         after_state_head=operation_account.outcome.after_state_head,
         effect_id=operation_account.identity.effect_id,
         occurrence_id=operation_account.identity.occurrence_id,
         declared_footprint_root=_footprint_root(
             _DOMAIN_DECLARED_FOOTPRINT,
-            operation_account.declared_footprint.all_paths,
+            operation_account.declared_footprint.all_paths(),
         ),
         observed_footprint_root=_footprint_root(
             _DOMAIN_OBSERVED_FOOTPRINT,
@@ -583,7 +585,6 @@ class CNFOperationAccountBinding:
                 "blocked operation-account binding cannot carry a transition account"
             )
 
-    @property
     def qualified(self) -> bool:
         return self.status is CNFOperationAccountBindingStatus.BOUND
 
@@ -628,7 +629,6 @@ class CNFCongruenceResult:
             raise CNFCongruenceError("result residuals must be typed tuple")
         object.__setattr__(self, "result_root", leaf_hash(_DOMAIN_RESULT, self._body()))
 
-    @property
     def matched(self) -> bool:
         return self.status is CNFCongruenceStatus.MATCHED
 
@@ -688,7 +688,7 @@ def check_cnf_operation_congruence(request: CNFCongruenceRequest) -> CNFCongruen
                     ),
                 )
             )
-        if not operation_account.qualified:
+        if not operation_account.qualified():
             residuals.append(
                 CNFCongruenceResidual(
                     code=CNFCongruenceResidualCode.OPERATION_ACCOUNT_UNQUALIFIED,
@@ -701,7 +701,7 @@ def check_cnf_operation_congruence(request: CNFCongruenceRequest) -> CNFCongruen
             )
         expected_declared_root = _footprint_root(
             _DOMAIN_DECLARED_FOOTPRINT,
-            operation_account.declared_footprint.all_paths,
+            operation_account.declared_footprint.all_paths(),
         )
         expected_observed_root = _footprint_root(
             _DOMAIN_OBSERVED_FOOTPRINT,
@@ -847,14 +847,14 @@ def check_cnf_operation_congruence(request: CNFCongruenceRequest) -> CNFCongruen
                 references=(outcome.effect_id, account.effect_id),
             )
         )
-    if outcome.occurrence_id != account.occurrence_id:
+    if outcome.occurrence_id() != account.occurrence_id:
         residuals.append(
             CNFCongruenceResidual(
                 code=CNFCongruenceResidualCode.OCCURRENCE_ID_MISMATCH,
                 detail="transition account occurrence id differs from the typed operation outcome",
                 references=tuple(
                     item
-                    for item in (outcome.occurrence_id, account.occurrence_id)
+                    for item in (outcome.occurrence_id(), account.occurrence_id)
                     if item is not None
                 ),
             )

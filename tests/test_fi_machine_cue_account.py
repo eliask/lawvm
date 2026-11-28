@@ -30,7 +30,7 @@ from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 def _staged():
     staged = get_corpus_store().read_source_staged(FI_DRAFT_AMENDING_WORK_ID)
     assert staged is not None
-    assert staged.authority.source_admission is not None
+    assert staged.authority().source_admission is not None
     return staged
 
 
@@ -39,7 +39,7 @@ def _occurrence() -> FiOccurrenceScope:
     result = build_fi_2000_1021_occurrence_scope(
         staged.value.data,
         staged_source_witness=staged.evidence.witnesses[0],
-        source_admission=staged.authority.source_admission,
+        source_admission=staged.authority().source_admission,
     )
     assert type(result) is FiOccurrenceScope
     return result

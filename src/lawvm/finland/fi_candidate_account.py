@@ -411,7 +411,7 @@ class FiOwnedFrontierResidual:
             raise FiCandidateAccountError(
                 "frontier residual code is not bound to its registered owner phase"
             )
-        if not self.residual.is_open_blocking:
+        if not self.residual.is_open_blocking():
             raise FiCandidateAccountError(
                 "rephased frontier residual must remain open and blocking"
             )
@@ -976,9 +976,9 @@ class FiCandidateAccount:
             or coverage.completeness_status != CANDIDATE_SET_COMPLETE
             or coverage.candidate_count != 1
             or coverage.candidate_ids
-            != (self.selected_claim.candidate_id,)
+            != (self.selected_claim.candidate_id(),)
             or coverage.selected_candidate_ids
-            != (self.selected_claim.candidate_id,)
+            != (self.selected_claim.candidate_id(),)
             or coverage.missing_candidate_count != 0
             or coverage.blocker_counts
             or coverage.blocker_families
@@ -1034,11 +1034,11 @@ class FiCandidateAccount:
         if self.selected_claim.candidate_set_hash != self.candidate_set.candidate_set_hash:
             raise FiCandidateAccountError("selected claim is not bound to the candidate set")
         if self.candidate_set.coverage.selected_candidate_ids != (
-            self.selected_claim.candidate_id,
+            self.selected_claim.candidate_id(),
         ):
             raise FiCandidateAccountError("candidate coverage does not select exactly the claim")
         accepted = self.candidate_set.candidates.accepted_items
-        if len(accepted) != 1 or accepted[0].candidate_id != self.selected_claim.candidate_id:
+        if len(accepted) != 1 or accepted[0].candidate_id != self.selected_claim.candidate_id():
             raise FiCandidateAccountError("selected candidate is not the sole accepted record")
         if (
             accepted[0].to_canonical_dict()
@@ -1066,7 +1066,7 @@ class FiCandidateAccount:
             )
         if (
             accepted[0].operation_materiality_commitment
-            != self.selected_claim.operation_materiality_commitment
+            != self.selected_claim.operation_materiality_commitment()
         ):
             raise FiCandidateAccountError("selected record and claim materiality differ")
         expected_frontier_ids = tuple(
@@ -1605,9 +1605,9 @@ def _stage_output(
         raise FiCandidateAccountError("canonical stage must be an exact StageResult[list]")
     if len(stage.value) != 1 or type(stage.value[0]) is not ResolvedOp:
         raise FiCandidateAccountError("pilot canonical stage must own exactly one ResolvedOp")
-    if stage.residuals or stage.has_blocking_residual:
+    if stage.residuals or stage.has_blocking_residual():
         raise FiCandidateAccountError("pilot canonical stage contains blocking residuals")
-    if not stage.coverage.is_partition() or not stage.coverage.is_clean:
+    if not stage.coverage.is_partition() or not stage.coverage.is_clean():
         raise FiCandidateAccountError("pilot canonical stage coverage is not clean and total")
     if stage.coverage.total != 1 or stage.coverage.owned != 1:
         raise FiCandidateAccountError("pilot canonical stage does not own its single operation")
@@ -2058,7 +2058,7 @@ def build_fi_2000_1021_candidate_account(
         prelowering_population_for_rejection = prelowering_population
         if (
             len(prelowering_population.candidates) != 1
-            or not prelowering_population.coverage.is_clean
+            or not prelowering_population.coverage.is_clean()
         ):
             return _rejection(
                 "fi_pilot_clause_ast_population_rejected",

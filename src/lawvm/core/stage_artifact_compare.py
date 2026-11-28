@@ -88,8 +88,8 @@ def compare_stage_artifacts(
         mismatches.append(
             StageArtifactMismatch(
                 field="payload",
-                expected=f"sha256:{expected.payload_digest}/len:{len(expected.payload)}",
-                actual=f"sha256:{actual.payload_digest}/len:{len(actual.payload)}",
+                expected=f"sha256:{expected.payload_digest()}/len:{len(expected.payload)}",
+                actual=f"sha256:{actual.payload_digest()}/len:{len(actual.payload)}",
             )
         )
 

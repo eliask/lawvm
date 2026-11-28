@@ -829,11 +829,11 @@ class CoreTransitionAccountChecksPassed:
             )
         if (
             self.execution_subject_root
-            != self._captured_content.execution_subject_root
+            != self._captured_content.execution_subject_root()
             or self.transition_context_root
-            != self._captured_content.transition_context_root
-            or self.before_state_root != self._captured_content.before_state_root
-            or self.after_state_root != self._captured_content.after_state_root
+            != self._captured_content.transition_context_root()
+            or self.before_state_root != self._captured_content.before_state_root()
+            or self.after_state_root != self._captured_content.after_state_root()
         ):
             raise ValueError("checked roots disagree with captured transition content")
         if (
@@ -844,7 +844,6 @@ class CoreTransitionAccountChecksPassed:
                 "provisional account value disagrees with retained checked content"
             )
 
-    @property
     def provisional_account_value(self) -> _TransitionAccountRC0:
         """Return the inert RC value after a live retained-content cross-check."""
 
@@ -855,7 +854,6 @@ class CoreTransitionAccountChecksPassed:
             )
         return self._captured_content.account_value
 
-    @property
     def retained_authorized_noops(
         self,
     ) -> tuple[AuthorizedNoOpDisposition, ...]:
@@ -863,7 +861,6 @@ class CoreTransitionAccountChecksPassed:
 
         return self._captured_content.authorized_noops
 
-    @property
     def retained_resolver_bindings(
         self,
     ) -> tuple[ResolverBindingAccountRecord, ...]:
@@ -1187,7 +1184,7 @@ class TransitionAccountValidationResultRC0:
             account = self.account
             if account.recompute_root() != account.transition_account_root:
                 raise ValueError("VERIFIED account carries a stale root")
-            if self._core_checks.provisional_account_value != account:
+            if self._core_checks.provisional_account_value() != account:
                 raise ValueError(
                     "VERIFIED account differs from its process-local checks"
                 )
@@ -1341,7 +1338,7 @@ class TransitionAccountValidationResultRC0:
         return cls(
             validation_status=TransitionAccountValidationStatusRC0.VERIFIED,
             validation_profile_id=profile_id,
-            account=core_checks.provisional_account_value,
+            account=core_checks.provisional_account_value(),
             _core_checks=core_checks,
             issues=(),
         )
@@ -1703,7 +1700,7 @@ def _owned_claim(claim: CandidateClaim, field_name: str) -> CandidateClaim:
                 _canonical_required(pair[1], f"{field_name}.target_address[{index}].label"),
             )
         )
-    scope = claim.effective_time_scope
+    scope = claim.effective_time_scope()
     if type(scope) is not EffectiveTimeScope:
         raise TypeError(f"{field_name}.effective_time_scope must be exact EffectiveTimeScope")
     if type(scope.valid_to) is not str or type(scope.recorded_at) is not str:
@@ -1713,36 +1710,36 @@ def _owned_claim(claim: CandidateClaim, field_name: str) -> CandidateClaim:
         valid_to=(_canonical_required(scope.valid_to, f"{field_name}.valid_to") if scope.valid_to else ""),
         recorded_at=(_canonical_required(scope.recorded_at, f"{field_name}.recorded_at") if scope.recorded_at else ""),
     )
-    if type(claim.payload_materiality_kind) is not PayloadMaterialityKind:
+    if type(claim.payload_materiality_kind()) is not PayloadMaterialityKind:
         raise TypeError(f"{field_name}.payload_materiality_kind must be exact PayloadMaterialityKind")
-    kind = claim.payload_materiality_kind
+    kind = claim.payload_materiality_kind()
     if type(kind.value) is not str or PayloadMaterialityKind._value2member_map_.get(kind.value) is not kind:
         raise ValueError(f"{field_name}.candidate.payload_materiality_kind must be registered")
     owned = CandidateClaim(
         source_witness_set_id=_canonical_required(claim.source_witness_set_id, f"{field_name}.source_witness_set_id"),
         candidate_set_hash=_canonical_required(claim.candidate_set_hash, f"{field_name}.candidate_set_hash"),
         candidate=CandidateRecord(
-            candidate_id=_canonical_required(claim.candidate_id, f"{field_name}.candidate_id"),
-            action_family=_canonical_required(claim.action_family, f"{field_name}.action_family"),
+            candidate_id=_canonical_required(claim.candidate_id(), f"{field_name}.candidate_id"),
+            action_family=_canonical_required(claim.action_family(), f"{field_name}.action_family"),
             target_address=tuple(target_address),
-            target_region=_exact_string_tuple(claim.target_region, f"{field_name}.target_region"),
-            payload_materiality_kind=claim.payload_materiality_kind,
+            target_region=_exact_string_tuple(claim.target_region(), f"{field_name}.target_region"),
+            payload_materiality_kind=claim.payload_materiality_kind(),
             payload_materiality_commitment=_canonical_required(
-                claim.payload_materiality_commitment, f"{field_name}.payload_materiality_commitment"
+                claim.payload_materiality_commitment(), f"{field_name}.payload_materiality_commitment"
             ),
             effective_time_scope=owned_scope,
-            extent_commitment=_canonical_required(claim.extent_commitment, f"{field_name}.extent_commitment"),
+            extent_commitment=_canonical_required(claim.extent_commitment(), f"{field_name}.extent_commitment"),
             branch_id=_canonical_required(claim.branch_id, f"{field_name}.branch_id"),
-            authority_regime=_canonical_required(claim.authority_regime, f"{field_name}.authority_regime"),
+            authority_regime=_canonical_required(claim.authority_regime(), f"{field_name}.authority_regime"),
             jurisdiction=_canonical_required(claim.jurisdiction, f"{field_name}.jurisdiction"),
             expected_migration_paths=_exact_string_tuple(
-                claim.expected_migration_paths, f"{field_name}.expected_migration_paths"
+                claim.expected_migration_paths(), f"{field_name}.expected_migration_paths"
             ),
             expected_recovery_paths=_exact_string_tuple(
-                claim.expected_recovery_paths, f"{field_name}.expected_recovery_paths"
+                claim.expected_recovery_paths(), f"{field_name}.expected_recovery_paths"
             ),
             expected_editorial_projection_paths=_exact_string_tuple(
-                claim.expected_editorial_projection_paths, f"{field_name}.expected_editorial_projection_paths"
+                claim.expected_editorial_projection_paths(), f"{field_name}.expected_editorial_projection_paths"
             ),
         ),
         parser_lineage_id=_canonical_required(claim.parser_lineage_id, f"{field_name}.parser_lineage_id"),
@@ -1759,13 +1756,13 @@ def _owned_claim(claim: CandidateClaim, field_name: str) -> CandidateClaim:
         ),
         (
             "target_region_commitment",
-            claim.target_region_commitment,
-            owned.target_region_commitment,
+            claim.target_region_commitment(),
+            owned.target_region_commitment(),
         ),
         (
             "operation_materiality_commitment",
-            claim.operation_materiality_commitment,
-            owned.operation_materiality_commitment,
+            claim.operation_materiality_commitment(),
+            owned.operation_materiality_commitment(),
         ),
         ("candidate_claim_id", claim.candidate_claim_id, owned.candidate_claim_id),
     )
@@ -1904,9 +1901,9 @@ def _capture_subject(subject: ExecutionSubjectDescriptor) -> _SubjectCapture:
                 branch_id=branch_id,
                 jurisdiction=owned_claim.jurisdiction,
                 candidate_claim_id=owned_claim.candidate_claim_id,
-                candidate_id=owned_claim.candidate_id,
+                candidate_id=owned_claim.candidate_id(),
                 resolver_binding_id=resolver_binding_id,
-                operation_id=owned_member.operation_id,
+                operation_id=owned_member.operation_id(),
                 operation_commitment=canonical_json_hash(
                     owned_member._parsed_operation()
                 ),
@@ -1917,10 +1914,10 @@ def _capture_subject(subject: ExecutionSubjectDescriptor) -> _SubjectCapture:
                 mutation_boundary_strip_root_prefix=(
                     mutation_boundary_strip_root_prefix
                 ),
-                expected_migration_paths=owned_claim.expected_migration_paths,
-                expected_recovery_paths=owned_claim.expected_recovery_paths,
+                expected_migration_paths=owned_claim.expected_migration_paths(),
+                expected_recovery_paths=owned_claim.expected_recovery_paths(),
                 expected_editorial_projection_paths=(
-                    owned_claim.expected_editorial_projection_paths
+                    owned_claim.expected_editorial_projection_paths()
                 ),
             )
         )

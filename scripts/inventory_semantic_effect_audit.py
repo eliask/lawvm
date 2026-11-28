@@ -2,9 +2,10 @@
 """Generated semantic effect-audit dashboard (LawVM Python enforcement §9 join).
 
 Aggregates specialized gate reports — day-one profile/ambient/exc/capability
-plus post-Packet1 curtains with clear()/baseline APIs (decorator caches, manual
-module-global caches, CM suppress, class-pattern, third-party protocols,
-typeguard, runtime annotation) — into one JSON dashboard and gate exit code.
+plus post-Packet1 curtains — categorical-predicate gates (decorator caches,
+manual caches) and baseline curtains (CM suppress, class-pattern, third-party
+protocols, typeguard, runtime annotation) — into one JSON dashboard and gate
+exit code.
 Imports existing inventory helpers; does not replace the specialized gate
 owners.
 
@@ -342,6 +343,33 @@ def _summarize_scan_curtain_family(
     return summary, violations
 
 
+def _summarize_categorical_family(
+    *,
+    family: str,
+    schema_id: str,
+    scan: Callable[[], tuple[list[Any], list[Any]]],
+    hard_zero_residuals: Callable[[list[Any]], list[Any]],
+    violating_hits: Callable[[list[Any]], list[Any]],
+    gate_failures: Callable[[list[Any], list[Any]], list[str]],
+) -> tuple[dict[str, object], list[str]]:
+    """Join a categorical-predicate curtain: every non-conforming hit is hard zero."""
+    hits, residuals = scan()
+    violations = [f"HARD {family}: {failure}" for failure in gate_failures(hits, residuals)]
+    summary: dict[str, object] = {
+        "family": family,
+        "schema_id": schema_id,
+        "hit_count": len(hits),
+        "kind_counts": _kind_counts_from_rows(hits),
+        "hard_zero_residual_count": len(hard_zero_residuals(residuals)),
+        "hard_zero_hit_count": len(violating_hits(hits)),
+        "banked_open_count": 0,
+        "unbanked_open_count": 0,
+        "gate_status": _GATE_STATUS_HARD_ZERO if violations else _GATE_STATUS_CLEAR,
+        "violations": violations,
+    }
+    return summary, violations
+
+
 def build_effect_audit_dashboard(repo_root: Path | None = None) -> dict[str, object]:
     """Join specialized semantic effect gate reports into one dashboard."""
     root = (repo_root or _REPO_ROOT).resolve()
@@ -466,53 +494,40 @@ def build_effect_audit_dashboard(repo_root: Path | None = None) -> dict[str, obj
 
     def _decorator_caches() -> tuple[dict[str, object], list[str]]:
         from scripts.inventory_semantic_decorator_caches import (
-            BASELINE_PATH,
             SCHEMA_ID as DEC_SCHEMA,
-            bankable_site_keys,
-            evaluate_against_baseline,
-            hard_zero_hits,
+            gate_failures,
             hard_zero_residuals,
-            load_baseline,
             scan_tree,
+            violating_hits,
         )
 
-        return _summarize_scan_curtain_family(
+        return _summarize_categorical_family(
             family="decorator_caches",
-            repo_root=root,
-            baseline_rel=str(BASELINE_PATH),
             schema_id=DEC_SCHEMA,
             scan=lambda: scan_tree(root),
-            bankable_site_keys=bankable_site_keys,
             hard_zero_residuals=hard_zero_residuals,
-            hard_zero_hits=hard_zero_hits,
-            evaluate_against_baseline=evaluate_against_baseline,
-            load_baseline=load_baseline,
+            violating_hits=violating_hits,
+            gate_failures=gate_failures,
         )
 
     join_family("decorator_caches", _decorator_caches)
 
     def _manual_caches() -> tuple[dict[str, object], list[str]]:
         from scripts.inventory_manual_semantic_caches import (
-            BASELINE_PATH,
             SCHEMA_ID as MANUAL_SCHEMA,
-            bankable_site_keys,
-            evaluate_against_baseline,
+            gate_failures,
             hard_zero_residuals,
-            load_baseline,
             scan_tree,
+            violating_hits,
         )
 
-        return _summarize_scan_curtain_family(
+        return _summarize_categorical_family(
             family="manual_semantic_caches",
-            repo_root=root,
-            baseline_rel=str(BASELINE_PATH),
             schema_id=MANUAL_SCHEMA,
             scan=lambda: scan_tree(root),
-            bankable_site_keys=bankable_site_keys,
             hard_zero_residuals=hard_zero_residuals,
-            hard_zero_hits=None,
-            evaluate_against_baseline=evaluate_against_baseline,
-            load_baseline=load_baseline,
+            violating_hits=violating_hits,
+            gate_failures=gate_failures,
         )
 
     join_family("manual_semantic_caches", _manual_caches)

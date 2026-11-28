@@ -142,7 +142,7 @@ def test_us_gate_passes_on_identical_set():
     base = load_us_baseline()
     result = residual_set_diff_gate(base, dict(base))
     assert result.verdict == "PASS"
-    assert result.failed is False
+    assert result.failed() is False
 
 
 def test_us_new_billable_fails():
@@ -164,7 +164,7 @@ def test_us_typed_move_warns():
         current = {**base, "title99:2000->2001": {fam: 1}}
         result = residual_set_diff_gate(current, base)
         assert result.verdict == "WARN", fam
-        assert result.failed is False
+        assert result.failed() is False
 
 
 def test_us_baseline_round_trips(tmp_path):

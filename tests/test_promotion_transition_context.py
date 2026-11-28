@@ -243,7 +243,7 @@ def test_detached_v2_projection_recomputes_context_root_without_trusting_cache()
     projection = context.to_canonical_dict()
 
     assert transition_context_root_from_canonical_projection(projection) == (
-        context.transition_context_root
+        context.transition_context_root()
     )
 
     stale = copy.deepcopy(projection)
@@ -328,10 +328,10 @@ def test_legacy_checkpoint_and_context_identities_remain_pinned() -> None:
 def test_v2_checkpoint_and_context_wire_recipes_are_pinned() -> None:
     checkpoint = _checkpoint_v2()
     context = _context_v2()
-    assert checkpoint.checkpoint_id == (
+    assert checkpoint.checkpoint_id() == (
         "sha256:a87ab08183fc3288124be7b56e0aadf66f01e5a9edc159842b681e01984559a4"
     )
-    assert context.transition_context_root == (
+    assert context.transition_context_root() == (
         "sha256:179152cccd10b1c74126ecca09a7447ff73572dc0393cd497e1753f09df8762e"
     )
     body = context.to_canonical_dict()
@@ -379,7 +379,7 @@ def test_v2_checkpoint_and_context_wire_recipes_are_pinned() -> None:
             "sha256:a41a545cf042281b930100cf6b30fb3a281ae3ca96f6382b81e0d60545bcca8b"
         ),
         "node_count": 1,
-        "checkpoint_id": checkpoint.checkpoint_id,
+        "checkpoint_id": checkpoint.checkpoint_id(),
     }
     assert body["deterministic_runner_ref"] == {
         "artifact_type": "deterministic_runner",
@@ -406,7 +406,7 @@ def test_checkpoint_v2_derives_attrs_complete_state_identity() -> None:
     assert body["node_count"] == state.node_count
     assert body["checkpoint_id"] == checkpoint.recompute_id()
     assert not hasattr(checkpoint, "before_state")
-    assert _checkpoint_v2(state=_state(marker="two")).checkpoint_id != checkpoint.checkpoint_id
+    assert _checkpoint_v2(state=_state(marker="two")).checkpoint_id() != checkpoint.checkpoint_id()
 
 
 @pytest.mark.parametrize(
@@ -451,30 +451,30 @@ def test_checkpoint_v2_binds_coordinates_and_defeats_aba() -> None:
     middle = _checkpoint_v2(
         state=_state(text="B"),
         head_generation=1,
-        parent_checkpoint_id=first.checkpoint_id,
+        parent_checkpoint_id=first.checkpoint_id(),
     )
     returned = _checkpoint_v2(
         state=_state(text="A"),
         head_generation=2,
-        parent_checkpoint_id=middle.checkpoint_id,
+        parent_checkpoint_id=middle.checkpoint_id(),
     )
     assert returned.before_state_snapshot_root == first.before_state_snapshot_root
-    assert returned.checkpoint_id != first.checkpoint_id
-    assert _checkpoint_v2(state_namespace_id="other").checkpoint_id != first.checkpoint_id
-    assert _checkpoint_v2(work_id="fi:act:other").checkpoint_id != first.checkpoint_id
-    assert _checkpoint_v2(branch_id="proposal").checkpoint_id != first.checkpoint_id
+    assert returned.checkpoint_id() != first.checkpoint_id()
+    assert _checkpoint_v2(state_namespace_id="other").checkpoint_id() != first.checkpoint_id()
+    assert _checkpoint_v2(work_id="fi:act:other").checkpoint_id() != first.checkpoint_id()
+    assert _checkpoint_v2(branch_id="proposal").checkpoint_id() != first.checkpoint_id()
     assert _checkpoint_v2(
         account_version_ref=_ref("account_version", "fi:corpus:other", "d")
-    ).checkpoint_id != first.checkpoint_id
+    ).checkpoint_id() != first.checkpoint_id()
     assert _checkpoint_v2(
         account_version_ref=_ref(
             "account_version", "fi:corpus:2026-07-18", "d"
         )
-    ).checkpoint_id != first.checkpoint_id
+    ).checkpoint_id() != first.checkpoint_id()
     assert _checkpoint_v2(
         scope_query_ref=_ref("scope_query", "lawvm.scope.other.v1", "e")
-    ).checkpoint_id != first.checkpoint_id
-    assert _checkpoint_v2(as_of="2020-01-02").checkpoint_id != first.checkpoint_id
+    ).checkpoint_id() != first.checkpoint_id()
+    assert _checkpoint_v2(as_of="2020-01-02").checkpoint_id() != first.checkpoint_id()
 
 
 @pytest.mark.parametrize(
@@ -546,7 +546,7 @@ def test_transition_context_v2_owns_nested_inputs() -> None:
         dependency_heads=(head,),
         deterministic_runner_ref=runner,
     )
-    root = context.transition_context_root
+    root = context.transition_context_root()
     object.__setattr__(checkpoint, "work_id", "forged-work")
     object.__setattr__(profile, "scope_policy", "forged-policy")
     object.__setattr__(head, "head_hash", _ROOT)
@@ -560,7 +560,7 @@ def test_transition_context_v2_owns_nested_inputs() -> None:
 
 def test_transition_context_v2_live_validation_rejects_or_rebinds_tamper() -> None:
     context = _context_v2()
-    original = context.transition_context_root
+    original = context.transition_context_root()
     # A stale cached child id is ignored; semantic checkpoint fields are
     # validated and rebound into the enclosing root.
     with pytest.raises(AttributeError):
@@ -573,15 +573,15 @@ def test_transition_context_v2_live_validation_rejects_or_rebinds_tamper() -> No
         context.recompute_root()
 
 
-def test_v2_public_identities_are_validating_computed_properties() -> None:
+def test_v2_public_identity_methods_validate_and_cannot_be_shadowed() -> None:
     checkpoint = _checkpoint_v2()
     context = _context_v2(checkpoint=checkpoint)
     with pytest.raises(AttributeError):
         object.__setattr__(checkpoint, "checkpoint_id", _ROOT)
     with pytest.raises(AttributeError):
         object.__setattr__(context, "transition_context_root", _ROOT)
-    assert checkpoint.checkpoint_id == checkpoint.recompute_id()
-    assert context.transition_context_root == context.recompute_root()
+    assert checkpoint.checkpoint_id() == checkpoint.recompute_id()
+    assert context.transition_context_root() == context.recompute_root()
 
 
 def test_v2_canonical_emission_hashes_one_captured_body(monkeypatch) -> None:
@@ -685,7 +685,7 @@ def test_context_v2_rejects_foreign_boundary_child_swap() -> None:
     with pytest.raises(ValueError, match="no longer shares its capture boundary"):
         context.recompute_root()
     with pytest.raises(ValueError, match="no longer shares its capture boundary"):
-        _ = context.semantic_registry_root
+        _ = context.semantic_registry_root()
 
 
 def test_semantic_registry_rejects_duplicate_locator_rebinding() -> None:
@@ -821,8 +821,8 @@ def test_transition_context_v2_binds_artifact_content_not_only_locator() -> None
             _ref("schema", SCHEMA_SELECTION_PROFILE, "9"),
         )
     )
-    assert changed_runner.transition_context_root != base.transition_context_root
-    assert changed_schema.transition_context_root != base.transition_context_root
+    assert changed_runner.transition_context_root() != base.transition_context_root()
+    assert changed_schema.transition_context_root() != base.transition_context_root()
     extended_registry = SemanticRegistrySnapshot(
         refs=(*base._semantic_registry.refs, _ref("schema", "unrelated.v1", "f")),
         capture_boundary=base._capture_boundary,
@@ -831,25 +831,25 @@ def test_transition_context_v2_binds_artifact_content_not_only_locator() -> None
         checkpoint=base.checkpoint,
         semantic_registry=extended_registry,
         capture_boundary=base._capture_boundary,
-    ).transition_context_root != base.transition_context_root
+    ).transition_context_root() != base.transition_context_root()
 
 
 def test_transition_context_v2_derives_policy_profile_fingerprint() -> None:
     context = _context_v2()
-    original = context.transition_context_root
+    original = context.transition_context_root()
     object.__setattr__(context, "policy_profile_fingerprint", _ROOT)
     with pytest.raises(ValueError, match="policy_profile_fingerprint"):
         context.recompute_root()
     assert _context_v2(
         policy_ref=_ref("policy", "fi.strict.v2", "a")
-    ).transition_context_root != original
+    ).transition_context_root() != original
 
 
 def test_transition_context_v2_separates_dependency_head_families() -> None:
     head = DependencyHead(dependency_id="same", head_hash=_HEAD)
     dependency = _context_v2(dependency_heads=(head,))
     revocation = _context_v2(revocation_heads=(head,))
-    assert dependency.transition_context_root != revocation.transition_context_root
+    assert dependency.transition_context_root() != revocation.transition_context_root()
 
 
 def test_v2_identifiers_reject_noncanonical_unicode() -> None:

@@ -59,7 +59,7 @@ def test_authorization_rejects_untyped_proof_sequences_and_items() -> None:
 def test_authorization_keeps_valid_non_granting_metadata_typed() -> None:
     authorization = _authorization()
     assert authorization.assessment_verdict is AssessmentVerdict.UNSATISFIED
-    assert authorization.assessment_satisfied is False
+    assert authorization.assessment_satisfied() is False
     assert authorization.required_proofs == ("phase_local_replay_authorization",)
     assert authorization.safe_default == "block_until_phase_local_gate"
     wire = authorization.to_dict()
@@ -185,7 +185,7 @@ def test_kernel_factory_defaults_to_unsatisfied_even_when_policy_passes() -> Non
         owner_phase="semantic_compilation",
         assessment_verdict=AssessmentVerdict.SATISFIED,
     )
-    assert satisfied.assessment_satisfied is True
+    assert satisfied.assessment_satisfied() is True
     assert "executable" not in satisfied.to_dict()
 
 
@@ -205,7 +205,7 @@ def test_positive_assessment_fields_are_not_portable_permission_booleans() -> No
         safe_default="execute_only_after_phase_local_gate",
     )
     wire_a = assessment_a.to_dict()
-    assert assessment_a.assessment_satisfied is True
+    assert assessment_a.assessment_satisfied() is True
     assert "executable" not in wire_a
     assert "effect_execution_authorization" not in wire_a
 

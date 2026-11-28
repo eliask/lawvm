@@ -186,7 +186,6 @@ class CurrentTextVerificationMatrix:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    @property
     def blocking_gate_names(self) -> tuple[str, ...]:
         """Gate names that block an email-safe/public-proof candidate."""
 
@@ -220,9 +219,8 @@ class CurrentTextVerificationMatrix:
                 blocked.append(field_name)
         return tuple(blocked)
 
-    @property
     def is_email_safe(self) -> bool:
-        return not self.blocking_gate_names
+        return not self.blocking_gate_names()
 
     def to_dict(self) -> CurrentTextVerificationMatrixWire:
         return {
@@ -239,8 +237,8 @@ class CurrentTextVerificationMatrix:
             "target_phrase_in_operative_text_not_commentary": (
                 self.target_phrase_in_operative_text_not_commentary
             ),
-            "blocking_gate_names": list(self.blocking_gate_names),
-            "is_email_safe": self.is_email_safe,
+            "blocking_gate_names": list(self.blocking_gate_names()),
+            "is_email_safe": self.is_email_safe(),
             "detail": _wire_mapping(
                 self.detail,
                 path="CurrentTextVerificationMatrix.detail",

@@ -120,7 +120,7 @@ def _section(label: str, text: str) -> IRNode:
     return IRNode(kind=IRNodeKind("section"), label=label, text=text)
 
 
-def _tree_for_date(_bundle: Any, date: str) -> IRNode:
+def _tree_for_date(_bundle: Any, date: str, _cache: Any) -> IRNode:
     """A tiny statute tree that changes across the three dates.
 
     section:1 stays constant (its text is reused so its content leaf dedups
@@ -174,7 +174,7 @@ def test_synthetic_pack_is_valid(synthetic_pack: Path) -> None:
     ]
     # The legacy pack has no independent certification proof inputs.
     assert (
-        verdict.top_line_verdict.value == "CERTIFICATION_NOT_COMPUTED"
+        verdict.top_line_verdict().value == "CERTIFICATION_NOT_COMPUTED"
     ), verdict.to_canonical_dict()
     assert verdict.has_code(ViolationCode.CANDIDATE_PARITY_VERIFIED)
     assert not verdict.has_code(ViolationCode.CANDIDATE_PARITY_MISMATCH)
@@ -204,7 +204,7 @@ def test_rc0_candidate_universe_requires_and_matches_external_anchor(
     assert anchored.certification is CertificationVerdict.NOT_COMPUTED
     assert anchored.totality.verdict is TotalityVerdict.NOT_COMPUTED
     assert (
-        anchored.top_line_verdict
+        anchored.top_line_verdict()
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     )
 
@@ -645,7 +645,7 @@ def _reroot_pack_after_state_rewrite(
     )
 
     rebuilt = exporter_mod._manifest_from_body(manifest_body)
-    manifest_body["pack_id"] = rebuilt.pack_id
+    manifest_body["pack_id"] = rebuilt.pack_id()
     _write_manifest(pack, wrap_row(manifest_body))
 
 
@@ -660,7 +660,7 @@ def _reroot_pack_after_base_rewrite(
     manifest_body = manifest_row["object"]
     _rederive_layer_descriptor_root(manifest_body, "base", base_rows)
     rebuilt = exporter_mod._manifest_from_body(manifest_body)
-    manifest_body["pack_id"] = rebuilt.pack_id
+    manifest_body["pack_id"] = rebuilt.pack_id()
     _write_manifest(pack, wrap_row(manifest_body))
 
 
@@ -762,7 +762,7 @@ def test_rc0_candidate_fact_parity_survives_fully_rerooted_hostile_pack(
     assert verdict.has_code(ViolationCode.CANDIDATE_PARITY_MISMATCH)
     assert verdict.certification is CertificationVerdict.NOT_COMPUTED
     assert (
-        verdict.top_line_verdict
+        verdict.top_line_verdict()
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     )
 
@@ -835,7 +835,7 @@ def test_rc0_external_candidate_universe_anchor_catches_fully_rerooted_populatio
         candidate_body["selection_key"] = SelectionCellCoordinateRC0(
             work_id=str(target["work_id"]),
             query_profile_id=PROFILE_GOVERNING_TEXT,
-            profile_content_id=governing.profile_content_id,
+            profile_content_id=governing.profile_content_id(),
             branch_id=str(target["branch_id"]),
             address_id=new_address,
             scope_query_id=str(target["scope_query_id"]),
@@ -856,7 +856,7 @@ def test_rc0_external_candidate_universe_anchor_catches_fully_rerooted_populatio
                 ),
             ),
             source_policy_id=str(target["source_policy_id"]),
-        ).cell_id
+        ).cell_id()
         candidate_wrapped = wrap_row(candidate_body)
 
         row_body = dict(target)
@@ -1035,12 +1035,12 @@ def test_rc0_candidate_fact_parity_accounts_for_fully_rerooted_opt_out(
         if opt_out == "candidate_link"
         else TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     )
-    assert verdict.top_line_verdict is expected_top_line
+    assert verdict.top_line_verdict() is expected_top_line
 
 
 def test_rc0_cell_identity_is_independent_of_legacy_row_outcome_identity() -> None:
     """Candidate/result changes move row_id, never the query-coordinate cell_id."""
-    scope_id = ScopePredicate(dimensions={}).scope_predicate_id
+    scope_id = ScopePredicate(dimensions={}).scope_predicate_id()
     governing = next(
         profile
         for profile in v0_profiles()
@@ -1049,7 +1049,7 @@ def test_rc0_cell_identity_is_independent_of_legacy_row_outcome_identity() -> No
     coordinate = SelectionCellCoordinateRC0(
         work_id="fi/2000/1",
         query_profile_id=PROFILE_GOVERNING_TEXT,
-        profile_content_id=governing.profile_content_id,
+        profile_content_id=governing.profile_content_id(),
         branch_id="actual",
         address_id="section:1",
         scope_query_id=scope_id,
@@ -1072,9 +1072,9 @@ def test_rc0_cell_identity_is_independent_of_legacy_row_outcome_identity() -> No
     )
     second = dataclasses.replace(first, candidate_set_hash="sha256:second")
 
-    cell_id_before = coordinate.cell_id
-    assert first.selection_key != second.selection_key
-    assert coordinate.cell_id == cell_id_before
+    cell_id_before = coordinate.cell_id()
+    assert first.selection_key() != second.selection_key()
+    assert coordinate.cell_id() == cell_id_before
 
 
 def test_baseline_real_pack_integrity_valid_certification_uncomputed(
@@ -1083,7 +1083,7 @@ def test_baseline_real_pack_integrity_valid_certification_uncomputed(
     """Sanity anchor: the untouched pack is valid but not certified."""
     verdict = check_pack(load_pack_for_check(synthetic_pack), mode=CheckMode.BROWSE)
     assert (
-        verdict.top_line_verdict
+        verdict.top_line_verdict()
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     ), verdict.to_canonical_dict()
     assert verdict.integrity is IntegrityVerdict.VALID
@@ -1139,9 +1139,9 @@ def test_signature_attestation_wire_status_survives_real_pack_boundary(
     manifest_body["signature_attestation_root"] = (
         signature_attestation_root([attestation])
     )
-    manifest_body["signatures"] = [attestation.attestation_id]
+    manifest_body["signatures"] = [attestation.attestation_id()]
     rebuilt = exporter_mod._manifest_from_body(manifest_body)
-    manifest_body["pack_id"] = rebuilt.pack_id
+    manifest_body["pack_id"] = rebuilt.pack_id()
     _write_manifest(synthetic_pack, wrap_row(manifest_body))
 
     valid = check_pack(
@@ -1174,13 +1174,13 @@ def test_signature_attestation_wire_status_survives_real_pack_boundary(
     )
     reordered_manifest_body["signatures"] = list(
         reversed(
-            sorted(item.attestation_id for item in two_attestations)
+            sorted(item.attestation_id() for item in two_attestations)
         )
     )
     reordered_manifest = exporter_mod._manifest_from_body(
         reordered_manifest_body
     )
-    reordered_manifest_body["pack_id"] = reordered_manifest.pack_id
+    reordered_manifest_body["pack_id"] = reordered_manifest.pack_id()
     _write_manifest(
         synthetic_pack,
         wrap_row(reordered_manifest_body),
@@ -1205,11 +1205,11 @@ def test_signature_attestation_wire_status_survives_real_pack_boundary(
     duplicate_manifest_body["signature_attestation_root"] = (
         signature_attestation_root([attestation])
     )
-    duplicate_manifest_body["signatures"] = [attestation.attestation_id]
+    duplicate_manifest_body["signatures"] = [attestation.attestation_id()]
     duplicate_manifest = exporter_mod._manifest_from_body(
         duplicate_manifest_body
     )
-    duplicate_manifest_body["pack_id"] = duplicate_manifest.pack_id
+    duplicate_manifest_body["pack_id"] = duplicate_manifest.pack_id()
     _write_manifest(
         synthetic_pack,
         wrap_row(duplicate_manifest_body),
@@ -1242,7 +1242,7 @@ def test_signature_attestation_wire_status_survives_real_pack_boundary(
     attacked_manifest = exporter_mod._manifest_from_body(
         attacked_manifest_body
     )
-    attacked_manifest_body["pack_id"] = attacked_manifest.pack_id
+    attacked_manifest_body["pack_id"] = attacked_manifest.pack_id()
     _write_manifest(
         synthetic_pack,
         wrap_row(attacked_manifest_body),
@@ -1254,7 +1254,7 @@ def test_signature_attestation_wire_status_survives_real_pack_boundary(
     )
     assert forged.integrity is IntegrityVerdict.INVALID_ATTESTATION_WIRE
     assert (
-        forged.top_line_verdict
+        forged.top_line_verdict()
         is TopLineVerdict.INVALID_ATTESTATION_WIRE
     )
     assert forged.has_code(ViolationCode.INVALID_ATTESTATION_WIRE)
@@ -1448,7 +1448,7 @@ def test_rc0_residual_verification_survives_real_pack_load(
         source_policy_root=None,
         selection_profile_root=None,
     )
-    bindings_root = bindings.policy_bindings_root
+    bindings_root = bindings.policy_bindings_root()
     source_rows = _read_layer(synthetic_pack / "base" / "base.jsonl")
     origin_ref = next(
         str(row["object_hash"])
@@ -1463,7 +1463,7 @@ def test_rc0_residual_verification_survives_real_pack_load(
         residual_id="",
     )
     fact = dataclasses.replace(
-        fact_seed, residual_id=fact_seed.computed_residual_id
+        fact_seed, residual_id=fact_seed.computed_residual_id()
     )
     fact_body = fact.identity_body()
     fact_body["residual_id"] = fact.residual_id
@@ -1479,7 +1479,7 @@ def test_rc0_residual_verification_survives_real_pack_load(
     )
     disposition = dataclasses.replace(
         disposition_seed,
-        disposition_id=disposition_seed.computed_disposition_id,
+        disposition_id=disposition_seed.computed_disposition_id(),
     )
     disposition_body = disposition.identity_body()
     disposition_body["disposition_id"] = disposition.disposition_id
@@ -1535,7 +1535,7 @@ def test_rc0_residual_verification_survives_real_pack_load(
         }
     )
     rebuilt = exporter_mod._manifest_from_body(manifest_body)
-    manifest_body["pack_id"] = rebuilt.pack_id
+    manifest_body["pack_id"] = rebuilt.pack_id()
     _write_manifest(synthetic_pack, wrap_row(manifest_body))
 
     loaded = load_pack_for_check(synthetic_pack)
@@ -1644,7 +1644,7 @@ def test_rc0_residual_verification_survives_real_pack_load(
         attacked_manifest = exporter_mod._manifest_from_body(
             attacked_manifest_body
         )
-        attacked_manifest_body["pack_id"] = attacked_manifest.pack_id
+        attacked_manifest_body["pack_id"] = attacked_manifest.pack_id()
         _write_manifest(
             synthetic_pack,
             wrap_row(attacked_manifest_body),
@@ -1672,7 +1672,7 @@ def test_rc0_residual_verification_survives_real_pack_load(
     if expected_certification is CertificationVerdict.UNCHECKABLE_DIGEST_ONLY:
         assert verdict.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
         assert (
-            verdict.top_line_verdict
+            verdict.top_line_verdict()
             is TopLineVerdict.UNCHECKABLE_MISSING_SOURCE
         )
         assert verdict.has_code(ViolationCode.UNCHECKABLE_MISSING_SOURCE)
@@ -1680,13 +1680,13 @@ def test_rc0_residual_verification_survives_real_pack_load(
             ViolationCode.CERTIFICATION_ACTIVATION_DEFERRED
         )
     elif expected_certification is CertificationVerdict.VALID_BLOCKED:
-        assert verdict.top_line_verdict is TopLineVerdict.VALID_BLOCKED
+        assert verdict.top_line_verdict() is TopLineVerdict.VALID_BLOCKED
         assert not verdict.has_code(
             ViolationCode.CERTIFICATION_ACTIVATION_DEFERRED
         )
     else:
         assert (
-            verdict.top_line_verdict
+            verdict.top_line_verdict()
             is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
         )
         if selection_anchor_mode == "valid":
@@ -2107,7 +2107,7 @@ def test_attributed_pack_integrity_valid_certification_uncomputed(
         v.to_canonical_dict() for v in verdict.violations
     ]
     assert (
-        verdict.top_line_verdict
+        verdict.top_line_verdict()
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     ), verdict.to_canonical_dict()
 
@@ -2163,7 +2163,7 @@ def _install_source_trees(monkeypatch, trees: tuple[IRNode, ...]) -> list[str]:
         calls.append("replay")
         return dataclasses.replace(_fake_bundle(), change_dates=dates)
 
-    def materialize(_bundle, date):
+    def materialize(_bundle, date, _cache):
         calls.append(date)
         return trees[dates.index(date)]
 
@@ -2339,7 +2339,7 @@ def test_sparse_supported_wire_parity_and_single_close(monkeypatch, tmp_path, st
 
     if storage_codec == "zstd" and not codec.zstd_available():
         pytest.skip("zstandard library not installed")
-    calls = _install_source_trees(monkeypatch, tuple(_tree_for_date(None, date) for date in _fake_bundle().change_dates))
+    calls = _install_source_trees(monkeypatch, tuple(_tree_for_date(None, date, None) for date in _fake_bundle().change_dates))
     closed = []
     original_close = exporter_mod._LayerWriter.close
 

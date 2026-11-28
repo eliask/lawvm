@@ -443,7 +443,7 @@ class FiTransitionReconstructionVerificationResultRC0:
                 "issues": [
                     {
                         "code": issue.code.value,
-                        "carrier_path": issue.carrier_path,
+                        "carrier_path": issue.carrier_path(),
                         "requested_profile_id": issue.requested_profile_id,
                     }
                     for issue in comparison.issues
@@ -724,7 +724,7 @@ def build_fi_2000_1021_transition_primitive_manifest_rc0(
     if (
         before_state.snapshot_root != before_state.recompute_root()
         or transition_context.recompute_root()
-        != transition_context.transition_context_root
+        != transition_context.transition_context_root()
         or checkpoint.before_state_snapshot_root != before_state.snapshot_root
         or checkpoint.node_count != before_state.node_count
         or checkpoint.work_id != FI_DRAFT_TARGET_WORK_ID

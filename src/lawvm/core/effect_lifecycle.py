@@ -231,7 +231,6 @@ class SourceProvisionRef:
             _normalized_source_ref_string("SourceProvisionRef.rule_id", self.rule_id),
         )
 
-    @property
     def witness_id(self) -> str:
         path = "/".join(self.path)
         if path:
@@ -811,7 +810,7 @@ def source_provision_wire(
         "span_id": provision.span_id,
         "text_excerpt": provision.text_excerpt,
         "rule_id": provision.rule_id,
-        "witness_id": provision.witness_id,
+        "witness_id": provision.witness_id(),
     }, path="source_provision_wire")
 
 

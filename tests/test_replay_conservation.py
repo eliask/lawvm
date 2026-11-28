@@ -52,7 +52,7 @@ def test_op_emitted_with_ops_and_warrant_is_well_formed() -> None:
         op_count=2,
         warrant="src-span:10-20",
     )
-    assert r.is_typed_receipt
+    assert r.is_typed_receipt()
     assert r.op_count == 2
 
 
@@ -93,7 +93,7 @@ def test_typed_rejection_with_a_kind_is_well_formed() -> None:
         disposition=EffectDisposition.TYPED_REJECTION,
         finding_kind="fi.out_of_scope.registered_class_x",
     )
-    assert r.is_typed_receipt
+    assert r.is_typed_receipt()
 
 
 def test_typed_observation_cannot_also_emit_ops() -> None:

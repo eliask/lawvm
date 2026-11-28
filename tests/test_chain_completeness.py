@@ -186,7 +186,7 @@ class TestChainCompletenessStatus:
             is_complete=True,
         )
         assert status.is_complete is True
-        assert status.incompleteness_reasons == []
+        assert status.incompleteness_reasons() == []
 
     def test_incomplete_chain_requires_blocker(self) -> None:
         with pytest.raises(ValueError, match="contradicts the blocker ledger"):
@@ -202,7 +202,7 @@ class TestChainCompletenessStatus:
             missing_sources=["2020/100", "2021/200"],
         )
         assert status.is_complete is False
-        assert "APPLY.SOURCE_INCOMPLETE:2" in status.incompleteness_reasons
+        assert "APPLY.SOURCE_INCOMPLETE:2" in status.incompleteness_reasons()
 
     def test_extraction_fallback(self) -> None:
         status = _status_from_sources(
@@ -211,7 +211,7 @@ class TestChainCompletenessStatus:
             extraction_fallback_sources=["2020/100"],
         )
         assert status.is_complete is False
-        assert "PARSE.EXTRACTION_FALLBACK:1" in status.incompleteness_reasons
+        assert "PARSE.EXTRACTION_FALLBACK:1" in status.incompleteness_reasons()
 
     def test_failed_ops(self) -> None:
         status = _status_from_sources(
@@ -220,7 +220,7 @@ class TestChainCompletenessStatus:
             failed_op_sources=["2020/100"],
         )
         assert status.is_complete is False
-        assert "APPLY.FAILED_OPERATION:1" in status.incompleteness_reasons
+        assert "APPLY.FAILED_OPERATION:1" in status.incompleteness_reasons()
 
     def test_rejected_ops(self) -> None:
         status = ChainCompletenessStatus(
@@ -236,7 +236,7 @@ class TestChainCompletenessStatus:
             ],
         )
         assert status.is_complete is False
-        assert "ELAB.STRICT_REJECTED_OPERATION:1" in status.incompleteness_reasons
+        assert "ELAB.STRICT_REJECTED_OPERATION:1" in status.incompleteness_reasons()
 
     def test_boundary_violation_ops(self) -> None:
         status = ChainCompletenessStatus(
@@ -252,7 +252,7 @@ class TestChainCompletenessStatus:
             ],
         )
         assert status.is_complete is False
-        assert "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET:1" in status.incompleteness_reasons
+        assert "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET:1" in status.incompleteness_reasons()
 
     def test_unresolved_apply_boundary_blocks_chain_completeness(self) -> None:
         status = ChainCompletenessStatus(
@@ -268,7 +268,7 @@ class TestChainCompletenessStatus:
             ],
         )
         assert status.is_complete is False
-        assert "REPLAY_APPLY_BOUNDARY_UNRESOLVED:1" in status.incompleteness_reasons
+        assert "REPLAY_APPLY_BOUNDARY_UNRESOLVED:1" in status.incompleteness_reasons()
 
     def test_unresolved_dates(self) -> None:
         status = _status_from_sources(
@@ -277,7 +277,7 @@ class TestChainCompletenessStatus:
             unresolved_date_sources=["statute_wide"],
         )
         assert status.is_complete is False
-        assert "TIME.MISSING_EFFECTIVE_DATE:1" in status.incompleteness_reasons
+        assert "TIME.MISSING_EFFECTIVE_DATE:1" in status.incompleteness_reasons()
 
     def test_multiple_reasons(self) -> None:
         status = _status_from_sources(
@@ -286,7 +286,7 @@ class TestChainCompletenessStatus:
             missing_sources=["a"],
             failed_op_sources=["b"],
         )
-        reasons = status.incompleteness_reasons
+        reasons = status.incompleteness_reasons()
         assert len(reasons) == 2
         assert "APPLY.SOURCE_INCOMPLETE:1" in reasons
         assert "APPLY.FAILED_OPERATION:1" in reasons

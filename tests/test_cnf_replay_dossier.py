@@ -131,7 +131,7 @@ def test_complete_typed_replay_dossier_reaches_cnf_projection() -> None:
 
     assert isinstance(result, CNFReplayDossierQualification)
     assert result.status is CNFQualificationStatus.QUALIFIED
-    assert result.qualified
+    assert result.qualified()
     assert result.projection is not None
     assert result.projection.projection.status == CNFStatus.COMPLETE.value
     assert result.dossier.materialized_ir_shape_root.startswith("sha256:")
@@ -306,12 +306,12 @@ def test_real_fi_replay_product_reports_exact_cnf_prerequisites() -> None:
         policy_id="lawvm.test.fi.cnf-dossier-policy:v0",
         trusted_evaluators=(evaluator,),
         rule_set_root=_hash("cnf-dossier-rules"),
-        claim_surface_manifest_root=manifest.manifest_root,
+        claim_surface_manifest_root=manifest.manifest_root(),
     )
     rule = PublicClaimRule(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=manifest.claims[0].claim_id,
-        claim_body_hash=manifest.claims[0].claim_body_hash,
+        claim_body_hash=manifest.claims[0].claim_body_hash(),
         required_atoms=(AtomicClaimKind.PROJECTION_DERIVATION_VERIFIED,),
         required_context_bindings=("jurisdiction", "work_id", "projection_root"),
     )

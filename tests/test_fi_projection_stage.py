@@ -60,7 +60,7 @@ def test_overlays_producer_returns_partition_carrier() -> None:
     projection = _project_overlays_for_statute("711/2022", _CleanStore())
     assert isinstance(projection, FiProjectionResult)
     assert projection.coverage.is_partition()
-    assert tuple(projection.rows) == projection.accepted
+    assert tuple(projection.rows) == projection.accepted()
 
 
 # ---------------------------------------------------------------------------
@@ -73,8 +73,8 @@ def test_clean_statute_has_no_violation_and_no_blocking_residual() -> None:
 
     projection = _project_interlinks_for_statute("711/2022", _CleanStore())
     assert projection.coverage.violation == 0
-    assert projection.coverage.is_clean
-    assert not projection.has_blocking_residual
+    assert projection.coverage.is_clean()
+    assert not projection.has_blocking_residual()
 
 
 def test_projection_authority_is_neutral_and_load_bearing() -> None:
@@ -84,7 +84,7 @@ def test_projection_authority_is_neutral_and_load_bearing() -> None:
 
     projection = _project_interlinks_for_statute("711/2022", _CleanStore())
     assert projection.authority is NEUTRAL_AUTHORITY
-    assert projection.authority.is_neutral
+    assert projection.authority.is_neutral()
     # The firewall: a projection can never claim replay authority.
     assert projection.authority.effect_execution_authorization is False
 
@@ -96,8 +96,8 @@ def test_dropped_universe_member_is_a_blocking_residual_not_a_silent_drop() -> N
     assert projection.rows == ()
     # The dropped member is recorded — not silently swallowed.
     assert projection.coverage.violation == 1
-    assert not projection.coverage.is_clean
-    assert projection.has_blocking_residual
+    assert not projection.coverage.is_clean()
+    assert projection.has_blocking_residual()
     assert any("statute_xml_absent" in r.reason for r in projection.residuals)
 
 

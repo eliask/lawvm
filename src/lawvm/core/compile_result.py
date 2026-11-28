@@ -952,37 +952,30 @@ class CanonicalBundle:
         """
         return _validate_bundle_purity(self.structural_ops, caller="CanonicalBundle")
 
-    @property
     def migration_event_kinds(self) -> tuple[str, ...]:
         """Return the distinct migration-event kinds carried by this bundle."""
         return distinct_event_kinds(self.migration_events)
 
-    @property
     def temporal_event_kinds(self) -> tuple[str, ...]:
         """Return the distinct executable temporal-event kinds for this bundle."""
-        return distinct_event_kinds(self.executable_temporal_events)
+        return distinct_event_kinds(self.executable_temporal_events())
 
-    @property
     def temporal_events_with_activation_rules(self) -> int:
         """Return the number of executable temporal events carrying an activation rule."""
-        return count_events_with_activation_rules(self.executable_temporal_events)
+        return count_events_with_activation_rules(self.executable_temporal_events())
 
-    @property
     def temporal_events_with_source(self) -> int:
         """Return the number of executable temporal events carrying source data."""
-        return count_events_with_source(self.executable_temporal_events)
+        return count_events_with_source(self.executable_temporal_events())
 
-    @property
     def temporal_event_activation_rule_kinds(self) -> tuple[str, ...]:
         """Return executable temporal activation-rule kinds for this bundle."""
-        return distinct_activation_rule_kinds(self.executable_temporal_events)
+        return distinct_activation_rule_kinds(self.executable_temporal_events())
 
-    @property
     def lifecycle_projected_temporal_events(self) -> tuple[TemporalEvent, ...]:
         """Return executable temporal projections derived from lifecycle events."""
         return lower_lifecycle_events_to_temporal_events(self.effect_lifecycle_events)
 
-    @property
     def executable_temporal_events(self) -> tuple[TemporalEvent, ...]:
         """Return direct temporal events plus lifecycle-derived projections."""
         return _merge_executable_temporal_events(
@@ -1121,7 +1114,6 @@ class CompileVerdict:
     def barrier_families(self) -> tuple[BarrierFamily, ...]:
         return tuple(dict.fromkeys(barrier_family_from_registry(code) for code in self.barrier_codes))
 
-    @property
     def barrier_messages(self) -> tuple[str, ...]:
         messages: list[str] = []
         for code in self.barrier_codes:

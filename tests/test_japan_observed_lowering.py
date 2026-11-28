@@ -53,7 +53,7 @@ def _document():
 def test_observed_lowering_preserves_nodes_and_reports_unknowns() -> None:
     result = lower_japanese_law_document(_document())
 
-    assert result.authority.is_neutral
+    assert result.authority.is_neutral()
     assert result.value.body.kind is IRNodeKind.BODY
     assert result.value.body.attrs["jp_projection_rule"] == (
         "japan.observed.law_body_container.v1"
@@ -133,7 +133,7 @@ def test_observed_lowering_does_not_treat_multiple_law_bodies_as_metadata() -> N
         item.kind == "japan_observed_projection_source_node_missing"
         for item in result.residuals
     )
-    assert result.has_blocking_residual
+    assert result.has_blocking_residual()
 
 
 def test_observed_lowering_covers_old_style_table_and_supplement_fixtures() -> None:
@@ -191,7 +191,7 @@ def test_observed_lowering_covers_old_style_table_and_supplement_fixtures() -> N
     lowered = lower_japanese_law_document(document)
 
     assert document.observations == ()
-    assert lowered.authority.is_neutral
+    assert lowered.authority.is_neutral()
     assert lowered.coverage.is_partition()
     assert lowered.coverage.residual == 0
     assert not lowered.residuals
@@ -636,7 +636,7 @@ def test_observed_selection_before_first_checkpoint_has_decision_coverage() -> N
 
     assert selection.value.status == "before_first_checkpoint"
     assert selection.coverage.is_partition()
-    assert selection.coverage.is_clean
+    assert selection.coverage.is_clean()
     assert selection.coverage.unit == "japan_observed_checkpoint_selection"
 
 

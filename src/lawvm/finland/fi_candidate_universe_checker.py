@@ -475,7 +475,7 @@ def _compare(
                 actual=repr(actual_lanes),
             )
         )
-    actual_selected = candidate.selected_claim.candidate_id
+    actual_selected = candidate.selected_claim.candidate_id()
     if actual_selected != expected.selected_candidate_id:
         issues.append(
             FiCandidateUniverseCheckIssue(

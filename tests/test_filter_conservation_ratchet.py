@@ -266,7 +266,7 @@ class TestChapterSeedDropConservation:
             ),
             residuals=(Residual(kind="out_of_scope", reason="r", scope="s"),),
         )
-        assert len(carrier.rejected) == 1
+        assert len(carrier.rejected()) == 1
         assert len(carrier.residuals) == 1
 
     def test_production_consumer_reads_rejected_lane(self) -> None:

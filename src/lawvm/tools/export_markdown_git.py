@@ -22,9 +22,10 @@ from zoneinfo import ZoneInfo
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import is_zombie, structural_subtree_hash
-from lawvm.tools.export_transition_graph import ReplayBundle
+from lawvm.tools.export_transition_graph import ReplayBundle, ReplayMaterializationCache
 from lawvm.tools.export_transition_graph import covering_units
 from lawvm.tools.transition_graph_interlinks import (
+    InterlinkTargetPreviewCache,
     InterlinkTargetPreviewContext,
     LawvmInterlinkRow,
     LawvmInterlinkTargetRow,
@@ -337,11 +338,12 @@ def prepare_markdown_git_export(
         canonical_id = profile.canonical_statute_id(raw_id)
         engine_id = profile.engine_statute_id(canonical_id)
         bundle: ReplayBundle = adapter.replay_runner(engine_id, profile=profile)
+        materialization_cache = ReplayMaterializationCache()
         snapshots: list[MaterializedSnapshot] = []
         for effective_date in bundle.change_dates:
             if cutoff is not None and effective_date > cutoff:
                 continue
-            root = adapter.tree_materializer(bundle, effective_date)
+            root = adapter.tree_materializer(bundle, effective_date, materialization_cache)
             snapshots.append(
                 MaterializedSnapshot(
                     effective_date=effective_date,
@@ -702,9 +704,10 @@ def _prepare_interlinks(
             source_statute_id=statute_id,
             corpus=corpus,
         )
+        preview_cache = InterlinkTargetPreviewCache()
 
         def target_resolver(target_ref: Any) -> Any:
-            return interlink_provider.resolve_target(target_ref, preview_context)
+            return interlink_provider.resolve_target(target_ref, preview_context, preview_cache)
 
     rows, targets = enrich_lawvm_interlink_targets(projected, target_resolver=target_resolver)
     segments_by_date = {

@@ -806,7 +806,6 @@ class TimelineNamedTargetBinding:
         ):
             raise ValueError("exact binding must reuse the named source target")
 
-    @property
     def binds_targets(self) -> bool:
         return self.method is not TimelineTargetBindingMethod.NONE
 
@@ -814,7 +813,6 @@ class TimelineNamedTargetBinding:
     def authorizes_mutation(self) -> bool:
         return False
 
-    @property
     def seeds_versions(self) -> bool:
         return False
 
@@ -1095,7 +1093,6 @@ class TimelineVersionExecution:
         elif self.issues:
             raise ValueError("nonfailed execution cannot carry a construction failure")
 
-    @property
     def executes_versions(self) -> bool:
         return self.disposition is TimelineVersionExecutionDisposition.EXECUTED
 
@@ -1116,24 +1113,22 @@ class TimelineVersionExecutionAccount:
     seeds_versions: ClassVar[bool] = False
     executes_versions: ClassVar[bool] = True
 
-    @property
     def input_account(self) -> TimelineCompilationInputAccount:
         return self.complete_history_input_account.legacy_input_account
 
-    @property
     def input_account_root(self) -> str:
-        return self.input_account.account_root
+        return self.input_account().account_root
 
     def __post_init__(self) -> None:
         from lawvm.core.timeline_results import TimelineCompilationInputAccount, TimelineCompleteHistoryInputAccount
 
         if type(self.complete_history_input_account) is not TimelineCompleteHistoryInputAccount:
             raise TypeError("execution history requires its captured complete input account")
-        if type(self.input_account) is not TimelineCompilationInputAccount:
+        if type(self.input_account()) is not TimelineCompilationInputAccount:
             raise TypeError("execution history requires the captured original input account")
         if (
-            len(self.original_operations) != self.input_account.operation_count
-            or len(self.original_temporal_events) != self.input_account.temporal_event_count
+            len(self.original_operations) != self.input_account().operation_count
+            or len(self.original_temporal_events) != self.input_account().temporal_event_count
         ):
             raise ValueError(
                 "execution history original population does not match its independently captured input account"
@@ -1147,7 +1142,7 @@ class TimelineVersionExecutionAccount:
                 raise ValueError("incumbent member is outside the original operation population")
             if member.selection_row is not None and member.selection_row.operation is not self.original_operations[coordinate]:
                 raise ValueError("incumbent member changed its captured original operation")
-        input_root = self.input_account_root
+        input_root = self.input_account_root()
         if self.prewrite_plan.input_account_root != input_root:
             raise ValueError("execution history plan names another original input")
         if any(type(operation) is not LegalOperation for operation in self.original_operations) or any(
@@ -1247,9 +1242,9 @@ class TimelineVersionExecutionAccount:
                         or outcome.issues != (expected_issue,)
                     ):
                         raise ValueError("unsupported-action failure differs from its original operation")
-        operations = {row.reference.occurrence_index: row for row in self.prewrite_plan.operations}
+        operations = {row.reference.occurrence_index: row for row in self.prewrite_plan.operations()}
         events = {row.occurrence_coordinate: row for row in self.prewrite_plan.events}
-        if len(operations) != len(self.prewrite_plan.operations) or len(events) != len(self.prewrite_plan.events):
+        if len(operations) != len(self.prewrite_plan.operations()) or len(events) != len(self.prewrite_plan.events):
             raise ValueError("consumed plan repeats an original occurrence coordinate")
         if set(operations) != set(range(len(self.original_operations))) or set(events) != set(
             range(len(self.original_temporal_events))
@@ -1604,19 +1599,15 @@ class TimelineVersionIndexItem:
     def authorizes_mutation(self) -> bool:
         return False
 
-    @property
     def binds_targets(self) -> bool:
         return False
 
-    @property
     def seeds_versions(self) -> bool:
         return False
 
-    @property
     def executes_versions(self) -> bool:
         return False
 
-    @property
     def indexes_versions(self) -> bool:
         return self.disposition is TimelineVersionIndexDisposition.INDEXED
 
@@ -1643,7 +1634,7 @@ class TimelineVersionIndexAccount:
         if type(self.execution_account) is not TimelineVersionExecutionAccount:
             raise TypeError("execution_account must be an exact TimelineVersionExecutionAccount")
         _require_root(self.input_account_root)
-        if self.input_account_root != self.execution_account.input_account_root:
+        if self.input_account_root != self.execution_account.input_account_root():
             raise ValueError("version-index account must reuse the execution-account root")
         if type(self.operation_items) is not tuple or any(
             type(item) is not _item_type for item in self.operation_items
@@ -1664,23 +1655,18 @@ class TimelineVersionIndexAccount:
     def authorizes_mutation(self) -> bool:
         return False
 
-    @property
     def binds_targets(self) -> bool:
         return False
 
-    @property
     def seeds_versions(self) -> bool:
         return False
 
-    @property
     def executes_versions(self) -> bool:
         return False
 
-    @property
     def indexes_versions(self) -> bool:
         return True
 
-    @property
     def names_snapshot_ownership(self) -> bool:
         return True
 
@@ -13737,7 +13723,7 @@ def assemble_timeline_version_index(
 
     return _account_type(
         execution_account=execution_account,
-        input_account_root=execution_account.input_account_root,
+        input_account_root=execution_account.input_account_root(),
         operation_items=tuple(
             _index_item(execution)
             for execution in execution_account.operation_executions
@@ -14117,7 +14103,7 @@ def check_original_append_only_timeline_prestates(
     errors: list[str] = []
     if history.original_operations != operations or history.original_temporal_events != events:
         errors.append("original_execution_population")
-    if plan.standalone_event_ids:
+    if plan.standalone_event_ids():
         errors.append("original_consumed_plan")
     if tuple(ref.occurrence_index for ref in plan.selected_operation_order) != expected_order:
         errors.append("original_consumed_order")
@@ -14154,8 +14140,8 @@ def check_original_append_only_timeline_prestates(
             claimed_event_ids=(event.event_id,),
         )
     if (
-        len(plan.operations) != len(operations)
-        or {row.reference.occurrence_index: row for row in plan.operations} != expected_plan_operations
+        len(plan.operations()) != len(operations)
+        or {row.reference.occurrence_index: row for row in plan.operations()} != expected_plan_operations
         or tuple(plan.selected_operation_order)
         != tuple(expected_plan_operations[coordinate].reference for coordinate in expected_order)
     ):
@@ -14170,8 +14156,8 @@ def check_original_append_only_timeline_prestates(
         for coordinate, row in expected_plan_operations.items()
     }
     if (
-        len(plan.dependencies) != len(operations)
-        or {row.dependent.occurrence_index: row for row in plan.dependencies} != expected_dependencies
+        len(plan.dependencies()) != len(operations)
+        or {row.dependent.occurrence_index: row for row in plan.dependencies()} != expected_dependencies
     ):
         errors.append("original_plan_dependency_witness")
     expected_plan_events = {
@@ -14308,8 +14294,8 @@ def check_original_append_only_timeline_prestates(
         left_origin, right_origin = left.replay_origin, right.replay_origin
         if type(left_origin) is ProvisionWriteOrigin and type(right_origin) is ProvisionWriteOrigin:
             return (
-                left_origin.compile_context_root == right_origin.compile_context_root
-                and left_origin.accepted_operation_root == right_origin.accepted_operation_root
+                left_origin.compile_context_root() == right_origin.compile_context_root()
+                and left_origin.accepted_operation_root() == right_origin.accepted_operation_root()
                 and left_origin._seal == right_origin._seal
             )
         return type(left_origin) is type(right_origin)

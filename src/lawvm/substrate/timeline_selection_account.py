@@ -91,7 +91,6 @@ class TimelineSelectionFinding:
         if type(self.detail) is not str or not self.detail.strip():
             raise TimelineSelectionQualificationError("finding detail must be non-empty text")
 
-    @property
     def finding_id(self) -> str:
         return leaf_hash("timeline_selection_finding", self.to_canonical_dict())
 
@@ -187,7 +186,6 @@ class TimelineSelectionProfile:
         if len({item.dimension for item in self.scope_dimensions}) != len(self.scope_dimensions):
             raise TimelineSelectionQualificationError("profile scope dimensions must be unique")
 
-    @property
     def scope_by_dimension(self) -> dict[str, tuple[str, ...]]:
         return {item.dimension: item.values for item in self.scope_dimensions}
 
@@ -209,7 +207,6 @@ class TimelineSelectionProfile:
             "population_scope": self.population_scope,
         }
 
-    @property
     def profile_root(self) -> str:
         return leaf_hash("timeline_selection_profile", self.to_canonical_dict())
 
@@ -234,7 +231,6 @@ class TimelineSelectionTimelineInput:
         if type(self.timeline_context_root) is not str or not self.timeline_context_root.strip():
             raise TimelineSelectionQualificationError("timeline input context root is malformed")
 
-    @property
     def timeline_root(self) -> str:
         return leaf_hash(
             "timeline_selection_timeline",
@@ -278,20 +274,18 @@ class TimelineSelectionPopulation:
             if type(value) is not str or not value.strip():
                 raise TimelineSelectionQualificationError(f"population {name} is malformed")
 
-    @property
     def recomputed_population_root(self) -> str:
         return leaf_hash(
             "timeline_selection_population",
             {
                 "work_id": self.work_id,
-                "timelines": [item.timeline_root for item in self.timelines],
+                "timelines": [item.timeline_root() for item in self.timelines],
                 "timeline_context_root": self.timeline_context_root,
                 "migration_context_root": self.migration_context_root,
                 "source_policy_id": self.source_policy_id,
             },
         )
 
-    @property
     def by_address(self) -> dict[LegalAddress, TimelineSelectionTimelineInput]:
         return {item.address: item for item in self.timelines}
 
@@ -347,7 +341,6 @@ class TimelineSelectionBoundaryWitness:
         if type(self.typed_fixed_date) is not bool:
             raise TypeError("typed_fixed_date must be bool")
 
-    @property
     def witness_id(self) -> str:
         return leaf_hash("timeline_selection_boundary", self.to_canonical_dict())
 
@@ -510,7 +503,6 @@ class TimelineSelectionCellAccount:
         object.__setattr__(self, "required_scope_dimensions", tuple(sorted(set(self.required_scope_dimensions))))
         object.__setattr__(self, "residuals", tuple(sorted(self.residuals, key=lambda item: item.residual_id)))
 
-    @property
     def cell_id(self) -> str:
         return leaf_hash(
             TIMELINE_SELECTION_CELL_RULE_ID,
@@ -520,7 +512,7 @@ class TimelineSelectionCellAccount:
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             "rule_id": TIMELINE_SELECTION_CELL_RULE_ID,
-            "cell_id": self.cell_id,
+            "cell_id": self.cell_id(),
             "profile_id": self.profile_id,
             "address": _address_projection(self.address),
             "as_of": self.as_of,
@@ -533,7 +525,6 @@ class TimelineSelectionCellAccount:
             "residuals": [item.to_canonical_dict() for item in self.residuals],
         }
 
-    @property
     def cell_root(self) -> str:
         return leaf_hash("timeline_selection_cell_account", self.to_canonical_dict())
 
@@ -573,16 +564,14 @@ class TimelineSelectionAccount:
             raise TypeError("account residuals need exact carriers")
         if any(type(item) is not TimelineSelectionFinding for item in self.findings):
             raise TypeError("account findings need exact carriers")
-        object.__setattr__(self, "boundary_witnesses", tuple(sorted(self.boundary_witnesses, key=lambda item: item.witness_id)))
-        object.__setattr__(self, "cells", tuple(sorted(self.cells, key=lambda item: item.cell_id)))
+        object.__setattr__(self, "boundary_witnesses", tuple(sorted(self.boundary_witnesses, key=lambda item: item.witness_id())))
+        object.__setattr__(self, "cells", tuple(sorted(self.cells, key=lambda item: item.cell_id())))
         object.__setattr__(self, "residuals", tuple(sorted(self.residuals, key=lambda item: item.residual_id)))
-        object.__setattr__(self, "findings", tuple(sorted(self.findings, key=lambda item: item.finding_id)))
+        object.__setattr__(self, "findings", tuple(sorted(self.findings, key=lambda item: item.finding_id())))
 
-    @property
     def qualified(self) -> bool:
-        return self.account_status is TimelineSelectionAccountStatus.QUALIFIED and not self.residuals and self.valid
+        return self.account_status is TimelineSelectionAccountStatus.QUALIFIED and not self.residuals and self.valid()
 
-    @property
     def valid(self) -> bool:
         """Recheck the account's typed graph after construction.
 
@@ -615,7 +604,7 @@ class TimelineSelectionAccount:
                 return False
             if self.population.source_policy_id != self.profile.source_policy_id:
                 return False
-            if self.population.population_root != self.population.recomputed_population_root:
+            if self.population.population_root != self.population.recomputed_population_root():
                 return False
             expected_addresses = set(self.profile.addresses)
             if {item.as_of for item in self.boundary_witnesses} != set(self.profile.as_of_dates):
@@ -640,11 +629,11 @@ class TimelineSelectionAccount:
                 for address in self.profile.addresses
                 for as_of in self.profile.as_of_dates
             }
-            if {cell.cell_id for cell in self.cells} != expected_cells:
+            if {cell.cell_id() for cell in self.cells} != expected_cells:
                 return False
             if len(self.cells) != len(expected_cells):
                 return False
-            population_by_address = self.population.by_address
+            population_by_address = self.population.by_address()
             expected_statuses: list[TimelineSelectionCellStatus] = []
             for cell in self.cells:
                 entry = population_by_address.get(cell.address)
@@ -688,7 +677,7 @@ class TimelineSelectionAccount:
             "schema": TIMELINE_SELECTION_ACCOUNT_SCHEMA,
             "profile": self.profile.to_canonical_dict(),
             "population_root": self.population.population_root,
-            "recomputed_population_root": self.population.recomputed_population_root,
+            "recomputed_population_root": self.population.recomputed_population_root(),
             "timeline_context_root": self.population.timeline_context_root,
             "migration_context_root": self.population.migration_context_root,
             "boundary_witnesses": [item.to_canonical_dict() for item in self.boundary_witnesses],
@@ -811,7 +800,7 @@ def _population_residuals(
                 "population/profile binding differs",
             )
         )
-    if population.population_root != population.recomputed_population_root:
+    if population.population_root != population.recomputed_population_root():
         residuals.append(
             TimelineSelectionResidual(
                 TimelineSelectionResidualCode.POPULATION_ROOT_MISMATCH,
@@ -875,7 +864,7 @@ def _population_residuals(
             residuals.append(
                 TimelineSelectionResidual(
                     TimelineSelectionResidualCode.BOUNDARY_NOT_QUALIFIED,
-                    witness.witness_id,
+                    witness.witness_id(),
                     "boundary owner/date/context proof is incomplete",
                 )
             )
@@ -1026,7 +1015,7 @@ def _selected_state_root(
 
 
 def _scope_evaluation(candidate: TimelineSelectionCandidate, profile: TimelineSelectionProfile) -> tuple[TimelineSelectionCandidateDisposition, str, tuple[str, ...]]:
-    query = profile.scope_by_dimension
+    query = profile.scope_by_dimension()
     missing: set[str] = set()
     for predicate in candidate.applicability:
         if predicate.dimension not in _SUPPORTED_SCOPE_DIMENSIONS:
@@ -1203,7 +1192,7 @@ def build_timeline_selection_account(population: TimelineSelectionPopulation, pr
     residuals = list(
         _population_residuals(population, profile, boundary_witnesses)
     )
-    by_address = population.by_address
+    by_address = population.by_address()
     cells = tuple(
         _cell(
             by_address.get(address),

@@ -283,7 +283,7 @@ def test_c_corpus_pack_with_edges_is_accepted(two_work_packs: tuple[Path, Path])
     ]
     assert verdict.has_code(ViolationCode.CERTIFICATION_INPUTS_MISSING)
     assert (
-        verdict.top_line_verdict
+        verdict.top_line_verdict()
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     )
     assert "edges" in verdict.unsupported_layers
@@ -310,7 +310,7 @@ def test_c_edges_layer_is_genuinely_checked(two_work_packs: tuple[Path, Path]) -
         encoding="utf-8",
     )
     verdict = check_pack(load_pack_for_check(out), mode=CheckMode.BROWSE)
-    assert verdict.top_line_verdict is TopLineVerdict.INVALID_HASH
+    assert verdict.top_line_verdict() is TopLineVerdict.INVALID_HASH
     assert verdict.has_code(ViolationCode.INVALID_HASH)
 
 

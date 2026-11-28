@@ -919,21 +919,12 @@ class TestTypedCarrierBoundaryRegistry:
         from scripts.inventory_frozen_carrier_successors import (
             load_replace_safe_register,
         )
-        from scripts.inventory_manual_semantic_caches import (
-            load_baseline as load_manual_caches,
-        )
         from scripts.inventory_producer_closed_constructors import load_register
         from scripts.inventory_semantic_custom_new import (
             load_baseline as load_custom_new,
         )
-        from scripts.inventory_semantic_decorator_caches import (
-            load_baseline as load_decorator_caches,
-        )
         from scripts.inventory_semantic_exc_lazy_async import (
             load_baseline as load_exc_lazy_async,
-        )
-        from scripts.inventory_successor_patch_census import (
-            load_baseline as load_successor_patches,
         )
         from scripts.inventory_third_party_object_protocols import (
             load_baseline as load_third_party,
@@ -946,20 +937,11 @@ class TestTypedCarrierBoundaryRegistry:
                 "tests/data/frozen_carrier_replace_safe_register.json",
                 load_replace_safe_register,
             ),
-            ("tests/data/manual_semantic_caches_baseline.json", load_manual_caches),
             ("tests/data/producer_closed_constructor_owners.json", load_register),
             ("tests/data/semantic_custom_new_baseline.json", load_custom_new),
             (
-                "tests/data/semantic_decorator_caches_baseline.json",
-                load_decorator_caches,
-            ),
-            (
                 "tests/data/semantic_exc_lazy_async_baseline.json",
                 load_exc_lazy_async,
-            ),
-            (
-                "tests/data/successor_generic_patch_no_growth_baseline.json",
-                load_successor_patches,
             ),
             ("tests/data/third_party_object_protocols_baseline.json", load_third_party),
         )

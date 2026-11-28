@@ -117,7 +117,7 @@ def test_no_bench_crashes_when_verify_error_is_set() -> None:
     mapped = no_bench_unit_result(result)
 
     assert mapped.bench_unit_status is BenchStatus.CRASH
-    assert mapped.is_failure is True
+    assert mapped.is_failure() is True
     assert mapped.witnesses == ("boom: replay exploded",)
     # A CRASH must not invent axis errors or residue — silence better than fake.
     assert mapped.structural_err is None
@@ -137,7 +137,7 @@ def test_no_bench_source_unavailable_for_data_ceiling_statuses(blocked_status: s
     mapped = no_bench_unit_result(result)
 
     assert mapped.bench_unit_status is BenchStatus.SOURCE_UNAVAILABLE
-    assert mapped.is_failure is False  # not a failure, a non-scored data ceiling
+    assert mapped.is_failure() is False  # not a failure, a non-scored data ceiling
     assert mapped.witnesses == (blocked_status,)
     assert mapped.structural_err is None
     assert mapped.text_err is None
@@ -172,7 +172,7 @@ def test_no_bench_source_unavailable_for_sparse_indexed_history_signal() -> None
 
     # Surface as a documented data ceiling — NOT a saturated-1.0 SCORED.
     assert mapped.bench_unit_status is BenchStatus.SOURCE_UNAVAILABLE
-    assert mapped.is_failure is False
+    assert mapped.is_failure() is False
     # Witness names the signal + upstream-count triad so the user can
     # filter / inspect without re-running verify.
     assert len(mapped.witnesses) == 1
@@ -207,7 +207,7 @@ def test_no_bench_sparse_indexed_history_fires_even_when_replay_succeeded() -> N
     mapped = no_bench_unit_result(result)
 
     assert mapped.bench_unit_status is BenchStatus.SOURCE_UNAVAILABLE
-    assert mapped.is_failure is False
+    assert mapped.is_failure() is False
 
 
 def test_no_bench_scored_when_source_signal_absent() -> None:
@@ -231,7 +231,7 @@ def test_no_bench_scored_when_source_signal_absent() -> None:
     mapped = no_bench_unit_result(result)
 
     assert mapped.bench_unit_status is BenchStatus.SCORED
-    assert mapped.is_failure is False
+    assert mapped.is_failure() is False
     assert mapped.witnesses == ()
 
 
@@ -255,7 +255,7 @@ def test_no_bench_scored_when_unknown_source_signal_string() -> None:
     mapped = no_bench_unit_result(result)
 
     assert mapped.bench_unit_status is BenchStatus.SCORED
-    assert mapped.is_failure is False
+    assert mapped.is_failure() is False
 
 
 # ---------------------------------------------------------------------------
@@ -269,7 +269,7 @@ def test_no_bench_no_truth_when_no_amendments_in_window() -> None:
     mapped = no_bench_unit_result(result)
 
     assert mapped.bench_unit_status is BenchStatus.NO_TRUTH
-    assert mapped.is_failure is False
+    assert mapped.is_failure() is False
     assert mapped.structural_err is None
     assert mapped.text_err is None
     assert dict(mapped.residue_buckets) == {}

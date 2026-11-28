@@ -59,7 +59,7 @@ def test_v0_surface_has_zero_undischarged_obligations():
         "provides):\n"
         + "\n".join(f"  - {g.claim_id} / {g.obligation_id}: {g.detail}" for g in gaps)
     )
-    assert result.is_fully_discharged
+    assert result.is_fully_discharged()
 
 
 def test_every_battery_question_fires_on_the_live_surface():
@@ -80,7 +80,7 @@ def test_obligations_carry_their_discharging_invariant_ids():
     """Each discharged obligation names the InvariantSpec row(s) that satisfy it."""
     result = generate_v0_obligations()
     for ob in result.obligations:
-        assert ob.discharged, f"unexpected gap: {ob.claim_id}/{ob.obligation_id}"
+        assert ob.discharged(), f"unexpected gap: {ob.claim_id}/{ob.obligation_id}"
         assert ob.discharged_by, "discharged obligation must name its invariant ids"
         assert ob.trigger, "every obligation records WHY its shape raised it"
 
@@ -125,7 +125,7 @@ def test_generator_surfaces_a_totality_gap_drill():
     assert all(g.finding_code == UNDISCHARGED_OBLIGATION_FINDING for g in gaps)
     # The non-guarantee obligation IS discharged (the boundary invariant exists).
     assert "NON_GUARANTEE_COVERAGE" not in gap_kinds
-    assert not result.is_fully_discharged
+    assert not result.is_fully_discharged()
 
 
 def test_generator_surfaces_a_guard_liveness_gap_drill(
@@ -256,7 +256,7 @@ def test_root_commitment_discharged_when_every_root_committed():
     result = generate_obligations(
         ClaimSurfaceManifest((claim,)), InvariantSet(invariants=(committing, boundary))
     )
-    assert result.is_fully_discharged, [g.detail for g in result.gaps]
+    assert result.is_fully_discharged(), [g.detail for g in result.gaps]
 
 
 # --------------------------------------------------------------------------- #
@@ -267,7 +267,7 @@ def test_root_commitment_discharged_when_every_root_committed():
 def test_generation_is_deterministic():
     r1 = generate_v0_obligations()
     r2 = generate_v0_obligations()
-    assert r1.obligation_set_root == r2.obligation_set_root
+    assert r1.obligation_set_root() == r2.obligation_set_root()
     assert [ (o.claim_id, o.obligation_id) for o in r1.obligations ] == [
         (o.claim_id, o.obligation_id) for o in r2.obligations
     ]
@@ -276,7 +276,7 @@ def test_generation_is_deterministic():
 def test_obligation_root_is_membership_sensitive():
     full = generate_v0_obligations()
     fewer = GenerationResult(obligations=full.obligations[:-1])
-    assert fewer.obligation_set_root != full.obligation_set_root
+    assert fewer.obligation_set_root() != full.obligation_set_root()
 
 
 def test_generator_reports_its_version():

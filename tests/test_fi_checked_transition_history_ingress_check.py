@@ -10459,7 +10459,7 @@ def test_checked_transition_evidence_reaches_independent_receiver_and_core_compi
         "2026-01-26",
         base=base,
     )
-    assert not materialized.is_degraded
+    assert not materialized.is_degraded()
     committed = tuple(
         terminal
         for terminal in (
@@ -11348,7 +11348,7 @@ def test_complete_section_replace_audit_refinement_hostiles_both_compile_entries
         member.full_tree_before.to_ir_node(),
         member.full_tree_after.to_ir_node(),
         member.write_receipt,
-        observed_paths=member.write_receipt.declared_footprint,
+        observed_paths=member.write_receipt.declared_footprint(),
     )
     foreign_refinement = dataclasses.replace(
         refinement,
@@ -20722,7 +20722,7 @@ def _parent_member_with_recomputed_storage_proposal(
             or resolve(after_tree, storage_root_prefix + path) is not None
             else ()
         )
-        for path in proposed_receipt.declared_footprint
+        for path in proposed_receipt.declared_footprint()
     }
     path_states = tuple(
         TimelineParentAppliedPathState(
@@ -20736,7 +20736,7 @@ def _parent_member_with_recomputed_storage_proposal(
                 path_storage_prefixes[path] + path,
             ),
         )
-        for path in proposed_receipt.declared_footprint
+        for path in proposed_receipt.declared_footprint()
     )
     proposed_receipt = dataclasses.replace(
         proposed_receipt,

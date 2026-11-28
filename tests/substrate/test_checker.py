@@ -435,7 +435,7 @@ def test_legacy_pack_integrity_is_valid_but_certification_is_not_computed() -> N
     assert verdict.integrity is IntegrityVerdict.VALID
     assert verdict.certification is CertificationVerdict.NOT_COMPUTED
     assert (
-        verdict.top_line_verdict
+        verdict.top_line_verdict()
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     )
     assert verdict.has_code(ViolationCode.CERTIFICATION_INPUTS_MISSING)
@@ -648,7 +648,7 @@ def test_drill_1_remove_selection_row() -> None:
         ),
     )
     verdict = Checker().check(pack)
-    assert verdict.top_line_verdict is TopLineVerdict.INVALID_SELECTION_UNIVERSE
+    assert verdict.top_line_verdict() is TopLineVerdict.INVALID_SELECTION_UNIVERSE
     assert verdict.has_code(ViolationCode.INVALID_SELECTION_UNIVERSE)
     assert any("SHORTFALL" in v.detail for v in verdict.violations)
 
@@ -678,7 +678,7 @@ def test_drill_2_add_undeclared_selection_row() -> None:
         ),
     )
     verdict = Checker().check(pack)
-    assert verdict.top_line_verdict is TopLineVerdict.INVALID_SELECTION_UNIVERSE
+    assert verdict.top_line_verdict() is TopLineVerdict.INVALID_SELECTION_UNIVERSE
     assert any("SURPLUS" in v.detail for v in verdict.violations)
 
 
@@ -714,7 +714,7 @@ def test_drill_3_remove_content_leaf() -> None:
         )
     )
     verdict = Checker().check(pack)
-    assert verdict.top_line_verdict is TopLineVerdict.INVALID_MISSING_OBJECT
+    assert verdict.top_line_verdict() is TopLineVerdict.INVALID_MISSING_OBJECT
     assert verdict.has_code(ViolationCode.INVALID_MISSING_OBJECT)
 
 
@@ -772,7 +772,7 @@ def test_drill_4_change_selected_node_version_id() -> None:
         updates={"selected_node_version_id": "nv:TAMPERED"},
     )
     verdict = Checker().check(pack)
-    assert verdict.top_line_verdict is TopLineVerdict.INVALID_HASH
+    assert verdict.top_line_verdict() is TopLineVerdict.INVALID_HASH
     assert verdict.has_code(ViolationCode.INVALID_HASH)
     assert verdict.violations  # non-empty
 
@@ -790,7 +790,7 @@ def test_drill_5_overlap_two_selected_rows() -> None:
     )
     pack = _rewrap_state(pack)
     verdict = Checker().check(pack)
-    assert verdict.top_line_verdict is TopLineVerdict.INVALID_SELECTION_OVERLAP
+    assert verdict.top_line_verdict() is TopLineVerdict.INVALID_SELECTION_OVERLAP
     assert verdict.has_code(ViolationCode.INVALID_SELECTION_OVERLAP)
 
 
@@ -815,7 +815,7 @@ def test_drill_6_flip_block_reason_row_to_selected() -> None:
     # Author-carried blocked status cannot control certification.
     assert verdict.certification is CertificationVerdict.NOT_COMPUTED
     assert (
-        verdict.top_line_verdict
+        verdict.top_line_verdict()
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     )
 
@@ -874,7 +874,7 @@ def test_drill_8_change_root_without_rederiving_manifest() -> None:
         known_schemas=pack.known_schemas,
     )
     verdict = Checker().check(pack)
-    assert verdict.top_line_verdict is TopLineVerdict.INVALID_ROOT
+    assert verdict.top_line_verdict() is TopLineVerdict.INVALID_ROOT
     assert verdict.has_code(ViolationCode.INVALID_ROOT)
     assert any(v.expected is not None and v.actual == "sha256:FORGED_ROOT" for v in verdict.violations)
 
@@ -1006,7 +1006,7 @@ def test_unsupported_schema_in_required_layer() -> None:
     pack = _rewrap_state(pack)
     verdict = Checker().check(pack)
     assert verdict.has_code(ViolationCode.UNSUPPORTED_SCHEMA)
-    assert verdict.top_line_verdict is TopLineVerdict.UNSUPPORTED_SCHEMA
+    assert verdict.top_line_verdict() is TopLineVerdict.UNSUPPORTED_SCHEMA
 
 
 # --------------------------------------------------------------------------- #
@@ -1029,9 +1029,9 @@ def test_audit_digest_only_source_is_uncheckable_not_invalid() -> None:
     verdict = Checker(mode=CheckMode.AUDIT).check(pack)
     assert verdict.integrity is IntegrityVerdict.VALID
     assert verdict.certification is CertificationVerdict.UNCHECKABLE_DIGEST_ONLY
-    assert verdict.top_line_verdict is TopLineVerdict.UNCHECKABLE_MISSING_SOURCE
+    assert verdict.top_line_verdict() is TopLineVerdict.UNCHECKABLE_MISSING_SOURCE
     # NEVER invalid.
-    assert "INVALID" not in verdict.top_line_verdict.value
+    assert "INVALID" not in verdict.top_line_verdict().value
 
 
 def test_keeper_locator_is_digest_only_offline() -> None:
@@ -1069,7 +1069,7 @@ def test_browse_mode_does_not_require_source() -> None:
     verdict = Checker(mode=CheckMode.BROWSE).check(pack)
     assert verdict.certification is CertificationVerdict.NOT_COMPUTED
     assert (
-        verdict.top_line_verdict
+        verdict.top_line_verdict()
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     )
 
@@ -1105,7 +1105,7 @@ def test_totality_not_computed_blocks_future_clean_fold(
 
     assert verdict.totality.verdict is TotalityVerdict.NOT_COMPUTED
     assert verdict.certification is CertificationVerdict.VALID_CLEAN
-    assert verdict.top_line_verdict is TopLineVerdict.TOTALITY_NOT_COMPUTED
+    assert verdict.top_line_verdict() is TopLineVerdict.TOTALITY_NOT_COMPUTED
 
 
 # --------------------------------------------------------------------------- #

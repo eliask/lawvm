@@ -1383,7 +1383,7 @@ class ApplyInvariantAccount:
         if self.candidate_write and self.mutation_boundary_status == "not_applicable":
             raise ValueError("a candidate write cannot skip mutation-boundary accounting")
 
-        report_violated = self.receipt_totality_report.account_violated
+        report_violated = self.receipt_totality_report.account_violated()
         expected_receipt_status: ReceiptTotalityAccountStatus
         if report_violated:
             expected_receipt_status = "violated"
@@ -1659,7 +1659,6 @@ class AppliedOp(Generic[State]):
     #: replay; it deliberately does not consume ``transition_account``.
     operation_observation: OperationObservationCapture | None = None
 
-    @property
     def closure(self) -> OperationClosureResult:
         """Compatibility spelling for callers using the short closure name."""
 
@@ -1696,7 +1695,7 @@ def _closure_finding(
 ) -> Finding | None:
     """Build one stable closure finding for the additive or strict lane."""
 
-    if mode == "off" or closure.is_closed:
+    if mode == "off" or closure.is_closed():
         return None
     operation = (
         closure.closed.operation
@@ -1844,7 +1843,7 @@ def _empty_invariant_account(
         receipts_expected=profile.emit_receipts,
         receipt_totality_status=(
             "violated"
-            if receipt_report.account_violated
+            if receipt_report.account_violated()
             else "proved"
             if profile.emit_receipts
             else "not_asserted"
@@ -2082,7 +2081,7 @@ def apply_op(
         typed_op,
         requirements=profile.closure_requirements,
     )
-    if operation_closure.is_blocked and profile.closure_mode == "block":
+    if operation_closure.is_blocked() and profile.closure_mode == "block":
         return _blocked_before_replay(
             base_state,
             typed_op,
@@ -2144,7 +2143,7 @@ def apply_op(
                 rewritten_op,
                 requirements=profile.closure_requirements,
             )
-            if rewritten_closure.is_blocked and profile.closure_mode == "block":
+            if rewritten_closure.is_blocked() and profile.closure_mode == "block":
                 return _blocked_before_replay(
                     base_state,
                     rewritten_op,
@@ -2156,7 +2155,7 @@ def apply_op(
                     state_head_cache=state_head_cache,
                     state_head_memo=state_head_memo,
                 )
-            if rewritten_closure.is_blocked:
+            if rewritten_closure.is_blocked():
                 rewritten_finding = _closure_finding(
                     rewritten_closure,
                     profile=profile,
@@ -2634,7 +2633,7 @@ def apply_op(
     if (
         candidate_write
         and profile.footprint_mode == "block"
-        and not footprint_comparison.holds
+        and not footprint_comparison.holds()
     ):
         invariant_rejection_codes.append("operation_footprint_not_proved")
     if materializer_claim_contradiction:
@@ -2705,7 +2704,7 @@ def apply_op(
         observations = (*observations, *receipt_report.findings)
     receipt_totality_status: ReceiptTotalityAccountStatus = (
         "violated"
-        if receipt_report.account_violated
+        if receipt_report.account_violated()
         else "proved"
         if profile.emit_receipts
         else "not_asserted"
@@ -2713,7 +2712,7 @@ def apply_op(
     if (
         candidate_write
         and profile.receipt_totality_mode == "block"
-        and receipt_report.account_violated
+        and receipt_report.account_violated()
     ):
         invariant_rejection_codes.append("receipt_totality_violation")
         landed = False
@@ -2764,7 +2763,7 @@ def apply_op(
         coverage_delta=coverage_delta,
         closure_status=(
             "closed"
-            if operation_closure.is_closed
+            if operation_closure.is_closed()
             else "blocked"
             if profile.closure_mode != "off"
             else "not_evaluated"

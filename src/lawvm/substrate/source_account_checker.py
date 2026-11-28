@@ -294,7 +294,6 @@ class SourceAccountCheckResult:
         except (AttributeError, TypeError, ValueError):
             return False
 
-    @property
     def valid(self) -> bool:
         return (
             self.status is SourceAccountCheckStatus.VERIFIED
@@ -561,7 +560,7 @@ def _event_sequence_and_id(event: SourceEvent) -> tuple[int, str] | None:
             SourceCorrectionEvent,
         ),
     ):
-        return event.account_seq, event.event_id
+        return event.account_seq, event.event_id()
     return None
 
 
@@ -576,27 +575,27 @@ def _event_carries_authority(event: SourceEvent) -> bool:
 def _actual_ids(account: SourceAccount, expected_field: str) -> tuple[str, ...]:
     if expected_field == "source_record_ids":
         return tuple(
-            item.source_record_id for item in account.records if type(item) is SourceRecord
+            item.source_record_id() for item in account.records if type(item) is SourceRecord
         )
     if expected_field == "manifestation_ids":
         return tuple(
-            item.manifestation_id
+            item.manifestation_id()
             for item in account.manifestations
             if type(item) is SourceManifestation
         )
     if expected_field == "coordinate_ids":
         return tuple(
-            item.coordinate_id
+            item.coordinate_id()
             for item in account.coordinates
             if type(item) is SourceUnitCoordinate
         )
     if expected_field == "revision_ids":
         return tuple(
-            item.revision_id for item in account.revisions if type(item) is SourceUnitRevision
+            item.revision_id() for item in account.revisions if type(item) is SourceUnitRevision
         )
     if expected_field == "delta_account_ids":
         return tuple(
-            item.delta_account_id
+            item.delta_account_id()
             for item in account.delta_accounts
             if type(item) is SourceUnitDeltaAccount
         )
@@ -647,22 +646,22 @@ def _expected_root(expected: SourceAccountExpectedUniverse) -> tuple[str, Source
 def _root_from_actual(account: SourceAccount) -> tuple[str, SourceAccountHead]:
     """Reconstruct the account head without calling ``account.account_head``."""
     events = tuple(sorted(account.events, key=lambda item: item.account_seq))
-    event_ids = tuple(item.event_id for item in events)
+    event_ids = tuple(item.event_id() for item in events)
     event_root = seq_root("source_account_event", event_ids)
     source_record_root = set_root(
-        "source_record", tuple(item.source_record_id for item in account.records)
+        "source_record", tuple(item.source_record_id() for item in account.records)
     )
     coordinate_root = set_root(
-        "source_unit_coordinate", tuple(item.coordinate_id for item in account.coordinates)
+        "source_unit_coordinate", tuple(item.coordinate_id() for item in account.coordinates)
     )
     manifestation_root = set_root(
-        "source_manifestation", tuple(item.manifestation_id for item in account.manifestations)
+        "source_manifestation", tuple(item.manifestation_id() for item in account.manifestations)
     )
     revision_root = set_root(
-        "source_unit_revision", tuple(item.revision_id for item in account.revisions)
+        "source_unit_revision", tuple(item.revision_id() for item in account.revisions)
     )
     delta_root = set_root(
-        "source_unit_delta_account", tuple(item.delta_account_id for item in account.delta_accounts)
+        "source_unit_delta_account", tuple(item.delta_account_id() for item in account.delta_accounts)
     )
     correction_root = set_root(
         "source_correction", tuple(item.correction_event_id for item in account.corrections)
@@ -695,16 +694,16 @@ def _root_from_actual(account: SourceAccount) -> tuple[str, SourceAccountHead]:
 def _check_references(account: SourceAccount) -> list[SourceAccountCheckIssue]:
     """Check cross-row closure from local maps, without owner validators."""
     issues: list[SourceAccountCheckIssue] = []
-    records = {item.source_record_id: item for item in account.records}
-    manifestations = {item.manifestation_id: item for item in account.manifestations}
-    coordinates = {item.coordinate_id: item for item in account.coordinates}
-    revisions = {item.revision_id: item for item in account.revisions}
-    deltas = {item.delta_account_id: item for item in account.delta_accounts}
+    records = {item.source_record_id(): item for item in account.records}
+    manifestations = {item.manifestation_id(): item for item in account.manifestations}
+    coordinates = {item.coordinate_id(): item for item in account.coordinates}
+    revisions = {item.revision_id(): item for item in account.revisions}
+    deltas = {item.delta_account_id(): item for item in account.delta_accounts}
     corrections = {item.correction_event_id: item for item in account.corrections}
 
     for item in account.manifestations:
         if item.source_record_id not in records:
-            issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, item.manifestation_id, "manifestation source record is absent", item.source_record_id))
+            issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, item.manifestation_id(), "manifestation source record is absent", item.source_record_id))
         superseded_id = item.supersedes_manifestation_id
         if superseded_id is not None:
             superseded = manifestations.get(superseded_id)
@@ -712,16 +711,16 @@ def _check_references(account: SourceAccount) -> list[SourceAccountCheckIssue]:
                 issues.append(
                     _issue(
                         SourceAccountCheckCode.REFERENCE_CLOSURE,
-                        item.manifestation_id,
+                        item.manifestation_id(),
                         "manifestation supersedes an absent manifestation",
                         superseded_id,
                     )
                 )
-            elif superseded_id == item.manifestation_id:
+            elif superseded_id == item.manifestation_id():
                 issues.append(
                     _issue(
                         SourceAccountCheckCode.REFERENCE_CLOSURE,
-                        item.manifestation_id,
+                        item.manifestation_id(),
                         "manifestation cannot supersede itself",
                     )
                 )
@@ -729,7 +728,7 @@ def _check_references(account: SourceAccount) -> list[SourceAccountCheckIssue]:
                 issues.append(
                     _issue(
                         SourceAccountCheckCode.REFERENCE_CLOSURE,
-                        item.manifestation_id,
+                        item.manifestation_id(),
                         "manifestation supersession crosses source records",
                         item.source_record_id,
                         superseded.source_record_id,
@@ -737,27 +736,27 @@ def _check_references(account: SourceAccount) -> list[SourceAccountCheckIssue]:
                 )
     for item in account.coordinates:
         if item.source_record_id not in records:
-            issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, item.coordinate_id, "coordinate source record is absent", item.source_record_id))
+            issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, item.coordinate_id(), "coordinate source record is absent", item.source_record_id))
     for item in account.revisions:
         coordinate = coordinates.get(item.coordinate_id)
         manifestation = manifestations.get(item.manifestation_id)
         if coordinate is None or manifestation is None:
-            issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, item.revision_id, "revision coordinate or manifestation is absent", item.coordinate_id, item.manifestation_id))
+            issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, item.revision_id(), "revision coordinate or manifestation is absent", item.coordinate_id, item.manifestation_id))
         elif coordinate.source_record_id != manifestation.source_record_id:
-            issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, item.revision_id, "revision joins different source records", coordinate.source_record_id, manifestation.source_record_id))
+            issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, item.revision_id(), "revision joins different source records", coordinate.source_record_id, manifestation.source_record_id))
 
     for delta in account.delta_accounts:
         left = manifestations.get(delta.from_manifestation_id)
         right = manifestations.get(delta.to_manifestation_id)
         if left is None or right is None:
-            issues.append(_issue(SourceAccountCheckCode.DELTA_CLOSURE, delta.delta_account_id, "delta manifestation endpoint is absent", delta.from_manifestation_id, delta.to_manifestation_id))
+            issues.append(_issue(SourceAccountCheckCode.DELTA_CLOSURE, delta.delta_account_id(), "delta manifestation endpoint is absent", delta.from_manifestation_id, delta.to_manifestation_id))
         elif left.source_record_id != delta.source_record_id or right.source_record_id != delta.source_record_id:
-            issues.append(_issue(SourceAccountCheckCode.DELTA_CLOSURE, delta.delta_account_id, "delta endpoints do not close over source_record_id", delta.source_record_id))
+            issues.append(_issue(SourceAccountCheckCode.DELTA_CLOSURE, delta.delta_account_id(), "delta endpoints do not close over source_record_id", delta.source_record_id))
         old_seen: list[str] = []
         new_seen: list[str] = []
         for correspondence in delta.correspondences:
             if type(correspondence) is not UnitCorrespondence:
-                issues.append(_issue(SourceAccountCheckCode.UNSUPPORTED_ROW, delta.delta_account_id, "delta contains an unsupported correspondence row"))
+                issues.append(_issue(SourceAccountCheckCode.UNSUPPORTED_ROW, delta.delta_account_id(), "delta contains an unsupported correspondence row"))
                 continue
             if type(correspondence.relation) is not UnitDeltaRelation:
                 issues.append(
@@ -771,7 +770,7 @@ def _check_references(account: SourceAccount) -> list[SourceAccountCheckIssue]:
             old_seen.extend(correspondence.old_revision_ids)
             new_seen.extend(correspondence.new_revision_ids)
             if correspondence.relation is UnitDeltaRelation.UNCLASSIFIED:
-                issues.append(_issue(SourceAccountCheckCode.DELTA_CLOSURE, correspondence.correspondence_id, "unclassified unit correspondence remains blocking"))
+                issues.append(_issue(SourceAccountCheckCode.DELTA_CLOSURE, correspondence.correspondence_id(), "unclassified unit correspondence remains blocking"))
             for revision_id in (*correspondence.old_revision_ids, *correspondence.new_revision_ids):
                 if revision_id not in revisions:
                     issues.append(_issue(SourceAccountCheckCode.DELTA_CLOSURE, revision_id, "delta correspondence references an absent revision"))
@@ -780,7 +779,7 @@ def _check_references(account: SourceAccount) -> list[SourceAccountCheckIssue]:
                     issues.append(
                         _issue(
                             SourceAccountCheckCode.DELTA_CLOSURE,
-                            delta.delta_account_id,
+                            delta.delta_account_id(),
                             "equivalent unit correspondence must retain exactly one old and one new revision",
                         )
                     )
@@ -802,16 +801,16 @@ def _check_references(account: SourceAccount) -> list[SourceAccountCheckIssue]:
                         issues.append(
                             _issue(
                                 SourceAccountCheckCode.DELTA_CLOSURE,
-                                correspondence.correspondence_id,
+                                correspondence.correspondence_id(),
                                 "equivalent unit correspondence changes a semantic commitment",
                                 correspondence.old_revision_ids[0],
                                 correspondence.new_revision_ids[0],
                             )
                         )
         if len(old_seen) != len(set(old_seen)) or set(old_seen) != set(delta.old_revision_ids):
-            issues.append(_issue(SourceAccountCheckCode.DELTA_CLOSURE, delta.delta_account_id, "old revision population is not exactly covered"))
+            issues.append(_issue(SourceAccountCheckCode.DELTA_CLOSURE, delta.delta_account_id(), "old revision population is not exactly covered"))
         if len(new_seen) != len(set(new_seen)) or set(new_seen) != set(delta.new_revision_ids):
-            issues.append(_issue(SourceAccountCheckCode.DELTA_CLOSURE, delta.delta_account_id, "new revision population is not exactly covered"))
+            issues.append(_issue(SourceAccountCheckCode.DELTA_CLOSURE, delta.delta_account_id(), "new revision population is not exactly covered"))
 
     for correction in account.corrections:
         delta = deltas.get(correction.delta_account_id)
@@ -856,7 +855,7 @@ def _check_references(account: SourceAccount) -> list[SourceAccountCheckIssue]:
                 issues.append(
                     _issue(
                         SourceAccountCheckCode.CORRECTION_CLOSURE,
-                        event.event_id,
+                        event.event_id(),
                         "correction event endpoints do not match its retained correction record",
                         correction.correction_event_id,
                     )
@@ -865,7 +864,7 @@ def _check_references(account: SourceAccount) -> list[SourceAccountCheckIssue]:
                 issues.append(
                     _issue(
                         SourceAccountCheckCode.CORRECTION_CLOSURE,
-                        event.event_id,
+                        event.event_id(),
                         "correction event sequence does not match its retained correction record",
                         str(correction.account_seq),
                         str(event.account_seq),
@@ -881,7 +880,7 @@ def _check_references(account: SourceAccount) -> list[SourceAccountCheckIssue]:
                 issues.append(
                     _issue(
                         SourceAccountCheckCode.CORRECTION_CLOSURE,
-                        event.event_id,
+                        event.event_id(),
                         "correction event semantic fields do not match its retained correction record",
                         correction.correction_event_id,
                     )
@@ -899,23 +898,23 @@ def _check_references(account: SourceAccount) -> list[SourceAccountCheckIssue]:
             continue
         if isinstance(event, (ManifestationObservationEvent, ManifestationDesignationEvent)):
             if event.source_record_id not in records:
-                issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, event.event_id, "manifestation event source record is absent", event.source_record_id))
+                issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, event.event_id(), "manifestation event source record is absent", event.source_record_id))
             if isinstance(event, ManifestationObservationEvent) or event.manifestation_id is not None:
                 manifestation_id = event.manifestation_id
                 if manifestation_id not in manifestations:
-                    issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, event.event_id, "manifestation event target is absent", manifestation_id or ""))
+                    issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, event.event_id(), "manifestation event target is absent", manifestation_id or ""))
                 elif manifestations[manifestation_id].source_record_id != event.source_record_id:
-                    issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, event.event_id, "manifestation event joins a different source record", event.source_record_id, manifestations[manifestation_id].source_record_id))
+                    issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, event.event_id(), "manifestation event joins a different source record", event.source_record_id, manifestations[manifestation_id].source_record_id))
         elif isinstance(event, AvailabilityEvent):
             if event.manifestation_id not in manifestations:
-                issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, event.event_id, "availability event manifestation is absent", event.manifestation_id))
+                issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, event.event_id(), "availability event manifestation is absent", event.manifestation_id))
         elif isinstance(event, UnitRevisionDesignationEvent):
             revision = revisions.get(event.revision_id or "")
             if event.coordinate_id not in coordinates or (event.revision_id is not None and (revision is None or revision.coordinate_id != event.coordinate_id)):
-                issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, event.event_id, "unit designation does not close over coordinate/revision", event.coordinate_id, event.revision_id or ""))
+                issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, event.event_id(), "unit designation does not close over coordinate/revision", event.coordinate_id, event.revision_id or ""))
         elif isinstance(event, SourceCorrectionEvent):
             if event.correction_event_id not in corrections or event.delta_account_id not in deltas:
-                issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, event.event_id, "correction event does not reference retained correction/delta rows", event.correction_event_id, event.delta_account_id))
+                issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, event.event_id(), "correction event does not reference retained correction/delta rows", event.correction_event_id, event.delta_account_id))
     return issues
 
 

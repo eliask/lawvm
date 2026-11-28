@@ -74,7 +74,7 @@ def _build_facade_from_replay(
         row_detail.setdefault("source_statute", str(getattr(row, "source_statute", "")))
         kind = str(getattr(row, "kind", "unknown"))
         spec = get_finding_spec(kind)
-        if spec is not None and spec.is_barrier:
+        if spec is not None and spec.is_barrier():
             row_detail.setdefault("barrier_code", kind)
             builder.add_findings(
                 (
@@ -102,7 +102,7 @@ def _build_facade_from_replay(
                     ),
                 )
             )
-        elif spec is not None and spec.is_obligation:
+        elif spec is not None and spec.is_obligation():
             builder.oblige(kind=kind, stage="replay_xml", detail=row_detail, blocking=True)
         else:
             builder.observe(kind=kind, stage="replay_xml", detail=row_detail)

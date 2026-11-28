@@ -97,10 +97,10 @@ def test_canonical_op_stage_value_identity_clean() -> None:
     # no blocking finding → no residual, clean coverage, neutral authority.
     assert carriers == ()
     assert stage.residuals == ()
-    assert stage.has_blocking_residual is False
-    assert stage.coverage.is_clean
-    assert stage.authority.is_neutral
-    assert stage.evidence.is_empty
+    assert stage.has_blocking_residual() is False
+    assert stage.coverage.is_clean()
+    assert stage.authority.is_neutral()
+    assert stage.evidence.is_empty()
     # observation findings pass through onto StageResult.findings (typed).
     assert stage.findings == tuple(findings)
 
@@ -150,11 +150,11 @@ def test_canonical_op_stage_coverage_partition_3d_denominator() -> None:
     assert stage.coverage.violation == 2
     assert stage.coverage.is_partition()
     # rejected lane is signal-bearing → not clean.
-    assert stage.coverage.is_clean is False
+    assert stage.coverage.is_clean() is False
     # one typed blocking residual per rejected candidate op.
     assert len(stage.residuals) == 2
     assert all(r.kind == "unowned_violation" and r.blocking for r in stage.residuals)
-    assert stage.has_blocking_residual is True
+    assert stage.has_blocking_residual() is True
 
 
 # ---------------------------------------------------------------------------

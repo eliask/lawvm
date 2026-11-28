@@ -1022,7 +1022,7 @@ def test_fi_fi_evidence_joins_exact_landed_receipt_when_sink_omits_it() -> None:
     projected = evidence.operation_occurrences[0]
     assert projected.operation_id == operation.op_id
     assert projected.terminal_status == "applied"
-    assert projected.receipt_rule_ids == landed.receipt.named_rule_ids
+    assert projected.receipt_rule_ids == landed.receipt.named_rule_ids()
     assert projected.target_paths == tuple(
         dict.fromkeys(
             sorted(
@@ -1033,7 +1033,7 @@ def test_fi_fi_evidence_joins_exact_landed_receipt_when_sink_omits_it() -> None:
                         for path in (
                             landed.receipt.bound_target_path,
                             landed.receipt.landed_primary_path,
-                            *landed.receipt.declared_footprint,
+                            *landed.receipt.declared_footprint(),
                         )
                         if path
                     ),
@@ -1501,8 +1501,8 @@ def _single_batch_inputs(
         member_ordinal=member.member_ordinal,
         member_leaf_hash=member.member_leaf_hash,
         candidate_claim_id=member.candidate_claim.candidate_claim_id,
-        candidate_id=member.candidate_claim.candidate_id,
-        op_id_trace=member.operation_id,
+        candidate_id=member.candidate_claim.candidate_id(),
+        op_id_trace=member.operation_id(),
         resolver_binding_id=member.resolver_binding_id,
     )
     population = AccountLocalSubjectPopulation(
@@ -1541,8 +1541,8 @@ def _single_shadow_request(
                     member_ordinal=member.member_ordinal,
                     member_leaf_hash=member.member_leaf_hash,
                     candidate_claim_id=member.candidate_claim.candidate_claim_id,
-                    candidate_id=member.candidate_claim.candidate_id,
-                    op_id_trace=member.operation_id,
+                    candidate_id=member.candidate_claim.candidate_id(),
+                    op_id_trace=member.operation_id(),
                     resolver_binding_id=member.resolver_binding_id,
                 ),
             )
@@ -1668,8 +1668,8 @@ def _atomic_shadow_request(
             member_ordinal=member.member_ordinal,
             member_leaf_hash=member.member_leaf_hash,
             candidate_claim_id=member.candidate_claim.candidate_claim_id,
-            candidate_id=member.candidate_claim.candidate_id,
-            op_id_trace=member.operation_id,
+            candidate_id=member.candidate_claim.candidate_id(),
+            op_id_trace=member.operation_id(),
             resolver_binding_id=member.resolver_binding_id,
         )
         for member in subject.members
@@ -2009,7 +2009,7 @@ def test_shadow_batch_production_path_accounts_idempotent_repeal_noop() -> None:
     assert authorized_noop.occupancy_reason_code == (
         result.batch_result.ordered_occurrences[0].assessment.reason.value
     )
-    assert validation.account == preflight.core_checks.provisional_account_value
+    assert validation.account == preflight.core_checks.provisional_account_value()
     assert (
         validation.account.transition_account_root
         == validation.account.recompute_root()
@@ -5948,8 +5948,8 @@ def test_apply_batch_finalizer_keeps_member_and_actual_apply_order_independent()
             member_ordinal=member.member_ordinal,
             member_leaf_hash=member.member_leaf_hash,
             candidate_claim_id=member.candidate_claim.candidate_claim_id,
-            candidate_id=member.candidate_claim.candidate_id,
-            op_id_trace=member.operation_id,
+            candidate_id=member.candidate_claim.candidate_id(),
+            op_id_trace=member.operation_id(),
             resolver_binding_id=member.resolver_binding_id,
         )
         for member in subject.members

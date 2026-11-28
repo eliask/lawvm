@@ -1038,9 +1038,9 @@ def _witness_terminals(
     if (
         locator.artifact_kind != "amendment_xml"
         or locator.source_id != statute_id
-        or unit.source_record_id != record.source_record_id
-        or unit.manifestation_id != manifestation.manifestation_id
-        or manifestation.source_record_id != record.source_record_id
+        or unit.source_record_id != record.source_record_id()
+        or unit.manifestation_id != manifestation.manifestation_id()
+        or manifestation.source_record_id != record.source_record_id()
     ):
         terminals.append(
             _terminal(
@@ -1454,9 +1454,9 @@ def build_finland_source_coordinate_provenance(
             selection_rule_id=selection.rule_id,
             formula_role=FinlandSourceCoordinateFormulaRole.ENACTING_CLAUSE,
             source_relation=FinlandSourceCoordinateRelation.SELECTED_FORMULA_SUBSTITUTIONS_BLOCK,
-            source_record_id=source_witness.source_record.source_record_id,
-            source_unit_id=source_witness.source_unit.source_unit_id,
-            manifestation_id=source_witness.manifestation.manifestation_id,
+            source_record_id=source_witness.source_record.source_record_id(),
+            source_unit_id=source_witness.source_unit.source_unit_id(),
+            manifestation_id=source_witness.manifestation.manifestation_id(),
             source_revision_id=source_witness.manifestation.raw_witness_hash,
             source_artifact_id=source_witness.source_unit.source_locator.source_id,
             formula_xml_path=selection.formula_xml_path,

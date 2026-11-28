@@ -122,7 +122,7 @@ def test_mint_authorization_from_known_amending_public_law():
         _op(statute_id="117-2", tags=("us_amendatory", "target_resolution:prose"))
     )
     assert proof is not None
-    assert proof.assessment_satisfied is True
+    assert proof.assessment_satisfied() is True
     assert proof.assessment_verdict.value == "satisfied"
     assert proof.authorization_status == "assessment_satisfied"
     assert proof.authorization_rule_id == "us_public_law:117-2"

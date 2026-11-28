@@ -122,7 +122,7 @@ class ExtractionCorrectionReviewAttestation:
         ):
             if value is not None:
                 _hash(value, field_name)
-                if value == self.attestation_id:
+                if value == self.attestation_id():
                     raise ValueError("attestation cannot refer to itself")
 
     def to_canonical_dict(self, *, include_id: bool = True) -> dict[str, JsonValue]:
@@ -147,10 +147,9 @@ class ExtractionCorrectionReviewAttestation:
             "retracts_attestation_id": self.retracts_attestation_id,
         }
         if include_id:
-            body["attestation_id"] = self.attestation_id
+            body["attestation_id"] = self.attestation_id()
         return body
 
-    @property
     def attestation_id(self) -> str:
         return leaf_hash(
             "extraction_correction_review_attestation",
@@ -203,10 +202,10 @@ def check_extraction_correction_review(
     if expected_policy_root is not None:
         _hash(expected_policy_root, "expected_policy_root")
     residuals: list[SourceHistoryResidual] = []
-    subject = attestation.attestation_id
+    subject = attestation.attestation_id()
     _compare(
         residuals,
-        expected=assertion.correction_event_id,
+        expected=assertion.correction_event_id(),
         actual=attestation.correction_event_id,
         subject=subject,
         detail="review attestation does not name the supplied extraction correction",
@@ -220,7 +219,7 @@ def check_extraction_correction_review(
         detail="review attestation manifestation does not close over the assertion",
         code=SourceResidualCode.EXTRACTION_REVIEW_MANIFESTATION_MISMATCH,
     )
-    correction = account.correction_map.get(attestation.correction_event_id)
+    correction = account.correction_map().get(attestation.correction_event_id)
     if correction is None:
         residuals.append(
             _residual(
@@ -264,7 +263,7 @@ def check_extraction_correction_review(
                     (correction.correction_kind,),
                 )
             )
-    manifestation = account.manifestation_map.get(attestation.manifestation_id)
+    manifestation = account.manifestation_map().get(attestation.manifestation_id)
     if manifestation is None:
         residuals.append(
             _residual(
@@ -283,7 +282,7 @@ def check_extraction_correction_review(
             detail="review attestation input root differs from the manifestation byte witness",
             code=SourceResidualCode.EXTRACTION_REVIEW_INPUT_ROOT_MISMATCH,
         )
-    delta = account.delta_map.get(attestation.delta_account_id)
+    delta = account.delta_map().get(attestation.delta_account_id)
     if delta is None:
         residuals.append(
             _residual(
@@ -337,7 +336,7 @@ def check_extraction_correction_review(
         )
         _compare(
             residuals,
-            expected=delta.correspondence_root,
+            expected=delta.correspondence_root(),
             actual=attestation.subject_root,
             subject=subject,
             detail="review attestation subject root differs from the delta correspondence root",

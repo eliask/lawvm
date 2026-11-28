@@ -102,7 +102,7 @@ class TestConstruction:
                 }
             ),
         )
-        assert a.lineage_id == b.lineage_id
+        assert a.lineage_id() == b.lineage_id()
 
 
 class TestSerializationRoundTrip:
@@ -111,7 +111,7 @@ class TestSerializationRoundTrip:
         restored = LoweringLineage.from_record(src.to_record())
         assert restored.component_tokens() == src.component_tokens()
         assert restored.path_label == src.path_label
-        assert restored.lineage_id == src.lineage_id
+        assert restored.lineage_id() == src.lineage_id()
 
     def test_independent_verdict_round_trips(self) -> None:
         src = _lineage("src", "engine:a", "lowerer:x")

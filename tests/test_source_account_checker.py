@@ -32,7 +32,7 @@ def _hash(label: str) -> str:
 def _fixture() -> tuple[SourceAccount, SourceAccountExpectedUniverse]:
     record = SourceRecord("fi", "checker", "official_pdf", "fixture")
     manifestation = SourceManifestation(
-        source_record_id=record.source_record_id,
+        source_record_id=record.source_record_id(),
         raw_witness_hash=_hash("bytes"),
         media_type="application/xml",
         fetched_at="2026-01-01T00:00:00Z",
@@ -40,14 +40,14 @@ def _fixture() -> tuple[SourceAccount, SourceAccountExpectedUniverse]:
         availability=Availability.AVAILABLE_IN_BUNDLE,
     )
     coordinate = SourceUnitCoordinate(
-        source_record_id=record.source_record_id,
+        source_record_id=record.source_record_id(),
         work_id="work:fixture",
         unit_kind="section",
         unit_key="1",
     )
     revision = SourceUnitRevision(
-        coordinate_id=coordinate.coordinate_id,
-        manifestation_id=manifestation.manifestation_id,
+        coordinate_id=coordinate.coordinate_id(),
+        manifestation_id=manifestation.manifestation_id(),
         extraction_profile_id="profile:v1",
         semantic_text_hash=_hash("text"),
         structure_root=_hash("structure"),
@@ -55,28 +55,28 @@ def _fixture() -> tuple[SourceAccount, SourceAccountExpectedUniverse]:
         source_anchor_hash=_hash("anchor"),
     )
     events = (
-        ManifestationObservationEvent(1, record.source_record_id, manifestation.manifestation_id),
+        ManifestationObservationEvent(1, record.source_record_id(), manifestation.manifestation_id()),
         ManifestationDesignationEvent(
             2,
             "2026-01-01T00:00:00Z",
             "manifestation-authority",
-            record.source_record_id,
+            record.source_record_id(),
             DesignationAction.DESIGNATE,
-            manifestation.manifestation_id,
+            manifestation.manifestation_id(),
         ),
         UnitRevisionDesignationEvent(
             3,
             "2026-01-01T00:00:00Z",
             "unit-authority",
-            coordinate.coordinate_id,
+            coordinate.coordinate_id(),
             DesignationAction.DESIGNATE,
-            revision.revision_id,
+            revision.revision_id(),
         ),
         AvailabilityEvent(
             4,
             "2026-01-01T00:00:00Z",
             "availability-observer",
-            manifestation.manifestation_id,
+            manifestation.manifestation_id(),
             Availability.AVAILABLE_IN_BUNDLE,
         ),
     )
@@ -88,14 +88,14 @@ def _fixture() -> tuple[SourceAccount, SourceAccountExpectedUniverse]:
         events=events,
     )
     expected = SourceAccountExpectedUniverse(
-        source_record_ids=(record.source_record_id,),
-        manifestation_ids=(manifestation.manifestation_id,),
-        coordinate_ids=(coordinate.coordinate_id,),
-        revision_ids=(revision.revision_id,),
+        source_record_ids=(record.source_record_id(),),
+        manifestation_ids=(manifestation.manifestation_id(),),
+        coordinate_ids=(coordinate.coordinate_id(),),
+        revision_ids=(revision.revision_id(),),
         delta_account_ids=(),
         correction_event_ids=(),
         events=tuple(
-            SourceAccountExpectedEvent(event.account_seq, event.event_id) for event in events
+            SourceAccountExpectedEvent(event.account_seq, event.event_id()) for event in events
         ),
     )
     return account, expected
@@ -106,7 +106,7 @@ def test_checker_reconstructs_account_against_external_universe() -> None:
     result = check_source_account(SourceAccountCheckInput(account, expected))
 
     assert result.status is SourceAccountCheckStatus.VERIFIED
-    assert result.valid
+    assert result.valid()
     assert result.issues == ()
     assert result.authorizes_mutation is False
     assert result.replay_authorized is False
@@ -120,7 +120,7 @@ def test_checker_result_commitment_rejects_post_construction_status_tamper() -> 
     object.__setattr__(result, "status", SourceAccountCheckStatus.MISMATCH)
 
     assert result.result_root_matches_body() is False
-    assert result.valid is False
+    assert result.valid() is False
 
 
 def test_checker_closes_manifestation_supersession_reference() -> None:
@@ -157,16 +157,16 @@ def test_checker_closes_correction_event_against_record_fields() -> None:
         ),
     )
     expected = SourceAccountExpectedUniverse(
-        source_record_ids=tuple(item.source_record_id for item in tampered.records),
-        manifestation_ids=tuple(item.manifestation_id for item in tampered.manifestations),
-        coordinate_ids=tuple(item.coordinate_id for item in tampered.coordinates),
-        revision_ids=tuple(item.revision_id for item in tampered.revisions),
-        delta_account_ids=tuple(item.delta_account_id for item in tampered.delta_accounts),
+        source_record_ids=tuple(item.source_record_id() for item in tampered.records),
+        manifestation_ids=tuple(item.manifestation_id() for item in tampered.manifestations),
+        coordinate_ids=tuple(item.coordinate_id() for item in tampered.coordinates),
+        revision_ids=tuple(item.revision_id() for item in tampered.revisions),
+        delta_account_ids=tuple(item.delta_account_id() for item in tampered.delta_accounts),
         correction_event_ids=tuple(
             item.correction_event_id for item in tampered.corrections
         ),
         events=tuple(
-            SourceAccountExpectedEvent(event.account_seq, event.event_id)
+            SourceAccountExpectedEvent(event.account_seq, event.event_id())
             for event in tampered.events
         ),
     )
@@ -213,7 +213,7 @@ def test_checker_rejects_sparse_event_ledger_even_when_expected_matches() -> Non
     sparse_expected = replace(
         expected,
         events=tuple(
-            SourceAccountExpectedEvent(event.account_seq, event.event_id)
+            SourceAccountExpectedEvent(event.account_seq, event.event_id())
             for event in sparse_events
         ),
     )
@@ -223,7 +223,7 @@ def test_checker_rejects_sparse_event_ledger_even_when_expected_matches() -> Non
     assert result.status is SourceAccountCheckStatus.MISMATCH
     assert result.has_code(SourceAccountCheckCode.EVENT_SEQUENCE)
     assert any("not dense" in issue.detail for issue in result.issues)
-    assert not result.valid
+    assert not result.valid()
     assert result.replay_authorized is False
     assert result.authorizes_mutation is False
 
@@ -243,12 +243,12 @@ def test_checker_accepts_equivalent_delta_with_unchanged_revision_commitment() -
     )
     unchanged_delta = replace(
         delta,
-        new_revision_ids=(unchanged_revision.revision_id,),
+        new_revision_ids=(unchanged_revision.revision_id(),),
         correspondences=(
             UnitCorrespondence(
                 UnitDeltaRelation.EQUIVALENT,
-                (old_revision.revision_id,),
-                (unchanged_revision.revision_id,),
+                (old_revision.revision_id(),),
+                (unchanged_revision.revision_id(),),
                 "unchanged-source-reading",
             ),
         ),
@@ -258,26 +258,26 @@ def test_checker_accepts_equivalent_delta_with_unchanged_revision_commitment() -
         revisions=(old_revision, unchanged_revision),
         delta_accounts=(unchanged_delta,),
         events=tuple(
-            replace(event, revision_id=unchanged_revision.revision_id)
+            replace(event, revision_id=unchanged_revision.revision_id())
             if isinstance(event, UnitRevisionDesignationEvent)
-            and event.revision_id == new_revision.revision_id
+            and event.revision_id == new_revision.revision_id()
             else event
             for event in account.events
         ),
     )
     expected_with_delta = SourceAccountExpectedUniverse(
-        source_record_ids=tuple(item.source_record_id for item in account_with_delta.records),
+        source_record_ids=tuple(item.source_record_id() for item in account_with_delta.records),
         manifestation_ids=tuple(
-            item.manifestation_id for item in account_with_delta.manifestations
+            item.manifestation_id() for item in account_with_delta.manifestations
         ),
-        coordinate_ids=tuple(item.coordinate_id for item in account_with_delta.coordinates),
-        revision_ids=tuple(item.revision_id for item in account_with_delta.revisions),
+        coordinate_ids=tuple(item.coordinate_id() for item in account_with_delta.coordinates),
+        revision_ids=tuple(item.revision_id() for item in account_with_delta.revisions),
         delta_account_ids=tuple(
-            item.delta_account_id for item in account_with_delta.delta_accounts
+            item.delta_account_id() for item in account_with_delta.delta_accounts
         ),
         correction_event_ids=(),
         events=tuple(
-            SourceAccountExpectedEvent(event.account_seq, event.event_id)
+            SourceAccountExpectedEvent(event.account_seq, event.event_id())
             for event in account_with_delta.events
         ),
     )
@@ -287,7 +287,7 @@ def test_checker_accepts_equivalent_delta_with_unchanged_revision_commitment() -
     )
 
     assert result.status is SourceAccountCheckStatus.VERIFIED
-    assert result.valid
+    assert result.valid()
 
 
 def test_checker_retains_duplicate_expected_event_identity() -> None:
@@ -341,16 +341,16 @@ def test_checker_rejects_equivalent_delta_with_changed_revision_commitment() -> 
     )
     tampered = replace(account, delta_accounts=(tampered_delta,))
     expected = SourceAccountExpectedUniverse(
-        source_record_ids=tuple(item.source_record_id for item in tampered.records),
-        manifestation_ids=tuple(item.manifestation_id for item in tampered.manifestations),
-        coordinate_ids=tuple(item.coordinate_id for item in tampered.coordinates),
-        revision_ids=tuple(item.revision_id for item in tampered.revisions),
-        delta_account_ids=tuple(item.delta_account_id for item in tampered.delta_accounts),
+        source_record_ids=tuple(item.source_record_id() for item in tampered.records),
+        manifestation_ids=tuple(item.manifestation_id() for item in tampered.manifestations),
+        coordinate_ids=tuple(item.coordinate_id() for item in tampered.coordinates),
+        revision_ids=tuple(item.revision_id() for item in tampered.revisions),
+        delta_account_ids=tuple(item.delta_account_id() for item in tampered.delta_accounts),
         correction_event_ids=tuple(
             item.correction_event_id for item in tampered.corrections
         ),
         events=tuple(
-            SourceAccountExpectedEvent(event.account_seq, event.event_id)
+            SourceAccountExpectedEvent(event.account_seq, event.event_id())
             for event in tampered.events
         ),
     )

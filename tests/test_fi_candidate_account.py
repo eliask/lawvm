@@ -479,7 +479,7 @@ def _pilot_transition_context(
         batch.batch_before,
         branch_id=member.candidate_claim.branch_id,
         as_of=(
-            member.candidate_claim.effective_time_scope.valid_from
+            member.candidate_claim.effective_time_scope().valid_from
             if as_of is None
             else as_of
         ),
@@ -714,7 +714,7 @@ def test_process_sink_alone_joins_candidate_to_exact_live_resolver_attempt(
         resolver_binding_id=join.member.resolver_binding_id,
         closed_executable_operation=projection,
     )
-    assert forged_member.operation_id == join.member.operation_id
+    assert forged_member.operation_id() == join.member.operation_id()
     with pytest.raises(
         ValueError,
         match="member closed operation differs",
@@ -1487,18 +1487,18 @@ def test_real_pilot_agreement_passes_subject_bound_transition_preflight(
     assert result.first_checks == result.second_checks
     assert result.first_checks.core_checks is not result.second_checks.core_checks
     assert (
-        result.first_checks.core_checks.provisional_account_value
-        is not result.second_checks.core_checks.provisional_account_value
+        result.first_checks.core_checks.provisional_account_value()
+        is not result.second_checks.core_checks.provisional_account_value()
     )
     assert (
-        result.first_checks.core_checks.provisional_account_value
-        == result.second_checks.core_checks.provisional_account_value
+        result.first_checks.core_checks.provisional_account_value()
+        == result.second_checks.core_checks.provisional_account_value()
     )
     first_value = (
-        result.first_checks.core_checks.provisional_account_value
+        result.first_checks.core_checks.provisional_account_value()
     )
     second_value = (
-        result.second_checks.core_checks.provisional_account_value
+        result.second_checks.core_checks.provisional_account_value()
     )
     assert first_value is not second_value
     assert first_value == second_value
@@ -1608,7 +1608,7 @@ def test_production_path_admits_one_exact_head_isolated_attempt(
     assert result.promotion_dossier == project_fi_draft_promotion_dossier(
         verification
     )
-    assert validate_first_link_bindings(result.promotion_dossier).valid
+    assert validate_first_link_bindings(result.promotion_dossier).valid()
     assert result.promotion_dossier.missing_carriers() == ()
     assert result.promotion_dossier.grants_execution_permit is False
     assert result.promotion_dossier.authorizes_mutation is False
@@ -1696,8 +1696,8 @@ def test_production_path_admits_one_exact_head_isolated_attempt(
         is not result.verification.first_checks.core_checks
     )
     assert (
-        result.actual_checks.core_checks.provisional_account_value
-        is result.verification.first_checks.core_checks.provisional_account_value
+        result.actual_checks.core_checks.provisional_account_value()
+        is result.verification.first_checks.core_checks.provisional_account_value()
     )
     with pytest.raises(ValueError, match="graph is aliased"):
         result.recompute_validation()
@@ -1892,7 +1892,7 @@ def test_admission_rejects_unverified_environment_before_third_execution(
     assert type(result) is FiLocalAdmissionRejected
     assert result.code is FiLocalAdmissionRejectionCode.INPUT_INVALID
     assert owner.current_checkpoint_id == (
-        verification.transition_context.checkpoint.checkpoint_id
+        verification.transition_context.checkpoint.checkpoint_id()
     )
 
 
@@ -3028,7 +3028,7 @@ def test_real_pilot_phase_dossier_drives_exact_main_fold_publication() -> None:
     admitted = publication.local_commit.admitted_attempt
     dossier = admitted.promotion_dossier
     assert type(dossier) is PromotionDossier
-    assert validate_first_link_bindings(dossier).valid
+    assert validate_first_link_bindings(dossier).valid()
     assert dossier.missing_carriers() == ()
     assert dossier.grants_execution_permit is False
     assert dossier.authorizes_mutation is False
@@ -3355,7 +3355,7 @@ def test_real_replay_entrypoint_emits_one_evidence_only_pilot_terminal() -> None
             process_request,
             head_generation=1,
             parent_checkpoint_id=(
-                transition_context.checkpoint.checkpoint_id
+                transition_context.checkpoint.checkpoint_id()
             ),
         ),
     )
@@ -3760,11 +3760,11 @@ def test_typed_law_wide_commencement_selects_every_base_group_member() -> None:
         (event, scoped_event),
         target_statute=FI_DRAFT_TARGET_WORK_ID,
     )
-    assert selection.diagnostics == ()
+    assert selection.diagnostics() == ()
     assert len(selection.operation_rows) == 3
     selected_by_operation = {
         row.operation.op_id: (
-            row.selected_event_ids,
+            row.selected_event_ids(),
             row.resolution.effective,
         )
         for row in selection.operation_rows
@@ -3808,7 +3808,7 @@ def test_typed_law_wide_commencement_selects_every_base_group_member() -> None:
             rejected_selection.selection_diagnostics[0].message
         )
         assert (
-            rejected_selection.operation_rows[0].selected_event_ids == ()
+            rejected_selection.operation_rows[0].selected_event_ids() == ()
         )
 
 
@@ -4069,8 +4069,8 @@ def test_real_pilot_preflight_rejects_shared_rc_commitment_only(
     assert forged_second is not first
     assert forged_second.core_checks is not first.core_checks
     assert (
-        forged_second.core_checks.provisional_account_value
-        is first.core_checks.provisional_account_value
+        forged_second.core_checks.provisional_account_value()
+        is first.core_checks.provisional_account_value()
     )
     with pytest.raises(ValueError, match="distinct checked objects"):
         replace(verification, second_checks=forged_second)
@@ -5365,7 +5365,7 @@ def _direct_inputs():
     staged = store.read_source_staged(FI_DRAFT_AMENDING_WORK_ID)
     assert staged is not None
     assert isinstance(staged.value, SourceReadProduced)
-    admission = staged.authority.source_admission
+    admission = staged.authority().source_admission
     assert admission is not None
     occurrence = build_fi_2000_1021_occurrence_scope(
         staged.value.data,
@@ -5408,11 +5408,11 @@ def _pilot_totality_findings(result):
 def test_real_production_path_emits_closed_non_authorizing_candidate_account() -> None:
     account, _state = _drive()
     assert account.supplied_account_reconciled
-    assert account.source_witness_set.is_complete
-    assert account.candidate_set.is_mintable
+    assert account.source_witness_set.is_complete()
+    assert account.candidate_set.is_mintable()
     assert account.candidate_set.coverage.completeness_status == "complete"
     assert account.candidate_set.coverage.selected_candidate_ids == (
-        account.selected_claim.candidate_id,
+        account.selected_claim.candidate_id(),
     )
     assert not account.authorizes_mutation
     assert not account.grants_execution_permit
@@ -5443,7 +5443,7 @@ def test_real_production_path_closes_the_bounded_compiler_population() -> None:
     assert population.coverage.unit == "clause_ast_leaf_nodes"
     assert population.coverage.total == population.coverage.owned == 1
     assert population.coverage.is_partition()
-    assert population.coverage.is_clean
+    assert population.coverage.is_clean()
     assert len(population.candidates) == 1
     precursor = population.candidates[0]
     assert type(precursor) is FiClauseAstCandidate
@@ -5452,7 +5452,7 @@ def test_real_production_path_closes_the_bounded_compiler_population() -> None:
     assert precursor.node_action is StructuralAction.REPLACE
     assert precursor.target_address == (("section", "2"),)
     assert precursor.parse_witness.rule_id == "fi.section_ref"
-    assert precursor.precursor_id != account.selected_claim.candidate_id
+    assert precursor.precursor_id != account.selected_claim.candidate_id()
     assert not population.proves_source_to_ast_complete
     assert not precursor.proves_source_to_ast_complete
     assert not population.authorizes_mutation
@@ -5483,7 +5483,7 @@ def test_real_production_path_closes_the_bounded_compiler_population() -> None:
     assert type(crosswalk) is FiCandidateIdentityV3ToV4Crosswalk
     assert crosswalk.crosswalk_root == crosswalk.recompute_crosswalk_root()
     assert crosswalk.candidate_id_before == FI_DRAFT_V3_CANDIDATE_ID
-    assert crosswalk.candidate_id_after == account.selected_claim.candidate_id
+    assert crosswalk.candidate_id_after == account.selected_claim.candidate_id()
     assert crosswalk.candidate_id_after == FI_DRAFT_V4_CANDIDATE_ID
     assert crosswalk.changed_paths == (
         ("legal_operation", "target_version_dependency"),
@@ -5515,7 +5515,7 @@ def test_real_account_first_link_is_structurally_valid_without_granting_authorit
         ),
         checker_id="lawvm.promotion.first_link.v1",
         code_id="test-working-tree",
-        authority_regime=account.selected_claim.authority_regime,
+        authority_regime=account.selected_claim.authority_regime(),
         jurisdiction=account.selected_claim.jurisdiction,
         source_witness_set=account.source_witness_set,
         candidate_set=account.candidate_set,
@@ -5535,11 +5535,11 @@ def test_real_account_first_link_is_structurally_valid_without_granting_authorit
         "no_known_persisted_legacy_occurrence_population_exists_to_crosswalk"
     )
     validation = validate_first_link_bindings(dossier)
-    assert validation.valid
+    assert validation.valid()
     assert validation.rejection_code is None
     omitted = replace(dossier, residuals=())
     omitted_validation = validate_first_link_bindings(omitted)
-    assert not omitted_validation.valid
+    assert not omitted_validation.valid()
     assert omitted_validation.rejection_code is not None
     assert omitted_validation.rejection_code.value == "carrier_binding_mismatch"
     assert omitted_validation.carrier == "residuals"
@@ -5577,7 +5577,7 @@ def test_production_chain_cannot_silently_discharge_pilot_claim_residuals() -> N
         FI_DRAFT_SOURCE_COORDINATE_TRACE_INCOMPLETE,
         FI_DRAFT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED,
     )
-    assert all(residual.is_open_blocking for residual in residuals)
+    assert all(residual.is_open_blocking() for residual in residuals)
 
     dossier = PromotionDossier(
         policy_id=assessment.policy_id,
@@ -5585,7 +5585,7 @@ def test_production_chain_cannot_silently_discharge_pilot_claim_residuals() -> N
         policy_profile_fingerprint=assessment.policy_profile_fingerprint,
         checker_id=verification.transition_context.checker_ref.artifact_id,
         code_id=verification.transition_context.apply_code_ref.artifact_id,
-        authority_regime=claim.authority_regime,
+        authority_regime=claim.authority_regime(),
         jurisdiction=claim.jurisdiction,
         source_witness_set=account.source_witness_set,
         candidate_set=account.candidate_set,
@@ -5594,7 +5594,7 @@ def test_production_chain_cannot_silently_discharge_pilot_claim_residuals() -> N
         residuals=residuals,
     )
     validation = validate_first_link_bindings(dossier)
-    assert validation.valid
+    assert validation.valid()
     assert dossier.missing_carriers() == (
         "dry_run_transition_proof",
         "adjudication_decision",
@@ -5607,7 +5607,7 @@ def test_production_chain_cannot_silently_discharge_pilot_claim_residuals() -> N
     cleared_validation = validate_first_link_bindings(
         replace(dossier, candidate_claim=cleared_claim)
     )
-    assert not cleared_validation.valid
+    assert not cleared_validation.valid()
     assert (
         cleared_validation.rejection_code
         is PermitMintRejectionCode.CARRIER_HASH_MISMATCH
@@ -5618,7 +5618,7 @@ def test_production_chain_cannot_silently_discharge_pilot_claim_residuals() -> N
     replaced_validation = validate_first_link_bindings(
         replace(dossier, residuals=(replacement, residuals[1]))
     )
-    assert not replaced_validation.valid
+    assert not replaced_validation.valid()
     assert (
         replaced_validation.rejection_code
         is PermitMintRejectionCode.CARRIER_BINDING_MISMATCH
@@ -5659,7 +5659,7 @@ def test_production_chain_projects_complete_phase_admission_dossier() -> None:
     assert len(batch.write_audits) == 1
     assert dossier == project_fi_draft_promotion_dossier(verification)
     assert dossier.missing_carriers() == ()
-    assert validate_first_link_bindings(dossier).valid
+    assert validate_first_link_bindings(dossier).valid()
     assert dossier.grants_execution_permit is False
     assert dossier.authorizes_mutation is False
 
@@ -5747,7 +5747,7 @@ def test_production_chain_projects_complete_phase_admission_dossier() -> None:
         for disposition in dossier.residual_dispositions
     }
 
-    assert all(residual.is_open_blocking for residual in dossier.residuals)
+    assert all(residual.is_open_blocking() for residual in dossier.residuals)
     assert "_captured_content" not in inspect.getsource(
         project_fi_draft_promotion_dossier
     )
@@ -5795,10 +5795,10 @@ def test_dossier_projection_binds_verified_revocation_context() -> None:
     assert dossier.revocation_heads == (revocation,)
     assert dossier.adjudication_decision is not None
     assert dossier.adjudication_decision.revocation_heads == (revocation,)
-    assert validate_first_link_bindings(dossier).valid
+    assert validate_first_link_bindings(dossier).valid()
     rebound = replace(dossier, revocation_heads=())
     validation = validate_first_link_bindings(rebound)
-    assert not validation.valid
+    assert not validation.valid()
     assert (
         validation.rejection_code
         is PermitMintRejectionCode.CARRIER_BINDING_MISMATCH
@@ -5841,7 +5841,7 @@ def test_projected_dossier_preserves_dependencies_and_rejects_rebinding() -> Non
     assert dossier.adjudication_decision.dependency_heads == (dependency,)
     rebound = replace(dossier, dependencies=())
     validation = validate_first_link_bindings(rebound)
-    assert not validation.valid
+    assert not validation.valid()
     assert (
         validation.rejection_code
         is PermitMintRejectionCode.CARRIER_BINDING_MISMATCH
@@ -6086,7 +6086,7 @@ def test_selected_claim_exactly_matches_the_canonical_whole_section_record() -> 
     selected = next(
         item
         for item in account.candidate_set.candidates.accepted_items
-        if item.candidate_id == account.selected_claim.candidate_id
+        if item.candidate_id == account.selected_claim.candidate_id()
     )
     assert selected.action_family == "fi.replace"
     assert selected.target_address == (("section", "2"),)
@@ -6099,7 +6099,7 @@ def test_selected_claim_exactly_matches_the_canonical_whole_section_record() -> 
     assert selected.extent_commitment == applicability_extent_commitment([])
     assert (
         selected.operation_materiality_commitment
-        == account.selected_claim.operation_materiality_commitment
+        == account.selected_claim.operation_materiality_commitment()
     )
     assert account.selected_claim.source_witness_set_id == (
         account.source_witness_set.source_witness_set_id
@@ -6144,7 +6144,7 @@ def test_later_blockers_are_open_typed_and_rephased_outside_candidate_set() -> N
     residuals = tuple(item.residual for item in account.frontier_residuals)
     assert {item.code for item in residuals} == expected
     assert all(type(item) is PromotionResidual for item in residuals)
-    assert all(item.is_open_blocking for item in residuals)
+    assert all(item.is_open_blocking() for item in residuals)
     assert set(account.selected_claim.residual_ids) == {
         item.residual_id for item in residuals
     }

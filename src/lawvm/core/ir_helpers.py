@@ -1,7 +1,6 @@
 """Small helper functions for the core IR carriers."""
 
 import datetime as dt
-import functools
 import hashlib
 import re
 from collections import OrderedDict
@@ -257,7 +256,6 @@ def kind_for_tag_or_diagnostic(
     return kind, None
 
 
-@functools.lru_cache(maxsize=256)
 def kind_str(kind: IRNodeKind | str) -> str:
     """Return a stable string form for an IR node kind."""
     return kind.value if isinstance(kind, IRNodeKind) else str(kind)

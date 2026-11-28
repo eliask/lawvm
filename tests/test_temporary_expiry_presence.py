@@ -77,7 +77,7 @@ def test_expired_temporary_provision_is_accounted_by_full_materialization_path()
     assert result.materialization_status == "materialized"
     account = result.temporary_expiry_presence_account
     assert account is not None
-    assert account.complete
+    assert account.complete()
     assert tuple(row.address for row in account.rows) == (address,)
     assert [tomb.disposition for tomb in result.tombstones] == ["temporary_expiry"]
     assert result.tombstones[0].source_statute == "2021/1015"
@@ -125,7 +125,7 @@ def test_checker_uses_exact_root_not_same_label() -> None:
     }
     result = materialize_pit_ex(timelines, "2023-01-02", base=_empty_base())
     account = result.temporary_expiry_presence_account
-    assert account is not None and account.complete
+    assert account is not None and account.complete()
     tampered_row = replace(
         account.rows[0],
         address=LegalAddress(path=address.path, root="supplements"),
@@ -161,7 +161,7 @@ def test_unsourced_expiry_fails_closed_on_full_materialization_path() -> None:
     )
     assert result.tombstones == ()
     assert result.temporary_expiry_presence_account is not None
-    assert not result.temporary_expiry_presence_account.complete
+    assert not result.temporary_expiry_presence_account.complete()
 
 
 def test_account_subject_and_sealed_root_tampering_is_rejected() -> None:
@@ -174,7 +174,7 @@ def test_account_subject_and_sealed_root_tampering_is_rejected() -> None:
     }
     result = materialize_pit_ex(timelines, "2023-01-02", base=_empty_base())
     account = result.temporary_expiry_presence_account
-    assert account is not None and account.complete
+    assert account is not None and account.complete()
 
     tampered = replace(account, work_id="wrong/work", as_of="2024-01-02")
     checked = check_temporary_expiry_presence_account(
@@ -355,7 +355,7 @@ def test_same_kind_body_and_supplement_keep_exact_expiry_compartments() -> None:
 
     result = materialize_pit_ex(timelines, "2023-01-02", base=base)
     account = result.temporary_expiry_presence_account
-    assert account is not None and account.complete
+    assert account is not None and account.complete()
     assert {row.address for row in account.rows} == {body_address, supplement_address}
     assert result.materialization_status == "materialized"
     checked = check_temporary_expiry_presence_account(

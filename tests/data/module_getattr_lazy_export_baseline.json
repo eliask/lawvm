@@ -8,15 +8,9 @@
     "src/lawvm/tools"
   ],
   "site_key_format": "path:kind:owner",
-  "banked_sites": [
-    "src/lawvm/substrate/__init__.py:module___getattr___def:<module>"
-  ],
-  "banked_site_multiplicities": {
-    "src/lawvm/substrate/__init__.py:module___getattr___def:<module>": 1
-  },
-  "site_notes": {
-    "src/lawvm/substrate/__init__.py:module___getattr___def:<module>": "Package lazy re-export map (_LAZY_EXPORTS) so import-light canonical_json stays free of Phase-3 cycles. Not a lazy semantic outcome API (PY-204). Prefer paying down by eager submodule imports when cycles allow."
-  },
+  "banked_sites": [],
+  "banked_site_multiplicities": {},
+  "site_notes": {},
   "tooling_shim_sites": [
     "src/lawvm/tools/export_transition_graph.py:class___getattr___def:_OracleReadMemoizingCorpus",
     "src/lawvm/tools/read_provision.py:class___getattr___def:_Shim"
@@ -29,7 +23,5 @@
     "src/lawvm/tools/export_transition_graph.py:class___getattr___def:_OracleReadMemoizingCorpus": "Tooling memoizing corpus shim; outside semantic profile.",
     "src/lawvm/tools/read_provision.py:class___getattr___def:_Shim": "Tooling unread-attr default shim; outside semantic profile."
   },
-  "kind_counts": {
-    "module___getattr___def": 1
-  }
+  "kind_counts": {}
 }

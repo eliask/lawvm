@@ -878,7 +878,7 @@ def _e3_run(
     if receipts:
         observed_paths: list[TreePath] = []
         for receipt in receipts:
-            observed_paths.extend(receipt.declared_footprint)
+            observed_paths.extend(receipt.declared_footprint())
         observed_region = tuple(observed_paths)
     reason_root = semantic_hash(
         {
@@ -1222,7 +1222,7 @@ def test_e3_real_replace_payload_boundary_is_typed_and_neutral() -> None:
     } == {"operation_payload_raw_content"}
     assert se_result.value is not None
     assert se_result.residuals == ()
-    assert se_result.authority.is_neutral
+    assert se_result.authority.is_neutral()
     assert not se_result.authority.effect_execution_authorization
 
 

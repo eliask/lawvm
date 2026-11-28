@@ -839,7 +839,7 @@ def test_current_text_verification_matrix_marks_email_safe_candidate() -> None:
 
     data = _json_object(matrix.to_dict())
 
-    assert matrix.is_email_safe is True
+    assert matrix.is_email_safe() is True
     assert data["blocking_gate_names"] == []
     assert data["commencement_in_force"] == "not_applicable"
 
@@ -857,8 +857,8 @@ def test_current_text_verification_matrix_blocks_public_html_gap() -> None:
         }
     )
 
-    assert matrix.is_email_safe is False
-    assert matrix.blocking_gate_names == ("current_status_page_check",)
+    assert matrix.is_email_safe() is False
+    assert matrix.blocking_gate_names() == ("current_status_page_check",)
 
 
 def test_current_text_verification_matrix_normalizes_not_applicable_alias() -> None:
@@ -875,7 +875,7 @@ def test_current_text_verification_matrix_normalizes_not_applicable_alias() -> N
     )
 
     assert matrix.commencement_in_force == "not_applicable"
-    assert matrix.is_email_safe is True
+    assert matrix.is_email_safe() is True
 
 
 def test_current_text_verification_matrix_rejects_unknown_gate_status() -> None:
@@ -1978,11 +1978,11 @@ def test_annotated_token_view_explicit_empty_selection_is_not_the_full_tape() ->
     explicit_empty = AnnotatedTokenView(tape=tape, visible_indices=())
     explicit_one = AnnotatedTokenView(tape=tape, visible_indices=(0,))
 
-    assert omitted.visible_count == 0
+    assert omitted.visible_count() == 0
     assert [lexeme.text for lexeme in omitted.structural_view()] == ["one"]
-    assert explicit_empty.visible_count == 0
+    assert explicit_empty.visible_count() == 0
     assert explicit_empty.structural_view() == ()
-    assert explicit_empty.index_selection is not omitted.index_selection
+    assert explicit_empty.index_selection() is not omitted.index_selection()
     assert [lexeme.text for lexeme in explicit_one.structural_view()] == ["one"]
 
 
@@ -4992,8 +4992,8 @@ def test_replay_checkpoint_signal_offsets_are_typed_half_open_ranges() -> None:
     )
 
     assert checkpoint.signal_offsets is offsets
-    assert offsets.findings.length == 2
-    assert offsets.temporal_events.length == 1
+    assert offsets.findings.length() == 2
+    assert offsets.temporal_events.length() == 1
     with pytest.raises(ValueError, match="end must be >= start"):
         ReplaySignalRange(start=2, end=1)
     with pytest.raises(TypeError, match="exact ReplaySignalRange"):

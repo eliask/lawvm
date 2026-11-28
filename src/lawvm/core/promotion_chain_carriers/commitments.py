@@ -331,7 +331,6 @@ class SemanticRegistrySnapshot:
 
         return boundary.capture(capture_refs)
 
-    @property
     def registry_root(self) -> str:
         member_hashes = tuple(
             leaf_hash(_DOMAIN_SEMANTIC_REGISTRY_MEMBER, _artifact_ref_body(reference))
@@ -718,7 +717,6 @@ class PinnedStateCheckpointV2:
             self._validated_identity_body(),
         )
 
-    @property
     def checkpoint_id(self) -> str:
         return self.recompute_id()
 
@@ -859,7 +857,7 @@ class TransitionContextDescriptor:
             "checker_id": self.checker_id,
             "temporal_selection_profile": self.temporal_selection_profile.to_canonical_dict(),
             "temporal_selection_profile_content_id": (
-                self.temporal_selection_profile.profile_content_id
+                self.temporal_selection_profile.profile_content_id()
             ),
             "dependency_heads": [head.to_canonical_dict() for head in self.dependency_heads],
             "revocation_heads": [head.to_canonical_dict() for head in self.revocation_heads],
@@ -901,10 +899,10 @@ class _ValidatedContextInputs:
             ],
             "policy_ref": _artifact_ref_body(self.policy_ref),
             "checker_ref": _artifact_ref_body(self.checker_ref),
-            "semantic_registry_root": self.semantic_registry.registry_root,
+            "semantic_registry_root": self.semantic_registry.registry_root(),
             "temporal_selection_profile": self.temporal_selection_profile.to_canonical_dict(),
             "temporal_selection_profile_content_id": (
-                self.temporal_selection_profile.profile_content_id
+                self.temporal_selection_profile.profile_content_id()
             ),
             "policy_profile_fingerprint": self.policy_profile_fingerprint,
             "dependency_heads": [
@@ -1000,7 +998,7 @@ def _capture_context_constructor_inputs(
         {
             "policy_ref": _artifact_ref_body(owned_policy),
             "temporal_selection_profile": owned_profile.to_canonical_dict(),
-            "temporal_selection_profile_content_id": owned_profile.profile_content_id,
+            "temporal_selection_profile_content_id": owned_profile.profile_content_id(),
         },
     )
     return _ValidatedContextInputs(
@@ -1156,7 +1154,7 @@ class TransitionContextDescriptorV2:
             {
                 "policy_ref": _artifact_ref_body(policy),
                 "temporal_selection_profile": profile.to_canonical_dict(),
-                "temporal_selection_profile_content_id": profile.profile_content_id,
+                "temporal_selection_profile_content_id": profile.profile_content_id(),
             },
         )
         stored_fingerprint = _exact_hash(
@@ -1195,9 +1193,9 @@ class TransitionContextDescriptorV2:
             "profile_id": profile.profile_id,
             "policy_profile_fingerprint": fingerprint,
             "checker_ref": _artifact_ref_body(checker),
-            "semantic_registry_root": registry.registry_root,
+            "semantic_registry_root": registry.registry_root(),
             "temporal_selection_profile": profile.to_canonical_dict(),
-            "temporal_selection_profile_content_id": profile.profile_content_id,
+            "temporal_selection_profile_content_id": profile.profile_content_id(),
             "dependency_heads": [
                 head.to_canonical_dict() for head in dependency_heads
             ],
@@ -1225,12 +1223,10 @@ class TransitionContextDescriptorV2:
             self._validated_identity_body(),
         )
 
-    @property
     def semantic_registry_root(self) -> str:
         body = self._validated_identity_body()
         return _exact_hash(body["semantic_registry_root"], "semantic_registry_root")
 
-    @property
     def transition_context_root(self) -> str:
         return self.recompute_root()
 

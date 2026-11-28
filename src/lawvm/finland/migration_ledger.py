@@ -19,6 +19,7 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.timeline import current_address_from_migration_events
 from lawvm.core.timeline_lineage import (
     PrefixMigrationEventSignature,
+    PrefixMigrationWavePlanMemo,
     current_address_with_prefix_migrations_from_event_signatures as _core_prefix_migration_signatures,
 )
 from lawvm.core.timeline_lineage import prefix_migration_event_signatures
@@ -194,6 +195,7 @@ def current_address_with_prefix_migrations_from_event_signatures(
     migration_event_signatures: tuple[PrefixMigrationEventSignature, ...],
     as_of_date: str = "",
     not_before: str = "",
+    wave_plans: PrefixMigrationWavePlanMemo | None = None,
 ) -> LegalAddress:
     """Finland wrapper over precomputed shared prefix migration signatures."""
     normalized_original = _normalize_address(original_address)
@@ -212,6 +214,7 @@ def current_address_with_prefix_migrations_from_event_signatures(
         normalized_event_signatures,
         as_of_date=as_of_date,
         not_before=not_before,
+        wave_plans=wave_plans,
     )
     if migrated == normalized_original:
         return _unmigrated_normalized_address_result(original_address, normalized_original)

@@ -470,11 +470,11 @@ class TestFromPhaseResult:
             replay_mode="legal_pit",
         )
 
-        assert facade.migration_event_kinds == ("renumber",)
-        assert facade.temporal_event_kinds == ("commence",)
-        assert facade.temporal_events_with_activation_rules == 1
-        assert facade.temporal_events_with_source == 1
-        assert facade.temporal_event_activation_rule_kinds == ("fixed_date",)
+        assert facade.migration_event_kinds() == ("renumber",)
+        assert facade.temporal_event_kinds() == ("commence",)
+        assert facade.temporal_events_with_activation_rules() == 1
+        assert facade.temporal_events_with_source() == 1
+        assert facade.temporal_event_activation_rule_kinds() == ("fixed_date",)
 
     def test_facade_compile_timelines_ex_preserves_timeline_issues(self):
         base = IRStatute(
@@ -520,7 +520,7 @@ class TestFromPhaseResult:
         assert result.input_account.operation_count == 1
         assert result.input_account.temporal_event_count == 1
         assert result.input_account.migration_event_count == 0
-        assert result.input_account.complete
+        assert result.input_account.complete()
         assert result.input_account.to_wire()["replay_authorized"] is False
         assert result.input_account.account_root.startswith("sha256:")
 
@@ -530,7 +530,7 @@ class TestFromPhaseResult:
             label_norm=lambda label: label,
         )
         assert unrooted_label_result.input_account is not None
-        assert not unrooted_label_result.input_account.complete
+        assert not unrooted_label_result.input_account.complete()
         assert any(
             residual.code == "TIMELINE_INPUT_LABEL_NORMALIZATION_UNROOTED"
             for residual in unrooted_label_result.input_account.residuals

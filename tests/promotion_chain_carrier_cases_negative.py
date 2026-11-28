@@ -59,7 +59,7 @@ def _rebind_downstream(dossier, *, source_witness_set=None, candidate_set=None, 
 def test_valid_first_link_is_passive() -> None:
     *_, dossier = _promotion_fixture()
     validation = validate_first_link_bindings(dossier)
-    assert validation.valid
+    assert validation.valid()
     assert validation.rejection_code is None
     assert validation.authorizes_mutation is False
     assert validation.grants_execution_permit is False
@@ -79,7 +79,7 @@ def test_first_link_rejects_downstream_assessment_claim_splice() -> None:
         assessment_id="",
     )
     validation = validate_first_link_bindings(forged)
-    assert not validation.valid
+    assert not validation.valid()
     assert validation.rejection_code is PermitMintRejectionCode.CARRIER_BINDING_MISMATCH
     assert validation.carrier == "authorization_assessment.candidate_claim_id"
 
@@ -103,7 +103,7 @@ def test_first_link_rejects_clean_account_check_without_bound_roots() -> None:
         adjudication_decision_id="",
     )
     validation = validate_first_link_bindings(forged)
-    assert not validation.valid
+    assert not validation.valid()
     assert validation.rejection_code is PermitMintRejectionCode.DRY_RUN_CHECK_NOT_CLEAN
     assert validation.carrier == "dry_run_transition_proof.transition_account_validation"
 
@@ -124,11 +124,11 @@ def test_first_link_rejects_dossier_omitting_claim_committed_residual() -> None:
         _rebind_downstream(dossier, claim=claim),
         residuals=(residual,),
     )
-    assert validate_first_link_bindings(complete).valid
+    assert validate_first_link_bindings(complete).valid()
 
     omitted = replace(complete, residuals=())
     validation = validate_first_link_bindings(omitted)
-    assert not validation.valid
+    assert not validation.valid()
     assert (
         validation.rejection_code
         is PermitMintRejectionCode.CARRIER_BINDING_MISMATCH
@@ -170,7 +170,7 @@ def test_malformed_source_hashes_block_before_verifier() -> None:
     )
     source_unit = replace(
         witness.source_unit,
-        manifestation_id=manifestation.manifestation_id,
+        manifestation_id=manifestation.manifestation_id(),
         source_locator=source_locator,
     )
     # SourceContentId is the earliest owner of raw-byte identity.  Its strict
@@ -196,8 +196,8 @@ def test_duplicate_occurrence_counts_remain_committed_and_transportable() -> Non
     assert source_twice.source_witness_set_id != source_thrice.source_witness_set_id
     assert len(source_twice.to_canonical_dict()["records"]) == 2
     assert len(source_thrice.to_canonical_dict()["records"]) == 3
-    assert source_twice.is_complete is False
-    assert source_thrice.is_complete is False
+    assert source_twice.is_complete() is False
+    assert source_thrice.is_complete() is False
 
     candidate = dossier.candidate_set
     candidate_twice = replace(
@@ -215,8 +215,8 @@ def test_duplicate_occurrence_counts_remain_committed_and_transportable() -> Non
     assert candidate_twice.candidate_set_hash != candidate_thrice.candidate_set_hash
     assert len(candidate_twice.to_canonical_dict()["accepted_candidates"]) == 2
     assert len(candidate_thrice.to_canonical_dict()["accepted_candidates"]) == 3
-    assert candidate_twice.is_mintable is False
-    assert candidate_thrice.is_mintable is False
+    assert candidate_twice.is_mintable() is False
+    assert candidate_thrice.is_mintable() is False
 
     residual = PromotionResidual(code="duplicate-input", blocking=True)
     source_residual_twice = replace(source, residuals=(residual,) * 2)
@@ -239,7 +239,7 @@ def test_separate_equal_claim_owned_record_satisfies_semantic_membership() -> No
     assert separate is not accepted and separate == accepted
     claim = replace(dossier.candidate_claim, candidate=separate)
     changed = _rebind_downstream(dossier, claim=claim)
-    assert validate_first_link_bindings(changed).valid
+    assert validate_first_link_bindings(changed).valid()
 
 
 @pytest.mark.parametrize(
@@ -255,7 +255,7 @@ def test_separate_claim_owned_record_caches_are_checked_at_first_link(field_name
         assert claim.candidate_claim_id == dossier.candidate_claim.candidate_claim_id
     changed = _rebind_downstream(dossier, claim=claim)
     result = validate_first_link_bindings(changed)
-    assert not result.valid
+    assert not result.valid()
     assert result.rejection_code is (
         PermitMintRejectionCode.CARRIER_HASH_MISMATCH
         if field_name == "candidate_record_leaf_hash"
@@ -288,7 +288,7 @@ def test_claim_owned_graph_is_typed_before_delegated_methods(bad_node: str) -> N
     changed = copy.copy(dossier)
     object.__setattr__(changed, "candidate_claim", claim)
     result = validate_first_link_bindings(changed)
-    assert not result.valid
+    assert not result.valid()
     assert result.carrier.startswith("candidate_claim.candidate")
 
 
@@ -305,7 +305,7 @@ def test_unique_accepted_materiality_check_is_live_at_first_link_consumer(monkey
         validate_first_link_bindings(changed).rejection_code is PermitMintRejectionCode.CANDIDATE_MATERIALITY_MISMATCH
     )
     monkeypatch.setattr(owner, "_validate_selected_candidate_membership", lambda *args: None)
-    assert validate_first_link_bindings(changed).valid
+    assert validate_first_link_bindings(changed).valid()
 
 
 __all__ = [name for name in globals() if name.startswith("test_")]

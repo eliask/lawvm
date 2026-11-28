@@ -56,13 +56,13 @@ def test_work_inventory_root_detects_missing_work() -> None:
         jurisdiction="fi",
         included=[IncludedMember("fi:act:301/2004", "sha256:p1")],
     )
-    assert full.work_inventory_root != fewer.work_inventory_root
+    assert full.work_inventory_root() != fewer.work_inventory_root()
 
 
 def test_work_universe_root_is_alias_of_inventory_root() -> None:
     """``work_universe_root`` (design §23.x name) == ``work_inventory_root`` (spec name)."""
     ct = _ct()
-    assert ct.work_universe_root == ct.work_inventory_root
+    assert ct.work_universe_root() == ct.work_inventory_root()
 
 
 def test_counts_tally_by_status() -> None:
@@ -114,5 +114,5 @@ def test_duplicate_work_id_rejected() -> None:
 
 
 def test_corpus_totality_id_is_deterministic() -> None:
-    assert _ct().corpus_totality_id == _ct().corpus_totality_id
-    assert _ct().corpus_totality_id.startswith("sha256:")
+    assert _ct().corpus_totality_id() == _ct().corpus_totality_id()
+    assert _ct().corpus_totality_id().startswith("sha256:")

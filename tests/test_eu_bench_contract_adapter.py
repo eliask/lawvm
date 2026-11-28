@@ -143,7 +143,7 @@ def test_eu_no_co_present_leaves_text_axis_unattempted() -> None:
 def test_eu_empty_comparison_is_non_scored_not_failure() -> None:
     r = eu_bench_unit_result(OracleComparison(as_of=AS_OF, base_celex="32016R0044"))
     assert r.bench_unit_status is BenchStatus.NO_TRUTH
-    assert not r.is_failure
+    assert not r.is_failure()
 
 
 # --------------------------------------------------------------------------- #

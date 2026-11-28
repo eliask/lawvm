@@ -782,8 +782,8 @@ class NZSourceHistoryQualification:
     @property
     def qualified(self) -> bool:
         return (
-            self.account_check.valid
-            and self.correction_closure.closed
+            self.account_check.valid()
+            and self.correction_closure.closed()
             and self.selection.status is SourceSelectionStatus.SELECTED
             and self.current_selection.status is SourceSelectionStatus.SELECTED
             and self.currentness.status is not SourceCurrentnessStatus.BLOCKED
@@ -866,7 +866,7 @@ def _build_account(
         work_id_hint=work_id,
     )
     coordinate = SourceUnitCoordinate(
-        source_record_id=record.source_record_id,
+        source_record_id=record.source_record_id(),
         work_id=work_id,
         unit_kind="act",
         unit_key=work_id,
@@ -875,7 +875,7 @@ def _build_account(
         source_anchor_hash=leaf_hash(
             "nz_source_coordinate_anchor",
             {
-                "source_record_id": record.source_record_id,
+                "source_record_id": record.source_record_id(),
                 "unit_kind": "act",
                 "unit_key": work_id,
             },
@@ -894,18 +894,18 @@ def _build_account(
     for index, (version, data, document, raw_hash) in enumerate(rows):
         observed_at = _observed_at(archive, version.xml_locator)
         manifestation = SourceManifestation(
-            source_record_id=record.source_record_id,
+            source_record_id=record.source_record_id(),
             raw_witness_hash=raw_hash,
             media_type="application/xml",
             fetched_at=observed_at,
             locator=Locator("url", version.xml_locator, byte_count=len(data)),
             availability=Availability.AVAILABLE_IN_EXTERNAL_ARCHIVE,
-            supersedes_manifestation_id=(manifestations[-1].manifestation_id if manifestations else None),
+            supersedes_manifestation_id=(manifestations[-1].manifestation_id() if manifestations else None),
             keeper_version_hints=None,
         )
         revision = SourceUnitRevision(
-            coordinate_id=coordinate.coordinate_id,
-            manifestation_id=manifestation.manifestation_id,
+            coordinate_id=coordinate.coordinate_id(),
+            manifestation_id=manifestation.manifestation_id(),
             extraction_profile_id="nz.legislation_api.xml.source_tree.v1",
             semantic_text_hash=_document_hash(document, domain="nz_source_document_semantic_text"),
             structure_root=_document_hash(document, domain="nz_source_document_structure"),
@@ -925,8 +925,8 @@ def _build_account(
         events.append(
             ManifestationObservationEvent(
                 account_seq,
-                record.source_record_id,
-                manifestation.manifestation_id,
+                record.source_record_id(),
+                manifestation.manifestation_id(),
                 source_evidence_refs=(version.xml_locator,),
             )
         )
@@ -941,8 +941,8 @@ def _build_account(
                 work_id=work_id,
                 before_version_id=previous_version.version_id,
                 after_version_id=version.version_id,
-                before_manifestation_id=previous_manifestation.manifestation_id,
-                after_manifestation_id=manifestation.manifestation_id,
+                before_manifestation_id=previous_manifestation.manifestation_id(),
+                after_manifestation_id=manifestation.manifestation_id(),
                 before_raw_witness_hash=previous_raw_hash,
                 after_raw_witness_hash=raw_hash,
                 diff=diff,
@@ -951,16 +951,16 @@ def _build_account(
             )
             evidence_rows.append(evidence)
             delta = SourceUnitDeltaAccount(
-                source_record_id=record.source_record_id,
-                from_manifestation_id=previous_manifestation.manifestation_id,
-                to_manifestation_id=manifestation.manifestation_id,
-                old_revision_ids=(previous_revision.revision_id,),
-                new_revision_ids=(revision.revision_id,),
+                source_record_id=record.source_record_id(),
+                from_manifestation_id=previous_manifestation.manifestation_id(),
+                to_manifestation_id=manifestation.manifestation_id(),
+                old_revision_ids=(previous_revision.revision_id(),),
+                new_revision_ids=(revision.revision_id(),),
                 correspondences=(
                     UnitCorrespondence(
                         relation=_delta_relation(diff),
-                        old_revision_ids=(previous_revision.revision_id,),
-                        new_revision_ids=(revision.revision_id,),
+                        old_revision_ids=(previous_revision.revision_id(),),
+                        new_revision_ids=(revision.revision_id(),),
                         rationale_code="nz.source_version_transition.diff.v1",
                         source_evidence_refs=(evidence.evidence_id,),
                     ),
@@ -973,9 +973,9 @@ def _build_account(
                     "work_id": work_id,
                     "before_version_id": previous_version.version_id,
                     "after_version_id": version.version_id,
-                    "from_manifestation_id": previous_manifestation.manifestation_id,
-                    "to_manifestation_id": manifestation.manifestation_id,
-                    "delta_account_id": delta.delta_account_id,
+                    "from_manifestation_id": previous_manifestation.manifestation_id(),
+                    "to_manifestation_id": manifestation.manifestation_id(),
+                    "delta_account_id": delta.delta_account_id(),
                     "evidence_id": evidence.evidence_id,
                     "correction_kind": "source_correction",
                     "legal_effect": "evidence_only",
@@ -984,10 +984,10 @@ def _build_account(
             correction = SourceCorrectionRecord(
                 correction_event_id=correction_id,
                 account_seq=account_seq,
-                source_record_id=record.source_record_id,
-                from_manifestation_id=previous_manifestation.manifestation_id,
-                to_manifestation_id=manifestation.manifestation_id,
-                delta_account_id=delta.delta_account_id,
+                source_record_id=record.source_record_id(),
+                from_manifestation_id=previous_manifestation.manifestation_id(),
+                to_manifestation_id=manifestation.manifestation_id(),
+                delta_account_id=delta.delta_account_id(),
                 source_evidence_refs=(
                     evidence.evidence_id,
                     f"nz:version:{previous_version.version_id}",
@@ -1002,10 +1002,10 @@ def _build_account(
                     account_seq,
                     observed_at,
                     correction_id,
-                    record.source_record_id,
-                    previous_manifestation.manifestation_id,
-                    manifestation.manifestation_id,
-                    delta.delta_account_id,
+                    record.source_record_id(),
+                    previous_manifestation.manifestation_id(),
+                    manifestation.manifestation_id(),
+                    delta.delta_account_id(),
                     source_evidence_refs=correction.source_evidence_refs,
                     legal_effect="evidence_only",
                     correction_kind="source_correction",
@@ -1019,25 +1019,25 @@ def _build_account(
                     account_seq,
                     observed_at,
                     "nz:legislation_api:manifestation",
-                    record.source_record_id,
+                    record.source_record_id(),
                     DesignationAction.DESIGNATE,
-                    manifestation.manifestation_id,
+                    manifestation.manifestation_id(),
                     source_evidence_refs=(f"nz:version:{version.version_id}",),
                 ),
                 UnitRevisionDesignationEvent(
                     account_seq + 1,
                     observed_at,
                     "nz:legislation_api:extraction",
-                    coordinate.coordinate_id,
+                    coordinate.coordinate_id(),
                     DesignationAction.DESIGNATE,
-                    revision.revision_id,
+                    revision.revision_id(),
                     source_evidence_refs=(version.xml_locator,),
                 ),
                 AvailabilityEvent(
                     account_seq + 2,
                     observed_at,
                     "nz:legislation_api:archive",
-                    manifestation.manifestation_id,
+                    manifestation.manifestation_id(),
                     Availability.AVAILABLE_IN_EXTERNAL_ARCHIVE,
                     source_evidence_refs=(version.xml_locator,),
                 ),
@@ -1134,7 +1134,7 @@ def build_nz_source_history_from_archive(
         corpus_version=corpus_version,
         checkable_under_policy=policy,
     )
-    closure = check_source_correction_closure(account, policy, head=account.account_head.source_ledger_head)
+    closure = check_source_correction_closure(account, policy, head=account.account_head().source_ledger_head)
     account_check = check_source_account(
         # The expected universe is intentionally not reconstructed here.
         SourceAccountCheckInput(account=account, expected=expected)
@@ -1145,25 +1145,25 @@ def build_nz_source_history_from_archive(
         )
     coordinate = account.coordinates[0]
     binding_assessment = SourceWorkBindingAssessment(
-        revision_id=account.revisions[-1].revision_id,
+        revision_id=account.revisions[-1].revision_id(),
         candidate_work_id=work_id,
         proposition="nz.source_history.work_binding",
-        source_account_head=account.account_head.source_ledger_head,
-        source_account_root=account.account_head.source_account_root,
+        source_account_head=account.account_head().source_ledger_head,
+        source_account_root=account.account_head().source_account_root,
         policy_id=policy.policy_id,
         protocol_id=NZ_SOURCE_HISTORY_ADAPTER_RULE_ID,
         verdict=SourceWorkBindingVerdict.BOUND,
         recorded_at=acquisition_manifestation.fetched_at.isoformat(),
-        source_evidence_refs=(account.records[0].source_record_id, latest_version.xml_locator),
+        source_evidence_refs=(account.records[0].source_record_id(), latest_version.xml_locator),
     )
     binding_residuals = check_source_work_binding_assessment(account, binding_assessment)
     coordinate_crosswalk = SourceCoordinateCrosswalk(
-        legacy_coordinate_id=coordinate.legacy_coordinate_id,
-        source_local_coordinate_id=coordinate.coordinate_id,
-        revision_ids=tuple(item.revision_id for item in account.revisions),
-        assessment_ids=(binding_assessment.assessment_id,),
+        legacy_coordinate_id=coordinate.legacy_coordinate_id(),
+        source_local_coordinate_id=coordinate.coordinate_id(),
+        revision_ids=tuple(item.revision_id() for item in account.revisions),
+        assessment_ids=(binding_assessment.assessment_id(),),
         disposition=SourceCoordinateCrosswalkDisposition.MAPPED,
-        source_evidence_refs=(account.records[0].source_record_id, latest_version.xml_locator),
+        source_evidence_refs=(account.records[0].source_record_id(), latest_version.xml_locator),
     )
     production_adapter = build_source_history_production_adapter_from_acquisition(
         account,

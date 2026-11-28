@@ -220,7 +220,6 @@ class SignatureAttestation:
             "payload": dict(self.payload) if self.payload is not None else None,
         }
 
-    @property
     def attestation_id(self) -> str:
         """Content id of the attestation — its ONLY hash (never enters a subject hash)."""
         return leaf_hash(_DOMAIN_SIGNATURE_ATTESTATION, self.to_canonical_dict())
@@ -235,7 +234,7 @@ def signature_attestation_root(attestations: Sequence[SignatureAttestation]) -> 
     actually carries detached signatures.
     """
     return set_root(
-        _DOMAIN_SIGNATURE_ATTESTATION_ROOT, [a.attestation_id for a in attestations]
+        _DOMAIN_SIGNATURE_ATTESTATION_ROOT, [a.attestation_id() for a in attestations]
     )
 
 

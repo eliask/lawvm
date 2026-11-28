@@ -35,8 +35,8 @@ def _source_unit_declaration(*, subject: str = "bundle-1") -> UniverseDeclaratio
 def test_declaration_id_stable_and_field_sensitive() -> None:
     a = _source_unit_declaration(subject="a")
     b = _source_unit_declaration(subject="b")
-    assert a.declaration_id == a.declaration_id
-    assert a.declaration_id != b.declaration_id
+    assert a.declaration_id() == a.declaration_id()
+    assert a.declaration_id() != b.declaration_id()
 
 
 def test_delete_one_source_unit_changes_universe_root_or_blocks() -> None:
@@ -45,8 +45,8 @@ def test_delete_one_source_unit_changes_universe_root_or_blocks() -> None:
     members = ("su-1", "su-2", "su-3")
     full = enumerate_universe(declaration, discovered_members=members)
     omitted = enumerate_universe(declaration, discovered_members=members[:-1])
-    assert full.universe_identity != omitted.universe_identity
-    assert full.receipt_root != omitted.receipt_root
+    assert full.universe_identity() != omitted.universe_identity()
+    assert full.receipt_root() != omitted.receipt_root()
 
     complete = asserted_complete_coverage(
         receipt=full, unit="source_units", total=3, owned=3
@@ -54,8 +54,8 @@ def test_delete_one_source_unit_changes_universe_root_or_blocks() -> None:
     after_delete = asserted_complete_coverage(
         receipt=omitted, unit="source_units", total=2, owned=2
     )
-    assert complete.is_clean is True
-    assert after_delete.is_clean is True
+    assert complete.is_clean() is True
+    assert after_delete.is_clean() is True
     assert complete.universe_identity != after_delete.universe_identity
     assert complete.universe_enumeration_root != after_delete.universe_enumeration_root
 
@@ -75,7 +75,7 @@ def test_delete_one_source_unit_changes_universe_root_or_blocks() -> None:
         residual=1,
     )
     assert blocked.assertion_state is CoverageAssertionState.BLOCKED
-    assert blocked.is_clean is False
+    assert blocked.is_clean() is False
     with pytest.raises(ValueError, match="COMPLETE"):
         asserted_complete_coverage(
             receipt=unread, unit="source_units", total=2, owned=2
@@ -122,13 +122,13 @@ def test_universe_comparison_agrees_on_same_set() -> None:
 
 def test_producer_declared_partition_receipt_backs_legacy_complete() -> None:
     receipt = producer_declared_partition_receipt("tokens")
-    assert receipt.supports_asserted_complete
+    assert receipt.supports_asserted_complete()
     assert receipt.declaration.enumeration_policy is EnumerationPolicy.PRODUCER_DECLARED
     cert = asserted_complete_coverage(
         receipt=receipt, unit="tokens", total=4, owned=4
     )
-    assert cert.universe_enumeration_root == receipt.receipt_root
-    assert cert.is_clean is True
+    assert cert.universe_enumeration_root == receipt.receipt_root()
+    assert cert.is_clean() is True
 
 
 def test_complete_receipt_rejects_nonempty_rejected_regions() -> None:

@@ -61,8 +61,8 @@ def test_absent_source_is_unbound_never_enacted() -> None:
     unbound = branch_context_from_source(None)
     assert unbound == UNKNOWN_AUTHORITY_CONTEXT
     assert unbound.authority_layer == UNBOUND_AUTHORITY
-    assert unbound.is_unbound
-    assert not unbound.is_enacted_default
+    assert unbound.is_unbound()
+    assert not unbound.is_enacted_default()
 
     sourceless = _op("sourceless")
     assert enacted_materialization_ops([sourceless]) == ()
@@ -71,7 +71,7 @@ def test_absent_source_is_unbound_never_enacted() -> None:
     # Named legacy/test adapter manufactures the old default without resurrecting
     # the None→enacted bridge on ordinary materialization paths.
     legacy = legacy_test_default_enacted_context()
-    assert legacy.is_enacted_default
+    assert legacy.is_enacted_default()
     assert legacy is not unbound
     assert enacted_materialization_ops([sourceless]) == ()
 

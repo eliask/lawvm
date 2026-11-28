@@ -310,7 +310,7 @@ def test_effect_relation_requires_source_witness_and_target_identifier() -> None
         target_instrument=SourceInstrumentRef(instrument_id="2019/1"),
     )
 
-    assert relation.source_provision.witness_id == "2020/1:1 §"
+    assert relation.source_provision.witness_id() == "2020/1:1 §"
     assert relation.target_instrument is not None
     assert relation.target_instrument.instrument_id == "2019/1"
 
@@ -1052,7 +1052,7 @@ def test_unresolved_effect_lifecycle_event_cannot_emit_executable_projection() -
     )
     bundle = CanonicalBundle(effect_lifecycle_events=(event,))
 
-    assert bundle.lifecycle_projected_temporal_events == ()
+    assert bundle.lifecycle_projected_temporal_events() == ()
 
 
 def test_unresolved_effect_lifecycle_event_cannot_smuggle_resolved_target() -> None:
@@ -1297,7 +1297,7 @@ def test_effect_lifecycle_event_lowers_to_temporal_event_semantics() -> None:
         effect_lifecycle_events=(event,),
     )
 
-    (temporal_event,) = bundle.lifecycle_projected_temporal_events
+    (temporal_event,) = bundle.lifecycle_projected_temporal_events()
     assert temporal_event.kind == "commence"
     assert temporal_event.effective == "2020-06-01"
     assert temporal_event.scope.target_statute == "1999/1"
@@ -1336,7 +1336,7 @@ def test_canonical_bundle_executable_temporal_events_dedupes_lifecycle_projectio
         effect_lifecycle_events=(lifecycle,),
     )
 
-    assert bundle.executable_temporal_events == (direct,)
+    assert bundle.executable_temporal_events() == (direct,)
 
 
 def test_lifecycle_event_temporal_projection_must_match_lifecycle_semantics() -> None:
@@ -1941,7 +1941,7 @@ class TestCanonicalBundleTemporalSummaries:
             ),
         )
 
-        assert bundle.temporal_events_with_source == 1
+        assert bundle.temporal_events_with_source() == 1
 
     def test_temporal_summaries_include_lifecycle_projected_events(self) -> None:
         instrument = SourceInstrumentRef(instrument_id="2020/1")
@@ -1969,10 +1969,10 @@ class TestCanonicalBundleTemporalSummaries:
             effect_lifecycle_events=(lifecycle,),
         )
 
-        assert bundle.temporal_event_kinds == ("commence",)
-        assert bundle.temporal_events_with_activation_rules == 1
-        assert bundle.temporal_events_with_source == 1
-        assert bundle.temporal_event_activation_rule_kinds == ("fixed_date",)
+        assert bundle.temporal_event_kinds() == ("commence",)
+        assert bundle.temporal_events_with_activation_rules() == 1
+        assert bundle.temporal_events_with_source() == 1
+        assert bundle.temporal_event_activation_rule_kinds() == ("fixed_date",)
 
 
 class TestCompileResultTargetScopeNormalization:

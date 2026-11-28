@@ -206,7 +206,7 @@ def build_observed_write_audit(
         unprojectable_paths = tuple(
             path for path in unprojectable_paths if path not in consumed_members
         )
-    declared = receipt.declared_footprint
+    declared = receipt.declared_footprint()
     declared_members = set(dedupe_tree_paths(declared))
     observed_members = set(dedupe_tree_paths(observed))
     # Unprojectable coordinates stay undeclared even when a declared path spells
@@ -293,7 +293,7 @@ def _consumed_child_parent_host_observation(
         host_observations.add(strip_root_prefix + host_path)
     if not observed_paths or not set(observed_paths) <= host_observations:
         return _unchanged()
-    if set(dedupe_tree_paths(receipt.declared_footprint)) != {child_path}:
+    if set(dedupe_tree_paths(receipt.declared_footprint())) != {child_path}:
         return _unchanged()
     from lawvm.core import tree_ops
 

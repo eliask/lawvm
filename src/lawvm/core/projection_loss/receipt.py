@@ -209,7 +209,6 @@ class ProjectionLossReceipt:
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {**self._body(), "receipt_id": self.receipt_id}
 
-    @property
     def is_lossy(self) -> bool:
         return self.reversibility_class is not ReversibilityClass.LOSSLESS
 
@@ -313,7 +312,7 @@ def assert_lossy_projection_conserved(
     for receipt in typed:
         if type(receipt) is not ProjectionLossReceipt:
             raise ProjectionLossError("receipts must contain ProjectionLossReceipt only")
-    lossy_receipts = tuple(receipt for receipt in typed if receipt.is_lossy)
+    lossy_receipts = tuple(receipt for receipt in typed if receipt.is_lossy())
     if claimed_lossy and not lossy_receipts:
         residual = ProjectionLossResidual(
             code=ProjectionLossResidualCode.SILENT_LOSS,

@@ -35,7 +35,7 @@ def _hash(label: str) -> str:
 
 
 def _binding(account: SourceAccount, revision_id: str) -> SourceWorkBindingAssessment:
-    head = account.account_head
+    head = account.account_head()
     return SourceWorkBindingAssessment(
         revision_id=revision_id,
         candidate_work_id="ee:one",
@@ -60,7 +60,7 @@ def _declaration(
     state_label: str,
     work_binding_assessment_id: str,
 ) -> SourceUseDeclaration:
-    account_head = account.account_head
+    account_head = account.account_head()
     return SourceUseDeclaration(
         coordinate_id=coordinate_id,
         revision_id=revision_id,
@@ -86,7 +86,7 @@ def _assessment(
     verdict: SourceUseAssessmentVerdict = SourceUseAssessmentVerdict.FIT,
 ) -> SourceUseAssessment:
     return SourceUseAssessment(
-        declaration_id=declaration.declaration_id,
+        declaration_id=declaration.declaration_id(),
         coordinate_id=declaration.coordinate_id,
         revision_id=declaration.revision_id,
         manifestation_id=declaration.manifestation_id,
@@ -120,8 +120,8 @@ def _occurrence(
     return SourceUseOccurrence(
         plan_id=plan_id,
         plan_root=_hash(plan_label),
-        declaration_id=declaration.declaration_id,
-        assessment_id=assessment.assessment_id,
+        declaration_id=declaration.declaration_id(),
+        assessment_id=assessment.assessment_id(),
         coordinate_id=declaration.coordinate_id,
         revision_id=declaration.revision_id,
         manifestation_id=declaration.manifestation_id,
@@ -169,7 +169,7 @@ def _closure(
             plan=SourceUsePlanAccount(
                 plan_id=resolved_plan_id,
                 plan_root=resolved_plan_root,
-                occurrence_ids=tuple(item.occurrence_id for item in occurrences),
+                occurrence_ids=tuple(item.occurrence_id() for item in occurrences),
                 multiplicity_policy=SourceUseMultiplicityPolicy.EXACTLY_ONE_OCCURRENCE_PER_DECLARATION,
             ),
             occurrences=occurrences,
@@ -180,31 +180,31 @@ def _closure(
 
 def test_two_use_propositions_share_revision_but_assess_independently() -> None:
     account, coordinate, revision = source_account_fixture()
-    binding = _binding(account, revision.revision_id)
+    binding = _binding(account, revision.revision_id())
     legal = _declaration(
         kind=SourceUseKind.LEGAL_STATE_INPUT,
         account=account,
-        coordinate_id=coordinate.coordinate_id,
-        revision_id=revision.revision_id,
-        manifestation_id=account.manifestations[0].manifestation_id,
+        coordinate_id=coordinate.coordinate_id(),
+        revision_id=revision.revision_id(),
+        manifestation_id=account.manifestations[0].manifestation_id(),
         state_label="legal-state",
-        work_binding_assessment_id=binding.assessment_id,
+        work_binding_assessment_id=binding.assessment_id(),
     )
     comparison = _declaration(
         kind=SourceUseKind.COMPARISON_DISPLAY,
         account=account,
-        coordinate_id=coordinate.coordinate_id,
-        revision_id=revision.revision_id,
-        manifestation_id=account.manifestations[0].manifestation_id,
+        coordinate_id=coordinate.coordinate_id(),
+        revision_id=revision.revision_id(),
+        manifestation_id=account.manifestations[0].manifestation_id(),
         state_label="comparison-state",
-        work_binding_assessment_id=binding.assessment_id,
+        work_binding_assessment_id=binding.assessment_id(),
     )
     legal_assessment = _assessment(legal)
     comparison_assessment = _assessment(comparison)
 
     assert legal.revision_id == comparison.revision_id
-    assert legal.declaration_id != comparison.declaration_id
-    assert legal_assessment.assessment_id != comparison_assessment.assessment_id
+    assert legal.declaration_id() != comparison.declaration_id()
+    assert legal_assessment.assessment_id() != comparison_assessment.assessment_id()
     assert not _check_source_use_assessment(account, legal, legal_assessment)
     assert not _check_source_use_assessment(account, comparison, comparison_assessment)
     selected = _occurrence(
@@ -239,15 +239,15 @@ def test_two_use_propositions_share_revision_but_assess_independently() -> None:
 
 def test_plan_occurrence_changes_without_rekeying_revision() -> None:
     account, coordinate, revision = source_account_fixture()
-    binding = _binding(account, revision.revision_id)
+    binding = _binding(account, revision.revision_id())
     declaration = _declaration(
         kind=SourceUseKind.LEGAL_STATE_INPUT,
         account=account,
-        coordinate_id=coordinate.coordinate_id,
-        revision_id=revision.revision_id,
-        manifestation_id=account.manifestations[0].manifestation_id,
+        coordinate_id=coordinate.coordinate_id(),
+        revision_id=revision.revision_id(),
+        manifestation_id=account.manifestations[0].manifestation_id(),
         state_label="legal-state",
-        work_binding_assessment_id=binding.assessment_id,
+        work_binding_assessment_id=binding.assessment_id(),
     )
     assessment = _assessment(declaration)
     selected = _occurrence(declaration, assessment, plan_id="plan-a", plan_label="plan-a")
@@ -260,8 +260,8 @@ def test_plan_occurrence_changes_without_rekeying_revision() -> None:
         decision_reason="comparison alternative was withheld",
     )
 
-    assert selected.occurrence_id != omitted.occurrence_id
-    assert selected.revision_id == omitted.revision_id == revision.revision_id
+    assert selected.occurrence_id() != omitted.occurrence_id()
+    assert selected.revision_id == omitted.revision_id == revision.revision_id()
     assert not _check_source_use_occurrence(declaration, assessment, selected)
     assert not _check_source_use_occurrence(declaration, assessment, omitted)
     assert not _closure(
@@ -275,15 +275,15 @@ def test_plan_occurrence_changes_without_rekeying_revision() -> None:
 
 def test_stale_assessment_and_non_fit_selection_remain_typed_residuals() -> None:
     account, coordinate, revision = source_account_fixture()
-    binding = _binding(account, revision.revision_id)
+    binding = _binding(account, revision.revision_id())
     declaration = _declaration(
         kind=SourceUseKind.LEGAL_STATE_INPUT,
         account=account,
-        coordinate_id=coordinate.coordinate_id,
-        revision_id=revision.revision_id,
-        manifestation_id=account.manifestations[0].manifestation_id,
+        coordinate_id=coordinate.coordinate_id(),
+        revision_id=revision.revision_id(),
+        manifestation_id=account.manifestations[0].manifestation_id(),
         state_label="legal-state",
-        work_binding_assessment_id=binding.assessment_id,
+        work_binding_assessment_id=binding.assessment_id(),
     )
     stale = replace(
         _assessment(declaration),
@@ -317,15 +317,15 @@ def test_stale_assessment_and_non_fit_selection_remain_typed_residuals() -> None
 
 def test_occurrence_shape_requires_reason_alternative_and_repeat_predecessor() -> None:
     account, coordinate, revision = source_account_fixture()
-    binding = _binding(account, revision.revision_id)
+    binding = _binding(account, revision.revision_id())
     declaration = _declaration(
         kind=SourceUseKind.LEGAL_STATE_INPUT,
         account=account,
-        coordinate_id=coordinate.coordinate_id,
-        revision_id=revision.revision_id,
-        manifestation_id=account.manifestations[0].manifestation_id,
+        coordinate_id=coordinate.coordinate_id(),
+        revision_id=revision.revision_id(),
+        manifestation_id=account.manifestations[0].manifestation_id(),
         state_label="legal-state",
-        work_binding_assessment_id=binding.assessment_id,
+        work_binding_assessment_id=binding.assessment_id(),
     )
     assessment = _assessment(declaration)
     with pytest.raises(ValueError, match="decision reason"):
@@ -359,14 +359,14 @@ def test_fabricated_work_binding_hash_fails_aggregate_even_when_duplicated() -> 
     """Strongest falsifier: pairwise agreement on a fresh sha256 is not closure."""
 
     account, coordinate, revision = source_account_fixture()
-    binding = _binding(account, revision.revision_id)
+    binding = _binding(account, revision.revision_id())
     fabricated = _hash("fabricated-work-binding")
     declaration = _declaration(
         kind=SourceUseKind.LEGAL_STATE_INPUT,
         account=account,
-        coordinate_id=coordinate.coordinate_id,
-        revision_id=revision.revision_id,
-        manifestation_id=account.manifestations[0].manifestation_id,
+        coordinate_id=coordinate.coordinate_id(),
+        revision_id=revision.revision_id(),
+        manifestation_id=account.manifestations[0].manifestation_id(),
         state_label="legal-state",
         work_binding_assessment_id=fabricated,
     )

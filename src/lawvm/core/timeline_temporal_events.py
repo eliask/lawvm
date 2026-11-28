@@ -291,7 +291,7 @@ class TemporalOperationSelectionRow:
     source_stamp_agreement: TemporalSourceStampAgreement
 
     def __post_init__(self) -> None:
-        selected_event_ids = self.selected_event_ids
+        selected_event_ids = self.selected_event_ids()
         claimed_event_ids = tuple(self.claimed_event_ids)
         invalid_event_ids = tuple(self.invalid_event_ids)
         superseded_event_ids = tuple(self.superseded_event_ids)
@@ -381,11 +381,9 @@ class TemporalOperationSelectionRow:
     def operation(self) -> LegalOperation:
         return self.selection_input.operation
 
-    @property
     def touched_addresses(self) -> tuple[LegalAddress, ...]:
         return self.selection_input.touched_addresses
 
-    @property
     def selected_event_ids(self) -> tuple[str, ...]:
         return tuple(event.event_id for event in self.selected_events)
 
@@ -427,7 +425,6 @@ class TemporalEventSelectionAccount:
     claimed_event_ids: tuple[str, ...]
     invalid_event_ids: tuple[str, ...]
 
-    @property
     def diagnostics(self) -> tuple[TimelineIssue, ...]:
         return (*self.identity_diagnostics, *self.selection_diagnostics)
 
@@ -1582,7 +1579,7 @@ def _standalone_selection_conflict_diagnostics(
         if conflict.conflict_kind == "same_source_equal_rank":
             issue_kind = "equal_rank_same_source_selection_conflict"
             conflict_summary = "same-source equal-rank"
-            source_statute = conflict.source_statutes[0]
+            source_statute = conflict.source_statutes()[0]
         else:
             issue_kind = "cross_source_same_moment_selection_conflict"
             conflict_summary = "cross-source same-moment"
@@ -1594,13 +1591,13 @@ def _standalone_selection_conflict_diagnostics(
                     "compile_timelines: withholding standalone temporal event "
                     f"{event.event_id!r} at {address}; its source state has "
                     f"{conflict.candidate_count} {conflict_summary} candidates from "
-                    f"{conflict.source_statutes!r} at sequences "
-                    f"{conflict.operation_sequences!r}, with no precedence proof"
+                    f"{conflict.source_statutes()!r} at sequences "
+                    f"{conflict.operation_sequences()!r}, with no precedence proof"
                 ),
                 address=address,
                 source_statute=source_statute,
                 witness_event_ids=(event.event_id,),
-                witness_source_statutes=conflict.source_statutes,
+                witness_source_statutes=conflict.source_statutes(),
                 witness_execution_dates=(conflict.effective, conflict.enacted),
                 semantic_detail=TimelineIssueCandidateSelectionSemanticDetail(
                     event_id=event.event_id,
@@ -1608,8 +1605,8 @@ def _standalone_selection_conflict_diagnostics(
                         conflict.conflict_kind
                     ),
                     candidate_count=conflict.candidate_count,
-                    source_statutes=conflict.source_statutes,
-                    operation_sequences=conflict.operation_sequences,
+                    source_statutes=conflict.source_statutes(),
+                    operation_sequences=conflict.operation_sequences(),
                     effective=conflict.effective,
                     enacted=conflict.enacted,
                     variant_kind=conflict.variant_kind,

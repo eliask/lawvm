@@ -172,7 +172,6 @@ class GeneratedObligation:
     required_profile: str
     discharged_by: tuple[str, ...] = ()
 
-    @property
     def discharged(self) -> bool:
         return len(self.discharged_by) > 0
 
@@ -186,7 +185,6 @@ class GeneratedObligation:
             "discharged_by": list(self.discharged_by),
         }
 
-    @property
     def obligation_body_hash(self) -> str:
         return leaf_hash(_DOMAIN_OBLIGATION, self.to_canonical_dict())
 
@@ -227,28 +225,25 @@ class GenerationResult:
                 ),
             )
             for ob in self.obligations
-            if not ob.discharged
+            if not ob.discharged()
         )
 
-    @property
     def is_fully_discharged(self) -> bool:
         return len(self.gaps) == 0
 
     def for_claim(self, claim_id: str) -> tuple[GeneratedObligation, ...]:
         return tuple(ob for ob in self.obligations if ob.claim_id == claim_id)
 
-    @property
     def obligation_set_root(self) -> str:
         """``MapRoot`` over ``{claim_id|obligation_id: body_hash}`` — committable."""
         return map_root(
             _DOMAIN_OBLIGATION_SET_ROOT,
             {
-                f"{ob.claim_id}|{ob.obligation_id}": ob.obligation_body_hash
+                f"{ob.claim_id}|{ob.obligation_id}": ob.obligation_body_hash()
                 for ob in self.obligations
             },
         )
 
-    @property
     def obligation_count(self) -> int:
         """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.obligations)
@@ -339,7 +334,7 @@ def _discharge_authority(
     return tuple(
         inv.id
         for inv in invs
-        if inv.is_allowed and _first_marker(nfc(inv.predicate).lower(), _AUTHORITY_MARKERS)
+        if inv.is_allowed() and _first_marker(nfc(inv.predicate).lower(), _AUTHORITY_MARKERS)
     )
 
 

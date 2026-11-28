@@ -171,7 +171,6 @@ class PackManifest:
             body["signatures"] = list(self.signatures)
         return body
 
-    @property
     def pack_id(self) -> str:
         """Root-of-roots: ``LeafHash("pack_manifest", body_without_provenance)`` (§4.1)."""
         return leaf_hash(_PACK_MANIFEST_DOMAIN, self._hashed_dict())
@@ -184,6 +183,6 @@ class PackManifest:
         self-reference for transport (it is never re-hashed into itself).
         """
         body = self._hashed_dict()
-        body["pack_id"] = self.pack_id
+        body["pack_id"] = self.pack_id()
         body["provenance"] = self.provenance.to_dict()
         return body

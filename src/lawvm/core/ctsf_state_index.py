@@ -88,7 +88,6 @@ class StateIndexResidual:
                 f"StateIndexResidual.kind must be one of {sorted(_STATE_INDEX_KINDS)}"
             )
 
-    @property
     def family(self) -> AgreementResidualFamily:
         return _KIND_TO_FAMILY[self.kind]
 
@@ -103,7 +102,7 @@ class StateIndexResidual:
             residual_id=f"{jurisdiction}:state-index:{self.kind}:{self.address}",
             jurisdiction=jurisdiction,
             agreement_surface=agreement_surface,
-            family=self.family,
+            family=self.family(),
             agreement_residual_status="blocked",
             owner_phase="ctsf.state_index.commensurability_first",
             rule_id=self.kind,

@@ -181,7 +181,7 @@ def _payload_target_view(op: AmendmentOp) -> _PayloadTargetView:
             None,
         )
     return _PayloadTargetView(
-        target_unit_kind=cast(TargetUnitKind, selector.major_kind),
+        target_unit_kind=cast(TargetUnitKind, selector.major_kind()),
         target_section=focus.label,
         target_chapter=next(
             (

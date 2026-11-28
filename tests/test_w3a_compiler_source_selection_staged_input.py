@@ -92,7 +92,7 @@ def _generic_produced_result(payload: bytes, witness: SourceWitness) -> SourceRe
         ),
         value=SourceReadProduced(data=payload),
         account=SourceReadAccount(
-            request_population_id=claim.request_population_id,
+            request_population_id=claim.request_population_id(),
             terminal_disposition=SourceReadDisposition.PRODUCED,
             evidence=EvidenceBundle((witness,)),
             residuals=(),

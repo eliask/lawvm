@@ -287,11 +287,9 @@ class CNFSelectedStateAdapterResult:
             leaf_hash(_ADAPTER_DOMAIN + ".result", self.to_canonical_dict()),
         )
 
-    @property
     def blocked(self) -> bool:
         return self.status is CNFAdapterStatus.BLOCKED
 
-    @property
     def qualified(self) -> bool:
         """Whether the adapter supplied a complete typed input population.
 
@@ -306,7 +304,7 @@ class CNFSelectedStateAdapterResult:
         return {
             "schema": CNF_SELECTED_STATE_ADAPTER_SCHEMA + ".result",
             "status": self.status.value,
-            "selected_state_root": self.selected_state.selected_state_root,
+            "selected_state_root": self.selected_state.selected_state_root(),
             "residuals": [item.residual_id for item in self.residuals],
             "identity_locator_consumptions": [
                 item.to_canonical_dict()
@@ -557,7 +555,7 @@ def adapt_materialized_ir_to_selected_state(
                     )
                 )
             else:
-                parent_identity = parent_binding.identity.key
+                parent_identity = parent_binding.identity.key()
 
         label = node.label
         text = node.text
@@ -626,9 +624,9 @@ def adapt_materialized_ir_to_selected_state(
 
     selected_state = CNFSelectedState(
         context=context,
-        context_root=context.context_root,
+        context_root=context.context_root(),
         profile_id=profile.profile_id,
-        profile_root=profile.profile_root,
+        profile_root=profile.profile_root(),
         legal_state_root=legal_state_root,
         units=tuple(units),
     )

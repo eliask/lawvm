@@ -99,7 +99,7 @@ def _real_surfaces(statute_id: str) -> tuple[object, str]:
 
 
 def _print_report(label: str, report: IdentityAuditReport) -> None:
-    if report.clean:
+    if report.clean():
         print(f"[clean] {label}: no positional-id / synthetic-label leak in stored surfaces")
         return
     print(f"[LEAK]  {label}: {len(report.findings)} finding(s)")
@@ -139,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
             synthetic_only=args.synthetic_only,
         )
         _print_report("self_test (clean synthetic dossier)", report)
-        return 0 if report.clean else 1
+        return 0 if report.clean() else 1
 
     any_leak = False
     for sid in statute_ids:
@@ -155,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
             synthetic_only=args.synthetic_only,
         )
         _print_report(label, report)
-        any_leak = any_leak or not report.clean
+        any_leak = any_leak or not report.clean()
 
     return 1 if any_leak else 0
 

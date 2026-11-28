@@ -403,7 +403,7 @@ class SourceUnitCoordinate:
     ``work_id`` and ``source_role`` are retained as legacy source
     classifications while the cross-frontend migration is in flight.  For a
     source-local row (one with topology/anchor witnesses) they are
-    deliberately *not* part of :attr:`coordinate_id`: one source unit can be
+    deliberately *not* part of :meth:`coordinate_id`: one source unit can be
     assessed against more than one work and a role reclassification must not
     duplicate or re-key the source occurrence.  Rows without those witnesses
     keep the old id explicitly under ``identity_mode == "legacy"`` and must
@@ -438,13 +438,11 @@ class SourceUnitCoordinate:
         if self.source_anchor_hash is not None:
             _hash(self.source_anchor_hash, "source_anchor_hash")
 
-    @property
     def source_local_key(self) -> str:
         """The source-local key; never a work or publication identifier."""
 
         return self.unit_key
 
-    @property
     def source_local_topology(self) -> tuple[str, ...]:
         """The ordered source-local containment witness."""
 
@@ -486,7 +484,6 @@ class SourceUnitCoordinate:
             "source_role": self.source_role,
         }
 
-    @property
     def identity_mode(self) -> str:
         """Whether this row has crossed the source-local identity seam."""
 
@@ -497,24 +494,21 @@ class SourceUnitCoordinate:
             **self.identity_body(),
             "work_id": self.work_id,
             "source_role": self.source_role,
-            "coordinate_id": self.coordinate_id,
-            "canonical_coordinate_id": self.canonical_coordinate_id,
-            "identity_mode": self.identity_mode,
+            "coordinate_id": self.coordinate_id(),
+            "canonical_coordinate_id": self.canonical_coordinate_id(),
+            "identity_mode": self.identity_mode(),
         }
 
-    @property
     def coordinate_id(self) -> str:
-        if self.identity_mode == "legacy":
+        if self.identity_mode() == "legacy":
             return leaf_hash("source_unit_coordinate", self.legacy_identity_body())
-        return self.canonical_coordinate_id
+        return self.canonical_coordinate_id()
 
-    @property
     def legacy_coordinate_id(self) -> str:
         """The pre-X2 id retained only for an explicit migration crosswalk."""
 
         return leaf_hash("source_unit_coordinate", self.legacy_identity_body())
 
-    @property
     def canonical_coordinate_id(self) -> str:
         """The X2 source-local identity, independent of work/role fields."""
 
@@ -560,14 +554,13 @@ class SourceUnitRevision:
             "source_anchor_hash": self.source_anchor_hash,
         }
 
-    @property
     def revision_id(self) -> str:
         return leaf_hash("source_unit_revision", self.identity_body())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             **self.identity_body(),
-            "revision_id": self.revision_id,
+            "revision_id": self.revision_id(),
             "source_evidence_refs": list(self.source_evidence_refs),
         }
 
@@ -595,7 +588,7 @@ class SourceUnitRevision:
             semantic_metadata_root=leaf_hash("source_unit_metadata", {}),
             source_anchor_hash=source_anchor_hash,
             extraction_basis=extraction_basis,
-            source_evidence_refs=(unit.source_unit_id,),
+            source_evidence_refs=(unit.source_unit_id(),),
         )
 
 
@@ -678,10 +671,9 @@ class SourceCoordinateCrosswalk:
             "source_evidence_refs": list(self.source_evidence_refs),
         }
         if include_id:
-            body["crosswalk_id"] = self.crosswalk_id
+            body["crosswalk_id"] = self.crosswalk_id()
         return body
 
-    @property
     def crosswalk_id(self) -> str:
         return leaf_hash("source_coordinate_crosswalk", self.to_canonical_dict(include_id=False))
 
@@ -746,10 +738,9 @@ class SourceWorkBindingAssessment:
             "supersedes_assessment_id": self.supersedes_assessment_id,
         }
         if include_id:
-            body["assessment_id"] = self.assessment_id
+            body["assessment_id"] = self.assessment_id()
         return body
 
-    @property
     def assessment_id(self) -> str:
         return leaf_hash(
             "source_work_binding_assessment",
@@ -767,23 +758,23 @@ def check_source_work_binding_assessment(
     if type(assessment) is not SourceWorkBindingAssessment:
         raise TypeError("assessment must be exactly SourceWorkBindingAssessment")
     residuals: list[SourceHistoryResidual] = []
-    revision = account.revision_map.get(assessment.revision_id)
+    revision = account.revision_map().get(assessment.revision_id)
     if revision is None:
         residuals.append(
             _residual(
                 SourceResidualCode.WORK_BINDING_REVISION_UNKNOWN,
-                assessment.assessment_id,
+                assessment.assessment_id(),
                 "binding assessment names a revision outside the retained source account",
                 refs=(assessment.revision_id,),
             )
         )
     else:
-        head = account.account_head
+        head = account.account_head()
         if assessment.source_account_head != head.source_ledger_head:
             residuals.append(
                 _residual(
                     SourceResidualCode.WORK_BINDING_ACCOUNT_HEAD_MISMATCH,
-                    assessment.assessment_id,
+                    assessment.assessment_id(),
                     "binding assessment was evaluated at a different source-account head",
                     refs=(str(assessment.source_account_head), str(head.source_ledger_head)),
                 )
@@ -792,16 +783,16 @@ def check_source_work_binding_assessment(
             residuals.append(
                 _residual(
                     SourceResidualCode.WORK_BINDING_ACCOUNT_ROOT_MISMATCH,
-                    assessment.assessment_id,
+                    assessment.assessment_id(),
                     "binding assessment does not close over the supplied source-account root",
                     refs=(assessment.source_account_root, head.source_account_root),
                 )
             )
-    if assessment.supersedes_assessment_id == assessment.assessment_id:
+    if assessment.supersedes_assessment_id == assessment.assessment_id():
         residuals.append(
             _residual(
                 SourceResidualCode.WORK_BINDING_SUPERSESSION_INVALID,
-                assessment.assessment_id,
+                assessment.assessment_id(),
                 "binding assessment cannot supersede itself",
             )
         )
@@ -824,7 +815,6 @@ class ManifestationObservationEvent:
         _hash(self.manifestation_id, "manifestation_id")
         object.__setattr__(self, "source_evidence_refs", _sorted_unique(self.source_evidence_refs))
 
-    @property
     def event_id(self) -> str:
         return leaf_hash("source_manifestation_observation_event", self.to_canonical_dict())
 
@@ -867,7 +857,6 @@ class ManifestationDesignationEvent:
             raise ValueError("withdraw requires manifestation_id=None")
         object.__setattr__(self, "source_evidence_refs", _sorted_unique(self.source_evidence_refs))
 
-    @property
     def event_id(self) -> str:
         return leaf_hash("source_manifestation_designation_event", self.to_canonical_dict())
 
@@ -913,7 +902,6 @@ class UnitRevisionDesignationEvent:
             raise ValueError("withdraw requires revision_id=None")
         object.__setattr__(self, "source_evidence_refs", _sorted_unique(self.source_evidence_refs))
 
-    @property
     def event_id(self) -> str:
         return leaf_hash("source_unit_revision_designation_event", self.to_canonical_dict())
 
@@ -957,7 +945,6 @@ class AvailabilityEvent:
         object.__setattr__(self, "availability", value)
         object.__setattr__(self, "source_evidence_refs", _sorted_unique(self.source_evidence_refs))
 
-    @property
     def event_id(self) -> str:
         return leaf_hash("source_availability_event", self.to_canonical_dict())
 
@@ -1052,12 +1039,12 @@ class SourceCorrectionEvent:
         return cls(
             account_seq=account_seq,
             recorded_at=recorded_at,
-            correction_event_id=correction.correction_event_id,
+            correction_event_id=correction.correction_event_id(),
             source_record_id=source_record_id,
             from_manifestation_id=from_manifestation_id,
             to_manifestation_id=to_manifestation_id,
             delta_account_id=delta_account_id,
-            source_evidence_refs=source_evidence_refs or (correction.correction_event_id,),
+            source_evidence_refs=source_evidence_refs or (correction.correction_event_id(),),
             legal_effect=legal_effect,
             correction_kind=correction_kind,
             instrument_ref=instrument_ref,
@@ -1065,7 +1052,6 @@ class SourceCorrectionEvent:
             reviewed=reviewed,
         )
 
-    @property
     def event_id(self) -> str:
         return leaf_hash("source_correction_account_event", self.to_canonical_dict())
 
@@ -1112,7 +1098,7 @@ class EventEnvelope:
     """One immutable, evidence-plane source-history event.
 
     ``event_id`` is supplied by the producer and is checked against
-    :attr:`derived_event_id` by :class:`SourceHistoryAccount`; this keeps
+    :meth:`derived_event_id` by :class:`SourceHistoryAccount`; this keeps
     tamper checking independent from the account's declared head.  A producer
     may carry a typed JSON ``payload`` or just its commitment ``payload_root``.
     The latter is useful when raw source bytes are intentionally outside this
@@ -1151,7 +1137,6 @@ class EventEnvelope:
         if self.payload is not None:
             leaf_hash(_EVENT_PAYLOAD_DOMAIN, self.payload)
 
-    @property
     def effective_payload_root(self) -> str:
         if self.payload is not None:
             return leaf_hash(_EVENT_PAYLOAD_DOMAIN, self.payload)
@@ -1162,7 +1147,7 @@ class EventEnvelope:
     @property
     def root(self) -> str:
         """Compatibility spelling for the committed payload root."""
-        return self.effective_payload_root
+        return self.effective_payload_root()
 
     def identity_body(self) -> dict[str, JsonValue]:
         return {
@@ -1170,13 +1155,12 @@ class EventEnvelope:
             "sequence": self.sequence,
             "kind": self.kind,
             "subject_id": self.subject_id,
-            "payload_root": self.effective_payload_root,
+            "payload_root": self.effective_payload_root(),
             "predecessor": self.predecessor,
             "authorizes_mutation": False,
             "replay_authorized": False,
         }
 
-    @property
     def derived_event_id(self) -> str:
         return leaf_hash(_EVENT_ENVELOPE_DOMAIN, self.identity_body())
 
@@ -1210,7 +1194,7 @@ class EventEnvelope:
             payload=payload,
         )
         return cls(
-            event_id=provisional.derived_event_id,
+            event_id=provisional.derived_event_id(),
             sequence=sequence,
             kind=kind,
             subject_id=subject_id,
@@ -1222,7 +1206,7 @@ class EventEnvelope:
 
 def derive_event_envelope_id(event: EventEnvelope) -> str:
     """Recompute one event id without trusting the supplied id."""
-    return event.derived_event_id
+    return event.derived_event_id()
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -1263,7 +1247,6 @@ class SourceHistoryAccount:
             raise AssertionError("invariant violated: self.head_root is not None")
         return self.head_root
 
-    @property
     def head_sequence(self) -> int:
         return max((event.sequence for event in self.events), default=0)
 
@@ -1282,9 +1265,9 @@ class SourceHistoryAccount:
                 residuals.append(_residual(SourceResidualCode.DUPLICATE_EVENT, event.event_id, "event id is duplicated"))
             else:
                 by_id[event.event_id] = event
-            if event.event_id != event.derived_event_id:
+            if event.event_id != event.derived_event_id():
                 residuals.append(_residual(SourceResidualCode.EVENT_ID_MISMATCH, event.event_id, "event id does not match its envelope body"))
-            if event.payload is not None and event.payload_root is not None and event.payload_root != event.effective_payload_root:
+            if event.payload is not None and event.payload_root is not None and event.payload_root != event.effective_payload_root():
                 residuals.append(_residual(SourceResidualCode.PAYLOAD_ROOT_MISMATCH, event.event_id, "payload root does not match payload"))
             if event.authorizes_mutation or event.replay_authorized:
                 residuals.append(_residual(SourceResidualCode.AUTHORITY_FLAG, event.event_id, "source-history event carries an authority flag"))
@@ -1321,7 +1304,7 @@ class SourceHistoryAccount:
         for event in events:
             grouped.setdefault((event.kind, event.subject_id), []).append(event)
         for subject, grouped_events in grouped.items():
-            roots = {event.effective_payload_root for event in grouped_events}
+            roots = {event.effective_payload_root() for event in grouped_events}
             if len(roots) > 1:
                 for event in grouped_events:
                     has_successor = any(
@@ -1344,7 +1327,6 @@ class SourceHistoryAccount:
     def residuals(self) -> tuple[SourceHistoryResidual, ...]:
         return self.validate()
 
-    @property
     def valid(self) -> bool:
         return not self.validate()
 
@@ -1373,11 +1355,9 @@ class UnitCorrespondence:
     def kind(self) -> UnitDeltaRelation:
         return self.relation
 
-    @property
     def from_revision_ids(self) -> tuple[str, ...]:
         return self.old_revision_ids
 
-    @property
     def to_revision_ids(self) -> tuple[str, ...]:
         return self.new_revision_ids
 
@@ -1404,7 +1384,6 @@ class UnitCorrespondence:
         if self.relation is UnitDeltaRelation.UNCLASSIFIED and left + right == 0:
             raise SourceDeltaError("unclassified correspondence must name a unit")
 
-    @property
     def correspondence_id(self) -> str:
         return leaf_hash("source_unit_correspondence", self.to_canonical_dict())
 
@@ -1428,11 +1407,9 @@ class SourceUnitDeltaAccount:
     correspondences: tuple[UnitCorrespondence, ...]
     classifier_profile_id: str = "lawvm.source_unit_delta.internal.v1"
 
-    @property
     def from_revision_ids(self) -> tuple[str, ...]:
         return self.old_revision_ids
 
-    @property
     def to_revision_ids(self) -> tuple[str, ...]:
         return self.new_revision_ids
 
@@ -1457,14 +1434,12 @@ class SourceUnitDeltaAccount:
         if set(new_seen) != set(self.new_revision_ids):
             raise SourceDeltaError("new revision population is not exactly covered")
 
-    @property
     def correspondence_root(self) -> str:
         return set_root(
             "source_unit_correspondence",
-            tuple(item.correspondence_id for item in self.correspondences),
+            tuple(item.correspondence_id() for item in self.correspondences),
         )
 
-    @property
     def delta_account_id(self) -> str:
         return leaf_hash("source_unit_delta_account", self.to_canonical_dict(include_id=False))
 
@@ -1476,17 +1451,17 @@ class SourceUnitDeltaAccount:
             "to_manifestation_id": self.to_manifestation_id,
             "old_revision_root": set_root("source_unit_revision", self.old_revision_ids),
             "new_revision_root": set_root("source_unit_revision", self.new_revision_ids),
-            "correspondence_root": self.correspondence_root,
+            "correspondence_root": self.correspondence_root(),
             "classifier_profile_id": self.classifier_profile_id,
             "old_revision_ids": list(self.old_revision_ids),
             "new_revision_ids": list(self.new_revision_ids),
             "correspondences": [
                 item.to_canonical_dict()
-                for item in sorted(self.correspondences, key=lambda value: value.correspondence_id)
+                for item in sorted(self.correspondences, key=lambda value: value.correspondence_id())
             ],
         }
         if include_id:
-            body["delta_account_id"] = self.delta_account_id
+            body["delta_account_id"] = self.delta_account_id()
         return body
 
     @property
@@ -1494,7 +1469,6 @@ class SourceUnitDeltaAccount:
         """Validate the relation account without granting it authority."""
         return check_unit_delta_account(self)
 
-    @property
     def valid(self) -> bool:
         return not self.residuals
 
@@ -1522,7 +1496,6 @@ class DeltaAssessment:
             "residuals": [item.to_canonical_dict() for item in self.residuals],
         }
 
-    @property
     def assessment_id(self) -> str:
         return leaf_hash("source_delta_assessment", self.to_canonical_dict())
 
@@ -1621,13 +1594,13 @@ class SourceCorrectionRecord:
         effect = correction.legal_effect
         legal_effect = effect.value if isinstance(effect, LegalEffect) else str(effect)
         return cls(
-            correction_event_id=correction.correction_event_id,
+            correction_event_id=correction.correction_event_id(),
             account_seq=account_seq,
             source_record_id=source_record_id,
             from_manifestation_id=from_manifestation_id,
             to_manifestation_id=to_manifestation_id,
             delta_account_id=delta_account_id,
-            source_evidence_refs=source_evidence_refs or (correction.correction_event_id,),
+            source_evidence_refs=source_evidence_refs or (correction.correction_event_id(),),
             legal_effect=legal_effect,
             correction_kind=correction_kind,
             instrument_ref=instrument_ref,
@@ -1650,7 +1623,6 @@ class SourceAccountHead:
     correction_root: str
     source_account_root: str
 
-    @property
     def account_head(self) -> int:
         return self.source_ledger_head
 
@@ -1683,31 +1655,24 @@ class SourceAccount:
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
 
-    @property
     def record_map(self) -> dict[str, SourceRecord]:
-        return {item.source_record_id: item for item in self.records}
+        return {item.source_record_id(): item for item in self.records}
 
-    @property
     def manifestation_map(self) -> dict[str, SourceManifestation]:
-        return {item.manifestation_id: item for item in self.manifestations}
+        return {item.manifestation_id(): item for item in self.manifestations}
 
-    @property
     def coordinate_map(self) -> dict[str, SourceUnitCoordinate]:
-        return {item.coordinate_id: item for item in self.coordinates}
+        return {item.coordinate_id(): item for item in self.coordinates}
 
-    @property
     def revision_map(self) -> dict[str, SourceUnitRevision]:
-        return {item.revision_id: item for item in self.revisions}
+        return {item.revision_id(): item for item in self.revisions}
 
-    @property
     def delta_map(self) -> dict[str, SourceUnitDeltaAccount]:
-        return {item.delta_account_id: item for item in self.delta_accounts}
+        return {item.delta_account_id(): item for item in self.delta_accounts}
 
-    @property
     def correction_map(self) -> dict[str, SourceCorrectionRecord]:
         return {item.correction_event_id: item for item in self.corrections}
 
-    @property
     def source_record_ids(self) -> tuple[str, ...]:
         event_ids = {
             source_record_id
@@ -1717,7 +1682,7 @@ class SourceAccount:
         return tuple(
             sorted(
                 {
-                    item.source_record_id for item in self.records
+                    item.source_record_id() for item in self.records
                 }
                 | {item.source_record_id for item in self.manifestations}
                 | {item.source_record_id for item in self.coordinates}
@@ -1726,7 +1691,6 @@ class SourceAccount:
             )
         )
 
-    @property
     def coordinate_ids(self) -> tuple[str, ...]:
         event_ids = {
             coordinate_id
@@ -1735,19 +1699,18 @@ class SourceAccount:
         }
         return tuple(
             sorted(
-                {item.coordinate_id for item in self.coordinates}
+                {item.coordinate_id() for item in self.coordinates}
                 | {item.coordinate_id for item in self.revisions}
                 | event_ids
             )
         )
 
-    @property
     def account_head(self) -> SourceAccountHead:
         return derive_source_account_head(self)
 
     @property
     def head(self) -> SourceAccountHead:
-        return self.account_head
+        return self.account_head()
 
     def validate(self, *, up_to: int | None = None) -> tuple[SourceHistoryResidual, ...]:
         """Return all structural residuals; no invalid lane is silently dropped."""
@@ -1765,39 +1728,39 @@ class SourceAccount:
             ids = [_object_id(value) for value in values]
             if len(ids) != len(set(ids)):
                 residuals.append(_residual(SourceResidualCode.DUPLICATE_EVENT, label, "duplicate object identity"))
-        records = history.record_map
-        manifestations = history.manifestation_map
-        coordinates = history.coordinate_map
-        revisions = history.revision_map
-        deltas = history.delta_map
+        records = history.record_map()
+        manifestations = history.manifestation_map()
+        coordinates = history.coordinate_map()
+        revisions = history.revision_map()
+        deltas = history.delta_map()
         for item in history.manifestations:
             if item.source_record_id not in records:
-                residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, item.manifestation_id, "manifestation source_record_id is not retained"))
+                residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, item.manifestation_id(), "manifestation source_record_id is not retained"))
             superseded_id = item.supersedes_manifestation_id
             if superseded_id is None:
                 continue
             superseded = manifestations.get(superseded_id)
             if superseded is None:
-                residuals.append(_residual(SourceResidualCode.SUPERSESSION_REFERENCE_MISSING, item.manifestation_id, "manifestation supersedes an unretained manifestation", refs=(superseded_id,)))
-            elif superseded_id == item.manifestation_id:
-                residuals.append(_residual(SourceResidualCode.SUPERSESSION_SELF_REFERENCE, item.manifestation_id, "manifestation cannot supersede itself"))
+                residuals.append(_residual(SourceResidualCode.SUPERSESSION_REFERENCE_MISSING, item.manifestation_id(), "manifestation supersedes an unretained manifestation", refs=(superseded_id,)))
+            elif superseded_id == item.manifestation_id():
+                residuals.append(_residual(SourceResidualCode.SUPERSESSION_SELF_REFERENCE, item.manifestation_id(), "manifestation cannot supersede itself"))
             elif superseded.source_record_id != item.source_record_id:
-                residuals.append(_residual(SourceResidualCode.SUPERSESSION_RECORD_MISMATCH, item.manifestation_id, "manifestation supersession crosses source records", refs=(item.source_record_id, superseded.source_record_id)))
+                residuals.append(_residual(SourceResidualCode.SUPERSESSION_RECORD_MISMATCH, item.manifestation_id(), "manifestation supersession crosses source records", refs=(item.source_record_id, superseded.source_record_id)))
         for item in history.coordinates:
             if item.source_record_id not in records:
-                residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, item.coordinate_id, "coordinate source_record_id is not retained"))
+                residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, item.coordinate_id(), "coordinate source_record_id is not retained"))
         for item in history.revisions:
             coordinate = coordinates.get(item.coordinate_id)
             manifestation = manifestations.get(item.manifestation_id)
             if coordinate is None or manifestation is None:
-                residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, item.revision_id, "revision references unknown coordinate or manifestation"))
+                residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, item.revision_id(), "revision references unknown coordinate or manifestation"))
             elif coordinate.source_record_id != manifestation.source_record_id:
-                residuals.append(_residual(SourceResidualCode.WRONG_RECORD_REFERENCE, item.revision_id, "revision joins different source records"))
+                residuals.append(_residual(SourceResidualCode.WRONG_RECORD_REFERENCE, item.revision_id(), "revision joins different source records"))
         for item in history.delta_accounts:
             left = manifestations.get(item.from_manifestation_id)
             right = manifestations.get(item.to_manifestation_id)
             if left is None or right is None or left.source_record_id != item.source_record_id or right.source_record_id != item.source_record_id:
-                residuals.append(_residual(SourceResidualCode.DELTA_ENDPOINT_MISMATCH, item.delta_account_id, "delta endpoint/reference closure failed"))
+                residuals.append(_residual(SourceResidualCode.DELTA_ENDPOINT_MISMATCH, item.delta_account_id(), "delta endpoint/reference closure failed"))
             residuals.extend(_delta_residuals(item, revisions))
         for item in history.corrections:
             record = records.get(item.source_record_id)
@@ -1859,15 +1822,15 @@ def _object_id(value: _SourceAccountObject) -> str:
     """Return an identity using the closed source-account object vocabulary."""
 
     if isinstance(value, SourceRecord):
-        return value.source_record_id
+        return value.source_record_id()
     if isinstance(value, SourceManifestation):
-        return value.manifestation_id
+        return value.manifestation_id()
     if isinstance(value, SourceUnitCoordinate):
-        return value.coordinate_id
+        return value.coordinate_id()
     if isinstance(value, SourceUnitRevision):
-        return value.revision_id
+        return value.revision_id()
     if isinstance(value, SourceUnitDeltaAccount):
-        return value.delta_account_id
+        return value.delta_account_id()
     if isinstance(value, SourceCorrectionRecord):
         return value.correction_event_id
     raise TypeError(f"unsupported source-account object: {type(value).__name__}")
@@ -1888,13 +1851,13 @@ def _delta_residuals(delta: SourceUnitDeltaAccount, revisions: dict[str, SourceU
             residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, item, "delta references unknown revision"))
     for correspondence in delta.correspondences:
         if correspondence.relation is UnitDeltaRelation.UNCLASSIFIED:
-            residuals.append(_residual(SourceResidualCode.UNCLASSIFIED_DELTA, correspondence.correspondence_id, "unclassified correspondence is blocking"))
+            residuals.append(_residual(SourceResidualCode.UNCLASSIFIED_DELTA, correspondence.correspondence_id(), "unclassified correspondence is blocking"))
         if correspondence.relation is UnitDeltaRelation.EQUIVALENT and correspondence.old_revision_ids and correspondence.new_revision_ids:
             old = revisions.get(correspondence.old_revision_ids[0])
             new = revisions.get(correspondence.new_revision_ids[0])
             if old is not None and new is not None:
                 if (old.semantic_text_hash, old.structure_root, old.semantic_metadata_root) != (new.semantic_text_hash, new.structure_root, new.semantic_metadata_root):
-                    residuals.append(_residual(SourceResidualCode.UNCLASSIFIED_DELTA, correspondence.correspondence_id, "equivalent hides a semantic commitment change"))
+                    residuals.append(_residual(SourceResidualCode.UNCLASSIFIED_DELTA, correspondence.correspondence_id(), "equivalent hides a semantic commitment change"))
     return residuals
 
 
@@ -1947,7 +1910,7 @@ def _correction_event_link_residuals(
         residuals.append(
             _residual(
                 SourceResidualCode.CORRECTION_EVENT_RECORD_MISMATCH,
-                event.event_id,
+                event.event_id(),
                 "correction event source_record_id differs from linked correction record",
                 refs=(event.source_record_id, correction.source_record_id),
             )
@@ -1960,7 +1923,7 @@ def _correction_event_link_residuals(
         residuals.append(
             _residual(
                 SourceResidualCode.CORRECTION_EVENT_ENDPOINT_MISMATCH,
-                event.event_id,
+                event.event_id(),
                 "correction event endpoints or delta differ from linked correction record",
                 refs=(
                     event.from_manifestation_id,
@@ -1976,7 +1939,7 @@ def _correction_event_link_residuals(
         residuals.append(
             _residual(
                 SourceResidualCode.CORRECTION_EVENT_SEQUENCE_MISMATCH,
-                event.event_id,
+                event.event_id(),
                 "correction event account_seq differs from linked correction record",
                 refs=(str(event.account_seq), str(correction.account_seq)),
             )
@@ -1991,7 +1954,7 @@ def _correction_event_link_residuals(
         residuals.append(
             _residual(
                 SourceResidualCode.CORRECTION_EVENT_SEMANTIC_MISMATCH,
-                event.event_id,
+                event.event_id(),
                 "correction event semantic fields differ from linked correction record",
             )
         )
@@ -2023,7 +1986,7 @@ def check_unit_delta_account(
             [
                 _residual(
                     SourceResidualCode.UNCLASSIFIED_DELTA,
-                    item.correspondence_id,
+                    item.correspondence_id(),
                     "unclassified correspondence is blocking",
                 )
                 for item in account.correspondences
@@ -2037,26 +2000,26 @@ def _event_reference_residuals(account: SourceAccount, event: SourceEvent) -> li
     residuals: list[SourceHistoryResidual] = []
     if isinstance(event, (ManifestationObservationEvent, ManifestationDesignationEvent)):
         manifestation_id = event.manifestation_id
-        if manifestation_id is not None and manifestation_id not in account.manifestation_map:
-            residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, event.event_id, "event references unknown manifestation"))
-        if event.source_record_id not in account.record_map:
-            residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, event.event_id, "event references unknown source record"))
-        elif manifestation_id is not None and account.manifestation_map.get(manifestation_id) is not None and account.manifestation_map[manifestation_id].source_record_id != event.source_record_id:
-            residuals.append(_residual(SourceResidualCode.WRONG_RECORD_REFERENCE, event.event_id, "event manifestation belongs to another record"))
+        if manifestation_id is not None and manifestation_id not in account.manifestation_map():
+            residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, event.event_id(), "event references unknown manifestation"))
+        if event.source_record_id not in account.record_map():
+            residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, event.event_id(), "event references unknown source record"))
+        elif manifestation_id is not None and account.manifestation_map().get(manifestation_id) is not None and account.manifestation_map()[manifestation_id].source_record_id != event.source_record_id:
+            residuals.append(_residual(SourceResidualCode.WRONG_RECORD_REFERENCE, event.event_id(), "event manifestation belongs to another record"))
     elif isinstance(event, AvailabilityEvent):
-        if event.manifestation_id not in account.manifestation_map:
-            residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, event.event_id, "availability references unknown manifestation"))
+        if event.manifestation_id not in account.manifestation_map():
+            residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, event.event_id(), "availability references unknown manifestation"))
     elif isinstance(event, UnitRevisionDesignationEvent):
-        revision = account.revision_map.get(event.revision_id or "")
-        if event.coordinate_id not in account.coordinate_map or (event.revision_id is not None and (revision is None or revision.coordinate_id != event.coordinate_id)):
-            residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, event.event_id, "unit designation references unknown coordinate/revision"))
+        revision = account.revision_map().get(event.revision_id or "")
+        if event.coordinate_id not in account.coordinate_map() or (event.revision_id is not None and (revision is None or revision.coordinate_id != event.coordinate_id)):
+            residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, event.event_id(), "unit designation references unknown coordinate/revision"))
     elif isinstance(event, SourceCorrectionEvent):
-        correction = account.correction_map.get(event.correction_event_id)
-        delta = account.delta_map.get(event.delta_account_id)
+        correction = account.correction_map().get(event.correction_event_id)
+        delta = account.delta_map().get(event.delta_account_id)
         if correction is None:
-            residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, event.event_id, "correction event id is not retained"))
+            residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, event.event_id(), "correction event id is not retained"))
         if delta is None:
-            residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, event.event_id, "correction delta account is not retained"))
+            residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, event.event_id(), "correction delta account is not retained"))
         if correction is not None:
             residuals.extend(_correction_event_link_residuals(event, correction))
     return residuals
@@ -2125,13 +2088,13 @@ def _bounded_source_account(
     for event in events:
         if isinstance(event, (ManifestationObservationEvent, AvailabilityEvent)):
             manifestation_ids.add(event.manifestation_id)
-            manifestation = account.manifestation_map.get(event.manifestation_id)
+            manifestation = account.manifestation_map().get(event.manifestation_id)
             if manifestation is not None:
                 record_ids.add(manifestation.source_record_id)
         elif isinstance(event, ManifestationDesignationEvent):
             if event.manifestation_id is not None:
                 manifestation_ids.add(event.manifestation_id)
-                manifestation = account.manifestation_map.get(event.manifestation_id)
+                manifestation = account.manifestation_map().get(event.manifestation_id)
                 if manifestation is not None:
                     record_ids.add(manifestation.source_record_id)
         elif isinstance(event, UnitRevisionDesignationEvent):
@@ -2155,8 +2118,8 @@ def _bounded_source_account(
                 (correction.from_manifestation_id, correction.to_manifestation_id)
             )
 
-    delta_map = account.delta_map
-    revision_map = account.revision_map
+    delta_map = account.delta_map()
+    revision_map = account.revision_map()
     for delta_id in tuple(delta_ids):
         delta = delta_map.get(delta_id)
         if delta is None:
@@ -2170,20 +2133,20 @@ def _bounded_source_account(
         coordinate_ids.add(revision.coordinate_id)
         manifestation_ids.add(revision.manifestation_id)
     for manifestation_id in tuple(manifestation_ids):
-        manifestation = account.manifestation_map.get(manifestation_id)
+        manifestation = account.manifestation_map().get(manifestation_id)
         if manifestation is not None:
             record_ids.add(manifestation.source_record_id)
     for coordinate_id in tuple(coordinate_ids):
-        coordinate = account.coordinate_map.get(coordinate_id)
+        coordinate = account.coordinate_map().get(coordinate_id)
         if coordinate is not None:
             record_ids.add(coordinate.source_record_id)
 
     return SourceAccount(
-        records=tuple(item for item in account.records if item.source_record_id in record_ids),
-        manifestations=tuple(item for item in account.manifestations if item.manifestation_id in manifestation_ids),
-        coordinates=tuple(item for item in account.coordinates if item.coordinate_id in coordinate_ids),
-        revisions=tuple(item for item in account.revisions if item.revision_id in revision_ids),
-        delta_accounts=tuple(item for item in account.delta_accounts if item.delta_account_id in delta_ids),
+        records=tuple(item for item in account.records if item.source_record_id() in record_ids),
+        manifestations=tuple(item for item in account.manifestations if item.manifestation_id() in manifestation_ids),
+        coordinates=tuple(item for item in account.coordinates if item.coordinate_id() in coordinate_ids),
+        revisions=tuple(item for item in account.revisions if item.revision_id() in revision_ids),
+        delta_accounts=tuple(item for item in account.delta_accounts if item.delta_account_id() in delta_ids),
         corrections=tuple(
             item
             for item in account.corrections
@@ -2200,18 +2163,18 @@ def derive_source_account_head(account: SourceAccount, *, up_to: int | None = No
         raise ValueError("up_to must be a non-negative integer or None")
     bounded = _bounded_source_account(account, up_to)
     events = tuple(sorted(bounded.events, key=lambda item: item.account_seq))
-    event_ids = tuple(item.event_id for item in events)
+    event_ids = tuple(item.event_id() for item in events)
     records = bounded.records
     manifestations = bounded.manifestations
     coordinates = bounded.coordinates
     revisions = bounded.revisions
     deltas = bounded.delta_accounts
     corrections = bounded.corrections
-    source_record_root_ids = tuple(item.source_record_id for item in records)
-    coordinate_root_ids = tuple(item.coordinate_id for item in coordinates)
-    manifestation_root_ids = tuple(item.manifestation_id for item in manifestations)
-    revision_root_ids = tuple(item.revision_id for item in revisions)
-    delta_root_ids = tuple(item.delta_account_id for item in deltas)
+    source_record_root_ids = tuple(item.source_record_id() for item in records)
+    coordinate_root_ids = tuple(item.coordinate_id() for item in coordinates)
+    manifestation_root_ids = tuple(item.manifestation_id() for item in manifestations)
+    revision_root_ids = tuple(item.revision_id() for item in revisions)
+    delta_root_ids = tuple(item.delta_account_id() for item in deltas)
     correction_root_ids = tuple(item.correction_event_id for item in corrections)
     head = max((item.account_seq for item in events), default=0)
     event_root = seq_root("source_account_event", event_ids)
@@ -2283,11 +2246,9 @@ class PinnedSelection:
         object.__setattr__(self, "revisions", tuple(sorted(self.revisions, key=lambda item: item.coordinate_id)))
         object.__setattr__(self, "correction_event_ids", _sorted_unique(self.correction_event_ids))
 
-    @property
     def manifestation_ids_by_record(self) -> tuple[SourceMembership, ...]:
         return self.manifestations
 
-    @property
     def revision_ids_by_coordinate(self) -> tuple[RevisionMembership, ...]:
         return self.revisions
 
@@ -2361,7 +2322,6 @@ class SourceHistoryPolicy:
             "comparison_only": self.comparison_only,
         }
 
-    @property
     def policy_root(self) -> str:
         return leaf_hash("source_policy", self.to_canonical_dict())
 
@@ -2401,25 +2361,20 @@ class SourceSelectionResult:
             }.get(self.status, SourceHistoricalStatus.BLOCKED)
             object.__setattr__(self, "historical_status", history)
 
-    @property
     def account_head(self) -> int:
         return self.source_account_head.source_ledger_head
 
-    @property
     def source_ledger_head(self) -> int:
-        return self.account_head
+        return self.account_head()
 
-    @property
     def historical(self) -> SourceHistoricalStatus:
         if self.historical_status is None:
             raise AssertionError("invariant violated: self.historical_status is not None")
         return self.historical_status
 
-    @property
     def currentness(self) -> SourceCurrentnessStatus:
         return self.currentness_status
 
-    @property
     def legal_state_eligible(self) -> bool:
         """Whether the source policy is eligible for legal-state consumers.
 
@@ -2428,24 +2383,19 @@ class SourceSelectionResult:
         """
         return not self.comparison_only
 
-    @property
     def availability_status(self) -> SourceAvailabilityStatus:
         """Explicit alias for callers that distinguish status from a value."""
         return self.availability
 
-    @property
     def historical_checkability(self) -> SourceHistoricalStatus:
-        return self.historical
+        return self.historical()
 
-    @property
     def manifestation_ids_by_record(self) -> tuple[SourceMembership, ...]:
         return self.manifestations
 
-    @property
     def revision_ids_by_coordinate(self) -> tuple[RevisionMembership, ...]:
         return self.revisions
 
-    @property
     def selection_id(self) -> str:
         return leaf_hash("source_selection_result", self.to_canonical_dict(include_id=False))
 
@@ -2459,14 +2409,14 @@ class SourceSelectionResult:
             "revisions": [item.to_canonical_dict() for item in self.revisions],
             "correction_event_ids": list(self.correction_event_ids),
             "availability": self.availability.value,
-            "historical_status": self.historical.value,
-            "currentness_status": self.currentness.value,
+            "historical_status": self.historical().value,
+            "currentness_status": self.currentness().value,
             "residuals": [item.to_canonical_dict() for item in self.residuals],
             "findings": [item.to_canonical_dict() for item in self.findings],
             "comparison_only": self.comparison_only,
         }
         if include_id:
-            body["selection_id"] = self.selection_id
+            body["selection_id"] = self.selection_id()
         return body
 
 
@@ -2489,7 +2439,6 @@ class SourceCurrentnessResult:
             "reason_codes": [item.value for item in self.reason_codes],
         }
 
-    @property
     def currentness_id(self) -> str:
         return leaf_hash("source_currentness_result", self.to_canonical_dict())
 
@@ -2502,7 +2451,7 @@ def _effective_availability(account: SourceAccount, manifestation_id: str, polic
     if values:
         value = next(iter(values))
     else:
-        manifestation = account.manifestation_map.get(manifestation_id)
+        manifestation = account.manifestation_map().get(manifestation_id)
         value = manifestation.availability if manifestation is not None else "unknown"
         if value.startswith("Availability."):
             value = value.rsplit(".", 1)[-1].lower()
@@ -2599,11 +2548,9 @@ class SourceCorrectionClosure:
         object.__setattr__(self, "delta_account_ids", _sorted_unique(self.delta_account_ids))
         object.__setattr__(self, "residuals", _dedupe_residuals(list(self.residuals)))
 
-    @property
     def closed(self) -> bool:
         return not self.residuals
 
-    @property
     def closure_id(self) -> str:
         return leaf_hash("source_correction_closure", self.to_canonical_dict())
 
@@ -2647,8 +2594,8 @@ def check_source_correction_closure(
     retained as a typed residual; no source row is repaired and no replay op is
     emitted.
     """
-    selected_head = account.account_head.source_ledger_head if head is None else head
-    if selected_head < 0 or selected_head > account.account_head.source_ledger_head:
+    selected_head = account.account_head().source_ledger_head if head is None else head
+    if selected_head < 0 or selected_head > account.account_head().source_ledger_head:
         residual = _residual(SourceResidualCode.INVALID_POLICY, "account_head", "closure head lies outside retained source history")
         return SourceCorrectionClosure(residuals=(residual,))
     history = _bounded_source_account(account, selected_head)
@@ -2677,32 +2624,32 @@ def check_source_correction_closure(
             transitions.append(SourceTransitionWitness(subject_kind, subject_id, from_id, to_id, from_account_seq=from_seq, to_account_seq=to_seq))
             return
         delta = matches[0]
-        delta_ids.add(delta.delta_account_id)
-        residuals.extend(_delta_residuals(delta, history.revision_map))
+        delta_ids.add(delta.delta_account_id())
+        residuals.extend(_delta_residuals(delta, history.revision_map()))
         linked = [
             item
             for item in corrections
-            if item.delta_account_id == delta.delta_account_id
+            if item.delta_account_id == delta.delta_account_id()
             and item.from_manifestation_id == delta.from_manifestation_id
             and item.to_manifestation_id == delta.to_manifestation_id
             and item.account_seq > from_seq
             and item.account_seq <= to_seq
         ]
         if len(linked) == 0:
-            residuals.append(_residual(SourceResidualCode.MISSING_CORRECTION, delta.delta_account_id, "changed source transition has no adjacent correction event"))
-            transitions.append(SourceTransitionWitness(subject_kind, subject_id, from_id, to_id, delta.delta_account_id, from_account_seq=from_seq, to_account_seq=to_seq))
+            residuals.append(_residual(SourceResidualCode.MISSING_CORRECTION, delta.delta_account_id(), "changed source transition has no adjacent correction event"))
+            transitions.append(SourceTransitionWitness(subject_kind, subject_id, from_id, to_id, delta.delta_account_id(), from_account_seq=from_seq, to_account_seq=to_seq))
         elif len(linked) > 1:
-            residuals.append(_residual(SourceResidualCode.DUPLICATE_CORRECTION, delta.delta_account_id, "changed source transition has multiple adjacent correction events"))
-            transitions.append(SourceTransitionWitness(subject_kind, subject_id, from_id, to_id, delta.delta_account_id, from_account_seq=from_seq, to_account_seq=to_seq))
+            residuals.append(_residual(SourceResidualCode.DUPLICATE_CORRECTION, delta.delta_account_id(), "changed source transition has multiple adjacent correction events"))
+            transitions.append(SourceTransitionWitness(subject_kind, subject_id, from_id, to_id, delta.delta_account_id(), from_account_seq=from_seq, to_account_seq=to_seq))
         else:
             correction = linked[0]
             correction_ids.add(correction.correction_event_id)
             residuals.extend(_correction_record_residuals(correction))
-            transitions.append(SourceTransitionWitness(subject_kind, subject_id, from_id, to_id, delta.delta_account_id, correction.correction_event_id, from_seq, to_seq))
+            transitions.append(SourceTransitionWitness(subject_kind, subject_id, from_id, to_id, delta.delta_account_id(), correction.correction_event_id, from_seq, to_seq))
 
     # Manifestation transitions are checked per trusted authority, not merely
     # for the authority that happens to win latest selection.
-    for record_id in history.source_record_ids:
+    for record_id in history.source_record_ids():
         for authority in policy.trusted_manifestation_authorities:
             events = sorted(
                 (
@@ -2744,7 +2691,7 @@ def check_source_correction_closure(
     # Revision transitions include extraction corrections where the raw
     # manifestation stays fixed; this is why closure cannot only walk
     # manifestation edges.
-    for coordinate_id in history.coordinate_ids:
+    for coordinate_id in history.coordinate_ids():
         for authority in policy.trusted_unit_authorities:
             events = sorted(
                 (
@@ -2766,8 +2713,8 @@ def check_source_correction_closure(
                     raise AssertionError("invariant violated: current.revision_id is not None")
                 if previous.revision_id == current.revision_id:
                     continue
-                old = history.revision_map.get(previous.revision_id)
-                new = history.revision_map.get(current.revision_id)
+                old = history.revision_map().get(previous.revision_id)
+                new = history.revision_map().get(current.revision_id)
                 if old is None or new is None:
                     residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, coordinate_id, "revision transition references unknown revision"))
                     continue
@@ -2804,10 +2751,10 @@ def select_sources(
     account_head: int | None = None,
 ) -> SourceSelectionResult:
     """Select a pinned or latest-designated source population with residuals."""
-    head = account.account_head.source_ledger_head if account_head is None else account_head
-    if head < 0 or head > account.account_head.source_ledger_head:
+    head = account.account_head().source_ledger_head if account_head is None else account_head
+    if head < 0 or head > account.account_head().source_ledger_head:
         residual = _residual(SourceResidualCode.INVALID_POLICY, "account_head", "requested head lies outside retained source history")
-        return SourceSelectionResult(SourceSelectionStatus.INVALID, policy.policy_root, derive_source_account_head(account, up_to=max(0, min(head, account.account_head.source_ledger_head))), residuals=(residual,))
+        return SourceSelectionResult(SourceSelectionStatus.INVALID, policy.policy_root(), derive_source_account_head(account, up_to=max(0, min(head, account.account_head().source_ledger_head))), residuals=(residual,))
     history = _bounded_source_account(account, head)
     residuals = list(history.validate())
     selected_man: list[SourceMembership] = []
@@ -2819,8 +2766,8 @@ def select_sources(
         else:
             selected_man.extend(pinned.manifestations)
             selected_rev.extend(pinned.revisions)
-            expected_records = set(history.source_record_ids)
-            expected_coordinates = set(history.coordinate_ids)
+            expected_records = set(history.source_record_ids())
+            expected_coordinates = set(history.coordinate_ids())
             if len({item.source_record_id for item in selected_man}) != len(selected_man) or len({item.coordinate_id for item in selected_rev}) != len(selected_rev):
                 residuals.append(_residual(SourceResidualCode.PINNED_UNIVERSE_MISMATCH, policy.policy_id, "pinned membership contains duplicate record/coordinate keys"))
             if {item.source_record_id for item in selected_man} != expected_records or {item.coordinate_id for item in selected_rev} != expected_coordinates:
@@ -2829,12 +2776,12 @@ def select_sources(
     elif pinned is not None:
         residuals.append(_residual(SourceResidualCode.INVALID_PINNED_REFERENCE, policy.policy_id, "latest policy cannot accept pinned membership"))
     else:
-        for record_id in history.source_record_ids:
+        for record_id in history.source_record_ids():
             value, local, _ = _latest_designation(history.events, authorities=policy.trusted_manifestation_authorities, head=head, manifestation=True, key=record_id)
             residuals.extend(local)
             if value is not None:
                 selected_man.append(SourceMembership(record_id, value))
-        for coordinate_id in history.coordinate_ids:
+        for coordinate_id in history.coordinate_ids():
             value, local, _ = _latest_designation(history.events, authorities=policy.trusted_unit_authorities, head=head, manifestation=False, key=coordinate_id)
             residuals.extend(local)
             if value is not None:
@@ -2842,16 +2789,16 @@ def select_sources(
     selected_man_tuple = tuple(sorted(selected_man, key=lambda item: item.source_record_id))
     selected_rev_tuple = tuple(sorted(selected_rev, key=lambda item: item.coordinate_id))
     for membership in selected_man_tuple:
-        manifestation = history.manifestation_map.get(membership.manifestation_id)
+        manifestation = history.manifestation_map().get(membership.manifestation_id)
         if manifestation is None or manifestation.source_record_id != membership.source_record_id:
             residuals.append(_residual(SourceResidualCode.INVALID_PINNED_REFERENCE, membership.manifestation_id, "selected manifestation is missing or belongs to another record"))
     for membership in selected_rev_tuple:
-        revision = history.revision_map.get(membership.revision_id)
+        revision = history.revision_map().get(membership.revision_id)
         if revision is None or revision.coordinate_id != membership.coordinate_id:
             residuals.append(_residual(SourceResidualCode.INVALID_PINNED_REFERENCE, membership.revision_id, "selected revision is missing or belongs to another coordinate"))
         elif policy.allowed_extraction_bases and revision.extraction_basis not in policy.allowed_extraction_bases:
             residuals.append(_residual(SourceResidualCode.DISALLOWED_REVISION, membership.revision_id, "revision extraction basis is not admitted by policy"))
-        elif history.coordinate_map.get(membership.coordinate_id) is not None and revision.manifestation_id != dict((item.source_record_id, item.manifestation_id) for item in selected_man_tuple).get(history.coordinate_map[membership.coordinate_id].source_record_id):
+        elif history.coordinate_map().get(membership.coordinate_id) is not None and revision.manifestation_id != dict((item.source_record_id, item.manifestation_id) for item in selected_man_tuple).get(history.coordinate_map()[membership.coordinate_id].source_record_id):
             residuals.append(_residual(SourceResidualCode.INVALID_PINNED_REFERENCE, membership.revision_id, "revision manifestation is not selected for its record"))
     availability = SourceAvailabilityStatus.AVAILABLE
     for membership in selected_man_tuple:
@@ -2868,7 +2815,7 @@ def select_sources(
         residuals.extend(closure)
     elif pinned is not None:
         for item in correction_ids:
-            correction = history.correction_map.get(item)
+            correction = history.correction_map().get(item)
             if correction is None:
                 residuals.append(_residual(SourceResidualCode.MISSING_CORRECTION, item, "pinned correction id is not retained"))
             elif correction.account_seq > head:
@@ -2901,7 +2848,7 @@ def select_sources(
         status = SourceSelectionStatus.SELECTED
     result = SourceSelectionResult(
         status,
-        policy.policy_root,
+        policy.policy_root(),
         derive_source_account_head(account, up_to=head),
         selected_man_tuple,
         selected_rev_tuple,
@@ -2911,7 +2858,7 @@ def select_sources(
         findings=tuple(residuals),
         comparison_only=policy.comparison_only,
     )
-    if status is SourceSelectionStatus.SELECTED and head == account.account_head.source_ledger_head:
+    if status is SourceSelectionStatus.SELECTED and head == account.account_head().source_ledger_head:
         object.__setattr__(result, "currentness_status", SourceCurrentnessStatus.EXACT_CURRENT)
     return result
 
@@ -2925,9 +2872,9 @@ def compare_source_currentness(historical: SourceSelectionResult, current: Sourc
             reasons = (SourceResidualCode.CURRENT_POLICY_MISMATCH,)
         else:
             reasons = (SourceResidualCode.CURRENT_SELECTION_BLOCKED,)
-        return SourceCurrentnessResult(SourceCurrentnessStatus.BLOCKED, historical.selection_id, current.selection_id, reasons)
+        return SourceCurrentnessResult(SourceCurrentnessStatus.BLOCKED, historical.selection_id(), current.selection_id(), reasons)
     same_membership = historical.manifestations == current.manifestations and historical.revisions == current.revisions and historical.correction_event_ids == current.correction_event_ids
-    if same_membership and historical.account_head == current.account_head:
+    if same_membership and historical.account_head() == current.account_head():
         status = SourceCurrentnessStatus.EXACT_CURRENT
         reasons: tuple[SourceResidualCode, ...] = ()
     elif same_membership:
@@ -2936,7 +2883,7 @@ def compare_source_currentness(historical: SourceSelectionResult, current: Sourc
     else:
         status = SourceCurrentnessStatus.SUPERSEDED
         reasons = (SourceResidualCode.MEMBERSHIP_SUPERSEDED,)
-    return SourceCurrentnessResult(status, historical.selection_id, current.selection_id, reasons)
+    return SourceCurrentnessResult(status, historical.selection_id(), current.selection_id(), reasons)
 
 
 class SourceBundleCheckStatus(StrEnum):
@@ -2985,11 +2932,9 @@ class SourceHistoryBundle:
         if len({item.coordinate_id for item in self.revisions}) != len(self.revisions):
             raise ValueError("bundle has duplicate revision coordinate membership")
 
-    @property
     def account_head(self) -> int:
         return self.source_account_head.source_ledger_head
 
-    @property
     def bundle_id(self) -> str:
         return leaf_hash("source_history_bundle", self.to_canonical_dict(include_id=False))
 
@@ -3006,7 +2951,7 @@ class SourceHistoryBundle:
             "comparison_only": self.comparison_only,
         }
         if include_id:
-            body["bundle_id"] = self.bundle_id
+            body["bundle_id"] = self.bundle_id()
         return body
 
 
@@ -3045,7 +2990,7 @@ def freeze_bundle(
     """Freeze one selected source population without changing source objects."""
     if selection.status is not SourceSelectionStatus.SELECTED:
         raise ValueError("only a selected source population can be frozen")
-    checkable_root = selection.policy_root if checkable_under_policy is None else checkable_under_policy.policy_root
+    checkable_root = selection.policy_root if checkable_under_policy is None else checkable_under_policy.policy_root()
     selected_comparison_only = selection.comparison_only if comparison_only is None else comparison_only
     if type(selected_comparison_only) is not bool:
         raise TypeError("comparison_only must be bool")
@@ -3071,16 +3016,16 @@ def check_bundle(
     """Check a frozen source population against retained bytes and identity."""
     if not isinstance(account, SourceAccount) or not isinstance(bundle, SourceHistoryBundle):
         raise TypeError("check_bundle requires SourceAccount and SourceHistoryBundle")
-    if bundle.checkable_under_policy_root != check_policy.policy_root:
-        return SourceBundleCheckResult(SourceBundleCheckStatus.UNSUPPORTED, bundle.bundle_id, (SourceResidualCode.CURRENT_POLICY_MISMATCH,))
+    if bundle.checkable_under_policy_root != check_policy.policy_root():
+        return SourceBundleCheckResult(SourceBundleCheckStatus.UNSUPPORTED, bundle.bundle_id(), (SourceResidualCode.CURRENT_POLICY_MISMATCH,))
     head = (
         bundle.source_account_head.source_ledger_head
         if account_head is None
         else account_head
     )
-    if head < 0 or head > account.account_head.source_ledger_head:
+    if head < 0 or head > account.account_head().source_ledger_head:
         residual = _residual(SourceResidualCode.INVALID_POLICY, "account_head", "bundle check head lies outside retained source history")
-        return SourceBundleCheckResult(SourceBundleCheckStatus.INVALID, bundle.bundle_id, (SourceResidualCode.INVALID_POLICY,), (residual,))
+        return SourceBundleCheckResult(SourceBundleCheckStatus.INVALID, bundle.bundle_id(), (SourceResidualCode.INVALID_POLICY,), (residual,))
     history = _bounded_source_account(account, head)
     residuals = list(history.validate())
     expected_head = derive_source_account_head(account, up_to=head)
@@ -3088,18 +3033,18 @@ def check_bundle(
         residuals.append(
             _residual(
                 SourceResidualCode.BUNDLE_HEAD_MISMATCH,
-                bundle.bundle_id,
+                bundle.bundle_id(),
                 "bundle source-account head does not match the independently derived account prefix",
             )
         )
-    manifestations = history.manifestation_map
-    revisions = history.revision_map
-    coordinates = history.coordinate_map
+    manifestations = history.manifestation_map()
+    revisions = history.revision_map()
+    coordinates = history.coordinate_map()
     selected_man = {item.source_record_id: item.manifestation_id for item in bundle.manifestations}
-    if set(selected_man) != set(history.source_record_ids):
-        residuals.append(_residual(SourceResidualCode.PINNED_UNIVERSE_MISMATCH, bundle.bundle_id, "bundle manifestation membership does not cover retained source universe"))
-    if {item.coordinate_id for item in bundle.revisions} != set(history.coordinate_ids):
-        residuals.append(_residual(SourceResidualCode.PINNED_UNIVERSE_MISMATCH, bundle.bundle_id, "bundle revision membership does not cover retained coordinate universe"))
+    if set(selected_man) != set(history.source_record_ids()):
+        residuals.append(_residual(SourceResidualCode.PINNED_UNIVERSE_MISMATCH, bundle.bundle_id(), "bundle manifestation membership does not cover retained source universe"))
+    if {item.coordinate_id for item in bundle.revisions} != set(history.coordinate_ids()):
+        residuals.append(_residual(SourceResidualCode.PINNED_UNIVERSE_MISMATCH, bundle.bundle_id(), "bundle revision membership does not cover retained coordinate universe"))
     for membership in bundle.manifestations:
         manifestation = manifestations.get(membership.manifestation_id)
         if manifestation is None or manifestation.source_record_id != membership.source_record_id:
@@ -3112,7 +3057,7 @@ def check_bundle(
         elif revision.manifestation_id != selected_man.get(coordinate.source_record_id):
             residuals.append(_residual(SourceResidualCode.INVALID_PINNED_REFERENCE, membership.revision_id, "bundle revision does not belong to selected manifestation"))
     for correction_id in bundle.correction_event_ids:
-        correction = history.correction_map.get(correction_id)
+        correction = history.correction_map().get(correction_id)
         if correction is None or correction.account_seq > head:
             residuals.append(_residual(SourceResidualCode.INVALID_PINNED_REFERENCE, correction_id, "bundle correction is not retained at selected head"))
     blocking = list(_dedupe_residuals(residuals))
@@ -3132,7 +3077,7 @@ def check_bundle(
     if check_policy.require_available_bytes:
         invalid_codes.add(SourceResidualCode.BUNDLE_HEAD_MISMATCH)
     if any(item.code in invalid_codes for item in blocking):
-        return SourceBundleCheckResult(SourceBundleCheckStatus.INVALID, bundle.bundle_id, tuple(item.code for item in blocking), tuple(blocking))
+        return SourceBundleCheckResult(SourceBundleCheckStatus.INVALID, bundle.bundle_id(), tuple(item.code for item in blocking), tuple(blocking))
     availability = SourceAvailabilityStatus.AVAILABLE
     for membership in bundle.manifestations:
         value, local = _effective_availability(history, membership.manifestation_id, check_policy, head)
@@ -3146,10 +3091,10 @@ def check_bundle(
             availability = value
             blocking.extend(local)
     if check_policy.require_available_bytes and availability is SourceAvailabilityStatus.MISSING_BYTES:
-        return SourceBundleCheckResult(SourceBundleCheckStatus.UNCHECKABLE_MISSING_BYTES, bundle.bundle_id, tuple(item.code for item in _dedupe_residuals(blocking)), tuple(_dedupe_residuals(blocking)))
+        return SourceBundleCheckResult(SourceBundleCheckStatus.UNCHECKABLE_MISSING_BYTES, bundle.bundle_id(), tuple(item.code for item in _dedupe_residuals(blocking)), tuple(_dedupe_residuals(blocking)))
     if check_policy.require_available_bytes and availability in {SourceAvailabilityStatus.UNKNOWN, SourceAvailabilityStatus.CONFLICTING}:
-        return SourceBundleCheckResult(SourceBundleCheckStatus.UNCHECKABLE_MISSING_BYTES, bundle.bundle_id, tuple(item.code for item in _dedupe_residuals(blocking)), tuple(_dedupe_residuals(blocking)))
-    return SourceBundleCheckResult(SourceBundleCheckStatus.CHECKABLE, bundle.bundle_id, (), tuple(_dedupe_residuals(blocking)))
+        return SourceBundleCheckResult(SourceBundleCheckStatus.UNCHECKABLE_MISSING_BYTES, bundle.bundle_id(), tuple(item.code for item in _dedupe_residuals(blocking)), tuple(_dedupe_residuals(blocking)))
+    return SourceBundleCheckResult(SourceBundleCheckStatus.CHECKABLE, bundle.bundle_id(), (), tuple(_dedupe_residuals(blocking)))
 
 
 def compare_bundle_currentness(
@@ -3160,18 +3105,18 @@ def compare_bundle_currentness(
     account_head: int | None = None,
 ) -> SourceCurrentnessResult:
     """Compare a frozen bundle with the current source-policy query."""
-    if bundle.built_under_policy_root != build_policy.policy_root:
-        return SourceCurrentnessResult(SourceCurrentnessStatus.BLOCKED, bundle.bundle_id, "", (SourceResidualCode.CURRENT_POLICY_MISMATCH,))
+    if bundle.built_under_policy_root != build_policy.policy_root():
+        return SourceCurrentnessResult(SourceCurrentnessStatus.BLOCKED, bundle.bundle_id(), "", (SourceResidualCode.CURRENT_POLICY_MISMATCH,))
     current = select_sources(account, build_policy, account_head=account_head)
     if current.status is not SourceSelectionStatus.SELECTED:
-        return SourceCurrentnessResult(SourceCurrentnessStatus.BLOCKED, bundle.bundle_id, current.selection_id, (SourceResidualCode.CURRENT_SELECTION_BLOCKED,))
+        return SourceCurrentnessResult(SourceCurrentnessStatus.BLOCKED, bundle.bundle_id(), current.selection_id(), (SourceResidualCode.CURRENT_SELECTION_BLOCKED,))
     same = current.manifestations == bundle.manifestations and current.revisions == bundle.revisions and current.correction_event_ids == bundle.correction_event_ids
-    selected_head = account.account_head.source_ledger_head if account_head is None else account_head
-    if same and selected_head == bundle.account_head:
-        return SourceCurrentnessResult(SourceCurrentnessStatus.EXACT_CURRENT, bundle.bundle_id, current.selection_id, ())
+    selected_head = account.account_head().source_ledger_head if account_head is None else account_head
+    if same and selected_head == bundle.account_head():
+        return SourceCurrentnessResult(SourceCurrentnessStatus.EXACT_CURRENT, bundle.bundle_id(), current.selection_id(), ())
     if same:
-        return SourceCurrentnessResult(SourceCurrentnessStatus.MEMBERSHIP_EQUIVALENT_HISTORY_ADVANCED, bundle.bundle_id, current.selection_id, (SourceResidualCode.HISTORY_ADVANCED,))
-    return SourceCurrentnessResult(SourceCurrentnessStatus.SUPERSEDED, bundle.bundle_id, current.selection_id, (SourceResidualCode.MEMBERSHIP_SUPERSEDED,))
+        return SourceCurrentnessResult(SourceCurrentnessStatus.MEMBERSHIP_EQUIVALENT_HISTORY_ADVANCED, bundle.bundle_id(), current.selection_id(), (SourceResidualCode.HISTORY_ADVANCED,))
+    return SourceCurrentnessResult(SourceCurrentnessStatus.SUPERSEDED, bundle.bundle_id(), current.selection_id(), (SourceResidualCode.MEMBERSHIP_SUPERSEDED,))
 
 
 compare_source_bundle_currentness = compare_bundle_currentness
@@ -3303,7 +3248,7 @@ class SourceCorrectionAssessment:
         return {
             "schema": "lawvm.source_correction_assessment.internal.v1",
             "correction_event_id": self.correction_event_id,
-            "delta_assessment_id": self.delta.assessment_id,
+            "delta_assessment_id": self.delta.assessment_id(),
             "status": self.status.value,
             "changed_dimensions": [item.value for item in self.changed_dimensions],
             "recompute_class": self.recompute_class.value,
@@ -3312,7 +3257,6 @@ class SourceCorrectionAssessment:
             "residuals": [item.to_canonical_dict() for item in self.residuals],
         }
 
-    @property
     def assessment_id(self) -> str:
         return leaf_hash("source_correction_assessment", self.to_canonical_dict())
 
@@ -3325,7 +3269,7 @@ def _invalid_delta_assessment(
     residuals: list[SourceHistoryResidual],
 ) -> DeltaAssessment:
     return DeltaAssessment(
-        delta_account_id=delta.delta_account_id,
+        delta_account_id=delta.delta_account_id(),
         relation_status=SourceDeltaStatus.INVALID.value,
         changed_semantic=False,
         residuals=tuple(residuals),
@@ -3345,19 +3289,19 @@ def assess_source_delta(account: SourceAccount, delta: SourceUnitDeltaAccount) -
     if not isinstance(account, SourceAccount) or not isinstance(delta, SourceUnitDeltaAccount):
         raise TypeError("assess_source_delta requires SourceAccount and SourceUnitDeltaAccount")
     residuals: list[SourceHistoryResidual] = []
-    manifestations = account.manifestation_map
-    revisions = account.revision_map
-    coordinates = account.coordinate_map
+    manifestations = account.manifestation_map()
+    revisions = account.revision_map()
+    coordinates = account.coordinate_map()
     left = manifestations.get(delta.from_manifestation_id)
     right = manifestations.get(delta.to_manifestation_id)
     if left is None or right is None:
-        return _invalid_delta_assessment(delta, [_residual(SourceResidualCode.DELTA_ENDPOINT_MISMATCH, delta.delta_account_id, "delta endpoint is not retained")])
+        return _invalid_delta_assessment(delta, [_residual(SourceResidualCode.DELTA_ENDPOINT_MISMATCH, delta.delta_account_id(), "delta endpoint is not retained")])
     if left.source_record_id != delta.source_record_id or right.source_record_id != delta.source_record_id:
-        return _invalid_delta_assessment(delta, [_residual(SourceResidualCode.DELTA_ENDPOINT_MISMATCH, delta.delta_account_id, "delta endpoint crosses source records")])
+        return _invalid_delta_assessment(delta, [_residual(SourceResidualCode.DELTA_ENDPOINT_MISMATCH, delta.delta_account_id(), "delta endpoint crosses source records")])
     dimensions: set[SourceDependencyDimension] = set()
     affected_coordinates: set[str] = set()
     blocked = False
-    if left.manifestation_id != right.manifestation_id:
+    if left.manifestation_id() != right.manifestation_id():
         dimensions.add(SourceDependencyDimension.MANIFESTATION)
     if left.raw_witness_hash != right.raw_witness_hash:
         dimensions.add(SourceDependencyDimension.RAW_BYTES)
@@ -3368,7 +3312,7 @@ def assess_source_delta(account: SourceAccount, delta: SourceUnitDeltaAccount) -
     for correspondence in delta.correspondences:
         if correspondence.relation is UnitDeltaRelation.UNCLASSIFIED:
             blocked = True
-            residuals.append(_residual(SourceResidualCode.UNCLASSIFIED_DELTA, correspondence.correspondence_id, "unclassified correspondence blocks source revalidation"))
+            residuals.append(_residual(SourceResidualCode.UNCLASSIFIED_DELTA, correspondence.correspondence_id(), "unclassified correspondence blocks source revalidation"))
         if correspondence.relation in {UnitDeltaRelation.INSERTED, UnitDeltaRelation.DELETED, UnitDeltaRelation.SPLIT, UnitDeltaRelation.MERGED}:
             dimensions.update({SourceDependencyDimension.UNIT_POPULATION, SourceDependencyDimension.SEMANTIC_TEXT, SourceDependencyDimension.STRUCTURE})
         local_revisions: list[SourceUnitRevision] = []
@@ -3387,14 +3331,14 @@ def assess_source_delta(account: SourceAccount, delta: SourceUnitDeltaAccount) -
                 continue
             if old.coordinate_id != new.coordinate_id:
                 blocked = True
-                residuals.append(_residual(SourceResidualCode.WRONG_RECORD_REFERENCE, correspondence.correspondence_id, "one-to-one correspondence changes source coordinate"))
+                residuals.append(_residual(SourceResidualCode.WRONG_RECORD_REFERENCE, correspondence.correspondence_id(), "one-to-one correspondence changes source coordinate"))
                 continue
             coordinate = coordinates.get(old.coordinate_id)
             if coordinate is None:
                 blocked = True
                 residuals.append(_residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, old.coordinate_id, "revision coordinate is not retained"))
                 continue
-            affected_coordinates.add(coordinate.coordinate_id)
+            affected_coordinates.add(coordinate.coordinate_id())
             if old.manifestation_id != new.manifestation_id:
                 dimensions.add(SourceDependencyDimension.MANIFESTATION)
             if old.extraction_profile_id != new.extraction_profile_id:
@@ -3409,7 +3353,7 @@ def assess_source_delta(account: SourceAccount, delta: SourceUnitDeltaAccount) -
                 dimensions.add(SourceDependencyDimension.SEMANTIC_METADATA)
             if correspondence.relation is UnitDeltaRelation.EQUIVALENT and set(dimensions) & _SEMANTIC_DEPENDENCY_DIMENSIONS:
                 blocked = True
-                residuals.append(_residual(SourceResidualCode.UNCLASSIFIED_DELTA, correspondence.correspondence_id, "equivalent correspondence hides a semantic commitment change"))
+                residuals.append(_residual(SourceResidualCode.UNCLASSIFIED_DELTA, correspondence.correspondence_id(), "equivalent correspondence hides a semantic commitment change"))
     if residuals and any(item.code is SourceResidualCode.UNKNOWN_EVENT_REFERENCE for item in residuals):
         blocked = True
     if blocked:
@@ -3428,7 +3372,7 @@ def assess_source_delta(account: SourceAccount, delta: SourceUnitDeltaAccount) -
         status = SourceDeltaStatus.EXACT
         recompute = SourceRecomputeClass.NONE
     return DeltaAssessment(
-        delta_account_id=delta.delta_account_id,
+        delta_account_id=delta.delta_account_id(),
         relation_status=status.value,
         changed_semantic=bool(dimensions & _SEMANTIC_DEPENDENCY_DIMENSIONS),
         residuals=tuple(residuals),
@@ -3446,7 +3390,7 @@ def assess_source_correction(account: SourceAccount, correction: SourceCorrectio
     """Assess one correction while retaining its kind/effect boundaries."""
     if not isinstance(account, SourceAccount) or not isinstance(correction, SourceCorrectionRecord):
         raise TypeError("assess_source_correction requires SourceAccount and SourceCorrectionRecord")
-    delta = account.delta_map.get(correction.delta_account_id)
+    delta = account.delta_map().get(correction.delta_account_id)
     if delta is None:
         residual = _residual(SourceResidualCode.UNKNOWN_EVENT_REFERENCE, correction.correction_event_id, "correction references unknown delta account")
         return SourceCorrectionAssessment(correction.correction_event_id, DeltaAssessment(correction.delta_account_id, SourceDeltaStatus.INVALID.value, False, (residual,), SourceDeltaStatus.INVALID, (), (), SourceRecomputeClass.BLOCKED), SourceDeltaStatus.INVALID, (), SourceRecomputeClass.BLOCKED, residuals=(residual,))
@@ -3523,11 +3467,11 @@ class SourceChange:
 
 
 def source_change_from_delta(delta: DeltaAssessment) -> SourceChange:
-    return SourceChange(delta.assessment_id, delta.affected_coordinate_ids, delta.changed_dimensions, delta.recompute_class)
+    return SourceChange(delta.assessment_id(), delta.affected_coordinate_ids, delta.changed_dimensions, delta.recompute_class)
 
 
 def source_change_from_correction(assessment: SourceCorrectionAssessment) -> SourceChange:
-    return SourceChange(assessment.assessment_id, assessment.delta.affected_coordinate_ids, assessment.changed_dimensions, assessment.recompute_class, assessment.effect_from)
+    return SourceChange(assessment.assessment_id(), assessment.delta.affected_coordinate_ids, assessment.changed_dimensions, assessment.recompute_class, assessment.effect_from)
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -3571,7 +3515,6 @@ class SourceInvalidationPlan:
             "residuals": [item.to_canonical_dict() for item in self.residuals],
         }
 
-    @property
     def plan_id(self) -> str:
         return leaf_hash("source_invalidation_plan", self.to_canonical_dict())
 
@@ -3716,7 +3659,7 @@ class SourceHistoryProductionAdapter:
             raise SourceHistoryProductionAdapterError(
                 "selection must be exactly SourceSelectionResult"
             )
-        if self.selection.policy_root != self.policy.policy_root:
+        if self.selection.policy_root != self.policy.policy_root():
             raise SourceHistoryProductionAdapterError(
                 "selection policy root does not match policy"
             )
@@ -3737,7 +3680,7 @@ class SourceHistoryProductionAdapter:
             bundle = self.historical_bundle
             if bundle is None:
                 raise AssertionError("invariant violated: bundle is not None")
-            if self.historical_check.bundle_id != bundle.bundle_id:
+            if self.historical_check.bundle_id != bundle.bundle_id():
                 raise SourceHistoryProductionAdapterError(
                     "historical_check does not belong to historical_bundle"
                 )
@@ -3773,7 +3716,7 @@ class SourceHistoryProductionAdapter:
                 raise SourceHistoryProductionAdapterError(
                     "current_selection requires current_policy"
                 )
-            if self.current_selection.policy_root != self.current_policy.policy_root:
+            if self.current_selection.policy_root != self.current_policy.policy_root():
                 raise SourceHistoryProductionAdapterError(
                     "current selection policy root does not match current policy"
                 )
@@ -3782,15 +3725,15 @@ class SourceHistoryProductionAdapter:
                     "current_selection requires a typed currentness result"
                 )
             historical_id = (
-                self.historical_bundle.bundle_id
+                self.historical_bundle.bundle_id()
                 if self.historical_bundle is not None
-                else self.selection.selection_id
+                else self.selection.selection_id()
             )
             if self.currentness.historical_selection_id != historical_id:
                 raise SourceHistoryProductionAdapterError(
                     "currentness historical id does not match selected history"
                 )
-            if self.currentness.current_selection_id != self.current_selection.selection_id:
+            if self.currentness.current_selection_id != self.current_selection.selection_id():
                 raise SourceHistoryProductionAdapterError(
                     "currentness current id does not match current selection"
                 )
@@ -3823,29 +3766,23 @@ class SourceHistoryProductionAdapter:
         object.__setattr__(self, "changes", changes)
         object.__setattr__(self, "invalidation_plans", plans)
 
-    @property
     def policy_root(self) -> str:
-        return self.policy.policy_root
+        return self.policy.policy_root()
 
-    @property
     def source_account_head(self) -> SourceAccountHead:
         """Exact head supplied by the historical selection owner."""
 
         return self.selection.source_account_head
 
-    @property
     def account_head(self) -> int:
-        return self.selection.account_head
+        return self.selection.account_head()
 
-    @property
     def availability(self) -> SourceAvailabilityStatus:
         return self.selection.availability
 
-    @property
     def historical(self) -> SourceHistoricalStatus:
-        return self.selection.historical
+        return self.selection.historical()
 
-    @property
     def current_source_account_head(self) -> SourceAccountHead | None:
         return (
             self.current_selection.source_account_head
@@ -3853,23 +3790,19 @@ class SourceHistoryProductionAdapter:
             else None
         )
 
-    @property
     def current_account_head(self) -> int | None:
         return (
-            self.current_selection.account_head
+            self.current_selection.account_head()
             if self.current_selection is not None
             else None
         )
 
-    @property
     def current_availability(self) -> SourceAvailabilityStatus | None:
         return self.current_selection.availability if self.current_selection is not None else None
 
-    @property
     def current_historical(self) -> SourceHistoricalStatus | None:
-        return self.current_selection.historical if self.current_selection is not None else None
+        return self.current_selection.historical() if self.current_selection is not None else None
 
-    @property
     def adapter_id(self) -> str:
         return leaf_hash("source_history_production_adapter", self.to_canonical_dict(include_id=False))
 
@@ -3919,7 +3852,7 @@ class SourceHistoryProductionAdapter:
             "replay_authorized": False,
         }
         if include_id:
-            body["adapter_id"] = self.adapter_id
+            body["adapter_id"] = self.adapter_id()
         return body
 
 
@@ -3960,8 +3893,8 @@ def build_source_history_production_adapter(
             raise SourceHistoryProductionAdapterError(
                 "acquisition_crosswalk must be exactly SourceAcquisitionCrosswalk or None"
             )
-        retained_record = account.record_map.get(acquisition_crosswalk.source_record_id)
-        retained_manifestation = account.manifestation_map.get(
+        retained_record = account.record_map().get(acquisition_crosswalk.source_record_id)
+        retained_manifestation = account.manifestation_map().get(
             acquisition_crosswalk.manifestation_id
         )
         if retained_record is None:
@@ -3972,7 +3905,7 @@ def build_source_history_production_adapter(
             raise SourceHistoryProductionAdapterError(
                 "acquisition crosswalk manifestation is not retained by account"
             )
-        if retained_manifestation.source_record_id != retained_record.source_record_id:
+        if retained_manifestation.source_record_id != retained_record.source_record_id():
             raise SourceHistoryProductionAdapterError(
                 "acquisition crosswalk manifestation does not close over source record"
             )
@@ -3986,7 +3919,7 @@ def build_source_history_production_adapter(
         if not verify_source_account_head(
             candidate_account,
             candidate_selection.source_account_head,
-            up_to=candidate_selection.account_head,
+            up_to=candidate_selection.account_head(),
         ):
             raise SourceHistoryProductionAdapterError(
                 f"{label} source-account head does not match account"
@@ -3996,9 +3929,9 @@ def build_source_history_production_adapter(
         # there is no later sequence at which it could belong.  Compare the
         # full account head as well so a selection from another account cannot
         # be smuggled through a prefix-only projection.
-        live_head = candidate_account.account_head
+        live_head = candidate_account.account_head()
         if (
-            candidate_selection.account_head == live_head.source_ledger_head
+            candidate_selection.account_head() == live_head.source_ledger_head
             and candidate_selection.source_account_head != live_head
         ):
             raise SourceHistoryProductionAdapterError(
@@ -4009,7 +3942,7 @@ def build_source_history_production_adapter(
         selected = select_sources(
             account,
             policy,
-            account_head=(historical_bundle.account_head if historical_bundle is not None else account_head),
+            account_head=(historical_bundle.account_head() if historical_bundle is not None else account_head),
         )
     else:
         if type(selection) is not SourceSelectionResult:
@@ -4023,7 +3956,7 @@ def build_source_history_production_adapter(
             account,
             historical_bundle,
             policy,
-            account_head=historical_bundle.account_head,
+            account_head=historical_bundle.account_head(),
         )
         if historical_bundle is not None
         else None

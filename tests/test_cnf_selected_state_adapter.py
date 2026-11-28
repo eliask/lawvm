@@ -79,13 +79,13 @@ def test_materialized_ir_adapter_feeds_existing_projector_without_replay() -> No
     )
 
     assert result.adaptation.status is CNFAdapterStatus.READY
-    assert result.adaptation.qualified
+    assert result.adaptation.qualified()
     assert len(result.adaptation.selected_state.units) == 3
     assert result.adaptation.identity_locator_consumptions[0].value == "sec_1"
     assert result.projection.status == CNFStatus.COMPLETE.value
     assert result.projection.replay_authorized is False
     assert result.projection.account.authority == "projection_only"
-    assert result.projection.projected_units[1].parent_identity == _identity("body").key
+    assert result.projection.projected_units[1].parent_identity == _identity("body").key()
 
 
 def test_identity_binding_rejects_unknown_occupancy_vocabulary() -> None:
@@ -111,7 +111,7 @@ def test_missing_identity_binding_blocks_and_preserves_every_tree_node() -> None
     )
     assert len(result.projection.dispositions) == 3
     assert result.projection.status == CNFStatus.BLOCKED.value
-    assert result.projection.cnf_root is None
+    assert result.projection.cnf_root() is None
 
 
 def test_orphan_and_duplicate_bindings_cannot_be_ignored_for_positive_cnf() -> None:
@@ -196,7 +196,7 @@ def test_explicit_owner_bindings_qualify_the_read_only_vertical() -> None:
     )
 
     assert qualification.status is CNFQualificationStatus.QUALIFIED
-    assert qualification.qualified
+    assert qualification.qualified()
     assert qualification.blockers == ()
     assert qualification.projection.projection.status == CNFStatus.COMPLETE.value
     assert qualification.replay_authorized is False
@@ -243,8 +243,8 @@ def test_real_fi_materialized_product_reports_missing_identity_owner() -> None:
     assert qualification.status is CNFQualificationStatus.BLOCKED
     assert CNFQualificationCode.MISSING_OWNER_BINDINGS in blocker_codes
     assert qualification.projection.projection.status == CNFStatus.BLOCKED.value
-    assert qualification.projection.projection.cnf_root is None
-    assert qualification.owner.lineage_event_count == len(products.migration_events)
+    assert qualification.projection.projection.cnf_root() is None
+    assert qualification.owner.lineage_event_count() == len(products.migration_events)
     assert len(qualification.owner.timeline_rows) == len(timelines)
     blocker = next(
         blocker

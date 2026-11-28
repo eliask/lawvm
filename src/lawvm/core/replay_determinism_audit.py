@@ -306,7 +306,6 @@ class LeakageCandidate:
     col_offset: int
     snippet: str
 
-    @property
     def location(self) -> str:
         """``file:line:col`` triage address."""
         return f"{self.module_path}:{self.lineno}:{self.col_offset}"

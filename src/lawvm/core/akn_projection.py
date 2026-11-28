@@ -72,7 +72,6 @@ class AknProjectionDiagnostic:
     detail: str
     blocking: bool = False
 
-    @property
     def severity(self) -> Literal["warning", "error"]:
         """Wire-level severity derived from the typed blocking disposition."""
 
@@ -128,11 +127,9 @@ class AknProjectionResult:
                 "(copy buffer aliases at the admission boundary; PY-121)"
             )
 
-    @property
     def diagnostic_count(self) -> int:
         return len(self.diagnostics)
 
-    @property
     def blocking_diagnostic_count(self) -> int:
         return sum(1 for diagnostic in self.diagnostics if diagnostic.blocking)
 
@@ -483,7 +480,7 @@ class _ProjectionContext:
                 code=diagnostic.code,
                 path=diagnostic.path,
                 blocking=str(diagnostic.blocking).lower(),
-                severity=diagnostic.severity,
+                severity=diagnostic.severity(),
             ).text = diagnostic.detail
 
     def _write_inline_diagnostics(self, act: etree._Element) -> None:
@@ -499,7 +496,7 @@ class _ProjectionContext:
         for diagnostic in self.diagnostics:
             values = (
                 f"code={_comment_value(diagnostic.code)}",
-                f"severity={diagnostic.severity}",
+                f"severity={diagnostic.severity()}",
                 f"blocking={str(diagnostic.blocking).lower()}",
                 f"path={_comment_value(diagnostic.path)}",
                 f"detail={_comment_value(diagnostic.detail)}",

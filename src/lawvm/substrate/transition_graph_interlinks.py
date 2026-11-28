@@ -215,16 +215,25 @@ class InterlinkTargetPreviewContext:
 
     source_statute_id: str
     corpus: object | None
-    preview_cache: dict[str, object] = dataclasses.field(default_factory=dict)
 
-    def clear_preview_cache(self) -> None:
-        """Drop request-scoped preview dedup entries (mutable bag, frozen shell)."""
 
-        self.preview_cache.clear()
+@dataclasses.dataclass(slots=True, eq=False, match_args=False)
+class InterlinkTargetPreviewCache:
+    """Preview read dedup for one export pass over one source statute.
+
+    The caller that owns an ``InterlinkTargetPreviewContext`` owns one instance
+    beside it and passes both to the target resolver. Clearing loses only
+    acceleration.
+    """
+
+    entry_cache: dict[str, object] = dataclasses.field(default_factory=dict)
+
+    def clear(self) -> None:
+        self.entry_cache.clear()
 
 
 InterlinkTargetResolverWithContext = Callable[
-    [LawvmInterlinkTargetRef, InterlinkTargetPreviewContext],
+    [LawvmInterlinkTargetRef, InterlinkTargetPreviewContext, InterlinkTargetPreviewCache],
     LawvmInterlinkTargetRow,
 ]
 
@@ -637,7 +646,7 @@ def place_surface_text_spans_many(
     return placements
 
 
-@dataclasses.dataclass(slots=True, match_args=False)
+@dataclasses.dataclass(slots=True, eq=False, match_args=False)
 class SurfaceTextSpanPlacer:
     """Per-export cache for rendered surface-text placement.
 
@@ -682,7 +691,7 @@ class SurfaceTextSpanPlacer:
         list["OccurrencePlacement"],
     ] = dataclasses.field(default_factory=dict)
 
-    def clear_caches(self) -> None:
+    def clear(self) -> None:
         """Drop per-export placement memos at an explicit placer lifecycle seam.
 
         The placer is constructed for one export pass over immutable rendered

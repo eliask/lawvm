@@ -176,7 +176,6 @@ class FilterConservationReport[T]:
                 "missing/duplicate counts"
             )
 
-    @property
     def is_conserved(self) -> bool:
         return self.conservation_status == "proved"
 
@@ -295,11 +294,9 @@ class FilterResult[T]:
             raise ValueError("FilterResult.pending_items must contain PendingItem records")
         object.__setattr__(self, "pending_items", pending_items)
 
-    @property
     def rejected_payloads(self) -> tuple[T, ...]:
         return tuple(rejected.item for rejected in self.rejected_items)
 
-    @property
     def pending_payloads(self) -> tuple[T, ...]:
         return tuple(pending.item for pending in self.pending_items)
 
@@ -328,8 +325,8 @@ def check_filter_result_conservation[T](
     """
     original_occurrences = tuple(input_items)
     accepted_occurrences = result.accepted_items
-    rejected_occurrences = result.rejected_payloads
-    pending_occurrences = result.pending_payloads
+    rejected_occurrences = result.rejected_payloads()
+    pending_occurrences = result.pending_payloads()
     missing_count, duplicated_or_foreign_count = _filter_lane_identity_difference(
         original_occurrences,
         accepted_occurrences,
@@ -361,7 +358,7 @@ def assert_filter_result_conservation[T](
 ) -> FilterConservationReport[T]:
     """Return the conservation proof or fail loud with concrete counts."""
     report = check_filter_result_conservation(input_items, result)
-    if not report.is_conserved:
+    if not report.is_conserved():
         raise FilterConservationError(
             "FilterResult is not a total disjoint partition of its input: "
             f"input={report.input_count}, accepted={report.accepted_count}, "
@@ -384,10 +381,10 @@ def assert_filter_conservation_report_matches_result[T](
     for that population.
     """
     if (
-        report.is_conserved
+        report.is_conserved()
         and _ordered_occurrences_match(report.accepted_occurrences, result.accepted_items)
-        and _ordered_occurrences_match(report.rejected_occurrences, result.rejected_payloads)
-        and _ordered_occurrences_match(report.pending_occurrences, result.pending_payloads)
+        and _ordered_occurrences_match(report.rejected_occurrences, result.rejected_payloads())
+        and _ordered_occurrences_match(report.pending_occurrences, result.pending_payloads())
     ):
         return
     raise FilterConservationError(

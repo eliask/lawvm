@@ -644,7 +644,6 @@ class DeltaVerificationAssessment:
             "residual_detail": self.residual_detail,
         }
 
-    @property
     def is_verified(self) -> bool:
         """Whether this assessment is the closed positive outcome."""
 
@@ -656,7 +655,7 @@ class DeltaVerificationAssessment:
         # object mutated through Python's escape hatches cannot serialize a
         # stale body as evidence.
         self.validate_integrity()
-        if self.is_verified and not _is_registered_delta_assessment(
+        if self.is_verified() and not _is_registered_delta_assessment(
             self, self._registry_fingerprint()
         ):
             raise TypeError(
@@ -974,7 +973,7 @@ class DerivationEvidenceRelation:
                 "derivation relation requires an assessment minted by its "
                 "producer seam"
             )
-        if not self.assessment.is_verified:
+        if not self.assessment.is_verified():
             raise ValueError("derivation relation requires a verified assessment")
         self.assessment.validate_integrity()
         if self.assessment_id != self.assessment.assessment_id:
@@ -1045,7 +1044,7 @@ class DerivationEvidenceRelation:
             raise TypeError(
                 "derivation relation requires an assessment minted by its producer seam"
             )
-        if not self.assessment.is_verified:
+        if not self.assessment.is_verified():
             raise ValueError("derivation relation requires a verified assessment")
         self.assessment.validate_integrity()
         if self.assessment_id != self.assessment.assessment_id:
@@ -1086,7 +1085,7 @@ class DerivationEvidenceRelation:
                 "DERIVATION_RELATION_REQUIRES_TYPED_ASSESSMENT: assessment must "
                 "be the exact DeltaVerificationAssessment carrier"
             )
-        if not assessment.is_verified:
+        if not assessment.is_verified():
             raise ValueError(
                 "DERIVATION_RELATION_REQUIRES_VERIFIED_ASSESSMENT: "
                 "a non-positive delta assessment cannot emit a relation"

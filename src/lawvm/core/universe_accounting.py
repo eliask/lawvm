@@ -162,7 +162,6 @@ class UniverseDeclaration:
             ),
         )
 
-    @property
     def declaration_id(self) -> str:
         body: dict[str, JsonValue] = {
             "subject_id": self.subject_id,
@@ -250,7 +249,6 @@ class UniverseEnumerationReceipt:
                 "rejected_regions is non-empty"
             )
 
-    @property
     def universe_identity(self) -> str:
         """Member-set identity committed under the declaration's population kind."""
         return universe_member_set_identity(
@@ -258,7 +256,6 @@ class UniverseEnumerationReceipt:
             population_kind=self.declaration.population_kind,
         )
 
-    @property
     def receipt_root(self) -> str:
         """Stable root for the whole enumeration act (declaration + members)."""
         rejected_leaves = [
@@ -269,16 +266,15 @@ class UniverseEnumerationReceipt:
             for region in self.rejected_regions
         ]
         body: dict[str, JsonValue] = {
-            "declaration_id": self.declaration.declaration_id,
+            "declaration_id": self.declaration.declaration_id(),
             "requested_population": self.requested_population,
-            "universe_identity": self.universe_identity,
+            "universe_identity": self.universe_identity(),
             "rejected_root": set_root(f"{_RECEIPT_DOMAIN}.rejected", rejected_leaves),
             "termination_status": str(self.termination_status),
             "member_count": len(self.discovered_members),
         }
         return leaf_hash(_RECEIPT_DOMAIN, body)
 
-    @property
     def supports_asserted_complete(self) -> bool:
         return self.termination_status is EnumerationTermination.COMPLETE
 
@@ -321,11 +317,10 @@ class UniverseComparison:
             _require_string_tuple("only_in_comparison", self.only_in_comparison),
         )
 
-    @property
     def comparison_root(self) -> str:
         body: dict[str, JsonValue] = {
-            "producer_receipt_root": self.producer_receipt.receipt_root,
-            "comparison_receipt_root": self.comparison_receipt.receipt_root,
+            "producer_receipt_root": self.producer_receipt.receipt_root(),
+            "comparison_receipt_root": self.comparison_receipt.receipt_root(),
             "comparison_kind": self.comparison_kind,
             "disposition": str(self.disposition),
             "only_in_producer_root": set_root(

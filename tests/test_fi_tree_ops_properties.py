@@ -1701,7 +1701,7 @@ def test_iter_tree_invariant_violations_projects_legacy_messages() -> None:
         "duplicate_label",
         "sort_order",
     }
-    assert format_invariant_path(typed[0].path) == typed[0].path_text == "body"
+    assert format_invariant_path(typed[0].path) == typed[0].path_text() == "body"
 
 
 def test_tree_invariant_violation_dict_projection_is_stable() -> None:

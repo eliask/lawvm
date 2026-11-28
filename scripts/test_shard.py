@@ -2237,10 +2237,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_isinstance_int_unguarded_ratchet.py",
         # WAVE5 P-11: shrink-only UNTYPED_COERCE int()/float()/round() curtain.
         "test_numeric_conversion_curtain_ratchet.py",
-        # Shrink-only banked @lru_cache/@cache; typed=True for intish keys.
+        # PY-320 decorator caches: hard zero outside bounded pure scalar memos.
         "test_semantic_decorator_caches_ratchet.py",
-        # PY-320 manual caches: shrink-only banked module globals; instance/
-        # local observation-first; active_selection_cache cold/warm falsifier.
+        # PY-320 manual caches: hard zero outside local memos / cache services.
         "test_manual_semantic_caches_ratchet.py",
         # Context-manager suppress/cleanup — suppress/ExitStack/truthy __exit__/
         # unowned swallow CM / finally CF+raise-replace hard zero; mechanical
@@ -2262,8 +2261,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # C-09 / TASK-320: shrink-only ownership-shaped copy/deepcopy census
         # (core+substrate); hook/adversarial probes are non-hits.
         "test_copy_deepcopy_ownership_ratchet.py",
-        # C-10 / TASK-321: hard-zero unauthorized pickle/copy lifecycle hooks;
-        # FrozenDict/FrozenList allowlist shrink-only.
+        # C-10 / TASK-321: hard-zero pickle/copy lifecycle hooks in core+substrate
+        # outside the categorical denial-only and constructor-replay shapes.
         "test_carrier_lifecycle_hooks_ratchet.py",
         # O-05 / TASK-323: ChainMap hard-zero + defaultdict/Counter retained census.
         "test_auto_insert_mappings_ratchet.py",
@@ -2282,7 +2281,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_residual_hygiene_gates.py",
         "test_successor_producer_no_generic_patch.py",
         "test_successor_residual_no_generic_patch.py",
-        "test_successor_patch_no_growth_ratchet.py",
         "test_python_capability_gates_ratchet.py",
         "test_inventory_ast_bindings.py",
         "test_semantic_effect_audit_harness.py",
@@ -3683,10 +3681,8 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     ),
     "tests/test_numeric_conversion_curtain_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_semantic_decorator_caches.py": ("core_discipline_gates",),
-    "tests/data/semantic_decorator_caches_baseline.json": ("core_discipline_gates",),
     "tests/test_semantic_decorator_caches_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_manual_semantic_caches.py": ("core_discipline_gates",),
-    "tests/data/manual_semantic_caches_baseline.json": ("core_discipline_gates",),
     "tests/test_manual_semantic_caches_ratchet.py": ("core_discipline_gates",),
     "scripts/inventory_context_manager_suppress_cleanup.py": ("core_discipline_gates",),
     "tests/data/context_manager_suppress_cleanup_baseline.json": (
@@ -3749,11 +3745,6 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/golden_semantic_state_root_pins.json": ("core_discipline_gates",),
     "tests/test_successor_producer_no_generic_patch.py": ("core_discipline_gates",),
     "tests/test_successor_residual_no_generic_patch.py": ("core_discipline_gates",),
-    "scripts/inventory_successor_patch_census.py": ("core_discipline_gates",),
-    "tests/test_successor_patch_no_growth_ratchet.py": ("core_discipline_gates",),
-    "tests/data/successor_generic_patch_no_growth_baseline.json": (
-        "core_discipline_gates",
-    ),
     "scripts/inventory_producer_closed_constructors.py": ("producer_closed_owners",),
     "tests/test_producer_closed_constructor_owner_gate.py": ("producer_closed_owners",),
     "tests/data/producer_closed_constructor_owners.json": ("producer_closed_owners",),
@@ -3762,9 +3753,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/evidence_policy.py": ("evidence_claims",),
     "src/lawvm/core/stage_reuse_admission.py": ("core_compile_projection",),
     "tests/data/frozen_carrier_replace_safe_register.json": ("core_discipline_gates",),
-    "tests/data/frozen_carrier_successor_disposition_debt_baseline.json": (
-        "core_discipline_gates",
-    ),
+    "tests/data/frozen_carrier_shape_debt_bank.json": ("core_discipline_gates",),
     "scripts/inventory_python_capability_gates.py": ("core_discipline_gates",),
     "scripts/inventory_ast_bindings.py": ("core_discipline_gates",),
     "scripts/inventory_semantic_effect_audit.py": ("core_discipline_gates",),
@@ -3816,7 +3805,6 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     ),
     "scripts/inventory_generic_semantic_patch.py": ("core_discipline_gates",),
     "tests/test_generic_semantic_patch_ratchet.py": ("core_discipline_gates",),
-    "tests/data/generic_semantic_patch_baseline.json": ("core_discipline_gates",),
     "tests/test_py121_buffer_alias_admission.py": ("core_discipline_gates",),
     "tests/data/deep_ownership_baseline.json": ("core_discipline_gates",),
     "tests/test_population_multiplicity_census.py": ("core_discipline_gates",),

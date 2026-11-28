@@ -208,7 +208,7 @@ def build_payload(
             "Do not reuse REPLACE_SAFE / NAMED_SUCCESSOR_ONLY as the successor "
             "axis. Prefer this inventory + frozen_carrier_successor_policy_register "
             "for successor classification. The legacy disposition census remains "
-            "for continuity and debt banking."
+            "for continuity and shape-debt banking."
         ),
         "reconstruction_counts": dict(sorted(recon_counts.items())),
         "successor_counts": dict(sorted(succ_counts.items())),

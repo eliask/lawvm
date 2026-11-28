@@ -299,8 +299,8 @@ def test_phase_result_summary_accessors_project_derived_kinds() -> None:
     )
     pr = PhaseResult(output=None, migration_events=(migration,), temporal_events=(temporal,))
 
-    assert pr.migration_event_kinds == ("renumber",)
-    assert pr.temporal_event_kinds == ("commence",)
-    assert pr.temporal_events_with_activation_rules == 1
-    assert pr.temporal_events_with_source == 1
-    assert pr.temporal_event_activation_rule_kinds == ("fixed_date",)
+    assert pr.migration_event_kinds() == ("renumber",)
+    assert pr.temporal_event_kinds() == ("commence",)
+    assert pr.temporal_events_with_activation_rules() == 1
+    assert pr.temporal_events_with_source() == 1
+    assert pr.temporal_event_activation_rule_kinds() == ("fixed_date",)

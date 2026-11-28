@@ -271,18 +271,18 @@ def test_clause_ids_are_unique():
 def test_deferred_and_enforced_partition_the_ledger():
     """Every clause is either enforced (live path) or a deferred finding — no third state."""
     ledger = must_trace_ledger()
-    assert len(ledger.enforced) + len(ledger.deferred) == ledger.clause_count
+    assert len(ledger.enforced()) + len(ledger.deferred()) == ledger.clause_count()
     # The deferred bucket is exactly the non-enforced kind.
-    assert all(c.mapping_kind == "deferred_with_owner" for c in ledger.deferred)
-    assert all(c.mapping_kind in ENFORCED_MAPPING_KINDS for c in ledger.enforced)
+    assert all(c.mapping_kind == "deferred_with_owner" for c in ledger.deferred())
+    assert all(c.mapping_kind in ENFORCED_MAPPING_KINDS for c in ledger.enforced())
 
 
 def test_ledger_root_is_deterministic_and_membership_sensitive():
     l1 = must_trace_ledger()
     l2 = must_trace_ledger()
-    assert l1.ledger_root == l2.ledger_root
+    assert l1.ledger_root() == l2.ledger_root()
     dropped = MustTraceLedger(clauses=MUST_CLAUSES[:-1])
-    assert dropped.ledger_root != l1.ledger_root
+    assert dropped.ledger_root() != l1.ledger_root()
 
 
 def test_ledger_is_versioned_and_scope_is_declared():

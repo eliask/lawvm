@@ -87,7 +87,7 @@ def test_apply_seam_receipt_footprint_is_the_observed_diff() -> None:
     observed = tuple(dict.fromkeys(diff_ir_paths_identity_pruned(before, inserted.new_state)))
     assert observed == ((),)
     assert inserted.write_receipt.created_paths == observed
-    assert inserted.write_receipt.declared_footprint == observed
+    assert inserted.write_receipt.declared_footprint() == observed
     assert inserted.invariant_account.receipt_totality_status == "proved"
 
     def _renumber(state: IRNode, _operation: LegalOperation) -> MaterializeResult[IRNode]:
@@ -113,7 +113,7 @@ def test_apply_seam_receipt_footprint_is_the_observed_diff() -> None:
     renumber_observed = tuple(
         dict.fromkeys(diff_ir_paths_identity_pruned(before, renumbered.new_state))
     )
-    assert renumbered.write_receipt.declared_footprint == renumber_observed
+    assert renumbered.write_receipt.declared_footprint() == renumber_observed
     assert renumbered.write_receipt.renumbered_paths == ()
     assert renumbered.write_receipt.migration_rule_ids == ("section_relabel_renumber",)
     assert renumbered.write_receipt.pre_hashes
@@ -141,9 +141,9 @@ def test_receipt_totality_rejects_a_footprint_that_is_not_the_observed_diff() ->
         receipts_expected=True,
         mode="block",
     )
-    assert mismatched.is_total is True
+    assert mismatched.is_total() is True
     assert mismatched.footprint_verified is False
-    assert mismatched.account_violated is True
+    assert mismatched.account_violated() is True
     assert mismatched.footprint_mismatch_op_ids == ("insert-2",)
     assert mismatched.findings[0].detail["arm"] == "footprint_mismatch"
 
@@ -159,7 +159,7 @@ def test_receipt_totality_rejects_a_footprint_that_is_not_the_observed_diff() ->
         receipts_expected=True,
         mode="block",
     )
-    assert matched.is_total is True
+    assert matched.is_total() is True
     assert matched.footprint_verified is True
     assert matched.footprint_mismatch_op_ids == ()
 

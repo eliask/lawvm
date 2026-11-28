@@ -573,7 +573,7 @@ def capture_fi_creation_apply_observation(
     receipt = receipts[-1] if receipts else None
     audit = audits[-1] if audits else None
     receipt_root = _receipt_root(receipt)
-    declared_paths = receipt.declared_footprint if receipt is not None else ()
+    declared_paths = receipt.declared_footprint() if receipt is not None else ()
     audit_root = _audit_root(audit)
     audit_status = audit.audit_status if audit is not None else "unobserved"
     audit_rules = audit.matched_rule_ids if audit is not None else ()
@@ -936,7 +936,7 @@ def _receipt_root(receipt: WriteReceipt | None) -> str:
                 "action": receipt.action,
                 "bound_target_path": _path_projection(receipt.bound_target_path),
                 "landed_primary_path": _path_projection(receipt.landed_primary_path),
-                "declared_footprint": [_path_projection(path) for path in receipt.declared_footprint],
+                "declared_footprint": [_path_projection(path) for path in receipt.declared_footprint()],
                 "recovery_rule_ids": list(receipt.recovery_rule_ids),
                 "migration_rule_ids": list(receipt.migration_rule_ids),
                 "pre_hashes": dict(receipt.pre_hashes),

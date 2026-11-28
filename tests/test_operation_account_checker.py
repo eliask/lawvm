@@ -143,7 +143,7 @@ def _account() -> tuple[LegalOperation, NeutralTransitionAccount]:
         outcome=applied.outcome,
         declared_footprint=DeclaredFootprint.from_operation(operation),
         observed_footprint=ObservedFootprint(
-            changed_paths=applied.write_receipt.declared_footprint,
+            changed_paths=applied.write_receipt.declared_footprint(),
             source="tree_diff",
         ),
         receipt=applied.write_receipt,
@@ -164,7 +164,7 @@ def _independent_snapshot(
         before_state_head=semantic_hash(cast(JsonValue, before.to_jsonable_dict())),
         after_state_head=semantic_hash(cast(JsonValue, after.to_jsonable_dict())),
         receipt_op_id=receipt.op_id if receipt is not None else None,
-        receipt_paths=receipt.declared_footprint if receipt is not None else (),
+        receipt_paths=receipt.declared_footprint() if receipt is not None else (),
         outcome_residuals=(),
         outcome_subtype=account.outcome.subtype,
         lineage_event_ids=account.lineage_event_ids,
@@ -437,7 +437,7 @@ def test_observation_checker_qualifies_live_apply_with_independent_audit_snapsho
             cast(JsonValue, applied.new_state.to_jsonable_dict())
         ),
         receipt_op_id=applied.write_receipt.op_id,
-        receipt_paths=applied.write_receipt.declared_footprint,
+        receipt_paths=applied.write_receipt.declared_footprint(),
         audit_status=audit.audit_status,
         outcome_residuals=applied.outcome.residuals,
         outcome_subtype=applied.outcome.subtype,
@@ -616,7 +616,7 @@ def test_live_insert_receipt_granularity_mismatch_remains_typed_blocker() -> Non
         before_state_head=semantic_hash(cast(JsonValue, before.to_jsonable_dict())),
         after_state_head=semantic_hash(cast(JsonValue, after.to_jsonable_dict())),
         receipt_op_id=receipt.op_id,
-        receipt_paths=receipt.declared_footprint,
+        receipt_paths=receipt.declared_footprint(),
         audit_status="violation",
         outcome_subtype=OperationOutcomeSubtype.LANDED,
     )

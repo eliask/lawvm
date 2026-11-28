@@ -148,10 +148,10 @@ def test_binding_does_not_perturb_the_assumption_id():
             witness_rule_id=a.witness_rule_id,
             finding_refs=a.finding_refs,
         )
-        assert rebuilt.assumption_id == a.assumption_id == binding.assumption_id
+        assert rebuilt.assumption_id() == a.assumption_id() == binding.assumption_id()
         # The canonical dict carries the assumption_id, NOT raw assumption fields
         # the hash would not see (the binding is a declaration-plane projection).
-        assert binding.to_canonical_dict()["assumption_id"] == a.assumption_id
+        assert binding.to_canonical_dict()["assumption_id"] == a.assumption_id()
 
 
 # --------------------------------------------------------------------------- #

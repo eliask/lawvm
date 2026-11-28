@@ -488,8 +488,8 @@ def _detach_timeline_frozen_write_origin(
         original_target=original_target,
         declared_destination=declared_destination,
         resolved_effective=origin.resolved_effective,
-        compile_context_root=origin.compile_context_root,
-        accepted_operation_root=origin.accepted_operation_root,
+        compile_context_root=origin.compile_context_root(),
+        accepted_operation_root=origin.accepted_operation_root(),
     )
 
 

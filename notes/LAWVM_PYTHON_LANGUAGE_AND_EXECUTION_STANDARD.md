@@ -1084,9 +1084,24 @@ A semantic cache:
 - has explicit invalidation/eviction;
 - produces cold/warm value-and-account parity.
 
-Decorator caches are forbidden in the semantic profile unless a specific pure,
-finite-domain function is entered in the exact exception register (or an
-enforcement-owned shrink-only bank that may only shrink). Each key must preserve
+A decorator cache is categorically allowed only as a bounded pure scalar memo:
+a module-level function decorated with `functools.lru_cache(maxsize=<positive
+int literal>)` where (1) there are no `*args`/`**kwargs` and every parameter is
+annotated `str`, `str | None`, `bytes`, one exact `Enum` class, `int` (then
+`typed=True` is required), or a homogeneous tuple of these, after resolving
+module-level type aliases, and every parameter default is a literal or a
+module-level constant; (2) the return annotation is one of those types,
+`re.Pattern[str]`, or a `NamedTuple`/frozen slots dataclass or tuple composed
+of them; (3) the body reads only its parameters and module-level constants,
+performs no attribute or subscript store and no `global`/`nonlocal`, and calls
+only builtins, `str`/`bytes`/`re.Pattern`/`re.Match` methods,
+`re.compile`/`re.escape`, the constructor of its return type, and same-module
+functions that themselves satisfy (3); (4) production code never calls its
+`cache_clear`/`cache_info`. `functools.cache`, `maxsize=None`, methods,
+closures, the call form `lru_cache(...)(f)` and every other decorator cache
+(also under an import alias) are forbidden; there is no register
+or bank path. Each such memo is covered by the shared cold/warm parity test.
+Each key must preserve
 every distinction on which the result depends (PY-201, PY-221), including policy, enum domain and nominal identity where relevant.
 `typed=True` distinguishes only immediate argument types: `(True,)`, `(1,)`
 and `(1.0,)`, or equal frozen records containing those species, can still
@@ -1096,6 +1111,23 @@ booleans needs no redundant tagging. Do not hash a whole tree on every hit to
 avoid designing the key. See the [Python functools documentation](https://docs.python.org/3.14/library/functools.html#functools.lru_cache).
 Corpus/source-root caches use explicit service/session scope rather than
 ambient global state.
+
+A manual cache is categorically allowed in two forms. A local memo is a
+function-local `{}`/`dict()` that is never returned, aliased, stored to an
+attribute, container or global, or captured by a closure used other than by
+direct call; it may be passed as an argument to a bare lowercase function
+name when every call that receives it or that call's result through enclosing
+expressions is also a bare lowercase function name, not a method, constructor
+or computed callee, and the result is not stored to an attribute, container
+or global (what the callee does with the argument is not checked). A cache
+service is a non-frozen `@dataclass(slots=True, eq=False)` (no `unsafe_hash`)
+or `__slots__` owner class whose `clear()` resets every cache attribute, which
+defines or assigns no `__eq__`, `__hash__` or JSON codec surface, and whose
+instances are never a frozen-dataclass field or a module-scope binding. The
+allowance covers form, not key correctness: each
+service has a cold/warm parity test and a changed-premise falsifier that the
+manual-cache curtain names. Module-global caches and caches held by frozen
+carriers have no allowance.
 
 A completed check may be reused only for the exact subject, original premises,
 checker/profile and lifetime for which it was established. A proposition-
@@ -1988,6 +2020,24 @@ These are part of the standard and are not exception entries:
   a hook that only raises `TypeError` grants no reconstruction or serialization
   capability (PY-002). Reconstructing hooks and arbitrary reducers remain
   forbidden; ordinary immutable values need no such hooks;
+- constructor-replay reducer on an immutable container: `__reduce__` /
+  `__reduce_ex__` whose body is exactly `return (OwnClass, (<projection>,))`
+  with `OwnClass` the enclosing class and the projection `self.<field>` or a
+  `dict` / `tuple` / `list` call on `self` or on `self.<field>`, or a
+  `__deepcopy__` whose body only builds `OwnClass(<args>)` from one or more
+  positional arguments, each such a projection, `deepcopy(<projection>, memo)`
+  or `{k: deepcopy(v, memo) for k, v in self.items()}` with `deepcopy` bound
+  only by `from copy import deepcopy`, registers it as `memo[id(self)]`, and
+  returns it.
+  The shape replays the public constructor and grants no codec, state, or
+  retained-pickle capability (PY-002); any other reducer remains forbidden;
+- container iteration (PY-223): the `__iter__` of a class directly subclassing
+  `collections.abc` `Mapping` / `Sequence` / `Set` / `Collection`, without
+  `yield`, whose body is exactly `return iter(<p>)`, or `<name> = <t>` then
+  `return iter(<name>)`, where `<p>` is `self.<field>` or `<t>`, `<t>` is
+  `tuple(self.<field>)` or `tuple(<n> for <target> in self.<field>)` with one
+  unfiltered generator and `<n>` a name bound by `<target>`, and `<field>` is
+  declared on that class;
 - ordinary exact field access;
 - exact type checks;
 - generic same-type patch (`dataclasses.replace` / `copy.replace` / equivalent)
@@ -1996,6 +2046,8 @@ These are part of the standard and are not exception entries:
   categorical production allowance;
 - local set/dict/list use whose semantics cannot escape and whose population is
   already conserved;
+- a bounded pure scalar memo, a local memo, or a cache service, each exactly
+  as defined in PY-320;
 - report-only performance floats outside semantic/account roots;
 - `TYPE_CHECKING` imports that do not create runtime annotation strings;
 - explicit local imports used solely to avoid optional dependency import cost

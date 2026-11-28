@@ -107,7 +107,6 @@ class CorpusSourceEntry:
             "byte_length": self.byte_length,
         }
 
-    @property
     def source_entry_id(self) -> str:
         return leaf_hash(_SOURCE_ENTRY_DOMAIN, self.to_canonical_dict())
 
@@ -147,7 +146,7 @@ class CorpusSourceEntryManifest:
             "entry_manifest_root",
             map_root(
                 _SOURCE_ENTRY_MANIFEST_DOMAIN,
-                {entry.source_key: entry.source_entry_id for entry in ordered},
+                {entry.source_key: entry.source_entry_id() for entry in ordered},
             ),
         )
         object.__setattr__(
@@ -168,7 +167,6 @@ class CorpusSourceEntryManifest:
             "entries": [entry.to_canonical_dict() for entry in self.entries],
         }
 
-    @property
     def source_entry_manifest_id(self) -> str:
         return leaf_hash(_SOURCE_ENTRY_MANIFEST_DOMAIN, self.to_canonical_dict())
 
@@ -206,15 +204,12 @@ class CorpusSnapshotIdentity:
             _required_hash("archive_container_witness_hash", self.archive_container_witness_hash),
         )
 
-    @property
     def source_entry_manifest_id(self) -> str:
-        return self.source_entry_manifest.source_entry_manifest_id
+        return self.source_entry_manifest.source_entry_manifest_id()
 
-    @property
     def source_entry_manifest_root(self) -> str:
         return self.source_entry_manifest.entry_manifest_root
 
-    @property
     def raw_witness_root(self) -> str:
         return self.source_entry_manifest.raw_witness_root
 
@@ -253,9 +248,9 @@ class CorpusSnapshotIdentity:
             "schema": self.schema,
             "corpus_id": self.corpus_id,
             "jurisdiction": self.jurisdiction,
-            "source_entry_manifest_id": self.source_entry_manifest_id,
-            "source_entry_manifest_root": self.source_entry_manifest_root,
-            "raw_witness_root": self.raw_witness_root,
+            "source_entry_manifest_id": self.source_entry_manifest_id(),
+            "source_entry_manifest_root": self.source_entry_manifest_root(),
+            "raw_witness_root": self.raw_witness_root(),
             "archive_container_witness_hash": self.archive_container_witness_hash,
             "archive_format_version": self.archive_format_version,
             "acquisition_version": self.acquisition_version,
@@ -265,7 +260,6 @@ class CorpusSnapshotIdentity:
             "selection_policy_id": self.selection_policy_id,
         }
 
-    @property
     def corpus_snapshot_id(self) -> str:
         return leaf_hash(_CORPUS_SNAPSHOT_DOMAIN, self.to_canonical_dict())
 
@@ -314,7 +308,6 @@ class ExecutionEnvironmentIdentity:
             "environment_profile_id": self.environment_profile_id,
         }
 
-    @property
     def execution_environment_id(self) -> str:
         return leaf_hash(_EXECUTION_ENVIRONMENT_DOMAIN, self.to_canonical_dict())
 
@@ -351,7 +344,6 @@ class CapabilityProfileIdentity:
             "authorizes_mutation": False,
         }
 
-    @property
     def capability_profile_identity_id(self) -> str:
         return leaf_hash(_CAPABILITY_PROFILE_DOMAIN, self.to_canonical_dict())
 
@@ -406,7 +398,6 @@ class VerificationRunIdentity:
             "verification_scope": self.verification_scope,
         }
 
-    @property
     def verification_run_id(self) -> str:
         return leaf_hash(_VERIFICATION_RUN_DOMAIN, self.to_canonical_dict())
 

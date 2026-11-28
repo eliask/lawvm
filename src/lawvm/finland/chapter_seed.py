@@ -443,9 +443,9 @@ def _op_targets_chapter(op: AmendmentOp, chapter_labels: set[str]) -> bool:
     """
     selector = op.target_selector
     focus = selector.relative_path[0]
-    if selector.major_kind == "chapter" and focus.kind == "chapter" and focus.label in chapter_labels:
+    if selector.major_kind() == "chapter" and focus.kind == "chapter" and focus.label in chapter_labels:
         return True
-    if selector.major_kind != "section":
+    if selector.major_kind() != "section":
         return False
     chapter = next(
         (segment.label for segment in selector.scope.path if segment.kind == "chapter"),

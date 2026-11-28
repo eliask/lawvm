@@ -451,7 +451,6 @@ class PrimitiveAccountObservation:
             ),
         )
 
-    @property
     def value_hash(self) -> str:
         return _json_hash(self.value, "account_observation")
 
@@ -463,7 +462,7 @@ class PrimitiveAccountObservation:
             {
                 "category": self.category,
                 "key": self.key,
-                "value_hash": self.value_hash,
+                "value_hash": self.value_hash(),
                 "source_id": self.source_id,
                 "disposition": self.disposition.value,
                 "ordinal": self.ordinal,
@@ -475,7 +474,7 @@ class PrimitiveAccountObservation:
         return AccountLeaf(
             category=self.category,
             key=self.key,
-            value_hash=self.value_hash,
+            value_hash=self.value_hash(),
             disposition=self.disposition,
             ordinal=self.ordinal,
             witness=self.witness,
@@ -1204,7 +1203,6 @@ class AuthorityPolicyQualification:
     def recompute_root(self) -> str:
         return leaf_hash(_POLICY_QUALIFICATION_DOMAIN, self._body())
 
-    @property
     def structurally_valid(self) -> bool:
         """Whether the closed shape checks passed; never an acceptance bit."""
 
@@ -1465,7 +1463,7 @@ def assess_verification(
                 detail="policy root is stale",
             )
         )
-    if not policy_qualification.structurally_valid:
+    if not policy_qualification.structurally_valid():
         residuals.append(
             PolicyAssessmentResidual(
                 code=AuthorityPolicyAssessmentIssueCode.POLICY_CONTRACT_UNQUALIFIED,
@@ -1654,7 +1652,6 @@ class AuthorityAdmissionDecision:
             },
         )
 
-    @property
     def admitted(self) -> bool:
         return self.status is AuthorityAdmissionStatus.ADMITTED
 

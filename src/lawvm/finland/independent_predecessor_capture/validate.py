@@ -1604,7 +1604,7 @@ def _validate_upstream_source_read(
             return
     try:
         SourceReadAccount(
-            request_population_id=claim.request_population_id,
+            request_population_id=claim.request_population_id(),
             terminal_disposition=terminal,
             evidence=evidence,
             residuals=tuple(residuals),

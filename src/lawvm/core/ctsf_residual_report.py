@@ -83,7 +83,6 @@ class CTSFResidualReport:
                 )
         object.__setattr__(self, "verdict", frozen)
 
-    @property
     def has_replay_bug_or_unknown(self) -> bool:
         """The Phase-3 gate predicate (defined here, NOT wired to any gate)."""
         return bool(

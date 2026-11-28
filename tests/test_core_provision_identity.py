@@ -136,7 +136,7 @@ def test_move_changes_address_assignment_not_incarnation() -> None:
     assert old_assignment.assignment_id != new_assignment.assignment_id
     assert old_assignment.incarnation.incarnation_id == new_assignment.incarnation.incarnation_id
     assert old_assignment.replay_authorized is False
-    residuals = ledger.intrinsic_identity_residuals
+    residuals = ledger.intrinsic_identity_residuals()
     assert len(residuals) == 1
     assert isinstance(residuals[0], IntrinsicIdentityResidual)
     assert residuals[0].event_id == event.event_id
@@ -176,10 +176,10 @@ def test_identity_not_computed_report_does_not_use_migration_absence_as_identity
     assert "entity_id" not in residual.to_projection()
     assert "incarnation_id" not in residual.to_projection()
     assert report.replay_authorized is False
-    assert report.sealed
+    assert report.sealed()
 
     object.__setattr__(report, "selection_disposition", SelectionDisposition.OUT_OF_SCOPE)
-    assert report.sealed is False
+    assert report.sealed() is False
 
 
 def test_identity_not_computed_keeps_occupancy_separate_from_selection() -> None:
@@ -285,7 +285,7 @@ def test_real_fi_2021_978_to_2022_526_has_no_provision_identity_owner() -> None:
     # provision entity/incarnation owner.  This witness has no migrations, so
     # migration-residual cardinality alone would incorrectly look complete.
     assert replay.identity_ledger.events == ()
-    assert replay.identity_ledger.intrinsic_identity_residuals == ()
+    assert replay.identity_ledger.intrinsic_identity_residuals() == ()
 
     target = anchored_operations[0].target
     assert isinstance(target, LegalAddress)
@@ -307,7 +307,7 @@ def test_real_fi_2021_978_to_2022_526_has_no_provision_identity_owner() -> None:
     assert report.selection_disposition is SelectionDisposition.SELECTED
     assert report.lineage_event_count == 0
     assert report.residuals[0].target_locator == target
-    assert report.sealed
+    assert report.sealed()
 
 
 def test_crosswalk_is_total_and_supports_split_and_merge() -> None:

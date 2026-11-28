@@ -1516,7 +1516,7 @@ def test_same_day_cross_source_placeholder_conflict_is_withheld() -> None:
     selection = select_active_version_ex(timelines[addr], "2025-01-01")
     assert selection.selection_status == "ambiguous_equal_rank"
     assert selection.version is None
-    assert selection.precedence_conflicts[0].source_statutes == (
+    assert selection.precedence_conflicts[0].source_statutes() == (
         "2024/1118",
         "2024/1119",
     )
@@ -1568,8 +1568,8 @@ def test_materialize_pit_records_same_source_equal_rank_selection_conflict() -> 
     assert issues[0].address == addr
     assert issues[0].source_statute == "2020/10"
     assert issues[0].blocking is True
-    assert issues[0].strict_disposition == "block"
-    assert issues[0].quirks_disposition == "record"
+    assert issues[0].strict_disposition() == "block"
+    assert issues[0].quirks_disposition() == "record"
     assert issues[0].rule_id == "timeline.equal_rank_same_source_selection_conflict"
 
 
@@ -6933,7 +6933,7 @@ def test_duplicate_child_classifier_reports_migration_collision_without_deleting
     )
 
     assert finding is not None
-    assert finding.child_address == child_address
+    assert finding.child_address() == child_address
     assert finding.classification == "migrated_native_identity_collision"
 
 
@@ -6957,7 +6957,7 @@ def test_duplicate_child_classifier_marks_source_shadow_only_with_explicit_marke
     )
 
     assert len(findings) == 1
-    assert findings[0].child_address == LegalAddress(path=(("section", "1"), ("subsection", "2")))
+    assert findings[0].child_address() == LegalAddress(path=(("section", "1"), ("subsection", "2")))
     assert findings[0].classification == "stale_publisher_or_source_shadow"
 
 
@@ -6977,7 +6977,7 @@ def test_duplicate_child_classifier_marks_explicit_temporal_overlay() -> None:
     )
 
     assert finding is not None
-    assert finding.child_address == LegalAddress(path=(("section", "1"), ("subsection", "3")))
+    assert finding.child_address() == LegalAddress(path=(("section", "1"), ("subsection", "3")))
     assert finding.classification == "valid_temporal_overlay"
 
 
@@ -6997,7 +6997,7 @@ def test_duplicate_child_finding_preserves_root_ordinals_and_facet() -> None:
     )
 
     assert finding is not None
-    assert finding.child_address == LegalAddress(
+    assert finding.child_address() == LegalAddress(
         path=(("part", "2"), ("section", "4")),
         special=FacetKind.HEADING,
         ordinals=((0, 2),),
@@ -11781,7 +11781,7 @@ def test_compile_timelines_withholds_competing_target_version_writers() -> None:
     assert all(row.disposition.value == "skipped_withheld" for row in history.operation_executions)
     withheld_ids = {
         operation.reference.operation_id
-        for operation in history.prewrite_plan.operations
+        for operation in history.prewrite_plan.operations()
         if operation.disposition == "withheld"
     }
     assert withheld_ids == {"first", "second"}
@@ -12808,8 +12808,8 @@ def test_compile_timelines_records_empty_same_day_interval_issue() -> None:
     assert len(same_day_issues) == 1
     assert same_day_issues[0].address == addr
     assert same_day_issues[0].blocking is False
-    assert same_day_issues[0].strict_disposition == "record"
-    assert same_day_issues[0].quirks_disposition == "record"
+    assert same_day_issues[0].strict_disposition() == "record"
+    assert same_day_issues[0].quirks_disposition() == "record"
     assert same_day_issues[0].rule_id == "timeline.empty_same_day_interval"
     assert [warning for warning in captured if "empty same-day temporal interval" in str(warning.message)] == []
 

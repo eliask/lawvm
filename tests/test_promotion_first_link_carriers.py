@@ -114,8 +114,8 @@ def _lane(*, detail: dict | None = None) -> SourceLaneSelectionEvidence:
 
 def _witness_record(*, text: str = "hello §1") -> SourceWitnessRecord:
     rec = _record()
-    man = _manifestation(rec.source_record_id)
-    unit = _unit(man.manifestation_id, rec.source_record_id, text=text)
+    man = _manifestation(rec.source_record_id())
+    unit = _unit(man.manifestation_id(), rec.source_record_id(), text=text)
     return SourceWitnessRecord(
         source_record=rec,
         source_unit=unit,
@@ -140,30 +140,30 @@ def test_source_witness_set_id_is_deterministic_and_recomputes() -> None:
 
 def test_source_witness_set_is_complete_only_with_records_and_no_blocking_residual() -> None:
     complete = SourceWitnessSet(records=(_witness_record(),), source_policy_fingerprint=_FINGERPRINT)
-    assert complete.is_complete is True
+    assert complete.is_complete() is True
     empty = SourceWitnessSet(records=(), source_policy_fingerprint=_FINGERPRINT)
-    assert empty.is_complete is False
+    assert empty.is_complete() is False
 
 
 def test_source_witness_record_captures_broken_parent_link_as_residual() -> None:
     rec = _record()
     other = _record(keeper="keeper_b")
-    man = _manifestation(rec.source_record_id)
+    man = _manifestation(rec.source_record_id())
     # unit points at a DIFFERENT record than its manifestation
-    unit = _unit(man.manifestation_id, other.source_record_id)
+    unit = _unit(man.manifestation_id(), other.source_record_id())
     record = SourceWitnessRecord(
         source_record=rec, source_unit=unit, manifestation=man, lane_selection=_lane()
     )
     codes = {residual.code for residual in record.residuals}
     assert "source_witness_unit_record_mismatch" in codes
     every_set = SourceWitnessSet(records=(record,), source_policy_fingerprint=_FINGERPRINT)
-    assert every_set.is_complete is False
+    assert every_set.is_complete() is False
 
 
 def test_source_witness_record_rejects_nonempty_lane_detail() -> None:
     rec = _record()
-    man = _manifestation(rec.source_record_id)
-    unit = _unit(man.manifestation_id, rec.source_record_id)
+    man = _manifestation(rec.source_record_id())
+    unit = _unit(man.manifestation_id(), rec.source_record_id())
     record = SourceWitnessRecord(
         source_record=rec,
         source_unit=unit,
@@ -179,7 +179,7 @@ def test_source_witness_set_flags_duplicate_source_unit() -> None:
         records=(record, _witness_record()), source_policy_fingerprint=_FINGERPRINT
     )
     assert any(r.code == "source_witness_duplicate_source_unit" for r in dup.all_residuals)
-    assert dup.is_complete is False
+    assert dup.is_complete() is False
 
 
 def test_source_witness_record_fields_stay_correlated_in_identity() -> None:
@@ -277,18 +277,18 @@ def test_candidate_record_materiality_equals_claim_materiality() -> None:
         elaborator_lineage_id="e",
         lowerer_lineage_id="l",
     )
-    assert record.operation_materiality_commitment == claim.operation_materiality_commitment
-    assert record.target_region_commitment == claim.target_region_commitment
+    assert record.operation_materiality_commitment == claim.operation_materiality_commitment()
+    assert record.target_region_commitment == claim.target_region_commitment()
     assert isinstance(claim, CandidateClaim)
 
 
 def test_candidate_set_is_mintable_only_when_complete_and_clean() -> None:
-    assert _candidate_set().is_mintable is True
+    assert _candidate_set().is_mintable() is True
     # A partial coverage is not mintable.
     partial = _candidate_set(
         coverage=_coverage(status="partial", missing_candidate_count=1)
     )
-    assert partial.is_mintable is False
+    assert partial.is_mintable() is False
     # A pending candidate is not mintable.
     pending = _candidate_set(
         candidates=FilterResult(
@@ -302,7 +302,7 @@ def test_candidate_set_is_mintable_only_when_complete_and_clean() -> None:
             ),
         )
     )
-    assert pending.is_mintable is False
+    assert pending.is_mintable() is False
 
 
 def test_candidate_set_conserves_rejected_lane_in_identity() -> None:
@@ -316,7 +316,7 @@ def test_candidate_set_conserves_rejected_lane_in_identity() -> None:
     )
     without = _candidate_set()
     assert with_reject.candidate_set_hash != without.candidate_set_hash
-    assert with_reject.is_mintable is False
+    assert with_reject.is_mintable() is False
 
 
 def test_candidate_set_flags_nonempty_coverage_detail() -> None:
@@ -324,7 +324,7 @@ def test_candidate_set_flags_nonempty_coverage_detail() -> None:
     assert any(
         r.code == "candidate_set_coverage_detail_not_empty" for r in tainted.all_residuals
     )
-    assert tainted.is_mintable is False
+    assert tainted.is_mintable() is False
 
 
 def test_candidate_set_flags_duplicate_accepted_candidate() -> None:
@@ -344,10 +344,10 @@ def test_source_witness_set_identity_recomputes_live_after_nested_tamper() -> No
     # sol finding 1: mutating a nested record's semantic_metadata must break the
     # set identity — recompute_id() may not trust a cached root.
     rec = _record()
-    man = _manifestation(rec.source_record_id)
+    man = _manifestation(rec.source_record_id())
     unit = SourceUnit(
-        manifestation_id=man.manifestation_id,
-        source_record_id=rec.source_record_id,
+        manifestation_id=man.manifestation_id(),
+        source_record_id=rec.source_record_id(),
         work_id="xx:act:301/2004",
         source_role=SourceRole.ENACTED,
         extraction_profile="lawvm.extract.akn_xml.v0",
@@ -375,10 +375,10 @@ def test_source_witness_record_flags_blocking_and_unknown_role_and_locator() -> 
     # sol finding 3: blocking lane, unknown role, and an unproved locator each
     # defeat the witness rather than being laundered into is_complete.
     rec = _record()
-    man = _manifestation(rec.source_record_id)
+    man = _manifestation(rec.source_record_id())
     blocking = SourceWitnessRecord(
         source_record=rec,
-        source_unit=_unit(man.manifestation_id, rec.source_record_id),
+        source_unit=_unit(man.manifestation_id(), rec.source_record_id()),
         manifestation=man,
         lane_selection=SourceLaneSelectionEvidence(
             rule_id="r",
@@ -397,8 +397,8 @@ def test_source_witness_record_flags_blocking_and_unknown_role_and_locator() -> 
     assert "source_witness_locator_relation_unverified" in codes
 
     bad_role_unit = SourceUnit(
-        manifestation_id=man.manifestation_id,
-        source_record_id=rec.source_record_id,
+        manifestation_id=man.manifestation_id(),
+        source_record_id=rec.source_record_id(),
         work_id="xx:act:301/2004",
         source_role="verified_authority",  # outside the closed SourceRole vocab
         extraction_profile="lawvm.extract.akn_xml.v0",
@@ -427,7 +427,7 @@ def test_candidate_set_coverage_must_bind_accepted_population() -> None:
     assert any(
         r.code == "candidate_set_coverage_population_mismatch" for r in wrong_pop.all_residuals
     )
-    assert wrong_pop.is_mintable is False
+    assert wrong_pop.is_mintable() is False
 
     empty = CandidateSet(
         construction_family="fi.johtolause.v0",
@@ -444,7 +444,7 @@ def test_candidate_set_coverage_must_bind_accepted_population() -> None:
         ),
         generator_fingerprint=_FINGERPRINT,
     )
-    assert empty.is_mintable is False
+    assert empty.is_mintable() is False
 
 
 def test_candidate_set_flags_cross_lane_duplicate() -> None:
@@ -461,7 +461,7 @@ def test_candidate_set_flags_cross_lane_duplicate() -> None:
     assert any(
         r.code == "candidate_set_candidate_in_multiple_lanes" for r in cross.all_residuals
     )
-    assert cross.is_mintable is False
+    assert cross.is_mintable() is False
 
     once = _candidate_set(
         candidates=FilterResult(
@@ -528,22 +528,22 @@ def test_candidate_set_honours_declared_coverage_blockers() -> None:
     assert any(
         r.code == "candidate_set_coverage_declares_blockers" for r in blockers.all_residuals
     )
-    assert blockers.is_mintable is False
+    assert blockers.is_mintable() is False
 
     not_allowed = _candidate_set(coverage=_coverage(next_promotion_allowed=False))
     assert any(
         r.code == "candidate_set_coverage_promotion_not_allowed"
         for r in not_allowed.all_residuals
     )
-    assert not_allowed.is_mintable is False
+    assert not_allowed.is_mintable() is False
 
 
 def test_source_witness_record_flags_empty_and_failed_lane() -> None:
     # sol re-review finding 3: an empty selected locator and a selected lane whose
     # attempt did not succeed both defeat the witness.
     rec = _record()
-    man = _manifestation(rec.source_record_id)
-    unit = _unit(man.manifestation_id, rec.source_record_id)
+    man = _manifestation(rec.source_record_id())
+    unit = _unit(man.manifestation_id(), rec.source_record_id())
     empty_locator = SourceWitnessRecord(
         source_record=rec,
         source_unit=unit,
@@ -587,10 +587,10 @@ def test_source_witness_successful_attempt_must_witness_manifestation_locator() 
     # elsewhere (even when the declared selected_locator matches) does not witness
     # the manifestation and must be flagged.
     rec = _record()
-    man = _manifestation(rec.source_record_id)
+    man = _manifestation(rec.source_record_id())
     record = SourceWitnessRecord(
         source_record=rec,
-        source_unit=_unit(man.manifestation_id, rec.source_record_id),
+        source_unit=_unit(man.manifestation_id(), rec.source_record_id()),
         manifestation=man,
         lane_selection=SourceLaneSelectionEvidence(
             rule_id="r",
@@ -620,10 +620,10 @@ def test_source_witness_selected_status_must_be_a_true_success() -> None:
     # sol final finding 3: a "selected_parse_failed" status starts with "selected"
     # but is a FAILURE — a prefix test would wrongly admit it.
     rec = _record()
-    man = _manifestation(rec.source_record_id)
+    man = _manifestation(rec.source_record_id())
     record = SourceWitnessRecord(
         source_record=rec,
-        source_unit=_unit(man.manifestation_id, rec.source_record_id),
+        source_unit=_unit(man.manifestation_id(), rec.source_record_id()),
         manifestation=man,
         lane_selection=SourceLaneSelectionEvidence(
             rule_id="r",
@@ -769,7 +769,7 @@ def test_factored_claim_keeps_exact_flattened_v1_bytes_and_roots() -> None:
     assert canonical_json_bytes(claim.to_canonical_dict()) == canonical_json_bytes(expected)
     assert claim.candidate_claim_id == "sha256:1b64a9d5e0e5c914d07d71cd3cfea975b720a9bc004d607c38d64f509bf03066"
     assert (
-        claim.operation_materiality_commitment
+        claim.operation_materiality_commitment()
         == "sha256:19f275f212a4322f952f848ae30105c4874ac80d75c365d683feda33a4922dbb"
     )
     assert "candidate" not in expected and "candidate_record_leaf_hash" not in expected
@@ -795,9 +795,9 @@ def test_claim_storage_uses_one_record_and_preserves_read_properties() -> None:
         "candidate_claim_id",
     }
     assert claim.target_address is record.target_address
-    assert claim.effective_time_scope is record.effective_time_scope
-    assert claim.target_region_commitment == record.target_region_commitment
-    assert claim.operation_materiality_commitment == record.operation_materiality_commitment
+    assert claim.effective_time_scope() is record.effective_time_scope
+    assert claim.target_region_commitment() == record.target_region_commitment
+    assert claim.operation_materiality_commitment() == record.operation_materiality_commitment
     with pytest.raises(TypeError, match="candidate_id"):
         CandidateClaim(
             source_witness_set_id=claim.source_witness_set_id,

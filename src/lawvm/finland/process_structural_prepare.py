@@ -92,7 +92,7 @@ class ProcessStructuralPrepareContext:
         # dropped silently — the drop is the rejected lane.
         partition = self._drop_seeded_chapter_ops(self.ops)
         self._record_chapter_seed_skip(partition)
-        ops = list(partition.accepted)
+        ops = list(partition.accepted())
         self._preseed_restructure_plan(ops)
         return ops
 
@@ -157,10 +157,10 @@ class ProcessStructuralPrepareContext:
         ``.residuals``: the dropped ops are turned back into the same elaboration
         observation replay already drains. No-op when nothing was rejected.
         """
-        if not partition.rejected:
+        if not partition.rejected():
             return
 
-        dropped_ops = [rejected.item for rejected in partition.rejected]
+        dropped_ops = [rejected.item for rejected in partition.rejected()]
         dropped_records = tuple(ChapterSeedDroppedOp.from_op(op) for op in dropped_ops)
         seeded_chapters = sorted(
             residual.scope.rsplit(":", 1)[-1] for residual in partition.residuals

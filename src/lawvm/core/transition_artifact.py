@@ -199,7 +199,6 @@ class ReplayTransitionArtifactV0:
             )
         object.__setattr__(self, "dependency_refs", dependencies)
 
-    @property
     def transition_key(self) -> str:
         """Return the exact governed transition identity used for lookup."""
 
@@ -219,7 +218,6 @@ class ReplayTransitionArtifactV0:
 
         return f"sha256:{hashlib.sha256(self.canonical_bytes()).hexdigest()}"
 
-    @property
     def complete_account_roots(self) -> tuple[str, ...]:
         """Return all governed output/evidence roots in stable plane order."""
 
@@ -739,7 +737,6 @@ class ReplayTransitionJournal:
             residuals=residuals,
         )
 
-    @property
     def complete(self) -> bool:
         """Whether every governed step is present without a typed residual."""
 
@@ -758,7 +755,7 @@ class ReplayTransitionJournal:
             "total_steps": self.total_steps,
             "entries": [entry.to_wire() for entry in self.entries],
             "residuals": [residual.to_wire() for residual in self.residuals],
-            "complete": self.complete,
+            "complete": self.complete(),
             "replay_authorized": False,
         }
 

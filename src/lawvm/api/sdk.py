@@ -943,7 +943,7 @@ def _wire_expiry_account(value: object) -> MaterializationExpiryAccountWire | No
             raise ValueError(f"expiry.row violates Core invariants: {exc}") from exc
         if core_row.row_id != row_id:
             raise ValueError("expiry.row.row_id does not match the typed row")
-        if core_row.version_discriminator != version_discriminator:
+        if core_row.version_discriminator() != version_discriminator:
             raise ValueError(
                 "expiry.row.version_discriminator does not match the typed row"
             )

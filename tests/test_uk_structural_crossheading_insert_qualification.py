@@ -127,7 +127,7 @@ def test_structural_crossheading_insert_production_observation_remains_unchecked
     operation = _operation()
     closure = close_operation(operation)
     closure_codes = {residual.code for residual in closure.residuals}
-    assert closure.is_blocked
+    assert closure.is_blocked()
     assert ClosureIssueCode.SOURCE_ANCHOR_MISSING in closure_codes
     assert ClosureIssueCode.IDENTITY_UNRESOLVED in closure_codes
 
@@ -389,7 +389,7 @@ def test_real_structural_crossheading_occurrence_records_current_stop_evidence()
             assert not [row for row in lowering_rejections if row.get("blocking")]
 
             closure = close_operation(operation)
-            assert closure.is_blocked
+            assert closure.is_blocked()
             closure_codes = {residual.code for residual in closure.residuals}
             assert ClosureIssueCode.SOURCE_ANCHOR_MISSING in closure_codes
             assert ClosureIssueCode.IDENTITY_UNRESOLVED in closure_codes

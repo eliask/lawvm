@@ -123,7 +123,7 @@ def test_uk_gate_passes_on_identical_set():
     base = load_uk_baseline()
     result = residual_set_diff_gate(base, dict(base))
     assert result.verdict == "PASS"
-    assert result.failed is False
+    assert result.failed() is False
 
 
 def test_uk_new_billable_fails():
@@ -144,7 +144,7 @@ def test_uk_typed_move_warns():
         current = {**base, "synthetic/typed": {fam: 1}}
         result = residual_set_diff_gate(current, base)
         assert result.verdict == "WARN", fam
-        assert result.failed is False
+        assert result.failed() is False
 
 
 def test_uk_baseline_round_trips(tmp_path):

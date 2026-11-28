@@ -303,10 +303,10 @@ def test_all_diagnostic_mode_emits_structured_findings_and_xml_comments() -> Non
     comments = cast(list[etree._Element], root.xpath("//comment()"))
     assert result.diagnostic_mode == "all"
     assert projection.get("diagnostics") == "all"
-    assert len(comments) == result.diagnostic_count
+    assert len(comments) == result.diagnostic_count()
     assert all("lawvm diagnostic" in (comment.text or "") for comment in comments)
     diagnostic_nodes = projection.findall(f"{{{LAWVM_AKN_NS}}}diagnostic")
-    assert len(diagnostic_nodes) == result.diagnostic_count
+    assert len(diagnostic_nodes) == result.diagnostic_count()
     assert {node.get("severity") for node in diagnostic_nodes} == {"warning", "error"}
     assert all("--" not in (comment.text or "") for comment in comments)
 

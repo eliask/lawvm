@@ -161,7 +161,7 @@ class CompiledSourceLayerRef:
             residual_root=planes.residual_root,
             finding_root=planes.finding_root,
             coverage_root=planes.coverage_root,
-            payload_digest=f"sha256:{artifact.payload_digest}",
+            payload_digest=f"sha256:{artifact.payload_digest()}",
             payload_length=len(artifact.payload),
             depends_on=tuple(depends_on),
             complete=complete,
@@ -285,7 +285,6 @@ class CompiledSourceArtifactV0:
         object.__setattr__(self, "layers", layers)
         object.__setattr__(self, "required_layer_ids", required)
 
-    @property
     def complete(self) -> bool:
         """Whether every declared required layer is complete and present."""
 

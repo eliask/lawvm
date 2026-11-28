@@ -147,7 +147,6 @@ class Provision:
             )
         return self if self.work_id else replace(self, work_id=work_id)
 
-    @property
     def derivation_text(self) -> str:
         """The full reproducible surface = header line + body, NFC-normalized.
 
@@ -157,7 +156,6 @@ class Provision:
         """
         return nfc(f"{self.header}\n{self.body}")
 
-    @property
     def title_skeleton(self) -> str:
         """Normalized ``<dotted-number> <heading-words>`` skeleton for kinship.
 
@@ -200,7 +198,7 @@ class Provision:
             "model_code_derivation_provision_value",
             {
                 "provision_ref": _provision_ref(bound_work_id, self.address),
-                "text_hash": _text_hash(self.derivation_text),
+                "text_hash": _text_hash(self.derivation_text()),
             },
         )
 
@@ -325,8 +323,8 @@ def _checked_replay_witness(
     if (
         baseline_provision.address != address
         or sibling_provision.address != address
-        or baseline_provision.derivation_text != baseline_text
-        or sibling_provision.derivation_text != sibling_text
+        or baseline_provision.derivation_text() != baseline_text
+        or sibling_provision.derivation_text() != sibling_text
     ):
         raise ValueError(
             "DERIVATION_ENDPOINT_TEXT_MISMATCH: checked replay text/address must "
@@ -691,8 +689,8 @@ def _assess_model_code_delta(
     if (
         baseline_provision.address != address
         or sibling_provision.address != address
-        or baseline_provision.derivation_text != baseline_text
-        or sibling_provision.derivation_text != sibling_text
+        or baseline_provision.derivation_text() != baseline_text
+        or sibling_provision.derivation_text() != sibling_text
     ):
         return DeltaVerificationAssessment(
             basis_ref=basis_ref,
@@ -858,8 +856,8 @@ def build_verified_derivation_relation(
     if (
         baseline_provision.address != address
         or sibling_provision.address != address
-        or baseline_provision.derivation_text != baseline_text
-        or sibling_provision.derivation_text != sibling_text
+        or baseline_provision.derivation_text() != baseline_text
+        or sibling_provision.derivation_text() != sibling_text
     ):
         raise ValueError(
             "DERIVATION_ENDPOINT_TEXT_MISMATCH: supplied delta text must equal "
@@ -1014,13 +1012,13 @@ def derive_model_code_edges(
         sibling = sibling_idx[address].bound_to_work(sibling_work_id)
 
         # Tier 1 — kinship (shared normalized title skeleton).
-        if baseline.title_skeleton == sibling.title_skeleton:
+        if baseline.title_skeleton() == sibling.title_skeleton():
             result.edges.append(
                 build_kinship_edge(
                     baseline_work_id=baseline_work_id,
                     sibling_work_id=sibling_work_id,
                     address=address,
-                    skeleton=sibling.title_skeleton,
+                    skeleton=sibling.title_skeleton(),
                     corpus_version=corpus_version,
                 )
             )
@@ -1039,8 +1037,8 @@ def derive_model_code_edges(
             result.n_incorporates_by_reference += 1
 
         # Tier 3 — verified_textual_derivation (compute delta + REPLAY).
-        baseline_text = baseline.derivation_text
-        sibling_text = sibling.derivation_text
+        baseline_text = baseline.derivation_text()
+        sibling_text = sibling.derivation_text()
         script = compute_edit_script(baseline_text, sibling_text)
         replay_error: str | None = None
         try:
@@ -1060,7 +1058,7 @@ def derive_model_code_edges(
             sibling_provision=sibling,
         )
         result.assessments.append(assessment)
-        if assessment.is_verified:
+        if assessment.is_verified():
             # A genuine verbatim adoption: replay reproduces the sibling AND the
             # sibling is SUBSTANTIALLY the baseline's bytes (a bounded delta).
             relation = DerivationEvidenceRelation.from_assessment(

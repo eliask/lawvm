@@ -213,7 +213,7 @@ def _supplement_target_view(op: AmendmentOp) -> _SupplementTargetView:
         None,
     )
     return _SupplementTargetView(
-        target_unit_kind=cast(TargetUnitKind, selector.major_kind),
+        target_unit_kind=cast(TargetUnitKind, selector.major_kind()),
         target_part=next(
             (segment.label for segment in selector.scope.path if segment.kind == "part"),
             None,

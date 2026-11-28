@@ -84,11 +84,11 @@ def test_committed_pack_passes_checker_l0_l1() -> None:
         f"violations: {[v.to_canonical_dict() for v in verdict.violations]}"
     )
     assert (
-        verdict.top_line_verdict
+        verdict.top_line_verdict()
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     ), (
         f"Checker top-line verdict is not CERTIFICATION_NOT_COMPUTED: "
-        f"{verdict.top_line_verdict.value}\n"
+        f"{verdict.top_line_verdict().value}\n"
         f"violations: {[v.to_canonical_dict() for v in verdict.violations]}"
     )
     assert "L0" in verdict.checked_levels, "L0 must be in checked_levels"

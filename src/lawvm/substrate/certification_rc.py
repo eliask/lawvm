@@ -121,7 +121,6 @@ class ResidualFactRC0:
             "origin_ref": self.origin_ref,
         }
 
-    @property
     def computed_residual_id(self) -> str:
         return leaf_hash(_FACT_DOMAIN, self.identity_body())
 
@@ -149,7 +148,6 @@ class ResidualDispositionRC0:
             "supersedes_id": self.supersedes_id,
         }
 
-    @property
     def computed_disposition_id(self) -> str:
         return leaf_hash(_DISPOSITION_DOMAIN, self.identity_body())
 
@@ -180,7 +178,6 @@ class PolicyBindingsRC0:
             "selection_profile_root": self.selection_profile_root,
         }
 
-    @property
     def policy_bindings_root(self) -> str:
         return leaf_hash(_BINDINGS_DOMAIN, self.to_canonical_dict())
 
@@ -235,7 +232,7 @@ def verify_residual_dispositions(
         )
 
     issues: list[ResidualVerificationIssueRC0] = []
-    bindings_root = decoded.bindings.policy_bindings_root
+    bindings_root = decoded.bindings.policy_bindings_root()
     if bindings_root != trust_anchor.expected_policy_bindings_root:
         issues.append(
             _issue(
@@ -301,7 +298,7 @@ def verify_residual_dispositions(
     _duplicate_issues(fact_ids, "residual_id", issues)
     _duplicate_issues(disposition_ids, "disposition_id", issues)
     for fact in decoded.facts:
-        if fact.residual_id != fact.computed_residual_id:
+        if fact.residual_id != fact.computed_residual_id():
             issues.append(
                 _issue(
                     ResidualVerificationCodeRC0.MALFORMED_ROW,
@@ -318,7 +315,7 @@ def verify_residual_dispositions(
                 )
             )
     for item in decoded.dispositions:
-        if item.disposition_id != item.computed_disposition_id:
+        if item.disposition_id != item.computed_disposition_id():
             issues.append(
                 _issue(
                     ResidualVerificationCodeRC0.MALFORMED_ROW,

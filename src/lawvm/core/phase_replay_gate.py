@@ -128,7 +128,6 @@ class PhaseLocalReplayGate:
             ) from exc
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    @property
     def missing_proofs(self) -> tuple[str, ...]:
         satisfied = frozenset(self.satisfied_proofs)
         return tuple(proof for proof in self.required_proofs if proof not in satisfied)
@@ -137,7 +136,7 @@ class PhaseLocalReplayGate:
     def effect_execution_authorization(self) -> bool:
         return (
             self.executable
-            and not self.missing_proofs
+            and not self.missing_proofs()
             and not self.blocked_proofs
             and not self.forbidden_present
         )
@@ -171,7 +170,7 @@ class PhaseLocalReplayGate:
                 reason_code="rejected_phase_replay_gate_blocked_proofs",
                 blocked_proofs=self.blocked_proofs,
             )
-        missing = self.missing_proofs
+        missing = self.missing_proofs()
         if missing:
             return PhaseReplayGateEvaluation(
                 assessment_verdict=AssessmentVerdict.UNSATISFIED,
@@ -191,7 +190,7 @@ class PhaseLocalReplayGate:
             AssessmentVerdict.SATISFIED if gate_ready else AssessmentVerdict.UNSATISFIED
         )
         blocking_proofs = (
-            self.missing_proofs
+            self.missing_proofs()
             or self.blocked_proofs
             or tuple(f"forbidden_present:{item}" for item in self.forbidden_present)
             or self.required_proofs
@@ -231,7 +230,7 @@ class PhaseLocalReplayGate:
             "authorization_rule_id": self.authorization_rule_id,
             "required_proofs": list(self.required_proofs),
             "satisfied_proofs": list(self.satisfied_proofs),
-            "missing_proofs": list(self.missing_proofs),
+            "missing_proofs": list(self.missing_proofs()),
             "blocked_proofs": list(self.blocked_proofs),
             "forbidden_present": list(self.forbidden_present),
             "candidate_operation_family": self.candidate_operation_family,

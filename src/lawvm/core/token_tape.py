@@ -139,7 +139,6 @@ class TokenTape:
             raise ValueError("TokenTape.lexemes must contain TokenLexeme objects")
         object.__setattr__(self, "lexemes", lexemes)
 
-    @property
     def lexeme_count(self) -> int:
         """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.lexemes)
@@ -239,7 +238,7 @@ class AnnotatedTokenView:
             for index in visible_indices:
                 if type(index) is not int:
                     raise ValueError("AnnotatedTokenView.visible_indices must contain integers")
-                if index < 0 or index >= self.tape.lexeme_count:
+                if index < 0 or index >= self.tape.lexeme_count():
                     raise ValueError("AnnotatedTokenView.visible_indices must reference tape lexemes")
             object.__setattr__(self, "visible_indices", visible_indices)
         object.__setattr__(
@@ -248,7 +247,6 @@ class AnnotatedTokenView:
             _required_string("AnnotatedTokenView.view_schema", self.view_schema),
         )
 
-    @property
     def index_selection(self) -> VisibleIndexSelection:
         """Selection mode stored by ``visible_indices``."""
 
@@ -265,10 +263,9 @@ class AnnotatedTokenView:
             raise ValueError("AnnotatedTokenView index selection was not normalized")
         return indices
 
-    @property
     def visible_count(self) -> int:
         """Named population size; prefer this over protocol ``len(self)``."""
-        if self.index_selection is VisibleIndexSelection.OMITTED:
+        if self.index_selection() is VisibleIndexSelection.OMITTED:
             return 0
         return len(self._explicit_indices())
 
@@ -288,13 +285,13 @@ class AnnotatedTokenView:
     ) -> tuple[tuple[TokenLexeme, ...], tuple[tuple[int, int], ...]]:
         """Return structural lexemes plus their raw tape span map."""
 
-        if self.index_selection is VisibleIndexSelection.EXPLICIT:
+        if self.index_selection() is VisibleIndexSelection.EXPLICIT:
             indices = self._explicit_indices()
             return (
                 tuple(self.tape.lexemes[index] for index in indices),
                 tuple((index, index + 1) for index in indices),
             )
-        if self.index_selection is not VisibleIndexSelection.OMITTED:
+        if self.index_selection() is not VisibleIndexSelection.OMITTED:
             raise ValueError("AnnotatedTokenView index selection was not normalized")
 
         covered = self._annotation_cover()
@@ -330,12 +327,12 @@ class AnnotatedTokenView:
         return {
             "view_schema": self.view_schema,
             "source_hash": self.tape.source_hash,
-            "visible_count": self.visible_count,
+            "visible_count": self.visible_count(),
             "structural_count": len(structural),
             "annotation_count": len(self.annotations),
             "visible_indices": (
                 []
-                if self.index_selection is VisibleIndexSelection.OMITTED
+                if self.index_selection() is VisibleIndexSelection.OMITTED
                 else list(self._explicit_indices())
             ),
             "structural_view_to_raw": [list(span) for span in view_to_raw],

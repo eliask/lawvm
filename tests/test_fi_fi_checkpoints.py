@@ -193,8 +193,8 @@ def test_checkpoint_capture_adapts_complete_inert_transition_artifact() -> None:
     assert artifact.post_state_root == (
         "sha256:" + capture.replay_after_state_root
     )
-    assert artifact.transition_key.startswith("sha256:")
-    assert artifact.complete_account_roots == (
+    assert artifact.transition_key().startswith("sha256:")
+    assert artifact.complete_account_roots() == (
         artifact.post_state_root,
         artifact.receipt_root,
         artifact.audit_root,
@@ -317,7 +317,7 @@ def test_transition_journal_joins_real_checkpoint_collector_outputs() -> None:
         artifacts=tuple(artifacts),
     )
 
-    assert journal.complete is True
+    assert journal.complete() is True
     assert journal.entries[0].amendment_id == "2007/1"
     assert journal.entries[1].amendment_id == "2007/2"
     assert journal.to_wire()["replay_authorized"] is False

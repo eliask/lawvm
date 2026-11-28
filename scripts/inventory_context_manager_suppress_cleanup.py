@@ -7,8 +7,13 @@ enforcement §4.5 shapes:
 - ``contextlib.suppress`` (hard zero)
 - ``ExitStack`` / ``AsyncExitStack`` (hard zero in semantic cone)
 - ``__exit__`` / ``__aexit__`` returns that can suppress (truthy / non-False)
-- ``@contextmanager`` that swallows after ``yield`` (owned bank: ``named_swallow``)
-- mechanical ``@contextmanager`` resource scopes (shrink-only bank)
+- ``@contextmanager`` that swallows after ``yield`` (hard zero; the sole owned
+  primitive ``named_swallow`` is recognised by exact path, qualname and shape and
+  is categorical: neither counted nor listed)
+- ``@contextmanager`` that is not a mechanical scope but does not suppress
+  (shrink-only bank); a mechanical scope (PY-401: one yield outside loops,
+  handlers only re-raise, no value returned) is categorical, neither counted
+  nor listed
 - ``finally`` control flow (return/break/continue)
 - ``finally`` raise of a new exception without cause (cleanup can replace primary)
 
@@ -22,6 +27,7 @@ import ast
 import json
 import sys
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -42,13 +48,9 @@ _EXIT_DUNDERS = frozenset({"__exit__", "__aexit__"})
 _EXIT_STACK_NAMES = frozenset({"ExitStack", "AsyncExitStack"})
 _SUPPRESS_NAMES = frozenset({"suppress"})
 
-# Shrink-only bankable kinds (mechanical scopes + sole owned suppress CM).
-BANKABLE_KINDS = frozenset(
-    {
-        "cm_contextmanager_mechanical",
-        "cm_contextmanager_suppress_owned",
-    }
-)
+# Shrink-only bankable kinds: non-suppressing @contextmanager that is not a
+# mechanical scope. Hard-zero kinds are never banked.
+BANKABLE_KINDS = frozenset({"cm_contextmanager_non_mechanical"})
 
 # Never banked — gate fails immediately.
 _HARD_ZERO_HIT_KINDS = frozenset(
@@ -65,8 +67,12 @@ _HARD_ZERO_HIT_KINDS = frozenset(
 KNOWN_KINDS = BANKABLE_KINDS | _HARD_ZERO_HIT_KINDS
 _HARD_ZERO_RESIDUAL_KINDS = frozenset({"parse_failure", "unknown_kind"})
 
-# Sole owned suppress-via-contextmanager in the semantic cone (AGENTS.md §1.10).
-_OWNED_SUPPRESS_CM_NAMES = frozenset({"named_swallow"})
+# Sole owned suppress-via-contextmanager in the semantic cone (AGENTS.md §1.10):
+# exact path + module-level qualname + required shape, never a bare name.
+_NAMED_SWALLOW_PATH = "src/lawvm/core/named_swallow.py"
+_NAMED_SWALLOW_QUALNAME = "named_swallow"
+_NESTED_SCOPE_TYPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+_LOOP_TYPES = (ast.For, ast.AsyncFor, ast.While)
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +123,7 @@ def _call_name(func: ast.expr) -> str:
     return ""
 
 
-def _is_contextmanager_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+def is_contextmanager_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     for decorator in node.decorator_list:
         if isinstance(decorator, ast.Name):
             if decorator.id in _CONTEXTMANAGER_DECORATORS:
@@ -134,24 +140,31 @@ def _is_contextmanager_function(node: ast.FunctionDef | ast.AsyncFunctionDef) ->
     return False
 
 
-def _handler_suppresses(handler: ast.ExceptHandler) -> bool:
-    """True when the handler can exit without re-raising (suppresses)."""
-    for stmt in ast.walk(handler):
-        if isinstance(stmt, ast.Raise):
-            return False
-    return True
-
-
-def _body_has_yield_excluding_nested_defs(stmts: list[ast.stmt]) -> bool:
+def _own_nodes(stmts: list[ast.stmt]) -> Iterator[ast.AST]:
+    """Yield nodes of ``stmts`` without descending into nested scopes."""
     stack: list[ast.AST] = list(stmts)
     while stack:
         node = stack.pop()
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+        if isinstance(node, _NESTED_SCOPE_TYPES):
             continue
-        if isinstance(node, (ast.Yield, ast.YieldFrom)):
-            return True
+        yield node
         stack.extend(ast.iter_child_nodes(node))
-    return False
+
+
+def _handler_suppresses(handler: ast.ExceptHandler) -> bool:
+    """True unless the handler ends in an unconditional bare ``raise``.
+
+    A conditional raise, a raise of another exception, or any ``return`` in the
+    handler can leave the handler normally or replace the primary exception.
+    """
+    last = handler.body[-1]
+    if not (isinstance(last, ast.Raise) and last.exc is None and last.cause is None):
+        return True
+    return any(isinstance(inner, ast.Return) for inner in _own_nodes(handler.body))
+
+
+def _body_has_yield_excluding_nested_defs(stmts: list[ast.stmt]) -> bool:
+    return any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in _own_nodes(stmts))
 
 
 def _contextmanager_suppresses(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -160,20 +173,94 @@ def _contextmanager_suppresses(node: ast.FunctionDef | ast.AsyncFunctionDef) -> 
     Nested helper defs (e.g. signal teardown using ``named_swallow``) are
     ignored so mechanical CMs are not false-positived.
     """
-    stack: list[ast.AST] = list(node.body)
-    while stack:
-        cur = stack.pop()
-        if isinstance(cur, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
-            continue
-        if isinstance(cur, ast.Try):
-            if _body_has_yield_excluding_nested_defs(cur.body) or _body_has_yield_excluding_nested_defs(
-                cur.orelse
-            ):
-                for handler in cur.handlers:
-                    if _handler_suppresses(handler):
-                        return True
-        stack.extend(ast.iter_child_nodes(cur))
+    for cur in _own_nodes(node.body):
+        if isinstance(cur, ast.Try) and (
+            _body_has_yield_excluding_nested_defs(cur.body)
+            or _body_has_yield_excluding_nested_defs(cur.orelse)
+        ):
+            if any(_handler_suppresses(handler) for handler in cur.handlers):
+                return True
     return False
+
+
+def is_mechanical_contextmanager(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """PY-401 categorical: a resource/lifetime scope that cannot suppress.
+
+    Exactly one ``yield`` (not ``yield from``), not in a loop; every handler
+    around it ends in an unconditional bare ``raise``; no value is returned.
+    """
+    yields = [n for n in _own_nodes(node.body) if isinstance(n, (ast.Yield, ast.YieldFrom))]
+    if len(yields) != 1 or not isinstance(yields[0], ast.Yield):
+        return False
+    in_loop = any(
+        _body_has_yield_excluding_nested_defs(loop.body + loop.orelse)
+        for loop in _own_nodes(node.body)
+        if isinstance(loop, _LOOP_TYPES)
+    )
+    if in_loop or _contextmanager_suppresses(node):
+        return False
+    return not any(
+        isinstance(inner, ast.Return) and inner.value is not None
+        for inner in _own_nodes(node.body)
+    )
+
+
+def _is_name(node: ast.AST | None, name: str) -> bool:
+    return isinstance(node, ast.Name) and node.id == name
+
+
+def owned_named_swallow_try(
+    rel_path: str,
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    *,
+    module_level: bool,
+) -> ast.Try | None:
+    """Return the ``try`` of the sole owned ``named_swallow`` primitive, else None.
+
+    Requires exact path, module-level qualname, ``@contextmanager`` and shape:
+    ``try: yield default`` / ``except _PROGRAMMING_BUG_EXCEPTIONS: raise`` /
+    ``except Exception``.
+    """
+    if (
+        rel_path != _NAMED_SWALLOW_PATH
+        or not module_level
+        or not isinstance(node, ast.FunctionDef)
+        or node.name != _NAMED_SWALLOW_QUALNAME
+        or not is_contextmanager_function(node)
+    ):
+        return None
+    body = list(node.body)
+    if (
+        body
+        and isinstance(body[0], ast.Expr)
+        and isinstance(body[0].value, ast.Constant)
+        and isinstance(body[0].value.value, str)
+    ):
+        body = body[1:]
+    if len(body) != 1 or not isinstance(body[0], ast.Try):
+        return None
+    try_node = body[0]
+    if try_node.orelse or try_node.finalbody or len(try_node.handlers) != 2:
+        return None
+    if not (
+        len(try_node.body) == 1
+        and isinstance(try_node.body[0], ast.Expr)
+        and isinstance(try_node.body[0].value, ast.Yield)
+        and _is_name(try_node.body[0].value.value, "default")
+    ):
+        return None
+    first, second = try_node.handlers
+    if not (
+        _is_name(first.type, "_PROGRAMMING_BUG_EXCEPTIONS")
+        and len(first.body) == 1
+        and isinstance(first.body[0], ast.Raise)
+        and first.body[0].exc is None
+        and first.body[0].cause is None
+    ):
+        return None
+    if not _is_name(second.type, "Exception"):
+        return None
+    return try_node
 
 
 def _exit_return_can_suppress(node: ast.Return) -> bool:
@@ -244,14 +331,16 @@ def scan_source(
                     if isinstance(stmt, ast.Return) and _exit_return_can_suppress(stmt):
                         record("cm_exit_suppress_return", node.name, stmt)
 
-            if _is_contextmanager_function(node):
-                if _contextmanager_suppresses(node):
-                    if node.name in _OWNED_SUPPRESS_CM_NAMES:
-                        record("cm_contextmanager_suppress_owned", node.name, node)
-                    else:
-                        record("cm_contextmanager_suppress_unowned", node.name, node)
-                else:
-                    record("cm_contextmanager_mechanical", node.name, node)
+            if is_contextmanager_function(node):
+                owned = owned_named_swallow_try(
+                    rel_path, node, module_level=any(node is top for top in tree.body)
+                )
+                if owned is not None:
+                    pass  # sole owned primitive: categorical, not counted
+                elif _contextmanager_suppresses(node):
+                    record("cm_contextmanager_suppress_unowned", node.name, node)
+                elif not is_mechanical_contextmanager(node):
+                    record("cm_contextmanager_non_mechanical", node.name, node)
 
         if isinstance(node, ast.Try) and node.finalbody:
             for kind, _lineno, inner in _iter_finally_control_flow(node.finalbody):
@@ -380,16 +469,11 @@ def evaluate_against_baseline(
 def _default_site_notes(hits: list[CmSuppressHit]) -> dict[str, str]:
     notes: dict[str, str] = {}
     for h in bankable_hits(hits):
-        if h.kind == "cm_contextmanager_suppress_owned":
-            notes[h.site_key] = (
-                "Owned suppress-via-@contextmanager (named_swallow): emits typed "
-                "Finding; programming bugs re-raise; sole semantic-cone swallow CM."
-            )
-        else:
-            notes[h.site_key] = (
-                "Mechanical @contextmanager resource/lifetime scope; must not "
-                "suppress exceptions or change semantic state (PY-122 / PY-401)."
-            )
+        notes[h.site_key] = (
+            "Non-suppressing @contextmanager that is not a mechanical scope "
+            "(PY-401: one yield outside loops, handlers only re-raise, no value "
+            "returned); reshape it or convert to an owned class."
+        )
     return notes
 
 

@@ -31,6 +31,7 @@ from scripts.inventory_semantic_exc_lazy_async import (
     bankable_site_keys,
     baseline_payload,
     build_exc_lazy_async_report,
+    count_named_swallow_call_sites,
     evaluate_against_baseline,
     hard_zero_hits,
     hard_zero_residuals,
@@ -58,6 +59,9 @@ class TestSemanticExcLazyAsyncScanIntegrity:
         for rel in SCAN_ROOTS:
             assert (_REPO_ROOT / rel).is_dir(), f"missing scan root {rel}"
 
+    def test_scan_roots_cover_core_and_substrate(self) -> None:
+        assert set(SCAN_ROOTS) == {"src/lawvm/core", "src/lawvm/substrate"}
+
     def test_known_kinds_partition_bankable_and_hard_zero(self) -> None:
         assert BANKABLE_KINDS | _HARD_ZERO_HIT_KINDS == KNOWN_KINDS
         assert BANKABLE_KINDS.isdisjoint(_HARD_ZERO_HIT_KINDS)
@@ -68,7 +72,6 @@ class TestSemanticExcLazyAsyncScanIntegrity:
             "exc_production_assert",
             "lazy_public_generator",
             "lazy_private_generator",
-            "lazy_contextmanager_yield",
             "lazy_return_iterator",
             "lazy_return_genexp",
             "lazy_return_map_filter",
@@ -111,7 +114,7 @@ class TestSemanticExcLazyAsyncRatchet:
     def test_gate_clear_against_baseline(self) -> None:
         assert _BASELINE_PATH.exists(), (
             f"Missing {_BASELINE_PATH}; generate with "
-            "`uv run python scripts/inventory_semantic_exc_lazy_async.py "
+            "`uv run python -m scripts.inventory_semantic_exc_lazy_async "
             "--update-baseline`."
         )
         report = cast(dict[str, Any], assert_exc_lazy_async_gate(_REPO_ROOT, baseline_path=_BASELINE_PATH))
@@ -252,7 +255,7 @@ class TestSemanticExcLazyAsyncGuardLiveness:
         )
         assert any(hit.kind == "lazy_private_generator" for hit in hits)
 
-    def test_contextmanager_yield_is_separate_kind(self) -> None:
+    def test_contextmanager_generator_is_owned_by_cm_curtain(self) -> None:
         hits, _ = scan_source(
             rel_path=_SAMPLE,
             module="lawvm.core.tree_ops",
@@ -262,8 +265,7 @@ class TestSemanticExcLazyAsyncGuardLiveness:
                 "def scope():\n    yield\n"
             ),
         )
-        assert any(hit.kind == "lazy_contextmanager_yield" for hit in hits)
-        assert not any(hit.kind == "lazy_public_generator" for hit in hits)
+        assert hits == []
 
     def test_outer_wrapping_nested_generator_is_not_itself_a_generator(self) -> None:
         hits, _ = scan_source(
@@ -473,6 +475,222 @@ class TestSemanticExcLazyAsyncGuardLiveness:
         injected_report["hits"] = injected_hits
         violations = evaluate_against_baseline(cast(dict[str, object], injected_report), cast(dict[str, object], baseline))
         assert any("NEW bankable site:" in item for item in violations)
+
+
+_NAMED_SWALLOW_PATH = "src/lawvm/core/named_swallow.py"
+_NAMED_SWALLOW_SRC = (
+    "from contextlib import contextmanager\n"
+    "@contextmanager\n"
+    "def named_swallow(*, default):\n"
+    '    """Doc."""\n'
+    "    try:\n"
+    "        yield default\n"
+    "    except _PROGRAMMING_BUG_EXCEPTIONS:\n"
+    "        raise\n"
+    "    except Exception as exc:\n"
+    "        emit(exc)\n"
+    "        return\n"
+)
+
+
+def _broad(path: str, text: str) -> list[str]:
+    hits, residual = scan_source(rel_path=path, module="m", text=text)
+    assert residual is None
+    return [h.kind for h in hits if h.kind == "exc_broad_handler"]
+
+
+class TestNamedSwallowCategorical:
+    def test_exact_primitive_is_not_counted(self) -> None:
+        assert _broad(_NAMED_SWALLOW_PATH, _NAMED_SWALLOW_SRC) == []
+
+    def test_same_function_at_another_path_is_flagged(self) -> None:
+        assert _broad("src/lawvm/core/other.py", _NAMED_SWALLOW_SRC) == ["exc_broad_handler"]
+
+    def test_nested_in_class_is_flagged(self) -> None:
+        text = "class C:\n" + "".join(
+            "    " + line + "\n" for line in _NAMED_SWALLOW_SRC.splitlines()[1:]
+        )
+        text = "from contextlib import contextmanager\n" + text
+        assert _broad(_NAMED_SWALLOW_PATH, text) == ["exc_broad_handler"]
+
+    @pytest.mark.parametrize(
+        "mutate",
+        [
+            lambda t: t.replace("yield default", "yield 1"),
+            lambda t: t.replace("@contextmanager\n", ""),
+            lambda t: t.replace("        raise\n", "        pass\n"),
+            lambda t: t.replace("_PROGRAMMING_BUG_EXCEPTIONS", "ValueError"),
+            lambda t: t.replace(
+                "        return\n", "        return\n    finally:\n        cleanup()\n"
+            ),
+            lambda t: t.replace(
+                "    except Exception as exc:", "    except KeyError:\n        pass\n    except Exception as exc:"
+            ),
+        ],
+        ids=["yield-other", "no-decorator", "first-handler-swallows", "wrong-first-type", "finally", "extra-handler"],
+    )
+    def test_changed_shape_is_flagged(self, mutate: Any) -> None:
+        mutated = mutate(_NAMED_SWALLOW_SRC)
+        assert mutated != _NAMED_SWALLOW_SRC
+        assert _broad(_NAMED_SWALLOW_PATH, mutated) == ["exc_broad_handler"]
+
+    def test_real_primitive_is_categorical(self) -> None:
+        text = (_REPO_ROOT / _NAMED_SWALLOW_PATH).read_text(encoding="utf-8")
+        assert _broad(_NAMED_SWALLOW_PATH, text) == []
+
+    def test_call_site_count_is_no_growth(self) -> None:
+        count = count_named_swallow_call_sites(_REPO_ROOT)
+        assert count == _NAMED_SWALLOW_CALL_SITES, (
+            f"named_swallow call sites: {count}, expected {_NAMED_SWALLOW_CALL_SITES}. "
+            "Growth is forbidden; after a shrink lower _NAMED_SWALLOW_CALL_SITES. "
+            "Sites become narrow handlers over time (PY-401)."
+        )
+
+
+_NAMED_SWALLOW_CALL_SITES = 6
+
+
+def _iter_returns(text: str) -> list[str]:
+    hits, residual = scan_source(rel_path=_SAMPLE, module="m", text=text)
+    assert residual is None
+    return [h.owner for h in hits if h.kind == "lazy_return_iterator"]
+
+
+class TestContainerIterCategorical:
+    def test_mapping_over_declared_field_is_not_counted(self) -> None:
+        text = (
+            "from collections.abc import Mapping\n"
+            "class M(Mapping[str, int]):\n"
+            "    _data: dict[str, int]\n"
+            "    def __iter__(self):\n"
+            "        return iter(self._data)\n"
+        )
+        assert _iter_returns(text) == []
+
+    def test_attribute_style_base_and_local_tuple_is_not_counted(self) -> None:
+        text = (
+            "import collections.abc\n"
+            "class S(collections.abc.Sequence):\n"
+            "    _items: tuple[tuple[str, int], ...]\n"
+            "    def __iter__(self):\n"
+            "        keys = tuple(k for k, _v in self._items)\n"
+            "        return iter(keys)\n"
+        )
+        assert _iter_returns(text) == []
+
+    def test_non_container_base_is_counted(self) -> None:
+        text = (
+            "class M:\n"
+            "    _data: dict[str, int]\n"
+            "    def __iter__(self):\n"
+            "        return iter(self._data)\n"
+        )
+        assert _iter_returns(text) == ["M.__iter__"]
+
+    def test_non_abc_mapping_base_is_counted(self) -> None:
+        text = (
+            "from typing import Mapping\n"
+            "class M(Mapping):\n"
+            "    _data: dict[str, int]\n"
+            "    def __iter__(self):\n"
+            "        return iter(self._data)\n"
+        )
+        assert _iter_returns(text) == ["M.__iter__"]
+
+    def test_undeclared_field_is_counted(self) -> None:
+        text = (
+            "from collections.abc import Mapping\n"
+            "class M(Mapping):\n"
+            "    def __iter__(self):\n"
+            "        return iter(self._data)\n"
+        )
+        assert _iter_returns(text) == ["M.__iter__"]
+
+    def test_iter_of_method_result_or_other_object_is_counted(self) -> None:
+        text = (
+            "from collections.abc import Mapping\n"
+            "class M(Mapping):\n"
+            "    _data: dict[str, int]\n"
+            "    def __iter__(self):\n"
+            "        return iter(self.compute())\n"
+            "class N(Mapping):\n"
+            "    _data: dict[str, int]\n"
+            "    def __iter__(self):\n"
+            "        return iter(other._data)\n"
+        )
+        assert _iter_returns(text) == ["M.__iter__", "N.__iter__"]
+
+    def test_local_not_a_tuple_of_fields_is_counted(self) -> None:
+        text = (
+            "from collections.abc import Mapping\n"
+            "class M(Mapping):\n"
+            "    _data: dict[str, int]\n"
+            "    def __iter__(self):\n"
+            "        keys = list(self._data)\n"
+            "        return iter(keys)\n"
+        )
+        assert _iter_returns(text) == ["M.__iter__"]
+
+    def test_iter_of_field_tuple_is_not_counted(self) -> None:
+        text = (
+            "from collections.abc import Sequence\n"
+            "class S(Sequence):\n"
+            "    _items: tuple[tuple[str, int], ...]\n"
+            "    def __iter__(self):\n"
+            '        """Iterate keys."""\n'
+            "        return iter(tuple(k for k, _v in self._items))\n"
+            "class T(Sequence):\n"
+            "    _items: tuple[str, ...]\n"
+            "    def __iter__(self):\n"
+            "        return iter(tuple(self._items))\n"
+        )
+        assert _iter_returns(text) == []
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "        return iter(x for x in self._data if keep(x))\n",
+            "        return iter(open(self._data))\n",
+            "        return iter(tuple(k for k, _v in self._data if k))\n",
+            "        return iter(tuple(load(k) for k in self._data))\n",
+            "        return iter(tuple(k for k in self._data for _ in self._data))\n",
+            "        return iter(tuple(self._data, extra))\n",
+            "        keys = tuple(load(k) for k in self._data)\n        return iter(keys)\n",
+            "        warm(self)\n        return iter(self._data)\n",
+            "        keys = tuple(self._data)\n        warm(keys)\n        return iter(keys)\n",
+        ],
+    )
+    def test_iter_beyond_a_field_projection_is_counted(self, body: str) -> None:
+        text = (
+            "from collections.abc import Mapping\n"
+            "class M(Mapping):\n"
+            "    _data: dict[str, int]\n"
+            "    def __iter__(self):\n" + body
+        )
+        assert _iter_returns(text) == ["M.__iter__"]
+
+    def test_other_method_name_is_counted(self) -> None:
+        text = (
+            "from collections.abc import Mapping\n"
+            "class M(Mapping):\n"
+            "    _data: dict[str, int]\n"
+            "    def keys_iter(self):\n"
+            "        return iter(self._data)\n"
+        )
+        assert _iter_returns(text) == ["M.keys_iter"]
+
+    def test_real_frozen_containers_are_categorical(self) -> None:
+        for rel, cls in (
+            ("src/lawvm/core/frozen_values.py", "FrozenDict"),
+            ("src/lawvm/core/totalization.py", "_FrozenTotalizationRows"),
+        ):
+            text = (_REPO_ROOT / rel).read_text(encoding="utf-8")
+            hits, residual = scan_source(rel_path=rel, module="m", text=text)
+            assert residual is None
+            assert f"{cls}.__iter__" not in {
+                h.owner for h in hits if h.kind == "lazy_return_iterator"
+            }
+            assert f"class {cls}(" in text
 
 
 class TestSemanticExcLazyAsyncShardOwnership:

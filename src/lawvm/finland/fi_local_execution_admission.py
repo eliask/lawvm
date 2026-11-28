@@ -301,7 +301,7 @@ class FiAdmittedTransitionMatched:
                 "admitted attempt requires one unchanged exact namespace head"
             )
         if (
-            self.head_before_checkpoint_id != expected_checkpoint.checkpoint_id
+            self.head_before_checkpoint_id != expected_checkpoint.checkpoint_id()
             or self.head_generation != expected_checkpoint.head_generation
             or self.parent_checkpoint_id
             != expected_checkpoint.parent_checkpoint_id
@@ -378,10 +378,10 @@ class FiAdmittedTransitionMatched:
             is self.verification.first_checks.core_checks
             or self.actual_checks.core_checks
             is self.verification.second_checks.core_checks
-            or self.actual_checks.core_checks.provisional_account_value
-            is self.verification.first_checks.core_checks.provisional_account_value
-            or self.actual_checks.core_checks.provisional_account_value
-            is self.verification.second_checks.core_checks.provisional_account_value
+            or self.actual_checks.core_checks.provisional_account_value()
+            is self.verification.first_checks.core_checks.provisional_account_value()
+            or self.actual_checks.core_checks.provisional_account_value()
+            is self.verification.second_checks.core_checks.provisional_account_value()
         ):
             raise ValueError(
                 "actual checked transition graph is aliased or differs from the "
@@ -512,7 +512,7 @@ class FiLocalNamespaceHeadSwapReceipt:
             )
         if (
             self.state_namespace_id != before.state_namespace_id
-            or self.before_checkpoint_id != before.checkpoint_id
+            or self.before_checkpoint_id != before.checkpoint_id()
             or type(self.before_generation) is not int
             or self.before_generation < 0
             or type(self.after_generation) is not int
@@ -531,7 +531,7 @@ class FiLocalNamespaceHeadSwapReceipt:
             before_state=candidate,
             state_namespace_id=before.state_namespace_id,
             head_generation=before.head_generation + 1,
-            parent_checkpoint_id=before.checkpoint_id,
+            parent_checkpoint_id=before.checkpoint_id(),
             work_id=before.work_id,
             branch_id=before.branch_id,
             account_version_ref=before.account_version_ref,
@@ -541,7 +541,7 @@ class FiLocalNamespaceHeadSwapReceipt:
         )
         if (
             not is_content_hash(self.after_checkpoint_id)
-            or self.after_checkpoint_id != after.checkpoint_id
+            or self.after_checkpoint_id != after.checkpoint_id()
             or self.after_state_root != after.before_state_snapshot_root
         ):
             raise ValueError(
@@ -689,7 +689,7 @@ def _fi_draft_main_fold_artifact_delta_root(
     batch = admitted.actual_result.batch_result
     if type(batch) is not FiPromotionApplyBatchClosed:
         raise TypeError("FI pilot publication requires one closed transition account")
-    account = admitted.actual_checks.core_checks.provisional_account_value
+    account = admitted.actual_checks.core_checks.provisional_account_value()
     return canonical_json_hash(
         {
             "schema": "lawvm.fi.pilot.main_fold_artifact_delta.v0",
@@ -956,7 +956,7 @@ class FiMainFoldPublicationReceipt:
         if type(batch) is not FiPromotionApplyBatchClosed:
             raise TypeError("published FI pilot transition must retain a closed batch")
         occurrence = batch.ordered_occurrences[0]
-        account = admitted.actual_checks.core_checks.provisional_account_value
+        account = admitted.actual_checks.core_checks.provisional_account_value()
         object.__setattr__(
             self,
             "publication_authorization",
@@ -1044,7 +1044,7 @@ class FiMainFoldPublicationReceipt:
         ):
             raise ValueError("publication requires one exact closed batch occurrence")
         occurrence = batch.ordered_occurrences[0]
-        account = admitted.actual_checks.core_checks.provisional_account_value
+        account = admitted.actual_checks.core_checks.provisional_account_value()
         artifacts = admitted.actual_result.artifacts
         apply_result = artifacts.apply_results[0]
         if (
@@ -1195,7 +1195,7 @@ class _FiLocalNamespaceHead:
             raise TypeError("head checkpoint must be exactly PinnedStateCheckpointV2")
         if (
             self.snapshot.recompute_root() != self.snapshot.snapshot_root
-            or self.checkpoint.recompute_id() != self.checkpoint.checkpoint_id
+            or self.checkpoint.recompute_id() != self.checkpoint.checkpoint_id()
             or self.snapshot.snapshot_root
             != self.checkpoint.before_state_snapshot_root
             or self.snapshot.node_count != self.checkpoint.node_count
@@ -1278,7 +1278,7 @@ class FiLocalNamespaceHeadOwner:
     @property
     def current_checkpoint_id(self) -> str:
         with self._lock:
-            return self._checkpoint_unlocked().checkpoint_id
+            return self._checkpoint_unlocked().checkpoint_id()
 
     @property
     def current_state_root(self) -> str:
@@ -1387,7 +1387,7 @@ def _validated_admission_promotion_dossier(
         )
     )
     if (
-        not first_link.valid
+        not first_link.valid()
         or projected.missing_carriers()
         or projected.grants_execution_permit is not False
         or projected.authorizes_mutation is not False
@@ -1453,7 +1453,7 @@ def _validated_admission_promotion_dossier(
         or decision.candidate_claim_id != claim.recompute_id()
         or decision.dry_run_proof_id != proof.recompute_id()
         or decision.policy_id != assessment.policy_id
-        or decision.authority_regime != claim.authority_regime
+        or decision.authority_regime != claim.authority_regime()
         or decision.resolution_status
         is not AdjudicationStatus.SOURCE_PROOF_SUFFICIENT
         or decision.dependency_heads != projected.dependencies
@@ -1462,7 +1462,7 @@ def _validated_admission_promotion_dossier(
         or projected.revocation_heads != context.revocation_heads
         or set(decision.residual_disposition_ids) != set(disposition_ids)
         or not projected.residuals
-        or not all(residual.is_open_blocking for residual in projected.residuals)
+        or not all(residual.is_open_blocking() for residual in projected.residuals)
         or len(projected.residual_dispositions) != len(projected.residuals)
         or projected.residual_dispositions != expected_dispositions
         or {
@@ -1498,7 +1498,7 @@ def _live_checkpoint_id_or_empty(
         head.recompute_validation()
     except (AttributeError, TypeError, ValueError):
         return ""
-    checkpoint_id = head.checkpoint.checkpoint_id
+    checkpoint_id = head.checkpoint.checkpoint_id()
     return checkpoint_id if is_content_hash(checkpoint_id) else ""
 
 
@@ -1544,11 +1544,11 @@ def _run_admitted_attempt_unlocked(
             FiLocalAdmissionRejectionCode.HEAD_MISMATCH,
             "FI pilot namespace head is stale or internally divergent",
             checkpoint_id=(
-                verification.transition_context.checkpoint.checkpoint_id
+                verification.transition_context.checkpoint.checkpoint_id()
             ),
         )
     checkpoint_before = head_before.checkpoint
-    checkpoint_before_id = checkpoint_before.checkpoint_id
+    checkpoint_before_id = checkpoint_before.checkpoint_id()
     checkpoint_before_generation = checkpoint_before.head_generation
     checkpoint_before_parent_id = checkpoint_before.parent_checkpoint_id
     expected_environment = verification.agreement.first_result.environment
@@ -1652,7 +1652,7 @@ def _run_admitted_attempt_unlocked(
             FiLocalAdmissionRejectionCode.HEAD_MISMATCH,
             "FI pilot namespace head became stale during the checked attempt",
             checkpoint_id=(
-                verification.transition_context.checkpoint.checkpoint_id
+                verification.transition_context.checkpoint.checkpoint_id()
             ),
         )
     if (
@@ -1759,7 +1759,7 @@ class _FiPreparedLocalCommit:
             raise TypeError("receipt must be the exact isolated commit terminal")
         self.receipt.recompute_validation()
         if (
-            self.next_head.checkpoint.checkpoint_id
+            self.next_head.checkpoint.checkpoint_id()
             != self.receipt.after_checkpoint_id
             or self.next_head.snapshot.snapshot_root
             != self.receipt.after_state_root
@@ -1783,8 +1783,8 @@ def _prepare_fi_draft_local_commit(
     admitted_attempt.recompute_validation()
     before = head_before.checkpoint
     if (
-        admitted_attempt.head_before_checkpoint_id != before.checkpoint_id
-        or admitted_attempt.head_after_checkpoint_id != before.checkpoint_id
+        admitted_attempt.head_before_checkpoint_id != before.checkpoint_id()
+        or admitted_attempt.head_after_checkpoint_id != before.checkpoint_id()
     ):
         raise ValueError("admitted attempt does not bind the exact owner pre-head")
     candidate = admitted_attempt.actual_result.candidate_snapshot
@@ -1794,7 +1794,7 @@ def _prepare_fi_draft_local_commit(
         snapshot=candidate,
         state_namespace_id=before.state_namespace_id,
         head_generation=before.head_generation + 1,
-        parent_checkpoint_id=before.checkpoint_id,
+        parent_checkpoint_id=before.checkpoint_id(),
         work_id=before.work_id,
         branch_id=before.branch_id,
         account_version_ref=before.account_version_ref,
@@ -1805,8 +1805,8 @@ def _prepare_fi_draft_local_commit(
     receipt = FiLocalNamespaceHeadSwapReceipt(
         admitted_attempt=admitted_attempt,
         state_namespace_id=before.state_namespace_id,
-        before_checkpoint_id=before.checkpoint_id,
-        after_checkpoint_id=after.checkpoint_id,
+        before_checkpoint_id=before.checkpoint_id(),
+        after_checkpoint_id=after.checkpoint_id(),
         before_generation=before.head_generation,
         after_generation=after.head_generation,
         post_parent_checkpoint_id=after.parent_checkpoint_id,

@@ -1,7 +1,6 @@
 """Lineage and lightweight query helpers for timeline consumers."""
 
 from dataclasses import dataclass, replace as dc_replace
-from functools import lru_cache
 from typing import Protocol
 from collections.abc import Callable, Iterable, Mapping
 
@@ -70,6 +69,11 @@ class _PrefixMigrationEventSignature:
 
 
 PrefixMigrationEventSignature = _PrefixMigrationEventSignature
+# Caller-owned memo of wave plans for one rekey/ledger computation.  The plan
+# is a pure function of the full key (signatures, as_of_date, not_before).
+PrefixMigrationWavePlanMemo = dict[
+    tuple[tuple[PrefixMigrationEventSignature, ...], str, str], _PrefixMigrationWavePlan
+]
 
 
 def _migration_event_signature(event: MigrationEvent) -> _PrefixMigrationEventSignature:
@@ -97,20 +101,6 @@ def prefix_migration_event_signatures(
     return tuple(_migration_event_signature(event) for event in migration_events)
 
 
-def _prefix_migration_wave_plan(
-    migration_events: tuple[MigrationEvent, ...],
-    *,
-    as_of_date: str,
-    not_before: str,
-) -> _PrefixMigrationWavePlan:
-    return _prefix_migration_wave_plan_from_signature(
-        tuple(_migration_event_signature(event) for event in migration_events),
-        as_of_date,
-        not_before,
-    )
-
-
-@lru_cache(maxsize=16)
 def _prefix_migration_wave_plan_from_signature(
     events_signature: tuple[PrefixMigrationEventSignature, ...],
     as_of_date: str,
@@ -1209,8 +1199,14 @@ def current_address_with_prefix_migrations_from_event_signatures(
     as_of_date: str = "",
     not_before: str = "",
     normalize_address_fn: Callable[[LegalAddress], LegalAddress] | None = None,
+    wave_plans: PrefixMigrationWavePlanMemo | None = None,
 ) -> LegalAddress:
-    """Follow prefix migrations using precomputed event signatures."""
+    """Follow prefix migrations using precomputed event signatures.
+
+    ``wave_plans`` is an optional memo owned by one rekey pass; without it the
+    plan is built fresh. The Finnish migration ledger passes none and
+    recomputes per distinct address query (measured negligible).
+    """
     normalize = normalize_address_fn or (lambda address: address)
     current = normalize(original_address)
     visited: set[LegalAddress] = {current}
@@ -1259,11 +1255,12 @@ def current_address_with_prefix_migrations_from_event_signatures(
         address_chain.append(next_addr)
         return True
 
-    wave_plan = _prefix_migration_wave_plan_from_signature(
-        migration_event_signatures,
-        as_of_date=as_of_date,
-        not_before=not_before,
-    )
+    plan_key = (migration_event_signatures, as_of_date, not_before)
+    wave_plan = wave_plans.get(plan_key) if wave_plans is not None else None
+    if wave_plan is None:
+        wave_plan = _prefix_migration_wave_plan_from_signature(*plan_key)
+        if wave_plans is not None:
+            wave_plans[plan_key] = wave_plan
 
     for wave in wave_plan.waves:
         wave_start = normalize(current)
@@ -1828,7 +1825,13 @@ def rekey_timelines_with_migration_events(
     as_of_date: str,
     current_address_with_prefix_migrations_fn: Callable[[LegalAddress, tuple[MigrationEvent, ...], str], LegalAddress],
     current_address_with_prefix_migration_signatures_fn: Callable[
-        [LegalAddress, tuple[PrefixMigrationEventSignature, ...], str, str],
+        [
+            LegalAddress,
+            tuple[PrefixMigrationEventSignature, ...],
+            str,
+            str,
+            PrefixMigrationWavePlanMemo,
+        ],
         LegalAddress,
     ]
     | None = None,
@@ -1988,6 +1991,7 @@ def rekey_timelines_with_migration_events(
 
     renumber_events_by_effective: dict[str, tuple[MigrationEvent, ...]] = {}
     renumber_events_before_effective: dict[str, tuple[MigrationEvent, ...]] = {}
+    wave_plan_cache: PrefixMigrationWavePlanMemo = {}
     native_boundary_signatures: dict[str, tuple[PrefixMigrationEventSignature, ...]] = {}
     native_boundary_events: dict[str, tuple[MigrationEvent, ...]] = {}
 
@@ -2054,6 +2058,7 @@ def rekey_timelines_with_migration_events(
                 event_signatures,
                 as_of_date,
                 not_before,
+                wave_plan_cache,
             )
         return current_address_with_prefix_migrations_fn(address, events, as_of_date)
 

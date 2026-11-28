@@ -816,7 +816,7 @@ def uk_effects_summary_counts(
                 manual_compile_rule_id=summary.manual_compile_rule_id,
                 owner_phase=owner_phase_key,
             )
-            if not authorization.assessment_satisfied:
+            if not authorization.assessment_satisfied():
                 manual_frontier_work_item_family_counts[manual_rule_key] = (
                     manual_frontier_work_item_family_counts.get(manual_rule_key, 0) + 1
                 )

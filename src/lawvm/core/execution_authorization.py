@@ -212,7 +212,6 @@ class ExecutionAuthorization:
         if issues:
             raise ValueError("; ".join(issues))
 
-    @property
     def assessment_satisfied(self) -> bool:
         """True when the assessment verdict is ``SATISFIED`` (prerequisite only)."""
         return self.assessment_verdict is AssessmentVerdict.SATISFIED

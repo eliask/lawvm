@@ -5271,8 +5271,8 @@ def test_replay_xml_surfaces_migration_events_for_renumbered_statute() -> None:
 
     assert replay.migration_events
     assert any(event.kind == "renumber" for event in replay.migration_events)
-    assert replay.identity_ledger.event_count == len(replay.migration_events)
-    intrinsic_residuals = replay.identity_ledger.intrinsic_identity_residuals
+    assert replay.identity_ledger.event_count() == len(replay.migration_events)
+    intrinsic_residuals = replay.identity_ledger.intrinsic_identity_residuals()
     assert len(intrinsic_residuals) == len(replay.migration_events)
     assert all(
         residual.reason_code == "identity.intrinsic_provision_id_unbound"
@@ -7584,7 +7584,7 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
     assert source_stage.coverage.violation == 0
     assert source_stage.coverage.is_partition()
     assert source_stage.residuals == ()
-    assert source_stage.authority.is_neutral
+    assert source_stage.authority.is_neutral()
     assert not any(finding.blocking for finding in source_stage.findings)
     stage_ops = tuple(source_stage.value)
     stage_los: list[LegalOperation] = []
@@ -7613,7 +7613,7 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
     assert len(source_group_binding_results) == 1
     source_group_result = source_group_binding_results[0]
     assert not source_group_result.residuals
-    assert source_group_result.authority.is_neutral
+    assert source_group_result.authority.is_neutral()
     assert len(source_group_result.value) == 1
     source_group_binding_obj = source_group_result.value[0]
     source_group_findings = [
@@ -7783,7 +7783,7 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
         tuple(producer_stages)
     )
     assert replay.products.canonical_op_stage is not None
-    assert replay.products.canonical_op_stage.authority.is_neutral
+    assert replay.products.canonical_op_stage.authority.is_neutral()
     assert tuple(lo.group_id for lo in stage_los) == (None, None)
 
 
@@ -10299,7 +10299,7 @@ def test_build_replay_products_carries_migration_events() -> None:
     )
 
     assert products.migration_events == (migration_event,)
-    assert products.identity_ledger.event_count == 1
+    assert products.identity_ledger.event_count() == 1
     resolved = products.identity_ledger.current_address(
         LegalAddress(path=(("section", "1"),)),
         as_of_date="2021-01-01",
@@ -12572,13 +12572,13 @@ def test_structural_stage_carrier_is_populated_and_clean_on_green_corpus(
     assert stage.coverage.unit == "paths"
     assert stage.coverage.owned > 0, "the replay landed writes with a declared footprint"
     assert stage.coverage.is_partition()
-    assert stage.coverage.is_clean
+    assert stage.coverage.is_clean()
     assert stage.coverage.violation == 0
     # No blocking residuals: every container write explains its boundary.
     assert stage.residuals == ()
-    assert not stage.has_blocking_residual
+    assert not stage.has_blocking_residual()
     # Authority is the neutral firewall surface (authorization rides #7).
-    assert stage.authority.is_neutral
+    assert stage.authority.is_neutral()
 
 
 def test_aggregate_structural_stage_surfaces_unexplained_divergence() -> None:
@@ -12622,19 +12622,19 @@ def test_aggregate_structural_stage_surfaces_unexplained_divergence() -> None:
     assert stage.coverage.owned == 2
     assert stage.coverage.violation == 1
     assert stage.coverage.is_partition()
-    assert not stage.coverage.is_clean
+    assert not stage.coverage.is_clean()
     assert len(stage.residuals) == 1
     residual = stage.residuals[0]
     assert residual.kind == "unowned_violation"
     assert residual.blocking is True
-    assert stage.has_blocking_residual
+    assert stage.has_blocking_residual()
 
     # Empty receipts → trivially clean, empty account.
     empty = aggregate_structural_stage(materialized_ir=materialized_ir, write_receipts=())
     assert empty.coverage.owned == 0
     assert empty.coverage.violation == 0
     assert empty.residuals == ()
-    assert empty.coverage.is_clean
+    assert empty.coverage.is_clean()
 
     # A bound=None op-level receipt (no resolver binding) has no bound→landed
     # divergence to account: its footprint is owned, it emits NO residual (the
@@ -12651,7 +12651,7 @@ def test_aggregate_structural_stage_surfaces_unexplained_divergence() -> None:
     assert none_stage.coverage.owned == 1
     assert none_stage.coverage.violation == 0
     assert none_stage.residuals == ()
-    assert none_stage.coverage.is_clean
+    assert none_stage.coverage.is_clean()
 
 
 def test_replay_xml_2008_1005_preserves_explicit_item_insertions_during_snapshot_prune() -> None:

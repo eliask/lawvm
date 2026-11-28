@@ -134,7 +134,7 @@ def test_amendment_op_stores_selector_and_projects_exact_legacy_record(
 def test_major_kind_matches_unit_kind(rec: AmendmentOpV1Record) -> None:
     """TARGET-03: selector.major_kind equals the legacy target_unit_kind."""
     selector = TargetSelectorCodecV1.from_legacy(rec)
-    assert selector.major_kind == rec.target_unit_kind
+    assert selector.major_kind() == rec.target_unit_kind
 
 
 def test_otsikko_vs_otsikko_edella_distinct_round_trip() -> None:
@@ -266,7 +266,7 @@ def test_part_with_redundant_target_part_round_trips() -> None:
     """
     rec = _rec(target_unit_kind="part", target_section="III", target_part="III")
     selector = TargetSelectorCodecV1.from_legacy(rec)
-    assert selector.major_kind == "part"
+    assert selector.major_kind() == "part"
     assert TargetSelectorCodecV1.to_legacy(selector) == rec
     # The redundant scope must not duplicate in the resolved address.
     address = selector.to_legal_address_if_complete()

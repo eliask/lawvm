@@ -62,7 +62,7 @@ class UKEffectAccounting:
 
     @property
     def emitted_op_count(self) -> int:
-        return self.ledger.emitted_op_total
+        return self.ledger.emitted_op_total()
 
     def disposition_counts(self) -> dict[str, int]:
         return self.ledger.disposition_counts()

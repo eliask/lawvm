@@ -82,7 +82,7 @@ def test_parallel_claim_composes_and_forbids_single_root() -> None:
         parallel_residual_account="sha256:res",
     )
     assert composition.schema == PARALLEL_CLAIM_SCHEMA
-    assert len(composition.components) == 5
-    assert composition.has_multilingual_state_root is False, (
+    assert len(composition.components()) == 5
+    assert composition.has_multilingual_state_root() is False, (
         "the parallel claim never pretends there is one multilingual state root"
     )

@@ -27,7 +27,7 @@ def test_replay_state_indexed_snapshot_is_lazy_and_reused() -> None:
     address = LegalAddress(path=(("chapter", "1"), ("section", "2")))
     lookup = state.indexed_lookup(address)
     assert lookup.status == "unique"
-    assert lookup.entry.node is resolve(state.ir, address.path)
+    assert lookup.entry().node is resolve(state.ir, address.path)
 
 
 def test_replay_state_new_ir_invalidates_indexed_snapshot() -> None:
@@ -48,7 +48,7 @@ def test_replay_state_new_ir_invalidates_indexed_snapshot() -> None:
     assert next_state.indexed_snapshot is not old_snapshot
     assert next_state.indexed_lookup(
         LegalAddress(path=(("chapter", "1"), ("section", "2")))
-    ).entry.node.text == "new"
+    ).entry().node.text == "new"
 
 
 def test_replay_state_noop_root_preserves_indexed_snapshot() -> None:

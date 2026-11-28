@@ -358,7 +358,6 @@ class WriteReceipt:
         object.__setattr__(self, "pre_hashes", freeze_mapping(pre_hashes))
         object.__setattr__(self, "post_hashes", freeze_mapping(post_hashes))
 
-    @property
     def declared_footprint(self) -> TreePaths:
         """Union of every path this receipt declares as touched."""
         renumber_legs: list[TreePath] = []
@@ -379,7 +378,6 @@ class WriteReceipt:
             )
         )
 
-    @property
     def named_rule_ids(self) -> tuple[str, ...]:
         return (
             *self.recovery_rule_ids,
@@ -387,7 +385,6 @@ class WriteReceipt:
             *self.fallback_rule_ids,
         )
 
-    @property
     def divergence_explained(self) -> bool:
         """True when the typed bound→landed relation is replay-authorized.
 
@@ -403,4 +400,4 @@ class WriteReceipt:
             }
         if self.bound_target_path == self.landed_primary_path:
             return True
-        return bool(self.named_rule_ids)
+        return bool(self.named_rule_ids())

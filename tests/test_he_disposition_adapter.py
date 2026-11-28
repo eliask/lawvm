@@ -4,7 +4,7 @@ Two layers:
 
 * the jurisdiction-neutral account + emitter (:mod:`lawvm.core.assessment_bundle`), driven with
   an INJECTED resolver so every classification path (matched / source-only / reference-only /
-  kind-mismatch / duplicate / mid-enumeration exception) and every wire-shape invariant is
+  kind-mismatch / duplicate / propagated resolver defect) and every wire-shape invariant is
   exercised hermetically;
 * the FI adapter (:mod:`lawvm.finland.he_disposition_adapter`) driven on a SYNTHETIC modern-HE
   AKN reference + a matching PDF reading, proving the REAL two-independent-paths promotion mints
@@ -125,7 +125,7 @@ class TestUniverseAccount:
         )
         # matched(5) + source_only(9) + reference_only(11) = 3 units, each exactly one disposition.
         assert len(acc.units) == 3
-        assert sum(acc.lawvm_census.values()) == len(acc.units)
+        assert sum(acc.lawvm_census().values()) == len(acc.units)
         classifications = {u.unit_id: u.classification for u in acc.units}
         assert classifications["unit:5"] == "matched"
         assert classifications["unit:9"] == "source_only"
@@ -180,7 +180,7 @@ class TestUniverseAccount:
         ref_only = next(u for u in acc.units if u.classification == "reference_only")
         assert ref_only.unit_id == "unit:5"
         assert len(acc.units) == 3
-        assert sum(acc.lawvm_census.values()) == len(acc.units)
+        assert sum(acc.lawvm_census().values()) == len(acc.units)
 
     def test_within_side_contradiction_gives_no_representative(self) -> None:
         source = [
@@ -210,23 +210,18 @@ class TestUniverseAccount:
         assert isinstance(unit.disposition, Unresolved)
         assert unit.disposition.reason is UnresolvedReason.WITNESS_DISAGREEMENT
 
-    def test_resolver_exception_becomes_census_incomplete_without_dropping_the_unit(self) -> None:
+    @pytest.mark.parametrize("exc_type", [TypeError, RuntimeError])
+    def test_resolver_exception_propagates_out_of_the_account(self, exc_type: type[Exception]) -> None:
+        # Resolvers are total; a raise is a defect, never minted into a census disposition.
         def boom(_s: Occurrence, _r: Occurrence) -> MatchedOutcome:
-            raise RuntimeError("resolver blew up mid-enumeration")
+            raise exc_type("resolver defect")
 
-        source = [_occ("source", "s0", "5", "replace", _BODY5), _occ("source", "s1", "9", "insert", "b")]
-        reference = [_occ("reference", "r0", "5", "replace", _BODY5), _occ("reference", "r1", "9", "insert", "b")]
-        acc = assess_universe(
-            source, reference, resolve_matched=boom, source_lowering_id="s", reference_lowering_id="r"
-        )
-        # Both matched cells raised, yet the universe stays TOTAL: 2 typed CENSUS_INCOMPLETE units.
-        assert len(acc.units) == 2
-        assert sum(acc.lawvm_census.values()) == 2
-        assert all(
-            isinstance(u.disposition, Unresolved)
-            and u.disposition.reason is UnresolvedReason.CENSUS_INCOMPLETE
-            for u in acc.units
-        )
+        source = [_occ("source", "s0", "5", "replace", _BODY5)]
+        reference = [_occ("reference", "r0", "5", "replace", _BODY5)]
+        with pytest.raises(exc_type, match="resolver defect"):
+            assess_universe(
+                source, reference, resolve_matched=boom, source_lowering_id="s", reference_lowering_id="r"
+            )
 
 
 # --------------------------------------------------------------------------- #
@@ -288,7 +283,7 @@ class TestOperationLocusKeyDePoisons137:
         assert f"unit:{operation_locus_key('insert', ref)}" in unit_ids
         assert operation_locus_key("insert", ref) != operation_locus_key("replace", ref)
         # Completeness invariant preserved: every occurrence still yields a unit (2 pairs -> 2 units).
-        assert sum(acc.lawvm_census.values()) == len(acc.units) == 2
+        assert sum(acc.lawvm_census().values()) == len(acc.units) == 2
 
     def test_same_locus_different_action_still_within_source_contradiction(self) -> None:
         # A GENUINE contradiction — a replace AND a repeal of the EXACT same subsection (both are
@@ -355,7 +350,7 @@ class TestOperationLocusKeyDePoisons137:
             in (UnresolvedReason.WITHIN_SOURCE_CONTRADICTION, UnresolvedReason.OWNERSHIP_CONFLICT)
             for u in acc.units
         )
-        assert sum(acc.lawvm_census.values()) == len(acc.units) == 2
+        assert sum(acc.lawvm_census().values()) == len(acc.units) == 2
 
 
 # --------------------------------------------------------------------------- #
@@ -565,6 +560,49 @@ class TestAdapterEndToEnd:
         assert "operation_claims" not in report.bundle
         assert "claims" not in report.bundle
 
+    @pytest.mark.parametrize("exc_type", [TypeError, RuntimeError])
+    def test_promotion_defect_propagates_through_the_production_entrypoint(
+        self, exc_type: type[Exception], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The matched cell reaches the real resolver; a raise there is a defect that escapes
+        # assess_he_operations rather than becoming a census_incomplete unit.
+        import lawvm.finland.he_disposition_adapter as adapter
+
+        def boom(*_args: object, **_kwargs: object) -> object:
+            raise exc_type("promotion defect")
+
+        monkeypatch.setattr(adapter, "independent_promotion", boom)
+        xml = _modern_xml(_REPLACE_CLAUSE, bodies={"5": f"5 {_SEC} {_BODY5}"})
+        reading = (
+            f"Eduskunnan paatoksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} seuraavasti:\n"
+            f"5 {_SEC} {_BODY5}\n"
+        )
+        with pytest.raises(exc_type, match="promotion defect"):
+            assess_he_operations(
+                HEAssessmentInputs(xml_bytes=xml, reading_text=reading, he_year=2020, he_number=1)
+            )
+
+    @pytest.mark.parametrize("exc_type", [TypeError, RuntimeError])
+    def test_clause_lowering_defect_propagates_through_the_production_entrypoint(
+        self, exc_type: type[Exception], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A clause-parser raise is a defect, not a drop:source sentinel.
+        import lawvm.finland.he_disposition_adapter as adapter
+
+        def boom(*_args: object, **_kwargs: object) -> object:
+            raise exc_type("clause defect")
+
+        monkeypatch.setattr(adapter, "_parse_one_clause", boom)
+        xml = _modern_xml(_REPLACE_CLAUSE, bodies={"5": f"5 {_SEC} {_BODY5}"})
+        reading = (
+            f"Eduskunnan paatoksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} seuraavasti:\n"
+            f"5 {_SEC} {_BODY5}\n"
+        )
+        with pytest.raises(exc_type, match="clause defect"):
+            assess_he_operations(
+                HEAssessmentInputs(xml_bytes=xml, reading_text=reading, he_year=2020, he_number=1)
+            )
+
     def test_broken_xml_is_blocking_incomplete_reference_enumeration(self) -> None:
         # CHANGED : an unparsable XML reference is a FAILED lowering lane, not an
         # empty-success one. It must surface as a BLOCKING incomplete-enumeration condition: a typed
@@ -588,7 +626,6 @@ class TestAdapterEndToEnd:
         assert sentinel.disposition.reason is UnresolvedReason.CENSUS_INCOMPLETE
         # the account marks the reference enumeration incomplete (a blocking, not empty-success, lane).
         assert report.account.reference_enumeration_complete is False
-        assert report.account.source_enumeration_complete is True
         # the coverage receipt reflects the blocking verdict (canonical-JSON re-parse -> typed dict).
         receipts = json.loads(canonical_json(report.bundle))["coverage_receipts"]
         assert receipts[0]["reference_enumeration_complete"] is False

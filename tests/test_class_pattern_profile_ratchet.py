@@ -48,10 +48,10 @@ class TestClassPatternProfileCurtain:
     def test_property_class_pattern_bind_is_hard_zero(self) -> None:
         # Use a real frozen carrier property from the waist index.
         src = (
-            "from lawvm.core.claim_surface_manifest import ClaimSurfaceManifest\n"
+            "from lawvm.core.promotion_chain_carriers.evidence import AdjudicationDecision\n"
             "def f(x: object) -> object:\n"
             "    match x:\n"
-            "        case ClaimSurfaceManifest(claim_count=n):\n"
+            "        case AdjudicationDecision(status=n):\n"
             "            return n\n"
             "        case _:\n"
             "            return None\n"
@@ -60,7 +60,7 @@ class TestClassPatternProfileCurtain:
         from scripts.inventory_class_pattern_profile import build_property_index
 
         index = build_property_index(_REPO_ROOT)
-        assert "claim_count" in index.get("ClaimSurfaceManifest", set())
+        assert "status" in index.get("AdjudicationDecision", set())
         hits, residual = scan_source(
             rel_path="synthetic.py", text=src, property_index=index
         )

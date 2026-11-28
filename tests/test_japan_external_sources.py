@@ -292,7 +292,7 @@ def test_archived_external_page_set_rechecks_receipt_and_page_bytes() -> None:
     )
 
     assert result.value is not None
-    assert result.coverage.is_clean
+    assert result.coverage.is_clean()
     assert result.value.page_set.digest == page_set.digest
     assert tuple(item.page_number for item in result.value.pages) == (5, 6, 7)
     assert result.value.page(6) is not None
@@ -413,7 +413,7 @@ def test_archived_external_evidence_readback_recomputes_bound_date(monkeypatch) 
     )
     assert loaded.value is not None
     assert loaded.value.effective_date == date(2021, 11, 22)
-    assert loaded.coverage.is_clean
+    assert loaded.coverage.is_clean()
 
     promoted = promote_japan_external_source_evidence_to_appointed_witness(
         archived,
@@ -422,7 +422,7 @@ def test_archived_external_evidence_readback_recomputes_bound_date(monkeypatch) 
         expected_instrument_id="503CO0000000308",
     )
     assert promoted.value is not None
-    assert promoted.coverage.is_clean
+    assert promoted.coverage.is_clean()
     assert promoted.value.instrument_id == "503CO0000000308"
     assert promoted.value.source_locator == instrument.value.locator
     assert promoted.value.source_digest == page.digest
@@ -465,7 +465,7 @@ def test_archived_external_evidence_readback_recomputes_bound_date(monkeypatch) 
     )
     assert branch_admitted.value.admitted_for_replay is True
     assert branch_admitted.value.branches[0].status == "admitted"
-    assert branch_admitted.coverage.is_clean
+    assert branch_admitted.coverage.is_clean()
 
     drifted = replace(loaded.value, page_set_digest="b" * 64)
     rejected = promote_japan_external_source_evidence_to_appointed_witness(
@@ -585,8 +585,8 @@ def test_external_source_span_binding_is_page_and_digest_bound() -> None:
     assert result.value.page_set_digest == page_set.digest
     assert result.value.extracted_text_digest
     assert result.value.replay_authorized is False
-    assert result.authority.is_neutral
-    assert result.coverage.is_clean
+    assert result.authority.is_neutral()
+    assert result.coverage.is_clean()
 
 
 def test_external_geometry_line_binding_preserves_page_identity_and_coordinates() -> None:
@@ -638,7 +638,7 @@ def test_external_geometry_line_binding_preserves_page_identity_and_coordinates(
     assert result.value.page_digest == fetched.manifestation.digest
     assert result.value.char_start == 0
     assert result.value.char_end == len(result.value.text)
-    assert result.coverage.is_clean
+    assert result.coverage.is_clean()
 
 
 def test_external_geometry_lines_join_only_explicit_ordered_lines() -> None:
@@ -710,7 +710,7 @@ def test_external_geometry_lines_join_only_explicit_ordered_lines() -> None:
     )
     assert parsed.value is not None
     assert parsed.value.effective_date == date(2021, 11, 22)
-    assert parsed.coverage.is_clean
+    assert parsed.coverage.is_clean()
 
 
 def test_external_evidence_record_joins_geometry_and_typed_date_fact() -> None:
@@ -780,7 +780,7 @@ def test_external_evidence_record_joins_geometry_and_typed_date_fact() -> None:
     assert result.value.effective_date == date(2021, 11, 22)
     assert result.value.subject_witness.subject_id == _REQUEST.subject_id
     assert result.value.replay_authorized is False
-    assert result.coverage.is_clean
+    assert result.coverage.is_clean()
 
 
 def test_external_geometry_line_composes_date_parser_and_subject_admission() -> None:
@@ -835,8 +835,8 @@ def test_external_geometry_line_composes_date_parser_and_subject_admission() -> 
     assert result.value is not None
     assert result.value.effective_date == date(2021, 11, 22)
     assert result.value.source_locator == _page_request(5).locator
-    assert result.coverage.is_clean
-    assert result.authority.is_neutral
+    assert result.coverage.is_clean()
+    assert result.authority.is_neutral()
 
 
 def test_external_source_span_binding_retains_incomplete_and_mismatched_residuals() -> None:
@@ -939,8 +939,8 @@ def test_external_page_span_promotes_to_typed_appointing_witness() -> None:
     assert witness_result.value.source_locator.endswith("/page/5")
     assert witness_result.value.source_digest == page_set.pages[0].digest
     assert witness_result.value.effective_date == date(2021, 11, 22)
-    assert witness_result.authority.is_neutral
-    assert witness_result.coverage.is_clean
+    assert witness_result.authority.is_neutral()
+    assert witness_result.coverage.is_clean()
 
 
 def test_external_temporal_admission_requires_independent_subject_witness() -> None:
@@ -1043,8 +1043,8 @@ def test_external_page_span_composes_with_exact_temporal_branch_admission() -> N
     assert admitted.value.branches[0].status == "admitted"
     assert admitted.value.branches[0].effective_date == date(2021, 11, 22)
     assert admitted.value.branches[0].witness_source_digest
-    assert admitted.coverage.is_clean
-    assert admitted.authority.is_neutral
+    assert admitted.coverage.is_clean()
+    assert admitted.authority.is_neutral()
 
 
 def test_external_appointing_witness_rejects_page_set_and_subject_drift() -> None:
@@ -1122,7 +1122,7 @@ def test_external_date_setting_parser_owns_only_one_bound_date_phrase() -> None:
 
     assert parsed.value is not None
     assert parsed.value.effective_date == date(2021, 11, 22)
-    assert parsed.coverage.is_clean
+    assert parsed.coverage.is_clean()
 
 
 def test_external_date_setting_parser_does_not_search_outside_bound_text() -> None:

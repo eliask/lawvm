@@ -590,7 +590,7 @@ def test_structured_insert_projects_quoted_content_and_appends_typed_child() -> 
     assert result.status is StructuredApplyStatus.APPLIED
     assert result.receipt is not None
     assert result.receipt.helper == "us_structured_state.apply::insert::section"
-    assert STRUCTURED_CHILD_APPEND_RULE_ID in result.receipt.named_rule_ids
+    assert STRUCTURED_CHILD_APPEND_RULE_ID in result.receipt.named_rule_ids()
     assert result.receipt.landed_primary_path == (
         ("section", "1"),
         ("subsection", "c"),

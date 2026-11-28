@@ -1,6 +1,350 @@
 {
   "schema_id": "lawvm.replace_call_site_transitional_bank",
-  "schema_version": 2,
-  "_doc": "Exact (path, qualified lexical symbol, verdict, subject_key, structural fingerprint, reason, multiplicity) transitional exceptions for the PY-124 replace call-site hard-zero. Empty by default; new rows require review. Shrink-only; line numbers are diagnostic only.",
-  "exceptions": []
+  "schema_version": 3,
+  "_doc": "Shrink-only bank of production dataclasses.replace sites admitted on reconstruction SAFE alone (successor NONE): PY-124 C dual-clearance debt. Identity is (path, lexical scope, subject class, call AST fingerprint) with multiplicity; lines are diagnostic only. New sites fail; paid-down sites must leave. Exit only by exact constructor, named owner, or an operation-scoped successor-register row. Shrink: uv run python scripts/inventory_replace_call_sites.py --update-transitional-bank",
+  "sites": [
+    {
+      "path": "src/lawvm/core/bench_diff_events.py",
+      "enclosing": "write_bench_semantic_event_rows",
+      "subject_key": "lawvm.core.bench_diff_events:BenchSemanticDiffEventRow",
+      "structural_fingerprint": "2346101253a0fb56",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/bench_diff_events.py",
+      "enclosing": "write_bench_semantic_event_rows",
+      "subject_key": "lawvm.core.bench_diff_events:BenchSemanticDiffEventRow",
+      "structural_fingerprint": "39211656af812b00",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/cnf_selected_state_adapter.py",
+      "enclosing": "adapt_materialized_ir_to_selected_state",
+      "subject_key": "lawvm.core.cnf_foundation:CNFStateUnit",
+      "structural_fingerprint": "6fe099f8d22b4351",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/ctsf_rules.py",
+      "enclosing": "_apply_repeal_7_ctsf",
+      "subject_key": "lawvm.core.ctsf:CTSFNode",
+      "structural_fingerprint": "1efcff8641c6244d",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/ctsf_rules.py",
+      "enclosing": "_apply_substitute_3_ctsf",
+      "subject_key": "lawvm.core.ctsf:CTSFNode",
+      "structural_fingerprint": "e3486fee436e2835",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/ctsf_rules.py",
+      "enclosing": "_apply_substitute_5_ctsf",
+      "subject_key": "lawvm.core.ctsf:CTSFNode",
+      "structural_fingerprint": "485deba95ac577fc",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/ctsf_rules.py",
+      "enclosing": "_apply_substitute_item3_ctsf",
+      "subject_key": "lawvm.core.ctsf:CTSFNode",
+      "structural_fingerprint": "69f5e26d028c874e",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/ctsf_rules.py",
+      "enclosing": "_apply_substitute_mom2_ctsf",
+      "subject_key": "lawvm.core.ctsf:CTSFNode",
+      "structural_fingerprint": "e2994617797129f9",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/ir_helpers.py",
+      "enclosing": "_materialize_irnode_as_of_validated",
+      "subject_key": "lawvm.core.ir:IRNode",
+      "structural_fingerprint": "de15ab20f1b8b766",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/mutation_accounting.py",
+      "enclosing": "_project_event_paths",
+      "subject_key": "lawvm.core.mutation_events:MutationEvent",
+      "structural_fingerprint": "c6bf9d7d9cf8b3d1",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/mutation_accounting.py",
+      "enclosing": "_project_event_paths.allowance",
+      "subject_key": "lawvm.core.mutation_events:DeclaredMutationAllowance",
+      "structural_fingerprint": "a36a103d1ce2741c",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/mutation_accounting.py",
+      "enclosing": "_project_replaced_coordinate",
+      "subject_key": "lawvm.core.mutation_events:MutationEventCoordinate",
+      "structural_fingerprint": "2b24a3e79cb976b2",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/source_read_result.py",
+      "enclosing": "SourceReadResult.unavailable",
+      "subject_key": "lawvm.core.source_read_result:SourceReadAccount",
+      "structural_fingerprint": "4c8f7fac55f3a1c4",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/source_read_result.py",
+      "enclosing": "SourceReadResult.unavailable",
+      "subject_key": "lawvm.core.source_read_result:SourceReadResult",
+      "structural_fingerprint": "9157d2ea424d2249",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/temporal_scheduler.py",
+      "enclosing": "materialize_temporal_write_windows",
+      "subject_key": "lawvm.core.ir:ProvisionTimeline",
+      "structural_fingerprint": "efc6eafa5efd06b1",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline.py",
+      "enclosing": "_check_original_timeline_final_metadata.check_version",
+      "subject_key": "lawvm.core.ir:CommittedContributionWriteOrigin",
+      "structural_fingerprint": "9f3472fe1005ca29",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline.py",
+      "enclosing": "_compile_timelines_ex_captured",
+      "subject_key": "lawvm.core.timeline_plan:TimelineCompilationPlan",
+      "structural_fingerprint": "59ced8f02b33ae27",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline.py",
+      "enclosing": "_materialize_pit_ex_captured",
+      "subject_key": "lawvm.core.ir:ProvisionTimeline",
+      "structural_fingerprint": "075d5e603d993255",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline.py",
+      "enclosing": "_materialize_pit_ex_captured",
+      "subject_key": "lawvm.core.ir:ProvisionTimeline",
+      "structural_fingerprint": "8726baeab9cb0f3b",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline.py",
+      "enclosing": "_write_admitted_timelines",
+      "subject_key": "lawvm.core.ir:LegalAddress",
+      "structural_fingerprint": "5c690a297ff77c2c",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline.py",
+      "enclosing": "_write_admitted_timelines",
+      "subject_key": "lawvm.core.ir:LegalAddress",
+      "structural_fingerprint": "a2829dff1abd6124",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline.py",
+      "enclosing": "_write_admitted_timelines",
+      "subject_key": "lawvm.core.ir:ProvisionVersion",
+      "structural_fingerprint": "ef24856ba67fd074",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline.py",
+      "enclosing": "_write_admitted_timelines",
+      "subject_key": "lawvm.core.timeline_occurrence:TimelineVersionExecution",
+      "structural_fingerprint": "265654c67f64001d",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline.py",
+      "enclosing": "_write_admitted_timelines",
+      "subject_key": "lawvm.core.timeline_occurrence:TimelineVersionExecution",
+      "structural_fingerprint": "5d08bdc5679e18b0",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline.py",
+      "enclosing": "_write_admitted_timelines",
+      "subject_key": "lawvm.core.timeline_occurrence:TimelineVersionExecution",
+      "structural_fingerprint": "bdb4265acb51dba5",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline.py",
+      "enclosing": "_write_admitted_timelines",
+      "subject_key": "lawvm.core.timeline_occurrence:TimelineVersionExecution",
+      "structural_fingerprint": "c9a33ff4898e8e37",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline.py",
+      "enclosing": "_write_admitted_timelines._active_target_binding_from_ancestor",
+      "subject_key": "lawvm.core.ir:ProvisionVersion",
+      "structural_fingerprint": "4dca674b62970054",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline.py",
+      "enclosing": "_write_admitted_timelines._project_prewrite_compilation_plan",
+      "subject_key": "lawvm.core.timeline_plan:TimelinePlanDependency",
+      "structural_fingerprint": "ef5215e635c77f02",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline_addresses.py",
+      "enclosing": "_retarget_version_content",
+      "subject_key": "lawvm.core.ir:ProvisionVersion",
+      "structural_fingerprint": "2d6ec0ce12ebe3cb",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline_consistency.py",
+      "enclosing": "ingest_uk_snapshots",
+      "subject_key": "lawvm.core.ir:ProvisionTimeline",
+      "structural_fingerprint": "160fbbc73bbb5b96",
+      "multiplicity": 2
+    },
+    {
+      "path": "src/lawvm/core/timeline_consistency.py",
+      "enclosing": "ingest_uk_snapshots",
+      "subject_key": "lawvm.core.ir:ProvisionTimeline",
+      "structural_fingerprint": "90bfc95772f023d6",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline_invariants.py",
+      "enclosing": "_collect_addressed_nodes",
+      "subject_key": "lawvm.core.ir:LegalAddress",
+      "structural_fingerprint": "1951f42540293667",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline_lineage.py",
+      "enclosing": "rekey_timelines_with_migration_events",
+      "subject_key": "lawvm.core.ir:ProvisionTimeline",
+      "structural_fingerprint": "90bfc95772f023d6",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline_lineage.py",
+      "enclosing": "rekey_timelines_with_migration_events",
+      "subject_key": "lawvm.core.ir:ProvisionTimeline",
+      "structural_fingerprint": "dd33260e1711c117",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline_lineage.py",
+      "enclosing": "rekey_timelines_with_migration_events._split_versions_at_native_renumber_boundary._tail_after_boundary",
+      "subject_key": "lawvm.core.timeline_lineage:TimelineSplitBucket",
+      "structural_fingerprint": "c7e8fb9ef730745d",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline_occurrence.py",
+      "enclosing": "bind_timeline_named_source_target",
+      "subject_key": "lawvm.core.ir:LegalAddress",
+      "structural_fingerprint": "b847d3e138789294",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline_occurrence.py",
+      "enclosing": "execute_timeline_version",
+      "subject_key": "lawvm.core.timeline_occurrence:TimelineVersionExecution",
+      "structural_fingerprint": "2c7eaabd61614dac",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline_occurrence.py",
+      "enclosing": "execute_timeline_version",
+      "subject_key": "lawvm.core.timeline_occurrence:TimelineVersionExecution",
+      "structural_fingerprint": "5898b0fd8679ade5",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline_occurrence.py",
+      "enclosing": "execute_timeline_version",
+      "subject_key": "lawvm.core.timeline_occurrence:TimelineVersionExecution",
+      "structural_fingerprint": "9d480442cd3f2359",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline_occurrence.py",
+      "enclosing": "execute_timeline_version",
+      "subject_key": "lawvm.core.timeline_occurrence:TimelineVersionExecution",
+      "structural_fingerprint": "f3ee5d942273ee60",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline_occurrence.py",
+      "enclosing": "skip_timeline_version_execution",
+      "subject_key": "lawvm.core.timeline_occurrence:TimelineVersionExecution",
+      "structural_fingerprint": "c914f2a583163336",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/core/timeline_plan.py",
+      "enclosing": "compute_incumbent_prewrite_plan",
+      "subject_key": "lawvm.core.timeline_plan:TimelinePlanOperation",
+      "structural_fingerprint": "5931338efe263a3e",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/substrate/exporter.py",
+      "enclosing": "_export_work_pack",
+      "subject_key": "lawvm.substrate.transition_graph_replay:ReplayBundle",
+      "structural_fingerprint": "21faa89fe9efccd3",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/substrate/model_code_derivation.py",
+      "enclosing": "Provision.bound_to_work",
+      "subject_key": "lawvm.substrate.model_code_derivation:Provision",
+      "structural_fingerprint": "be6a1c6b82f0f676",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/substrate/selection.py",
+      "enclosing": "derive_finite_selection_cell",
+      "subject_key": "lawvm.substrate.selection:FiniteCandidateRecord",
+      "structural_fingerprint": "0e056209eed8d9db",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/substrate/selection.py",
+      "enclosing": "derive_finite_selection_cell",
+      "subject_key": "lawvm.substrate.selection:FiniteCandidateRecord",
+      "structural_fingerprint": "1fac04141a3f0883",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/substrate/selection.py",
+      "enclosing": "derive_finite_selection_cell",
+      "subject_key": "lawvm.substrate.selection:FiniteCandidateRecord",
+      "structural_fingerprint": "a0ccd8d00b277fa0",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/substrate/timeline_selection_account.py",
+      "enclosing": "_candidate_rows",
+      "subject_key": "lawvm.substrate.timeline_selection_account:TimelineSelectionCandidateRow",
+      "structural_fingerprint": "460f7ca0048b5f0e",
+      "multiplicity": 1
+    },
+    {
+      "path": "src/lawvm/substrate/timeline_selection_account.py",
+      "enclosing": "_candidate_rows",
+      "subject_key": "lawvm.substrate.timeline_selection_account:TimelineSelectionCandidateRow",
+      "structural_fingerprint": "dbf9ad3979aa0be7",
+      "multiplicity": 1
+    }
+  ]
 }

@@ -318,7 +318,6 @@ class CNFIndependentCheckResult:
         except (AttributeError, TypeError, ValueError):
             return False
 
-    @property
     def valid(self) -> bool:
         return (
             self.status in {CNFIndependentCheckStatus.VERIFIED, CNFIndependentCheckStatus.BLOCKED}
@@ -326,7 +325,6 @@ class CNFIndependentCheckResult:
             and self.result_root_matches_body()
         )
 
-    @property
     def blocked(self) -> bool:
         return self.status is CNFIndependentCheckStatus.BLOCKED
 
@@ -392,16 +390,16 @@ def check_cnf_projection_against_expected(
             actual_universe_root=actual_root,
             expected_account_root=projection.account_root,
             actual_account_root=projection.account_root,
-            expected_cnf_root=projection.cnf_root,
-            actual_cnf_root=projection.cnf_root,
+            expected_cnf_root=projection.cnf_root(),
+            actual_cnf_root=projection.cnf_root(),
         )
 
     issues: list[CNFIndependentCheckIssue] = []
     expected_root = expected.expected_universe_root
     actual_input = tuple(record.input_unit_hash for record in projection.dispositions)
-    actual_dispositions = tuple(record.disposition_hash for record in projection.dispositions)
-    actual_output = tuple(unit.output_unit_hash for unit in projection.projected_units)
-    actual_witnesses = tuple(item.witness_id for item in projection.witnesses)
+    actual_dispositions = tuple(record.disposition_hash() for record in projection.dispositions)
+    actual_output = tuple(unit.output_unit_hash() for unit in projection.projected_units)
+    actual_witnesses = tuple(item.witness_id() for item in projection.witnesses)
     actual_residuals = tuple(item.residual_id for item in projection.residuals)
     actual_body = {
         "schema": "lawvm.cnf.independent_expected_universe.v1",
@@ -415,7 +413,7 @@ def check_cnf_projection_against_expected(
         "witness_ids": list(actual_witnesses),
         "residual_ids": list(actual_residuals),
         "account_root": projection.account_root,
-        "cnf_root": projection.cnf_root,
+        "cnf_root": projection.cnf_root(),
     }
     actual_universe_root = leaf_hash(_EXPECTED_UNIVERSE_DOMAIN, actual_body)
     if expected.recomputed_universe_root != expected_root:
@@ -462,8 +460,8 @@ def check_cnf_projection_against_expected(
         issues.append(_issue(CNFIndependentCheckCode.STATUS_MISMATCH, "status", "projection status differs from expected status", expected.status, projection.status))
     if projection.account.authority != CNF_AUTHORITY or projection.replay_authorized:
         issues.append(_issue(CNFIndependentCheckCode.AUTHORITY_FLAG, "authority", "CNF projection is not projection-only"))
-    if projection.status == CNFStatus.BLOCKED.value and projection.cnf_root is not None:
-        issues.append(_issue(CNFIndependentCheckCode.BLOCKED_WITH_ROOT, "cnf_root", "blocked projection carries a positive CNF root", "None", projection.cnf_root))
+    if projection.status == CNFStatus.BLOCKED.value and projection.cnf_root() is not None:
+        issues.append(_issue(CNFIndependentCheckCode.BLOCKED_WITH_ROOT, "cnf_root", "blocked projection carries a positive CNF root", "None", projection.cnf_root()))
     if projection.status == CNFStatus.COMPLETE.value and projection.residuals:
         issues.append(_issue(CNFIndependentCheckCode.COMPLETE_WITH_RESIDUAL, "residuals", "complete projection carries residual rows"))
     blocked_disposition = any(
@@ -510,14 +508,14 @@ def check_cnf_projection_against_expected(
         residual_root=residual_root,
         cnf_root=expected_cnf_root,
         strict=projection.strict,
-        predecessor_commitment=projection.predecessor.commitment if projection.predecessor is not None else None,
+        predecessor_commitment=projection.predecessor.commitment() if projection.predecessor is not None else None,
     )
     if account.account_root != projection.account.account_root:
         issues.append(_issue(CNFIndependentCheckCode.ACCOUNT_ROOT_MISMATCH, "account_root", "projection account root does not rederive independently", account.account_root, projection.account.account_root))
     if account.account_root != expected.account_root:
         issues.append(_issue(CNFIndependentCheckCode.ACCOUNT_ROOT_MISMATCH, "expected.account_root", "projection account root differs from expected account root", expected.account_root, account.account_root))
-    if expected.cnf_root != expected_cnf_root or projection.cnf_root != expected.cnf_root:
-        issues.append(_issue(CNFIndependentCheckCode.CNF_ROOT_MISMATCH, "cnf_root", "projection CNF root differs from expected root", expected.cnf_root or "None", projection.cnf_root or "None"))
+    if expected.cnf_root != expected_cnf_root or projection.cnf_root() != expected.cnf_root:
+        issues.append(_issue(CNFIndependentCheckCode.CNF_ROOT_MISMATCH, "cnf_root", "projection CNF root differs from expected root", expected.cnf_root or "None", projection.cnf_root() or "None"))
     if actual_universe_root != expected_root:
         issues.append(_issue(CNFIndependentCheckCode.EXPECTED_UNIVERSE_ROOT_MISMATCH, "universe_root", "projection population differs from expected universe anchor", expected_root, actual_universe_root))
 
@@ -537,7 +535,7 @@ def check_cnf_projection_against_expected(
         expected_account_root=expected.account_root,
         actual_account_root=account.account_root,
         expected_cnf_root=expected.cnf_root,
-        actual_cnf_root=projection.cnf_root,
+        actual_cnf_root=projection.cnf_root(),
     )
 
 

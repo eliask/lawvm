@@ -123,7 +123,6 @@ class SourceAcquisitionCrosswalkCheckResult:
         else:
             object.__setattr__(self, "result_root", self.recompute_result_root())
 
-    @property
     def valid(self) -> bool:
         return (
             self.status is SourceAcquisitionCrosswalkStatus.EXACT
@@ -131,7 +130,6 @@ class SourceAcquisitionCrosswalkCheckResult:
             and self.result_root == self.recompute_result_root()
         )
 
-    @property
     def result_id(self) -> str:
         return leaf_hash("source_acquisition_crosswalk_check", self.to_canonical_dict())
 
@@ -217,7 +215,6 @@ class SourceAcquisitionCrosswalk:
         if _acquisition_time(acquisition_time) != _acquisition_time(substrate_time):
             raise ValueError("acquisition and substrate fetch times must agree")
 
-    @property
     def crosswalk_id(self) -> str:
         return leaf_hash("source_acquisition_crosswalk", self.to_canonical_dict(include_id=False))
 
@@ -239,7 +236,7 @@ class SourceAcquisitionCrosswalk:
             "replay_authorized": False,
         }
         if include_id:
-            body["crosswalk_id"] = self.crosswalk_id
+            body["crosswalk_id"] = self.crosswalk_id()
         return body
 
 
@@ -305,7 +302,7 @@ def check_source_acquisition_crosswalk(
     if type(acquisition) is not AcquisitionSourceManifestation:
         return SourceAcquisitionCrosswalkCheckResult(
             SourceAcquisitionCrosswalkStatus.BLOCKED,
-            source_record.source_record_id,
+            source_record.source_record_id(),
             "invalid-manifestation",
             "",
             "",
@@ -314,7 +311,7 @@ def check_source_acquisition_crosswalk(
     if type(substrate) is not SourceManifestation:
         return SourceAcquisitionCrosswalkCheckResult(
             SourceAcquisitionCrosswalkStatus.BLOCKED,
-            source_record.source_record_id,
+            source_record.source_record_id(),
             "invalid-manifestation",
             acquisition.artifact_digest,
             "",
@@ -345,17 +342,17 @@ def check_source_acquisition_crosswalk(
             _issue(
                 SourceAcquisitionCrosswalkCode.MANIFESTATION_DIGEST_MISMATCH,
                 "substrate raw_witness_hash does not match acquisition bytes",
-                substrate.manifestation_id,
+                substrate.manifestation_id(),
                 observed_digest,
                 substrate.raw_witness_hash,
             )
         )
-    if substrate.source_record_id != source_record.source_record_id:
+    if substrate.source_record_id != source_record.source_record_id():
         issues.append(
             _issue(
                 SourceAcquisitionCrosswalkCode.SOURCE_RECORD_MISMATCH,
                 "substrate manifestation belongs to a different source record",
-                source_record.source_record_id,
+                source_record.source_record_id(),
                 substrate.source_record_id,
             )
         )
@@ -407,8 +404,8 @@ def check_source_acquisition_crosswalk(
         )
     return SourceAcquisitionCrosswalkCheckResult(
         SourceAcquisitionCrosswalkStatus.BLOCKED if issues else SourceAcquisitionCrosswalkStatus.EXACT,
-        source_record.source_record_id,
-        substrate.manifestation_id,
+        source_record.source_record_id(),
+        substrate.manifestation_id(),
         acquisition.artifact_digest,
         observed_digest,
         tuple(issues),
@@ -423,7 +420,7 @@ def build_source_acquisition_crosswalk(
     """Admit one exact crosswalk, retaining mismatches as a typed failure."""
 
     checked = check_source_acquisition_crosswalk(source_record, acquisition, substrate)
-    if not checked.valid:
+    if not checked.valid():
         first = checked.issues[0] if checked.issues else None
         detail = (
             f"source acquisition crosswalk blocked: {first.code.value}: {first.detail}"
@@ -432,8 +429,8 @@ def build_source_acquisition_crosswalk(
         )
         raise SourceAcquisitionCrosswalkError(detail)
     return SourceAcquisitionCrosswalk(
-        source_record_id=source_record.source_record_id,
-        manifestation_id=substrate.manifestation_id,
+        source_record_id=source_record.source_record_id(),
+        manifestation_id=substrate.manifestation_id(),
         acquisition_artifact_digest=acquisition.artifact_digest,
         acquisition_locator=acquisition.locator,
         acquisition_source_role=acquisition.source_role,

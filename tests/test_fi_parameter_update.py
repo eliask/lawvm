@@ -85,7 +85,7 @@ def test_replay_evidence_promotes_only_anchored_parameter_operation() -> None:
         logical_key=statute_id,
     )
     manifestation = SourceManifestation(
-        source_record_id=source_record.source_record_id,
+        source_record_id=source_record.source_record_id(),
         raw_witness_hash="sha256:" + "0" * 64,
         media_type="application/xml",
         fetched_at="test",
@@ -93,8 +93,8 @@ def test_replay_evidence_promotes_only_anchored_parameter_operation() -> None:
         availability=Availability.AVAILABLE_IN_BUNDLE,
     )
     source_unit = SourceUnit(
-        manifestation_id=manifestation.manifestation_id,
-        source_record_id=source_record.source_record_id,
+        manifestation_id=manifestation.manifestation_id(),
+        source_record_id=source_record.source_record_id(),
         work_id=statute_id,
         source_role=SourceRole.AMENDMENT,
         extraction_profile="test",

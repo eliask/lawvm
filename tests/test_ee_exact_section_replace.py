@@ -88,14 +88,14 @@ def test_exact_section_elaboration_admits_explicit_source_payload() -> None:
 
     assert isinstance(result.value, EEExactSectionReplaceCandidate)
     assert result.residuals == ()
-    assert result.coverage.is_clean
+    assert result.coverage.is_clean()
     assert result.value.payload.kind is IRNodeKind.SECTION
     assert result.value.payload.label == "15"
     assert result.value.payload.text == "New heading."
     assert tuple(child.label for child in result.value.payload.children) == ("1", "2")
     assert result.value.preserved_heading is False
     assert result.value.replay_authorized is False
-    assert result.authority.is_neutral
+    assert result.authority.is_neutral()
 
 
 def test_exact_section_elaboration_preserves_heading_only_when_source_omits_it() -> None:
@@ -271,7 +271,7 @@ def test_generic_operation_checker_does_not_bind_exact_section_candidate_payload
     )
     capture = applied.operation_observation
     assert capture is not None
-    assert capture.qualified, [residual.detail for residual in capture.check.residuals]
+    assert capture.qualified(), [residual.detail for residual in capture.check.residuals]
     landed = resolve(applied.new_state, (("section", "1"),))
     assert landed is not None
     assert landed != candidate.payload

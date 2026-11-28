@@ -404,14 +404,6 @@ def main(argv: list[str] | None = None) -> int:
     baseline_path = args.baseline or (_REPO_ROOT / BASELINE_PATH)
 
     if args.update_baseline:
-        site_notes = {
-            "src/lawvm/substrate/__init__.py:module___getattr___def:<module>": (
-                "Package lazy re-export map (_LAZY_EXPORTS) so import-light "
-                "canonical_json stays free of Phase-3 cycles. Not a lazy "
-                "semantic outcome API (PY-204). Prefer paying down by eager "
-                "submodule imports when cycles allow."
-            ),
-        }
         tooling_notes = {
             "src/lawvm/tools/export_transition_graph.py:class___getattr___def:_OracleReadMemoizingCorpus": (
                 "Tooling memoizing corpus shim; outside semantic profile."
@@ -424,9 +416,7 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit(
                 "Refusing to bank with hard-zero semantic hits/residuals present"
             )
-        payload = baseline_payload(
-            hits, site_notes=site_notes, tooling_notes=tooling_notes
-        )
+        payload = baseline_payload(hits, tooling_notes=tooling_notes)
         baseline_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         banked = payload["banked_sites"]
         tooling = payload["tooling_shim_sites"]

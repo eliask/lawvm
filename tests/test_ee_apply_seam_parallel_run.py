@@ -358,7 +358,7 @@ def test_ee_apply_seam_receipts_are_well_formed_and_stable() -> None:
             assert ra.helper.startswith("apply_ee_ops::"), (
                 f"{name}: seam receipt helper not EE-prefixed: {ra.helper}"
             )
-            assert ra.declared_footprint, (
+            assert ra.declared_footprint(), (
                 f"{name}: seam receipt for op {ra.op_id} declares an empty footprint"
             )
 

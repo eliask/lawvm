@@ -381,7 +381,7 @@
       "title": "higher-order callables, decorators, and contracts"
     },
     {
-      "deviation": "exact_exception_register",
+      "deviation": "not_permitted",
       "id": "PY-320",
       "profiles": [
         "semantic"

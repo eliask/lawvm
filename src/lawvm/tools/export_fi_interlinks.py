@@ -135,7 +135,7 @@ def _coverage_leaf(coverage: CoverageCertificate) -> dict[str, Any]:
         "residual_count": coverage.residual,
         "omitted_row_count": coverage.violation,
         "is_partition": coverage.is_partition(),
-        "is_clean": coverage.is_clean,
+        "is_clean": coverage.is_clean(),
     }
 
 

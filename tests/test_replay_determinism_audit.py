@@ -194,7 +194,7 @@ def test_scan_flags_wall_clock() -> None:
     cands = scan_source_for_nondeterminism_sources(src, module_path="m.py")
     assert any(c.kind == "wall_clock" for c in cands)
     wc = next(c for c in cands if c.kind == "wall_clock")
-    assert wc.location == "m.py:3:11"
+    assert wc.location() == "m.py:3:11"
 
 
 def test_scan_flags_time_calls() -> None:
@@ -249,7 +249,7 @@ def test_leakage_candidate_location_shape() -> None:
     c = LeakageCandidate(
         kind="wall_clock", module_path="x.py", lineno=7, col_offset=4, snippet="x"
     )
-    assert c.location == "x.py:7:4"
+    assert c.location() == "x.py:7:4"
 
 
 def test_scan_bad_source_fails_loud() -> None:

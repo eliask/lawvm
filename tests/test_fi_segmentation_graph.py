@@ -53,7 +53,7 @@ def test_empty_text_is_a_valid_empty_partition() -> None:
     g = _seg("")
     assert g.segments == ()
     assert g.text_len == 0
-    assert g.coverage().interpreted_fraction == 0.0
+    assert g.coverage().interpreted_fraction() == 0.0
 
 
 def test_partition_holds_on_mixed_body() -> None:

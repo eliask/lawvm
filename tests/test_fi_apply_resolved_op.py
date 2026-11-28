@@ -1087,7 +1087,7 @@ def test_unscoped_tail_insert_unproved_event_remains_strict_rejectable(
     assert receipt.bound_target_path == (("section", "59a"),)
     assert receipt.landed_primary_path == (("chapter", "11"),)
     assert not receipt.recovery_rule_ids
-    assert not receipt.divergence_explained
+    assert not receipt.divergence_explained()
     assert sinks.findings_out is not None
     assert any(finding.blocking for finding in sinks.findings_out)
 
@@ -1764,7 +1764,7 @@ def test_resolve_op_execution_authorization_is_neutral_never_effect_execution_au
             cast(Any, SimpleNamespace(op_id=op_id))
         )
         assert authorization is not None
-        assert authorization.assessment_satisfied is False
+        assert authorization.assessment_satisfied() is False
         assert authorization.required_proofs  # names the absent verifier
         # The rule_id is a fixed constant, NEVER derived from the op's identity.
         assert authorization.authorization_rule_id == _APPLY_OP_NEUTRAL_AUTHORIZATION_RULE_ID
@@ -2329,7 +2329,7 @@ def test_complete_section_replace_ambiguous_live_suffix_stays_strict_rejectable(
     receipt = sinks.write_receipts_out[0]
     assert receipt.bound_target_path == bound
     assert receipt.landed_primary_path == (*first_exact, ("content", ""))
-    assert not receipt.divergence_explained
+    assert not receipt.divergence_explained()
     assert not _receipt_boundary_authorized(receipt)
 
 
@@ -2409,7 +2409,7 @@ def test_absent_section_insert_payload_mismatch_stays_strict_rejectable() -> Non
     receipt = sinks.write_receipts_out[0]
     assert receipt.bound_target_path == bound
     assert receipt.landed_primary_path == parent
-    assert not receipt.divergence_explained
+    assert not receipt.divergence_explained()
     assert not _receipt_boundary_authorized(receipt)
 
 
@@ -2464,7 +2464,7 @@ def test_absent_section_insert_ambiguous_parent_suffix_stays_strict_rejectable()
     receipt = sinks.write_receipts_out[0]
     assert receipt.bound_target_path == bound
     assert receipt.landed_primary_path == first_parent
-    assert not receipt.divergence_explained
+    assert not receipt.divergence_explained()
     assert not _receipt_boundary_authorized(receipt)
 
 
@@ -2501,7 +2501,7 @@ def test_absent_section_insert_without_recovery_rule_stays_strict_rejectable() -
     receipt = sinks.write_receipts_out[0]
     assert receipt.bound_target_path == bound
     assert receipt.landed_primary_path == parent
-    assert not receipt.divergence_explained
+    assert not receipt.divergence_explained()
     assert not _receipt_boundary_authorized(receipt)
 
 
@@ -2937,7 +2937,7 @@ def test_expired_temporary_section_insert_proof_binds_exact_history() -> None:
     assert proof is not None, (
         evidence.receipt.bound_target_path,
         evidence.receipt.landed_primary_path,
-        evidence.receipt.declared_footprint,
+        evidence.receipt.declared_footprint(),
         evidence.receipt.divergence_kind,
         evidence.audit.audit_status,
         evidence.exact_target_state.path
@@ -3059,12 +3059,12 @@ def test_complete_section_replace_captures_raw_to_target_audit_refinement() -> N
     )
     assert refinement.refinement_selected_paths == (exact,)
     assert refinement.pre_refinement_receipt is not evidence.receipt
-    assert refinement.pre_refinement_receipt.declared_footprint == observed
+    assert refinement.pre_refinement_receipt.declared_footprint() == observed
     assert refinement.pre_refinement_receipt.divergence_kind is None
     assert refinement.pre_refinement_receipt.recovery_rule_ids == ()
     assert refinement.pre_refinement_receipt.migration_rule_ids == ()
     assert refinement.pre_refinement_receipt.fallback_rule_ids == ()
-    assert evidence.receipt.declared_footprint == (exact,)
+    assert evidence.receipt.declared_footprint() == (exact,)
     assert evidence.audit.observed_changed_paths == (exact,)
     assert evidence.audit.audit_status == "clean"
     assert evidence.full_tree_before == before.ir
@@ -3161,7 +3161,7 @@ def test_complete_section_replace_audit_refinement_retained_on_apply_with_audit(
     assert refinement.original_operation is rop.op.lo
     assert refinement.refinement_selected_paths == (exact,)
     assert refinement.pre_refinement_receipt is not evidence.receipt
-    assert refinement.pre_refinement_receipt.declared_footprint == (
+    assert refinement.pre_refinement_receipt.declared_footprint() == (
         (*exact, ("intro", "")),
         (*exact, ("paragraph", "1")),
     )
@@ -3174,12 +3174,12 @@ def test_complete_section_replace_audit_refinement_retained_on_apply_with_audit(
         after_ir,
         refinement.pre_refinement_receipt,
     )
-    assert evidence.receipt.declared_footprint == (exact,)
+    assert evidence.receipt.declared_footprint() == (exact,)
     assert evidence.receipt.bound_target_path == exact
     assert evidence.receipt.landed_primary_path == exact
     assert evidence.audit.observed_changed_paths == (exact,)
     assert evidence.audit.audit_status == "clean"
-    assert evidence.audit.receipt_declared_paths == evidence.receipt.declared_footprint
+    assert evidence.audit.receipt_declared_paths == evidence.receipt.declared_footprint()
     assert evidence.full_tree_before == before.ir
     assert evidence.full_tree_after == after_ir
     assert not any(finding.blocking for finding in findings)

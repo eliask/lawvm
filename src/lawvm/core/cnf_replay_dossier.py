@@ -130,7 +130,6 @@ class CNFReplayContextEvidence:
             "context.transition_account_head",
         )
 
-    @property
     def missing_fields(self) -> tuple[str, ...]:
         missing: list[str] = []
         for field_name, value in (
@@ -150,14 +149,13 @@ class CNFReplayContextEvidence:
                 missing.append(f"context.{field_name}")
         return tuple(missing)
 
-    @property
     def complete(self) -> bool:
-        return not self.missing_fields
+        return not self.missing_fields()
 
     def as_context(self) -> CNFSelectedStateContext | None:
-        if not self.complete:
+        if not self.complete():
             return None
-        missing_after_complete = self.missing_fields
+        missing_after_complete = self.missing_fields()
         if missing_after_complete:
             raise ValueError(
                 "CNF selected state context marked complete but missing "
@@ -221,7 +219,7 @@ class CNFReplayContextEvidence:
             "history_head": self.history_head,
             "source_account_head": self.source_account_head,
             "transition_account_head": self.transition_account_head,
-            "missing_fields": list(self.missing_fields),
+            "missing_fields": list(self.missing_fields()),
             "replay_authorized": False,
         }
 
@@ -284,17 +282,15 @@ class CNFReplayDossier:
     def context(self) -> CNFSelectedStateContext | None:
         return self.context_evidence.as_context()
 
-    @property
     def missing_projection_fields(self) -> tuple[str, ...]:
         missing: list[str] = []
         if self.selected_state_root is None:
             missing.append("selected_state_root")
-        missing.extend(self.context_evidence.missing_fields)
+        missing.extend(self.context_evidence.missing_fields())
         return tuple(missing)
 
-    @property
     def ready_for_projection(self) -> bool:
-        return not self.missing_projection_fields
+        return not self.missing_projection_fields()
 
     def _body(self) -> dict[str, JsonValue]:
         return {
@@ -302,7 +298,7 @@ class CNFReplayDossier:
             "owner": self.owner.to_canonical_dict(),
             "context_evidence": self.context_evidence.to_canonical_dict(),
             "selected_state_root": self.selected_state_root,
-            "profile_root": self.profile.profile_root,
+            "profile_root": self.profile.profile_root(),
             "materialized_ir_shape_root": self.materialized_ir_shape_root,
             "replay_authorized": False,
         }
@@ -400,7 +396,6 @@ class CNFReplayDossierQualification:
             leaf_hash(_DOSSIER_DOMAIN + ".qualification", self._body()),
         )
 
-    @property
     def qualified(self) -> bool:
         return self.status is CNFQualificationStatus.QUALIFIED
 
@@ -446,7 +441,7 @@ def qualify_replay_dossier(
             detail="replay product exposes materialized IR but no owner-supplied selected-state commitment",
         )
         )
-    missing_context = dossier.context_evidence.missing_fields
+    missing_context = dossier.context_evidence.missing_fields()
     if missing_context:
         blockers.append(
         CNFReplayDossierBlocker(
@@ -474,7 +469,7 @@ def qualify_replay_dossier(
         context=context,
         profile=dossier.profile,
     )
-    if not owner_qualification.qualified:
+    if not owner_qualification.qualified():
         blockers.append(
             CNFReplayDossierBlocker(
                 code=CNFReplayDossierBlockerCode.OWNER_JOIN_BLOCKED,

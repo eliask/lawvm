@@ -74,7 +74,6 @@ class ParsedSelector:
     paragraph: str | None  # Finlex alias: kohta
     locator: str  # e.g. "chapter:3/section:1/subsection:2"
 
-    @property
     def is_section_scope(self) -> bool:
         """True when no subsection/paragraph is given (whole section)."""
         return self.subsection is None and self.paragraph is None
@@ -230,7 +229,7 @@ def has_subprovision(s: str) -> bool:
     """True if the selector addresses below the section (subsection/paragraph)."""
     parsed = parse_section_selector(s.strip()) if s else None
     if parsed is not None:
-        return not parsed.is_section_scope
+        return not parsed.is_section_scope()
     lowered = to_locator_string(s)
     return any(
         seg.lower().startswith(("subsection:", "paragraph:", "point:", "item:"))

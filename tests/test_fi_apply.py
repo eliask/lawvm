@@ -8582,7 +8582,7 @@ class TestApplyContainerInsert:
         assert landed == (("part", "5"), ("chapter", "2"))
         assert receipt.created_paths == (landed,)
         assert receipt.recovery_rule_ids == ("container_insert_parent_placement",)
-        assert receipt.divergence_explained  # bound!=landed covered by named rule
+        assert receipt.divergence_explained()  # bound!=landed covered by named rule
         addr = "part:5/chapter:2"
         assert receipt.pre_hashes[addr] == ""  # absent before the write
         landed_node = _tops.resolve(result.ir, landed)
@@ -8768,7 +8768,7 @@ class TestApplyContainerInsert:
         assert receipt.replaced_paths == (landed,)
         assert receipt.created_paths == ()
         assert receipt.recovery_rule_ids == ("container_insert_base_chapter_merge",)
-        assert receipt.divergence_explained
+        assert receipt.divergence_explained()
         addr = "part:4/chapter:2"
         assert receipt.pre_hashes[addr] == structural_subtree_hash(pre_node)
         assert receipt.post_hashes[addr] == structural_subtree_hash(_tops.resolve(result.ir, landed))
@@ -8785,7 +8785,7 @@ class TestApplyContainerInsert:
             bound_target_path=(("chapter", "2"),),
             landed_primary_path=(("chapter", "3"),),
         )
-        assert receipt.divergence_explained is False
+        assert receipt.divergence_explained() is False
         explained = WriteReceipt(
             op_id="op",
             helper="_apply_container_op",
@@ -8794,7 +8794,7 @@ class TestApplyContainerInsert:
             landed_primary_path=(("chapter", "3"),),
             recovery_rule_ids=("some_named_rule",),
         )
-        assert explained.divergence_explained is True
+        assert explained.divergence_explained() is True
 
     def test_insert_chapter_keeps_child_when_shadow_target_exists_only_in_other_part(self):
         state = _make_state(

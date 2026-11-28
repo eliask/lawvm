@@ -1,41 +1,24 @@
-"""Manual semantic-cache census (PY-320).
+"""Manual semantic-cache curtain (PY-320).
 
 Scanner: ``scripts/inventory_manual_semantic_caches.py``.
-Baseline: ``tests/data/manual_semantic_caches_baseline.json``.
 
-Shrink-only bank: module globals required; lifecycle-owned instance/local/
-known_type sites may be elevated into ``banked_sites`` with ``site_notes``.
-Call-scoped locals use ``call_scope_drop``; request/bundle bags expose
-``clear_*`` seams. Hard-zero: parse failures. Observation residual target: 0.
-
-One cold/warm falsifier pins the ``active_selection_cache`` local memo pattern
-used by timeline compile (warm hit must equal cold ``select_active_version_ex``).
+A manual cache in core+substrate is either a ``LOCAL_MEMO`` or a
+``PY320_SERVICE`` owner class; every other hit (module globals, cache fields on
+frozen carriers, escaping locals, non-conforming owners) fails the gate. Each
+PY320_SERVICE names a cold/warm parity test and a changed-premise falsifier in
+``_SERVICE_PROOF_TESTS``. Hard-zero: parse failures.
 """
 
-import argparse
-import json
+import ast
 from functools import cache
 from pathlib import Path
 
 import pytest
 
-from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
-from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.timeline_selection import (
-    VersionSelectionResult,
-    select_active_version_ex,
-)
 from scripts.inventory_manual_semantic_caches import (
-    ManualCacheCurtainError,
     ManualCacheHit,
-    all_site_keys,
-    baseline_payload,
-    default_site_note,
-    evaluate_against_baseline,
-    hard_zero_residuals,
-    load_baseline,
-    migrate_site_keys,
-    module_global_hits,
+    ManualCacheResidual,
+    gate_failures,
     scan_source,
     scan_tree,
 )
@@ -45,112 +28,115 @@ pytestmark = pytest.mark.xdist_group("test_manual_semantic_caches_ratchet")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
+# PY320_SERVICE owner -> (cold/warm parity test, changed-premise falsifier).
+_SERVICE_PROOF_TESTS: dict[str, tuple[str, str]] = {
+    "lawvm.core.state_head:StateHeadCache": (
+        "tests/test_state_head.py::test_state_head_cache_matches_canonical_hash_and_reuses_identity",
+        "tests/test_state_head.py::test_state_head_cache_recomputes_for_changed_state",
+    ),
+    "lawvm.core.operation_calculus:StateHeadMemo": (
+        "tests/test_state_head.py::test_state_head_memo_cold_warm_parity",
+        "tests/test_state_head.py::test_state_head_memo_recomputes_for_changed_state",
+    ),
+    "lawvm.core.operation_calculus:_CanonicalNodeBytesCache": (
+        "tests/test_state_head.py::test_canonical_node_bytes_cache_cold_warm_parity",
+        "tests/test_state_head.py::test_canonical_node_bytes_cache_recomputes_changed_subtree",
+    ),
+    "lawvm.substrate.transition_graph_interlinks:SurfaceTextSpanPlacer": (
+        "tests/test_fi_export_transition_graph.py::test_surface_text_placer_cold_warm_parity",
+        "tests/test_fi_export_transition_graph.py::test_surface_text_placer_changed_key_recomputes",
+    ),
+    "lawvm.substrate.transition_graph_interlinks:InterlinkTargetPreviewCache": (
+        "tests/test_fi_interlink_targets.py::test_interlink_target_preview_cache_cold_warm_parity",
+        "tests/test_fi_interlink_targets.py::test_interlink_target_preview_cache_changed_locator_recomputes",
+    ),
+    "lawvm.substrate.transition_graph_replay:ReplayMaterializationCache": (
+        "tests/test_fi_rematerialization_retains_subject.py::test_replay_materialization_cache_cold_warm_parity",
+        "tests/test_fi_rematerialization_retains_subject.py::test_replay_materialization_cache_changed_instant_recomputes",
+    ),
+}
+
 
 @cache
 def _scan_repo():
     """Scan the tree once per test module."""
     return scan_tree(_REPO_ROOT)
-_BASELINE_PATH = _REPO_ROOT / "tests/data/manual_semantic_caches_baseline.json"
+
+
+def _scan(text: str) -> list[ManualCacheHit]:
+    hits, residual = scan_source(rel_path="synthetic.py", module="synthetic", text=text)
+    assert residual is None
+    return hits
+
+
+def _test_function_exists(node_id: str) -> bool:
+    path, *qualname = node_id.split("::")
+    file = _REPO_ROOT / path
+    if not file.is_file() or not qualname or not qualname[-1].startswith("test_"):
+        return False
+    body: list[ast.stmt] = ast.parse(file.read_text(encoding="utf-8")).body
+    for part in qualname[:-1]:
+        owner = next(
+            (s for s in body if isinstance(s, ast.ClassDef) and s.name == part), None
+        )
+        if owner is None:
+            return False
+        body = owner.body
+    return any(
+        isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)) and s.name == qualname[-1]
+        for s in body
+    )
 
 
 class TestManualSemanticCacheCurtain:
-    def test_no_hard_zero_residuals(self) -> None:
-        _hits, residuals = _scan_repo()
-        hard = hard_zero_residuals(residuals)
-        assert hard == [], (
-            "Hard-zero residuals must be empty. Found:\n"
-            + "\n".join(f"  {r.kind} {r.path} {r.detail}" for r in hard)
-        )
-
-    def test_gate_clear_against_baseline(self) -> None:
-        assert _BASELINE_PATH.exists(), (
-            f"Missing {_BASELINE_PATH}; generate with "
-            "`uv run python scripts/inventory_manual_semantic_caches.py "
-            "--update-baseline`."
-        )
+    def test_live_tree_passes_the_gate(self) -> None:
         hits, residuals = _scan_repo()
-        baseline = load_baseline(_BASELINE_PATH)
-        evaluate_against_baseline(hits, residuals, baseline)
-        assert len(module_global_hits(hits)) >= 1
+        failures = gate_failures(hits, residuals)
+        assert failures == [], "\n".join(failures)
+        assert any(h.scope == "service" for h in hits), "scanner found no services"
 
-    def test_baseline_only_shrinks(self) -> None:
+    def test_service_proof_list_matches_conforming_services(self) -> None:
         hits, _residuals = _scan_repo()
-        baseline = load_baseline(_BASELINE_PATH)
-        current = all_site_keys(hits)
-        banked_raw = baseline.get("banked_sites", [])
-        assert isinstance(banked_raw, list)
-        banked = {str(item) for item in banked_raw}
-        stale = sorted(banked - current)
-        assert stale == [], (
-            "Baseline lists paid-down banked caches — shrink it:\n  "
-            + "\n  ".join(stale)
+        services = {
+            f"{h.module}:{h.symbol}"
+            for h in hits
+            if h.scope == "service" and h.is_categorical
+        }
+        assert services == set(_SERVICE_PROOF_TESTS), (
+            "Every PY320_SERVICE needs a parity and a changed-premise test in "
+            "_SERVICE_PROOF_TESTS (and only those): "
+            f"missing={sorted(services - set(_SERVICE_PROOF_TESTS))} "
+            f"extra={sorted(set(_SERVICE_PROOF_TESTS) - services)}"
         )
 
-    def test_new_unbanked_module_global_fails(self) -> None:
-        hits = [
-            ManualCacheHit(
-                path="src/lawvm/core/example.py",
-                module="lawvm.core.example",
-                line=1,
-                symbol="_FRESH_CACHE",
-                scope="module",
-                kind="dict_assign",
-                key_type_hint="dict[str, int]",
-                invalidation_hint="",
-            )
+    @pytest.mark.parametrize("service", sorted(_SERVICE_PROOF_TESTS))
+    def test_service_proof_tests_exist(self, service: str) -> None:
+        parity, falsifier = _SERVICE_PROOF_TESTS[service]
+        assert parity != falsifier
+        missing = [node for node in (parity, falsifier) if not _test_function_exists(node)]
+        assert missing == [], f"{service}: missing proof tests {missing}"
+
+    def test_module_global_cache_fails_naming_site_and_clause(self) -> None:
+        hits = _scan("_AMBIENT_CACHE: dict[str, int] = {}\n")
+        assert [(h.scope, h.symbol) for h in hits] == [("module", "_AMBIENT_CACHE")]
+        assert gate_failures(hits, []) == [
+            "synthetic.py:1 <module>:_AMBIENT_CACHE (module) is neither a "
+            "LOCAL_MEMO nor a PY320_SERVICE (PY-320): module-global cache; no "
+            "categorical allowance"
         ]
-        with pytest.raises(ManualCacheCurtainError, match="New unbanked"):
-            evaluate_against_baseline(hits, [], {"banked_sites": [], "site_notes": {}})
 
-    def test_observation_residual_is_zero(self) -> None:
-        hits, _residuals = _scan_repo()
-        baseline = load_baseline(_BASELINE_PATH)
-        banked_raw = baseline.get("banked_sites", [])
-        assert isinstance(banked_raw, list)
-        banked = {str(item) for item in banked_raw}
-        observation = [h for h in hits if h.site_key not in banked]
-        assert observation == [], (
-            "manual-cache observation residual must be empty; elevate with "
-            "clear()/call_scope_drop notes or shrink the hit:\n  "
-            + "\n  ".join(h.site_key for h in observation)
+    def test_parse_failure_fails(self) -> None:
+        residual = ManualCacheResidual(
+            kind="parse_failure", module="m", detail="bad", path="src/m.py"
         )
+        assert gate_failures([], [residual]) == ["parse_failure src/m.py: bad"]
 
-    def test_elevated_sites_have_notes_and_invalidation(self) -> None:
-        hits, _residuals = _scan_repo()
-        baseline = load_baseline(_BASELINE_PATH)
-        elev_raw = baseline.get("elevated_sites", [])
-        notes_raw = baseline.get("site_notes", {})
-        assert isinstance(elev_raw, list)
-        assert isinstance(notes_raw, dict)
-        elevated = [str(item) for item in elev_raw]
-        notes = {str(key): str(value) for key, value in notes_raw.items()}
-        hit_by_key = {h.site_key: h for h in hits}
-        for key in elevated:
-            assert key in hit_by_key, f"elevated site missing from scan: {key}"
-            assert notes.get(key, "").strip(), f"missing note for {key}"
-            hit = hit_by_key[key]
-            assert hit.invalidation_hint, (
-                f"elevated {key} has no detected invalidation owner"
-            )
+    def test_categorical_hits_pass(self) -> None:
+        hits = _scan(_CLEAN_LOCAL_MEMO + _CLEAN_SERVICE)
+        assert hits and all(h.is_categorical for h in hits)
+        assert gate_failures(hits, []) == []
 
-    def test_banked_module_globals_have_invalidation_owners(self) -> None:
-        """Legitimate boundary caches must keep a named clear/evict owner."""
-        hits, _residuals = _scan_repo()
-        for h in module_global_hits(hits):
-            assert h.invalidation_hint, (
-                f"banked module global {h.site_key} has no detected invalidation "
-                "owner — do not mint ambient caches without clear_* lifecycle"
-            )
-
-    def test_synthetic_module_global_dict_is_detected(self) -> None:
-        src = "_AMBIENT_CACHE: dict[str, int] = {}\n"
-        hits, residual = scan_source(
-            rel_path="synthetic.py", module="synthetic", text=src
-        )
-        assert residual is None
-        assert any(h.scope == "module" and h.symbol == "_AMBIENT_CACHE" for h in hits)
-
-    def test_surface_placer_clear_caches_empties_memos(self) -> None:
+    def test_surface_placer_clear_empties_memos(self) -> None:
         from lawvm.substrate.transition_graph_interlinks import (
             RenderedTextSegment,
             SurfaceTextSpanPlacer,
@@ -170,49 +156,13 @@ class TestManualSemanticCacheCurtain:
         )
         placer._cache[("Alpha", "")] = []
         placer._segment_groups_cache["x"] = []
-        placer.clear_caches()
+        placer.clear()
         assert placer._cache == {}
         assert placer._segment_groups_cache == {}
         assert placer._occurrence_cache == {}
 
-    def test_preview_and_materialization_clear_seams(self) -> None:
-        from lawvm.substrate.transition_graph_interlinks import (
-            InterlinkTargetPreviewContext,
-        )
-        from lawvm.substrate.transition_graph_replay import ReplayBundle
-
-        preview = InterlinkTargetPreviewContext(
-            source_statute_id="1/2000",
-            corpus=None,
-        )
-        preview.preview_cache["k"] = object()
-        preview.clear_preview_cache()
-        assert preview.preview_cache == {}
-
-        bundle = ReplayBundle(
-            statute_id="1/2000",
-            engine_id="2000/1",
-            title="t",
-            result=None,
-            lo_ops=[],
-            timelines={},
-            change_dates=[],
-        )
-        bundle.materialization_cache["k"] = object()
-        bundle.clear_materialization_cache()
-        assert bundle.materialization_cache == {}
-
-    def test_local_cache_defaults_to_call_scope_drop(self) -> None:
-        src = "def f():\n    plan_ref_cache: dict[int, str] = {}\n    return plan_ref_cache\n"
-        hits, residual = scan_source(
-            rel_path="synthetic.py", module="synthetic", text=src
-        )
-        assert residual is None
-        local = [h for h in hits if h.symbol == "plan_ref_cache"]
-        assert local and local[0].invalidation_hint == "call_scope_drop"
-
-    def test_cache_identity_ignores_inserted_blank_lines(self) -> None:
-        source = (
+    def test_same_named_caches_in_distinct_lexical_owners_remain_distinct(self) -> None:
+        hits = _scan(
             "class First:\n"
             "    def build(self):\n"
             "        value_cache: dict[str, int] = {}\n"
@@ -223,263 +173,317 @@ class TestManualSemanticCacheCurtain:
             "        value_cache: dict[str, int] = {}\n"
             "        return value_cache\n"
         )
-        shifted = "\n\n" + source
-        original, original_residual = scan_source(
-            rel_path="synthetic.py", module="synthetic", text=source
-        )
-        shifted_hits, shifted_residual = scan_source(
-            rel_path="synthetic.py", module="synthetic", text=shifted
-        )
-        assert original_residual is None
-        assert shifted_residual is None
-        assert [hit.line for hit in original] != [hit.line for hit in shifted_hits]
-        assert [hit.site_key for hit in original] == [
-            hit.site_key for hit in shifted_hits
-        ]
-
-    def test_same_named_caches_in_distinct_lexical_owners_remain_distinct(self) -> None:
-        hits, residual = scan_source(
-            rel_path="synthetic.py",
-            module="synthetic",
-            text=(
-                "class First:\n"
-                "    def build(self):\n"
-                "        value_cache: dict[str, int] = {}\n"
-                "        return value_cache\n"
-                "\n"
-                "class Second:\n"
-                "    def build(self):\n"
-                "        value_cache: dict[str, int] = {}\n"
-                "        return value_cache\n"
-            ),
-        )
-        assert residual is None
         caches = [hit for hit in hits if hit.symbol == "value_cache"]
         assert len(caches) == 2
         assert {hit.owner for hit in caches} == {"First.build", "Second.build"}
-        assert len({hit.site_key for hit in caches}) == 2
-        assert all(":value_cache:dict_assign" in hit.site_key for hit in caches)
-        assert all("ast=" in hit.site_key for hit in caches)
-
-    def test_unique_same_cardinality_body_replacement_changes_identity(self) -> None:
-        first, residual = scan_source(
-            rel_path="synthetic.py",
-            module="synthetic",
-            text="def build():\n    value_cache: dict[str, int] = {}\n",
-        )
-        second, second_residual = scan_source(
-            rel_path="synthetic.py",
-            module="synthetic",
-            text="def build():\n    value_cache: dict[str, int] = dict()\n",
-        )
-        assert residual is None and second_residual is None
-        assert len(first) == len(second) == 1
-        assert first[0].site_key != second[0].site_key
-        assert "ast=" in first[0].site_key and "ast=" in second[0].site_key
-
-    def test_same_owner_structural_duplicates_use_ast_fingerprint(self) -> None:
-        hits, residual = scan_source(
-            rel_path="synthetic.py",
-            module="synthetic",
-            text=(
-                "def build():\n"
-                "    value_cache: dict[str, int] = {}\n"
-                "    value_cache = dict()\n"
-                "    return value_cache\n"
-            ),
-        )
-        assert residual is None
-        caches = [hit for hit in hits if hit.symbol == "value_cache"]
-        assert len(caches) == 2
-        assert len({hit.site_key for hit in caches}) == 2
-        assert all("ast=" in hit.site_key for hit in caches)
-
-    def test_identical_duplicates_cannot_pass_a_one_key_baseline(self) -> None:
-        """A line-free identity still needs explicit duplicate accounting."""
-
-        hits, residual = scan_source(
-            rel_path="synthetic.py",
-            module="synthetic",
-            text=(
-                "def build():\n"
-                "    value_cache: dict[str, int] = {}\n"
-                "    value_cache: dict[str, int] = {}\n"
-            ),
-        )
-        assert residual is None
-        caches = [hit for hit in hits if hit.symbol == "value_cache"]
-        assert len(caches) == 2
-        assert caches[0].site_key == caches[1].site_key
-
-        key = caches[0].site_key
-        one_key_baseline: dict[str, object] = {
-            "banked_sites": [key],
-            "site_notes": {key: "synthetic duplicate witness"},
-        }
-        with pytest.raises(
-            ManualCacheCurtainError,
-            match="identity multiplicity mismatch",
-        ):
-            evaluate_against_baseline(hits, [], one_key_baseline)
-
-        counted = baseline_payload(
-            caches,
-            elevated_sites=[key],
-            site_notes={key: "synthetic duplicate witness"},
-        )
-        assert counted["banked_site_multiplicities"] == {key: 2}
-        evaluate_against_baseline(caches, [], counted)
-
-    def test_legacy_line_key_migrates_using_line_only_as_evidence(self) -> None:
-        hits, residual = scan_source(
-            rel_path="synthetic.py",
-            module="synthetic",
-            text=(
-                "def build():\n"
-                "    value_cache: dict[str, int] = {}\n"
-                "    return value_cache\n"
-            ),
-        )
-        assert residual is None
-        assert len(hits) == 1
-        legacy = f"synthetic.py:{hits[0].line}:local:value_cache"
-        assert migrate_site_keys([legacy], hits) == [hits[0].site_key]
-
-    def test_baseline_updater_preserves_legacy_elevated_owners(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        """The v1→v2 updater must not erase any owner in the elevation bank."""
-
-        hits, _residuals = _scan_repo()
-        current_by_key = {hit.site_key: hit for hit in hits}
-        baseline = load_baseline(_BASELINE_PATH)
-
-        def legacy_key(key: str) -> str:
-            hit = current_by_key[key]
-            return f"{hit.path}:{hit.line}:{hit.scope}:{hit.symbol}"
-
-        legacy = dict(baseline)
-        banked_raw = baseline["banked_sites"]
-        elevated_raw = baseline["elevated_sites"]
-        notes_raw = baseline["site_notes"]
-        assert isinstance(banked_raw, list)
-        assert isinstance(elevated_raw, list)
-        assert isinstance(notes_raw, dict)
-        # The loader is fail-closed on schema version; exercise migration of
-        # the pre-fingerprint identity under the current exact schema instead.
-        legacy["schema_version"] = 3
-        legacy["banked_sites"] = [legacy_key(str(key)) for key in banked_raw]
-        legacy["elevated_sites"] = [legacy_key(str(key)) for key in elevated_raw]
-        legacy["site_notes"] = {
-            legacy_key(str(key)): value for key, value in notes_raw.items()
-        }
-        output = tmp_path / "manual_semantic_caches.json"
-        output.write_text(json.dumps(legacy), encoding="utf-8")
-        monkeypatch.setattr(
-            "tests.test_manual_semantic_caches_ratchet._BASELINE_PATH", output
-        )
-
-        _update_baseline()
-
-        migrated = load_baseline(output)
-        migrated_elevated = migrated["elevated_sites"]
-        assert isinstance(migrated_elevated, list)
-        assert sorted(str(key) for key in migrated_elevated) == sorted(str(key) for key in elevated_raw)
-        assert all(str(key) in current_by_key for key in migrated_elevated)
-        assert all(":line:" not in str(key) for key in migrated_elevated)
-
-    def test_active_selection_cache_cold_warm_parity(self) -> None:
-        """Local memo pattern from timeline compile: warm == cold (PY-320).
-
-        Mirrors ``active_selection_cache`` in ``timeline.compile`` without
-        touching the FI apply waist. Caching is safe only if a second lookup
-        returns the same ``VersionSelectionResult`` as a fresh select.
-        """
-        address = LegalAddress(path=(("section", "1"),))
-        timeline = ProvisionTimeline(
-            address=address,
-            versions=(
-                ProvisionVersion(
-                    effective="2024-01-01",
-                    enacted="2023-12-01",
-                    content=IRNode(
-                        kind=IRNodeKind.SECTION, label="1", text="Selected text."
-                    ),
-                ),
-            ),
-        )
-        active_selection_cache: dict[
-            LegalAddress, dict[str, VersionSelectionResult]
-        ] = {}
-
-        def _select_active_cached(
-            tl: ProvisionTimeline, effective: str
-        ) -> VersionSelectionResult:
-            address_cache = active_selection_cache.get(tl.address)
-            cached = (
-                address_cache.get(effective) if address_cache is not None else None
-            )
-            if cached is not None:
-                return cached
-            selected = select_active_version_ex(
-                tl,
-                effective,
-                query_type="governing",
-                territory=None,
-            )
-            if address_cache is None:
-                active_selection_cache[tl.address] = {effective: selected}
-            else:
-                address_cache[effective] = selected
-            return selected
-
-        active_selection_cache.clear()
-        cold = _select_active_cached(timeline, "2024-06-01")
-        warm = _select_active_cached(timeline, "2024-06-01")
-        direct = select_active_version_ex(
-            timeline,
-            "2024-06-01",
-            query_type="governing",
-            territory=None,
-        )
-        assert cold == warm == direct
-        assert cold.version is not None
-        assert address in active_selection_cache
+        failures = gate_failures(caches, [])
+        assert len(failures) == 2
+        assert "First.build:value_cache" in failures[0]
+        assert "Second.build:value_cache" in failures[1]
 
 
-def _update_baseline() -> None:
-    hits, _residuals = _scan_repo()
-    existing = load_baseline(_BASELINE_PATH) if _BASELINE_PATH.exists() else {}
-    elev_raw = existing.get("elevated_sites", [])
-    notes_raw = existing.get("site_notes", {})
-    elevated = (
-        migrate_site_keys([str(k) for k in elev_raw], hits)
-        if isinstance(elev_raw, list)
-        else []
+# ---------------------------------------------------------------------------
+# LOCAL_MEMO: clean fixture and near misses
+# ---------------------------------------------------------------------------
+
+_CLEAN_LOCAL_MEMO = """\
+def _helper(memo: dict[str, int], key: str) -> int:
+    return memo.get(key, 0)
+
+
+def compute(keys: list[str]) -> int:
+    value_cache: dict[str, int] = {}
+    other_cache = dict()
+
+    def lookup(key: str) -> int:
+        if key in value_cache:
+            return value_cache[key]
+        value_cache[key] = len(key)
+        return value_cache[key]
+
+    total = sum(lookup(key) for key in keys)
+    for key in value_cache:
+        total += _helper(value_cache, key=key)
+        other_cache[key] = 1
+    if not other_cache:
+        return 0
+    return total + _helper(other_cache, "k")
+"""
+
+
+def test_clean_local_memo_is_categorical() -> None:
+    hits = _scan(_CLEAN_LOCAL_MEMO)
+    assert {h.symbol: h.violations for h in hits} == {
+        "value_cache": (),
+        "other_cache": (),
+    }
+    assert {h.scope for h in hits} == {"local"}
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("    memo_cache = {}\n    return memo_cache\n", "returned"),
+        ("    memo_cache = {}\n    return (memo_cache, 1)\n", "escapes as Tuple"),
+        ("    memo_cache = {}\n    alias = memo_cache\n    return alias\n", "aliased"),
+        ("    memo_cache = {}\n    self.memo = memo_cache\n", "stored to an attribute"),
+        ("    global memo_cache\n    memo_cache = {}\n", "global/nonlocal"),
+        ("    memo_cache = {'seed': 1}\n    return 0\n", "not an empty"),
+        ("    memo_cache = dict(seed=1)\n    return 0\n", "not an empty"),
+        (
+            "    memo_cache = {}\n"
+            "    def key(x):\n"
+            "        return memo_cache.setdefault(x, x)\n"
+            "    return sorted(self, key=key)\n",
+            "captured by closure 'key' that escapes",
+        ),
+        (
+            "    memo_cache = {}\n"
+            "    def lookup(x):\n"
+            "        return memo_cache.get(x)\n"
+            "    return lookup\n",
+            "captured by closure 'lookup' that escapes",
+        ),
+        (
+            "    memo_cache = {}\n    return sorted(self, key=lambda x: memo_cache.get(x))\n",
+            "captured by a lambda",
+        ),
+        ("    memo_cache = {}\n    self.holder = Holder(memo_cache)\n", "passed to constructor Holder()"),
+        ("    memo_cache = {}\n    return Holder(cache=memo_cache)\n", "passed to constructor Holder()"),
+        ("    memo_cache = {}\n    _ALL.append(memo_cache)\n", "passed to method append()"),
+        ("    memo_cache = {}\n    _ALL.append(wrap(memo_cache))\n", "passed to method append()"),
+        ("    memo_cache = {}\n    return Holder(wrap(memo_cache))\n", "passed to constructor Holder()"),
+        ("    memo_cache = {}\n    return factories[0](memo_cache)\n", "passed to a computed callee"),
+        (
+            "    memo_cache = {}\n    self.holder = make_holder(memo_cache)\n",
+            "passed to a helper whose result is stored to an attribute or container",
+        ),
+        (
+            "    memo_cache = {}\n    rows[0] = make_holder(memo_cache)\n",
+            "passed to a helper whose result is stored to an attribute or container",
+        ),
+        (
+            "    global _HOLDER\n    memo_cache = {}\n    _HOLDER = make_holder(memo_cache)\n",
+            "passed to a helper whose result is stored to a global",
+        ),
+    ],
+)
+def test_near_miss_local_memo_fails(body: str, expected: str) -> None:
+    hits = [h for h in _scan("def f(self):\n" + body) if h.symbol == "memo_cache"]
+    assert hits, body
+    assert any(expected in violation for violation in hits[0].violations), hits[0].violations
+    (failure,) = gate_failures(hits, [])
+    assert "neither a LOCAL_MEMO" in failure and expected in failure, failure
+
+
+def test_memo_passed_to_a_function_whose_result_is_returned_is_categorical() -> None:
+    source = (
+        "def f(keys):\n"
+        "    memo_cache = {}\n"
+        "    rows = [project(key, memo_cache) for key in keys]\n"
+        "    return finish(rows, memo=memo_cache)\n"
     )
-    notes: dict[str, str] = {}
-    if isinstance(notes_raw, dict):
-        for raw_key, raw_value in notes_raw.items():
-            migrated = migrate_site_keys([str(raw_key)], hits)
-            if migrated:
-                notes[migrated[0]] = str(raw_value)
-    for h in hits:
-        if h.scope == "module" or h.site_key in elevated:
-            notes.setdefault(h.site_key, default_site_note(h))
-    payload = baseline_payload(hits, site_notes=notes, elevated_sites=elevated)
-    _BASELINE_PATH.write_text(
-        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    assert [h.violations for h in _scan(source)] == [()]
+
+
+def test_local_service_instance_is_a_use_not_a_site() -> None:
+    hits = _scan(
+        "def fold(memo: StateHeadMemo | None = None):\n"
+        "    state_head_cache = StateHeadCache()\n"
+        "    current: StateHeadMemo | None = memo\n"
+        "    return 0\n"
     )
-    banked = payload["banked_sites"]
-    assert isinstance(banked, list)
-    print(f"Wrote {len(banked)} banked sites to {_BASELINE_PATH}")
+    assert hits == []
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--update-baseline", action="store_true")
-    args = parser.parse_args()
-    if args.update_baseline:
-        _update_baseline()
-    else:
-        raise SystemExit("pass --update-baseline")
+def test_local_memo_annotated_with_a_memo_alias_is_still_a_local_memo() -> None:
+    source = "def f():\n    wave_plan_cache: WavePlanMemo = {}\n    return wave_plan_cache\n"
+    (hit,) = _scan(source)
+    assert hit.scope == "local" and any("returned" in v for v in hit.violations)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from collections import defaultdict\n_ROWS_MEMO = defaultdict(list)\n",
+        "import weakref\n_target_memo = weakref.WeakValueDictionary()\n",
+        "_SEEN_CACHE: set[str] = set()\n",
+        "_PENDING_CACHE = []\n",
+    ],
+)
+def test_module_global_mutable_cache_or_memo_fails(source: str) -> None:
+    (hit,) = _scan(source)
+    assert hit.scope == "module"
+    assert hit.violations == ("module-global cache; no categorical allowance",)
+
+
+# ---------------------------------------------------------------------------
+# PY320_SERVICE: clean fixture and near misses
+# ---------------------------------------------------------------------------
+
+_CLEAN_SERVICE = """\
+from dataclasses import dataclass, field
+
+
+@dataclass(slots=True, eq=False)
+class PlacementMemo:
+    source: str
+    _value_cache: dict[str, int] = field(default_factory=dict)
+    _order_cache: dict[str, str] = field(default_factory=dict)
+    _entries: list[str] = field(default_factory=list)
+
+    def clear(self) -> None:
+        self._value_cache.clear()
+        self._order_cache = {}
+        self._entries.clear()
+
+
+class SlotsMemo:
+    __slots__ = ("_lookup_cache",)
+
+    def __init__(self) -> None:
+        self._lookup_cache: dict[str, int] = {}
+
+    def clear(self) -> None:
+        self._lookup_cache.clear()
+"""
+
+
+def test_clean_service_collapses_fields_into_one_owner_site() -> None:
+    hits = _scan(_CLEAN_SERVICE)
+    services = [h for h in hits if h.scope == "service"]
+    assert [(h.symbol, h.violations) for h in services] == [
+        ("PlacementMemo", ()),
+        ("SlotsMemo", ()),
+    ]
+    assert [h for h in hits if h.scope != "service"] == []
+
+
+def test_service_owner_found_by_self_cache_attribute_in_any_class() -> None:
+    source = _CLEAN_SERVICE.replace("class SlotsMemo", "class Resolver")
+    services = {h.symbol: h.violations for h in _scan(source) if h.scope == "service"}
+    assert services == {"PlacementMemo": (), "Resolver": ()}
+    lazy = (
+        "class Resolver:\n"
+        "    def lookup(self, key):\n"
+        "        self._target_cache = {}\n"
+        "        return key\n"
+    )
+    (hit,) = _scan(lazy)
+    assert (hit.scope, hit.symbol) == ("service", "Resolver")
+    assert "neither a slots dataclass nor a __slots__ class" in hit.violations
+    assert "defines no clear()" in hit.violations
+
+
+def test_cache_named_protocol_is_not_a_service_owner() -> None:
+    source = (
+        "from typing import Protocol\n"
+        "class ArtifactCache(Protocol):\n"
+        "    def read(self, key: str) -> str: ...\n"
+    )
+    assert _scan(source) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        ("@dataclass(slots=True, eq=False)", "@dataclass(frozen=True, slots=True)", "frozen carrier"),
+        ("@dataclass(slots=True, eq=False)", "@dataclass(eq=False)", "without slots=True"),
+        ("@dataclass(slots=True, eq=False)", "@dataclass(slots=True)", "without eq=False"),
+        ("@dataclass(slots=True, eq=False)", "@dataclass(slots=True, eq=True)", "without eq=False"),
+        (
+            "@dataclass(slots=True, eq=False)",
+            "@dataclass(slots=True, eq=False, unsafe_hash=True)",
+            "unsafe_hash=True",
+        ),
+        (
+            "    def clear(self) -> None:\n        self._value",
+            "    __hash__ = object.__hash__\n\n    def clear(self) -> None:\n        self._value",
+            "assigns __hash__",
+        ),
+        ("    def clear(self) -> None:\n        self._value", "    def reset(self) -> None:\n        self._value", "defines no clear()"),
+        ("        self._order_cache = {}\n", "", "does not reset '_order_cache'"),
+        ("        self._entries.clear()\n", "", "does not reset '_entries'"),
+        (
+            "    def clear(self) -> None:\n        self._value",
+            "    def __eq__(self, other: object) -> bool:\n        return True\n\n"
+            "    def clear(self) -> None:\n        self._value",
+            "defines __eq__",
+        ),
+        (
+            "    def clear(self) -> None:\n        self._value",
+            "    def to_jsonable_dict(self) -> dict[str, int]:\n        return {}\n\n"
+            "    def clear(self) -> None:\n        self._value",
+            "defines to_jsonable_dict",
+        ),
+        ("\n\nclass SlotsMemo", "\n\n_SHARED = PlacementMemo('x')\n\n\nclass SlotsMemo", "bound at module scope"),
+        ("\n\nclass SlotsMemo", "\n\n_SHARED = {'x': PlacementMemo('x')}\n\n\nclass SlotsMemo", "bound at module scope"),
+        ("\n\nclass SlotsMemo", "\n\nif FLAG:\n    _SHARED = PlacementMemo('x')\n\n\nclass SlotsMemo", "bound at module scope"),
+        ("\n\nclass SlotsMemo", "\n\n_SHARED: PlacementMemo | None = None\n\n\nclass SlotsMemo", "bound at module scope"),
+        (
+            "\n\nclass SlotsMemo",
+            "\n\n@dataclass(frozen=True, slots=True)\nclass Bundle:\n    memo: PlacementMemo\n"
+            "\n\nclass SlotsMemo",
+            "field of frozen dataclass Bundle",
+        ),
+        ("\n\nclass SlotsMemo", "\n\nregister_wire_codec(PlacementMemo)\n\n\nclass SlotsMemo", "registered by register_wire_codec"),
+    ],
+)
+def test_near_miss_service_fails(old: str, new: str, expected: str) -> None:
+    assert old in _CLEAN_SERVICE
+    hits = [h for h in _scan(_CLEAN_SERVICE.replace(old, new, 1)) if h.symbol == "PlacementMemo"]
+    assert len(hits) == 1
+    assert any(expected in violation for violation in hits[0].violations), hits[0].violations
+    (failure,) = gate_failures(hits, [])
+    assert "neither a LOCAL_MEMO" in failure and expected in failure, failure
+
+
+def test_plain_class_without_slots_or_with_class_level_cache_fails() -> None:
+    source = (
+        "class Memo:\n"
+        "    _shared_cache = {}\n"
+        "    def clear(self) -> None:\n"
+        "        self._shared_cache.clear()\n"
+    )
+    (hit,) = _scan(source)
+    assert hit.scope == "service"
+    assert "neither a slots dataclass nor a __slots__ class" in hit.violations
+    assert "class-level cache attribute '_shared_cache'" in hit.violations
+
+
+def test_frozen_carrier_cache_field_fails_never_a_service() -> None:
+    source = (
+        "import dataclasses\n"
+        "@dataclasses.dataclass(frozen=True, slots=True)\n"
+        "class ReplayBundle:\n"
+        "    statute_id: str\n"
+        "    materialization_cache: dict[object, object] = "
+        "dataclasses.field(default_factory=dict)\n"
+        "    def clear(self) -> None:\n"
+        "        self.materialization_cache.clear()\n"
+    )
+    (hit,) = _scan(source)
+    assert (hit.scope, hit.symbol) == ("service", "ReplayBundle")
+    assert hit.violations == ("frozen carrier holds a cache field",)
+
+
+def test_service_binding_in_another_production_module_fails(tmp_path: Path) -> None:
+    core = tmp_path / "src/lawvm/core"
+    other = tmp_path / "src/lawvm/finland"
+    core.mkdir(parents=True)
+    other.mkdir(parents=True)
+    (core / "memo.py").write_text(_CLEAN_SERVICE, encoding="utf-8")
+    (other / "carrier.py").write_text(
+        "from dataclasses import dataclass\n"
+        "from lawvm.core.memo import PlacementMemo\n"
+        "@dataclass(frozen=True, slots=True)\n"
+        "class Holder:\n"
+        "    memo: 'PlacementMemo | None' = None\n",
+        encoding="utf-8",
+    )
+    hits, residuals = scan_tree(tmp_path)
+    assert residuals == []
+    (service,) = [h for h in hits if h.symbol == "PlacementMemo"]
+    assert service.violations == (
+        "instance is a field of frozen dataclass Holder (src/lawvm/finland/carrier.py)",
+    )

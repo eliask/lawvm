@@ -161,11 +161,9 @@ class OperationFamilyQualificationMatrix:
     def status(self) -> Literal["qualified", "blocked"]:
         return "qualified" if not self.mismatches else "blocked"
 
-    @property
     def qualified(self) -> bool:
         return self.status == "qualified"
 
-    @property
     def blocked_actions(self) -> tuple[StructuralAction, ...]:
         return tuple(
             row.action
@@ -234,7 +232,7 @@ def build_operation_family_qualification_matrix(
             action=capture.operation.action,
             status=(
                 OperationFamilyQualificationStatus.QUALIFIED
-                if capture.qualified
+                if capture.qualified()
                 else OperationFamilyQualificationStatus.BLOCKED
             ),
             checker_status=capture.check.status,

@@ -182,7 +182,6 @@ class ReceiptTotalityReport:
     footprint_unobserved_op_ids: tuple[str, ...] = ()
     footprint_verified: bool = False
 
-    @property
     def is_total(self) -> bool:
         """Presence and attempt-binding bijection.
 
@@ -198,10 +197,9 @@ class ReceiptTotalityReport:
             and not self.reused_receipt_keys
         )
 
-    @property
     def account_violated(self) -> bool:
         """True when presence/binding failed or the footprint was not verified."""
-        return not self.is_total or not self.footprint_verified
+        return not self.is_total() or not self.footprint_verified
 
 
 @final
@@ -434,7 +432,7 @@ def check_receipt_totality(
             elif (
                 entry.landed
                 and entry.observed_changed_paths is not None
-                and tuple(dict.fromkeys(entry.receipt.declared_footprint))
+                and tuple(dict.fromkeys(entry.receipt.declared_footprint()))
                 != tuple(dict.fromkeys(entry.observed_changed_paths))
             ):
                 footprint_mismatch_op_ids.append(entry.op_id)

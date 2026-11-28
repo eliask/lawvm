@@ -9,19 +9,21 @@ Scans **uses**, not carrier definitions:
       -> admit / forbid / unresolved
       -> production vs tests surface
 
-Hard-zero: production ∩ semantic cone ∩ (forbidden ∨ unresolved)
-must be empty after an optional exact transitional exception bank.
+Hard-zero: production ∩ semantic cone ∩ (forbidden ∨ unresolved) is empty.
+There is no exception bank for it.
+
+Transitional bank: a production site admitted on reconstruction ``SAFE``
+alone (successor axis ``NONE``) lacks PY-124 C dual clearance. Each such
+site is banked exactly in ``tests/data/replace_call_site_transitional_bank.json``
+by (path, lexical scope, subject class, call AST fingerprint) with
+multiplicity; lines are diagnostic only. The bank only shrinks: a new site
+fails, and a paid-down site must leave the bank. A site leaves by an exact
+constructor or named owner replacing the call, or by an operation-scoped
+successor-register row — never by a class-wide register fill.
 
 Complements ``scripts/inventory_frozen_carrier_successors.py``, whose
 ``_count_replace_calls`` is file-level and cannot establish KPI B
 (``illegal_generic_replace_call_sites``).
-
-Dual-axis note (successor-replacement contract / ``inventory_replace_register_axes.py``):
-legacy ``REPLACE_SAFE`` mapped to ``reconstruction=SAFE`` is used for the
-**transitional mechanical admit** below. That is **not** full §6.3
-``RECONSTRUCTION_SAFE + SEMANTIC_SUCCESSOR_ALLOWED`` clearance — successor
-defaults to ``NONE`` and is reported separately. Do not read admitted sites
-as semantic-successor permission.
 
 Evidence only — does not authorize replay or promote the replace-safe
 register. See the successor-replacement design contract.
@@ -50,7 +52,6 @@ if __package__:
     )
     from scripts.inventory_frozen_carrier_successors import (  # noqa: E402
         ClassRecord,
-        disposition_debt_keys,
         scan_with_register,
     )
     from scripts.inventory_replace_register_axes import (  # noqa: E402
@@ -68,7 +69,6 @@ else:  # Direct ``python scripts/...`` execution keeps the sibling imports local
     )
     from inventory_frozen_carrier_successors import (  # noqa: E402
         ClassRecord,
-        disposition_debt_keys,
         scan_with_register,
     )
     from inventory_replace_register_axes import (  # noqa: E402
@@ -82,9 +82,11 @@ _DEFAULT_PRODUCTION_ROOTS = (
 )
 
 SCHEMA_ID = "lawvm.replace_call_site_inventory"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 TRANSITIONAL_BANK_SCHEMA_ID = "lawvm.replace_call_site_transitional_bank"
-TRANSITIONAL_BANK_SCHEMA_VERSION = 2
+# Version 3: rows are admitted successor-NONE sites (PY-124 C debt), not
+# hard-zero exemptions.
+TRANSITIONAL_BANK_SCHEMA_VERSION = 3
 _DEFAULT_TRANSITIONAL_BANK = (
     _REPO_ROOT / "tests" / "data" / "replace_call_site_transitional_bank.json"
 )
@@ -553,18 +555,6 @@ def _iter_py_files(root: Path) -> list[Path]:
     return sorted(p for p in root.rglob("*.py") if p.is_file())
 
 
-def load_disposition_map(
-    *,
-    repo_root: Path | None = None,
-    register_path: Path | None = None,
-) -> dict[str, str]:
-    root = repo_root if repo_root is not None else _REPO_ROOT
-    records, _summary, _register = scan_with_register(
-        repo_root=root, register_path=register_path
-    )
-    return {r.key: r.disposition for r in records}
-
-
 def load_axis_maps(
     *,
     repo_root: Path | None = None,
@@ -630,34 +620,52 @@ def kpi_b_unresolved_production(
     ]
 
 
-def kpi_b_hard_zero_numerator(
+def hard_zero_violations(
     sites: Sequence[ReplaceCallSite],
 ) -> list[ReplaceCallSite]:
     """Production forbidden + unresolved sites (semantic-cone hard-zero set)."""
     return kpi_b_illegal_production(sites) + kpi_b_unresolved_production(sites)
 
 
+def successor_debt_sites(
+    sites: Sequence[ReplaceCallSite],
+) -> list[ReplaceCallSite]:
+    """Production sites admitted on reconstruction alone (successor ``NONE``)."""
+    return [
+        s
+        for s in sites
+        if s.surface == "production"
+        and s.verdict == "admitted"
+        and s.successor == "NONE"
+    ]
+
+
 @dataclass(frozen=True, slots=True)
-class TransitionalReplaceException:
+class TransitionalBankRow:
+    """One banked successor-debt site identity and its exact multiplicity."""
+
     path: str
     enclosing: str
-    verdict: str
     subject_key: str
     structural_fingerprint: str
-    reason: str
     multiplicity: int = 1
 
     @property
     def bank_key(self) -> str:
         return (
-            f"{self.path}:{self.enclosing}:{self.verdict}:"
+            f"{self.path}:{self.enclosing}:admitted:"
             f"{self.subject_key}:ast={self.structural_fingerprint}"
         )
 
 
-def load_transitional_exception_bank(
+_BANK_ROW_FIELDS = frozenset(
+    {"path", "enclosing", "subject_key", "structural_fingerprint", "multiplicity"}
+)
+
+
+def load_transitional_bank(
     path: Path | None = None,
-) -> tuple[TransitionalReplaceException, ...]:
+) -> tuple[TransitionalBankRow, ...]:
     bank_path = path if path is not None else _DEFAULT_TRANSITIONAL_BANK
     raw = json.loads(bank_path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
@@ -670,27 +678,16 @@ def load_transitional_exception_bank(
         raise ValueError(
             f"{bank_path}: expected schema_version={TRANSITIONAL_BANK_SCHEMA_VERSION}"
         )
-    rows = raw.get("exceptions")
+    rows = raw.get("sites")
     if not isinstance(rows, list):
-        raise TypeError(f"{bank_path}: exceptions must be a list")
-    out: list[TransitionalReplaceException] = []
-    seen_bank_keys: set[str] = set()
+        raise TypeError(f"{bank_path}: sites must be a list")
+    out: list[TransitionalBankRow] = []
+    seen: set[str] = set()
     for row in rows:
-        if not isinstance(row, dict):
-            raise TypeError(f"{bank_path}: exception row must be object")
-        expected_fields = {
-            "path",
-            "enclosing",
-            "verdict",
-            "subject_key",
-            "structural_fingerprint",
-            "reason",
-            "multiplicity",
-        }
-        if set(row) != expected_fields:
+        if not isinstance(row, dict) or set(row) != _BANK_ROW_FIELDS:
             raise ValueError(
-                f"{bank_path}: exception row schema must be exactly "
-                f"{sorted(expected_fields)}"
+                f"{bank_path}: site row must be an object with exactly "
+                f"{sorted(_BANK_ROW_FIELDS)}"
             )
         fingerprint = row["structural_fingerprint"]
         multiplicity = row["multiplicity"]
@@ -700,65 +697,98 @@ def load_transitional_exception_bank(
             raise ValueError(f"{bank_path}: structural_fingerprint must be 16 lowercase hex chars")
         if isinstance(multiplicity, bool) or not isinstance(multiplicity, int) or multiplicity <= 0:
             raise ValueError(f"{bank_path}: multiplicity must be a positive integer")
-        exception = TransitionalReplaceException(
-                path=str(row["path"]),
-                enclosing=str(row["enclosing"]),
-                verdict=str(row["verdict"]),
-                subject_key=str(row["subject_key"]),
-                structural_fingerprint=fingerprint,
-                reason=str(row["reason"]),
-                multiplicity=multiplicity,
+        bank_row = TransitionalBankRow(
+            path=str(row["path"]),
+            enclosing=str(row["enclosing"]),
+            subject_key=str(row["subject_key"]),
+            structural_fingerprint=fingerprint,
+            multiplicity=multiplicity,
         )
-        if exception.bank_key in seen_bank_keys:
+        if bank_row.bank_key in seen:
             raise ValueError(
-                f"{bank_path}: duplicate exception identity {exception.bank_key!r}; "
+                f"{bank_path}: duplicate site identity {bank_row.bank_key!r}; "
                 "use one row with explicit multiplicity"
             )
-        seen_bank_keys.add(exception.bank_key)
-        out.append(exception)
+        seen.add(bank_row.bank_key)
+        out.append(bank_row)
     return tuple(out)
 
 
-def site_matches_transitional_exception(
-    site: ReplaceCallSite,
-    exception: TransitionalReplaceException,
-) -> bool:
-    return (
-        site.path == exception.path
-        and site.enclosing == exception.enclosing
-        and site.verdict == exception.verdict
-        and (site.subject_key or "") == exception.subject_key
-        and site.structural_fingerprint == exception.structural_fingerprint
-    )
-
-
-def hard_zero_violations(
+def unbanked_successor_debt(
     sites: Sequence[ReplaceCallSite],
-    *,
-    bank: Sequence[TransitionalReplaceException] = (),
+    bank: Sequence[TransitionalBankRow],
 ) -> list[ReplaceCallSite]:
-    """Sites that fail the semantic-production hard-zero after bank filter."""
-    remaining = Counter({exception.bank_key: exception.multiplicity for exception in bank})
-    violations: list[ReplaceCallSite] = []
-    for site in kpi_b_hard_zero_numerator(sites):
+    """Successor-debt sites beyond their banked multiplicity (new debt fails)."""
+    remaining = Counter({row.bank_key: row.multiplicity for row in bank})
+    unbanked: list[ReplaceCallSite] = []
+    for site in successor_debt_sites(sites):
         if remaining[site.site_key] > 0:
             remaining[site.site_key] -= 1
             continue
-        violations.append(site)
-    return violations
+        unbanked.append(site)
+    return unbanked
 
 
-def stale_transitional_exceptions(
+def stale_transitional_rows(
     sites: Sequence[ReplaceCallSite],
-    bank: Sequence[TransitionalReplaceException],
-) -> list[TransitionalReplaceException]:
-    """Bank entries with no matching live hard-zero numerator site (shrink-only)."""
-    live_counts = Counter(site.site_key for site in kpi_b_hard_zero_numerator(sites))
-    stale: list[TransitionalReplaceException] = []
-    for exc in bank:
-        if live_counts[exc.bank_key] < exc.multiplicity:
-            stale.append(exc)
-    return stale
+    bank: Sequence[TransitionalBankRow],
+) -> list[TransitionalBankRow]:
+    """Bank rows whose live multiplicity fell below the banked one (must shrink)."""
+    live = Counter(site.site_key for site in successor_debt_sites(sites))
+    return [row for row in bank if live[row.bank_key] < row.multiplicity]
+
+
+def transitional_bank_rows(
+    sites: Sequence[ReplaceCallSite],
+) -> list[TransitionalBankRow]:
+    """Exact bank rows for the live successor-debt population."""
+    counts: Counter[tuple[str, str, str, str]] = Counter(
+        (s.path, s.enclosing, s.subject_key or "", s.structural_fingerprint)
+        for s in successor_debt_sites(sites)
+    )
+    return [
+        TransitionalBankRow(
+            path=path,
+            enclosing=enclosing,
+            subject_key=subject_key,
+            structural_fingerprint=fingerprint,
+            multiplicity=count,
+        )
+        for (path, enclosing, subject_key, fingerprint), count in sorted(counts.items())
+    ]
+
+
+def write_transitional_bank(
+    sites: Sequence[ReplaceCallSite],
+    path: Path | None = None,
+) -> list[ReplaceCallSite]:
+    """Shrink the bank to the live successor debt; an existing bank never grows.
+
+    Returns the unbanked sites that blocked the write (empty on success). The
+    bank is seeded only when no bank file exists.
+    """
+    bank_path = path if path is not None else _DEFAULT_TRANSITIONAL_BANK
+    if bank_path.exists():
+        unbanked = unbanked_successor_debt(sites, load_transitional_bank(bank_path))
+        if unbanked:
+            return unbanked
+    payload = {
+        "schema_id": TRANSITIONAL_BANK_SCHEMA_ID,
+        "schema_version": TRANSITIONAL_BANK_SCHEMA_VERSION,
+        "_doc": (
+            "Shrink-only bank of production dataclasses.replace sites admitted on "
+            "reconstruction SAFE alone (successor NONE): PY-124 C dual-clearance "
+            "debt. Identity is (path, lexical scope, subject class, call AST "
+            "fingerprint) with multiplicity; lines are diagnostic only. New sites "
+            "fail; paid-down sites must leave. Exit only by exact constructor, "
+            "named owner, or an operation-scoped successor-register row. Shrink: "
+            "uv run python scripts/inventory_replace_call_sites.py "
+            "--update-transitional-bank"
+        ),
+        "sites": [asdict(row) for row in transitional_bank_rows(sites)],
+    }
+    bank_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return []
 
 
 def kpi_c_required_successor_missing(
@@ -790,45 +820,31 @@ def build_payload(
     roots: Sequence[Path],
     repo_root: Path,
 ) -> dict[str, object]:
-    debt_keys = disposition_debt_keys(records)
     illegal = kpi_b_illegal_production(sites)
     unresolved = kpi_b_unresolved_production(sites)
     kpi_c = kpi_c_required_successor_missing(sites, records)
     verdict_counts = dict(sorted(Counter(s.verdict for s in sites).items()))
     surface_counts = dict(sorted(Counter(s.surface for s in sites).items()))
-    admitted_successor_none = sum(
-        1
-        for s in sites
-        if s.verdict == "admitted" and s.successor == "NONE"
-    )
+    successor_debt = successor_debt_sites(sites)
     return {
         "schema_id": SCHEMA_ID,
         "schema_version": SCHEMA_VERSION,
         "_doc": (
             "Type-resolved dataclasses.replace call-site inventory. "
-            "Transitional admit uses reconstruction=SAFE only; successor "
-            "defaults NONE and is reported — not full successor-contract dual clearance."
+            "Admit uses reconstruction=SAFE only; production admitted sites with "
+            "successor NONE are banked shrink-only dual-clearance debt."
         ),
         "roots": [
             str(r.relative_to(repo_root)) if r.is_absolute() else str(r) for r in roots
         ],
         "kpi": {
-            "A_non_replace_safe_carrier_inventory": {
-                "count": len(debt_keys),
-                "zero_target": None,
-                "note": (
-                    "informational; continuity with legacy disposition census; "
-                    "see inventory_replace_register_axes.py for dual axes"
-                ),
-            },
             "B_illegal_generic_replace_call_sites": {
                 "forbidden_production_count": len(illegal),
                 "unresolved_production_count": len(unresolved),
                 "zero_target": "semantic_production_hard_zero",
                 "note": (
-                    "CI hard-zero on production forbidden+unresolved after "
-                    "exact transitional bank. Admit is reconstruction-SAFE "
-                    "transitional, not successor clearance."
+                    "CI hard-zero on production forbidden+unresolved. Admit is "
+                    "reconstruction-SAFE only, not successor clearance."
                 ),
             },
             "C_required_successor_missing": {
@@ -837,13 +853,12 @@ def build_payload(
                 "zero_target": "maintained_caller_needs_only",
             },
         },
-        "dual_axis": {
-            "admitted_sites_with_successor_none": admitted_successor_none,
-            "note": (
-                "Admitted under reconstruction SAFE while successor=NONE is "
-                "mechanical-reconstruction reporting only — not semantic "
-                "successor permission (successor-contract residual)."
+        "successor_debt": {
+            "production_admitted_successor_none_count": len(successor_debt),
+            "subject_counts": dict(
+                sorted(Counter(s.subject_key or "" for s in successor_debt).items())
             ),
+            "zero_target": "shrink_only_transitional_bank",
         },
         "verdict_counts": verdict_counts,
         "surface_counts": surface_counts,
@@ -858,21 +873,24 @@ def _print_summary(payload: dict[str, object]) -> None:
     if not isinstance(kpi_raw, dict):
         raise TypeError("payload.kpi must be a dict")
     kpi = cast(dict[str, object], kpi_raw)
-    a_raw = kpi.get("A_non_replace_safe_carrier_inventory")
     b_raw = kpi.get("B_illegal_generic_replace_call_sites")
     c_raw = kpi.get("C_required_successor_missing")
-    if not isinstance(a_raw, dict) or not isinstance(b_raw, dict) or not isinstance(c_raw, dict):
-        raise TypeError("payload.kpi children must be dicts")
-    a = cast(dict[str, object], a_raw)
+    debt_raw = payload.get("successor_debt")
+    if not isinstance(b_raw, dict) or not isinstance(c_raw, dict) or not isinstance(debt_raw, dict):
+        raise TypeError("payload.kpi children and successor_debt must be dicts")
     b = cast(dict[str, object], b_raw)
     c = cast(dict[str, object], c_raw)
+    debt = cast(dict[str, object], debt_raw)
     print(f"sites={payload.get('site_count')}")
-    print(f"KPI_A_non_replace_safe_carriers={a.get('count')} (informational)")
     print(
         f"KPI_B_forbidden_production={b.get('forbidden_production_count')} "
         f"unresolved_production={b.get('unresolved_production_count')}"
     )
     print(f"KPI_C_required_successor_missing={c.get('count')}")
+    print(
+        "successor_debt_admitted_production="
+        f"{debt.get('production_admitted_successor_none_count')}"
+    )
     verdict_raw = payload.get("verdict_counts")
     if isinstance(verdict_raw, dict):
         verdicts = cast(dict[str, object], verdict_raw)
@@ -905,20 +923,24 @@ def main(argv: list[str] | None = None) -> int:
         help="Path to replace-safe register JSON",
     )
     parser.add_argument(
-        "--check-hard-zero",
+        "--check",
         action="store_true",
         help=(
-            "Exit non-zero if semantic-production forbidden/unresolved sites "
-            "remain after the transitional exception bank"
+            "Exit non-zero on any semantic-production forbidden/unresolved site, "
+            "unbanked successor debt, or stale transitional-bank row"
         ),
     )
     parser.add_argument(
-        "--transitional-bank",
-        type=Path,
-        default=None,
-        help="Exact line-free structural bank for NAMED transitional seams",
+        "--update-transitional-bank",
+        action="store_true",
+        help=(
+            "Shrink the transitional bank to the live successor debt (refuses "
+            "growth; seeds only when the bank file is absent)"
+        ),
     )
     args = parser.parse_args(argv)
+    if args.root and (args.check or args.update_transitional_bank):
+        parser.error("--check / --update-transitional-bank use the default production roots")
     roots = list(args.root) if args.root else list(_DEFAULT_PRODUCTION_ROOTS)
     roots = [r if r.is_absolute() else _REPO_ROOT / r for r in roots]
     if args.include_tests:
@@ -941,39 +963,48 @@ def main(argv: list[str] | None = None) -> int:
         roots=roots,
         repo_root=_REPO_ROOT,
     )
+    if args.update_transitional_bank:
+        blocked = write_transitional_bank(sites)
+        if blocked:
+            print("refusing to grow the transitional bank:", file=sys.stderr)
+            for site in blocked:
+                print(f"  {site.path}:{site.line} {site.site_key}", file=sys.stderr)
+            return 1
+        print(
+            f"Wrote {len(successor_debt_sites(sites))} successor-debt sites to "
+            f"{_DEFAULT_TRANSITIONAL_BANK}"
+        )
+        return 0
+
     if args.json:
         json.dump(payload, sys.stdout, indent=2, sort_keys=True)
         sys.stdout.write("\n")
-        if not args.check_hard_zero:
-            return 0
-
-    if not args.json:
+    else:
         _print_summary(payload)
+    if not args.check:
+        return 0
 
-    if args.check_hard_zero:
-        bank = load_transitional_exception_bank(args.transitional_bank)
-        violations = hard_zero_violations(sites, bank=bank)
-        stale = stale_transitional_exceptions(sites, bank)
-        if stale:
-            print("stale transitional bank entries (shrink required):", file=sys.stderr)
-            for exc in stale:
-                print(f"  {exc.bank_key} — {exc.reason}", file=sys.stderr)
-        if violations:
-            print(
-                "semantic-production replace hard-zero violations:",
-                file=sys.stderr,
-            )
-            for site in violations:
-                print(
-                    f"  {site.path}:{site.line} {site.verdict} "
-                    f"{site.subject_key or site.resolution} "
-                    f"fields={list(site.changed_fields)}",
-                    file=sys.stderr,
-                )
-            return 1
-        if stale:
-            return 1
-        print("replace_call_site_hard_zero=CLEAR")
+    bank = load_transitional_bank()
+    failures = 0
+    for site in hard_zero_violations(sites):
+        failures += 1
+        print(
+            f"hard-zero: {site.path}:{site.line} {site.verdict} "
+            f"{site.subject_key or site.resolution} fields={list(site.changed_fields)}",
+            file=sys.stderr,
+        )
+    for site in unbanked_successor_debt(sites, bank):
+        failures += 1
+        print(
+            f"unbanked successor debt: {site.path}:{site.line} {site.site_key}",
+            file=sys.stderr,
+        )
+    for row in stale_transitional_rows(sites, bank):
+        failures += 1
+        print(f"stale transitional bank row (shrink): {row.bank_key}", file=sys.stderr)
+    if failures:
+        return 1
+    print("replace_call_site_curtain=CLEAR")
     return 0
 
 

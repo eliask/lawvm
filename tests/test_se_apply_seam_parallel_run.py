@@ -380,7 +380,7 @@ def test_se_apply_seam_receipts_are_byte_identical_to_production_emitter() -> No
                     f"  production={prod_fields[field_name]!r}\n"
                     f"  seam={seam_fields[field_name]!r}"
                 )
-            assert seam_r.declared_footprint == observed, (
+            assert seam_r.declared_footprint() == observed, (
                 f"{name}: seam footprint for op {seam_r.op_id} is not the observed diff"
             )
             assert seam_r.helper.startswith("apply_se_ops::"), (
@@ -397,10 +397,10 @@ def test_se_apply_seam_receipts_satisfy_core_contract() -> None:
         _final, receipts = se_replay_write_receipts(_statute(), list(ops))
         assert len(receipts) <= len(ops), f"{name}: more receipts than ops"
         for r in receipts:
-            assert r.divergence_explained, (
+            assert r.divergence_explained(), (
                 f"{name}: receipt for op {r.op_id} has an unexplained "
                 f"bound→landed divergence (action={r.action})"
             )
-            assert r.declared_footprint, (
+            assert r.declared_footprint(), (
                 f"{name}: receipt for op {r.op_id} declares an empty footprint"
             )

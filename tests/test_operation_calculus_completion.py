@@ -109,10 +109,10 @@ def _replace_target(before: IRNode, operation: LegalOperation) -> MaterializeRes
 def test_family_aware_closure_is_closed_only_with_typed_source_and_payload() -> None:
     result = close_operation(_replace("1", "new one"))
 
-    assert result.is_closed
+    assert result.is_closed()
     assert result.closed is not None
     assert result.closed.family is OperationFamily.REPLACE_NODE
-    assert result.closed.occurrence_id
+    assert result.closed.occurrence_id()
     assert result.replay_authorized is False
 
     missing_payload = LegalOperation(
@@ -123,7 +123,7 @@ def test_family_aware_closure_is_closed_only_with_typed_source_and_payload() -> 
         source=_source(clause="replace section 1"),
     )
     blocked = close_operation(missing_payload)
-    assert blocked.is_blocked
+    assert blocked.is_blocked()
     assert blocked.blocked is not None
     assert ClosureIssueCode.PAYLOAD_REQUIRED in {
         residual.code for residual in blocked.blocked.residuals
@@ -158,7 +158,7 @@ def test_closure_does_not_treat_bare_text_patch_or_meta_as_executable() -> None:
         source=_source(clause="patch section 1"),
     )
     blocked_patch = close_operation(bare_text_patch)
-    assert blocked_patch.is_blocked
+    assert blocked_patch.is_blocked()
     assert blocked_patch.blocked is not None
     assert ClosureIssueCode.TEXT_PATCH_REQUIRED in {
         residual.code for residual in blocked_patch.blocked.residuals
@@ -179,7 +179,7 @@ def test_concrete_facet_closure_stays_blocked_until_apply_owner_exists() -> None
 
     result = close_operation(operation)
 
-    assert result.is_blocked
+    assert result.is_blocked()
     assert result.blocked is not None
     assert ClosureIssueCode.FACET_REPLAY_UNSUPPORTED in {
         residual.code for residual in result.blocked.residuals
@@ -191,7 +191,7 @@ def test_concrete_facet_closure_stays_blocked_until_apply_owner_exists() -> None
         target=LegalAddress(path=(("section", "1"),)),
     )
     legacy_result = close_operation(legacy)
-    assert legacy_result.is_blocked
+    assert legacy_result.is_blocked()
     assert legacy_result.blocked is not None
     assert ClosureIssueCode.FACET_REPLAY_UNSUPPORTED in {
         residual.code for residual in legacy_result.blocked.residuals
@@ -228,7 +228,7 @@ def test_strict_concrete_facet_closure_blocks_before_materializer() -> None:
 
     assert calls == []
     assert result.applied is False
-    assert result.operation_closure.is_blocked
+    assert result.operation_closure.is_blocked()
     assert any(
         residual.code == "operation_closure:facet_replay_unsupported"
         for residual in result.outcome.residuals
@@ -245,7 +245,7 @@ def test_declared_and_observed_footprint_checks_only_typed_paths() -> None:
     )
     clean = compare_footprints(declared, observed)
     assert clean.status is FootprintComparisonStatus.PROVED
-    assert clean.holds
+    assert clean.holds()
 
     escaped = compare_footprints(
         declared,
@@ -283,7 +283,7 @@ def test_neutral_account_composes_live_apply_outcome_and_receipt() -> None:
     assert applied.write_receipt is not None
     declared = DeclaredFootprint.from_operation(operation)
     observed = ObservedFootprint(
-        changed_paths=applied.write_receipt.declared_footprint,
+        changed_paths=applied.write_receipt.declared_footprint(),
         source="receipt",
     )
     account = build_neutral_transition_account(
@@ -295,7 +295,7 @@ def test_neutral_account_composes_live_apply_outcome_and_receipt() -> None:
         receipt=applied.write_receipt,
     )
     assert isinstance(account, NeutralTransitionAccount)
-    assert account.qualified
+    assert account.qualified()
     assert account.account_root.startswith("sha256:")
     assert account.replay_authorized is False
 
@@ -381,7 +381,7 @@ def test_neutral_account_keeps_receipt_mismatch_and_outcome_totality_visible() -
     ) == 1
     assert AccountResidualCode.RECEIPT_WITHOUT_APPLIED_OUTCOME in codes
     assert account.receipt_footprint is not None
-    assert account.receipt_footprint.changed_paths == landed.write_receipt.declared_footprint
+    assert account.receipt_footprint.changed_paths == landed.write_receipt.declared_footprint()
 
     clean_noop = build_neutral_transition_account(
         operation=operation,
@@ -390,7 +390,7 @@ def test_neutral_account_keeps_receipt_mismatch_and_outcome_totality_visible() -
         declared_footprint=DeclaredFootprint.from_operation(operation),
         observed_footprint=ObservedFootprint(changed_paths=(), source="tree_diff"),
     )
-    assert clean_noop.qualified
+    assert clean_noop.qualified()
     assert clean_noop.footprint_comparison.status is FootprintComparisonStatus.PROVED
 
 
@@ -416,7 +416,7 @@ def test_neutral_account_rejects_receipt_from_a_different_operation_subject() ->
         outcome=applied.outcome,
         declared_footprint=DeclaredFootprint.from_operation(operation),
         observed_footprint=ObservedFootprint(
-            changed_paths=foreign_receipt.declared_footprint,
+            changed_paths=foreign_receipt.declared_footprint(),
             source="receipt",
         ),
         receipt=foreign_receipt,
@@ -426,7 +426,7 @@ def test_neutral_account_rejects_receipt_from_a_different_operation_subject() ->
         residual.code is AccountResidualCode.RECEIPT_BINDING_MISMATCH
         for residual in account.residuals
     )
-    assert account.qualified is False
+    assert account.qualified() is False
 
 
 def test_account_preserves_sibling_escape_and_migration_without_lineage() -> None:
@@ -478,8 +478,8 @@ def test_group_membership_is_accounted_without_claiming_atomic_commit() -> None:
         footprint=DeclaredFootprint.from_operation(right),
     )
     graph = build_dependency_graph((right_record, left_record))
-    assert graph.qualified
-    assert graph.groups[0].qualified_membership
+    assert graph.qualified()
+    assert graph.groups[0].qualified_membership()
     assert graph.groups[0].atomic_commit_proved is False
     assert graph.topological_order == (
         left_record.occurrence_id,
@@ -508,14 +508,14 @@ def test_closed_operation_dependency_evidence_reproduces_group_rows() -> None:
         )
     )
 
-    assert evidence.qualified
+    assert evidence.qualified()
     assert evidence.records == evidence.graph.records
     assert evidence.graph.groups[0].member_ids == (
-        closed_left.occurrence_id,
-        closed_right.occurrence_id,
+        closed_left.occurrence_id(),
+        closed_right.occurrence_id(),
     )
     assert evidence.graph.conflicts == ()
-    assert evidence.atomic_commit_proved is False
+    assert evidence.atomic_commit_proved() is False
     assert evidence.authorizes_mutation is False
     assert evidence.replay_authorized is False
 
@@ -528,7 +528,7 @@ def test_dependency_evidence_conserves_duplicate_group_occurrence_as_blocker() -
     closed_first = close_operation(first).closed
     closed_second = close_operation(second).closed
     assert closed_first is not None and closed_second is not None
-    assert closed_first.occurrence_id == closed_second.occurrence_id
+    assert closed_first.occurrence_id() == closed_second.occurrence_id()
 
     evidence = OperationDependencyEvidence.from_closed_operations(
         (
@@ -545,7 +545,7 @@ def test_dependency_evidence_conserves_duplicate_group_occurrence_as_blocker() -
         )
     )
 
-    assert not evidence.qualified
+    assert not evidence.qualified()
     assert len(evidence.graph.records) == 2
     assert any(
         issue.code is DependencyIssueCode.DUPLICATE_OCCURRENCE
@@ -559,7 +559,7 @@ def test_dependency_evidence_conserves_duplicate_group_occurrence_as_blocker() -
         issue.code is DependencyIssueCode.DEPENDENCY_CYCLE
         for issue in evidence.graph.issues
     )
-    assert evidence.graph.groups[0].qualified_membership is False
+    assert evidence.graph.groups[0].qualified_membership() is False
     assert evidence.replay_authorized is False
 
 
@@ -580,7 +580,7 @@ def test_same_moment_overlapping_operations_block_without_precedence() -> None:
         ),
     )
     graph = build_dependency_graph(records)
-    assert not graph.qualified
+    assert not graph.qualified()
     assert any(issue.code is DependencyIssueCode.CONFLICT_OVERLAP for issue in graph.issues)
     assert any(conflict.status is ConflictStatus.OVERLAP for conflict in graph.conflicts)
 
@@ -597,7 +597,7 @@ def test_explicit_predecessor_cycle_is_blocked_and_unknown_citation_is_not_infer
         predecessor_ids=("occ-a",),
     )
     graph = build_dependency_graph((first, second))
-    assert not graph.qualified
+    assert not graph.qualified()
     assert any(issue.code is DependencyIssueCode.DEPENDENCY_CYCLE for issue in graph.issues)
 
 
@@ -631,7 +631,7 @@ def test_strict_closure_blocks_before_materializer_and_keeps_typed_residual() ->
     assert calls == []
     assert result.new_state is not None
     assert result.applied is False
-    assert result.operation_closure.is_blocked
+    assert result.operation_closure.is_blocked()
     assert result.outcome.disposition.value == "rejected"
     assert any(
         isinstance(finding, Finding)
@@ -639,7 +639,7 @@ def test_strict_closure_blocks_before_materializer_and_keeps_typed_residual() ->
         for finding in result.findings
     )
     assert result.transition_account.residuals
-    assert result.transition_account.qualified is False
+    assert result.transition_account.qualified() is False
 
 
 def test_observed_closure_residual_is_live_on_apply_and_account_lanes() -> None:
@@ -676,7 +676,7 @@ def test_observed_closure_residual_is_live_on_apply_and_account_lanes() -> None:
     )
 
     assert result.applied is True
-    assert result.operation_closure.is_blocked
+    assert result.operation_closure.is_blocked()
     assert any(
         finding.kind == OPERATION_CLOSURE_OBSERVED_FINDING_CODE
         for finding in result.observations
@@ -685,7 +685,7 @@ def test_observed_closure_residual_is_live_on_apply_and_account_lanes() -> None:
         residual.code.startswith("operation_closure:")
         for residual in result.outcome.residuals
     )
-    assert result.transition_account.qualified is False
+    assert result.transition_account.qualified() is False
 
 
 def test_strict_footprint_guard_blocks_undeclared_sibling_write() -> None:

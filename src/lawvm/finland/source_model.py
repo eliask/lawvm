@@ -9151,7 +9151,7 @@ class AmendmentSourceModel:
         )
         if skipped_targets_out is not None:
             skipped_targets_out.extend(partition.skipped_targets)
-        return list(partition.accepted)
+        return list(partition.accepted())
 
     def extract_vts_repeals(
         self,
@@ -9296,14 +9296,14 @@ class AmendmentSourceModel:
 
         if any(
             op.op_type in (OpType.REPLACE, OpType.INSERT)
-            and op.target_selector.major_kind == "section"
+            and op.target_selector.major_kind() == "section"
             and op.target_selector.special_raw is None
             for op in ops
         ):
             return True
         if any(
             op.op_type in (OpType.REPLACE, OpType.INSERT)
-            and op.target_selector.major_kind == "chapter"
+            and op.target_selector.major_kind() == "chapter"
             for op in ops
         ):
             return True

@@ -171,7 +171,7 @@ def recover_uncovered_body_ops(
     run_registered_elaboration_stage(
         "fi.uncovered.recovery_iteration",
         lambda: run_uncovered_candidate_iteration(
-            supplemental_candidates=preparation.cov_report.supplemental_candidates,
+            supplemental_candidates=preparation.cov_report.supplemental_candidates(),
             peg_owned_targets=peg_owned_section_targets(request.ops),
             processor=recovery_run,
         ),

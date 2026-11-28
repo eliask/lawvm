@@ -217,7 +217,6 @@ class CorpusTotality:
 
     # -- roots ---------------------------------------------------------------- #
 
-    @property
     def work_inventory_root(self) -> str:
         """``MapRoot(work_id → row_id)`` — the keystone (spec §5.3; design §23.x A).
 
@@ -229,10 +228,9 @@ class CorpusTotality:
             {r.work_id: r.row_id for r in self.work_inventory},
         )
 
-    @property
     def work_universe_root(self) -> str:
-        """Design §23.x alias of :attr:`work_inventory_root` (identical value)."""
-        return self.work_inventory_root
+        """Design §23.x alias of :meth:`work_inventory_root` (identical value)."""
+        return self.work_inventory_root()
 
     def _root_over(self, inventory_status: str, domain: str) -> str:
         """MapRoot over the subset of works carrying ``inventory_status`` (typed partition)."""
@@ -264,7 +262,7 @@ class CorpusTotality:
             if r.inventory_status != "included"
         }
         return {
-            "work_inventory_root": self.work_inventory_root,
+            "work_inventory_root": self.work_inventory_root(),
             "included_work_root": map_root(
                 "lawvm.corpus_totality.v0.included_work", included
             ),
@@ -311,7 +309,6 @@ class CorpusTotality:
             "counts": self.counts(),
         }
 
-    @property
     def corpus_totality_id(self) -> str:
         return leaf_hash(_DOMAIN_CORPUS_TOTALITY, self.to_canonical_dict())
 

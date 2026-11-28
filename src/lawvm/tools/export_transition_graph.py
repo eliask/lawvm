@@ -62,6 +62,7 @@ from lawvm.substrate.model_code_derivation import (
 )
 from lawvm.substrate.roots import leaf_hash
 from lawvm.tools.transition_graph_interlinks import (
+    InterlinkTargetPreviewCache,
     InterlinkTargetPreviewContext,
     LawvmInterlinkExportProvider,
     LawvmInterlinkRow as LawvmInterlinkRow,
@@ -87,6 +88,7 @@ ADDRESS_NAMESPACE_RULE_ID = "transition_graph.address_namespace.transparent_wrap
 
 from lawvm.substrate.transition_graph_replay import (
     ReplayBundle,
+    ReplayMaterializationCache,
     _BASE_SENTINEL_DATE,
     _default_export_profile,
     _index_ops_by_date,
@@ -607,7 +609,11 @@ def _source_expression_gap_rows(
     return rows
 
 
-def materialize_oracle_tree(bundle: ReplayBundle, as_of: str) -> IRNode:
+def materialize_oracle_tree(
+    bundle: ReplayBundle,
+    as_of: str,
+    materialization_cache: ReplayMaterializationCache,
+) -> IRNode:
     """Compatibility wrapper for direct callers using the Finnish adapter.
 
     New jurisdiction-aware callers should pass the adapter's materializer into
@@ -616,7 +622,7 @@ def materialize_oracle_tree(bundle: ReplayBundle, as_of: str) -> IRNode:
     """
     from lawvm.finland.transition_graph_replay import materialize_fi_transition_graph_tree
 
-    return materialize_fi_transition_graph_tree(bundle, as_of)
+    return materialize_fi_transition_graph_tree(bundle, as_of, materialization_cache)
 
 
 # ---------------------------------------------------------------------------
@@ -1478,7 +1484,7 @@ def build_derivation_edge_rows(
                 "exact DeltaVerificationAssessment values"
             )
         assessment.validate_integrity()
-        if assessment.is_verified and not _is_registered_delta_assessment(
+        if assessment.is_verified() and not _is_registered_delta_assessment(
             assessment, assessment._registry_fingerprint()
         ):
             raise ValueError(
@@ -1640,7 +1646,7 @@ def build_derivation_assessment_rows(
                 "exact DeltaVerificationAssessment values"
             )
         assessment.validate_integrity()
-        if assessment.is_verified and not _is_registered_delta_assessment(
+        if assessment.is_verified() and not _is_registered_delta_assessment(
             assessment, assessment._registry_fingerprint()
         ):
             raise ValueError(
@@ -2044,6 +2050,7 @@ def export_transition_graph(
             statute_id=canonical_id,
             engine_id=engine_id,
         )
+        materialization_cache = ReplayMaterializationCache()
         commencement = bundle.commencement_date
         if commencement is not None:
             try:
@@ -2151,7 +2158,7 @@ def export_transition_graph(
                     )
                 )
             for date in bundle.change_dates:
-                tree = materialize_tree(bundle, date)
+                tree = materialize_tree(bundle, date, materialization_cache)
                 segments_by_date[date] = rendered_text_segments(date, tree, slice_prefix)
                 units = admitted_covering_units(tree, slice_prefix, granularity)
                 active_addresses = frozenset(addr for addr, _node in units)
@@ -2280,12 +2287,14 @@ def export_transition_graph(
                         else None
                     ),
                 )
+                preview_cache = InterlinkTargetPreviewCache()
                 resolve_target = interlink_provider.resolve_target
                 assert resolve_target is not None
                 def target_resolver(target_ref: Any) -> Any:
                     return resolve_target(
                         target_ref,
                         preview_context,
+                        preview_cache,
                     )
             interlink_rows, interlink_target_rows = enrich_lawvm_interlink_targets(
                 projected_interlinks,

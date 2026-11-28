@@ -60,7 +60,6 @@ class NodeKindSpec:
     plain_text_projection: ProjectionRule = "block"
     address_role: AddressRole = "neither"
 
-    @property
     def known_attrs(self) -> frozenset[str]:
         return self.required_attrs | self.optional_attrs
 
@@ -455,8 +454,8 @@ def validate_node(root: IRNode) -> list[NodeKindViolation]:
                     )
                 )
 
-        if spec.known_attrs:
-            for attr in sorted(attrs - spec.known_attrs):
+        if spec.known_attrs():
+            for attr in sorted(attrs - spec.known_attrs()):
                 out.append(
                     NodeKindViolation(
                         kind="unknown_attr",

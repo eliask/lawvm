@@ -143,7 +143,7 @@ def test_temporal_operation_admission_conserves_active_pending_and_expired_lanes
         "expired",
         "missing",
     )
-    assert admission.conservation.is_conserved
+    assert admission.conservation.is_conserved()
     assert admission.to_jsonable()["replay_authorized"] is False
 
 

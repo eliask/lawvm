@@ -678,7 +678,6 @@ class SourceNormalizationFact:
             )
         return self.kind
 
-    @property
     def basis_value(self) -> str:
         """Stable string projection for reporting/serialization edges."""
         return str(self.basis)

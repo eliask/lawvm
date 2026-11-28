@@ -43,7 +43,7 @@ from lawvm.finland.helpers import (
 )
 from lawvm.finland.structural_source import finlex_part_label_from_cross_heading
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CoverageClaimPartition(PartitionResult[CoverageClaim]):
     """Conserving carrier for coverage-claim collection (Filter conservation audit).
 
@@ -468,7 +468,7 @@ def collect_coverage_claims(
     partition = collect_coverage_claims_partition(ops)
     if rejected_claims_out is not None:
         rejected_claims_out.extend(partition.rejected_claims)
-    return list(partition.accepted)
+    return list(partition.accepted())
 
 
 def collect_coverage_claims_partition(

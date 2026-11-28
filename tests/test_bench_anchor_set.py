@@ -104,7 +104,7 @@ def test_new_replay_bug_fails() -> None:
     base = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={"replay_bug": 0}),))
     head = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={"replay_bug": 1}),))
     diff = diff_residual_sets(base, head)
-    assert not diff.passed
+    assert not diff.passed()
     assert [f.reason for f in diff.failures] == ["replay_bug"]
 
 
@@ -113,7 +113,7 @@ def test_new_unknown_fails() -> None:
     base = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={"unknown": 0}),))
     head = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={"unknown": 2}),))
     diff = diff_residual_sets(base, head)
-    assert not diff.passed
+    assert not diff.passed()
     assert diff.failures[0].reason == "unknown"
 
 
@@ -127,7 +127,7 @@ def test_unwitnessed_benign_movement_is_unknown_failure() -> None:
     base = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={"oracle_editorial_pathology": 0}),))
     head = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={"oracle_editorial_pathology": 1}),))
     diff = diff_residual_sets(base, head)  # no adjudication
-    assert not diff.passed
+    assert not diff.passed()
     assert diff.failures[0].reason == "unwitnessed_movement"
 
 
@@ -147,7 +147,7 @@ def test_witnessed_benign_movement_passes_as_typed_movement() -> None:
             ),
         ),
     )
-    assert diff.passed
+    assert diff.passed()
     assert len(diff.movements) == 1
     assert diff.movements[0].label == "oracle_newer"
 
@@ -162,7 +162,7 @@ def test_over_repeal_fails_even_with_no_new_replay_bug() -> None:
     base = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={}, live=5),))
     head = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={}, live=3),))  # 2 units vanished
     diff = diff_residual_sets(base, head)
-    assert not diff.passed
+    assert not diff.passed()
     assert diff.failures[0].reason == "over_repeal"
 
 
@@ -177,7 +177,7 @@ def test_over_repeal_passes_with_witnessed_repeal() -> None:
             StateLossAdjudication(sid="s1", source_witness="act 2026/12 §3 repeals §§4-5"),
         ),
     )
-    assert diff.passed
+    assert diff.passed()
 
 
 def test_over_retention_is_safe() -> None:
@@ -186,7 +186,7 @@ def test_over_retention_is_safe() -> None:
     base = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={}, live=3),))
     head = ResidualSet(anchor_set=anchor, records=(_rec("s1", verdict={}, live=5),))
     diff = diff_residual_sets(base, head)
-    assert diff.passed
+    assert diff.passed()
 
 
 # --------------------------------------------------------------------------
@@ -198,7 +198,7 @@ def test_anchor_set_mismatch_fails_closed() -> None:
     base = ResidualSet(anchor_set=_anchor(oracle_zip_id="z1"), records=(_rec("1978/734"), _rec("1889/39")))
     head = ResidualSet(anchor_set=_anchor(oracle_zip_id="z2"), records=(_rec("1978/734"), _rec("1889/39")))
     diff = diff_residual_sets(base, head)
-    assert not diff.passed
+    assert not diff.passed()
     assert diff.failures[0].reason == "anchor_set_mismatch"
 
 
@@ -207,7 +207,7 @@ def test_coverage_mismatch_against_frozen_population_fails() -> None:
     base = ResidualSet(anchor_set=anchor, records=(_rec("1978/734"), _rec("1889/39")))
     head = ResidualSet(anchor_set=anchor, records=(_rec("1978/734"),))  # dropped a unit
     diff = diff_residual_sets(base, head)
-    assert not diff.passed
+    assert not diff.passed()
     assert any(f.reason == "anchor_coverage_mismatch" for f in diff.failures)
 
 
@@ -250,7 +250,7 @@ def test_scalar_worsens_but_only_witnessed_oracle_movement_passes() -> None:
             ),
         ),
     )
-    assert diff.passed, [f.detail for f in diff.failures]
+    assert diff.passed(), [f.detail for f in diff.failures]
     # scalar telemetry proves the number WORSENED while the gate still passed
     assert diff.scalar_telemetry.delta_err is not None
     assert diff.scalar_telemetry.delta_err > 0

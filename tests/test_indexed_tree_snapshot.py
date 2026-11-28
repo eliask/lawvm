@@ -64,8 +64,8 @@ def test_snapshot_ordinal_resolves_only_the_requested_duplicate() -> None:
 
     lookup = snapshot.lookup(second)
     assert lookup.status == "unique"
-    assert lookup.entry.node.text == "second"
-    assert snapshot.hash_at(second) == snapshot.subtree_hashes[lookup.entry.address]
+    assert lookup.entry().node.text == "second"
+    assert snapshot.hash_at(second) == snapshot.subtree_hashes[lookup.entry().address]
 
 
 def test_explicit_ordinal_one_on_unique_child_is_that_child() -> None:
@@ -79,7 +79,7 @@ def test_explicit_ordinal_one_on_unique_child_is_that_child() -> None:
 
     lookup = snapshot.lookup(explicit_first)
     assert lookup.status == "unique"
-    assert lookup.entry.node.text == "first"
+    assert lookup.entry().node.text == "first"
     assert snapshot.lookup(
         LegalAddress(path=(("section", "1"),), ordinals=((0, 2),))
     ).status == "missing"
@@ -91,7 +91,7 @@ def test_explicit_ordinal_one_on_unique_child_is_that_child() -> None:
     )
     nested_lookup = nested.lookup(qualified)
     assert nested_lookup.status == "unique"
-    assert nested_lookup.entry.node.text == "second"
+    assert nested_lookup.entry().node.text == "second"
 
 
 def test_unordinaled_duplicate_labels_stay_ambiguous() -> None:
@@ -108,7 +108,7 @@ def test_unordinaled_duplicate_labels_stay_ambiguous() -> None:
         LegalAddress(path=(("section", "1"),), ordinals=((0, 2),))
     )
     assert second_lookup.status == "unique"
-    assert second_lookup.entry.node.text == "second"
+    assert second_lookup.entry().node.text == "second"
 
 
 def test_snapshot_missing_lookup_is_typed_and_does_not_broaden() -> None:
@@ -124,7 +124,7 @@ def test_snapshot_kind_label_index_preserves_order_and_parent_scope() -> None:
     snapshot = IndexedTreeSnapshot.build(_tree_with_duplicates())
     all_sections = snapshot.find_all("section", "2")
     assert [entry.node.text for entry in all_sections] == ["first", "second"]
-    chapter = snapshot.lookup(LegalAddress(path=(("chapter", "1"),))).entry
+    chapter = snapshot.lookup(LegalAddress(path=(("chapter", "1"),))).entry()
     scoped = snapshot.find_all("section", "2", parent=chapter.address)
     assert [entry.node.text for entry in scoped] == ["first", "second"]
 
@@ -143,7 +143,7 @@ def test_snapshot_resolve_matches_tree_ops_for_unique_address() -> None:
     snapshot = IndexedTreeSnapshot.build(root)
     address = LegalAddress(path=(("section", "9"),))
 
-    assert snapshot.lookup(address).entry.node is resolve(root, address.path)
+    assert snapshot.lookup(address).entry().node is resolve(root, address.path)
 
 
 def test_snapshot_refreshed_root_does_not_mutate_previous_snapshot() -> None:
@@ -159,8 +159,8 @@ def test_snapshot_refreshed_root_does_not_mutate_previous_snapshot() -> None:
 
     new_snapshot = old_snapshot.refreshed(after)
     assert old_snapshot.root_hash != new_snapshot.root_hash
-    assert old_snapshot.lookup(LegalAddress(path=(("section", "9"),))).entry.node.text == "outside"
-    assert new_snapshot.lookup(LegalAddress(path=(("section", "9"),))).entry.node.text == "changed"
+    assert old_snapshot.lookup(LegalAddress(path=(("section", "9"),))).entry().node.text == "outside"
+    assert new_snapshot.lookup(LegalAddress(path=(("section", "9"),))).entry().node.text == "changed"
 
 
 def test_snapshot_refresh_reuses_identical_root_without_rebuilding() -> None:
@@ -439,13 +439,13 @@ def test_snapshot_copies_owned_and_proxy_maps_before_later_reads() -> None:
     for values in maps.values():
         values.clear()
 
-    assert owned.lookup(section).entry.node.text == "outside"
+    assert owned.lookup(section).entry().node.text == "outside"
     assert owned.by_address[root_address] is snapshot.entries[0]
     assert owned.by_path[()][0] is snapshot.entries[0]
     assert owned.subtree_hashes[root_address] == snapshot.root_hash
     assert owned.subtree_node_counts[root_address] == len(snapshot.entries)
     assert owned.sibling_facts[root_address].child_count == 2
-    assert wrapped.lookup(section).entry.node.text == "outside"
+    assert wrapped.lookup(section).entry().node.text == "outside"
     assert wrapped.by_address[root_address] is snapshot.entries[0]
     assert wrapped.by_path[()][0] is snapshot.entries[0]
     assert wrapped.by_kind_label[("body", "")][0] is snapshot.entries[0]
@@ -456,7 +456,7 @@ def test_snapshot_copies_owned_and_proxy_maps_before_later_reads() -> None:
 
 def test_snapshot_rejects_entries_that_omit_a_real_child_of_the_root() -> None:
     snapshot = IndexedTreeSnapshot.build(_tree_with_duplicates())
-    omitted = snapshot.lookup(LegalAddress(path=(("section", "9"),))).entry
+    omitted = snapshot.lookup(LegalAddress(path=(("section", "9"),))).entry()
     assert omitted.parent == snapshot.entries[0].address
 
     with pytest.raises(ValueError, match="omit a real child of the root"):

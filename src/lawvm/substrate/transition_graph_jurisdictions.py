@@ -9,9 +9,11 @@ from lawvm.substrate.transition_graph_export_profile import (
     TitleMetadataResolver,
     TransitionGraphExportProfile,
 )
+from lawvm.substrate.transition_graph_replay import ReplayMaterializationCache
 
 TransitionGraphReplayRunner = Callable[..., Any]
-TransitionGraphTreeMaterializer = Callable[[Any, str], Any]
+# (bundle, as_of, the caller-owned ReplayMaterializationCache for that bundle)
+TransitionGraphTreeMaterializer = Callable[[Any, str, ReplayMaterializationCache], Any]
 TransitionGraphTaskCleanup = Callable[[], None]
 
 @dataclass(frozen=True, slots=True, match_args=False)

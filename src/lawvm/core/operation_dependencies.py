@@ -97,7 +97,7 @@ class OperationOrderRecord:
         if source is None:
             raise ValueError("closed operation lacks source effective moment")
         return cls(
-            occurrence_id=closed.occurrence_id,
+            occurrence_id=closed.occurrence_id(),
             effective=source.effective,
             group_id=closed.operation.group_id or "",
             ordinal=ordinal,
@@ -223,7 +223,6 @@ class AtomicGroupAssessment:
                 "current apply owners do not prove atomic commit; this carrier is conservative"
             )
 
-    @property
     def qualified_membership(self) -> bool:
         return self.same_effective and self.dense_ordinals and not self.issues
 
@@ -316,11 +315,9 @@ class DependencyGraphResult:
         if self.status == "proved" and self.issues:
             raise ValueError("proved dependency result cannot carry issues")
 
-    @property
     def qualified(self) -> bool:
         return self.status == "proved"
 
-    @property
     def atomic_commit_proved(self) -> bool:
         """Current apply/batch owners expose no transactional commit proof."""
 
@@ -412,18 +409,16 @@ class OperationDependencyEvidence:
             raise ValueError("graph records do not exactly reproduce the evidence records")
         if self.rule_id != DEPENDENCY_EVIDENCE_RULE_ID:
             raise ValueError("dependency evidence rule id is not caller-selectable")
-        if self.graph.atomic_commit_proved:
+        if self.graph.atomic_commit_proved():
             raise ValueError("dependency evidence cannot claim atomic commit")
 
     @property
     def status(self) -> Literal["proved", "blocked"]:
         return self.graph.status
 
-    @property
     def qualified(self) -> bool:
-        return self.graph.qualified
+        return self.graph.qualified()
 
-    @property
     def atomic_commit_proved(self) -> bool:
         """The current apply/batch owners expose sequential evidence only."""
 
@@ -435,8 +430,8 @@ def _paths_overlap(
     right: DeclaredFootprint,
 ) -> tuple[tuple[TreePath, TreePath], ...]:
     pairs: list[tuple[TreePath, TreePath]] = []
-    for left_path in left.all_paths:
-        for right_path in right.all_paths:
+    for left_path in left.all_paths():
+        for right_path in right.all_paths():
             # The empty root prefix is a whole-state declaration and therefore
             # overlaps every concrete region. ``paths_related`` intentionally
             # treats an empty path as non-symbolic in ordinary tree relations;

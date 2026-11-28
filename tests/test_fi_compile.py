@@ -8513,7 +8513,7 @@ def test_compute_verdict_from_registry_uses_registry_descriptions() -> None:
     # Should use registry description, not "failed operation"
     spec = get_finding_spec("APPLY.FAILED_OPERATION")
     assert spec is not None
-    assert verdict.barrier_messages == (spec.description,)
+    assert verdict.barrier_messages() == (spec.description,)
 
 
 def test_cached_cited_parse_result_keys_by_diagnostic_statute(monkeypatch: pytest.MonkeyPatch) -> None:

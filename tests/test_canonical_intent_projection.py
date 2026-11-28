@@ -57,7 +57,7 @@ def test_exact_node_replace_projection_is_neutral_and_non_mutating() -> None:
 
     assert result.value is proposal
     assert result.residuals == ()
-    assert result.authority.is_neutral
+    assert result.authority.is_neutral()
     assert not result.authority.effect_execution_authorization
 
 
@@ -71,7 +71,7 @@ def test_projection_rejects_unelaborated_content_payload() -> None:
         residual.reason.split(":", 1)[0] for residual in result.residuals
     } == {"operation_payload_raw_content"}
     assert result.residuals[0].text == operation.raw_text
-    assert result.authority.is_neutral
+    assert result.authority.is_neutral()
 
 
 def test_projection_accounts_for_shape_mismatches_and_riders() -> None:
@@ -104,7 +104,7 @@ def test_projection_accounts_for_shape_mismatches_and_riders() -> None:
     } <= codes
     assert all(residual.blocking for residual in result.residuals)
     assert all(len(residual.text) <= 400 for residual in result.residuals)
-    assert result.authority.is_neutral
+    assert result.authority.is_neutral()
 
 
 def test_projection_rejects_non_replace_action_or_intent() -> None:

@@ -1,0 +1,29 @@
+{
+  "_doc": "Shrink-only shape debt for frozen carriers (PY-124 A): a compare=False private seal or a custom __init__. Identity is module:Class:kinds:ast=<fingerprint of the seal fields and __init__>. New or changed shapes fail; paid-down rows must be removed. Shrink: uv run python scripts/inventory_frozen_carrier_successors.py --update-shape-debt-bank",
+  "schema_id": "lawvm.frozen_carrier_shape_debt_bank",
+  "schema_version": 1,
+  "shape_debt_keys": [
+    "lawvm.core.canonical_intent:NodeTarget:custom_init:ast=03381939a53cfaf1",
+    "lawvm.core.chain_completeness:ChainCompletenessStatus:custom_init:ast=3cef467284142845",
+    "lawvm.core.frozen_values:FrozenDict:custom_init:ast=6fd604d60b5c3b22",
+    "lawvm.core.ir:IRStatute:custom_init:ast=02c07fa7d785ab7b",
+    "lawvm.core.ir:ProvisionWriteOrigin:compare_false_private_seal:ast=53f85b6af00c35b4",
+    "lawvm.core.phase_result:Finding:custom_init:ast=2dd34abe40ad7365",
+    "lawvm.core.phase_result:Obligation:custom_init:ast=3b8ea8e593e85565",
+    "lawvm.core.phase_result:Observation:custom_init:ast=611d9edbf78a55d1",
+    "lawvm.core.phase_result:PhaseResult:custom_init:ast=34253b598b7ed487",
+    "lawvm.core.phase_result:Violation:custom_init:ast=611d9edbf78a55d1",
+    "lawvm.core.promotion_chain_carriers.commitments:PinnedStateCheckpointV2:custom_init:ast=7fea7abf4b3f52c9",
+    "lawvm.core.promotion_chain_carriers.commitments:SemanticRegistrySnapshot:custom_init:ast=a56c1c95c99d3f44",
+    "lawvm.core.promotion_chain_carriers.commitments:TransitionContextDescriptorV2:custom_init:ast=ad046f7cee853c2b",
+    "lawvm.core.promotion_chain_carriers.execution_subject:ExecutionSubjectMember:compare_false_private_seal:ast=e272da6048374c78",
+    "lawvm.core.promotion_chain_carriers.state_snapshot:ImmutableIRStateSnapshot:custom_init:ast=a628846e11ee1d3b",
+    "lawvm.core.promotion_chain_carriers.transition_account_validation:TransitionAccountValidationResultRC0:compare_false_private_seal:ast=5ee2f6d29c802766",
+    "lawvm.core.source_instruction_scope:DenominatorResult:custom_init:ast=3b0d037a09279ae2",
+    "lawvm.core.timeline_results:TimelineAbsenceAdmissionContext:compare_false_private_seal:ast=46e950b8612fa8eb",
+    "lawvm.core.totalization:_FrozenTotalizationRows:custom_init:ast=b2ae3e26d2c69bde",
+    "lawvm.substrate.relation_edge:DeltaVerificationAssessment:compare_false_private_seal+custom_init:ast=c124eb730a36273d",
+    "lawvm.substrate.relation_edge:DeltaVerificationWitness:compare_false_private_seal+custom_init:ast=f803835e69b01459",
+    "lawvm.substrate.relation_edge:DerivationEvidenceRelation:custom_init:ast=9ef7336f30d201ee"
+  ]
+}

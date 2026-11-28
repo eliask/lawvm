@@ -98,7 +98,7 @@ def test_keeper_correction_reuses_typed_event_carrier() -> None:
         ]
     )
     assert census.rows[0].correction_event_id
-    assert census.events[0].correction_event_id == census.rows[0].correction_event_id
+    assert census.events[0].correction_event_id() == census.rows[0].correction_event_id
     assert census.deltas[0].source_unit_delta == "text_changed"
 
 
@@ -156,7 +156,7 @@ def test_validated_official_instrument_is_evidence_only_and_bound() -> None:
             )
         ]
     )
-    assert census.rows[0].correction_event_id == census.events[0].correction_event_id
+    assert census.rows[0].correction_event_id == census.events[0].correction_event_id()
     assert census.events[0].legal_effect == "evidence_only"
     assert census.deltas[0].source_unit_delta == "text_changed"
 

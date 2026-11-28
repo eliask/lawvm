@@ -121,7 +121,7 @@ def test_identity_uses_intrinsic_fields_not_positional_legacy_ids() -> None:
 def test_identity_emits_explicit_legacy_crosswalk_without_granting_authority() -> None:
     projection = project_operation_identity(_op(op_id="expr#17", sequence=17))
 
-    row = projection.legacy_crosswalk
+    row = projection.legacy_crosswalk()
 
     assert type(row) is OperationIdentityCrosswalk
     assert row.old_op_id == "expr#17"
@@ -136,7 +136,7 @@ def test_identity_emits_explicit_legacy_crosswalk_without_granting_authority() -
 def test_identity_crosswalk_retains_unresolved_occurrence_as_a_typed_row() -> None:
     projection = project_operation_identity(_op(source=_source(with_anchor=False)))
 
-    row = projection.legacy_crosswalk
+    row = projection.legacy_crosswalk()
 
     assert row.effect_id
     assert row.occurrence_id is None
@@ -147,7 +147,7 @@ def test_identity_crosswalk_retains_unresolved_occurrence_as_a_typed_row() -> No
 def test_identity_crosswalk_retains_blank_legacy_id_as_a_residual() -> None:
     projection = project_operation_identity(_op(op_id=""))
 
-    row = projection.legacy_crosswalk
+    row = projection.legacy_crosswalk()
 
     assert row.old_op_id == ""
     assert row.effect_id
@@ -196,7 +196,7 @@ def test_production_apply_emits_landed_outcome_and_write_receipt() -> None:
     assert result.outcome.subtype is OperationOutcomeSubtype.LANDED
     assert result.outcome.receipt_present is True
     assert result.outcome.effect_id == result.operation_identity.effect_id
-    assert result.outcome.occurrence_id == result.operation_identity.occurrence_id
+    assert result.outcome.occurrence_id() == result.operation_identity.occurrence_id
     assert result.outcome.before_state_head
     assert result.outcome.after_state_head
     assert result.outcome.before_state_head != result.outcome.after_state_head

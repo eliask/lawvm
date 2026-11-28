@@ -1672,9 +1672,9 @@ def test_candidate_state_pairing_changes_account_root_but_wording_does_not(
 
     issue_a, conflict_a = issue_for((("alpha", 1), ("beta", 2)))
     issue_b, conflict_b = issue_for((("alpha", 2), ("beta", 1)))
-    assert conflict_a.source_statutes == conflict_b.source_statutes
-    assert conflict_a.operation_sequences == conflict_b.operation_sequences
-    assert conflict_a.content_hashes == conflict_b.content_hashes
+    assert conflict_a.source_statutes() == conflict_b.source_statutes()
+    assert conflict_a.operation_sequences() == conflict_b.operation_sequences()
+    assert conflict_a.content_hashes() == conflict_b.content_hashes()
     assert conflict_a.candidate_states != conflict_b.candidate_states
     assert _timeline_diagnostic_primitive(issue_a) != (
         _timeline_diagnostic_primitive(issue_b)

@@ -108,7 +108,7 @@ def test_real_apply_path_matrix_qualifies_nodes_and_blocks_other_families() -> N
 
     matrix = build_operation_family_qualification_matrix(captures)
 
-    assert matrix.qualified
+    assert matrix.qualified()
     assert matrix.mismatches == ()
     assert {
         row.action
@@ -133,7 +133,7 @@ def test_family_matrix_keeps_missing_and_wrong_status_typed() -> None:
         required_blocked_actions=(StructuralAction.TEXT_PATCH,),
     )
 
-    assert not matrix.qualified
+    assert not matrix.qualified()
     assert {item.code for item in matrix.mismatches} == {
         "missing_required_family",
     }
@@ -169,7 +169,7 @@ def test_family_matrix_rejects_opposite_and_unclassified_production_rows() -> No
         required_blocked_actions=(),
     )
 
-    assert not matrix.qualified
+    assert not matrix.qualified()
     assert {
         item.code for item in matrix.mismatches
     } == {"unexpected_family_status", "unclassified_family"}
@@ -219,7 +219,7 @@ def test_family_matrix_does_not_accept_replace_shaped_text_patch() -> None:
 
     matrix = build_operation_family_qualification_matrix(captures)
 
-    assert not matrix.qualified
+    assert not matrix.qualified()
     assert any(
         mismatch.code == "unexpected_family_status"
         and mismatch.operation_id == patch_operation.op_id

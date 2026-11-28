@@ -296,19 +296,17 @@ class SourceRecord:
             "logical_key": self.logical_key,
         }
 
-    @property
     def source_record_id(self) -> str:
         return leaf_hash(_SOURCE_RECORD_DOMAIN, self._hashed_dict())
 
-    @property
     def logical_source_id(self) -> str:
-        """Logical-source axis alias for :attr:`source_record_id`."""
-        return self.source_record_id
+        """Logical-source axis alias for :meth:`source_record_id`."""
+        return self.source_record_id()
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         body = self._hashed_dict()
-        body["source_record_id"] = self.source_record_id
-        body["logical_source_id"] = self.logical_source_id
+        body["source_record_id"] = self.source_record_id()
+        body["logical_source_id"] = self.logical_source_id()
         body["work_id_hint"] = self.work_id_hint
         return body
 
@@ -387,13 +385,12 @@ class SourceContentId:
             "raw_witness_hash": self.raw_witness_hash,
         }
 
-    @property
     def content_id(self) -> str:
         return leaf_hash(_SOURCE_CONTENT_DOMAIN, self._hashed_dict())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         body = self._hashed_dict()
-        body["content_id"] = self.content_id
+        body["content_id"] = self.content_id()
         return body
 
     @classmethod
@@ -435,7 +432,6 @@ class SourceIdentityBinding:
 class _SourceContentCarrier(Protocol):
     """Structural source-content view accepted by the content-axis binder."""
 
-    @property
     def source_content(self) -> SourceContentId: ...
 
 
@@ -453,7 +449,7 @@ def bind_source_identity(
 def bind_logical_source(record: SourceRecord) -> SourceIdentityBinding:
     return bind_source_identity(
         axis=SourceIdentityAxis.LOGICAL_SOURCE,
-        identity=record.source_record_id,
+        identity=record.source_record_id(),
     )
 
 
@@ -462,7 +458,7 @@ def bind_observed_occurrence(
 ) -> SourceIdentityBinding:
     return bind_source_identity(
         axis=SourceIdentityAxis.OBSERVED_OCCURRENCE,
-        identity=manifestation.source_occurrence_id,
+        identity=manifestation.source_occurrence_id(),
     )
 
 
@@ -470,9 +466,9 @@ def bind_exact_byte_content(
     content: SourceContentId | _SourceContentCarrier,
 ) -> SourceIdentityBinding:
     if isinstance(content, SourceContentId):
-        content_id = content.content_id
+        content_id = content.content_id()
     else:
-        content_id = content.source_content.content_id
+        content_id = content.source_content().content_id()
     return bind_source_identity(
         axis=SourceIdentityAxis.EXACT_BYTE_CONTENT,
         identity=content_id,
@@ -482,7 +478,7 @@ def bind_exact_byte_content(
 def bind_extraction_revision(unit: SourceUnit) -> SourceIdentityBinding:
     return bind_source_identity(
         axis=SourceIdentityAxis.EXTRACTION_REVISION,
-        identity=unit.source_unit_id,
+        identity=unit.source_unit_id(),
     )
 
 
@@ -501,7 +497,7 @@ def bind_designation(*, designation_event_id: str) -> SourceIdentityBinding:
 def refuse_content_as_designation(content: SourceContentId | str) -> None:
     """Falsifier hook: content identity does not authorize designation/currentness."""
     if isinstance(content, SourceContentId):
-        label = content.content_id
+        label = content.content_id()
     else:
         label = content
     raise SourceIdentityAxisError(
@@ -516,7 +512,7 @@ class SourceManifestation:
 
     This carrier's intrinsic id is an **observed-occurrence** identity (locator +
     fetch time + raw witness + media type + logical parent), not a pure content
-    id and not a designation.  Use :attr:`source_content` /
+    id and not a designation.  Use :meth:`source_content` /
     :class:`SourceContentId` for the exact-byte axis, and a designation event for
     currentness.
     """
@@ -548,36 +544,32 @@ class SourceManifestation:
             "locator": self.locator.to_canonical_dict(),
         }
 
-    @property
     def source_occurrence_id(self) -> str:
         """Observed-occurrence axis id."""
         return leaf_hash(_SOURCE_MANIFESTATION_DOMAIN, self._hashed_dict())
 
-    @property
     def manifestation_id(self) -> str:
-        """Compatibility alias for :attr:`source_occurrence_id`.
+        """Compatibility alias for :meth:`source_occurrence_id`.
 
         Prefer ``source_occurrence_id`` at new call sites so consumers do not
         read this as content identity or currentness.
         """
-        return self.source_occurrence_id
+        return self.source_occurrence_id()
 
-    @property
     def source_content(self) -> SourceContentId:
         """Exact-byte content identity derived from the raw witness only."""
         return SourceContentId.from_raw_witness_hash(self.raw_witness_hash)
 
-    @property
     def source_content_id(self) -> str:
-        return self.source_content.content_id
+        return self.source_content().content_id()
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         body = self._hashed_dict()
-        occurrence_id = self.source_occurrence_id
+        occurrence_id = self.source_occurrence_id()
         # Primary occurrence name + wire-compatible predecessor alias.
         body["source_occurrence_id"] = occurrence_id
         body["manifestation_id"] = occurrence_id
-        body["source_content_id"] = self.source_content_id
+        body["source_content_id"] = self.source_content_id()
         body["availability"] = _enum_value(self.availability)
         body["keeper_version_hints"] = (
             self.keeper_version_hints.to_canonical_dict()
@@ -663,13 +655,12 @@ class SourceUnit:
             "source_locator": self.source_locator.to_canonical_dict(),
         }
 
-    @property
     def source_unit_id(self) -> str:
         return leaf_hash(_SOURCE_UNIT_DOMAIN, self._hashed_dict())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         body = self._hashed_dict()
-        body["source_unit_id"] = self.source_unit_id
+        body["source_unit_id"] = self.source_unit_id()
         body["source_record_id"] = self.source_record_id
         body["canonical_text"] = self.canonical_text
         body["semantic_metadata"] = (
@@ -702,15 +693,12 @@ class SourceBundleVersion:
     supersedes_source_bundle_version_id: str | None = None
     schema: str = field(default="lawvm.source_bundle_version.v1")
 
-    @property
     def manifestation_set_root(self) -> str:
         return set_root(_SOURCE_MANIFESTATION_DOMAIN, self.manifestation_ids)
 
-    @property
     def source_unit_set_root(self) -> str:
         return set_root(_SOURCE_UNIT_DOMAIN, self.source_unit_ids)
 
-    @property
     def correction_event_root(self) -> str:
         return set_root(_SOURCE_CORRECTION_DOMAIN, self.correction_event_ids)
 
@@ -726,19 +714,18 @@ class SourceBundleVersion:
             "corpus_version": self.corpus_version,
             "built_under_source_policy": _enum_value(self.built_under_source_policy),
             "checkable_under_source_policy": _enum_value(self.checkable_under_source_policy),
-            "manifestation_set_root": self.manifestation_set_root,
-            "source_unit_set_root": self.source_unit_set_root,
-            "correction_event_root": self.correction_event_root,
+            "manifestation_set_root": self.manifestation_set_root(),
+            "source_unit_set_root": self.source_unit_set_root(),
+            "correction_event_root": self.correction_event_root(),
             "supersedes_source_bundle_version_id": self.supersedes_source_bundle_version_id,
         }
 
-    @property
     def source_bundle_version_id(self) -> str:
         return leaf_hash(_SOURCE_BUNDLE_VERSION_DOMAIN, self._hashed_dict())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         body = self._hashed_dict()
-        body["source_bundle_version_id"] = self.source_bundle_version_id
+        body["source_bundle_version_id"] = self.source_bundle_version_id()
         body["manifestation_ids"] = list(self.manifestation_ids)
         body["source_unit_ids"] = list(self.source_unit_ids)
         body["correction_event_ids"] = list(self.correction_event_ids)
@@ -780,13 +767,12 @@ class OfficialCorrigendumEvent:
             "legal_effect": _enum_value(self.legal_effect),
         }
 
-    @property
     def correction_event_id(self) -> str:
         return leaf_hash(_SOURCE_CORRECTION_DOMAIN, self._hashed_dict())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         body = self._hashed_dict()
-        body["correction_event_id"] = self.correction_event_id
+        body["correction_event_id"] = self.correction_event_id()
         return body
 
 
@@ -820,13 +806,12 @@ class KeeperCorrectionEvent:
             "legal_effect": _enum_value(self.legal_effect),
         }
 
-    @property
     def correction_event_id(self) -> str:
         return leaf_hash(_SOURCE_CORRECTION_DOMAIN, self._hashed_dict())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         body = self._hashed_dict()
-        body["correction_event_id"] = self.correction_event_id
+        body["correction_event_id"] = self.correction_event_id()
         return body
 
 
@@ -859,13 +844,12 @@ class ExtractionCorrectionAssertion:
             "legal_effect": _enum_value(self.legal_effect),
         }
 
-    @property
     def correction_event_id(self) -> str:
         return leaf_hash(_SOURCE_CORRECTION_DOMAIN, self._hashed_dict())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         body = self._hashed_dict()
-        body["correction_event_id"] = self.correction_event_id
+        body["correction_event_id"] = self.correction_event_id()
         return body
 
 
@@ -921,13 +905,12 @@ class SourceDeltaClassification:
             "classifier_profile": self.classifier_profile,
         }
 
-    @property
     def delta_id(self) -> str:
         return leaf_hash(_SOURCE_DELTA_DOMAIN, self._hashed_dict())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         body = self._hashed_dict()
-        body["delta_id"] = self.delta_id
+        body["delta_id"] = self.delta_id()
         return body
 
 
@@ -947,7 +930,7 @@ class InitialStateEvent:
     For snapshot genesis kinds (``official_consolidation_checkpoint`` /
     ``observed_codification_snapshot`` / ``ocr_reconstructed_snapshot`` /
     ``manual_reconstruction``) the ``creation_event_id`` is the immutable
-    :attr:`SourceManifestation.source_occurrence_id` (§8.2 RESOLVED; observed-
+    :meth:`SourceManifestation.source_occurrence_id` (§8.2 RESOLVED; observed-
     occurrence axis, not bare content id) — a stable observation anchor.
     For ``original_enactment`` the creation event is instead a transition, so
     ``creation_event_id`` is left ``None`` here (the address node carries the
@@ -983,11 +966,10 @@ class InitialStateEvent:
             "creation_event_id": self.creation_event_id,
         }
 
-    @property
     def initial_state_event_id(self) -> str:
         return leaf_hash(_INITIAL_STATE_EVENT_DOMAIN, self._hashed_dict())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         body = self._hashed_dict()
-        body["initial_state_event_id"] = self.initial_state_event_id
+        body["initial_state_event_id"] = self.initial_state_event_id()
         return body

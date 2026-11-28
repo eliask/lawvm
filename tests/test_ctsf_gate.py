@@ -180,7 +180,7 @@ def test_gate_passes_on_identical_set():
     rs = score_corpus()
     result = residual_set_diff_gate(rs, dict(rs))
     assert result.verdict == "PASS"
-    assert result.failed is False
+    assert result.failed() is False
     assert result.new_billable == ()
     assert result.typed_moves == ()
 
@@ -231,7 +231,7 @@ def test_gate_fails_on_new_replay_bug_residual():
     current = {**baseline, "synthetic/regressed": {"replay_bug": 1}}
     result = residual_set_diff_gate(current, baseline)
     assert result.verdict == "FAIL"
-    assert result.failed is True
+    assert result.failed() is True
     assert any("replay_bug" in line for line in result.new_billable)
 
 
@@ -265,7 +265,7 @@ def test_gate_warns_on_new_typed_nonbillable_residual():
         current = {**baseline, "synthetic/typed": {family: 1}}
         result = residual_set_diff_gate(current, baseline)
         assert result.verdict == "WARN", family
-        assert result.failed is False
+        assert result.failed() is False
         assert any(family in line for line in result.typed_moves)
 
 

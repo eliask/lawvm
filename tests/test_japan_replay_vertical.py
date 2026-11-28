@@ -1222,7 +1222,7 @@ def test_target_work_cross_artifact_binding_is_explicit_and_blocking() -> None:
         item.kind == "japan_target_work_identity_mismatch"
         for item in mismatching.residuals
     )
-    assert mismatching.has_blocking_residual
+    assert mismatching.has_blocking_residual()
 
 
 def test_duplicate_quote_occurrence_is_blocking() -> None:
@@ -1236,7 +1236,7 @@ def test_duplicate_quote_occurrence_is_blocking() -> None:
     duplicated = _synthetic_statute("旧文言旧文言")
     resolution = resolve_japanese_quote_target(duplicated, clause)
     assert resolution.value.status == "ambiguous"
-    assert resolution.has_blocking_residual
+    assert resolution.has_blocking_residual()
 
 
 def test_parenthetical_ruby_surface_is_typed_and_lowered_to_xml_surface() -> None:
@@ -3675,7 +3675,7 @@ def test_m5_act46_dossier_reads_archived_gazette_evidence_without_authorizing_re
     finally:
         source_archive.close()
     assert promoted.value is not None
-    assert promoted.coverage.is_clean
+    assert promoted.coverage.is_clean()
     assert promoted.value.effective_date == date(2021, 11, 22)
     instrument_binding = cast(dict[str, object], evidence["instrument_binding"])
     assert promoted.value.source_digest == instrument_binding["page_digest"]

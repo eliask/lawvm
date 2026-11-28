@@ -122,7 +122,6 @@ class SelectionCellCrosswalk:
                 "crosswalk.rule_id must be non-empty stripped text"
             )
 
-    @property
     def crosswalk_id(self) -> str:
         return leaf_hash("selection_cell_crosswalk", self.to_canonical_dict())
 
@@ -156,7 +155,6 @@ class SelectionParityIssue:
                 "selection parity issue detail must be non-empty text"
             )
 
-    @property
     def issue_id(self) -> str:
         body = self.to_canonical_dict()
         body["classification"] = None
@@ -185,11 +183,9 @@ class SelectionParityReport:
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
 
-    @property
     def qualified(self) -> bool:
         return self.status is SelectionParityStatus.EXACT and not self.issues
 
-    @property
     def report_id(self) -> str:
         return leaf_hash("selection_parity_report", self.to_canonical_dict())
 
@@ -220,7 +216,7 @@ def _legacy_status(row: SelectionRow) -> FiniteSelectionStatus | None:
 def _root_rows(rows: Sequence[SelectionRow]) -> str:
     ordered = tuple(
         sorted(
-            ((row.selection_key, row.to_canonical_dict()) for row in rows),
+            ((row.selection_key(), row.to_canonical_dict()) for row in rows),
             key=lambda item: (item[0], canonical_json_bytes(item[1])),
         )
     )
@@ -240,7 +236,7 @@ def _root_rows(rows: Sequence[SelectionRow]) -> str:
 
 
 def _root_finite(index: FiniteSelectionIndex) -> str:
-    return index.finite_index_root
+    return index.finite_index_root()
 
 
 def qualify_selection_parity(
@@ -270,17 +266,17 @@ def qualify_selection_parity(
     legacy_by_key: dict[str, SelectionRow] = {}
     issues: list[SelectionParityIssue] = []
     for row in legacy_values:
-        previous = legacy_by_key.get(row.selection_key)
+        previous = legacy_by_key.get(row.selection_key())
         if previous is not None:
             issues.append(
                 SelectionParityIssue(
                     SelectionParityIssueCode.DUPLICATE_LEGACY_ROW,
-                    row.selection_key,
+                    row.selection_key(),
                     "legacy selection population repeats a selection key",
                 )
             )
             continue
-        legacy_by_key[row.selection_key] = row
+        legacy_by_key[row.selection_key()] = row
     crosswalk_values = tuple(crosswalk)
     if any(type(item) is not SelectionCellCrosswalk for item in crosswalk_values):
         raise TypeError("crosswalk must contain SelectionCellCrosswalk values")
@@ -291,7 +287,7 @@ def qualify_selection_parity(
             issues.append(
                 SelectionParityIssue(
                     SelectionParityIssueCode.DUPLICATE_CROSSWALK,
-                    item.crosswalk_id,
+                    item.crosswalk_id(),
                     "crosswalk keys must be one-to-one",
                 )
             )
@@ -303,7 +299,7 @@ def qualify_selection_parity(
             issues.append(
                 SelectionParityIssue(
                     SelectionParityIssueCode.MISSING_LEGACY_ROW,
-                    item.crosswalk_id,
+                    item.crosswalk_id(),
                     "crosswalk names a legacy row that is absent",
                     expected=item.legacy_selection_key,
                 )
@@ -313,13 +309,13 @@ def qualify_selection_parity(
             issues.append(
                 SelectionParityIssue(
                     SelectionParityIssueCode.MISSING_FINITE_ROW,
-                    item.crosswalk_id,
+                    item.crosswalk_id(),
                     "crosswalk names a finite cell that is absent",
                     expected=item.finite_cell_id,
                 )
             )
             continue
-        _compare_rows(legacy, finite, item.crosswalk_id, issues)
+        _compare_rows(legacy, finite, item.crosswalk_id(), issues)
 
     mapped_legacy = set(seen_legacy)
     mapped_finite = set(seen_finite)
@@ -344,7 +340,7 @@ def qualify_selection_parity(
 
     issue_values: list[SelectionParityIssue] = []
     for issue in issues:
-        classification = (classifications or {}).get(issue.issue_id)
+        classification = (classifications or {}).get(issue.issue_id())
         if classification is None:
             classification = (classifications or {}).get(issue.subject)
         issue_values.append(
@@ -357,7 +353,7 @@ def qualify_selection_parity(
                 actual=issue.actual,
             )
         )
-    ordered = tuple(sorted(issue_values, key=lambda item: item.issue_id))
+    ordered = tuple(sorted(issue_values, key=lambda item: item.issue_id()))
     if not ordered:
         status = SelectionParityStatus.EXACT
     elif any(item.classification is None for item in ordered):
@@ -368,7 +364,7 @@ def qualify_selection_parity(
         status=status,
         crosswalk_root=leaf_hash(
             "selection_crosswalk",
-            [item.to_canonical_dict() for item in sorted(crosswalk_values, key=lambda value: value.crosswalk_id)],
+            [item.to_canonical_dict() for item in sorted(crosswalk_values, key=lambda value: value.crosswalk_id())],
         ),
         legacy_root=_root_rows(legacy_values),
         finite_root=_root_finite(finite_index),
@@ -450,7 +446,7 @@ def _compare_rows(
                 actual=repr(sorted(finite.required_scope_dimensions)),
             )
         )
-    finite_display_reason = finite.blocker_set.display_reason
+    finite_display_reason = finite.blocker_set.display_reason()
     if legacy.block_reason != finite_display_reason:
         issues.append(
             SelectionParityIssue(

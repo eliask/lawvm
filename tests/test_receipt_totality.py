@@ -196,7 +196,7 @@ def test_clean_one_to_one_ledger_is_total_and_silent() -> None:
         ReceiptLedgerEntry(op_id="c", landed=False, receipt=None),
     )
     report = check_receipt_totality(ledger, receipts_expected=True)
-    assert report.is_total
+    assert report.is_total()
     assert report.findings == ()
     assert report.landed_writes == 2
     assert report.receipts == 2
@@ -211,7 +211,7 @@ def test_missing_receipt_for_landed_write_fires_one_observation() -> None:
     report = check_receipt_totality(
         ledger, receipts_expected=True, source_statute="act/2025", jurisdiction="syn"
     )
-    assert not report.is_total
+    assert not report.is_total()
     assert report.missing_receipt_op_ids == ("gap",)
     assert report.spurious_receipt_op_ids == ()
     assert len(report.findings) == 1
@@ -231,7 +231,7 @@ def test_spurious_receipt_without_landed_write_fires_one_observation() -> None:
     # Spurious is a violation even when receipts are NOT expected (a receipt is the
     # record of a LANDED write; one with no landed write is a lie the audit sees).
     report = check_receipt_totality(ledger, receipts_expected=False)
-    assert not report.is_total
+    assert not report.is_total()
     assert report.spurious_receipt_op_ids == ("ghost",)
     assert report.missing_receipt_op_ids == ()
     assert len(report.findings) == 1
@@ -242,7 +242,7 @@ def test_missing_receipt_is_silent_when_receipts_not_expected() -> None:
     """``emit_receipts=False`` lands writes with no receipt: a declared no-receipt fold."""
     ledger = (ReceiptLedgerEntry(op_id="a", landed=True, receipt=None),)
     report = check_receipt_totality(ledger, receipts_expected=False)
-    assert report.is_total
+    assert report.is_total()
     assert report.findings == ()
 
 

@@ -57,7 +57,7 @@ silently dropped — every expected section is live, an owned tombstone, a
 caller-declared typed absence, or a typed residual; a section that is in the
 declared universe yet vanishes from materialization with no typed reason is a
 named VIOLATION, not an invisible gap."* The universe is root-committed
-(:attr:`UniverseSpec.universe_root`), so the set of expected units the claim
+(:meth:`UniverseSpec.universe_root`), so the set of expected units the claim
 ranges over is itself checkable.
 
 It does NOT yet compute, and MUST NOT be read as asserting:

@@ -405,7 +405,7 @@ class TestTriggerCoverageConstruction:
         )
         detail["nested"]["sources"].append("mutated")
 
-        assert cert.certifies_untriggered is True
+        assert cert.certifies_untriggered() is True
         assert cert.checked_sources == ("decree-register",)
         assert cert.source_scope == ("commencement-instruments",)
         assert cert.detail == {"nested": {"sources": ("a",)}}
@@ -528,22 +528,22 @@ class TestResolutionFactConstruction:
         )
         superseded = ResolutionFact(resolution_status="superseded")
 
-        assert resolved.is_resolved is True
-        assert resolved.is_unresolved is False
-        assert resolved.is_untriggered_certified is False
-        assert resolved.is_superseded is False
-        assert unresolved.is_resolved is False
-        assert unresolved.is_unresolved is True
-        assert unresolved.is_untriggered_certified is False
-        assert unresolved.is_superseded is False
-        assert untriggered.is_resolved is False
-        assert untriggered.is_unresolved is False
-        assert untriggered.is_untriggered_certified is True
-        assert untriggered.is_superseded is False
-        assert superseded.is_resolved is False
-        assert superseded.is_unresolved is False
-        assert superseded.is_untriggered_certified is False
-        assert superseded.is_superseded is True
+        assert resolved.is_resolved() is True
+        assert resolved.is_unresolved() is False
+        assert resolved.is_untriggered_certified() is False
+        assert resolved.is_superseded() is False
+        assert unresolved.is_resolved() is False
+        assert unresolved.is_unresolved() is True
+        assert unresolved.is_untriggered_certified() is False
+        assert unresolved.is_superseded() is False
+        assert untriggered.is_resolved() is False
+        assert untriggered.is_unresolved() is False
+        assert untriggered.is_untriggered_certified() is True
+        assert untriggered.is_superseded() is False
+        assert superseded.is_resolved() is False
+        assert superseded.is_unresolved() is False
+        assert superseded.is_untriggered_certified() is False
+        assert superseded.is_superseded() is True
 
 
 # ---------------------------------------------------------------------------
@@ -1026,8 +1026,8 @@ class TestTemporalEventAccessors:
             scope=TemporalScope(),
             activation_rule=ActivationRule(kind="fixed_date", effective_date="2025-01-01"),
         )
-        assert event.has_activation_rule is True
-        assert event.activation_rule_kind == "fixed_date"
+        assert event.has_activation_rule() is True
+        assert event.activation_rule_kind() == "fixed_date"
 
     def test_activation_rule_accessors_handle_absence(self) -> None:
         from lawvm.core.temporal import TemporalEvent, TemporalScope
@@ -1037,8 +1037,8 @@ class TestTemporalEventAccessors:
             kind="expire",
             scope=TemporalScope(),
         )
-        assert event.has_activation_rule is False
-        assert event.activation_rule_kind == ""
+        assert event.has_activation_rule() is False
+        assert event.activation_rule_kind() == ""
 
 
 # ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@ names for backward compatibility so existing import sites remain unchanged
 
 import hashlib
 import os
+import sqlite3
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypedDict, Unpack
@@ -437,7 +438,7 @@ class CorpusStore(ABC):
             provider_profile_id="lawvm.corpus_store.read_source_staged.v1",
         )
         account = SourceReadAccount(
-            request_population_id=claim.request_population_id,
+            request_population_id=claim.request_population_id(),
             terminal_disposition=(
                 SourceReadDisposition.PRODUCED
                 if isinstance(value, SourceReadProduced)
@@ -494,6 +495,15 @@ class CorpusArchiveMissingError(RuntimeError):
     The message embeds the literal token ``FARCHIVE_EMPTY_CORPUS`` so the
     failure is greppable and never silently degrades into "statute not found".
     """
+
+
+# Exception classes a read from an opened Farchive-backed store raises for a
+# store condition (file I/O, or a locked/corrupt archive): farchive defines no
+# exception types of its own and surfaces SQLite failures as ``sqlite3.Error``
+# subclasses (``OperationalError`` for "database is locked", ``DatabaseError``
+# for "file is not a database"). Consumers that type store failures catch this
+# tuple instead of importing ``sqlite3`` themselves.
+CORPUS_STORE_READ_ERRORS: tuple[type[Exception], ...] = (OSError, sqlite3.Error)
 
 
 def _archive_is_populated(path: Path) -> bool:

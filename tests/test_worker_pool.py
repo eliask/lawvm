@@ -74,6 +74,27 @@ def test_managed_executor_signal_cleanup_does_not_wait_again(monkeypatch) -> Non
     assert shutdown_calls == [(False, True)]
 
 
+def test_managed_executor_kill_defect_propagates_unwrapped(monkeypatch) -> None:
+    """Only an OS kill failure becomes the unconfirmed-exit error; a defect propagates."""
+
+    class _FakeExecutor:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        def shutdown(self, *, wait: bool, cancel_futures: bool = False) -> None:
+            pass
+
+        def kill_workers(self) -> None:
+            raise TypeError("kill defect")
+
+    monkeypatch.setattr(worker_pool, "ProcessPoolExecutor", _FakeExecutor)
+    with pytest.raises(TypeError, match="kill defect") as caught:
+        with worker_pool.managed_executor(2):
+            raise KeyboardInterrupt
+
+    assert isinstance(caught.value.__context__, KeyboardInterrupt)
+
+
 def _gated_stop_worker(directory: str) -> None:
     root = Path(directory)
     (root / "started").touch()

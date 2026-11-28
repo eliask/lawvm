@@ -91,12 +91,12 @@ def test_clean_statute_has_no_violation_and_neutral_authority() -> None:
     # A clean statute carries no broken reference -> no violation class.
     assert stage.coverage.violation == 0
     # No blocking residual on a clean statute.
-    assert not stage.has_blocking_residual
+    assert not stage.has_blocking_residual()
     # Surface facts are never replay authority (ESCALATE-1D / firewall default).
-    assert stage.authority.is_neutral
+    assert stage.authority.is_neutral()
     assert not stage.authority.effect_execution_authorization
     # Evidence re-carries the upstream #2 bundle witness footing (not empty).
-    assert not stage.evidence.is_empty
+    assert not stage.evidence.is_empty()
 
 
 def test_residuals_partition_matches_coverage_classes() -> None:
@@ -216,7 +216,7 @@ def _staged(graph: LegalSurfaceGraph) -> StageResult[LegalSurfaceGraph]:
 def test_broken_ref_yields_violation_and_blocking_residual() -> None:
     stage = _staged(_broken_graph())
     assert stage.coverage.violation == 1
-    assert not stage.coverage.is_clean
+    assert not stage.coverage.is_clean()
     assert stage.coverage.is_partition()
     blocking = [r for r in stage.residuals if r.kind == "unowned_violation"]
     assert len(blocking) == 1
@@ -224,7 +224,7 @@ def test_broken_ref_yields_violation_and_blocking_residual() -> None:
     assert res.blocking is True
     assert res.scope == "ref#broken"
     assert res.text == "7 pykala"
-    assert stage.has_blocking_residual
+    assert stage.has_blocking_residual()
 
 
 def test_status_outside_taxonomy_fails_loud() -> None:

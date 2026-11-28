@@ -645,8 +645,13 @@ class TestPrefilteredPatternContract:
 
     def test_finditer_empty_on_plan_reject(self) -> None:
         p = _wrap(r"repeal|substitute")
-        result = list(p.finditer("no matching text here at all"))
-        assert result == []
+        assert p.finditer("no matching text here at all") == ()
+
+    def test_finditer_returns_tuple_of_all_matches(self) -> None:
+        p = _wrap(r"repeal|substitute")
+        result = p.finditer("repeal, then substitute, then repeal")
+        assert type(result) is tuple
+        assert [m.group(0) for m in result] == ["repeal", "substitute", "repeal"]
 
     def test_match_contract(self) -> None:
         p = _wrap(r"foo.*bar")

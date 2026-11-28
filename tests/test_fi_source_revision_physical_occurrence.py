@@ -108,7 +108,7 @@ def _formula_witness(
         work_id_hint=statute_id,
     )
     manifestation = SourceManifestation(
-        source_record_id=record.source_record_id,
+        source_record_id=record.source_record_id(),
         raw_witness_hash=digest,
         media_type="application/xml",
         fetched_at="not-recorded",
@@ -116,8 +116,8 @@ def _formula_witness(
         availability=Availability.AVAILABLE_IN_BUNDLE,
     )
     unit = SourceUnit(
-        manifestation_id=manifestation.manifestation_id,
-        source_record_id=record.source_record_id,
+        manifestation_id=manifestation.manifestation_id(),
+        source_record_id=record.source_record_id(),
         work_id=statute_id,
         source_role=SourceRole.AMENDMENT,
         extraction_profile="fi_test_amendment_xml",
@@ -710,9 +710,9 @@ def test_formula_source_row_consumes_verified_coordinate_without_semantic_fields
         result.occurrence.source_anchor.byte_offset : result.occurrence.source_anchor.byte_offset
         + result.occurrence.source_anchor.byte_len
     ] == b"3 ja 4 " + bytes((0xC2, 0xA7))
-    assert result.occurrence.source_coordinate_id == witness.source_unit.source_unit_id
+    assert result.occurrence.source_coordinate_id == witness.source_unit.source_unit_id()
     assert result.occurrence.source_revision_id == witness.manifestation.raw_witness_hash
-    assert result.occurrence.manifestation_id == witness.manifestation.manifestation_id
+    assert result.occurrence.manifestation_id == witness.manifestation.manifestation_id()
     assert result.occurrence.source_xml_path == ()
     assert result.occurrence.structural_anchor is None
     assert result.occurrence.crosswalk_observation is None

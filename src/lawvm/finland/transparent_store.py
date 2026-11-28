@@ -1118,7 +1118,7 @@ class TransparentCorpusStore(CorpusStore):
             source_lane=_FI_FARCHIVE_SOURCE_LANE,
         )
         account = SourceReadAccount(
-            request_population_id=claim.request_population_id,
+            request_population_id=claim.request_population_id(),
             terminal_disposition=(
                 SourceReadDisposition.PRODUCED
                 if isinstance(value, SourceReadProduced)

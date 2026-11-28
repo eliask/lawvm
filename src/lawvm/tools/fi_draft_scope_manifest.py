@@ -19,15 +19,15 @@ def main(args: argparse.Namespace) -> None:
 
     if getattr(args, "json", False):
         payload = {
-            "manifest_id": manifest.manifest_id,
+            "manifest_id": manifest.manifest_id(),
             "canonical": manifest.to_canonical_dict(),
             "axis_tally": manifest.axis_tally(),
             "declaration_provenance": manifest.declaration_provenance,
-            "denominator_standing": manifest.denominator_standing,
+            "denominator_standing": manifest.denominator_standing(),
             "denominator_result": manifest.denominator_result().to_canonical_dict(),
             "occurrences": [
                 {
-                    "occurrence_id": o.occurrence_id,
+                    "occurrence_id": o.occurrence_id(),
                     "source_identity_basis": o.unit.source_identity_basis,
                     "source_unit_id": o.unit.source_unit_id,
                     "locator": o.unit.locator.canonical_key(),
@@ -46,18 +46,18 @@ def main(args: argparse.Namespace) -> None:
     print("  schemas      : RC0 (v0 names EXPERIMENTAL / non-stable-until-owner-ratified)")
     print(f"  scope_id     : {manifest.manifest_scope_id}")
     print(f"  jurisdiction : {manifest.jurisdiction}")
-    print(f"  is_draft     : {manifest.is_draft} (derived)")
+    print(f"  is_draft     : {manifest.is_draft()} (derived)")
     print(f"  declaration  : {manifest.declaration_provenance}")
     _result = manifest.denominator_result()
-    print(f"  denominator  : {manifest.denominator_standing} (NOT a reliance denominator)")
+    print(f"  denominator  : {manifest.denominator_standing()} (NOT a reliance denominator)")
     print(f"  denom_reasons: {list(_result.reasons)} (fail-closed until upstream SourceUnit lands)")
-    print(f"  manifest_id  : {manifest.manifest_id}")
+    print(f"  manifest_id  : {manifest.manifest_id()}")
     print(
         f"  universe     : kind={manifest.universe.universe_kind} "
         f"closed_world_claim={manifest.universe.closed_world_claim}"
     )
-    print(f"  declared_universe_root : {manifest.declared_universe_root}")
-    print(f"  row_map_root           : {manifest.row_map_root}")
+    print(f"  declared_universe_root : {manifest.declared_universe_root()}")
+    print(f"  row_map_root           : {manifest.row_map_root()}")
     print(
         f"  reconciliation : {recon.verdict} "
         f"(declared={recon.declared_count} rows={recon.row_count} "
@@ -66,7 +66,7 @@ def main(args: argparse.Namespace) -> None:
     print("  NOTE: scoped accounting relative to a DRAFT curated slice — NOT coverage / '% of law'.")
     print("  occurrences:")
     for o in manifest.rows:
-        print(f"    - occurrence_id : {o.occurrence_id}")
+        print(f"    - occurrence_id : {o.occurrence_id()}")
         print(f"      identity_basis: {o.unit.source_identity_basis}")
         print(f"      source_unit_id: {o.unit.source_unit_id}")
         print(f"      locator       : {o.unit.locator.render()}")

@@ -13,7 +13,7 @@ from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
 
 def test_identical_text_is_equal_with_no_folds():
     v = text_equivalence("3 § muutetaan", "3 § muutetaan")
-    assert v.equal and not v.residual
+    assert v.equal and not v.residual()
     assert v.folds == ()  # clean payload → output-sparse audit trail
 
 
@@ -66,12 +66,12 @@ def test_control_strip_cannot_hide_a_genuine_difference():
     # The control-strip is inert: deleting only control codepoints can never mask a real
     # digit/letter difference - a changed figure still falls through as a residual.
     v = text_equivalence("numero\x01 5,9", "numero 6,5")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
 
 
 def test_genuine_numeric_difference_is_a_residual():
     v = text_equivalence("veroprosentti 5,9", "veroprosentti 6,5")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
     # the residual carries the canonical forms for adjudication
     assert v.left_canon == "veroprosentti 5,9"
     assert v.right_canon == "veroprosentti 6,5"
@@ -83,7 +83,7 @@ def test_single_dash_glyph_difference_is_not_folded_survives_as_residual():
     # it survives as a residual for the discovery loop (T1 adjudication → image tier) to judge,
     # never silently declared equal.
     v = text_equivalence("16 a–b", "16 a—b")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
     # the dash is PRESENT in both canon forms (never deleted) — only its glyph differs, and
     # that visible difference is preserved for adjudication, not folded away.
     assert v.left_canon == "16 a–b" and v.right_canon == "16 a—b"
@@ -116,7 +116,7 @@ def test_single_dash_is_not_swept_by_the_run_fold():
     # as a residual — but the dash's PRESENCE is preserved (the run fold does not fire, words
     # are not merged away).
     v = text_equivalence("veroluokka 5—10", "veroluokka 5–10")
-    assert not v.equal and v.residual  # same range, but the visible dash glyph differs
+    assert not v.equal and v.residual()  # same range, but the visible dash glyph differs
     assert EncodingFold.SEPARATOR_DASH_RUN not in v.folds  # single dash: not a run, not deleted
     # the dash is preserved in the canon (present, never merged): "a—b" stays "a—b", never "ab"
     solo = text_equivalence("a—b", "a—b")
@@ -127,9 +127,9 @@ def test_numeric_difference_across_a_range_is_a_residual():
     # A genuine numeric difference across a range separator is a residual regardless of the
     # dash glyph — there is no dash-glyph fold at all, so a changed figure always survives.
     v = text_equivalence("momentin 5—10 kohta", "momentin 5—11 kohta")
-    assert not v.equal and v.residual  # 10 != 11
+    assert not v.equal and v.residual()  # 10 != 11
     v2 = text_equivalence("60―62 §", "60―63 §")
-    assert not v2.equal and v2.residual  # 62 != 63 (same horizontal-bar glyph, only digits differ)
+    assert not v2.equal and v2.residual()  # 62 != 63 (same horizontal-bar glyph, only digits differ)
 
 
 def test_folds_are_deterministic_and_sorted():
@@ -191,7 +191,7 @@ def test_space_before_section_sign_is_deliberately_not_folded():
     v = text_equivalence("3 § muutetaan", "3 § muutetaan")
     assert v.equal and v.folds == ()
     # a genuine section-number difference is of course still a residual
-    assert text_equivalence("3 § muutetaan", "4 § muutetaan").residual
+    assert text_equivalence("3 § muutetaan", "4 § muutetaan").residual()
 
 
 def test_whitespace_punct_recorded_only_when_it_fires():
@@ -205,20 +205,20 @@ def test_whitespace_punct_does_not_hide_numeric_difference():
     # WHITESPACE_PUNCT removes ONLY spaces next to punctuation — digits are untouched, so a
     # genuine numeric difference across a comma/decimal is never hidden.
     v = text_equivalence("veroprosentti 5,9", "veroprosentti 5,10")
-    assert not v.equal and v.residual  # 9 != 10
+    assert not v.equal and v.residual()  # 9 != 10
     assert EncodingFold.WHITESPACE_PUNCT not in v.folds
 
 
 def test_whitespace_punct_does_not_hide_word_difference():
     # a dropped word is content, not typesetting — stays a residual.
     v = text_equivalence("veroviraston tai kunnan", "veroviraston kunnan")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
 
 
 def test_whitespace_punct_does_not_hide_citation_difference():
     # a citation year difference survives — WHITESPACE_PUNCT touches no digit or the "/".
     v = text_equivalence("annetun lain (768/2005)", "annetun lain (768/2006)")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
     assert EncodingFold.WHITESPACE_PUNCT not in v.folds
 
 
@@ -226,7 +226,7 @@ def test_terminal_period_presence_stays_a_residual():
     # WHITESPACE_PUNCT folds whitespace AROUND punctuation, NEVER a terminal period's
     # PRESENCE — a trailing period can be load-bearing, so it stays a residual.
     v = text_equivalence("maksetaan markkaa.", "maksetaan markkaa")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
     assert EncodingFold.WHITESPACE_PUNCT not in v.folds
 
 
@@ -265,7 +265,7 @@ def test_midword_space_does_not_fold_thousands_separator():
     # a digit-flanked space is a thousands separator, NOT a mid-word artifact: "2 500" must
     # stay a residual against "2500" (the seam is digit-space-digit, never touched).
     v = text_equivalence("enintään 2 500 euroa", "enintään 2500 euroa")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
     assert EncodingFold.WHITESPACE_MIDWORD not in v.folds
 
 
@@ -273,7 +273,7 @@ def test_midword_space_does_not_fold_section_number_boundary():
     # "4 a" (section 4 a) is digit-space-letter — not letter-letter — so the space stays; a
     # genuine "5 §" reference is likewise untouched.
     v = text_equivalence("4 a §:n nojalla", "4a §:n nojalla")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
     assert EncodingFold.WHITESPACE_MIDWORD not in v.folds
 
 
@@ -281,7 +281,7 @@ def test_midword_space_does_not_hide_glyph_or_letter_difference():
     # deleting ONLY the space can never hide a differing letter: "alue eseen" vs "alue asten"
     # despace to "alueeseen" vs "alueasten" — still divergent.
     v = text_equivalence("yhteiseen alue eseen", "yhteiseen alue asten")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
 
 
 def test_midword_space_genuine_word_boundary_is_the_documented_tradeoff():
@@ -325,7 +325,7 @@ def test_ws_sep_section_number_enumeration_comma_folds():
     assert v.equal
     assert EncodingFold.WHITESPACE_SEP in v.folds
     prose = text_equivalence("virasto, joka päättää", "virasto,joka päättää")
-    assert not prose.equal and prose.residual  # prose comma untouched → residual
+    assert not prose.equal and prose.residual()  # prose comma untouched → residual
     assert EncodingFold.WHITESPACE_SEP not in prose.folds
 
 
@@ -336,7 +336,7 @@ def test_ws_sep_clitic_colon_after_section_or_digit_folds():
     assert v.equal
     assert EncodingFold.WHITESPACE_SEP in v.folds
     prose = text_equivalence("otsikko:teksti", "otsikko: teksti")
-    assert not prose.equal and prose.residual
+    assert not prose.equal and prose.residual()
     assert EncodingFold.WHITESPACE_SEP not in prose.folds
 
 
@@ -361,16 +361,16 @@ def test_ws_sep_does_not_hide_numeric_difference_across_a_range_dash():
     # deleting the space around a dash preserves the skeleton, so a changed range figure
     # ("195—196" vs "195—197") still falls through as a residual.
     v = text_equivalence("pykälissä 195—196", "pykälissä 195— 197")
-    assert not v.equal and v.residual  # 196 != 197
+    assert not v.equal and v.residual()  # 196 != 197
     w = text_equivalence("vuosina 2014–2020", "vuosina 2015– 2020")
-    assert not w.equal and w.residual  # 2014 != 2015
+    assert not w.equal and w.residual()  # 2014 != 2015
 
 
 def test_ws_sep_does_not_fold_the_dash_glyph_identity():
     # WHITESPACE_SEP removes only the SPACE, never the dash — so an en-dash-vs-em-dash
     # difference on a lone dash is still the visible residual the discovery loop must judge.
     v = text_equivalence("16 a–b", "16 a—b")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
     assert EncodingFold.WHITESPACE_SEP not in v.folds  # no space to fold; glyph difference survives
 
 
@@ -378,22 +378,22 @@ def test_ws_sep_excludes_ascii_hyphen_compound_word_boundary():
     # the ASCII hyphen "-" is a compound-word joiner ("sotilas- ja siviili…"): the space after
     # it is a legitimate word boundary and must NOT be folded (only the typographic dashes are).
     v = text_equivalence("sotilas-ja siviilihenkilöstö", "sotilas- ja siviilihenkilöstö")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
     assert EncodingFold.WHITESPACE_SEP not in v.folds
 
 
 def test_ws_sep_does_not_fold_thousands_separator_or_section_sublabel():
     # a digit-space-digit thousands separator ("2 500" vs "2500") and a digit-space-letter
     # section sub-label ("4 a" vs "4a") have NO separator flank → untouched, both residuals.
-    assert text_equivalence("enintään 2 500 euroa", "enintään 2500 euroa").residual
-    assert text_equivalence("4 a §:n nojalla", "4a §:n nojalla").residual
+    assert text_equivalence("enintään 2 500 euroa", "enintään 2500 euroa").residual()
+    assert text_equivalence("4 a §:n nojalla", "4a §:n nojalla").residual()
 
 
 def test_ws_sep_does_not_hide_a_dropped_word():
     # a dropped word is content, not typesetting — stays a residual even with separators present.
     v = text_equivalence("mitä 195—196 §:ssä veroviraston tai kunnan",
                          "mitä 195— 196 §:ssä veroviraston kunnan")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
 
 
 def test_ws_sep_leaves_he_266_2002_word_split_as_a_divergence():
@@ -408,7 +408,7 @@ def test_ws_sep_leaves_he_266_2002_word_split_as_a_divergence():
     pdf = ("Mitä 169, 209 ja 209 g—209 i §:ssä sääde tään verovelvollisen velvollisuuksista, "
            "sovelletaan myös 1 momentissa tarkoitettuun edustajaan.")
     v = text_equivalence(xml, pdf)
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
     assert EncodingFold.WHITESPACE_MIDWORD not in v.folds  # the word-split is NOT masked
 
 
@@ -447,7 +447,7 @@ def test_linebreak_hyphen_does_not_mask_a_tight_compound_difference():
     # and the difference MUST survive as a residual. A blanket hyphen-removal would wrongly equate
     # these — the mandatory space-adjacency is exactly what prevents that.
     v = text_equivalence("erotetaan yhteiseksi osa-alue", "erotetaan yhteiseksi osaalue")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
     assert EncodingFold.LINEBREAK_HYPHEN not in v.folds
 
 
@@ -456,7 +456,7 @@ def test_linebreak_hyphen_does_not_mask_a_real_compound_hyphen_observed_live():
     # (a real orthographic hyphen after a foreign stem) which the PDF joined "Internettieto". This
     # is a VISIBLE glyph difference, not a wrap — it is TIGHT, so it stays a residual, never folded.
     v = text_equivalence("Internet-tietoverkossa", "Internettietoverkossa")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
     assert EncodingFold.LINEBREAK_HYPHEN not in v.folds
 
 
@@ -464,7 +464,7 @@ def test_linebreak_hyphen_does_not_fold_a_numeric_compound_seam():
     # DIGIT-flank guard: a numeric compound ("18- vuotias") is left intact — the preceding char is
     # a digit, never a letter, so the lookbehind rejects it.
     v = text_equivalence("täyttänyt 18- vuotias", "täyttänyt 18vuotias")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
     assert EncodingFold.LINEBREAK_HYPHEN not in v.folds
 
 
@@ -472,7 +472,7 @@ def test_linebreak_hyphen_does_not_join_before_a_capitalised_word():
     # LOWERCASE-continuation guard: a hyphen-space before a capital (new sentence / proper noun)
     # is not a syllable-break continuation and is left intact.
     v = text_equivalence("annetaan lupa- Uusi", "annetaan lupaUusi")
-    assert not v.equal and v.residual
+    assert not v.equal and v.residual()
     assert EncodingFold.LINEBREAK_HYPHEN not in v.folds
 
 
@@ -627,7 +627,7 @@ def test_every_fold_fires_on_inert_and_cannot_mask_a_content_difference(fold: En
     )
 
     mutated = text_equivalence(mut_left, mut_right)
-    assert not mutated.equal and mutated.residual, (
+    assert not mutated.equal and mutated.residual(), (
         f"{fold.name}: a GENUINE content difference in the fold's structural position "
         "MUST survive as a residual — the fold must never mask it."
     )

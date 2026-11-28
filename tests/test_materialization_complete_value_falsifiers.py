@@ -482,7 +482,7 @@ def test_checked_observation_declares_missing_complete_state_premises(
     run, *_ = _honest_ordinary_run(monkeypatch, mode="legal_pit")
     observation = run.replay_result.products.materialized_timeline_population
     assert type(observation) is selection.TimelineRawQueryObservation
-    assert observation.missing_complete_state_premises == (
+    assert observation.missing_complete_state_premises() == (
         "checked_base_origin",
         "legal_topology",
         "negative_occupancy",

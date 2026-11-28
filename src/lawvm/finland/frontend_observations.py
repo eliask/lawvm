@@ -58,7 +58,7 @@ def _target_detail_for_op(
 ) -> dict[str, object]:
     selector = op.target_selector
     focus = selector.relative_path[0]
-    target_unit_kind = selector.major_kind
+    target_unit_kind = selector.major_kind()
     scoped_chapter = next(
         (segment.label for segment in selector.scope.path if segment.kind == "chapter"),
         "",
@@ -99,7 +99,7 @@ def _selector_duplicate_key(
     )
     return (
         op.op_type,
-        selector.major_kind,
+        selector.major_kind(),
         _norm_num_token(focus.label) if focus.label else "",
         paragraph,
         item,
@@ -404,7 +404,7 @@ def _scope_anchor_dependence_observations(
             obs_kind = "LOWER.EXPLICIT_SCOPE_REWRITE"
         else:
             continue
-        target_unit_kind = selector.major_kind
+        target_unit_kind = selector.major_kind()
         key = (obs_kind, target_unit_kind, target_norm, target_chapter)
         if key in seen:
             continue

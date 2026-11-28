@@ -119,7 +119,7 @@ def test_section_renumber_programme_preserves_reverse_order_and_banks_swap() -> 
     )
     assert len(receipts) == 3
     assert not [row for row in adjudications if row.blocking]
-    assert all(receipt.divergence_explained for receipt in receipts[:2])
+    assert all(receipt.divergence_explained() for receipt in receipts[:2])
 
     first, second, insert = programme
     swapped = (
@@ -147,7 +147,7 @@ def test_section_renumber_programme_preserves_reverse_order_and_banks_swap() -> 
     )
     assert len(swapped_receipts) == 3
     assert not [row for row in swapped_adjudications if row.blocking]
-    assert all(receipt.divergence_explained for receipt in swapped_receipts[:2])
+    assert all(receipt.divergence_explained() for receipt in swapped_receipts[:2])
 
 
 @pytest.mark.slow
@@ -245,6 +245,6 @@ def test_real_section_renumber_programme_records_current_ordering_gap() -> None:
             insert.op_id,
         ]
         assert not [row for row in swapped_adjudications if row.blocking]
-        assert all(receipt.divergence_explained for receipt in swapped_receipts[:2])
+        assert all(receipt.divergence_explained() for receipt in swapped_receipts[:2])
     finally:
         archive.close()

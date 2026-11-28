@@ -212,7 +212,7 @@ def test_renumber_receipt_divergence_explained() -> None:
     assert r.landed_primary_path == (("section", "8"),)
     assert r.migration_rule_ids == (EE_SECTION_RENUMBER_RELABEL_RULE_ID,)
     # bound != landed by construction, but the named migration explains it.
-    assert r.divergence_explained
+    assert r.divergence_explained()
 
 
 def test_non_renumber_receipt_divergence_explained_by_equality() -> None:
@@ -220,7 +220,7 @@ def test_non_renumber_receipt_divergence_explained_by_equality() -> None:
     apply_ee_ops(_statute(), [_replace("r", 1, "1")], write_receipts_out=sink)
     r = sink[0]
     assert r.bound_target_path == r.landed_primary_path
-    assert r.divergence_explained
+    assert r.divergence_explained()
 
 
 # ── (e) byte-identity: the sink does not perturb the materialized statute ─────

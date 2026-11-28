@@ -167,7 +167,7 @@ def _planned_genesis_base_seed_projection_receipt(
     )
     base_seed_account = build_timeline_base_seed_account(
         base,
-        input_account=history.execution_account.input_account,
+        input_account=history.execution_account.input_account(),
         effective_seed_date=(
             base_date or base.metadata.get("enacted_date") or "0000-00-00"
         ),
@@ -444,7 +444,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 "base-seed crosswalk names a different planned genesis origin"
             )
     genesis_base_date = (
-        planned_genesis_origin.single_wave_instant
+        planned_genesis_origin.single_wave_instant()
         if planned_genesis_origin is not None
         else None
     )

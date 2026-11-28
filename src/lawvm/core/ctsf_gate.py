@@ -339,7 +339,6 @@ class GateResult:
         object.__setattr__(self, "current", _freeze_residual_set(self.current))
         object.__setattr__(self, "baseline", _freeze_residual_set(self.baseline))
 
-    @property
     def failed(self) -> bool:
         return self.verdict == "FAIL"
 

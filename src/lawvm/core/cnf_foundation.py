@@ -283,7 +283,6 @@ class CNFIntrinsicIdentity:
             )
         object.__setattr__(self, "identity_basis", basis)
 
-    @property
     def key(self) -> str:
         return f"{self.entity_id}@{self.incarnation_id}"
 
@@ -441,7 +440,6 @@ class CNFStateUnit:
             "disposition_rule_id": self.disposition_rule_id,
         }
 
-    @property
     def input_unit_hash(self) -> str:
         return leaf_hash(_DOMAIN_INPUT_UNIT, self.to_canonical_dict())
 
@@ -491,7 +489,6 @@ class CNFSelectedStateContext:
             "transition_account_head": self.transition_account_head,
         }
 
-    @property
     def context_root(self) -> str:
         return leaf_hash(_DOMAIN_CONTEXT, self.to_canonical_dict())
 
@@ -586,7 +583,6 @@ class CNFProfile:
             "normalize_line_endings": self.normalize_line_endings,
         }
 
-    @property
     def profile_root(self) -> str:
         return leaf_hash(_DOMAIN_PROFILE, self.to_canonical_dict())
 
@@ -616,11 +612,9 @@ class CNFSelectedState:
         if any(type(unit) is not CNFStateUnit for unit in self.units):
             raise CNFError("selected_state.units must contain exact CNFStateUnit carriers")
 
-    @property
     def input_population_root(self) -> str:
-        return _population_root(_DOMAIN_INPUT_POPULATION, (unit.input_unit_hash for unit in self.units))
+        return _population_root(_DOMAIN_INPUT_POPULATION, (unit.input_unit_hash() for unit in self.units))
 
-    @property
     def selected_state_root(self) -> str:
         return leaf_hash(
             _DOMAIN_SELECTED_STATE,
@@ -630,7 +624,7 @@ class CNFSelectedState:
                 "context_root": self.context_root,
                 "profile_id": self.profile_id,
                 "profile_root": self.profile_root,
-                "input_population_root": self.input_population_root,
+                "input_population_root": self.input_population_root(),
             },
         )
 
@@ -641,7 +635,7 @@ class CNFSelectedState:
             "context_root": self.context_root,
             "profile_id": self.profile_id,
             "profile_root": self.profile_root,
-            "input_population_root": self.input_population_root,
+            "input_population_root": self.input_population_root(),
             "unit_count": len(self.units),
         }
 
@@ -669,7 +663,6 @@ class CNFPredecessorEvidence:
             "authority": CNF_AUTHORITY,
         }
 
-    @property
     def commitment(self) -> str:
         return leaf_hash(_DOMAIN_PREDECESSOR, self.to_canonical_dict())
 
@@ -721,7 +714,6 @@ class CNFProjectedUnit:
             "source_unit_hash": self.source_unit_hash,
         }
 
-    @property
     def output_unit_hash(self) -> str:
         return leaf_hash(_DOMAIN_OUTPUT_UNIT, self.to_canonical_dict())
 
@@ -753,7 +745,6 @@ class CNFWitness:
             "authority": CNF_AUTHORITY,
         }
 
-    @property
     def witness_id(self) -> str:
         return leaf_hash(_DOMAIN_WITNESS, self.to_canonical_dict())
 
@@ -829,7 +820,6 @@ class CNFDispositionRecord:
             "output_identity_key": self.output_identity_key,
         }
 
-    @property
     def disposition_hash(self) -> str:
         return leaf_hash(_DOMAIN_COVERAGE, self.to_canonical_dict())
 
@@ -956,7 +946,6 @@ class CNFProjection:
                 "a caller-carried flag cannot authorize replay"
             )
 
-    @property
     def cnf_root(self) -> str | None:
         return self.account.cnf_root
 
@@ -1036,7 +1025,6 @@ class CNFCheckReport:
         except (AttributeError, TypeError, ValueError):
             return False
 
-    @property
     def valid(self) -> bool:
         return (
             self.status in {CNFCheckStatus.VALID.value, CNFCheckStatus.VALID_BLOCKED.value}
@@ -1044,7 +1032,6 @@ class CNFCheckReport:
             and self.result_root_matches_body()
         )
 
-    @property
     def blocked(self) -> bool:
         return self.status == CNFCheckStatus.VALID_BLOCKED.value
 
@@ -1076,10 +1063,10 @@ def _expected_disposition_for_check(
 ) -> CNFDisposition:
     """Re-derive one account disposition from typed input/profile facts."""
 
-    unit_hash = unit.input_unit_hash
+    unit_hash = unit.input_unit_hash()
     if global_blocked or unit.identity is None:
         return CNFDisposition.BLOCKED
-    identity_key = unit.identity.key
+    identity_key = unit.identity.key()
     if identity_counts[identity_key] > 1 or identity_key in cycle_members:
         return CNFDisposition.BLOCKED
     if unit.parent_identity is not None and unit.parent_identity not in units_by_identity:
@@ -1149,36 +1136,36 @@ def _expected_disposition_proof(
     if disposition is CNFDisposition.STRUCTURALLY_COLLAPSED:
         rule_id = _RULE_STRUCTURAL_COLLAPSE
         witness = _witness(
-            unit.input_unit_hash,
+            unit.input_unit_hash(),
             rule_id,
             "unit",
             unit.to_canonical_dict(),
             None,
         )
-        return rule_id, (witness.witness_id,)
+        return rule_id, (witness.witness_id(),)
     if disposition is CNFDisposition.EXPLICITLY_ELIDED:
         rule_id = _RULE_EXPLICIT_ELISION
         witness = _witness(
-            unit.input_unit_hash,
+            unit.input_unit_hash(),
             rule_id,
             "unit",
             unit.to_canonical_dict(),
             None,
         )
-        return rule_id, (witness.witness_id,)
+        return rule_id, (witness.witness_id(),)
     if disposition is CNFDisposition.NORMALIZED:
         rule_id = unit.disposition_rule_id or _RULE_TEXT_ENCODING
-        projected, changed = _project_unit(unit, unit.input_unit_hash, profile)
+        projected, changed = _project_unit(unit, unit.input_unit_hash(), profile)
         if not changed:
             return rule_id, ()
         witness = _witness(
-            unit.input_unit_hash,
+            unit.input_unit_hash(),
             rule_id,
             "text_payload",
             unit.to_canonical_dict(),
             projected.to_canonical_dict(),
         )
-        return rule_id, (witness.witness_id,)
+        return rule_id, (witness.witness_id(),)
     return unit.disposition_rule_id or "cnf.foundation.retain_input.v0", ()
 
 
@@ -1234,8 +1221,8 @@ def _residual(
 ) -> CNFResidual:
     return CNFResidual(
         code=str(code),
-        input_unit_hash=unit.input_unit_hash if unit is not None else None,
-        identity_key=unit.identity.key if unit is not None and unit.identity is not None else None,
+        input_unit_hash=unit.input_unit_hash() if unit is not None else None,
+        identity_key=unit.identity.key() if unit is not None and unit.identity is not None else None,
         detail=detail,
     )
 
@@ -1280,7 +1267,7 @@ def _known_unit_residuals(
         residuals.append(_residual(CNFResidualCode.UNKNOWN_EXTENSION, unit, f"extension {extension.kind!r} has no v0 owner"))
     # A separate input hash parameter keeps the helper's intent explicit and
     # catches accidental future changes where ``unit`` is not the hashed row.
-    if unit_hash != unit.input_unit_hash:
+    if unit_hash != unit.input_unit_hash():
         raise CNFError("unit hash changed while validating the selected-state row")
     return residuals
 
@@ -1324,15 +1311,15 @@ def project_selected_state(
         raise CNFError("strict must be bool")
 
     units = selected_state.units
-    input_hashes = tuple(unit.input_unit_hash for unit in units)
+    input_hashes = tuple(unit.input_unit_hash() for unit in units)
     input_population_root = _population_root(_DOMAIN_INPUT_POPULATION, input_hashes)
     witnesses: list[CNFWitness] = []
     residuals: list[CNFResidual] = []
     global_residuals: list[CNFResidual] = []
 
-    if selected_state.context_root != selected_state.context.context_root:
+    if selected_state.context_root != selected_state.context.context_root():
         global_residuals.append(_residual(CNFResidualCode.CONTEXT_MISMATCH, None, "selected context root does not rederive"))
-    if expected_context is not None and expected_context.context_root != selected_state.context_root:
+    if expected_context is not None and expected_context.context_root() != selected_state.context_root:
         global_residuals.append(
             _residual(
                 CNFResidualCode.CONTEXT_MISMATCH,
@@ -1340,7 +1327,7 @@ def project_selected_state(
                 "selected context differs from the caller-supplied expected context",
             )
         )
-    if selected_state.profile_id != profile.profile_id or selected_state.profile_root != profile.profile_root:
+    if selected_state.profile_id != profile.profile_id or selected_state.profile_root != profile.profile_root():
         global_residuals.append(
             _residual(
                 CNFResidualCode.PROFILE_MISMATCH,
@@ -1350,11 +1337,11 @@ def project_selected_state(
         )
     residuals.extend(global_residuals)
 
-    identity_counts = Counter(unit.identity.key for unit in units if unit.identity is not None)
+    identity_counts = Counter(unit.identity.key() for unit in units if unit.identity is not None)
     units_by_identity: dict[str, CNFStateUnit] = {}
     for unit in units:
-        if unit.identity is not None and identity_counts[unit.identity.key] == 1:
-            units_by_identity[unit.identity.key] = unit
+        if unit.identity is not None and identity_counts[unit.identity.key()] == 1:
+            units_by_identity[unit.identity.key()] = unit
     cycle_members = _cycle_members(units_by_identity)
 
     child_counts: Counter[tuple[str | None, str]] = Counter((unit.parent_identity, unit.order_key) for unit in units)
@@ -1367,15 +1354,15 @@ def project_selected_state(
         return item.residual_id
 
     for index, unit in enumerate(units):
-        unit_hash = unit.input_unit_hash
-        identity_key = unit.identity.key if unit.identity is not None else None
+        unit_hash = unit.input_unit_hash()
+        identity_key = unit.identity.key() if unit.identity is not None else None
         unit_residuals = list(_known_unit_residuals(unit, unit_hash, profile))
         residual_ids = [item.residual_id for item in unit_residuals]
         residuals.extend(unit_residuals)
         if unit.identity is None:
             residual_ids.append(add_unit_residual(unit, CNFResidualCode.MISSING_INTRINSIC_IDENTITY, "adapter row has no intrinsic identity"))
-        elif identity_counts[unit.identity.key] > 1:
-            residual_ids.append(add_unit_residual(unit, CNFResidualCode.DUPLICATE_INTRINSIC_IDENTITY, f"identity {unit.identity.key!r} occurs {identity_counts[unit.identity.key]} times"))
+        elif identity_counts[unit.identity.key()] > 1:
+            residual_ids.append(add_unit_residual(unit, CNFResidualCode.DUPLICATE_INTRINSIC_IDENTITY, f"identity {unit.identity.key()!r} occurs {identity_counts[unit.identity.key()]} times"))
         if unit.parent_identity is not None and unit.parent_identity not in units_by_identity:
             residual_ids.append(add_unit_residual(unit, CNFResidualCode.MISSING_PARENT, f"parent identity {unit.parent_identity!r} is absent or duplicated"))
         if child_counts[(unit.parent_identity, unit.order_key)] > 1:
@@ -1404,7 +1391,7 @@ def project_selected_state(
                 else:
                     witness = _witness(unit_hash, rule_id, "unit", unit.to_canonical_dict(), None)
                     witnesses.append(witness)
-                    witness_ids = (witness.witness_id,)
+                    witness_ids = (witness.witness_id(),)
                     disposition = requested
             elif requested == CNFDisposition.NORMALIZED.value:
                 if not unit.disposition_rule_id:
@@ -1418,7 +1405,7 @@ def project_selected_state(
                     else:
                         witness = _witness(unit_hash, rule_id, "text_payload", unit.to_canonical_dict(), projected.to_canonical_dict())
                         witnesses.append(witness)
-                        witness_ids = (witness.witness_id,)
+                        witness_ids = (witness.witness_id(),)
                         disposition = CNFDisposition.NORMALIZED.value
             elif requested == CNFDisposition.RETAINED.value:
                 projected, changed = _project_unit(unit, unit_hash, profile)
@@ -1432,7 +1419,7 @@ def project_selected_state(
                     rule_id = _RULE_TEXT_ENCODING
                     witness = _witness(unit_hash, rule_id, "text_payload", unit.to_canonical_dict(), projected.to_canonical_dict())
                     witnesses.append(witness)
-                    witness_ids = (witness.witness_id,)
+                    witness_ids = (witness.witness_id(),)
                     disposition = CNFDisposition.NORMALIZED.value
                 else:
                     disposition = CNFDisposition.RETAINED.value
@@ -1505,7 +1492,7 @@ def project_selected_state(
     projected_units = tuple(
         sorted(
             (decision.projected for decision in decisions if decision.projected is not None),
-            key=lambda unit: (unit.parent_identity or "", unit.order_key, unit.identity.key),
+            key=lambda unit: (unit.parent_identity or "", unit.order_key, unit.identity.key()),
         )
     )
     dispositions = tuple(
@@ -1516,13 +1503,13 @@ def project_selected_state(
             rule_id=decision.rule_id,
             witness_ids=decision.witness_ids,
             residual_ids=decision.residual_ids,
-            output_identity_key=decision.projected.identity.key if decision.projected is not None else None,
+            output_identity_key=decision.projected.identity.key() if decision.projected is not None else None,
         )
         for decision in decisions
     )
-    output_population_root = _population_root(_DOMAIN_OUTPUT_POPULATION, (unit.output_unit_hash for unit in projected_units))
-    coverage_root = _population_root(_DOMAIN_COVERAGE, (record.disposition_hash for record in dispositions))
-    witness_root = _population_root(_DOMAIN_WITNESS, (witness.witness_id for witness in witnesses))
+    output_population_root = _population_root(_DOMAIN_OUTPUT_POPULATION, (unit.output_unit_hash() for unit in projected_units))
+    coverage_root = _population_root(_DOMAIN_COVERAGE, (record.disposition_hash() for record in dispositions))
+    witness_root = _population_root(_DOMAIN_WITNESS, (witness.witness_id() for witness in witnesses))
     residual_root = _population_root(_DOMAIN_RESIDUAL, (residual.residual_id for residual in residuals))
     is_blocked = bool(residuals) or any(record.disposition == CNFDisposition.BLOCKED.value for record in dispositions)
     status = CNFStatus.BLOCKED.value if is_blocked else CNFStatus.COMPLETE.value
@@ -1531,16 +1518,16 @@ def project_selected_state(
         {
             "schema": f"{CNF_SCHEMA}.projection",
             "context_root": selected_state.context_root,
-            "profile_root": profile.profile_root,
+            "profile_root": profile.profile_root(),
             "output_population_root": output_population_root,
         },
     )
-    predecessor_commitment = predecessor.commitment if predecessor is not None else None
+    predecessor_commitment = predecessor.commitment() if predecessor is not None else None
     account = CNFAccount(
         status=status,
-        selected_state_root=selected_state.selected_state_root,
+        selected_state_root=selected_state.selected_state_root(),
         context_root=selected_state.context_root,
-        profile_root=profile.profile_root,
+        profile_root=profile.profile_root(),
         input_population_root=input_population_root,
         output_population_root=output_population_root,
         coverage_root=coverage_root,
@@ -1552,9 +1539,9 @@ def project_selected_state(
     )
     return CNFProjection(
         status=status,
-        selected_state_root=selected_state.selected_state_root,
+        selected_state_root=selected_state.selected_state_root(),
         context_root=selected_state.context_root,
-        profile_root=profile.profile_root,
+        profile_root=profile.profile_root(),
         projected_units=projected_units,
         dispositions=dispositions,
         witnesses=tuple(witnesses),
@@ -1607,9 +1594,9 @@ def check_cnf_projection(
                 detail="account authority is not projection_only",
             )
         )
-    expected_context_root = expected_context.context_root if expected_context is not None else selected_state.context_root
+    expected_context_root = expected_context.context_root() if expected_context is not None else selected_state.context_root
     if (
-        selected_state.context_root != selected_state.context.context_root
+        selected_state.context_root != selected_state.context.context_root()
         or expected_context_root != selected_state.context_root
     ) and CNFResidualCode.CONTEXT_MISMATCH.value not in residual_codes:
         issues.append(
@@ -1620,7 +1607,7 @@ def check_cnf_projection(
         )
     if (
         selected_state.profile_id != profile.profile_id
-        or selected_state.profile_root != profile.profile_root
+        or selected_state.profile_root != profile.profile_root()
     ) and CNFResidualCode.PROFILE_MISMATCH.value not in residual_codes:
         issues.append(
             CNFCheckIssue(
@@ -1628,7 +1615,7 @@ def check_cnf_projection(
                 detail="profile id/root does not match the selected binding",
             )
         )
-    if projection.account.selected_state_root != selected_state.selected_state_root:
+    if projection.account.selected_state_root != selected_state.selected_state_root():
         issues.append(
             CNFCheckIssue(
                 code=CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value,
@@ -1642,7 +1629,7 @@ def check_cnf_projection(
                 detail="context_root differs",
             )
         )
-    if projection.account.profile_root != profile.profile_root or projection.profile_root != profile.profile_root:
+    if projection.account.profile_root != profile.profile_root() or projection.profile_root != profile.profile_root():
         issues.append(
             CNFCheckIssue(
                 code=CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value,
@@ -1650,7 +1637,7 @@ def check_cnf_projection(
             )
         )
 
-    expected_hashes = [unit.input_unit_hash for unit in selected_state.units]
+    expected_hashes = [unit.input_unit_hash() for unit in selected_state.units]
     actual_hashes = [record.input_unit_hash for record in projection.dispositions]
     if Counter(expected_hashes) != Counter(actual_hashes) or len(expected_hashes) != len(actual_hashes):
         issues.append(
@@ -1686,26 +1673,26 @@ def check_cnf_projection(
 
     selected_by_input: dict[str, list[CNFStateUnit]] = defaultdict(list)
     for unit in selected_state.units:
-        selected_by_input[unit.input_unit_hash].append(unit)
+        selected_by_input[unit.input_unit_hash()].append(unit)
     identity_counts = Counter(
-        unit.identity.key for unit in selected_state.units if unit.identity is not None
+        unit.identity.key() for unit in selected_state.units if unit.identity is not None
     )
     units_by_identity: dict[str, CNFStateUnit] = {}
     for unit in selected_state.units:
-        if unit.identity is not None and identity_counts[unit.identity.key] == 1:
-            units_by_identity[unit.identity.key] = unit
+        if unit.identity is not None and identity_counts[unit.identity.key()] == 1:
+            units_by_identity[unit.identity.key()] = unit
     cycle_members = _cycle_members(units_by_identity)
     child_counts: Counter[tuple[str | None, str]] = Counter(
         (unit.parent_identity, unit.order_key) for unit in selected_state.units
     )
     global_blocked = (
-        selected_state.context_root != selected_state.context.context_root
+        selected_state.context_root != selected_state.context.context_root()
         or expected_context_root != selected_state.context_root
         or selected_state.profile_id != profile.profile_id
-        or selected_state.profile_root != profile.profile_root
+        or selected_state.profile_root != profile.profile_root()
     )
     expected_dispositions = {
-        unit.input_unit_hash: _expected_disposition_for_check(
+        unit.input_unit_hash(): _expected_disposition_for_check(
             unit,
             profile,
             global_blocked=global_blocked,
@@ -1727,15 +1714,15 @@ def check_cnf_projection(
             parent = units_by_identity.get(unit.parent_identity)
             if parent is None:
                 continue
-            parent_disposition = expected_dispositions.get(parent.input_unit_hash)
+            parent_disposition = expected_dispositions.get(parent.input_unit_hash())
             if parent_disposition in {
                 CNFDisposition.BLOCKED,
                 CNFDisposition.STRUCTURALLY_COLLAPSED,
                 CNFDisposition.EXPLICITLY_ELIDED,
-            } and expected_dispositions.get(unit.input_unit_hash) not in {
+            } and expected_dispositions.get(unit.input_unit_hash()) not in {
                 CNFDisposition.BLOCKED,
             }:
-                expected_dispositions[unit.input_unit_hash] = CNFDisposition.BLOCKED
+                expected_dispositions[unit.input_unit_hash()] = CNFDisposition.BLOCKED
                 changed = True
         if not changed:
             break
@@ -1751,7 +1738,7 @@ def check_cnf_projection(
             issues.append(
                 account_issue(
                     CNFResidualCode.PARENT_REFERENCE_MISMATCH,
-                    f"selected[{unit.input_unit_hash}].parent_identity",
+                    f"selected[{unit.input_unit_hash()}].parent_identity",
                     f"parent {unit.parent_identity!r} is not exactly one selected identity",
                 )
             )
@@ -1785,7 +1772,7 @@ def check_cnf_projection(
             subject=f"disposition[{record.input_unit_hash}].selected_input_unit",
         )
         selected_identity = (
-            selected_unit.identity.key if selected_unit.identity is not None else None
+            selected_unit.identity.key() if selected_unit.identity is not None else None
         )
         if record.identity_key != selected_identity:
             issues.append(
@@ -1844,7 +1831,7 @@ def check_cnf_projection(
 
     witnesses_by_id: dict[str, list[CNFWitness]] = defaultdict(list)
     for witness in projection.witnesses:
-        witnesses_by_id[witness.witness_id].append(witness)
+        witnesses_by_id[witness.witness_id()].append(witness)
     witness_references: Counter[str] = Counter()
     for record in projection.dispositions:
         for witness_id in record.witness_ids:
@@ -1956,7 +1943,7 @@ def check_cnf_projection(
                     subject=f"residual[{residual_id}].selected_input_unit",
                 )
                 expected_identity = (
-                    selected_for_residual.identity.key
+                    selected_for_residual.identity.key()
                     if selected_for_residual.identity is not None
                     else None
                 )
@@ -1995,7 +1982,7 @@ def check_cnf_projection(
     for unit in projection.projected_units:
         output_by_source[unit.source_unit_hash].append(unit)
     projected_identity_keys = {
-        unit.identity.key for unit in projection.projected_units
+        unit.identity.key() for unit in projection.projected_units
     }
     for source_unit_hash, outputs in output_by_source.items():
         owners = (
@@ -2013,14 +2000,14 @@ def check_cnf_projection(
                         f"actual={len(outputs)} outputs and {len(owners)} owners",
                 )
             )
-        elif owners[0].output_identity_key != outputs[0].identity.key:
+        elif owners[0].output_identity_key != outputs[0].identity.key():
             issues.append(
                 account_issue(
                         CNFResidualCode.OUTPUT_OWNERSHIP_MISMATCH.value,
                         f"output[{source_unit_hash}].identity",
                         "projected output identity differs from its disposition owner; "
                         f"expected={owners[0].output_identity_key}; "
-                        f"actual={outputs[0].identity.key}",
+                        f"actual={outputs[0].identity.key()}",
                     )
                 )
         selected_candidates = (
@@ -2109,7 +2096,7 @@ def check_cnf_projection(
                 )
             elif owner.output_identity_key is not None and (
                 len(outputs) != 1
-                or outputs[0].identity.key != owner.output_identity_key
+                or outputs[0].identity.key() != owner.output_identity_key
             ):
                 issues.append(
                     account_issue(
@@ -2117,7 +2104,7 @@ def check_cnf_projection(
                         f"disposition[{input_unit_hash}].output_identity_key",
                         "a disposition output identity is not represented by exactly one projected output; "
                         f"expected={owner.output_identity_key}; "
-                        f"actual={','.join(unit.identity.key for unit in outputs) or '<none>'}",
+                        f"actual={','.join(unit.identity.key() for unit in outputs) or '<none>'}",
                     )
                 )
 
@@ -2127,7 +2114,7 @@ def check_cnf_projection(
             key=lambda unit: (
                 unit.parent_identity or "",
                 unit.order_key,
-                unit.identity.key,
+                unit.identity.key(),
             ),
         )
     )
@@ -2147,7 +2134,7 @@ def check_cnf_projection(
                     detail=f"identity {key!r} occurs {count} times",
                 )
             )
-    output_keys = [unit.identity.key for unit in projection.projected_units]
+    output_keys = [unit.identity.key() for unit in projection.projected_units]
     if len(output_keys) != len(set(output_keys)):
         issues.append(
             CNFCheckIssue(
@@ -2156,9 +2143,9 @@ def check_cnf_projection(
             )
         )
 
-    output_population_root = _population_root(_DOMAIN_OUTPUT_POPULATION, (unit.output_unit_hash for unit in projection.projected_units))
-    coverage_root = _population_root(_DOMAIN_COVERAGE, (record.disposition_hash for record in projection.dispositions))
-    witness_root = _population_root(_DOMAIN_WITNESS, (witness.witness_id for witness in projection.witnesses))
+    output_population_root = _population_root(_DOMAIN_OUTPUT_POPULATION, (unit.output_unit_hash() for unit in projection.projected_units))
+    coverage_root = _population_root(_DOMAIN_COVERAGE, (record.disposition_hash() for record in projection.dispositions))
+    witness_root = _population_root(_DOMAIN_WITNESS, (witness.witness_id() for witness in projection.witnesses))
     residual_root = _population_root(_DOMAIN_RESIDUAL, (residual.residual_id for residual in projection.residuals))
     if projection.account.output_population_root != output_population_root:
         issues.append(
@@ -2196,7 +2183,7 @@ def check_cnf_projection(
             {
                 "schema": f"{CNF_SCHEMA}.projection",
                 "context_root": selected_state.context_root,
-                "profile_root": profile.profile_root,
+                "profile_root": profile.profile_root(),
                 "output_population_root": output_population_root,
             },
         )
@@ -2240,9 +2227,9 @@ def check_cnf_projection(
 
     recomputed_account = CNFAccount(
         status=projection.status,
-        selected_state_root=selected_state.selected_state_root,
+        selected_state_root=selected_state.selected_state_root(),
         context_root=selected_state.context_root,
-        profile_root=profile.profile_root,
+        profile_root=profile.profile_root(),
         input_population_root=input_population_root,
         output_population_root=output_population_root,
         coverage_root=coverage_root,
@@ -2250,7 +2237,7 @@ def check_cnf_projection(
         residual_root=residual_root,
         cnf_root=expected_cnf_root,
         strict=projection.strict,
-        predecessor_commitment=projection.predecessor.commitment if projection.predecessor is not None else None,
+        predecessor_commitment=projection.predecessor.commitment() if projection.predecessor is not None else None,
     )
     if projection.account.account_root != recomputed_account.account_root:
         issues.append(
@@ -2611,11 +2598,11 @@ def diagnose_cnf_one_sided_projection(
     return CNFOneSidedDiagnostic(
         status=status,
         check_status=check.status,
-        selected_state_root=selected_state.selected_state_root,
+        selected_state_root=selected_state.selected_state_root(),
         projection_selected_state_root=projection.selected_state_root,
         context_root=selected_state.context_root,
         projection_context_root=projection.context_root,
-        profile_root=profile.profile_root,
+        profile_root=profile.profile_root(),
         projection_profile_root=projection.profile_root,
         account_root=projection.account_root,
         checker_result_root=check.result_root,

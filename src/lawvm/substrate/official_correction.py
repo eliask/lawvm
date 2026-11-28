@@ -119,10 +119,9 @@ class OfficialCorrigendumBinding:
             "replay_authorized": False,
         }
         if include_id:
-            body["binding_id"] = self.binding_id
+            body["binding_id"] = self.binding_id()
         return body
 
-    @property
     def binding_id(self) -> str:
         return leaf_hash("official_corrigendum_binding", self.to_canonical_dict(include_id=False))
 
@@ -197,7 +196,6 @@ class OfficialCorrigendumAssessment:
             tuple(sorted(self.residuals, key=lambda value: value.residual_id)),
         )
 
-    @property
     def assessment_id(self) -> str:
         return leaf_hash(
             "official_corrigendum_assessment",
@@ -229,10 +227,9 @@ class OfficialCorrigendumAssessment:
             "replay_authorized": False,
         }
         if include_id:
-            body["assessment_id"] = self.assessment_id
+            body["assessment_id"] = self.assessment_id()
         return body
 
-    @property
     def qualified(self) -> bool:
         return self.verdict is OfficialCorrigendumBindingVerdict.QUALIFIED and not self.residuals
 
@@ -294,9 +291,9 @@ def check_official_corrigendum_binding(
     if expected_protocol_id is not None:
         _token(expected_protocol_id, "expected_protocol_id")
 
-    subject = binding.binding_id
+    subject = binding.binding_id()
     residuals: list[SourceHistoryResidual] = []
-    event_id = event.correction_event_id
+    event_id = event.correction_event_id()
     _compare(
         residuals,
         expected=event_id,
@@ -307,7 +304,7 @@ def check_official_corrigendum_binding(
     )
     _compare(
         residuals,
-        expected=str(account.account_head.source_ledger_head),
+        expected=str(account.account_head().source_ledger_head),
         actual=str(binding.source_account_head),
         subject=subject,
         detail="corrigendum binding was evaluated at a different source-account head",
@@ -315,7 +312,7 @@ def check_official_corrigendum_binding(
     )
     _compare(
         residuals,
-        expected=account.account_head.source_account_root,
+        expected=account.account_head().source_account_root,
         actual=binding.source_account_root,
         subject=subject,
         detail="corrigendum binding does not close over the supplied source-account root",
@@ -340,7 +337,7 @@ def check_official_corrigendum_binding(
             )
         )
 
-    account_record = account.record_map.get(event.source_record_id)
+    account_record = account.record_map().get(event.source_record_id)
     if account_record is None:
         residuals.append(
             _residual(
@@ -350,7 +347,7 @@ def check_official_corrigendum_binding(
                 (event.source_record_id,),
             )
         )
-    retained_correction = account.correction_map.get(event_id)
+    retained_correction = account.correction_map().get(event_id)
     if retained_correction is None:
         residuals.append(
             _residual(
@@ -414,7 +411,7 @@ def check_official_corrigendum_binding(
             )
         )
 
-    delta = account.delta_map.get(binding.delta_account_id)
+    delta = account.delta_map().get(binding.delta_account_id)
     old_revision_ids: tuple[str, ...] = ()
     new_revision_ids: tuple[str, ...] = ()
     affected_coordinate_ids: tuple[str, ...] = ()
@@ -467,7 +464,7 @@ def check_official_corrigendum_binding(
         endpoint_revisions = tuple(
             revision
             for revision_id in (*old_revision_ids, *new_revision_ids)
-            if (revision := account.revision_map.get(revision_id)) is not None
+            if (revision := account.revision_map().get(revision_id)) is not None
         )
         if len(endpoint_revisions) != len(old_revision_ids) + len(new_revision_ids):
             residuals.append(
@@ -479,14 +476,14 @@ def check_official_corrigendum_binding(
                 )
             )
         affected_coordinate_ids = tuple(sorted({revision.coordinate_id for revision in endpoint_revisions}))
-        residuals.extend(check_unit_delta_account(delta, account.revision_map))
+        residuals.extend(check_unit_delta_account(delta, account.revision_map()))
 
     correction_assessment = assess_source_correction(account, correction)
     residuals.extend(correction_assessment.residuals)
     recompute_class = correction_assessment.recompute_class
     verdict = OfficialCorrigendumBindingVerdict.QUALIFIED if not residuals else OfficialCorrigendumBindingVerdict.BLOCKED
     return OfficialCorrigendumAssessment(
-        binding_id=binding.binding_id,
+        binding_id=binding.binding_id(),
         correction_event_id=event_id,
         delta_account_id=binding.delta_account_id,
         verdict=verdict,
@@ -498,8 +495,8 @@ def check_official_corrigendum_binding(
         legal_effect=event_effect,
         effect_from=correction.effect_from,
         recompute_class=recompute_class,
-        source_account_head=account.account_head.source_ledger_head,
-        source_account_root=account.account_head.source_account_root,
+        source_account_head=account.account_head().source_ledger_head,
+        source_account_root=account.account_head().source_account_root,
         source_evidence_refs=binding.source_evidence_refs,
         residuals=tuple(residuals),
     )

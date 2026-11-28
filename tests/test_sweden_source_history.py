@@ -108,7 +108,7 @@ def test_sweden_source_history_crosswalk_is_selected_and_non_authorizing() -> No
 
     assert projection.selection.status is SourceSelectionStatus.SELECTED
     assert projection.bundle is not None
-    assert projection.account.account_head.source_ledger_head == 4
+    assert projection.account.account_head().source_ledger_head == 4
     assert projection.account.records[0].keeper == "swedish_sfs"
     assert projection.account.records[0].logical_key == "2025:399"
     assert projection.bundle.corpus_version == "se:sfs:2025:399"
@@ -124,14 +124,14 @@ def _external_expected_universe(
 
     account = projection.account
     return SourceAccountExpectedUniverse(
-        source_record_ids=tuple(item.source_record_id for item in account.records),
-        manifestation_ids=tuple(item.manifestation_id for item in account.manifestations),
-        coordinate_ids=tuple(item.coordinate_id for item in account.coordinates),
-        revision_ids=tuple(item.revision_id for item in account.revisions),
-        delta_account_ids=tuple(item.delta_account_id for item in account.delta_accounts),
+        source_record_ids=tuple(item.source_record_id() for item in account.records),
+        manifestation_ids=tuple(item.manifestation_id() for item in account.manifestations),
+        coordinate_ids=tuple(item.coordinate_id() for item in account.coordinates),
+        revision_ids=tuple(item.revision_id() for item in account.revisions),
+        delta_account_ids=tuple(item.delta_account_id() for item in account.delta_accounts),
         correction_event_ids=tuple(item.correction_event_id for item in account.corrections),
         events=tuple(
-            SourceAccountExpectedEvent(event.account_seq, event.event_id)
+            SourceAccountExpectedEvent(event.account_seq, event.event_id())
             for event in account.events
         ),
     )
@@ -144,7 +144,7 @@ def test_sweden_production_crosswalk_runs_external_source_account_gate() -> None
     result = check_se_source_history_account(projection, expected)
 
     assert result.status is SourceAccountCheckStatus.VERIFIED
-    assert result.valid
+    assert result.valid()
     assert result.authorizes_mutation is False
     assert result.replay_authorized is False
 
@@ -185,7 +185,7 @@ def test_sweden_advertised_amendment_history_blocks_single_version_qualification
 
     assert result.status is SourceAccountCheckStatus.UNSUPPORTED
     assert result.has_code(SourceAccountCheckCode.SOURCE_HISTORY_BLOCKER)
-    assert not result.valid
+    assert not result.valid()
     assert result.authorizes_mutation is False
     assert result.replay_authorized is False
 
@@ -195,7 +195,7 @@ def test_sweden_commitments_are_identity_inputs_not_rendered_text_fallbacks() ->
     second = build_se_source_history(_input(raw_label="raw-b"), corpus_version="se:sfs:2025:399")
 
     assert first.manifestation_id != second.manifestation_id
-    assert first.account.account_head.source_account_root != second.account.account_head.source_account_root
+    assert first.account.account_head().source_account_root != second.account.account_head().source_account_root
 
 
 def test_sweden_crosswalk_rejects_missing_load_bearing_commitments() -> None:
@@ -302,13 +302,13 @@ def test_sweden_multi_version_keeper_and_corrigendum_qualification() -> None:
         artifacts=(source_artifact, surface_artifact, operation_artifact),
     )
     assert qualification.qualified
-    assert qualification.account_check.valid
-    assert qualification.correction_closure.closed
+    assert qualification.account_check.valid()
+    assert qualification.correction_closure.closed()
     assert qualification.production_adapter is not None
-    assert qualification.production_adapter.policy_root == projection.policy.policy_root
-    assert qualification.production_adapter.account_head == projection.selection.account_head
-    assert qualification.production_adapter.availability is projection.selection.availability
-    assert qualification.production_adapter.historical is projection.selection.historical
+    assert qualification.production_adapter.policy_root() == projection.policy.policy_root()
+    assert qualification.production_adapter.account_head() == projection.selection.account_head()
+    assert qualification.production_adapter.availability() is projection.selection.availability
+    assert qualification.production_adapter.historical() is projection.selection.historical()
     assert qualification.production_adapter.currentness is None
     assert not qualification.production_adapter.replay_authorized
     assert len(qualification.invalidation_plans) == 2

@@ -148,7 +148,7 @@ def test_real_apply_seam_captures_replace_and_checker_qualifies() -> None:
     capture = applied.operation_observation
     assert capture is not None
     assert capture.source.value == "apply_seam_tree_diff"
-    assert capture.qualified
+    assert capture.qualified()
     assert capture.check.expected_account_root is not None
     assert capture.receipt_binding.rule is None
     assert capture.receipt_binding.producer_paths == capture.receipt_binding.effective_paths
@@ -218,7 +218,7 @@ def test_real_apply_ir_statute_capture_qualifies_rooted_compartment() -> None:
     )
     capture = applied.operation_observation
     assert capture is not None
-    assert capture.qualified
+    assert capture.qualified()
     assert capture.snapshot.path_frame.kind is ObservationPathFrameKind.IR_STATUTE_ROOTED
     assert capture.snapshot.observed_paths == (
         (("lawvm_root", "supplements"), ("schedule", "1"), ("section", "1")),
@@ -247,14 +247,14 @@ def test_real_apply_seam_insert_receipt_records_the_observed_parent_path() -> No
 
     capture = applied.operation_observation
     assert capture is not None
-    assert capture.qualified
+    assert capture.qualified()
     assert capture.receipt_binding.rule is None
     assert capture.receipt_binding.producer_paths == ((),)
     assert capture.receipt_binding.effective_paths == ((),)
     assert capture.snapshot.receipt_paths == capture.receipt_binding.effective_paths
     assert applied.write_receipt is not None
     assert applied.write_receipt.created_paths == ((),)
-    assert applied.write_receipt.declared_footprint == ((),)
+    assert applied.write_receipt.declared_footprint() == ((),)
     assert applied.invariant_account.receipt_totality_status == "proved"
 
 
@@ -306,7 +306,7 @@ def test_real_apply_seam_keeps_concrete_facet_outside_checker_profile() -> None:
     capture = applied.operation_observation
     assert capture is not None
     assert applied.applied is True
-    assert not capture.qualified
+    assert not capture.qualified()
     assert capture.check.status is OperationAccountCheckStatus.UNSUPPORTED
     assert any(
         residual.code is OperationAccountCheckCode.TARGET_FACET_UNSUPPORTED
@@ -320,13 +320,13 @@ def test_real_apply_seam_repeal_receipt_records_the_observed_parent_path() -> No
 
     capture = applied.operation_observation
     assert capture is not None
-    assert capture.qualified
+    assert capture.qualified()
     assert capture.receipt_binding.rule is None
     assert capture.receipt_binding.producer_paths == ((),)
     assert capture.receipt_binding.effective_paths == ((),)
     assert applied.write_receipt is not None
     assert applied.write_receipt.removed_paths == ((),)
-    assert applied.write_receipt.declared_footprint == ((),)
+    assert applied.write_receipt.declared_footprint() == ((),)
     assert applied.invariant_account.receipt_totality_status == "proved"
 
 
@@ -352,7 +352,7 @@ def test_real_apply_seam_captures_declared_noop_with_equal_heads() -> None:
 
     capture = applied.operation_observation
     assert capture is not None
-    assert capture.qualified
+    assert capture.qualified()
     assert capture.snapshot.no_op_record is not None
     assert applied.outcome.subtype is OperationOutcomeSubtype.DECLARED_NOOP
 
@@ -381,7 +381,7 @@ def test_real_apply_seam_captures_rejection_with_head_preservation() -> None:
 
     capture = applied.operation_observation
     assert capture is not None
-    assert capture.qualified
+    assert capture.qualified()
     assert capture.snapshot.observed_paths == ()
     assert capture.snapshot.before_state_head == capture.snapshot.after_state_head
     assert capture.snapshot.outcome_residuals
@@ -413,7 +413,7 @@ def test_tampered_receipt_does_not_trigger_parent_child_list_adapter() -> None:
 
     assert capture.receipt_binding.rule is None
     assert capture.receipt_binding.producer_paths == ((('section', '99'),),)
-    assert not capture.qualified
+    assert not capture.qualified()
     assert capture.check.residuals
 
 
@@ -464,7 +464,7 @@ def test_unresolved_identity_is_a_typed_capture_residual_not_a_crash() -> None:
 
     capture = applied.operation_observation
     assert capture is not None
-    assert not capture.qualified
+    assert not capture.qualified()
     assert any(
         residual.code is OperationAccountCheckCode.IDENTITY_UNRESOLVED
         for residual in capture.check.residuals

@@ -106,7 +106,7 @@ class FinnishAKNResolver:
 
         # Partial / suffix match: 'chapter:11/section:3' resolves to
         # 'part_X__chp_11__sec_3' when chapters nest in parts.
-        if not locator.is_top_level_section:
+        if not locator.is_top_level_section():
             el = self._find_suffix_match(root, eid_prefix)
             if el is not None:
                 return el
@@ -116,7 +116,7 @@ class FinnishAKNResolver:
         # eId names ``sec_198b``. A chapter or part on the locator is not
         # discarded here: ``chapter:2/section:12`` does not become the first
         # section 12.
-        if locator.is_top_level_section:
+        if locator.is_top_level_section():
             return self._find_by_num_text(root, locator.segments[-1].label)
 
         return None
@@ -167,7 +167,7 @@ class FinnishAKNResolver:
         presence. It is not a reason to choose one of those sections.
         """
 
-        if locator.is_top_level_section:
+        if locator.is_top_level_section():
             return False
         eid_prefix = _locator_to_eid_prefix(locator)
         if eid_prefix is None:

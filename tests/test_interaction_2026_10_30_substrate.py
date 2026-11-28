@@ -268,9 +268,9 @@ def _selected_projection():
     )
     selected = CNFSelectedState(
         context=context,
-        context_root=context.context_root,
+        context_root=context.context_root(),
         profile_id=profile.profile_id,
-        profile_root=profile.profile_root,
+        profile_root=profile.profile_root(),
         legal_state_root=_root("legal-state"),
         units=(
             CNFStateUnit.build(
@@ -293,12 +293,12 @@ def _expected(projection: CNFProjection) -> CNFExpectedUniverse:
         "selected_state_root": projection.selected_state_root,
         "status": projection.status,
         "input_unit_hashes": [item.input_unit_hash for item in projection.dispositions],
-        "disposition_hashes": [item.disposition_hash for item in projection.dispositions],
-        "output_unit_hashes": [item.output_unit_hash for item in projection.projected_units],
-        "witness_ids": [item.witness_id for item in projection.witnesses],
+        "disposition_hashes": [item.disposition_hash() for item in projection.dispositions],
+        "output_unit_hashes": [item.output_unit_hash() for item in projection.projected_units],
+        "witness_ids": [item.witness_id() for item in projection.witnesses],
         "residual_ids": [item.residual_id for item in projection.residuals],
         "account_root": projection.account_root,
-        "cnf_root": projection.cnf_root,
+        "cnf_root": projection.cnf_root(),
     }
     return CNFExpectedUniverse(
         context_root=projection.context_root,
@@ -311,7 +311,7 @@ def _expected(projection: CNFProjection) -> CNFExpectedUniverse:
         witness_ids=tuple(body["witness_ids"]),
         residual_ids=tuple(body["residual_ids"]),
         account_root=projection.account_root,
-        cnf_root=projection.cnf_root,
+        cnf_root=projection.cnf_root(),
         expected_universe_root=leaf_hash("lawvm.cnf.independent_expected_universe.v1", body),
     )
 
@@ -321,7 +321,7 @@ def _complete_with_blocked(
 ) -> tuple[CNFProjection, CNFSelectedState, CNFProfile]:
     projection, selected, profile = _selected_projection()
     assert projection.status == CNFStatus.COMPLETE.value
-    assert projection.cnf_root is not None
+    assert projection.cnf_root() is not None
     blocked = replace(
         projection.dispositions[0],
         disposition=CNFDisposition.BLOCKED.value,
@@ -333,7 +333,7 @@ def _complete_with_blocked(
     projected_units = ()
     residuals = ()
     output_population_root = _population_root(
-        _DOMAIN_OUTPUT_POPULATION, (unit.output_unit_hash for unit in projected_units)
+        _DOMAIN_OUTPUT_POPULATION, (unit.output_unit_hash() for unit in projected_units)
     )
     cnf_root = None
     if positive_root:
@@ -356,7 +356,7 @@ def _complete_with_blocked(
         ),
         output_population_root=output_population_root,
         coverage_root=_population_root(
-            _DOMAIN_COVERAGE, (item.disposition_hash for item in dispositions)
+            _DOMAIN_COVERAGE, (item.disposition_hash() for item in dispositions)
         ),
         witness_root=_population_root(_DOMAIN_WITNESS, ()),
         residual_root=_population_root(_DOMAIN_RESIDUAL, ()),
@@ -386,17 +386,17 @@ def test_complete_blocked_disposition_is_not_a_clean_cnf_projection() -> None:
         independent = check_cnf_projection_against_expected(forged, _expected(forged))
         assert code in {item.code for item in in_process.issues}
         assert independent.has_code(CNFIndependentCheckCode.COMPLETE_WITH_BLOCKED_DISPOSITION)
-        assert in_process.valid is False
-        assert independent.valid is False
+        assert in_process.valid() is False
+        assert independent.valid() is False
         assert independent.status is not CNFIndependentCheckStatus.VERIFIED
         assert in_process.status != "valid"
         if not positive_root:
-            assert forged.cnf_root is None
+            assert forged.cnf_root() is None
 
     projection, selected, profile = _selected_projection()
     clean = check_cnf_projection(projection, selected, profile)
     agreed = check_cnf_projection_against_expected(projection, _expected(projection))
-    assert clean.valid is True
+    assert clean.valid() is True
     assert agreed.status is CNFIndependentCheckStatus.VERIFIED
     assert "CNF.COMPLETE_WITH_BLOCKED_DISPOSITION" not in {item.code for item in clean.issues}
 
@@ -414,12 +414,12 @@ def test_empty_source_account_is_not_verified() -> None:
     result = check_source_account(SourceAccountCheckInput(SourceAccount(), expected))
     assert result.status is SourceAccountCheckStatus.UNCHECKABLE
     assert result.has_code(SourceAccountCheckCode.EMPTY_POPULATION)
-    assert result.valid is False
+    assert result.valid() is False
 
     record = SourceRecord("fi", "checker", "official_pdf", "fixture")
     account = SourceAccount(records=(record,))
     populated = SourceAccountExpectedUniverse(
-        source_record_ids=(record.source_record_id,),
+        source_record_ids=(record.source_record_id(),),
         manifestation_ids=(),
         coordinate_ids=(),
         revision_ids=(),
@@ -429,7 +429,7 @@ def test_empty_source_account_is_not_verified() -> None:
     )
     checked = check_source_account(SourceAccountCheckInput(account, populated))
     assert checked.status is SourceAccountCheckStatus.VERIFIED
-    assert checked.valid is True
+    assert checked.valid() is True
 
 
 def test_corpus_xml_parsers_are_not_shared_across_calls(monkeypatch) -> None:

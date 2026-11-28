@@ -95,8 +95,8 @@ def test_canonical_op_stage_carrier_populated_partition(green_replay) -> None:
     # carrier — so the carrier itself carries NO findings, neutral authority,
     # empty evidence, and no merged op value.
     assert stage.findings == ()
-    assert stage.authority.is_neutral
-    assert stage.evidence.is_empty
+    assert stage.authority.is_neutral()
+    assert stage.evidence.is_empty()
     assert stage.value is None
 
 

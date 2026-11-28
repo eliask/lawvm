@@ -138,7 +138,7 @@ def test_coverage_census() -> None:
     assert cov.total_spans == 6
     assert cov.mapped_spans == 5
     assert cov.unmapped_spans == 1
-    assert 0.0 < cov.mapped_fraction < 1.0
+    assert 0.0 < cov.mapped_fraction() < 1.0
     assert cov.mapped_chars + cov.unmapped_chars == sum(
         sp.char_end - sp.char_start for sp in idx.spans
     )

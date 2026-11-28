@@ -541,7 +541,7 @@ class FiMaterializedTimelinePopulationProjection:
             "timeline_selection_population",
             {
                 "work_id": self.work_id,
-                "timelines": [item.timeline_root for item in self.timelines],
+                "timelines": [item.timeline_root() for item in self.timelines],
                 "timeline_context_root": self.timeline_context_root,
                 "migration_context_root": self.migration_context_root,
                 "source_policy_id": self.source_policy_id,
@@ -582,7 +582,7 @@ class FiMaterializedTimelinePopulationProjection:
             "as_of": self.as_of,
             "branch_id": self.branch_id,
             "language_id": self.language_id,
-            "timelines": [item.timeline_root for item in self.timelines],
+            "timelines": [item.timeline_root() for item in self.timelines],
             "population_root": self.population_root,
             "timeline_context_root": self.timeline_context_root,
             "migration_context_root": self.migration_context_root,
@@ -1438,7 +1438,7 @@ def aggregate_structural_stage(
             # No resolver binding at this granularity: no bound→landed divergence
             # to account. The landed footprint is owned; emit no residual (the #3
             # apply consumer / replay-authority gate stand such a write today).
-            owned += len(receipt.declared_footprint)
+            owned += len(receipt.declared_footprint())
             continue
         per_op = structural_stage_result(materialized_ir, receipt)
         owned += per_op.coverage.owned

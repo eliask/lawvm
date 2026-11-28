@@ -89,7 +89,6 @@ class SnapshotLookup:
             return SnapshotLookup(status="unique", candidates=values)
         return SnapshotLookup(status="ambiguous", candidates=values)
 
-    @property
     def entry(self) -> SnapshotEntry:
         """Return the unique entry, failing loudly for missing/ambiguous paths."""
 
@@ -716,13 +715,13 @@ class IndexedTreeSnapshot:
     def hash_at(self, address: LegalAddress) -> str:
         """Return the verified structural hash for a unique address."""
 
-        entry = self.lookup(address).entry
+        entry = self.lookup(address).entry()
         return self.subtree_hashes[entry.address]
 
     def node_count_at(self, address: LegalAddress) -> int:
         """Return the subtree node count for a unique address."""
 
-        entry = self.lookup(address).entry
+        entry = self.lookup(address).entry()
         return self.subtree_node_counts[entry.address]
 
     def refreshed(self, root: IRNode) -> IndexedTreeSnapshot:

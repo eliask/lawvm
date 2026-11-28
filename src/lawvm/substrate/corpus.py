@@ -611,13 +611,13 @@ def build_corpus_pack(
     )
     return CorpusPackResult(
         out_dir=str(out),
-        pack_id=manifest.pack_id,
+        pack_id=manifest.pack_id(),
         work_ids=tuple(work_ids),
         n_shared_base_leaves=len(base_hashes),
         n_edges=len(edges_hashes),
         base_root=base_root,
         edges_root=edges_root,
         corpus_version=cv,
-        corpus_totality_id=corpus_totality.corpus_totality_id,
-        work_universe_root=corpus_totality.work_universe_root,
+        corpus_totality_id=corpus_totality.corpus_totality_id(),
+        work_universe_root=corpus_totality.work_universe_root(),
     )

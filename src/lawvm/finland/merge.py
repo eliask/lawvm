@@ -140,7 +140,7 @@ def _merge_target_view(op: AmendmentOp) -> _MergeTargetView:
         None,
     )
     return _MergeTargetView(
-        target_unit_kind=cast(TargetUnitKind, selector.major_kind),
+        target_unit_kind=cast(TargetUnitKind, selector.major_kind()),
         target_chapter=next(
             (
                 segment.label

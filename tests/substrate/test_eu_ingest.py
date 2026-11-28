@@ -158,7 +158,7 @@ def test_parse_fi_eu_target_rejects_non_celex() -> None:
 def test_resolve_article_only_window() -> None:
     work = _ingested_work()
     res = resolve_fi_eu_target("celex:32016R0679/89", work)
-    assert res.is_resolved
+    assert res.is_resolved()
     assert res.resolved == _entity("089")
     assert res.resolved_depth == "article"
 
@@ -166,7 +166,7 @@ def test_resolve_article_only_window() -> None:
 def test_resolve_kohta_window_to_parag_node() -> None:
     work = _ingested_work()
     res = resolve_fi_eu_target("celex:32016R0679/89/2", work)
-    assert res.is_resolved
+    assert res.is_resolved()
     assert res.resolved == _entity("089.002")
     assert res.resolved_depth == "paragraph"
 
@@ -176,7 +176,7 @@ def test_resolve_alakohta_window_degrades_to_kohta() -> None:
     # IDENTIFIER-addressable in the Formex). Honest depth degradation, real node.
     work = _ingested_work()
     res = resolve_fi_eu_target("celex:32016R0679/6/1/ka", work)
-    assert res.is_resolved
+    assert res.is_resolved()
     assert res.resolved == _entity("006.001")
     assert res.resolved_depth == "paragraph"
     assert res.alakohta == "a"
@@ -186,21 +186,21 @@ def test_resolve_absent_node_stays_opaque() -> None:
     work = _ingested_work()
     # Article 999 is not in the work — no fabrication.
     res = resolve_fi_eu_target("celex:32016R0679/999", work)
-    assert not res.is_resolved
+    assert not res.is_resolved()
     assert res.reason == "node_absent"
 
 
 def test_resolve_non_ingested_celex_stays_opaque() -> None:
     work = _ingested_work()
     res = resolve_fi_eu_target("celex:32019R0881/3", work)
-    assert not res.is_resolved
+    assert not res.is_resolved()
     assert res.reason == "not_ingested"
     assert res.celex == "32019R0881"
 
 
 def test_resolve_no_ingested_work_stays_opaque() -> None:
     res = resolve_fi_eu_target("celex:32016R0679/6", None)
-    assert not res.is_resolved
+    assert not res.is_resolved()
     assert res.reason == "not_ingested"
 
 
@@ -249,6 +249,21 @@ def test_act_baseline_edge_is_registry_resolved() -> None:
     assert er.edge["verification_level"] == VerificationLevel.REGISTRY_RESOLVED.value
     assert er.edge["authority_plane"] == AuthorityPlane.SURFACE.value
     assert edge_authority_violation(er.edge) is None
+
+
+def test_illegal_resolved_edge_raises_even_without_assert_statements(monkeypatch) -> None:
+    # The matrix-legality guard is an explicit raise (identical under ``python -O``).
+    import lawvm.substrate.eu_ingest as eu_ingest
+
+    monkeypatch.setattr(eu_ingest, "edge_authority_violation", lambda _body: "injected illegal")
+    work = IngestedEuWork.from_nodes(
+        celex=_CELEX,
+        title="GDPR",
+        nodes=_synthetic_nodes(),
+        baseline_admission="act",
+    )
+    with pytest.raises(AssertionError, match="matrix-ILLEGAL resolved edge: injected illegal"):
+        resolve_fi_eu_edge(_opaque_edge("celex:32016R0679/89/2"), work, corpus_version="fi:corpus:test")
 
 
 def test_edge_with_non_ingested_celex_stays_opaque() -> None:
@@ -324,7 +339,7 @@ def test_ingest_pack_checks_valid(tmp_path: Path) -> None:
         v.to_canonical_dict() for v in verdict.violations
     ]
     assert verdict.certification.value == "NOT_COMPUTED"
-    assert verdict.top_line_verdict.value == "CERTIFICATION_NOT_COMPUTED"
+    assert verdict.top_line_verdict().value == "CERTIFICATION_NOT_COMPUTED"
     certificate = json.loads(
         (Path(res.out_dir) / "cert" / "certificate.json").read_text(encoding="utf-8")
     )["object"]

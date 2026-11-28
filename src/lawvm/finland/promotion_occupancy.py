@@ -963,7 +963,7 @@ def build_fi_repeal_target_absent_idempotent_proposition(
         action_family = reconcile_action_family(
             rop,
             presented_projection=member.closed_executable_operation,
-            presented_action_family=member.candidate_claim.action_family,
+            presented_action_family=member.candidate_claim.action_family(),
         )
     except ActionReconciliationError:
         return None
@@ -1088,7 +1088,7 @@ def assess_fi_promotion_preapply_occupancy(
         action_family = reconcile_action_family(
             rop,
             presented_projection=member.closed_executable_operation,
-            presented_action_family=member.candidate_claim.action_family,
+            presented_action_family=member.candidate_claim.action_family(),
         )
     except ActionReconciliationError as error:
         return _unresolved(

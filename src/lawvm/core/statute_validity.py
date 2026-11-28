@@ -241,7 +241,6 @@ class StatuteValidityBound:
         if not isinstance(self.source_provision, LegalAddress):
             raise TypeError("StatuteValidityBound.source_provision must be a LegalAddress")
 
-    @property
     def bound_id(self) -> str:
         """Stable identifier for this bound: source act + effective date."""
         return f"{self.source_version_id}@{self.effective}"
@@ -254,7 +253,7 @@ class StatuteValidityBound:
             rule_id=self.rule_id,
             valid_until=self.valid_until,
             expires_on=self.expires_on,
-            governing_bound_id=self.bound_id,
+            governing_bound_id=self.bound_id(),
             bound_kind=self.bound_kind,
             earlier_termination_possible=self.earlier_termination_possible,
             epistemic_status=self.epistemic_status,
@@ -643,7 +642,6 @@ class StatuteValidityAccount:
         if type(self.diagnostic_code) is not str:
             raise TypeError("validity account diagnostic_code must be text")
 
-    @property
     def governing_row_id(self) -> str | None:
         if self.governing_bound is None:
             return None
@@ -661,7 +659,6 @@ class StatuteValidityCheckResult:
     issue_codes: tuple[str, ...]
     recomputed_root: str
 
-    @property
     def valid(self) -> bool:
         return self.status is StatuteValidityCheckStatus.VALID
 

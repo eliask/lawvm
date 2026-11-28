@@ -143,16 +143,13 @@ class BenchUnitResult:
                     "only SCORED units may carry errors"
                 )
 
-    @property
     def is_scored(self) -> bool:
         return self.bench_unit_status is BenchStatus.SCORED
 
-    @property
     def is_failure(self) -> bool:
         """A genuine failure (crash), as opposed to a non-scored exclusion."""
         return self.bench_unit_status is BenchStatus.CRASH
 
-    @property
     def attempted_axes(self) -> tuple[float, ...]:
         """The non-``None`` axis errors for this unit."""
         return tuple(v for v in (self.structural_err, self.text_err) if v is not None)
@@ -162,7 +159,7 @@ class BenchUnitResult:
 
         Returns ``None`` for non-scored units or when no axis was attempted.
         """
-        axes = self.attempted_axes
+        axes = self.attempted_axes()
         if not axes:
             return None
         return max(axes)

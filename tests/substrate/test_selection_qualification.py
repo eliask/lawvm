@@ -78,11 +78,11 @@ def test_side_by_side_crosswalk_is_exact_when_typed_rows_agree() -> None:
     report = qualify_selection_parity(
         (legacy,),
         index,
-        (SelectionCellCrosswalk(legacy.selection_key, cell_id),),
+        (SelectionCellCrosswalk(legacy.selection_key(), cell_id),),
     )
 
     assert report.status is SelectionParityStatus.EXACT
-    assert report.qualified
+    assert report.qualified()
     assert report.compared_cells == 1
     assert report.replay_authorized is False
 
@@ -94,24 +94,24 @@ def test_unmapped_and_changed_rows_remain_classifiable_residuals() -> None:
     report = qualify_selection_parity(
         (legacy,),
         index,
-        (SelectionCellCrosswalk(legacy.selection_key, cell_id),),
+        (SelectionCellCrosswalk(legacy.selection_key(), cell_id),),
     )
 
     assert report.status is SelectionParityStatus.INCOMPLETE_CROSSWALK
-    assert not report.qualified
+    assert not report.qualified()
     assert report.issues
     assert report.issues[0].classification is None
 
     classified = qualify_selection_parity(
         (legacy,),
         index,
-        (SelectionCellCrosswalk(legacy.selection_key, cell_id),),
+        (SelectionCellCrosswalk(legacy.selection_key(), cell_id),),
         classifications={
-            report.issues[0].issue_id: SelectionParityClassification.FINITE_SELECTOR_DEFECT
+            report.issues[0].issue_id(): SelectionParityClassification.FINITE_SELECTOR_DEFECT
         },
     )
     assert classified.status is SelectionParityStatus.CLASSIFIED
-    assert not classified.qualified
+    assert not classified.qualified()
 
 
 def test_changed_coordinate_is_typed_delta_and_cannot_be_exact() -> None:
@@ -122,11 +122,11 @@ def test_changed_coordinate_is_typed_delta_and_cannot_be_exact() -> None:
     report = qualify_selection_parity(
         (legacy,),
         index,
-        (SelectionCellCrosswalk(legacy.selection_key, cell_id),),
+        (SelectionCellCrosswalk(legacy.selection_key(), cell_id),),
     )
 
     assert report.status is SelectionParityStatus.INCOMPLETE_CROSSWALK
-    assert not report.qualified
+    assert not report.qualified()
     assert [issue.code for issue in report.issues] == [
         SelectionParityIssueCode.COORDINATE_MISMATCH
     ]
@@ -148,7 +148,7 @@ def test_duplicate_legacy_rows_are_retained_as_a_typed_delta() -> None:
     report = qualify_selection_parity(
         legacy_rows=(legacy, legacy),
         finite_index=index,
-        crosswalk=(SelectionCellCrosswalk(legacy.selection_key, next(iter(index.rows))),),
+        crosswalk=(SelectionCellCrosswalk(legacy.selection_key(), next(iter(index.rows))),),
     )
 
     assert report.status is SelectionParityStatus.INCOMPLETE_CROSSWALK

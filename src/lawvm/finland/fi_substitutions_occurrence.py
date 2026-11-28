@@ -282,7 +282,7 @@ class FiOccurrenceScope:
         return (
             self.occurrence_account_root == fresh.account_root
             and fresh.extraction.structurally_closed
-            and fresh.scope_validation.supplied_populations_reconciled
+            and fresh.scope_validation.supplied_populations_reconciled()
         )
 
 
@@ -812,7 +812,7 @@ def build_fi_2000_1021_occurrence_scope(
         work_id_hint=FI_DRAFT_AMENDING_WORK_ID,
     )
     manifestation = SourceManifestation(
-        source_record_id=record.source_record_id,
+        source_record_id=record.source_record_id(),
         raw_witness_hash=extraction.raw_xml_root,
         media_type="application/xml",
         # The local archive does not expose an acquisition timestamp. Preserve
@@ -826,8 +826,8 @@ def build_fi_2000_1021_occurrence_scope(
         availability=Availability.AVAILABLE_IN_BUNDLE,
     )
     unit = SourceUnit(
-        manifestation_id=manifestation.manifestation_id,
-        source_record_id=record.source_record_id,
+        manifestation_id=manifestation.manifestation_id(),
+        source_record_id=record.source_record_id(),
         work_id=FI_DRAFT_AMENDING_WORK_ID,
         source_role=SourceRole.AMENDMENT,
         extraction_profile=(
@@ -859,8 +859,8 @@ def build_fi_2000_1021_occurrence_scope(
         corpus_version="fi:pilot-source-bundle:2000-1021:staged-v1",
         built_under_source_policy=SourcePolicy.ARCHIVAL_EXACT,
         checkable_under_source_policy=SourcePolicy.ARCHIVAL_EXACT,
-        manifestation_ids=(manifestation.manifestation_id,),
-        source_unit_ids=(unit.source_unit_id,),
+        manifestation_ids=(manifestation.manifestation_id(),),
+        source_unit_ids=(unit.source_unit_id(),),
         correction_event_ids=(),
     )
     lane = SourceLaneSelectionEvidence(
@@ -887,11 +887,11 @@ def build_fi_2000_1021_occurrence_scope(
     # Declaration is pinned by the checked-in quote root and expected length;
     # observation is reconstructed from the live structural extraction.
     declared_occurrence = TextSourceInstructionOccurrence(
-        source_unit_id=unit.source_unit_id,
+        source_unit_id=unit.source_unit_id(),
         span=SourceUnitCharSpan(0, FI_DRAFT_SUBSTITUTIONS_TEXT_LENGTH),
     )
     observed_occurrence = TextSourceInstructionOccurrence(
-        source_unit_id=unit.source_unit_id,
+        source_unit_id=unit.source_unit_id(),
         span=SourceUnitCharSpan(0, len(extraction.canonical_text)),
     )
     declared = DeclaredTextInstructionPopulation(
@@ -907,7 +907,7 @@ def build_fi_2000_1021_occurrence_scope(
     )
     binding = TextInstructionOccurrenceSourceBinding(
         occurrence=observed_occurrence,
-        source_bundle_version_id=bundle.source_bundle_version_id,
+        source_bundle_version_id=bundle.source_bundle_version_id(),
         source_witness_record_leaf_hash=witness.record_leaf_hash,
         canonical_text_hash=extraction.canonical_text_hash,
         extraction_rule_id=FI_DRAFT_EXTRACTION_RULE_ID,

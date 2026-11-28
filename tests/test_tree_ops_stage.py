@@ -108,19 +108,19 @@ def test_insert_sorted_staged_value_identity() -> None:
 
 def _assert_local_coverage(staged: StageResult[IRNode], declared: int) -> None:
     """Pin the structural account, including the unexplained-divergence unit."""
-    assert declared > 0 or staged.has_blocking_residual
+    assert declared > 0 or staged.has_blocking_residual()
     assert staged.coverage.unit == "paths"
     assert staged.coverage.residual == 0
     assert staged.coverage.owned == declared
     assert staged.coverage.is_partition()
-    if staged.has_blocking_residual:
+    if staged.has_blocking_residual():
         assert staged.coverage.violation == 1
         assert staged.coverage.total == declared + 1
-        assert staged.coverage.is_clean is False
+        assert staged.coverage.is_clean() is False
     else:
         assert staged.coverage.violation == 0
         assert staged.coverage.total == declared
-        assert staged.coverage.is_clean
+        assert staged.coverage.is_clean()
 
 
 def test_replace_at_staged_coverage_matches_declared_footprint() -> None:
@@ -128,7 +128,7 @@ def test_replace_at_staged_coverage_matches_declared_footprint() -> None:
     staged = replace_at_staged(tree, [("section", "1")], _sec("1", "new one"))
     outcome = _tops.replace_at_witnessed(tree, [("section", "1")], _sec("1", "new one"))
 
-    declared = len(outcome.receipt.declared_footprint)
+    declared = len(outcome.receipt.declared_footprint())
     assert declared > 0
     _assert_local_coverage(staged, declared)
 
@@ -139,7 +139,7 @@ def test_insert_sorted_staged_coverage_matches_declared_footprint() -> None:
     staged = insert_sorted_staged(tree, [], content)
     outcome = _tops.insert_sorted_witnessed(tree, [], content)
 
-    _assert_local_coverage(staged, len(outcome.receipt.declared_footprint))
+    _assert_local_coverage(staged, len(outcome.receipt.declared_footprint()))
 
 
 # ---------------------------------------------------------------------------
@@ -157,7 +157,7 @@ def test_bare_witnessed_op_reports_landed_leaf_divergence() -> None:
     # an aligned + named-rule receipt, consumes the account) so this is 0-delta.
     tree = _tree()
     staged = replace_at_staged(tree, [("section", "1")], _sec("1", "new one"))
-    assert staged.has_blocking_residual
+    assert staged.has_blocking_residual()
     assert staged.residuals[0].kind == "unowned_violation"
 
 
@@ -172,10 +172,10 @@ def test_aligned_clean_receipt_has_no_blocking_residual() -> None:
         landed_primary_path=(("section", "1"),),
         replaced_paths=((("section", "1"),),),
     )
-    assert receipt.divergence_explained is True
+    assert receipt.divergence_explained() is True
     staged = structural_stage_result(_tree(), receipt)
     assert staged.residuals == ()
-    assert not staged.has_blocking_residual
+    assert not staged.has_blocking_residual()
 
 
 def test_unexplained_divergence_maps_to_blocking_unowned_violation() -> None:
@@ -192,10 +192,10 @@ def test_unexplained_divergence_maps_to_blocking_unowned_violation() -> None:
         landed_primary_path=landed,
         replaced_paths=(landed,),
     )
-    assert receipt.divergence_explained is False
+    assert receipt.divergence_explained() is False
 
     staged = structural_stage_result(_tree(), receipt)
-    assert staged.has_blocking_residual
+    assert staged.has_blocking_residual()
     assert len(staged.residuals) == 1
     residual = staged.residuals[0]
     assert residual.kind == "unowned_violation"
@@ -214,11 +214,11 @@ def test_explained_divergence_via_named_rule_has_no_residual() -> None:
         replaced_paths=((("section", "2"),),),
         recovery_rule_ids=("named_recovery_rule",),
     )
-    assert receipt.divergence_explained is True
+    assert receipt.divergence_explained() is True
 
     staged = structural_stage_result(_tree(), receipt)
     assert staged.residuals == ()
-    assert not staged.has_blocking_residual
+    assert not staged.has_blocking_residual()
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +233,7 @@ def test_staged_ops_are_non_authoritative() -> None:
         remove_at_staged(tree, [("section", "3")]),
         insert_sorted_staged(tree, [], _sec("2", "y")),
     ):
-        assert staged.authority.is_neutral
+        assert staged.authority.is_neutral()
         assert staged.authority.effect_execution_authorization is False
 
 
@@ -261,7 +261,7 @@ def test_source_anchor_projects_into_digest_witness() -> None:
     )
 
     staged = structural_stage_result(_tree(), receipt)
-    assert not staged.evidence.is_empty
+    assert not staged.evidence.is_empty()
     witness = staged.evidence.witnesses[0]
     assert isinstance(witness, SourceWitness)
     assert witness.source_role == "amendment_source_clause"
@@ -274,7 +274,7 @@ def test_source_anchor_projects_into_digest_witness() -> None:
 
 def test_no_source_anchor_yields_empty_evidence() -> None:
     staged = replace_at_staged(_tree(), [("section", "1")], _sec("1", "x"))
-    assert staged.evidence.is_empty
+    assert staged.evidence.is_empty()
 
 
 # ---------------------------------------------------------------------------
@@ -339,8 +339,8 @@ def test_apply_container_consumer_runs_staged_read_clean_on_well_formed_insert()
     receipt = receipts[0]
     # ...and the staged account the consumer reads is clean (explained write):
     staged = structural_stage_result(result.ir, receipt)
-    assert not staged.has_blocking_residual
-    assert receipt.divergence_explained is True
+    assert not staged.has_blocking_residual()
+    assert receipt.divergence_explained() is True
 
 
 def _strict_container_insert(
@@ -371,7 +371,7 @@ def _strict_container_insert(
         # (the 0-delta guarantee), so we force the receipt's divergence verdict
         # to the unexplained state to exercise the strict apply boundary.
         monkeypatch.setattr(
-            WriteReceipt, "divergence_explained", property(lambda self: False)
+            WriteReceipt, "divergence_explained", lambda self: False
         )
 
     state = _ReplayState(
@@ -463,5 +463,5 @@ def test_apply_consumer_explained_divergence_is_clean_no_finding(monkeypatch) ->
     _result, receipt = _strict_container_insert(
         findings, force_unexplained_divergence=False, monkeypatch=monkeypatch
     )
-    assert receipt.divergence_explained is True
+    assert receipt.divergence_explained() is True
     assert findings == []

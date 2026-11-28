@@ -1194,7 +1194,7 @@ class FiOrdinaryCandidateMember:
         if self.selected_claim.candidate_set_hash != self.candidate_set.candidate_set_hash:
             raise ValueError("selected claim is bound to another candidate set")
         accepted = self.candidate_set.candidates.accepted_items
-        if len(accepted) != 1 or accepted[0].candidate_id != self.selected_claim.candidate_id:
+        if len(accepted) != 1 or accepted[0].candidate_id != self.selected_claim.candidate_id():
             raise ValueError("selected claim is not the unique accepted candidate")
         candidate = accepted[0]
         if candidate.candidate_id != _candidate_record_id(
@@ -1216,18 +1216,18 @@ class FiOrdinaryCandidateMember:
                 "candidate generator fingerprint does not bind the current member and outer root"
             )
         if (
-            candidate.action_family != self.selected_claim.action_family
+            candidate.action_family != self.selected_claim.action_family()
             or candidate.target_address != self.selected_claim.target_address
-            or candidate.target_region != self.selected_claim.target_region
+            or candidate.target_region != self.selected_claim.target_region()
             or candidate.payload_materiality_kind
-            != self.selected_claim.payload_materiality_kind
+            != self.selected_claim.payload_materiality_kind()
             or candidate.payload_materiality_commitment
-            != self.selected_claim.payload_materiality_commitment
+            != self.selected_claim.payload_materiality_commitment()
             or candidate.effective_time_scope
-            != self.selected_claim.effective_time_scope
-            or candidate.extent_commitment != self.selected_claim.extent_commitment
+            != self.selected_claim.effective_time_scope()
+            or candidate.extent_commitment != self.selected_claim.extent_commitment()
             or candidate.branch_id != self.selected_claim.branch_id
-            or candidate.authority_regime != self.selected_claim.authority_regime
+            or candidate.authority_regime != self.selected_claim.authority_regime()
             or candidate.jurisdiction != self.selected_claim.jurisdiction
         ):
             raise ValueError("selected claim does not denote the accepted candidate")
@@ -1285,7 +1285,7 @@ class FiOrdinaryCandidateMember:
             raise ValueError(
                 "execution subject identity does not bind the canonical member"
             )
-        if subject_member.operation_id != self.canonical_member.operation_id:
+        if subject_member.operation_id() != self.canonical_member.operation_id:
             raise ValueError(
                 "canonical producer operation_id is detached from the execution subject"
             )
@@ -1298,7 +1298,7 @@ class FiOrdinaryCandidateMember:
             )
         if subject_member.candidate_claim.candidate_claim_id != self.selected_claim.candidate_claim_id:
             raise ValueError("execution subject is bound to another candidate claim")
-        if subject_member.candidate_claim.candidate_id != candidate.candidate_id:
+        if subject_member.candidate_claim.candidate_id() != candidate.candidate_id:
             raise ValueError("execution subject is bound to another candidate record")
         if subject_member.resolver_binding_id != _ordinary_resolver_binding_id(
             self.selected_claim.candidate_claim_id,
@@ -1696,7 +1696,7 @@ class FiOrdinaryCandidateDossier:
         ):
             return False
         return all(
-            item.candidate_set.is_mintable
+            item.candidate_set.is_mintable()
             and item.execution_subject.kind is SubjectKind.SINGLE
             and item.source_population_id == self.source_population.population_id
             and item.selected_claim.source_witness_set_id
@@ -1722,7 +1722,7 @@ class FiOrdinaryCandidateDossier:
             and item.occurrence_id == item.canonical_member.occurrence_id
             and item.effect_id == item.canonical_member.effect_id
             and item.canonical_member.operation_id
-            == item.execution_subject.members[0].operation_id
+            == item.execution_subject.members[0].operation_id()
             and item.canonical_member.rule_id == item.source_member.rule_id
             and item.canonical_member.source_span == item.source_member.source_span
             and item.canonical_member.parse_witness_hash
@@ -3128,7 +3128,7 @@ def _build_fi_2026_87_ordinary_candidate_dossier(
             )
         if type(stage) is StageResult and (
             stage.residuals
-            or stage.has_blocking_residual
+            or stage.has_blocking_residual()
             or stage.coverage.unit != "candidate_ops"
             or not stage.coverage.is_partition()
             or stage.coverage.total != len(stage.value)
@@ -3136,7 +3136,7 @@ def _build_fi_2026_87_ordinary_candidate_dossier(
             or stage.coverage.benign
             or stage.coverage.residual
             or stage.coverage.violation
-            or not stage.authority.is_neutral
+            or not stage.authority.is_neutral()
             or unexpected_stage_findings
         ):
             residuals.append(

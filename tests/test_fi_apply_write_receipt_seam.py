@@ -216,7 +216,7 @@ def test_producer_capture_resolves_canonical_empty_path_to_wrapper_not_body() ->
     )
 
     assert evidence is not None
-    assert evidence.receipt.declared_footprint == ((),)
+    assert evidence.receipt.declared_footprint() == ((),)
     assert len(evidence.path_states) == 1
     state = evidence.path_states[0]
     assert state.path == ()
@@ -1425,8 +1425,8 @@ def test_complete_section_replace_audit_refinement_is_captured_on_supported_bran
     assert refinement.producer_observed_paths == observed
     assert refinement.refinement_selected_paths == (target,)
     assert refinement.pre_refinement_receipt is not evidence.receipt
-    assert refinement.pre_refinement_receipt.declared_footprint == observed
-    assert evidence.receipt.declared_footprint == (target,)
+    assert refinement.pre_refinement_receipt.declared_footprint() == observed
+    assert evidence.receipt.declared_footprint() == (target,)
     assert evidence.audit.observed_changed_paths == (target,)
     assert evidence.audit.audit_status == "clean"
     assert refinement.complete_physical_audit == build_observed_write_audit(
@@ -1461,7 +1461,7 @@ def test_unsupported_exact_target_branch_does_not_capture_complete_section_refin
     assert evidence.complete_section_replace_audit_refinement is None
     # Unsupported-branch absence preserves the existing exact-target receipt/audit.
     assert evidence.receipt.landed_primary_path == target
-    assert evidence.receipt.declared_footprint == (target,)
+    assert evidence.receipt.declared_footprint() == (target,)
     assert evidence.audit.audit_status == "clean"
     assert evidence.audit.observed_changed_paths == (target,)
     assert evidence.audit.receipt_declared_paths == (target,)

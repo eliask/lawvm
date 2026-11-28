@@ -264,11 +264,11 @@ def test_no_apply_seam_receipts_are_additive_and_satisfy_invariants() -> None:
             # Every receipt's bound→landed relation is replay-authorized (a
             # RENUMBER's relabel divergence is owned by the named migration
             # rule the profile stamps; non-RENUMBER are bound==landed).
-            assert r.divergence_explained, (
+            assert r.divergence_explained(), (
                 f"{name}: receipt for op {r.op_id} has an unexplained "
                 f"bound→landed divergence (action={r.action})"
             )
-            assert r.declared_footprint, (
+            assert r.declared_footprint(), (
                 f"{name}: receipt for op {r.op_id} declares an empty footprint"
             )
 

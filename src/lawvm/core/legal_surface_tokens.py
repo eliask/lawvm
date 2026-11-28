@@ -522,7 +522,6 @@ class SegmentationCoverage:
     residual_chars: int
     residual_reasons: tuple[tuple[str, int], ...]
 
-    @property
     def interpreted_fraction(self) -> float:
         """Fraction of chars owned by interpreted segments (0.0 if empty)."""
         if self.text_len == 0:
@@ -746,7 +745,6 @@ class ProvisionCoverage:
     unmapped_chars: int
     unmapped_reasons: tuple[tuple[str, int], ...]
 
-    @property
     def mapped_fraction(self) -> float:
         """Fraction of provision spans that were mapped (0.0 if empty)."""
         if self.total_spans == 0:
@@ -830,7 +828,6 @@ class MorphCoverage:
     annotated_tokens: int
     vocab_fingerprint: str
 
-    @property
     def annotated_fraction(self) -> float:
         """Fraction of ANALYZED tokens that were annotated (0.0 if none analyzed)."""
         if self.analyzed_tokens == 0:

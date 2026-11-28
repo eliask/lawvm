@@ -250,7 +250,7 @@ class FinlandBenchVerificationIdentity:
 
     @property
     def verification_run_id(self) -> str | None:
-        return None if self.run_identity is None else self.run_identity.verification_run_id
+        return None if self.run_identity is None else self.run_identity.verification_run_id()
 
     def to_canonical_dict(self, *, include_root: bool = True) -> dict[str, WireValue]:
         value = _wire_mapping(
@@ -913,10 +913,10 @@ def build_finland_bench_verification_identity(
 
     run_identity = VerificationRunIdentity(
         run_label=run_label,
-        corpus_snapshot_id=inputs.corpus_snapshot.corpus_snapshot_id,
-        source_bundle_version_id=inputs.source_bundle_version.source_bundle_version_id,
-        execution_environment_id=inputs.execution_environment.execution_environment_id,
-        capability_profile_identity_id=inputs.capability_profile.capability_profile_identity_id,
+        corpus_snapshot_id=inputs.corpus_snapshot.corpus_snapshot_id(),
+        source_bundle_version_id=inputs.source_bundle_version.source_bundle_version_id(),
+        execution_environment_id=inputs.execution_environment.execution_environment_id(),
+        capability_profile_identity_id=inputs.capability_profile.capability_profile_identity_id(),
         checker_profile_id=_identity_text(inputs.checker_profile_id, "checker_profile_id"),
         checker_profile_root=_identity_hash(inputs.checker_profile_root, "checker_profile_root"),
         selection_policy_id=_identity_text(inputs.selection_policy_id, "selection_policy_id"),

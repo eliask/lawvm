@@ -98,11 +98,11 @@ def test_fi_historical_bundle_binds_typed_account_and_crosswalk() -> None:
     assert bundle.valid
     assert bundle.account_head == 2
     assert bundle.source_history_account is not None
-    assert bundle.source_history_account.valid
+    assert bundle.source_history_account.valid()
     assert bundle.source_account is not None
     assert not bundle.source_account.validate()
-    assert bundle.source_account_head == bundle.source_account.account_head
-    assert bundle.account_check is not None and bundle.account_check.valid
+    assert bundle.source_account_head == bundle.source_account.account_head()
+    assert bundle.account_check is not None and bundle.account_check.valid()
     assert bundle.selection is not None
     assert bundle.historical_bundle is not None
     assert bundle.historical_check is not None

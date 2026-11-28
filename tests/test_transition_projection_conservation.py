@@ -46,7 +46,7 @@ def _export(monkeypatch: pytest.MonkeyPatch, path: Path, trees: tuple[IRNode, ..
     etg.export_transition_graph(
         WORK, path, quiet=True, granularity=granularity,
         replay_runner=lambda *args, **kwargs: captured,
-        tree_materializer=lambda _bundle, date: by_date[date],
+        tree_materializer=lambda _bundle, date, _cache: by_date[date],
     )
 
 

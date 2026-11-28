@@ -175,7 +175,6 @@ class ChainCompletenessStatus:
                 f"is_complete={self.is_complete!r}, blockers={len(self.blockers)!r}"
             )
 
-    @property
     def incompleteness_reasons(self) -> list[str]:
         """Human-readable summary of why the chain is incomplete."""
         reasons: list[str] = []

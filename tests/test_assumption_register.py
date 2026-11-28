@@ -63,8 +63,8 @@ def test_empty_register_root_is_well_defined() -> None:
 
 
 def test_assumption_id_is_content_addressed() -> None:
-    assert _entry(scope="a").assumption_id == _entry(scope="a").assumption_id
-    assert _entry(scope="a").assumption_id != _entry(scope="b").assumption_id
+    assert _entry(scope="a").assumption_id() == _entry(scope="a").assumption_id()
+    assert _entry(scope="a").assumption_id() != _entry(scope="b").assumption_id()
 
 
 # --------------------------------------------------------------------------- #

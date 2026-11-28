@@ -61,9 +61,9 @@ def _projection(text: str):
     )
     selected = CNFSelectedState(
         context=context,
-        context_root=context.context_root,
+        context_root=context.context_root(),
         profile_id=profile.profile_id,
-        profile_root=profile.profile_root,
+        profile_root=profile.profile_root(),
         legal_state_root=_root("legal-state", text),
         units=(
             CNFStateUnit.build(
@@ -115,7 +115,7 @@ def _request(*, owner: str | None = _root("account-owner"), after_text: str = "n
 def test_matching_congruence_is_evidence_only() -> None:
     result = check_cnf_operation_congruence(_request())
     assert result.status is CNFCongruenceStatus.MATCHED, result.residuals
-    assert result.matched
+    assert result.matched()
     assert result.authorizes_mutation is False
 
 
@@ -369,7 +369,7 @@ def test_cnf4_bridge_qualifies_real_apply_seam_whole_node_replace() -> None:
         )
     )
     assert result.status is CNFCongruenceStatus.MATCHED, result.residuals
-    assert result.matched
+    assert result.matched()
     assert result.authorizes_mutation is False
     assert result.replay_authorized is False
 
@@ -411,9 +411,9 @@ def test_cnf4_bridge_qualifies_real_apply_seam_whole_node_insert() -> None:
     )
     assert applied.applied
     assert applied.operation_observation is not None
-    assert applied.operation_observation.qualified
+    assert applied.operation_observation.qualified()
     assert applied.operation_observation.receipt_binding.rule is not None
-    assert applied.transition_account.qualified
+    assert applied.transition_account.qualified()
     assert applied.transition_account.receipt_observation is not None
     assert (
         applied.transition_account.receipt_observation.effective_paths
@@ -455,10 +455,10 @@ def test_cnf4_bridge_qualifies_real_apply_seam_declared_noop() -> None:
 
     before_state, operation, applied = _apply_declared_noop()
     assert not applied.applied
-    assert applied.transition_account.qualified
+    assert applied.transition_account.qualified()
     before_projection = _project_replace_state(before_state)
     after_projection = _project_replace_state(applied.new_state)
-    assert before_projection.projection.cnf_root == after_projection.projection.cnf_root
+    assert before_projection.projection.cnf_root() == after_projection.projection.cnf_root()
 
     binding = bind_cnf_operation_account(
         operation=operation,

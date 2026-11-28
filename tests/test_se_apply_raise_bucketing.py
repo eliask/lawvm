@@ -283,7 +283,7 @@ def test_scan_se_official_replay_act_routes_apply_raise_to_crash_not_source_unav
         f"failure review HIGH #3). The fix at scan_se_official_replay_act+"
         f"se_bench.py closes the misclassification."
     )
-    assert bench_result.is_failure, (
+    assert bench_result.is_failure(), (
         "BenchStatus.CRASH must be a failure (is_failure=True); "
         "SOURCE_UNAVAILABLE is NOT a failure (is_failure=False) — the "
         "distinction is what makes the mis-classification silent."

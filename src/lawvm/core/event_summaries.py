@@ -16,10 +16,8 @@ class EventKindCarrier(Protocol):
 class TemporalEventSummaryCarrier(EventKindCarrier, Protocol):
     """Typed temporal facets consumed by the activation/source summaries."""
 
-    @property
     def has_activation_rule(self) -> bool: ...
 
-    @property
     def activation_rule_kind(self) -> str: ...
 
     @property
@@ -31,7 +29,7 @@ def distinct_event_kinds(events: Iterable[EventKindCarrier]) -> tuple[str, ...]:
 
 
 def count_events_with_activation_rules(events: Iterable[TemporalEventSummaryCarrier]) -> int:
-    return sum(1 for event in events if event.has_activation_rule)
+    return sum(1 for event in events if event.has_activation_rule())
 
 
 def count_events_with_source(events: Iterable[TemporalEventSummaryCarrier]) -> int:
@@ -40,5 +38,5 @@ def count_events_with_source(events: Iterable[TemporalEventSummaryCarrier]) -> i
 
 def distinct_activation_rule_kinds(events: Iterable[TemporalEventSummaryCarrier]) -> tuple[str, ...]:
     return tuple(
-        sorted({event.activation_rule_kind for event in events if event.has_activation_rule})
+        sorted({event.activation_rule_kind() for event in events if event.has_activation_rule()})
     )

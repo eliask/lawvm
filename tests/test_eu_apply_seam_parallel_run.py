@@ -383,10 +383,10 @@ def test_eu_apply_seam_receipts_are_well_formed_stable_and_divergence_explained(
             assert ra.helper.startswith("apply_eu_ops::"), (
                 f"{name}: receipt helper not EU-prefixed: {ra.helper}"
             )
-            assert ra.declared_footprint, (
+            assert ra.declared_footprint(), (
                 f"{name}: receipt for op {ra.op_id} declares an empty footprint"
             )
-            assert ra.divergence_explained, (
+            assert ra.divergence_explained(), (
                 f"{name}: receipt for op {ra.op_id} has an unexplained bound→landed "
                 "divergence (CORE §4 violation)"
             )

@@ -185,7 +185,7 @@ def test_xml_amendment_missing_payload_is_a_blocking_residual() -> None:
 
     assert len(result.value.candidates) == 1
     assert result.coverage.residual == 1
-    assert result.has_blocking_residual
+    assert result.has_blocking_residual()
     assert result.residuals[0].kind == "japan_xml_amendment_payload_missing"
 
 

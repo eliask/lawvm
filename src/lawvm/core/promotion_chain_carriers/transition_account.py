@@ -2502,16 +2502,16 @@ def _validated_candidate_claim(claim: CandidateClaim, field_name: str) -> Candid
     for hash_field, value in (
         ("source_witness_set_id", claim.source_witness_set_id),
         ("candidate_set_hash", claim.candidate_set_hash),
-        ("payload_materiality_commitment", claim.payload_materiality_commitment),
-        ("extent_commitment", claim.extent_commitment),
+        ("payload_materiality_commitment", claim.payload_materiality_commitment()),
+        ("extent_commitment", claim.extent_commitment()),
     ):
         _require_canonical_string(value, f"{field_name}.{hash_field}", required=True)
         _require_hash(value, f"{field_name}.{hash_field}")
     for string_field, value in (
-        ("candidate_id", claim.candidate_id),
-        ("action_family", claim.action_family),
+        ("candidate_id", claim.candidate_id()),
+        ("action_family", claim.action_family()),
         ("branch_id", claim.branch_id),
-        ("authority_regime", claim.authority_regime),
+        ("authority_regime", claim.authority_regime()),
         ("jurisdiction", claim.jurisdiction),
         ("parser_lineage_id", claim.parser_lineage_id),
         ("elaborator_lineage_id", claim.elaborator_lineage_id),
@@ -2537,12 +2537,12 @@ def _validated_candidate_claim(claim: CandidateClaim, field_name: str) -> Candid
             f"{field_name}.target_address[{index}].label",
             required=True,
         )
-    if type(claim.payload_materiality_kind) is not PayloadMaterialityKind:
+    if type(claim.payload_materiality_kind()) is not PayloadMaterialityKind:
         raise TypeError(f"{field_name}.payload_materiality_kind must be exact PayloadMaterialityKind")
-    kind = claim.payload_materiality_kind
+    kind = claim.payload_materiality_kind()
     if type(kind.value) is not str or PayloadMaterialityKind._value2member_map_.get(kind.value) is not kind:
         raise ValueError(f"{field_name}.candidate.payload_materiality_kind must be registered")
-    scope = claim.effective_time_scope
+    scope = claim.effective_time_scope()
     if type(scope) is not EffectiveTimeScope:
         raise TypeError(f"{field_name}.effective_time_scope must be exactly EffectiveTimeScope")
     _require_canonical_string(scope.valid_from, f"{field_name}.valid_from", required=True)
@@ -2554,17 +2554,17 @@ def _validated_candidate_claim(claim: CandidateClaim, field_name: str) -> Candid
         recorded_at=scope.recorded_at,
     )
     set_fields = (
-        ("target_region", claim.target_region),
-        ("expected_migration_paths", claim.expected_migration_paths),
-        ("expected_recovery_paths", claim.expected_recovery_paths),
-        ("expected_editorial_projection_paths", claim.expected_editorial_projection_paths),
+        ("target_region", claim.target_region()),
+        ("expected_migration_paths", claim.expected_migration_paths()),
+        ("expected_recovery_paths", claim.expected_recovery_paths()),
+        ("expected_editorial_projection_paths", claim.expected_editorial_projection_paths()),
         ("forbidden_shortcuts", claim.forbidden_shortcuts),
     )
     for set_field, values in set_fields:
         _validate_string_tuple(values, f"{field_name}.{set_field}")
         if values != tuple(sorted(values)):
             raise ValueError(f"{field_name}.{set_field} must be canonically sorted")
-    if not claim.target_region:
+    if not claim.target_region():
         raise ValueError(f"{field_name}.target_region must not be empty")
     _validate_string_tuple(claim.residual_ids, f"{field_name}.residual_ids")
     if claim.residual_ids != tuple(sorted(claim.residual_ids)):
@@ -2575,20 +2575,20 @@ def _validated_candidate_claim(claim: CandidateClaim, field_name: str) -> Candid
         source_witness_set_id=claim.source_witness_set_id,
         candidate_set_hash=claim.candidate_set_hash,
         candidate=CandidateRecord(
-            candidate_id=claim.candidate_id,
-            action_family=claim.action_family,
+            candidate_id=claim.candidate_id(),
+            action_family=claim.action_family(),
             target_address=claim.target_address,
-            target_region=claim.target_region,
-            payload_materiality_kind=claim.payload_materiality_kind,
-            payload_materiality_commitment=claim.payload_materiality_commitment,
+            target_region=claim.target_region(),
+            payload_materiality_kind=claim.payload_materiality_kind(),
+            payload_materiality_commitment=claim.payload_materiality_commitment(),
             effective_time_scope=rebuilt_scope,
-            extent_commitment=claim.extent_commitment,
+            extent_commitment=claim.extent_commitment(),
             branch_id=claim.branch_id,
-            authority_regime=claim.authority_regime,
+            authority_regime=claim.authority_regime(),
             jurisdiction=claim.jurisdiction,
-            expected_migration_paths=claim.expected_migration_paths,
-            expected_recovery_paths=claim.expected_recovery_paths,
-            expected_editorial_projection_paths=claim.expected_editorial_projection_paths,
+            expected_migration_paths=claim.expected_migration_paths(),
+            expected_recovery_paths=claim.expected_recovery_paths(),
+            expected_editorial_projection_paths=claim.expected_editorial_projection_paths(),
         ),
         parser_lineage_id=claim.parser_lineage_id,
         elaborator_lineage_id=claim.elaborator_lineage_id,
@@ -3795,7 +3795,7 @@ class _TransitionAccountContentRC0:
         ):
             raise ValueError("execution subject carries a stale root")
         if (
-            self.transition_context.transition_context_root
+            self.transition_context.transition_context_root()
             != self.transition_context.recompute_root()
         ):
             raise ValueError("transition context carries a stale root")
@@ -3870,29 +3870,25 @@ class _TransitionAccountContentRC0:
             )
         object.__setattr__(self, "account_value", self.recompute_value())
 
-    @property
     def execution_subject_root(self) -> str:
         return self.execution_subject.recompute_root()
 
-    @property
     def transition_context_root(self) -> str:
         return self.transition_context.recompute_root()
 
-    @property
     def before_state_root(self) -> str:
         return self.before_state.recompute_root()
 
-    @property
     def after_state_root(self) -> str:
         return self.after_state.recompute_root()
 
     def recompute_value(self) -> _TransitionAccountRC0:
         return _build_transition_account_rc0_from_reconstructed_lanes(
             _ReconstructedTransitionAccountLanesRC0(
-                execution_subject_root=self.execution_subject_root,
-                transition_context_root=self.transition_context_root,
-                before_state_root=self.before_state_root,
-                after_state_root=self.after_state_root,
+                execution_subject_root=self.execution_subject_root(),
+                transition_context_root=self.transition_context_root(),
+                before_state_root=self.before_state_root(),
+                after_state_root=self.after_state_root(),
                 closed_operation_subjects=self.closed_operation_subjects,
                 resolver_bindings=self.resolver_bindings,
                 write_receipts=self.write_receipts,

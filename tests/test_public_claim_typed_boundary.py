@@ -56,12 +56,12 @@ def test_evaluate_claim_rejects_lookalike_atomic_result_at_typed_waist() -> None
         policy_id="lawvm.test.policy:v1",
         trusted_evaluators=(evaluator,),
         rule_set_root=_root("rules"),
-        claim_surface_manifest_root=manifest.manifest_root,
+        claim_surface_manifest_root=manifest.manifest_root(),
     )
     rule = PublicClaimRule(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=claim.claim_id,
-        claim_body_hash=claim.claim_body_hash,
+        claim_body_hash=claim.claim_body_hash(),
         required_atoms=(AtomicClaimKind.ARTIFACT_INTEGRITY,),
     )
     lookalike = SimpleNamespace(
@@ -111,12 +111,12 @@ def test_public_evaluator_helpers_reject_structural_lookalikes() -> None:
         policy_id="lawvm.test.policy:v1",
         trusted_evaluators=(evaluator,),
         rule_set_root=_root("rules"),
-        claim_surface_manifest_root=manifest.manifest_root,
+        claim_surface_manifest_root=manifest.manifest_root(),
     )
     rule = PublicClaimRule(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=claim.claim_id,
-        claim_body_hash=claim.claim_body_hash,
+        claim_body_hash=claim.claim_body_hash(),
         required_atoms=(AtomicClaimKind.ARTIFACT_INTEGRITY,),
     )
 
@@ -124,7 +124,7 @@ def test_public_evaluator_helpers_reject_structural_lookalikes() -> None:
         evaluate_claim(
             cast(
                 ClaimSurfaceManifest,
-                SimpleNamespace(manifest_root=manifest.manifest_root, claims=manifest.claims),
+                SimpleNamespace(manifest_root=manifest.manifest_root(), claims=manifest.claims),
             ),
             context,
             policy,
@@ -148,7 +148,7 @@ def test_public_evaluator_helpers_reject_structural_lookalikes() -> None:
                 PublicClaimPolicy,
                 SimpleNamespace(
                     policy_root=policy.policy_root,
-                    claim_surface_manifest_root=manifest.manifest_root,
+                    claim_surface_manifest_root=manifest.manifest_root(),
                 ),
             ),
             rule,
@@ -161,9 +161,9 @@ def test_public_evaluator_helpers_reject_structural_lookalikes() -> None:
             cast(
                 PublicClaimRule,
                 SimpleNamespace(
-                    manifest_root=manifest.manifest_root,
+                    manifest_root=manifest.manifest_root(),
                     claim_id=claim.claim_id,
-                    claim_body_hash=claim.claim_body_hash,
+                    claim_body_hash=claim.claim_body_hash(),
                 ),
             ),
         )
@@ -192,14 +192,14 @@ def test_public_evaluator_helpers_reject_structural_lookalikes() -> None:
             ),
             manifest_evaluator,
             manifest,
-            observed_root=manifest.manifest_root,
+            observed_root=manifest.manifest_root(),
         )
     with pytest.raises(PublicClaimEvaluationError, match="exactly EvaluatorPolicyBinding"):
         evaluate_manifest_root_fact(
             context,
             cast(EvaluatorPolicyBinding, SimpleNamespace(atom=manifest_evaluator.atom)),
             manifest,
-            observed_root=manifest.manifest_root,
+            observed_root=manifest.manifest_root(),
         )
     with pytest.raises(PublicClaimEvaluationError, match="exactly ClaimSurfaceManifest"):
         evaluate_manifest_root_fact(
@@ -207,9 +207,9 @@ def test_public_evaluator_helpers_reject_structural_lookalikes() -> None:
             manifest_evaluator,
             cast(
                 ClaimSurfaceManifest,
-                SimpleNamespace(manifest_root=manifest.manifest_root),
+                SimpleNamespace(manifest_root=manifest.manifest_root()),
             ),
-            observed_root=manifest.manifest_root,
+            observed_root=manifest.manifest_root(),
         )
 
     availability_evaluator = EvaluatorPolicyBinding(

@@ -106,7 +106,6 @@ class TargetSelector:
         if not self.relative_path:
             raise ValueError("TargetSelector.relative_path must be non-empty")
 
-    @property
     def major_kind(self) -> str:
         """The address-family of the focus.
 

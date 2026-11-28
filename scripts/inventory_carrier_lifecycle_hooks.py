@@ -6,11 +6,14 @@ Scans ``src/lawvm/core`` + ``src/lawvm/substrate`` for class-body definitions of
 ``__reduce__`` / ``__reduce_ex__`` / ``__getnewargs__`` / ``__getnewargs_ex__``,
 plus ``copyreg`` registrations.
 
-Literal TypeError-only copy/reduction refusals are inventoried as denial, not
-reconstruction. Their process-bound lifetime remains a review obligation.
-Unauthorized reconstructing hooks are hard-zero. Tip allowlist is exactly the FrozenDict /
-FrozenList hooks that already exist (shrink-only exact-site bank). Does not
-authorize pickle as a LawVM codec or integrity path (PY-002 still owns that).
+Two categorical shapes do not count: literal TypeError-only copy/reduction
+refusals (denial) and constructor-replay hooks (standard section 8.2): a reducer
+that is exactly ``return (OwnClass, (<self projection>,))`` or a
+``__deepcopy__`` that rebuilds ``OwnClass(...)`` from self projections, their
+``deepcopy(..., memo)``, or ``{k: deepcopy(v, memo) for k, v in self.items()}``,
+registers it as ``memo[id(self)]`` and returns it. Every other hook is hard-zero; there is no per-site allowlist.
+Does not authorize pickle as a LawVM codec or integrity path (PY-002 still owns
+that).
 
 Evidence only — does not authorize replay. Does not touch FI apply.
 """
@@ -21,6 +24,7 @@ import hashlib
 import json
 import sys
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -31,9 +35,9 @@ _DEFAULT_ROOTS = (
 )
 
 SCHEMA_ID = "lawvm.carrier_lifecycle_hooks_inventory"
-# Version 3 adds an AST structural fingerprint and explicit duplicate
-# multiplicity to lifecycle-hook identities.  Lines remain diagnostic only.
-SCHEMA_VERSION = 4
+# Version 5 removes the per-site allowlist: the baseline only declares the
+# scan roots; every non-categorical hook is hard-zero.
+SCHEMA_VERSION = 5
 BASELINE_SCHEMA_ID = "lawvm.carrier_lifecycle_hooks_baseline"
 BASELINE_PATH = Path("tests/data/carrier_lifecycle_hooks_baseline.json")
 
@@ -61,12 +65,17 @@ class LifecycleHookHit:
     label: str
     structural_fingerprint: str = ""
     denial_only: bool = False
+    constructor_replay: bool = False
+
+    @property
+    def categorical(self) -> bool:
+        return self.denial_only or self.constructor_replay
 
     @property
     def site_key(self) -> str:
         owner = self.class_name or "<module>"
-        # ``line`` is deliberately absent: edits above a hook must not migrate
-        # an allowlist entry.  It remains on the carrier for diagnostics.
+        # ``line`` is deliberately absent so edits above a hook do not change
+        # its identity.  It remains on the carrier for diagnostics.
         return f"{self.path}:{owner}:{self.kind}:ast={self.structural_fingerprint}"
 
 
@@ -119,6 +128,153 @@ def _is_denial_only(node: ast.FunctionDef | ast.AsyncFunctionDef, *, shadowed: b
     )
 
 
+_BUILTIN_PROJECTORS = frozenset({"dict", "tuple", "list"})
+
+
+def _strip_docstring(body: list[ast.stmt]) -> list[ast.stmt]:
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+        return body[1:]
+    return body
+
+
+def _plain_signature(node: ast.FunctionDef, names: tuple[str, ...]) -> bool:
+    a = node.args
+    return (
+        all(isinstance(d, ast.Name) and d.id == "override" for d in node.decorator_list)
+        and not a.posonlyargs and not a.vararg and not a.kwarg
+        and not a.kwonlyargs and not a.defaults
+        and tuple(x.arg for x in a.args) == names
+    )
+
+
+def _is_self(expr: ast.expr) -> bool:
+    return isinstance(expr, ast.Name) and expr.id == "self"
+
+
+def _is_self_field(expr: ast.expr) -> bool:
+    return isinstance(expr, ast.Attribute) and _is_self(expr.value)
+
+
+def _is_self_projection(expr: ast.expr) -> bool:
+    """``self.<field>``, or ``dict`` / ``tuple`` / ``list`` of ``self`` or one."""
+    if isinstance(expr, ast.Call):
+        return (
+            isinstance(expr.func, ast.Name) and expr.func.id in _BUILTIN_PROJECTORS
+            and not expr.keywords and len(expr.args) == 1
+            and (_is_self(expr.args[0]) or _is_self_field(expr.args[0]))
+        )
+    return _is_self_field(expr)
+
+
+def _is_deepcopy_of(expr: ast.expr, copied: Callable[[ast.expr], bool]) -> bool:
+    """``deepcopy(<copied>, memo)``."""
+    return (
+        isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id == "deepcopy"
+        and not expr.keywords and len(expr.args) == 2 and copied(expr.args[0])
+        and isinstance(expr.args[1], ast.Name) and expr.args[1].id == "memo"
+    )
+
+
+def _is_copy_projection(expr: ast.expr, *, deepcopy_bound: bool) -> bool:
+    """A self projection, ``deepcopy`` of one, or ``{k: deepcopy(v, memo) for k, v in self.items()}``."""
+    if _is_self_projection(expr):
+        return True
+    if not deepcopy_bound:
+        return False
+    if _is_deepcopy_of(expr, _is_self_projection):
+        return True
+    if not (isinstance(expr, ast.DictComp) and len(expr.generators) == 1):
+        return False
+    (gen,) = expr.generators
+    if not (
+        not gen.ifs and not gen.is_async
+        and isinstance(gen.target, ast.Tuple) and len(gen.target.elts) == 2
+        and all(isinstance(e, ast.Name) for e in gen.target.elts)
+        and isinstance(gen.iter, ast.Call) and not gen.iter.args and not gen.iter.keywords
+        and isinstance(gen.iter.func, ast.Attribute) and gen.iter.func.attr == "items"
+        and _is_self(gen.iter.func.value)
+    ):
+        return False
+    key, value = (e.id for e in gen.target.elts if isinstance(e, ast.Name))
+    return (
+        isinstance(expr.key, ast.Name) and expr.key.id == key
+        and _is_deepcopy_of(expr.value, lambda e: isinstance(e, ast.Name) and e.id == value)
+    )
+
+
+def _binds_only_copy_deepcopy(tree: ast.Module) -> bool:
+    """``deepcopy`` is bound in the module only by ``from copy import deepcopy``."""
+    from_copy = False
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Import, ast.ImportFrom)):
+            for a in n.names:
+                if a.name == "*":
+                    return False
+                if (a.asname or a.name) != "deepcopy":
+                    continue
+                if not (isinstance(n, ast.ImportFrom) and n.module == "copy" and a.name == "deepcopy"):
+                    return False
+                from_copy = True
+        elif (
+            (isinstance(n, ast.Name) and n.id == "deepcopy" and not isinstance(n.ctx, ast.Load))
+            or (isinstance(n, ast.arg) and n.arg == "deepcopy")
+            or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == "deepcopy")
+            or (isinstance(n, ast.ExceptHandler) and n.name == "deepcopy")
+        ):
+            return False
+    return from_copy
+
+
+def _is_constructor_replay(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    *,
+    owner: str,
+    shadowed: bool,
+    deepcopy_bound: bool,
+) -> bool:
+    """Recognize standard 8.2 constructor-replay hooks; nothing arbitrary."""
+    if shadowed or not isinstance(node, ast.FunctionDef):
+        return False
+    body = _strip_docstring(node.body)
+    if node.name in {"__reduce__", "__reduce_ex__"}:
+        names = ("self",) if node.name == "__reduce__" else ("self", "protocol")
+        if not _plain_signature(node, names) or len(body) != 1 or not isinstance(body[0], ast.Return):
+            return False
+        ret = body[0].value
+        if not (isinstance(ret, ast.Tuple) and len(ret.elts) == 2):
+            return False
+        cls, args = ret.elts
+        if not (isinstance(cls, ast.Name) and cls.id == owner):
+            return False
+        if not (isinstance(args, ast.Tuple) and len(args.elts) == 1):
+            return False
+        return _is_self_projection(args.elts[0])
+    if node.name == "__deepcopy__":
+        if not _plain_signature(node, ("self", "memo")) or len(body) != 3:
+            return False
+        build, register, ret = body
+        if not (
+            isinstance(build, ast.Assign) and len(build.targets) == 1 and isinstance(build.targets[0], ast.Name)
+            and isinstance(build.value, ast.Call) and isinstance(build.value.func, ast.Name)
+            and build.value.func.id == owner and build.value.args and not build.value.keywords
+            and all(_is_copy_projection(arg, deepcopy_bound=deepcopy_bound) for arg in build.value.args)
+        ):
+            return False
+        var = build.targets[0].id
+        if not (isinstance(register, ast.Assign) and len(register.targets) == 1):
+            return False
+        t = register.targets[0]
+        return (
+            isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name) and t.value.id == "memo"
+            and isinstance(t.slice, ast.Call) and isinstance(t.slice.func, ast.Name) and t.slice.func.id == "id"
+            and not t.slice.keywords and len(t.slice.args) == 1
+            and isinstance(t.slice.args[0], ast.Name) and t.slice.args[0].id == "self"
+            and isinstance(register.value, ast.Name) and register.value.id == var
+            and isinstance(ret, ast.Return) and isinstance(ret.value, ast.Name) and ret.value.id == var
+        )
+    return False
+
+
 def scan_source(
     *, rel_path: str, text: str
 ) -> tuple[list[LifecycleHookHit], LifecycleHookResidual | None]:
@@ -144,6 +300,23 @@ def scan_source(
         or (isinstance(n, ast.MatchMapping) and n.rest == "TypeError")
         for n in ast.walk(tree)
     )
+    # A rebound builtin or own-class name cannot prove constructor replay.
+    rebound = {
+        n.id for n in ast.walk(tree)
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+    } | {
+        n.name for n in ast.walk(tree)
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in _BUILTIN_PROJECTORS | {"id"}
+    } | {
+        n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)
+    } | {
+        (a.asname or a.name) for n in ast.walk(tree)
+        if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names
+    }
+    shadowed_projector = bool(rebound & (_BUILTIN_PROJECTORS | {"id"})) or any(
+        isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names) for n in ast.walk(tree)
+    )
+    deepcopy_bound = _binds_only_copy_deepcopy(tree)
     copyreg_aliases: set[str] = set()
     pickle_from_copyreg: set[str] = set()
 
@@ -185,6 +358,12 @@ def scan_source(
                             label=f"{owner}.{stmt.name}",
                             structural_fingerprint=_stable_ast_fingerprint(stmt),
                             denial_only=_is_denial_only(stmt, shadowed=shadowed_type_error),
+                            constructor_replay=_is_constructor_replay(
+                                stmt,
+                                owner=node.name,
+                                shadowed=shadowed_projector or node.name in rebound,
+                                deepcopy_bound=deepcopy_bound,
+                            ),
                         )
                     )
             self.generic_visit(node)
@@ -276,28 +455,14 @@ def scan_tree(
     return hits, residuals
 
 
-def allowlisted_site_keys(hits: list[LifecycleHookHit]) -> list[str]:
-    """Return site keys present in *hits* that match the tip Frozen* allowlist shape.
-
-    The baseline owns the exact allowlist; this helper is only for payload shape.
-    """
-    return sorted({h.site_key for h in hits if not h.denial_only})
-
-
-def site_multiplicities(hits: list[LifecycleHookHit]) -> dict[str, int]:
-    return dict(sorted(Counter(h.site_key for h in hits).items()))
-
-
 def hard_zero_residuals(
     residuals: list[LifecycleHookResidual],
 ) -> list[LifecycleHookResidual]:
     return [r for r in residuals if r.kind in _HARD_ZERO_RESIDUAL_KINDS]
 
 
-def unauthorized_hits(
-    hits: list[LifecycleHookHit], allowlisted: set[str]
-) -> list[LifecycleHookHit]:
-    return [h for h in hits if not h.denial_only and h.site_key not in allowlisted]
+def unauthorized_hits(hits: list[LifecycleHookHit]) -> list[LifecycleHookHit]:
+    return [h for h in hits if not h.categorical]
 
 
 def load_baseline(path: Path) -> dict[str, object]:
@@ -311,35 +476,20 @@ def load_baseline(path: Path) -> dict[str, object]:
     return payload
 
 
-def baseline_payload(
-    hits: list[LifecycleHookHit],
-    *,
-    site_notes: dict[str, str] | None = None,
-) -> dict[str, object]:
-    allowlisted = allowlisted_site_keys(hits)
-    notes = site_notes or {}
+def baseline_payload() -> dict[str, object]:
     return {
         "_doc": (
-            "Shrink-only allowlist for carrier pickle/copy lifecycle hooks "
-            "(carrier-lifecycle-hook curtain). Identity is path + qualified class "
-            "owner + hook kind + stable AST fingerprint for every hit; exact "
-            "duplicates are accounted for by multiplicity and hit line numbers "
-            "are diagnostic evidence only. "
-            "Unauthorized hooks in core+substrate are "
-            "hard-zero. Tip allowlist is FrozenDict/FrozenList hooks only. "
-            "Does not authorize pickle as a LawVM codec (PY-002). Regenerate: "
+            "Scan-root declaration for the carrier pickle/copy lifecycle-hook "
+            "curtain. Every hook outside the denial-only and constructor-replay "
+            "categories (standard section 8.2) in core+substrate is hard-zero; "
+            "there is no per-site allowlist. Does not authorize pickle as a "
+            "LawVM codec (PY-002). Regenerate: "
             "uv run python scripts/inventory_carrier_lifecycle_hooks.py "
             "--update-baseline"
         ),
         "schema_id": BASELINE_SCHEMA_ID,
         "schema_version": SCHEMA_VERSION,
         "scan_roots": ["src/lawvm/core", "src/lawvm/substrate"],
-        "allowlisted_sites": allowlisted,
-        "allowlisted_site_multiplicities": {
-            key: site_multiplicities(hits).get(key, 0) for key in allowlisted
-        },
-        "site_notes": {k: notes[k] for k in allowlisted if k in notes},
-        "kind_counts": dict(sorted(Counter(h.kind for h in hits).items())),
     }
 
 
@@ -352,46 +502,13 @@ def evaluate_against_baseline(
     if hard_res:
         detail = "; ".join(f"{r.kind} {r.path}: {r.detail}" for r in hard_res)
         raise CarrierLifecycleHookCurtainError(f"Hard-zero residuals: {detail}")
-
-    allow_raw = baseline.get("allowlisted_sites", [])
-    if not isinstance(allow_raw, list):
-        raise CarrierLifecycleHookCurtainError(
-            "baseline allowlisted_sites must be a list"
-    )
-    allowlisted = {str(item) for item in allow_raw}
-    unauthorized = unauthorized_hits(hits, allowlisted)
+    if baseline.get("scan_roots") != baseline_payload()["scan_roots"]:
+        raise CarrierLifecycleHookCurtainError("baseline scan_roots do not match the scanner")
+    unauthorized = unauthorized_hits(hits)
     if unauthorized:
         detail = "\n".join(f"  {h.site_key}" for h in unauthorized)
         raise CarrierLifecycleHookCurtainError(
             "Hard-zero unauthorized carrier lifecycle hooks:\n" + detail
-        )
-    expected_raw = baseline.get("allowlisted_site_multiplicities")
-    if not isinstance(expected_raw, dict):
-        raise CarrierLifecycleHookCurtainError(
-            "baseline allowlisted_site_multiplicities must be a dict"
-        )
-    expected: dict[str, int] = {}
-    for raw_key, raw_count in expected_raw.items():
-        if isinstance(raw_count, bool) or not isinstance(raw_count, int) or raw_count <= 0:
-            raise CarrierLifecycleHookCurtainError(
-                f"invalid lifecycle-hook multiplicity for {raw_key!r}"
-            )
-        expected[str(raw_key)] = raw_count
-    if set(expected) != allowlisted:
-        raise CarrierLifecycleHookCurtainError(
-            "baseline allowlisted_site_multiplicities must exactly cover "
-            "allowlisted_sites"
-        )
-    observed = site_multiplicities(hits)
-    mismatched = [
-        (key, expected[key], observed.get(key, 0))
-        for key in sorted(allowlisted)
-        if observed.get(key, 0) != expected[key]
-    ]
-    if mismatched:
-        raise CarrierLifecycleHookCurtainError(
-            "lifecycle-hook identity multiplicity mismatch: "
-            + ", ".join(f"{key} expected={want} observed={got}" for key, want, got in mismatched)
         )
 
 
@@ -407,62 +524,28 @@ def main(argv: list[str] | None = None) -> int:
     baseline_path = args.baseline or (_REPO_ROOT / BASELINE_PATH)
 
     if args.update_baseline:
-        note_by_kind = {
-            ("src/lawvm/core/frozen_values.py", "FrozenDict", "__deepcopy__"): (
-                "Immutable dict subclass; deep-copies and re-closes nested "
-                "containers through _freeze_value."
-            ),
-            ("src/lawvm/core/frozen_values.py", "FrozenDict", "__reduce_ex__"): (
-                "Reconstruction via (FrozenDict, (dict(self),)); does NOT admit "
-                "pickle as a LawVM integrity/codec path (PY-002)."
-            ),
-            ("src/lawvm/core/provenance_graph.py", "FrozenList", "__deepcopy__"): (
-                "Immutable list subclass; deep-copies elements."
-            ),
-        }
         if hard_zero_residuals(residuals):
             raise SystemExit(
                 f"Refusing to bank with residuals: {hard_zero_residuals(residuals)!r}"
             )
-        # Only bank the known Frozen* tip hooks; refuse if unexpected sites exist.
-        notes = {
-            hit.site_key: note_by_kind[(hit.path, hit.class_name or "<module>", hit.kind)]
-            for hit in hits
-            if (hit.path, hit.class_name or "<module>", hit.kind) in note_by_kind
-        }
-        expected = set(notes)
-        current = set(allowlisted_site_keys(hits))
-        unexpected = sorted(current - expected)
+        unexpected = sorted(h.site_key for h in unauthorized_hits(hits))
         if unexpected:
             raise SystemExit(
                 "Refusing to bank unexpected lifecycle hooks:\n  "
                 + "\n  ".join(unexpected)
             )
-        missing = sorted(expected - current)
-        if missing:
-            raise SystemExit(
-                "Tip allowlist expected Frozen* hooks missing (shrink or fix):\n  "
-                + "\n  ".join(missing)
-            )
-        payload = baseline_payload(hits, site_notes=notes)
-        baseline_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        allow = payload["allowlisted_sites"]
-        assert isinstance(allow, list)
-        print(f"wrote {baseline_path} (allowlisted={len(allow)})")
+        baseline_path.write_text(json.dumps(baseline_payload(), indent=2) + "\n", encoding="utf-8")
+        print(f"wrote {baseline_path}")
         return 0
 
     if args.check:
         if not baseline_path.exists():
             raise SystemExit(f"missing baseline: {baseline_path}")
-        baseline = load_baseline(baseline_path)
-        evaluate_against_baseline(hits, residuals, baseline)
-        allow_raw = baseline.get("allowlisted_sites", [])
-        assert isinstance(allow_raw, list)
+        evaluate_against_baseline(hits, residuals, load_baseline(baseline_path))
         print(
             "OK carrier_lifecycle_hooks "
-            f"(hits={len(hits)}, allowlisted={len(allow_raw)}, "
-            f"denial_only={sum(h.denial_only for h in hits)}, "
-            f"unauthorized=0)"
+            f"(hits={len(hits)}, denial_only={sum(h.denial_only for h in hits)}, "
+            f"constructor_replay={sum(h.constructor_replay for h in hits)}, unauthorized=0)"
         )
         return 0
 

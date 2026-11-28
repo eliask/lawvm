@@ -227,7 +227,6 @@ class ProductionPathDeterminismRow:
                 return disp
         raise KeyError(dimension)
 
-    @property
     def bound_roles(self) -> frozenset[str]:
         return frozenset(item.role for item in self.bound_inputs)
 

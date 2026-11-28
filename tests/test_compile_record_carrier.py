@@ -10,7 +10,7 @@ from lawvm.core.compile_records import (
 
 def test_compile_record_carrier_defaults_to_blocking() -> None:
     record = CompileRecord()
-    assert record.is_blocking is True
+    assert record.is_blocking() is True
     assert record.disposition is BlockingDisposition.BLOCK
     assert is_blocking_compile_record(record) is True
 
@@ -18,8 +18,8 @@ def test_compile_record_carrier_defaults_to_blocking() -> None:
 def test_compile_record_explicit_blocking_wins_over_disposition() -> None:
     blocking = CompileRecord(blocking=True, strict_disposition="record")
     nonblocking = CompileRecord(blocking=False, strict_disposition="block")
-    assert blocking.is_blocking is True
-    assert nonblocking.is_blocking is False
+    assert blocking.is_blocking() is True
+    assert nonblocking.is_blocking() is False
     assert is_blocking_compile_record(blocking) is True
     assert is_blocking_compile_record(nonblocking) is False
 
@@ -27,9 +27,9 @@ def test_compile_record_explicit_blocking_wins_over_disposition() -> None:
 def test_compile_record_record_disposition_opts_out_when_blocking_unspecified() -> None:
     record_disposition = CompileRecord(strict_disposition="record")
     block_disposition = CompileRecord(strict_disposition="block")
-    assert record_disposition.is_blocking is False
+    assert record_disposition.is_blocking() is False
     assert record_disposition.disposition is BlockingDisposition.RECORD
-    assert block_disposition.is_blocking is True
+    assert block_disposition.is_blocking() is True
     assert block_disposition.disposition is BlockingDisposition.BLOCK
 
 

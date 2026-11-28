@@ -124,7 +124,7 @@ def _receipt(receipt: WriteReceipt | None) -> dict[str, object] | None:
         "action": receipt.action,
         "bound_target_path": _path(receipt.bound_target_path),
         "landed_primary_path": _path(receipt.landed_primary_path),
-        "declared_footprint": _paths(receipt.declared_footprint),
+        "declared_footprint": _paths(receipt.declared_footprint()),
         "created_paths": _paths(receipt.created_paths),
         "replaced_paths": _paths(receipt.replaced_paths),
         "removed_paths": _paths(receipt.removed_paths),

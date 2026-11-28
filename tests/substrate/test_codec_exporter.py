@@ -66,7 +66,7 @@ def _section(label: str, text: str) -> IRNode:
     return IRNode(kind=IRNodeKind("section"), label=label, text=text)
 
 
-def _tree_for_date(_bundle: Any, date: str) -> IRNode:
+def _tree_for_date(_bundle: Any, date: str, _cache: Any) -> IRNode:
     children = [_section("1", "Pysyvä teksti ä" * 40)]  # big + repeated -> compresses
     if date < "2005-01-01":
         children.append(_section("2", "Alkuperäinen kakkospykälä" * 40))
@@ -127,7 +127,7 @@ def test_identity_pack_integrity_valid_certification_uncomputed(
     verdict = check_pack(load_pack_for_check(out), mode=CheckMode.AUDIT)
     assert verdict.integrity is IntegrityVerdict.VALID
     assert (
-        verdict.top_line_verdict
+        verdict.top_line_verdict()
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     )
 
@@ -165,7 +165,7 @@ def test_zstd_pack_integrity_valid_via_roundtrip(
         v.to_canonical_dict() for v in verdict.violations
     ]
     assert (
-        verdict.top_line_verdict
+        verdict.top_line_verdict()
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     )
 

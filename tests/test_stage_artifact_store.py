@@ -262,7 +262,7 @@ def test_conflicting_process_publication_retains_both_and_excludes_the_key(
     final = store.read(first.identity)
     assert final.status == "rejected" and final.reason == "artifact_contradiction"
     import base64
-    evidence = json.loads((store.quarantine / f"{first.key}.json").read_bytes())
+    evidence = json.loads((store.quarantine / f"{first.key()}.json").read_bytes())
     retained = {StageArtifact.from_bytes(base64.b64decode(evidence[k])) for k in ("first", "second")}
     assert retained == {first, second}
 
@@ -306,8 +306,8 @@ def test_contradiction_is_absorbing_and_preserves_first_pair(tmp_path: Path, mem
     store.record_contradiction(first, second)
     def evidence():
         if isinstance(store, InMemoryStageArtifactStore):
-            return store._contradictions[first.key]
-        return (store.quarantine / f"{first.key}.json").read_bytes()
+            return store._contradictions[first.key()]
+        return (store.quarantine / f"{first.key()}.json").read_bytes()
     original = evidence()
     store.record_contradiction(first, third)
     assert evidence() == original
@@ -345,7 +345,7 @@ def test_malformed_quarantine_never_heals(tmp_path: Path, mutation: str) -> None
     raw = json.dumps(wire, sort_keys=True, separators=(",", ":")).encode()
     if mutation == "noncanonical": raw += b"\n"
     store.quarantine.mkdir()
-    path = store.quarantine / f"{first.key}.json"
+    path = store.quarantine / f"{first.key()}.json"
     path.write_bytes(raw)
     assert store.read(first.identity).reason.startswith("artifact_contradiction:invalid")
     for action in (lambda: store.write(first), lambda: store.repair_rejected(second, observed), lambda: store.record_contradiction(first, second)):
@@ -379,7 +379,7 @@ def test_evidence_persistence_failure_propagates(tmp_path: Path, monkeypatch) ->
     monkeypatch.setattr(owner.os, "replace", fail)
     with pytest.raises(OSError, match="evidence replace failed"):
         store.record_contradiction(first, second)
-    assert StageArtifact.from_bytes(store._path(first.key).read_bytes()) == first
+    assert StageArtifact.from_bytes(store._path(first.key()).read_bytes()) == first
 
 
 def test_mismatch_retains_original_snapshot_not_later_manifest(tmp_path: Path) -> None:
@@ -388,10 +388,10 @@ def test_mismatch_retains_original_snapshot_not_later_manifest(tmp_path: Path) -
     first, reference, replacement = (_artifact(payload=str(n).encode()) for n in (1, 2, 3))
     store.write(first)
     observed = store.read(first.identity).artifact
-    store._path(first.key).write_bytes(replacement.canonical_bytes())
+    store._path(first.key()).write_bytes(replacement.canonical_bytes())
     assert observed is not None
     store.record_contradiction(observed, reference)
-    wire = json.loads((store.quarantine / f"{first.key}.json").read_bytes())
+    wire = json.loads((store.quarantine / f"{first.key()}.json").read_bytes())
     assert StageArtifact.from_bytes(base64.b64decode(wire["first"])) == first
 
 
@@ -433,7 +433,7 @@ def _repair_after_conflict(root: str, observed_bytes: bytes, proposed_bytes: byt
     proposed = StageArtifact.from_bytes(proposed_bytes)
     store = LocalStageArtifactStore(Path(root))
     try:
-        store.repair_rejected(proposed, CacheExplanation("hit", observed.key, "artifact_verified", observed))
+        store.repair_rejected(proposed, CacheExplanation("hit", observed.key(), "artifact_verified", observed))
     except StageArtifactDeterminismError:
         result.put("excluded")
     else:
@@ -472,7 +472,7 @@ def test_existing_pair_retry_completes_failed_directory_barrier(tmp_path: Path, 
     monkeypatch.setattr(owner, "_fsync_directory", failure)
     with pytest.raises(OSError, match="post-replace"):
         store.record_contradiction(first, second)
-    path = store.quarantine / f"{first.key}.json"
+    path = store.quarantine / f"{first.key()}.json"
     original = path.read_bytes()
     # A second failed attempt must also refuse to report success.
     with pytest.raises(OSError, match="post-replace"):

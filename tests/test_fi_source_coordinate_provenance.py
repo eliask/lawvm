@@ -65,7 +65,7 @@ def _witness(raw: bytes, statute_id: str = _STATUTE_ID) -> SourceWitnessRecord:
         work_id_hint=statute_id,
     )
     manifestation = SourceManifestation(
-        source_record_id=record.source_record_id,
+        source_record_id=record.source_record_id(),
         raw_witness_hash=digest,
         media_type="application/xml",
         fetched_at="not-recorded",
@@ -73,8 +73,8 @@ def _witness(raw: bytes, statute_id: str = _STATUTE_ID) -> SourceWitnessRecord:
         availability=Availability.AVAILABLE_IN_BUNDLE,
     )
     unit = SourceUnit(
-        manifestation_id=manifestation.manifestation_id,
-        source_record_id=record.source_record_id,
+        manifestation_id=manifestation.manifestation_id(),
+        source_record_id=record.source_record_id(),
         work_id=statute_id,
         source_role=SourceRole.AMENDMENT,
         extraction_profile="fi_test_amendment_xml",

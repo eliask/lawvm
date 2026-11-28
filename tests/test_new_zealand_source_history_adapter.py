@@ -147,17 +147,17 @@ def test_nz_real_archive_source_account_has_independent_head_and_correction_owne
 
     assert report.qualified
     assert report.account_check.status is SourceAccountCheckStatus.VERIFIED
-    assert report.account_check.valid
-    assert report.account.account_head == _EXPECTED_HEAD
-    assert report.selection.account_head == 4
-    assert report.current_selection.account_head == 24
+    assert report.account_check.valid()
+    assert report.account.account_head() == _EXPECTED_HEAD
+    assert report.selection.account_head() == 4
+    assert report.current_selection.account_head() == 24
     assert report.currentness.status is SourceCurrentnessStatus.SUPERSEDED
     assert len(report.account.manifestations) == 5
     assert len(report.account.revisions) == 5
     assert len(report.account.delta_accounts) == 4
     assert len(report.account.corrections) == 4
     assert len(report.correction_evidence) == 4
-    assert report.correction_closure.closed
+    assert report.correction_closure.closed()
     assert all(
         item.transition_kind == "source_version_transition"
         and item.legal_effect == "evidence_only"
@@ -185,12 +185,12 @@ def test_nz_real_archive_source_account_has_independent_head_and_correction_owne
     assert not report.production_adapter.acquisition_crosswalk.replay_authorized
     assert not report.work_binding_residuals
     assert report.work_binding_assessment.candidate_work_id == _WORK_ID
-    assert report.work_binding_assessment.revision_id == report.account.revisions[-1].revision_id
+    assert report.work_binding_assessment.revision_id == report.account.revisions[-1].revision_id()
     assert not report.work_binding_assessment.authorizes_mutation
     assert not report.work_binding_assessment.replay_authorized
     assert report.coordinate_crosswalk.disposition.value == "mapped"
     assert report.coordinate_crosswalk.legacy_coordinate_id != report.coordinate_crosswalk.source_local_coordinate_id
-    assert report.coordinate_crosswalk.source_local_coordinate_id == report.account.coordinates[0].coordinate_id
+    assert report.coordinate_crosswalk.source_local_coordinate_id == report.account.coordinates[0].coordinate_id()
 
 
 def test_nz_transition_codec_roundtrip_legacy_read_and_integrity_guards() -> None:
@@ -243,7 +243,7 @@ def test_nz_source_account_checker_detects_tampered_event_against_committed_head
     checked = check_source_account(SourceAccountCheckInput(account=tampered_account, expected=_expected()))
 
     assert checked.status is SourceAccountCheckStatus.MISMATCH
-    assert checked.valid is False
+    assert checked.valid() is False
     assert checked.issues
     assert checked.authorizes_mutation is False
     assert checked.replay_authorized is False

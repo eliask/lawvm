@@ -112,7 +112,7 @@ def _declared_addresses(receipt: WriteReceipt) -> tuple[str, ...]:
     return tuple(
         dict.fromkeys(
             receipt_address_string(path)
-            for path in receipt.declared_footprint
+            for path in receipt.declared_footprint()
         )
     )
 

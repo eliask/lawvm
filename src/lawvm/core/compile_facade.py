@@ -336,7 +336,7 @@ class CompileDossier:
                 "target_statute": self.bundle.target_statute,
                 "structural_op_ids": tuple(op.op_id for op in self.bundle.structural_ops),
                 "temporal_event_ids": tuple(
-                    event.event_id for event in self.bundle.executable_temporal_events
+                    event.event_id for event in self.bundle.executable_temporal_events()
                 ),
                 "migration_event_ids": tuple(
                     event.event_id for event in self.bundle.migration_events
@@ -357,30 +357,25 @@ class CompileDossier:
             },
         )
 
-    @property
     def migration_event_kinds(self) -> tuple[str, ...]:
         """Return the distinct migration-event kinds carried by this dossier."""
-        return self.bundle.migration_event_kinds
+        return self.bundle.migration_event_kinds()
 
-    @property
     def temporal_event_kinds(self) -> tuple[str, ...]:
         """Return the distinct temporal-event kinds carried by this dossier."""
-        return self.bundle.temporal_event_kinds
+        return self.bundle.temporal_event_kinds()
 
-    @property
     def temporal_events_with_activation_rules(self) -> int:
         """Return the number of temporal events carrying an embedded activation rule."""
-        return self.bundle.temporal_events_with_activation_rules
+        return self.bundle.temporal_events_with_activation_rules()
 
-    @property
     def temporal_events_with_source(self) -> int:
         """Return the number of temporal events carrying provenance source data."""
-        return self.bundle.temporal_events_with_source
+        return self.bundle.temporal_events_with_source()
 
-    @property
     def temporal_event_activation_rule_kinds(self) -> tuple[str, ...]:
         """Return the distinct activation-rule kinds carried by this dossier."""
-        return self.bundle.temporal_event_activation_rule_kinds
+        return self.bundle.temporal_event_activation_rule_kinds()
 
     def to_wire_artifact(
         self,
@@ -429,17 +424,17 @@ class CompileDossier:
                     "source_statute": self.bundle.source_statute,
                     "target_statute": self.bundle.target_statute,
                     "structural_ops_count": len(self.bundle.structural_ops),
-                    "temporal_events_count": len(self.bundle.executable_temporal_events),
+                    "temporal_events_count": len(self.bundle.executable_temporal_events()),
                     "direct_temporal_events_count": len(self.bundle.temporal_events),
                     "lifecycle_projected_temporal_events_count": len(
-                        self.bundle.lifecycle_projected_temporal_events
+                        self.bundle.lifecycle_projected_temporal_events()
                     ),
-                    "temporal_event_kinds": self.temporal_event_kinds,
-                    "temporal_events_with_activation_rules": self.temporal_events_with_activation_rules,
-                    "temporal_events_with_source": self.temporal_events_with_source,
-                    "temporal_event_activation_rule_kinds": self.temporal_event_activation_rule_kinds,
+                    "temporal_event_kinds": self.temporal_event_kinds(),
+                    "temporal_events_with_activation_rules": self.temporal_events_with_activation_rules(),
+                    "temporal_events_with_source": self.temporal_events_with_source(),
+                    "temporal_event_activation_rule_kinds": self.temporal_event_activation_rule_kinds(),
                     "migration_events_count": len(self.bundle.migration_events),
-                    "migration_event_kinds": self.migration_event_kinds,
+                    "migration_event_kinds": self.migration_event_kinds(),
                     "source_effects_count": len(self.bundle.source_effects),
                     "source_effect_ids": tuple(effect.effect_id for effect in self.bundle.source_effects),
                     "source_effects": effect_graph_payload["source_effects"],
@@ -652,7 +647,7 @@ class CompilerService:
             base_enacted_date=base_enacted_date,
             label_norm=label_norm,
             label_normalization_policy_id=label_normalization_policy_id,
-            temporal_events=programme.executable_temporal_events,
+            temporal_events=programme.executable_temporal_events(),
             migration_events=programme.migration_events,
             authority_context=authority_context or DEFAULT_ENACTED_CONTEXT,
             checked_transition_history_input=checked_transition_history_input,

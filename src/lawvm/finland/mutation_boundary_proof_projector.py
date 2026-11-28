@@ -5,7 +5,6 @@ Report/read-model adapters only; no replay authorization semantics.
 
 import hashlib
 import json
-from functools import lru_cache
 from typing import Any, cast
 from collections.abc import Mapping
 
@@ -190,12 +189,7 @@ def _rule_id_for_status(proof_status: str) -> str:
 
 
 def _path_strings(paths: tuple[tuple[tuple[str, str], ...], ...]) -> list[str]:
-    return [_cached_tree_path_to_diagnostic_string(path) for path in paths]
-
-
-@lru_cache(maxsize=16384)
-def _cached_tree_path_to_diagnostic_string(path: tuple[tuple[str, str], ...]) -> str:
-    return tree_path_to_diagnostic_string(path)
+    return [tree_path_to_diagnostic_string(path) for path in paths]
 
 
 def _mutation_boundary_proof_row_from_report(

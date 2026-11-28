@@ -4,6 +4,7 @@ from typing import Any
 from lawvm.core.compile_result import SourcePathology
 from lawvm.substrate.transition_graph_replay import (
     ReplayBundle,
+    ReplayMaterializationCache,
     compute_change_dates,
     resolve_commencement_date,
 )
@@ -156,7 +157,11 @@ def fi_replay_subject_for_instant(bundle: ReplayBundle, as_of: str):
     return None
 
 
-def materialize_fi_transition_graph_tree(bundle: ReplayBundle, as_of: str):
+def materialize_fi_transition_graph_tree(
+    bundle: ReplayBundle,
+    as_of: str,
+    materialization_cache: ReplayMaterializationCache,
+):
     """Materialize the Finnish replay products at one point in time.
 
     The same instant reuses the carried tree. A nonpositive influence-bearing
@@ -171,7 +176,7 @@ def materialize_fi_transition_graph_tree(bundle: ReplayBundle, as_of: str):
         if (
             stage is not None
             and stage.coverage.violation == 0
-            and not stage.has_blocking_residual
+            and not stage.has_blocking_residual()
         ):
             return subject.materialized_state.ir
         raise FiRematerializationSubjectRefusal(
@@ -192,6 +197,6 @@ def materialize_fi_transition_graph_tree(bundle: ReplayBundle, as_of: str):
         synthesize_repeal_placeholders=True,
         temporal_events=result.products.temporal_events,
         migration_events=result.products.migration_events,
-        fold_backfill_preview_cache=bundle.materialization_cache,
+        fold_backfill_preview_cache=materialization_cache.entry_cache,
     )
     return products.materialized_state.ir

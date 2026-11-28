@@ -5945,7 +5945,7 @@ def test_prepare_conserves_malformed_target_address_rejection() -> None:
     assert prepared.accepted_ops == ()
     assert prepared.rejected_ops == (op,)
     assert prepared.filter_result.accepted_items == ()
-    assert prepared.filter_result.rejected_payloads == (op,)
+    assert prepared.filter_result.rejected_payloads() == (op,)
     assert len(prepared.filter_result.rejected_items) == 1
     rejected = prepared.filter_result.rejected_items[0]
     assert rejected.reason_code == "uk_replay_malformed_target_address"
@@ -10668,7 +10668,7 @@ def test_prepare_replay_uk_ops_canonicalizes_point_alias_before_overlap_classifi
     ]
     assert prepared.rejected_adjudications[0].op_id == "uk_test_point_alias_ordinal"
     assert prepared.filter_result.accepted_items == prepared.accepted_ops
-    assert prepared.filter_result.rejected_payloads == prepared.rejected_ops
+    assert prepared.filter_result.rejected_payloads() == prepared.rejected_ops
     assert prepared.filter_result.rejected_reason_counts() == {
         "same_source_same_target_overlapping_text_patch": 1
     }
@@ -16010,7 +16010,7 @@ def test_prepare_replay_uk_ops_preserves_rejected_whole_act_adjudication_without
     assert prepared.accepted_ops == (whole_act_repeal, section_replace)
     assert prepared.rejected_ops == (whole_act_replace,)
     assert prepared.filter_result.accepted_items == prepared.accepted_ops
-    assert prepared.filter_result.rejected_payloads == prepared.rejected_ops
+    assert prepared.filter_result.rejected_payloads() == prepared.rejected_ops
     assert prepared.filter_result.rejected_items[0].reason == "whole_act_prepare_filter"
     assert prepared.filter_result.rejected_items[0].reason_code == "uk_replay_unsupported_action"
     assert prepared.filter_result.rejected_items[0].blocking is True

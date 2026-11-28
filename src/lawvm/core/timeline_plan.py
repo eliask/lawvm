@@ -89,7 +89,6 @@ class TimelineHistoryOrderPolicy:
                 "registered timeline order policy"
             )
 
-    @property
     def policy_root(
         self,
         _resolve_root: Callable[[TimelineHistoryOrderPolicy], str] = (
@@ -934,7 +933,6 @@ class TimelineCompilationPlan:
     ) -> dict[str, WireValue]:
         return _project_identity(self)
 
-    @property
     def observation_root(
         self,
         _resolve_root: Callable[[TimelineCompilationPlan], str] = (
@@ -1240,16 +1238,13 @@ class IncumbentPrewritePlan:
                 or actual.selection_row is not expected.selection_row):
                 raise ValueError("incumbent plan changed an original input member")
 
-    @property
     def operations(self) -> tuple[TimelinePlanOperation, ...]:
         """Existing atomic member facts; not a legacy observer reconstruction."""
         return tuple(member.info for member in self.operation_members)
 
-    @property
     def dependencies(self) -> tuple[TimelinePlanDependency, ...]:
         return tuple(member.dependency for member in self.operation_members)
 
-    @property
     def standalone_event_ids(self) -> tuple[str, ...]:
         return tuple(sorted(row.event_id for row in self.standalone_events))
 
@@ -1384,11 +1379,11 @@ def compute_incumbent_prewrite_plan(
                 continue
             dependent_paths_bound = all(
                 _dependency_region_contains(dependency.target, address)
-                for address in row.touched_addresses
+                for address in row.touched_addresses()
             )
             normalized_dependency_target = _norm_addr(dependency.target)
             normalized_dependent_touches = tuple(
-                _norm_addr(address) for address in row.touched_addresses
+                _norm_addr(address) for address in row.touched_addresses()
             )
             cited_region_rows = tuple(
                 cited_row
@@ -1430,8 +1425,8 @@ def compute_incumbent_prewrite_plan(
                     ),
                     address=row.operation.target,
                     source_statute=(
-                        row.operation.source.statute_id
-                        if row.operation.source is not None
+                        operation_source.statute_id
+                        if (operation_source := row.operation.source) is not None
                         else ""
                     ),
                 )
@@ -1558,7 +1553,7 @@ def compute_incumbent_prewrite_plan(
                         _norm_addr(touched_address),
                         normalized_dependency_target,
                     )
-                    for touched_address in candidate.touched_addresses
+                    for touched_address in candidate.touched_addresses()
                 )
             )
 
@@ -1583,7 +1578,7 @@ def compute_incumbent_prewrite_plan(
                 cited_count=len(cited_indexes),
                 competing_writer_count=len(competing_writers),
             )
-            if dependency_order_evaluation.is_withheld:
+            if dependency_order_evaluation.is_withheld():
                 _record_timeline_issue(
                     issue_sink,
                     kind="same_moment_target_version_dependency_ambiguous",
@@ -1613,8 +1608,8 @@ def compute_incumbent_prewrite_plan(
                     ),
                     address=row.operation.target,
                     source_statute=(
-                        row.operation.source.statute_id
-                        if row.operation.source is not None
+                        operation_source.statute_id
+                        if (operation_source := row.operation.source) is not None
                         else ""
                     ),
                 )
@@ -1708,8 +1703,8 @@ def compute_incumbent_prewrite_plan(
                     ),
                     address=cyclic_dependency.target,
                     source_statute=(
-                        cyclic_row.operation.source.statute_id
-                        if cyclic_row.operation.source is not None
+                        operation_source.statute_id
+                        if (operation_source := cyclic_row.operation.source) is not None
                         else ""
                     ),
                 )
@@ -1743,8 +1738,8 @@ def compute_incumbent_prewrite_plan(
                     else withheld_row.operation.target
                 ),
                 source_statute=(
-                    withheld_row.operation.source.statute_id
-                    if withheld_row.operation.source is not None
+                    operation_source.statute_id
+                    if (operation_source := withheld_row.operation.source) is not None
                     else ""
                 ),
             )
@@ -2019,7 +2014,6 @@ class PlannedGenesisOrigin:
             ),
         )
 
-    @property
     def single_wave_instant(self) -> str | None:
         """The one instant that can seed the whole origin, or None.
 

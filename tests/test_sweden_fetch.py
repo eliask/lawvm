@@ -4227,8 +4227,8 @@ def test_check_se_official_replay_emits_renumber_receipt_with_migration_rule_id(
         pre_hashes=dict(receipt["pre_hashes"]),
         post_hashes=dict(receipt["post_hashes"]),
     )
-    assert typed.divergence_explained is True
-    assert typed.named_rule_ids == ("se_renumber_relabel",)
+    assert typed.divergence_explained() is True
+    assert typed.named_rule_ids() == ("se_renumber_relabel",)
 
     # The §1.8 FilterResult landed too — "no unsupported lane disappears":
     # the synthetic statute produces 2 applied ops (the RENUMBER + the REPLACE

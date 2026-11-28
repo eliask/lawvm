@@ -266,7 +266,7 @@ class OrderingInvariantAccount:
     resolved_conflict_count: int
 
     def __post_init__(self) -> None:
-        if not self.conservation_report.is_conserved:
+        if not self.conservation_report.is_conserved():
             raise ValueError("OrderingInvariantAccount requires conserved dispositions")
         has_ties = bool(self.input_order_tie_op_ids)
         expected_tie_status = "present" if has_ties else "not_present"

@@ -425,7 +425,7 @@ def test_fire_drill_bound_target_path_threaded_and_canonical_under_kind_alias() 
     # And — the crux — the divergence is explained (Pattern C cleared):
     # no false-positive unexplained-divergence residual fires from the
     # receipt-boundary arm.
-    assert receipt.divergence_explained is True
+    assert receipt.divergence_explained() is True
 
 
 def test_fire_drill_wrapper_strip_alone_without_kind_alias() -> None:
@@ -472,7 +472,7 @@ def test_fire_drill_wrapper_strip_alone_without_kind_alias() -> None:
         ("paragraph", "7"),
     )
     assert receipt.landed_primary_path == receipt.bound_target_path
-    assert receipt.divergence_explained is True
+    assert receipt.divergence_explained() is True
 
 
 # ---------------------------------------------------------------------------
@@ -523,7 +523,7 @@ def test_negative_true_bound_to_landed_divergence_still_unexplained() -> None:
     )
     # And — the crux — the divergence is UNEXPLAINED: the receipt's
     # divergence_explained property returns False. No false-positive masking.
-    assert receipt.divergence_explained is False
+    assert receipt.divergence_explained() is False
 
 
 # ---------------------------------------------------------------------------

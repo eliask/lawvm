@@ -222,7 +222,7 @@ def _timeline_diagnostic_explanation(
         sorted(issue.rule_id for issue in materialized.issues)
     )
     degraded = (
-        not input_account.complete
+        not input_account.complete()
         or plan.observation_status != "complete"
         or plan.declared_population_status != "complete"
         or materialized.materialization_status != "materialized"
@@ -234,7 +234,7 @@ def _timeline_diagnostic_explanation(
         capture_status="available",
         capture_code="TIMELINE_DIAGNOSTIC_CAPTURED_FROM_REPLAY_SINKS",
         input_account_root=input_account.account_root,
-        input_account_complete=input_account.complete,
+        input_account_complete=input_account.complete(),
         plan=plan,
         compilation_issue_rule_ids=compilation_issue_rule_ids,
         materialization_status=materialized.materialization_status,

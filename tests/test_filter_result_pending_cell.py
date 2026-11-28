@@ -30,7 +30,7 @@ def test_pending_defaults_empty_back_compat() -> None:
     )
 
     assert result.pending_items == ()
-    assert result.pending_payloads == ()
+    assert result.pending_payloads() == ()
     assert result.pending_reason_counts() == {}
 
 
@@ -61,8 +61,8 @@ def test_cells_are_disjoint() -> None:
     )
 
     accepted = set(result.accepted_items)
-    rejected = set(result.rejected_payloads)
-    pending = set(result.pending_payloads)
+    rejected = set(result.rejected_payloads())
+    pending = set(result.pending_payloads())
 
     assert accepted & rejected == set()
     assert accepted & pending == set()
@@ -136,5 +136,5 @@ def test_filter_result_from_parts_forwards_pending() -> None:
     )
 
     assert result.pending_items == (pending,)
-    assert result.pending_payloads == ("op-a",)
+    assert result.pending_payloads() == ("op-a",)
     assert result.pending_reason_counts() == {"computed date": 1}

@@ -292,7 +292,6 @@ class DeclaredFootprint:
         ):
             raise TypeError("DeclaredFootprint.rule_ids must be a tuple of non-empty strings")
 
-    @property
     def all_paths(self) -> TreePaths:
         """Union of target and explicitly owned non-target regions."""
 
@@ -333,7 +332,7 @@ class ObservedFootprint:
     def from_receipt(cls, receipt: WriteReceipt) -> ObservedFootprint:
         if type(receipt) is not WriteReceipt:
             raise TypeError("receipt must be exactly WriteReceipt")
-        return cls(changed_paths=receipt.declared_footprint, source="receipt")
+        return cls(changed_paths=receipt.declared_footprint(), source="receipt")
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -404,7 +403,6 @@ class FootprintComparison:
         ):
             raise ValueError("proved footprint comparison cannot carry unexplained paths")
 
-    @property
     def holds(self) -> bool:
         return self.status is FootprintComparisonStatus.PROVED
 
@@ -423,7 +421,7 @@ def compare_footprints(
         raise TypeError("observed must be exactly ObservedFootprint")
     if type(require_expected) is not bool:
         raise TypeError("require_expected must be bool")
-    declared_paths = declared.all_paths
+    declared_paths = declared.all_paths()
     expected_paths = declared.expected_paths if require_expected else ()
     unexplained = tuple(
         path
@@ -512,7 +510,7 @@ class NeutralTransitionAccount:
                 "receipt observation relation cannot exist without its receipt"
             )
         if self.receipt_observation is not None and self.receipt is not None:
-            if self.receipt_observation.producer_paths != self.receipt.declared_footprint:
+            if self.receipt_observation.producer_paths != self.receipt.declared_footprint():
                 raise ValueError(
                     "receipt observation relation must preserve producer receipt paths"
                 )
@@ -523,7 +521,7 @@ class NeutralTransitionAccount:
         if (
             self.receipt is not None
             and self.receipt_footprint is not None
-            and self.receipt_footprint.changed_paths != self.receipt.declared_footprint
+            and self.receipt_footprint.changed_paths != self.receipt.declared_footprint()
         ):
             raise ValueError("receipt footprint must preserve receipt declared paths")
         if self.observed_audit is not None and type(self.observed_audit) is not ObservedWriteAudit:
@@ -551,7 +549,7 @@ class NeutralTransitionAccount:
             "effect_id": self.identity.effect_id,
             "occurrence_id": self.identity.occurrence_id,
             "outcome": self.outcome.to_projection(),
-            "declared_paths": _path_projection(self.declared_footprint.all_paths),
+            "declared_paths": _path_projection(self.declared_footprint.all_paths()),
             "expected_paths": _path_projection(self.declared_footprint.expected_paths),
             "observed_paths": _path_projection(self.observed_footprint.changed_paths),
             "receipt_paths": (
@@ -574,7 +572,6 @@ class NeutralTransitionAccount:
             "replay_authorized": False,
         }
 
-    @property
     def qualified(self) -> bool:
         """Whether all supplied neutral checks are clean."""
 
@@ -654,7 +651,7 @@ def build_neutral_transition_account(
     if receipt is None and receipt_observation is not None:
         raise ValueError("receipt_observation requires a receipt")
     if receipt is not None and receipt_observation is not None:
-        if receipt_observation.producer_paths != receipt.declared_footprint:
+        if receipt_observation.producer_paths != receipt.declared_footprint():
             raise ValueError(
                 "receipt_observation producer paths differ from receipt footprint"
             )
@@ -779,7 +776,7 @@ def build_neutral_transition_account(
             )
     if (
         receipt is not None
-        and receipt.declared_footprint != observed_footprint.changed_paths
+        and receipt.declared_footprint() != observed_footprint.changed_paths
         and receipt_observation is None
     ):
         account_residuals.append(

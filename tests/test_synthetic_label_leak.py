@@ -31,7 +31,7 @@ def test_self_test_dossier_is_clean() -> None:
         positional_only=False,
         synthetic_only=False,
     )
-    assert report.clean, report.findings
+    assert report.clean(), report.findings
 
 
 def test_main_self_test_exits_zero() -> None:
@@ -49,7 +49,7 @@ def test_synthetic_marker_in_address_path_is_caught() -> None:
         positional_only=False,
         synthetic_only=False,
     )
-    assert not report.clean
+    assert not report.clean()
     assert any(f.finding_kind == "APPLY.SYNTHETIC_LABEL_LEAK" for f in report.findings)
     assert any("__n4" in f.value for f in report.findings)
 
@@ -66,7 +66,7 @@ def test_synthetic_marker_in_materialized_label_is_caught() -> None:
         positional_only=False,
         synthetic_only=False,
     )
-    assert not report.clean
+    assert not report.clean()
     assert any(f.finding_kind == "APPLY.SYNTHETIC_LABEL_LEAK" for f in report.findings)
 
 
@@ -80,7 +80,7 @@ def test_positional_id_caught_by_combined_sweep() -> None:
         positional_only=False,
         synthetic_only=False,
     )
-    assert not report.clean
+    assert not report.clean()
     assert any(f.finding_kind == "APPLY.POSITIONAL_ID_LEAK" for f in report.findings)
 
 
@@ -95,4 +95,4 @@ def test_synthetic_only_skips_positional() -> None:
         synthetic_only=True,
     )
     # Positional id present but synthetic-only sweep ignores it.
-    assert report.clean
+    assert report.clean()

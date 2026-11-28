@@ -57,7 +57,7 @@ def _fixture() -> tuple[
     fetched_text = "2026-01-01T00:00:00Z"
     locator = "https://example.test/crosswalk.xml"
     substrate_manifestation = SourceManifestation(
-        source_record_id=source_record.source_record_id,
+        source_record_id=source_record.source_record_id(),
         raw_witness_hash=f"sha256:{digest}",
         media_type="application/xml",
         fetched_at=fetched_text,
@@ -73,14 +73,14 @@ def _fixture() -> tuple[
         media_type="application/xml",
     )
     coordinate = SourceUnitCoordinate(
-        source_record_id=source_record.source_record_id,
+        source_record_id=source_record.source_record_id(),
         work_id="fi:crosswalk",
         unit_kind="section",
         unit_key="1",
     )
     revision = SourceUnitRevision(
-        coordinate_id=coordinate.coordinate_id,
-        manifestation_id=substrate_manifestation.manifestation_id,
+        coordinate_id=coordinate.coordinate_id(),
+        manifestation_id=substrate_manifestation.manifestation_id(),
         extraction_profile_id="profile:v1",
         semantic_text_hash=_hash("text"),
         structure_root=_hash("structure"),
@@ -90,30 +90,30 @@ def _fixture() -> tuple[
     events = (
         ManifestationObservationEvent(
             1,
-            source_record.source_record_id,
-            substrate_manifestation.manifestation_id,
+            source_record.source_record_id(),
+            substrate_manifestation.manifestation_id(),
         ),
         ManifestationDesignationEvent(
             2,
             fetched_text,
             "keeper-authority",
-            source_record.source_record_id,
+            source_record.source_record_id(),
             DesignationAction.DESIGNATE,
-            substrate_manifestation.manifestation_id,
+            substrate_manifestation.manifestation_id(),
         ),
         UnitRevisionDesignationEvent(
             3,
             fetched_text,
             "unit-authority",
-            coordinate.coordinate_id,
+            coordinate.coordinate_id(),
             DesignationAction.DESIGNATE,
-            revision.revision_id,
+            revision.revision_id(),
         ),
         AvailabilityEvent(
             4,
             fetched_text,
             "availability-observer",
-            substrate_manifestation.manifestation_id,
+            substrate_manifestation.manifestation_id(),
             Availability.AVAILABLE_IN_BUNDLE,
         ),
     )
@@ -145,11 +145,11 @@ def test_exact_crosswalk_binds_existing_typed_manifestations() -> None:
 
     checked = check_source_acquisition_crosswalk(source_record, acquisition, substrate)
     assert checked.status is SourceAcquisitionCrosswalkStatus.EXACT
-    assert checked.valid
+    assert checked.valid()
     assert not checked.issues
     crosswalk = build_source_acquisition_crosswalk(source_record, acquisition, substrate)
-    assert crosswalk.source_record_id == source_record.source_record_id
-    assert crosswalk.manifestation_id == substrate.manifestation_id
+    assert crosswalk.source_record_id == source_record.source_record_id()
+    assert crosswalk.manifestation_id == substrate.manifestation_id()
     assert crosswalk.observed_byte_digest == substrate.raw_witness_hash
     assert not crosswalk.authorizes_mutation
     assert not crosswalk.replay_authorized
@@ -180,7 +180,7 @@ def test_production_crosswalk_guard_rejects_tampered_acquisition_bytes() -> None
         status=SourceAcquisitionCrosswalkStatus.EXACT,
         issues=(),
     )
-    assert not forged_positive.valid
+    assert not forged_positive.valid()
     with pytest.raises(SourceAcquisitionCrosswalkError, match="byte_digest_mismatch"):
         build_source_history_production_adapter_from_acquisition(
             account,
@@ -222,7 +222,7 @@ def test_production_crosswalk_must_close_over_account_population() -> None:
     foreign_record = SourceRecord("fi", "other-keeper", "official_xml", "crosswalk")
     foreign_manifestation = replace(
         substrate,
-        source_record_id=foreign_record.source_record_id,
+        source_record_id=foreign_record.source_record_id(),
     )
 
     with pytest.raises(SourceHistoryProductionAdapterError, match="source record is not retained"):

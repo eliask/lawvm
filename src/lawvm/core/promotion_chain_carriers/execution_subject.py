@@ -1318,7 +1318,6 @@ class ExecutionSubjectMember:
 
         return json.loads(self._closed_operation_canonical)
 
-    @property
     def operation_id(self) -> str:
         """Stable operation id owned by the validated executable projection.
 
@@ -1374,20 +1373,20 @@ class ExecutionSubjectMember:
 
         # Payload materiality kind + commitment recomputed from the elaborated bundle.
         bundle = _as_mapping(projection["elaboration_bundle"], "elaboration_bundle")
-        if claim.payload_materiality_kind.value != bundle["payload_materiality_kind"]:
+        if claim.payload_materiality_kind().value != bundle["payload_materiality_kind"]:
             raise _reject(
                 _CLAIM_MISMATCH,
-                f"claim.payload_materiality_kind {claim.payload_materiality_kind.value!r} != "
+                f"claim.payload_materiality_kind {claim.payload_materiality_kind().value!r} != "
                 f"elaboration_bundle kind {bundle['payload_materiality_kind']!r}",
             )
-        if claim.payload_materiality_commitment != elaborated_payload_commitment(bundle):
+        if claim.payload_materiality_commitment() != elaborated_payload_commitment(bundle):
             raise _reject(
                 _CLAIM_MISMATCH,
                 "claim.payload_materiality_commitment does not match the elaborated payload bundle",
             )
 
         # Extent commitment recomputed from the applicability projection.
-        if claim.extent_commitment != applicability_extent_commitment(projection["applicability"]):
+        if claim.extent_commitment() != applicability_extent_commitment(projection["applicability"]):
             raise _reject(
                 _CLAIM_MISMATCH,
                 "claim.extent_commitment does not match the applicability projection",
@@ -1402,18 +1401,18 @@ class ExecutionSubjectMember:
             "authorizes_mutation": False,
             "member_ordinal": self.member_ordinal,
             "candidate_claim_id": claim.recompute_id(),
-            "candidate_id": claim.candidate_id,
-            "operation_materiality_commitment": claim.operation_materiality_commitment,
+            "candidate_id": claim.candidate_id(),
+            "operation_materiality_commitment": claim.operation_materiality_commitment(),
             "resolver_binding_id": self.resolver_binding_id,
-            "effective_time_scope": claim.effective_time_scope.to_canonical_dict(),
+            "effective_time_scope": claim.effective_time_scope().to_canonical_dict(),
             "jurisdiction": claim.jurisdiction,
             "branch_id": claim.branch_id,
-            "authority_regime": claim.authority_regime,
-            "target_region": list(claim.target_region),
-            "expected_migration_paths": list(claim.expected_migration_paths),
-            "expected_recovery_paths": list(claim.expected_recovery_paths),
+            "authority_regime": claim.authority_regime(),
+            "target_region": list(claim.target_region()),
+            "expected_migration_paths": list(claim.expected_migration_paths()),
+            "expected_recovery_paths": list(claim.expected_recovery_paths()),
             "expected_editorial_projection_paths": list(
-                claim.expected_editorial_projection_paths
+                claim.expected_editorial_projection_paths()
             ),
             "closed_executable_operation": self._parsed_operation(),
         }

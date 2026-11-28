@@ -647,29 +647,29 @@ def qualify_fi_2000_1021_candidate_population(
         primary = accepted[0]
         claim = candidate.selected_claim
         if (
-            primary.candidate_id != claim.candidate_id
-            or primary.action_family != claim.action_family
+            primary.candidate_id != claim.candidate_id()
+            or primary.action_family != claim.action_family()
             or primary.target_address != claim.target_address
-            or primary.target_region != claim.target_region
+            or primary.target_region != claim.target_region()
             or primary.payload_materiality_kind
-            is not claim.payload_materiality_kind
+            is not claim.payload_materiality_kind()
             or primary.payload_materiality_commitment
-            != claim.payload_materiality_commitment
-            or primary.effective_time_scope != claim.effective_time_scope
-            or primary.extent_commitment != claim.extent_commitment
+            != claim.payload_materiality_commitment()
+            or primary.effective_time_scope != claim.effective_time_scope()
+            or primary.extent_commitment != claim.extent_commitment()
             or primary.branch_id != claim.branch_id
-            or primary.authority_regime != claim.authority_regime
+            or primary.authority_regime != claim.authority_regime()
             or primary.jurisdiction != claim.jurisdiction
             or primary.expected_migration_paths
-            != claim.expected_migration_paths
+            != claim.expected_migration_paths()
             or primary.expected_recovery_paths
-            != claim.expected_recovery_paths
+            != claim.expected_recovery_paths()
             or primary.expected_editorial_projection_paths
-            != claim.expected_editorial_projection_paths
+            != claim.expected_editorial_projection_paths()
             or primary.target_region_commitment
-            != claim.target_region_commitment
+            != claim.target_region_commitment()
             or primary.operation_materiality_commitment
-            != claim.operation_materiality_commitment
+            != claim.operation_materiality_commitment()
         ):
             raise FiCandidatePopulationQualificationError(
                 "candidate record and selected claim duplicate different semantics"

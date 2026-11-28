@@ -757,7 +757,7 @@ def _additive_fallback_target_identity(
     turn an unscoped fallback section into a scoped target.
     """
     selector = op.target_selector
-    if selector.major_kind == "part":
+    if selector.major_kind() == "part":
         part_segment = next(
             segment for segment in selector.relative_path if segment.kind == "part"
         )

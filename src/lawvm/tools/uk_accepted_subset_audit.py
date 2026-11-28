@@ -386,7 +386,7 @@ def _evidence_fingerprint(item: UKAcceptedOperationEvidence) -> dict[str, object
             "action": receipt.action,
             "bound_target_path": receipt.bound_target_path,
             "landed_primary_path": receipt.landed_primary_path,
-            "declared_footprint": receipt.declared_footprint,
+            "declared_footprint": receipt.declared_footprint(),
             "recovery_rule_ids": receipt.recovery_rule_ids,
             "migration_rule_ids": receipt.migration_rule_ids,
             "fallback_rule_ids": receipt.fallback_rule_ids,
@@ -814,7 +814,7 @@ def build_uk_accepted_subset_audit(
             )
         if (
             item.receipt.op_id != operation_id
-            or not item.receipt.divergence_explained
+            or not item.receipt.divergence_explained()
         ):
             findings.append(
                 _finding(
@@ -834,7 +834,7 @@ def build_uk_accepted_subset_audit(
                     "write receipt bound target path does not match the rooted typed target",
                 )
             )
-        receipt_declared_paths = dedupe_tree_paths(item.receipt.declared_footprint)
+        receipt_declared_paths = dedupe_tree_paths(item.receipt.declared_footprint())
         audited_declared_paths = dedupe_tree_paths(
             item.write_audit.receipt_declared_paths
         )

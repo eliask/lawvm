@@ -125,7 +125,7 @@ def _check_ee_source_use_closure(
     if not occurrences:
         plan = SourceUsePlanAccount(
             plan_id="ee_pair_source_use_v1",
-            plan_root=leaf_hash("ee_source_use_plan_empty", {"account_root": source_account.account_head.source_account_root}),
+            plan_root=leaf_hash("ee_source_use_plan_empty", {"account_root": source_account.account_head().source_account_root}),
             occurrence_ids=(),
             multiplicity_policy=SourceUseMultiplicityPolicy.EXACTLY_ONE_OCCURRENCE_PER_DECLARATION,
         )
@@ -135,7 +135,7 @@ def _check_ee_source_use_closure(
         plan = SourceUsePlanAccount(
             plan_id=plan_id,
             plan_root=plan_root,
-            occurrence_ids=tuple(item.occurrence_id for item in occurrences),
+            occurrence_ids=tuple(item.occurrence_id() for item in occurrences),
             multiplicity_policy=SourceUseMultiplicityPolicy.EXACTLY_ONE_OCCURRENCE_PER_DECLARATION,
         )
     return check_source_use_closure(
@@ -827,7 +827,7 @@ class EESnapshotIdentityAccount:
             "work_id": self.work_id,
             "base_effective_date": self.base_effective_date,
             "amendment_effective_date": self.amendment_effective_date,
-            "source_account_root": self.source_account.account_head.source_account_root,
+            "source_account_root": self.source_account.account_head().source_account_root,
             "initial_state": self.initial_state.to_canonical_dict(),
             "base_manifestation_id": self.base_manifestation_id,
             "amendment_manifestation_id": self.amendment_manifestation_id,
@@ -876,7 +876,7 @@ def _source_objects(
         work_id_hint=work_id,
     )
     manifestation = SourceManifestation(
-        source_record_id=record.source_record_id,
+        source_record_id=record.source_record_id(),
         raw_witness_hash=_hash_bytes(source_bytes, "source_bytes"),
         media_type="application/xml",
         fetched_at=observed_at,
@@ -899,8 +899,8 @@ def _revision(
     evidence: tuple[str, ...],
 ) -> SourceUnitRevision:
     return SourceUnitRevision(
-        coordinate_id=coordinate.coordinate_id,
-        manifestation_id=manifestation.manifestation_id,
+        coordinate_id=coordinate.coordinate_id(),
+        manifestation_id=manifestation.manifestation_id(),
         extraction_profile_id=profile,
         semantic_text_hash=leaf_hash("ee_snapshot_semantic_text", {"text": text}),
         structure_root=leaf_hash("ee_snapshot_structure", structure),
@@ -920,30 +920,30 @@ def _events(
 ) -> tuple[SourceEvent, ...]:
     events: list[SourceEvent] = []
     seq = 1
-    for record, manifestation in sorted(zip(records, manifestations, strict=True), key=lambda pair: pair[1].manifestation_id):
-        refs = tuple(sorted((*evidence, f"manifestation:{manifestation.manifestation_id}")))
+    for record, manifestation in sorted(zip(records, manifestations, strict=True), key=lambda pair: pair[1].manifestation_id()):
+        refs = tuple(sorted((*evidence, f"manifestation:{manifestation.manifestation_id()}")))
         events.extend(
             (
                 ManifestationObservationEvent(
                     account_seq=seq,
-                    source_record_id=record.source_record_id,
-                    manifestation_id=manifestation.manifestation_id,
+                    source_record_id=record.source_record_id(),
+                    manifestation_id=manifestation.manifestation_id(),
                     source_evidence_refs=refs,
                 ),
                 ManifestationDesignationEvent(
                     account_seq=seq + 1,
                     recorded_at="ee_source_account_builder",
                     authority_id="ee_source_account_builder",
-                    source_record_id=record.source_record_id,
+                    source_record_id=record.source_record_id(),
                     action=DesignationAction.DESIGNATE,
-                    manifestation_id=manifestation.manifestation_id,
+                    manifestation_id=manifestation.manifestation_id(),
                     source_evidence_refs=refs,
                 ),
                 AvailabilityEvent(
                     account_seq=seq + 2,
                     recorded_at="ee_source_account_builder",
                     observer_id="ee_source_account_builder",
-                    manifestation_id=manifestation.manifestation_id,
+                    manifestation_id=manifestation.manifestation_id(),
                     availability=Availability.AVAILABLE_IN_EXTERNAL_ARCHIVE,
                     source_evidence_refs=refs,
                 ),
@@ -951,17 +951,17 @@ def _events(
         )
         seq += 3
     revision_map = {item.coordinate_id: item for item in revisions}
-    for coordinate in sorted(coordinates, key=lambda item: item.coordinate_id):
-        revision = revision_map[coordinate.coordinate_id]
-        refs = tuple(sorted((*evidence, f"revision:{revision.revision_id}")))
+    for coordinate in sorted(coordinates, key=lambda item: item.coordinate_id()):
+        revision = revision_map[coordinate.coordinate_id()]
+        refs = tuple(sorted((*evidence, f"revision:{revision.revision_id()}")))
         events.append(
             UnitRevisionDesignationEvent(
                 account_seq=seq,
                 recorded_at="ee_source_account_builder",
                 authority_id="ee_source_account_builder",
-                coordinate_id=coordinate.coordinate_id,
+                coordinate_id=coordinate.coordinate_id(),
                 action=DesignationAction.DESIGNATE,
-                revision_id=revision.revision_id,
+                revision_id=revision.revision_id(),
                 source_evidence_refs=refs,
             )
         )
@@ -978,16 +978,16 @@ def _source_use_records(
     protocol_id: str,
     observed_at: str,
 ) -> tuple[tuple[SourceUseDeclaration, ...], tuple[SourceUseAssessment, ...], tuple[SourceUseOccurrence, ...]]:
-    head = account.account_head
+    head = account.account_head()
     declarations: list[SourceUseDeclaration] = []
     assessments: list[SourceUseAssessment] = []
     for subject_id, coordinate, revision, manifestation, use_kind, state_root, proposition in uses:
-        binding = work_binding[revision.revision_id]
+        binding = work_binding[revision.revision_id()]
         declaration = SourceUseDeclaration(
-            coordinate_id=coordinate.coordinate_id,
-            revision_id=revision.revision_id,
-            manifestation_id=manifestation.manifestation_id,
-            work_binding_assessment_id=binding.assessment_id,
+            coordinate_id=coordinate.coordinate_id(),
+            revision_id=revision.revision_id(),
+            manifestation_id=manifestation.manifestation_id(),
+            work_binding_assessment_id=binding.assessment_id(),
             use_kind=use_kind,
             subject_id=subject_id,
             state_root=state_root,
@@ -998,10 +998,10 @@ def _source_use_records(
             protocol_id=protocol_id,
             declared_by="ee_source_account_builder",
             declared_at=observed_at,
-            source_evidence_refs=(f"source_revision:{revision.revision_id}", subject_id),
+            source_evidence_refs=(f"source_revision:{revision.revision_id()}", subject_id),
         )
         assessment = SourceUseAssessment(
-            declaration_id=declaration.declaration_id,
+            declaration_id=declaration.declaration_id(),
             coordinate_id=declaration.coordinate_id,
             revision_id=declaration.revision_id,
             manifestation_id=declaration.manifestation_id,
@@ -1026,8 +1026,8 @@ def _source_use_records(
         SourceUseOccurrence(
             plan_id="ee_pair_source_use_v1",
             plan_root=plan_root,
-            declaration_id=declaration.declaration_id,
-            assessment_id=assessment.assessment_id,
+            declaration_id=declaration.declaration_id(),
+            assessment_id=assessment.assessment_id(),
             coordinate_id=declaration.coordinate_id,
             revision_id=declaration.revision_id,
             manifestation_id=declaration.manifestation_id,
@@ -1100,7 +1100,7 @@ def build_ee_snapshot_identity_account(
     special: dict[str, tuple[SourceUnitCoordinate, SourceUnitRevision, SourceManifestation]] = {}
     for label, record, manifestation, statute, root, role in checkpoint_specs:
         coordinate = SourceUnitCoordinate(
-            source_record_id=record.source_record_id,
+            source_record_id=record.source_record_id(),
             work_id=work_id,
             unit_kind=role,
             unit_key=record.logical_key,
@@ -1129,7 +1129,7 @@ def build_ee_snapshot_identity_account(
         seen_paths.add(path)
         commitment = _occurrence_commitment(node)
         coordinate = SourceUnitCoordinate(
-            source_record_id=base_record.source_record_id,
+            source_record_id=base_record.source_record_id(),
             work_id=work_id,
             unit_kind=_kind(node),
             unit_key=f"{_kind(node)}:{path[-1][1]}",
@@ -1148,9 +1148,9 @@ def build_ee_snapshot_identity_account(
             evidence=(f"artifact:{pair_plan.base_id}", f"path:{str(path)}"),
         )
         locator = EESourceNodeLocator(
-            manifestation_id=base_manifestation.manifestation_id,
-            revision_id=revision.revision_id,
-            source_unit_id=coordinate.coordinate_id,
+            manifestation_id=base_manifestation.manifestation_id(),
+            revision_id=revision.revision_id(),
+            source_unit_id=coordinate.coordinate_id(),
             path=path,
             node_kind=_kind(node),
             occurrence_commitment=commitment,
@@ -1172,10 +1172,10 @@ def build_ee_snapshot_identity_account(
     account_residuals = account.validate()
     if account_residuals:
         raise EESnapshotIdentityError("source account construction failed: " + "; ".join(item.detail for item in account_residuals[:3]))
-    head = account.account_head
+    head = account.account_head()
     binding_assessments = tuple(
         SourceWorkBindingAssessment(
-            revision_id=revision.revision_id,
+            revision_id=revision.revision_id(),
             candidate_work_id=work_id,
             proposition="exact_pair_group_binding",
             source_account_head=head.source_ledger_head,
@@ -1184,7 +1184,7 @@ def build_ee_snapshot_identity_account(
             protocol_id="ee_source_account_v1",
             verdict=SourceWorkBindingVerdict.BOUND,
             recorded_at=observed_at,
-            source_evidence_refs=tuple(sorted((*evidence, f"revision:{revision.revision_id}"))),
+            source_evidence_refs=tuple(sorted((*evidence, f"revision:{revision.revision_id()}"))),
         )
         for _, revision, _ in (special["base"], special["amendment"], special["oracle"])
     )
@@ -1203,29 +1203,29 @@ def build_ee_snapshot_identity_account(
         genesis_kind=GenesisKind.OBSERVED_CODIFICATION_SNAPSHOT,
         effective_date=base_effective,
         prior_history_status=PriorHistoryStatus.UNMODELED,
-        source_refs=(base_manifestation.manifestation_id,),
-        creation_event_id=base_manifestation.manifestation_id,
+        source_refs=(base_manifestation.manifestation_id(),),
+        creation_event_id=base_manifestation.manifestation_id(),
     )
     identity_rows: list[EESnapshotIdentityRow] = []
     for _, path, coordinate, revision, locator in node_specs:
         presence = EESnapshotGenesisPresence(
             source_node_id=locator.locator_id,
-            initial_state_event_id=initial_state.initial_state_event_id,
+            initial_state_event_id=initial_state.initial_state_event_id(),
             work_id=work_id,
             modeled_scope="base_snapshot_nodes_only",
             evidence_refs=(f"artifact:{pair_plan.base_id}", f"path:{str(path)}"),
         )
         entity = ProvisionEntityId(
             work_id=work_id,
-            source_manifestation_id=base_manifestation.manifestation_id,
-            source_unit_id=coordinate.coordinate_id,
+            source_manifestation_id=base_manifestation.manifestation_id(),
+            source_unit_id=coordinate.coordinate_id(),
             creation_anchor_id=presence.claim_id,
             creation_anchor_kind=CreationAnchorKind.SNAPSHOT_GENESIS,
             construction_family="ee_snapshot_node_v1",
             semantic_discriminator=locator.occurrence_commitment,
         )
-        incarnation = ProvisionIncarnationId(entity=entity, creation_event_id=initial_state.initial_state_event_id, lineage_basis="snapshot_genesis_prior_history_unmodeled")
-        assignment = AddressAssignmentId(incarnation=incarnation, address=_node_path(path), valid_from=base_effective, valid_to="", branch_id="actual", assignment_event_id=initial_state.initial_state_event_id)
+        incarnation = ProvisionIncarnationId(entity=entity, creation_event_id=initial_state.initial_state_event_id(), lineage_basis="snapshot_genesis_prior_history_unmodeled")
+        assignment = AddressAssignmentId(incarnation=incarnation, address=_node_path(path), valid_from=base_effective, valid_to="", branch_id="actual", assignment_event_id=initial_state.initial_state_event_id())
         identity_rows.append(EESnapshotIdentityRow(locator, presence, entity, incarnation, assignment))
     identity_rows_tuple = tuple(sorted(identity_rows, key=lambda row: row.source_node_id))
     crosswalk = IdentityCrosswalk(
@@ -1249,8 +1249,8 @@ def build_ee_snapshot_identity_account(
         ),
     )
     node_by_path = {_node_path(row.source_locator.path): row for row in identity_rows_tuple}
-    instruction_id = leaf_hash("ee_source_instruction", {"manifestation_id": amendment_manifestation.manifestation_id, "revision_id": amendment_revision.revision_id})
-    instruction_locator = EESourceInstructionLocator(amendment_manifestation.manifestation_id, amendment_revision.revision_id, instruction_id, (0, len(amendment_xml)), _hash_bytes(amendment_xml, "amendment_xml"))
+    instruction_id = leaf_hash("ee_source_instruction", {"manifestation_id": amendment_manifestation.manifestation_id(), "revision_id": amendment_revision.revision_id()})
+    instruction_locator = EESourceInstructionLocator(amendment_manifestation.manifestation_id(), amendment_revision.revision_id(), instruction_id, (0, len(amendment_xml)), _hash_bytes(amendment_xml, "amendment_xml"))
     operation_rows: list[EESnapshotOperationRow] = []
     for index, operation in enumerate(operations):
         bound = node_by_path.get(operation.target)
@@ -1282,7 +1282,7 @@ def build_ee_snapshot_identity_account(
         if not residual.code.value.startswith("source_work_binding_")
     )
     release = EESourceReleaseConclusion(EESourceReleaseDisposition.SERVING if not binding_residuals and not use_residuals else EESourceReleaseDisposition.BLOCKED, f"ee_pair:{pair_plan.base_id}:{pair_plan.oracle_id}", head.source_account_root, len(binding_residuals), len(use_residuals), sum(row.identity_status is EESnapshotIdentityStatus.PRESTATE_UNRESOLVED for row in operation_rows_tuple), tuple(sorted({item.code.value for item in (*binding_residuals, *use_residuals)})))
-    return EESnapshotIdentityAccount(pair_plan.base_id, pair_plan.oracle_id, amendment_id, work_id, base_effective, amendment_effective, account, initial_state, base_manifestation.manifestation_id, amendment_manifestation.manifestation_id, oracle_manifestation.manifestation_id, binding_assessments, declarations, assessments, occurrences, identity_rows_tuple, operation_rows_tuple, fanout, crosswalk, release)
+    return EESnapshotIdentityAccount(pair_plan.base_id, pair_plan.oracle_id, amendment_id, work_id, base_effective, amendment_effective, account, initial_state, base_manifestation.manifestation_id(), amendment_manifestation.manifestation_id(), oracle_manifestation.manifestation_id(), binding_assessments, declarations, assessments, occurrences, identity_rows_tuple, operation_rows_tuple, fanout, crosswalk, release)
 
 
 def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_statute: IRStatute, compiled_ops: tuple[LegalOperation, ...]) -> tuple[EESnapshotIdentityResidual, ...]:
@@ -1297,9 +1297,9 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
         residuals.append(EESnapshotIdentityResidual("source_account_invalid", item.subject, item.detail))
     if account.identity_crosswalk.crosswalk_root != account.identity_crosswalk.recompute_root():
         residuals.append(EESnapshotIdentityResidual("crosswalk_root_mismatch", "identity_crosswalk", "stored crosswalk root is not reproducible"))
-    base_manifestation = account.source_account.manifestation_map.get(account.base_manifestation_id)
+    base_manifestation = account.source_account.manifestation_map().get(account.base_manifestation_id)
     base_record = (
-        account.source_account.record_map.get(base_manifestation.source_record_id)
+        account.source_account.record_map().get(base_manifestation.source_record_id)
         if base_manifestation is not None
         else None
     )
@@ -1314,9 +1314,9 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
         (account.amendment_manifestation_id, account.amendment_id, "amendment"),
         (account.oracle_manifestation_id, account.oracle_id, "oracle"),
     ):
-        manifestation = account.source_account.manifestation_map.get(manifestation_id)
+        manifestation = account.source_account.manifestation_map().get(manifestation_id)
         record = (
-            account.source_account.record_map.get(manifestation.source_record_id)
+            account.source_account.record_map().get(manifestation.source_record_id)
             if manifestation is not None
             else None
         )
@@ -1359,14 +1359,14 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
         if row is None:
             residuals.append(EESnapshotIdentityResidual("snapshot_node_missing", str(path), "source snapshot node has no identity row"))
             continue
-        coordinate = account.source_account.coordinate_map.get(row.source_locator.source_unit_id)
-        revision = account.source_account.revision_map.get(row.source_locator.revision_id)
+        coordinate = account.source_account.coordinate_map().get(row.source_locator.source_unit_id)
+        revision = account.source_account.revision_map().get(row.source_locator.revision_id)
         commitment = _occurrence_commitment(node)
         if coordinate is None or revision is None:
             residuals.append(EESnapshotIdentityResidual("snapshot_source_unit_missing", str(path), "source coordinate/revision is not retained"))
             continue
         expected_coordinate = SourceUnitCoordinate(
-            source_record_id=base_record.source_record_id,
+            source_record_id=base_record.source_record_id(),
             work_id=account.work_id,
             unit_kind=_kind(node),
             unit_key=f"{_kind(node)}:{path[-1][1]}",
@@ -1385,9 +1385,9 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
             evidence=(f"artifact:{account.base_id}", f"path:{str(path)}"),
         )
         expected_locator = EESourceNodeLocator(
-            manifestation_id=base_manifestation.manifestation_id,
-            revision_id=expected_revision.revision_id,
-            source_unit_id=expected_coordinate.coordinate_id,
+            manifestation_id=base_manifestation.manifestation_id(),
+            revision_id=expected_revision.revision_id(),
+            source_unit_id=expected_coordinate.coordinate_id(),
             path=path,
             node_kind=_kind(node),
             occurrence_commitment=commitment,
@@ -1397,9 +1397,9 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
             coordinate != expected_coordinate
             or revision != expected_revision
             or row.source_locator != expected_locator
-            or coordinate.source_record_id != base_record.source_record_id
-            or revision.coordinate_id != coordinate.coordinate_id
-            or revision.manifestation_id != base_manifestation.manifestation_id
+            or coordinate.source_record_id != base_record.source_record_id()
+            or revision.coordinate_id != coordinate.coordinate_id()
+            or revision.manifestation_id != base_manifestation.manifestation_id()
             or coordinate.topology_path != tuple(f"{kind}:{label}" for kind, label in path)
             or row.source_locator.node_kind != _kind(node)
             or row.source_locator.occurrence_commitment != commitment
@@ -1415,14 +1415,14 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
             )
         presence = EESnapshotGenesisPresence(
             expected_locator.locator_id,
-            account.initial_state.initial_state_event_id,
+            account.initial_state.initial_state_event_id(),
             account.work_id,
             "base_snapshot_nodes_only",
             (f"artifact:{account.base_id}", f"path:{str(path)}"),
         )
-        expected_entity = ProvisionEntityId(work_id=account.work_id, source_manifestation_id=base_manifestation.manifestation_id, source_unit_id=expected_coordinate.coordinate_id, creation_anchor_id=presence.claim_id, creation_anchor_kind=CreationAnchorKind.SNAPSHOT_GENESIS, construction_family="ee_snapshot_node_v1", semantic_discriminator=commitment)
-        expected_incarnation = ProvisionIncarnationId(entity=expected_entity, creation_event_id=account.initial_state.initial_state_event_id, lineage_basis="snapshot_genesis_prior_history_unmodeled")
-        expected_assignment = AddressAssignmentId(incarnation=expected_incarnation, address=_node_path(path), valid_from=account.initial_state.effective_date, valid_to="", branch_id="actual", assignment_event_id=account.initial_state.initial_state_event_id)
+        expected_entity = ProvisionEntityId(work_id=account.work_id, source_manifestation_id=base_manifestation.manifestation_id(), source_unit_id=expected_coordinate.coordinate_id(), creation_anchor_id=presence.claim_id, creation_anchor_kind=CreationAnchorKind.SNAPSHOT_GENESIS, construction_family="ee_snapshot_node_v1", semantic_discriminator=commitment)
+        expected_incarnation = ProvisionIncarnationId(entity=expected_entity, creation_event_id=account.initial_state.initial_state_event_id(), lineage_basis="snapshot_genesis_prior_history_unmodeled")
+        expected_assignment = AddressAssignmentId(incarnation=expected_incarnation, address=_node_path(path), valid_from=account.initial_state.effective_date, valid_to="", branch_id="actual", assignment_event_id=account.initial_state.initial_state_event_id())
         expected_source_ids.add(expected_locator.locator_id)
         expected_entity_ids.add(expected_entity.entity_id)
         expected_node_by_path[_node_path(path)] = EESnapshotIdentityRow(
@@ -1461,7 +1461,7 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
     actual_operations = tuple(sorted(account.operation_rows, key=lambda item: (item.sequence, item.operation_id)))
     if len(expected_operations) != len(actual_operations):
         residuals.append(EESnapshotIdentityResidual("operation_population_mismatch", "operations", "operation accounting is not total"))
-    coordinate_map = account.source_account.coordinate_map
+    coordinate_map = account.source_account.coordinate_map()
     amendment_revisions = tuple(
         revision
         for revision in account.source_account.revisions
@@ -1477,10 +1477,10 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
             "ee_source_instruction",
             {
                 "manifestation_id": account.amendment_manifestation_id,
-                "revision_id": amendment_revisions[0].revision_id,
+                "revision_id": amendment_revisions[0].revision_id(),
             },
         )
-    amendment_manifestation = account.source_account.manifestation_map.get(
+    amendment_manifestation = account.source_account.manifestation_map().get(
         account.amendment_manifestation_id
     )
     if len(amendment_revisions) == 1 and amendment_manifestation is not None:
@@ -1495,8 +1495,8 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
             )
         else:
             expected_instruction_locator = EESourceInstructionLocator(
-                manifestation_id=amendment_manifestation.manifestation_id,
-                revision_id=amendment_revisions[0].revision_id,
+                manifestation_id=amendment_manifestation.manifestation_id(),
+                revision_id=amendment_revisions[0].revision_id(),
                 source_instruction_id=expected_instruction_id,
                 byte_span=(0, byte_count),
                 quote_hash=amendment_manifestation.raw_witness_hash,
@@ -1521,7 +1521,7 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
     if set(account.instruction_fanout.operation_ids) != {item.operation_id for item in actual_operations} or account.instruction_fanout.source_instruction_id != expected_instruction_id:
         residuals.append(EESnapshotIdentityResidual("instruction_fanout_incomplete", account.instruction_fanout.source_instruction_id, "source instruction fan-out does not account for every operation"))
     expected_binding_revision_ids = {
-        revision.revision_id
+        revision.revision_id()
         for revision in account.source_account.revisions
         if (coordinate := coordinate_map.get(revision.coordinate_id)) is not None
         and coordinate.unit_kind
@@ -1551,7 +1551,7 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
             binding_residuals.append(
                 EESnapshotIdentityResidual(
                     "source_binding_work_mismatch",
-                    assessment.assessment_id,
+                    assessment.assessment_id(),
                     "source-work binding assessment names a work other than the checked pair group",
                 )
             )
@@ -1559,7 +1559,7 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
             binding_residuals.append(
                 EESnapshotIdentityResidual(
                     "source_binding_verdict_mismatch",
-                    assessment.assessment_id,
+                    assessment.assessment_id(),
                     "the serving pair requires a bound verdict for every checkpoint",
                 )
             )
@@ -1613,7 +1613,7 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
     expected_use_keys: set[tuple[str, str, SourceUseKind, str]] = set()
     for role, manifestation_id, use_kind, subject_id in expected_use_specs:
         revisions = checkpoint_revisions[role]
-        manifestation = account.source_account.manifestation_map.get(manifestation_id)
+        manifestation = account.source_account.manifestation_map().get(manifestation_id)
         if len(revisions) != 1 or manifestation is None:
             use_residuals.append(
                 EESnapshotIdentityResidual(
@@ -1624,7 +1624,7 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
             )
             continue
         expected_use_keys.add(
-            (revisions[0].revision_id, manifestation.manifestation_id, use_kind, subject_id)
+            (revisions[0].revision_id(), manifestation.manifestation_id(), use_kind, subject_id)
         )
     actual_use_keys = {
         (
@@ -1653,7 +1653,7 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
             use_residuals.append(
                 EESnapshotIdentityResidual(
                     "source_use_occurrence_not_selected",
-                    occurrence.occurrence_id,
+                    occurrence.occurrence_id(),
                     "the serving exact pair plan requires every declared source use to be selected or explicitly re-planned",
                 )
             )
@@ -1663,7 +1663,7 @@ def check_ee_snapshot_identity_account(account: EESnapshotIdentityAccount, base_
         if not item.code.value.startswith("source_work_binding_")
     )
     residuals.extend(use_residuals)
-    if account.source_release.source_account_root != account.source_account.account_head.source_account_root:
+    if account.source_release.source_account_root != account.source_account.account_head().source_account_root:
         residuals.append(EESnapshotIdentityResidual("source_release_root_mismatch", account.source_release.pair_id, "source release does not close over the retained source account root"))
     if account.source_release.pair_id != f"ee_pair:{account.base_id}:{account.oracle_id}" or account.source_release.rule_id != "ee_source_exact_pair_release.v1":
         residuals.append(EESnapshotIdentityResidual("source_release_rule_mismatch", account.source_release.pair_id, "source release uses an unexpected exact-pair rule"))
@@ -1707,7 +1707,7 @@ def review_ee_snapshot_identity_account(
         ),
         pair_id=f"ee_pair:{account.base_id}:{account.oracle_id}",
         account_id=account.account_id,
-        source_account_root=account.source_account.account_head.source_account_root,
+        source_account_root=account.source_account.account_head().source_account_root,
         source_node_root=account.source_node_root,
         operation_root=account.operation_root,
         crosswalk_root=account.identity_crosswalk.crosswalk_root,
@@ -1770,7 +1770,7 @@ def check_ee_snapshot_identity_release(
     )
     _compare_release_field(
         release.source_account_root,
-        account.source_account.account_head.source_account_root,
+        account.source_account.account_head().source_account_root,
         code="identity_release_source_root_mismatch",
         detail="release does not close over the source account root",
     )

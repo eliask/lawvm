@@ -204,7 +204,7 @@ def _normalize_target_view(op: AmendmentOp) -> _NormalizeTargetView:
         else None
     )
     return _NormalizeTargetView(
-        target_unit_kind=cast(TargetUnitKind, selector.major_kind),
+        target_unit_kind=cast(TargetUnitKind, selector.major_kind()),
         target_part=next(
             (segment.label for segment in selector.scope.path if segment.kind == "part"),
             None,

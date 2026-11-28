@@ -38,7 +38,7 @@ def test_untouched_keeper_difference_emits_append_only_event_and_hashes() -> Non
     assert census.rows[0].correction_kind is SvSourceCorrectionKind.KEEPER_CORRECTION
     assert census.rows[0].raw_witness_hash.startswith("sha256:")
     assert census.rows[0].corrected_text_hash.startswith("sha256:")
-    assert census.rows[0].correction_event_id == census.events[0].correction_event_id
+    assert census.rows[0].correction_event_id == census.events[0].correction_event_id()
     assert census.events[0].to_canonical_dict()["legal_effect"] == "evidence_only"
     assert census.deltas[0].to_canonical_dict()["source_unit_delta"] == "text_changed"
 

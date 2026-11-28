@@ -524,7 +524,7 @@ def _receipt_projection(receipt: WriteReceipt | None) -> JsonValue | None:
                 else None
             ),
             "declared_footprint": [
-                _path_projection(path) for path in receipt.declared_footprint
+                _path_projection(path) for path in receipt.declared_footprint()
             ],
             "recovery_rule_ids": list(receipt.recovery_rule_ids),
             "migration_rule_ids": list(receipt.migration_rule_ids),
@@ -1053,7 +1053,7 @@ def build_uk_apply_terminal_account(
                 violations.append(f"uk_apply_terminal_account_receipt_source_anchor_mismatch:{index}")
             # One related prefix is not the write. The account is clean only
             # when the declared footprint is the observed changed-path tuple.
-            if receipt.declared_footprint != terminal.changed_paths:
+            if receipt.declared_footprint() != terminal.changed_paths:
                 violations.append(f"uk_apply_terminal_account_changed_footprint_mismatch:{index}")
 
     # A normal batch is sequential.  Every terminal must consume the root

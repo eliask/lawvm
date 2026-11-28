@@ -52,7 +52,7 @@ def test_replay_result_retains_exact_source_read_accounts() -> None:
         replay.source_read_results
     )
     assert all(
-        result.account.request_population_id == result.claim.request_population_id
+        result.account.request_population_id == result.claim.request_population_id()
         and result.claim.source_role == "amendment_source_xml"
         for result in replay.source_read_results
     )

@@ -124,10 +124,10 @@ def test_authority_is_neutral_findings_empty_evidence_empty() -> None:
     clear_forest_cache()
     subject, unit = _clean_unit()
     stage = assemble_source_syntax_graph_staged(subject=subject, unit=unit)
-    assert stage.authority.is_neutral
+    assert stage.authority.is_neutral()
     assert stage.authority.effect_execution_authorization is False
     assert stage.findings == ()
-    assert stage.evidence.is_empty
+    assert stage.evidence.is_empty()
 
 
 # ---------------------------------------------------------------------------
@@ -140,12 +140,12 @@ def test_clean_unit_has_no_violation_and_no_blocking_residual() -> None:
     subject, unit = _clean_unit()
     stage = assemble_source_syntax_graph_staged(subject=subject, unit=unit)
     assert stage.coverage.violation == 0
-    assert stage.coverage.is_clean
+    assert stage.coverage.is_clean()
     for residual in stage.residuals:
         assert residual.kind == "typed_residual"
         assert residual.blocking is False
         assert residual.reason.startswith("forest_typed_residual:")
-    assert not stage.has_blocking_residual
+    assert not stage.has_blocking_residual()
 
 
 # ---------------------------------------------------------------------------
@@ -159,7 +159,7 @@ def test_silent_unowned_span_is_blocking_residual_with_verbatim_text() -> None:
     unit = bundle.units[0]
     stage = assemble_source_syntax_graph_staged(subject=bundle.subject, unit=unit)
     assert stage.coverage.violation > 0
-    assert not stage.coverage.is_clean
+    assert not stage.coverage.is_clean()
     blockers = [
         r
         for r in stage.residuals
@@ -172,7 +172,7 @@ def test_silent_unowned_span_is_blocking_residual_with_verbatim_text() -> None:
     # self-evidencing: the verbatim offending span text is carried.
     assert "HE 5/2019" in res.text
     assert res.char_start is not None and res.char_end is not None
-    assert stage.has_blocking_residual
+    assert stage.has_blocking_residual()
 
 
 # ---------------------------------------------------------------------------

@@ -501,7 +501,7 @@ def _find_duplicates(node: IRNode, path: str = "") -> list[str]:
     """Find children with duplicate (kind, label) pairs."""
     del path
     return [
-        f"{violation.path_text}/{violation.child_kind}:{violation.label}"
+        f"{violation.path_text()}/{violation.child_kind}:{violation.label}"
         for violation in iter_tree_invariant_violations(node, families={"duplicate_label"})
     ]
 

@@ -220,7 +220,7 @@ def test_coverage_account_totals_and_fingerprint() -> None:
     assert cov.analyzed_tokens == n_words
     # one of the two words ("laissa") was annotated, "robotti" was not.
     assert cov.annotated_tokens == 1
-    assert 0.0 < cov.annotated_fraction < 1.0
+    assert 0.0 < cov.annotated_fraction() < 1.0
     # the fingerprint is the analyzer's closed-vocabulary fingerprint.
     assert cov.vocab_fingerprint == build_lemma_index().fingerprint()
     assert overlay.vocab_fingerprint == cov.vocab_fingerprint

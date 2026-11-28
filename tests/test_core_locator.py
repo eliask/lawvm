@@ -28,7 +28,7 @@ def test_parse_locator_string_two_segments() -> None:
 def test_parse_locator_string_single_section_top_level() -> None:
     loc = parse_locator_string("section:14")
     assert loc is not None
-    assert loc.is_top_level_section is True
+    assert loc.is_top_level_section() is True
 
 
 def test_parse_locator_string_lettered_label() -> None:

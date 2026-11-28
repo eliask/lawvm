@@ -810,13 +810,13 @@ class FiLandedWriteEvidence:
             )
         if self.receipt.op_id != self.audit.op_id:
             raise ValueError("landed receipt and audit must carry the same op_id")
-        if self.audit.receipt_declared_paths != self.receipt.declared_footprint:
+        if self.audit.receipt_declared_paths != self.receipt.declared_footprint():
             raise ValueError(
                 "landed audit must retain the exact receipt declared footprint"
             )
         paths = tuple(state.path for state in self.path_states)
         if (
-            paths != self.receipt.declared_footprint
+            paths != self.receipt.declared_footprint()
             or len(paths) != len(set(paths))
         ):
             raise ValueError(

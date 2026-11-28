@@ -122,11 +122,9 @@ class RangeMigrationSpec:
         if len(parent_signatures) != 1:
             raise ValueError("all range migration steps must share one parent")
 
-    @property
     def source_addresses(self) -> tuple[LegalAddress, ...]:
         return tuple(step.source for step in self.steps)
 
-    @property
     def destination_addresses(self) -> tuple[LegalAddress, ...]:
         return tuple(step.destination for step in self.steps)
 

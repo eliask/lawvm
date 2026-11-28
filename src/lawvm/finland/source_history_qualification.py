@@ -1119,11 +1119,11 @@ class FiHistoricalSourceBundle:
             return False
         if self.source_account is None or self.source_account_head is None:
             return False
-        if self.source_history_account is None or not self.source_history_account.valid:
+        if self.source_history_account is None or not self.source_history_account.valid():
             return False
         if self.source_account_head != derive_source_account_head(self.source_account):
             return False
-        if self.account_check is None or not self.account_check.valid:
+        if self.account_check is None or not self.account_check.valid():
             return False
         if self.historical_bundle is None or self.historical_check is None:
             return False
@@ -1164,7 +1164,7 @@ class FiHistoricalSourceBundle:
             "source_history_account": (
                 {
                     "root": self.source_history_account.root,
-                    "head_sequence": self.source_history_account.head_sequence,
+                    "head_sequence": self.source_history_account.head_sequence(),
                     "events": [
                         event.to_canonical_dict()
                         for event in self.source_history_account.events
@@ -1176,18 +1176,18 @@ class FiHistoricalSourceBundle:
             "source_account": (
                 {
                     "account_head": self.source_account.head.to_canonical_dict(),
-                    "source_record_ids": list(self.source_account.source_record_ids),
+                    "source_record_ids": list(self.source_account.source_record_ids()),
                     "manifestation_ids": sorted(
-                        item.manifestation_id for item in self.source_account.manifestations
+                        item.manifestation_id() for item in self.source_account.manifestations
                     ),
                     "coordinate_ids": sorted(
-                        item.coordinate_id for item in self.source_account.coordinates
+                        item.coordinate_id() for item in self.source_account.coordinates
                     ),
                     "revision_ids": sorted(
-                        item.revision_id for item in self.source_account.revisions
+                        item.revision_id() for item in self.source_account.revisions
                     ),
                     "event_ids": sorted(
-                        item.event_id for item in self.source_account.events
+                        item.event_id() for item in self.source_account.events
                     ),
                 }
                 if self.source_account is not None
@@ -1369,7 +1369,7 @@ class FiHistoricalSourcePopulationQualification:
                 for item in self.bundles
             ],
             "source_account": (
-                self.source_account.account_head.to_canonical_dict()
+                self.source_account.account_head().to_canonical_dict()
                 if self.source_account is not None
                 else None
             ),
@@ -1481,7 +1481,7 @@ def _fi_manifestation_parts(
         work_id_hint=item.work_id,
     )
     manifestation = SourceManifestation(
-        source_record_id=record.source_record_id,
+        source_record_id=record.source_record_id(),
         raw_witness_hash=digest,
         media_type=item.media_type,
         fetched_at=item.fetched_at,
@@ -1774,7 +1774,7 @@ def _build_fi_historical_source_bundle_for_profile(
         (affected_record, affected_manifestation, affected),
     ):
         coordinate = SourceUnitCoordinate(
-            source_record_id=record.source_record_id,
+            source_record_id=record.source_record_id(),
             work_id=item.work_id,
             unit_kind="fi_xml_source",
             unit_key="whole-artifact",
@@ -1791,8 +1791,8 @@ def _build_fi_historical_source_bundle_for_profile(
             source_anchor_hash = occurrence.source_anchor.quote_hash
         revisions.append(
             SourceUnitRevision(
-                coordinate_id=coordinate.coordinate_id,
-                manifestation_id=manifestation.manifestation_id,
+                coordinate_id=coordinate.coordinate_id(),
+                manifestation_id=manifestation.manifestation_id(),
                 extraction_profile_id=profile.extraction_profile_id,
                 semantic_text_hash=manifestation.raw_witness_hash,
                 structure_root=leaf_hash(
@@ -1805,32 +1805,32 @@ def _build_fi_historical_source_bundle_for_profile(
                 ),
                 source_anchor_hash=source_anchor_hash,
                 extraction_basis="raw_bytes_observation",
-                source_evidence_refs=(record.source_record_id, manifestation.manifestation_id),
+                source_evidence_refs=(record.source_record_id(), manifestation.manifestation_id()),
             )
         )
 
     event_rows: list[ManifestationObservationEvent] = []
     for sequence, (record, manifestation) in enumerate(
-        sorted(zip(records, manifestations, strict=True), key=lambda pair: pair[0].source_record_id),
+        sorted(zip(records, manifestations, strict=True), key=lambda pair: pair[0].source_record_id()),
         start=1,
     ):
-        refs = (record.source_record_id, manifestation.manifestation_id)
+        refs = (record.source_record_id(), manifestation.manifestation_id())
         event_rows.append(
             ManifestationObservationEvent(
                 account_seq=sequence,
-                source_record_id=record.source_record_id,
-                manifestation_id=manifestation.manifestation_id,
+                source_record_id=record.source_record_id(),
+                manifestation_id=manifestation.manifestation_id(),
                 source_evidence_refs=refs,
             )
         )
     source_account = SourceAccount(
-        records=tuple(sorted(records, key=lambda item: item.source_record_id)),
-        manifestations=tuple(sorted(manifestations, key=lambda item: item.manifestation_id)),
-        coordinates=tuple(sorted(coordinates, key=lambda item: item.coordinate_id)),
-        revisions=tuple(sorted(revisions, key=lambda item: item.revision_id)),
+        records=tuple(sorted(records, key=lambda item: item.source_record_id())),
+        manifestations=tuple(sorted(manifestations, key=lambda item: item.manifestation_id())),
+        coordinates=tuple(sorted(coordinates, key=lambda item: item.coordinate_id())),
+        revisions=tuple(sorted(revisions, key=lambda item: item.revision_id())),
         events=tuple(event_rows),
     )
-    source_account_head = source_account.account_head
+    source_account_head = source_account.account_head()
     if declared_source_account_head is not None and declared_source_account_head != source_account_head:
         residuals.append(
             _fi_residual(
@@ -1850,14 +1850,14 @@ def _build_fi_historical_source_bundle_for_profile(
     # a future account-construction omission.  The retained expected head is a
     # comparison fact, not an authority-bearing permit.
     expected_universe = SourceAccountExpectedUniverse(
-        source_record_ids=tuple(item.source_record_id for item in sorted(records, key=lambda row: row.source_record_id)),
-        manifestation_ids=tuple(item.manifestation_id for item in sorted(manifestations, key=lambda row: row.manifestation_id)),
-        coordinate_ids=tuple(item.coordinate_id for item in sorted(coordinates, key=lambda row: row.coordinate_id)),
-        revision_ids=tuple(item.revision_id for item in sorted(revisions, key=lambda row: row.revision_id)),
+        source_record_ids=tuple(item.source_record_id() for item in sorted(records, key=lambda row: row.source_record_id())),
+        manifestation_ids=tuple(item.manifestation_id() for item in sorted(manifestations, key=lambda row: row.manifestation_id())),
+        coordinate_ids=tuple(item.coordinate_id() for item in sorted(coordinates, key=lambda row: row.coordinate_id())),
+        revision_ids=tuple(item.revision_id() for item in sorted(revisions, key=lambda row: row.revision_id())),
         delta_account_ids=(),
         correction_event_ids=(),
         events=tuple(
-            SourceAccountExpectedEvent(event.account_seq, event.event_id)
+            SourceAccountExpectedEvent(event.account_seq, event.event_id())
             for event in event_rows
         ),
         expected_head=source_account_head,
@@ -1880,7 +1880,7 @@ def _build_fi_historical_source_bundle_for_profile(
     account_check = check_source_account(
         SourceAccountCheckInput(account=source_account, expected=expected_universe)
     )
-    if not account_check.valid:
+    if not account_check.valid():
         residuals.append(
             _fi_residual(
                 FiHistoricalSourceResidualCode.ACCOUNT_CHECK_FAILED,
@@ -1927,16 +1927,16 @@ def _build_fi_historical_source_bundle_for_profile(
     )
     pinned = PinnedSelection(
         manifestations=tuple(
-            SourceMembership(record.source_record_id, manifestation.manifestation_id)
+            SourceMembership(record.source_record_id(), manifestation.manifestation_id())
             for record, manifestation in sorted(
-                zip(records, manifestations, strict=True), key=lambda pair: pair[0].source_record_id
+                zip(records, manifestations, strict=True), key=lambda pair: pair[0].source_record_id()
             )
         ),
         revisions=tuple(
-            RevisionMembership(coordinate.coordinate_id, revision.revision_id)
-            for coordinate in sorted(coordinates, key=lambda row: row.coordinate_id)
+            RevisionMembership(coordinate.coordinate_id(), revision.revision_id())
+            for coordinate in sorted(coordinates, key=lambda row: row.coordinate_id())
             for revision in revisions
-            if revision.coordinate_id == coordinate.coordinate_id
+            if revision.coordinate_id == coordinate.coordinate_id()
         ),
         correction_event_ids=(),
     )
@@ -1956,7 +1956,7 @@ def _build_fi_historical_source_bundle_for_profile(
             residuals.append(
                 _fi_residual(
                     FiHistoricalSourceResidualCode.BUNDLE_CHECK_FAILED,
-                    historical_bundle.bundle_id,
+                    historical_bundle.bundle_id(),
                     "historical source bundle did not pass the substrate bundle checker",
                     evidence_refs=tuple(item.residual_id for item in historical_check.residuals),
                 )
@@ -1987,14 +1987,14 @@ def _build_fi_historical_source_bundle_for_profile(
         affecting_revision = next(
             revision
             for revision in revisions
-            if revision.manifestation_id == affecting_manifestation.manifestation_id
+            if revision.manifestation_id == affecting_manifestation.manifestation_id()
         )
         occurrence_crosswalk = FiSourceOccurrenceCrosswalk(
             occurrence_id=occurrence.occurrence_id,
             effect_id=occurrence.effect_id,
             source_artifact_id=anchor.source_artifact_id,
-            manifestation_id=affecting_manifestation.manifestation_id,
-            source_unit_revision_id=affecting_revision.revision_id,
+            manifestation_id=affecting_manifestation.manifestation_id(),
+            source_unit_revision_id=affecting_revision.revision_id(),
             byte_offset=anchor.byte_offset,
             byte_len=anchor.byte_len,
             quote_hash=anchor.quote_hash,
@@ -2030,8 +2030,8 @@ def _build_fi_historical_source_bundle_for_profile(
         FiHistoricalSourceObservation(
             work_id=item.work_id,
             source_role=item.role_value,
-            source_record_id=record.source_record_id,
-            manifestation_id=manifestation.manifestation_id,
+            source_record_id=record.source_record_id(),
+            manifestation_id=manifestation.manifestation_id(),
             raw_witness_hash=manifestation.raw_witness_hash,
             availability=manifestation.availability,
             locator=manifestation.locator.value,
@@ -2165,7 +2165,7 @@ def _fi_shared_occurrence_crosswalk(
         effect_id=occurrence.effect_id,
         source_artifact_id=anchor.source_artifact_id,
         manifestation_id=affecting_observation.manifestation_id,
-        source_unit_revision_id=affecting_revision.revision_id,
+        source_unit_revision_id=affecting_revision.revision_id(),
         byte_offset=anchor.byte_offset,
         byte_len=anchor.byte_len,
         quote_hash=anchor.quote_hash,

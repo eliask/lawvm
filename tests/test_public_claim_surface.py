@@ -71,7 +71,7 @@ def _fixture() -> tuple[
         ContextKind.ARTIFACT,
         (
             ContextBinding("subject_root", _root("subject")),
-            ContextBinding("claim_surface_manifest_root", manifest.manifest_root),
+            ContextBinding("claim_surface_manifest_root", manifest.manifest_root()),
         ),
     )
     evaluator = EvaluatorPolicyBinding(
@@ -83,12 +83,12 @@ def _fixture() -> tuple[
         policy_id="lawvm.test.policy:v1",
         trusted_evaluators=(evaluator,),
         rule_set_root=_root("rules"),
-        claim_surface_manifest_root=manifest.manifest_root,
+        claim_surface_manifest_root=manifest.manifest_root(),
     )
     rule = PublicClaimRule(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         claim_id=manifest.claims[0].claim_id,
-        claim_body_hash=manifest.claims[0].claim_body_hash,
+        claim_body_hash=manifest.claims[0].claim_body_hash(),
         required_atoms=(AtomicClaimKind.ARTIFACT_INTEGRITY,),
     )
     result = evaluate_artifact_integrity_fact(
@@ -98,7 +98,7 @@ def _fixture() -> tuple[
     )
     evaluation = evaluate_claim(manifest, context, policy, rule, (result,))
     report = PublicClaimEvaluationReport(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         context_id=context.context_id,
         policy_root=policy.policy_root,
         rows=(evaluation,),
@@ -174,10 +174,10 @@ def test_projection_report_retains_typed_rejection_lane_as_residual() -> None:
         claim_id=manifest.claims[1].claim_id,
         code=ClaimIssueCode.TRUSTED_RESULT_MISSING,
         detail="the second declaration has no owned evaluator result",
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
     )
     report = PublicClaimEvaluationReport(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         context_id=context.context_id,
         policy_root=policy.policy_root,
         rows=(evaluation,),
@@ -231,7 +231,7 @@ def test_implication_positive_result_requires_exact_context_projection_witness()
     consequent = replace(
         evaluation,
         claim_id=manifest.claims[1].claim_id,
-        claim_body_hash=manifest.claims[1].claim_body_hash,
+        claim_body_hash=manifest.claims[1].claim_body_hash(),
     )
     projection = PublicClaimContextProjection(
         antecedent_context_id=context.context_id,
@@ -239,7 +239,7 @@ def test_implication_positive_result_requires_exact_context_projection_witness()
         rule_id=edge.rule_id,
     )
     matching_edge = replace(edge, context_projection_root=projection.projection_root)
-    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root, rules=(matching_edge,))
+    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root(), rules=(matching_edge,))
 
     residuals = check_implication_results(
         manifest,
@@ -264,7 +264,7 @@ def test_implication_context_projection_mismatch_cannot_select_same_context_fall
     consequent = replace(
         evaluation,
         claim_id=manifest.claims[1].claim_id,
-        claim_body_hash=manifest.claims[1].claim_body_hash,
+        claim_body_hash=manifest.claims[1].claim_body_hash(),
     )
     wrong_context = ClaimContext(
         context.kind,
@@ -282,7 +282,7 @@ def test_implication_context_projection_mismatch_cannot_select_same_context_fall
         rule_id=edge.rule_id,
     )
     mismatched_edge = replace(edge, context_projection_root=projection.projection_root)
-    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root, rules=(mismatched_edge,))
+    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root(), rules=(mismatched_edge,))
 
     residuals = check_implication_results(
         manifest,
@@ -325,7 +325,7 @@ def test_implication_checker_rederives_tampered_projection_root_before_matching(
     consequent = replace(
         evaluation,
         claim_id=manifest.claims[1].claim_id,
-        claim_body_hash=manifest.claims[1].claim_body_hash,
+        claim_body_hash=manifest.claims[1].claim_body_hash(),
     )
     projection = PublicClaimContextProjection(
         antecedent_context_id=context.context_id,
@@ -333,7 +333,7 @@ def test_implication_checker_rederives_tampered_projection_root_before_matching(
         rule_id=edge.rule_id,
     )
     edge = replace(edge, context_projection_root=projection.projection_root)
-    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root, rules=(edge,))
+    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root(), rules=(edge,))
     object.__setattr__(projection, "projection_root", _root("tampered-projection-root"))
 
     residuals = check_implication_results(
@@ -365,7 +365,7 @@ def test_implication_checker_rejects_arbitrary_rule_id_outside_validated_registr
     consequent = replace(
         evaluation,
         claim_id=manifest.claims[1].claim_id,
-        claim_body_hash=manifest.claims[1].claim_body_hash,
+        claim_body_hash=manifest.claims[1].claim_body_hash(),
     )
     projection = PublicClaimContextProjection(
         antecedent_context_id=context.context_id,
@@ -373,7 +373,7 @@ def test_implication_checker_rejects_arbitrary_rule_id_outside_validated_registr
         rule_id=arbitrary_edge.rule_id,
     )
     arbitrary_edge = replace(arbitrary_edge, context_projection_root=projection.projection_root)
-    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root, rules=(registered_edge,))
+    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root(), rules=(registered_edge,))
 
     residuals = check_implication_results(
         manifest,
@@ -401,7 +401,7 @@ def test_implication_graph_rejects_supplied_edge_not_matching_rule_registry() ->
         registered_edge,
         context_projection_root=_root("context-projection", "different-body"),
     )
-    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root, rules=(registered_edge,))
+    registry = PublicClaimImplicationRegistry(manifest_root=manifest.manifest_root(), rules=(registered_edge,))
 
     residuals = validate_implication_graph(
         manifest,
@@ -515,7 +515,7 @@ def test_dependency_observation_distinguishes_stable_stale_and_missing() -> None
 def test_binding_rejects_row_from_a_different_report() -> None:
     manifest, context, policy, evaluation, report = _fixture()
     other = PublicClaimEvaluationReport(
-        manifest_root=manifest.manifest_root,
+        manifest_root=manifest.manifest_root(),
         context_id=context.context_id,
         policy_root=policy.policy_root,
         rows=(),

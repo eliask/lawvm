@@ -255,7 +255,7 @@ def test_policy_assessment_and_phase_local_admission_are_separate() -> None:
         for residual in assessment.residuals
     )
     assert projection.replay_authorized is False
-    assert projection.execution_authorization.assessment_satisfied is False
+    assert projection.execution_authorization.assessment_satisfied() is False
     assert projection.execution_authorization.assessment_verdict.value == "unsatisfied"
 
     request = AuthorityAdmissionRequest(verifier_input=value, report=report, policy=policy, assessment=assessment, projection=projection)
@@ -358,7 +358,7 @@ def test_policy_qualification_is_structural_and_owner_blocker_remains_live() -> 
         protocol_id=value.protocol_id,
     )
     assert qualification.status is AuthorityPolicyQualificationStatus.STRUCTURALLY_VALID
-    assert qualification.structurally_valid
+    assert qualification.structurally_valid()
     assert qualification.residuals == ()
     assert qualification.authorizes_mutation is False
     assert qualification.replay_authorized is False

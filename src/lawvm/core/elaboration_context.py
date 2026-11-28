@@ -44,22 +44,6 @@ from lawvm.core.target_scope import TargetUnitKind
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import Path, PathStep
 
-_REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE: dict[int, tuple[Mapping[tuple[str, str], Sequence[Path]], ReplayLookups]] = {}
-
-def clear_replay_lookup_caches() -> None:
-    """Release indexes derived from one amendment's live replay state.
-
-    ``snapshot_replay_lookups`` keeps the provision-index object alongside its
-    immutable facts so an ``id(index)`` hit can be checked by identity.  The
-    index is therefore a strong reference to a particular replay snapshot and
-    is not a process/corpus cache.  It is useful while compiling one
-    amendment, but retaining up to 512 snapshots across a long replay chain
-    needlessly retains their path tables.  The Finland amendment boundary
-    calls this hook after the last consumer has finished.
-    """
-
-    _REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE.clear()
-
 
 @runtime_checkable
 class _TargetSnapshotStateLike(Protocol):
@@ -172,7 +156,6 @@ class TargetContext:
     # ------------------------------------------------------------------
     # Derived property
     # ------------------------------------------------------------------
-    @property
     def target_exists(self) -> bool:
         """True when the target section/chapter/part exists in the live tree."""
         return self.live_node is not None
@@ -330,24 +313,12 @@ def snapshot_replay_lookups(master: _ReplayLookupStateLike) -> ReplayLookups:
     * ``chapter_members`` — for each chapter, the frozenset of section labels.
     * ``part_members`` — for each part, the frozenset of chapter labels.
 
+    Each call rebuilds from the current index; a compile that needs the same
+    lookups for several groups computes them once and passes them down.
     """
     # Maps (section_label, chapter_label_or_None) → list of paths
     snapshot_rev = _snapshot_revision(master)
     index = master.provision_index
-    cache_key = id(index)
-    cached = _REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE.get(cache_key)
-    if cached is not None and cached[0] is index:
-        lookups = cached[1]
-        if lookups.snapshot_rev == snapshot_rev:
-            return lookups
-        return ReplayLookups(
-            snapshot_rev=snapshot_rev,
-            unique_section_paths=lookups.unique_section_paths,
-            chapter_members=lookups.chapter_members,
-            part_members=lookups.part_members,
-            all_section_labels=lookups.all_section_labels,
-        )
-
     section_path_lists: dict[tuple[str, str | None], list[Path]] = {}
     chapter_member_sets: dict[str, set[str]] = {}
     part_member_sets: dict[str, set[str]] = {}
@@ -412,7 +383,7 @@ def snapshot_replay_lookups(master: _ReplayLookupStateLike) -> ReplayLookups:
         key: paths[0] for key, paths in section_path_lists.items() if len(paths) == 1
     }
 
-    lookups = ReplayLookups(
+    return ReplayLookups(
         snapshot_rev=snapshot_rev,
         unique_section_paths=unique_section_paths,
         chapter_members={
@@ -423,10 +394,6 @@ def snapshot_replay_lookups(master: _ReplayLookupStateLike) -> ReplayLookups:
         },
         all_section_labels=frozenset(all_section_labels_set),
     )
-    if len(_REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE) > 512:
-        _REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE.clear()
-    _REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE[cache_key] = (index, lookups)
-    return lookups
 
 
 def snapshot_target_context(

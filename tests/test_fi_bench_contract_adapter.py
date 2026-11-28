@@ -185,7 +185,7 @@ def test_fi_adapter_crash_is_failure(monkeypatch) -> None:
     monkeypatch.setattr(bench, "_run_replay_with_bench_warning_capture", boom)
     result = bench.fi_bench_unit_result("2000/1")
     assert result.bench_unit_status is BenchStatus.CRASH
-    assert result.is_failure
+    assert result.is_failure()
     assert result.witnesses == ("boom",)
 
 
@@ -214,7 +214,7 @@ def test_fi_adapter_typed_selection_blocker_is_non_scored(monkeypatch) -> None:
     result = bench.fi_bench_unit_result("1998/238")
 
     assert result.bench_unit_status is BenchStatus.BLOCKED_RESIDUAL
-    assert not result.is_failure
+    assert not result.is_failure()
     assert result.witnesses == (
         "bench_blocked_residual:fi_cross_act_commencement_target_unqualified",
     )

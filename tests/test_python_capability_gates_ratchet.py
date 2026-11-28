@@ -93,7 +93,7 @@ class TestPythonCapabilityGatesRatchet:
     def test_gate_clear_against_baseline(self) -> None:
         assert _BASELINE_PATH.exists(), (
             f"Missing {_BASELINE_PATH}; generate with "
-            "`uv run python scripts/inventory_python_capability_gates.py "
+            "`uv run python -m scripts.inventory_python_capability_gates "
             "--update-baseline`."
         )
         report = assert_capability_gates(_REPO_ROOT, baseline_path=_BASELINE_PATH)

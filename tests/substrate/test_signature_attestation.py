@@ -57,7 +57,7 @@ def test_wire_decoder_round_trips_exact_unverifiable_attestation() -> None:
         attestation.to_canonical_dict()
     )
     assert decoded == attestation
-    assert decoded.attestation_id == attestation.attestation_id
+    assert decoded.attestation_id() == attestation.attestation_id()
 
 
 def test_subject_must_be_a_signable_root() -> None:
@@ -82,8 +82,8 @@ def test_unknown_profile_rejected() -> None:
 
 
 def test_attestation_id_is_content_addressed_and_deterministic() -> None:
-    assert _att().attestation_id == _att().attestation_id
-    assert _att().attestation_id.startswith("sha256:")
+    assert _att().attestation_id() == _att().attestation_id()
+    assert _att().attestation_id().startswith("sha256:")
 
 
 def test_attestation_does_not_carry_its_own_id_in_body() -> None:

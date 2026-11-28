@@ -55,7 +55,10 @@ from lawvm.core.provenance import SourceAnchor
 from lawvm.core.stage_result import StageResult
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.provision_state_response import SPEC_VERSION as _SEAM_CONTRACT_VERSION
-from lawvm.substrate.transition_graph_replay import admitted_covering_units
+from lawvm.substrate.transition_graph_replay import (
+    ReplayMaterializationCache,
+    admitted_covering_units,
+)
 from lawvm.substrate.canonical_json import (
     canonical_json_bytes as _substrate_canonical_json_bytes,
 )
@@ -546,7 +549,11 @@ def _committed_stage_blocking_residual_count(
     return count
 
 
-def _fi_materialization_stage(bundle: Any, as_of: str) -> "StageResult[Any]":
+def _fi_materialization_stage(
+    bundle: Any,
+    as_of: str,
+    materialization_cache: ReplayMaterializationCache,
+) -> "StageResult[Any]":
     """Return the FI PIT materialization `StageResult` for one boundary date.
 
     Mirrors `materialize_fi_transition_graph_tree` but keeps the FULL replay
@@ -589,7 +596,7 @@ def _fi_materialization_stage(bundle: Any, as_of: str) -> "StageResult[Any]":
         synthesize_repeal_placeholders=True,
         temporal_events=result.products.temporal_events,
         migration_events=result.products.migration_events,
-        fold_backfill_preview_cache=bundle.materialization_cache,
+        fold_backfill_preview_cache=materialization_cache.entry_cache,
     )
     stage = products.materialization_stage
     if stage is None:
@@ -630,7 +637,7 @@ def _require_clean_materialization_stage(stage: "StageResult[Any]") -> None:
         "certificate cannot be claimed over a degraded materialization",
     )
     _require(
-        not stage.has_blocking_residual,
+        not stage.has_blocking_residual(),
         "materialization stage carries a blocking residual; a clean certificate "
         "cannot be claimed over a degraded materialization",
     )
@@ -1397,7 +1404,7 @@ def _receipt_footprint_addresses(receipt: WriteReceipt) -> set[str]:
     unexplained rather than silently coerce.
     """
     out: set[str] = set()
-    for path in receipt.declared_footprint:
+    for path in receipt.declared_footprint():
         rendered = receipt_address_string(path)
         if rendered.startswith(_RECEIPT_BODY_ROOT_PREFIX):
             rendered = rendered[len(_RECEIPT_BODY_ROOT_PREFIX):]
@@ -1464,7 +1471,7 @@ def _trace_hash_from_receipt_digest(value: str) -> str:
 def _receipt_hash_pair_for_body_address(
     receipt: WriteReceipt, target_address: str
 ) -> tuple[str, str] | None:
-    for path in receipt.declared_footprint:
+    for path in receipt.declared_footprint():
         rendered = receipt_address_string(path)
         body_relative = rendered
         if body_relative.startswith(_RECEIPT_BODY_ROOT_PREFIX):
@@ -2178,7 +2185,7 @@ def build_certificate_bundle(
     # account here, and `verify_bundle` BRANCHES on its `coverage.violation` so a
     # degraded/violating materialization makes a CLEAN certificate impossible.
     materialization_stage = _fi_materialization_stage(
-        _boundary_bundle(boundary[-1]), boundary[-1]
+        _boundary_bundle(boundary[-1]), boundary[-1], ReplayMaterializationCache()
     )
     stage_account_rows.append(
         build_stage_account_row(STAGE_TIMELINE_MATERIALIZATION, materialization_stage)
@@ -2391,7 +2398,9 @@ def build_certificate_bundle(
     checkpoint_rows: List[Dict[str, Any]] = []
     for date in boundary:
         prev_states_by_date[date] = dict(prev_state)
-        tree = materialize_oracle_tree(_boundary_bundle(date), date)
+        tree = materialize_oracle_tree(
+            _boundary_bundle(date), date, ReplayMaterializationCache()
+        )
         units = admitted_covering_units(tree, "", granularity)
         cur_state: Dict[str, str] = {}
         cur_order: List[str] = []

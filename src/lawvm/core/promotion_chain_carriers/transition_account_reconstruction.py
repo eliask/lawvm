@@ -130,7 +130,6 @@ class TransitionAccountReconstructionIssueRC0:
                 "only unsupported-profile issues may carry requested_profile_id"
             )
 
-    @property
     def carrier_path(self) -> str:
         """Return the fixed path owned by this exact issue code."""
 

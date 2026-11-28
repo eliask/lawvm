@@ -114,7 +114,6 @@ class SourceObservation:
             raise ValueError("SourceObservation.locator is required (the monotonicity key)")
         object.__setattr__(self, "metadata", freeze_mapping(dict(self.metadata)))
 
-    @property
     def checkability(self) -> CheckabilityStatus:
         return (
             CheckabilityStatus.AVAILABLE
@@ -122,7 +121,6 @@ class SourceObservation:
             else CheckabilityStatus.UNCHECKABLE
         )
 
-    @property
     def digest_key(self) -> str:
         """Algorithm-qualified digest identity (so two algorithms never collide)."""
         return f"{self.digest_algorithm}:{self.digest}" if self.digest else ""
@@ -161,7 +159,6 @@ class SourceMonotonicityReport:
     conflict_findings: tuple[KnowFinding, ...]
     uncheckable_findings: tuple[KnowFinding, ...]
 
-    @property
     def monotonic(self) -> bool:
         """True iff no available locator carries two distinct digests (KNOW-01)."""
         return not self.conflict_findings
@@ -182,7 +179,7 @@ class SourceMonotonicityReport:
             "available_count": self.available_count,
             "uncheckable_count": self.uncheckable_count,
             "distinct_locator_count": self.distinct_locator_count,
-            "monotonic": self.monotonic,
+            "monotonic": self.monotonic(),
             "conflict_findings": [f.to_dict() for f in self.conflict_findings],
             "uncheckable_findings": [f.to_dict() for f in self.uncheckable_findings],
             "not_computed": ["KNOW-02:no_source_policy_subject", "KNOW-04:no_retraction_graph"],
@@ -211,7 +208,7 @@ def check_source_monotonicity(
     uncheckable_findings: list[KnowFinding] = []
 
     for ob in obs:
-        if ob.checkability is CheckabilityStatus.UNCHECKABLE:
+        if ob.checkability() is CheckabilityStatus.UNCHECKABLE:
             uncheckable_findings.append(
                 KnowFinding(
                     code=SOURCE_WITNESS_UNCHECKABLE_MISSING_DIGEST,
@@ -225,7 +222,7 @@ def check_source_monotonicity(
             )
             continue
         available_count += 1
-        digests_by_locator[ob.locator].add(ob.digest_key)
+        digests_by_locator[ob.locator].add(ob.digest_key())
         # Keep first-seen metadata for the locator (self-evidencing detail).
         if ob.locator not in metadata_by_locator:
             metadata_by_locator[ob.locator] = dict(ob.metadata)

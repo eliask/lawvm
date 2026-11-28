@@ -11,7 +11,7 @@ from lawvm.core.ir import (
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
-from lawvm.substrate.transition_graph_replay import ReplayBundle
+from lawvm.substrate.transition_graph_replay import ReplayBundle, ReplayMaterializationCache
 from lawvm.uk_legislation.replay_executor import replay_uk_ops
 from lawvm.uk_legislation.transition_graph_replay import (
     _UKTransitionGraphReplayState,
@@ -107,7 +107,9 @@ def test_bound_text_patch_consumes_core_pit_not_the_uk_fold(monkeypatch) -> None
         "lawvm.uk_legislation.uk_amendment_replay.UKReplayPipeline.apply_ops",
         fail_fold,
     )
-    produced = materialize_uk_transition_graph_tree(_bundle(base, (op,)), "1902-01-01")
+    produced = materialize_uk_transition_graph_tree(
+        _bundle(base, (op,)), "1902-01-01", ReplayMaterializationCache()
+    )
     assert _section_text(produced) == core.body.children[0].text
     assert _section_text(produced) != _section_text(_statute_body(fold))
 
@@ -163,7 +165,9 @@ def test_missing_replace_is_withheld_instead_of_recovery_insert(monkeypatch) -> 
         "lawvm.uk_legislation.uk_amendment_replay.UKReplayPipeline.apply_ops",
         refuse_withheld_op,
     )
-    produced = materialize_uk_transition_graph_tree(_bundle(base, (op,)), "1902-01-01")
+    produced = materialize_uk_transition_graph_tree(
+        _bundle(base, (op,)), "1902-01-01", ReplayMaterializationCache()
+    )
     labels = [child.label for child in produced.children[0].children]
     assert "3A" not in labels
 
@@ -177,7 +181,9 @@ def test_payloadless_text_patch_stays_on_the_uk_fold(monkeypatch) -> None:
 
     monkeypatch.setattr("lawvm.core.timeline.compile_timelines_ex", fail_core)
     monkeypatch.setattr("lawvm.core.timeline.materialize_pit_ex", fail_core)
-    produced = materialize_uk_transition_graph_tree(_bundle(base, (op,)), "1902-01-01")
+    produced = materialize_uk_transition_graph_tree(
+        _bundle(base, (op,)), "1902-01-01", ReplayMaterializationCache()
+    )
     fold = replay_uk_ops(base, [op])
     assert _section_text(produced) == "The fold words stay."
     assert _section_text(produced) == _section_text(_statute_body(fold))
@@ -192,7 +198,9 @@ def test_excluded_statute_text_patch_stays_on_the_uk_fold(monkeypatch) -> None:
 
     monkeypatch.setattr("lawvm.core.timeline.compile_timelines_ex", fail_core)
     monkeypatch.setattr("lawvm.core.timeline.materialize_pit_ex", fail_core)
-    produced = materialize_uk_transition_graph_tree(_bundle(base, (op,)), "1902-01-01")
+    produced = materialize_uk_transition_graph_tree(
+        _bundle(base, (op,)), "1902-01-01", ReplayMaterializationCache()
+    )
     assert _section_text(produced) == "The fold words stay."
 
 

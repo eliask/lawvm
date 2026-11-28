@@ -55,7 +55,7 @@ def test_monotonic_case_is_silent():
         SourceObservation(locator="mirror.pdf", digest="bbb"),  # mirror of b -> ok
     ]
     report = check_source_monotonicity(obs)
-    assert report.monotonic
+    assert report.monotonic()
     assert report.conflict_findings == ()
     assert report.available_count == 4
     assert report.uncheckable_count == 0
@@ -69,7 +69,7 @@ def test_know01_fires_on_in_place_byte_swap():
         SourceObservation(locator="b.pdf", digest="bbb"),
     ]
     report = check_source_monotonicity(obs)
-    assert not report.monotonic
+    assert not report.monotonic()
     assert len(report.conflict_findings) == 1
     finding = report.conflict_findings[0]
     assert finding.code == SOURCE_LOCATOR_DIGEST_CONFLICT
@@ -89,7 +89,7 @@ def test_know01_distinct_algorithms_do_not_collide():
         SourceObservation(locator="a.pdf", digest="dead", digest_algorithm="sha512"),
     ]
     report = check_source_monotonicity(obs)
-    assert not report.monotonic
+    assert not report.monotonic()
 
 
 def test_know03_missing_digest_is_uncheckable_not_violation():
@@ -99,7 +99,7 @@ def test_know03_missing_digest_is_uncheckable_not_violation():
         SourceObservation(locator="referenced_only.pdf", digest=None),
     ]
     report = check_source_monotonicity(obs)
-    assert report.monotonic  # the missing-digest record is NOT a violation
+    assert report.monotonic()  # the missing-digest record is NOT a violation
     assert report.uncheckable_count == 1
     assert len(report.uncheckable_findings) == 1
     f = report.uncheckable_findings[0]
@@ -118,7 +118,7 @@ def test_uncheckable_record_never_becomes_a_conflict():
         SourceObservation(locator="a.pdf", digest=None),  # uncheckable, not a 2nd digest
     ]
     report = check_source_monotonicity(obs)
-    assert report.monotonic
+    assert report.monotonic()
     assert report.uncheckable_count == 1
 
 
@@ -156,11 +156,11 @@ def test_real_fi_corrigendum_corpus_is_source_monotonic():
     assert len(records) > 500, "expected the populated FI corrigendum source corpus"
     observations = source_observations_from_records(records)
     report = check_source_monotonicity(observations)
-    assert report.monotonic, [f.to_dict() for f in report.conflict_findings]
+    assert report.monotonic(), [f.to_dict() for f in report.conflict_findings]
     # Real-data fact: this corpus is fully digest-bearing (no lost-source subset).
     assert report.available_count == report.observation_count
     assert report.uncheckable_count == 0
-    assert all(ob.checkability is CheckabilityStatus.AVAILABLE for ob in observations)
+    assert all(ob.checkability() is CheckabilityStatus.AVAILABLE for ob in observations)
 
 
 def test_real_fi_corpus_all_records_carry_a_digest():
@@ -194,7 +194,7 @@ def test_real_fi_corpus_injected_mutation_fires_know01():
     mutated["sha256"] = "0" * 64
     observations = source_observations_from_records([digest_bearing, mutated])
     report = check_source_monotonicity(observations)
-    assert not report.monotonic
+    assert not report.monotonic()
     assert len(report.conflict_findings) == 1
     finding = report.conflict_findings[0]
     assert finding.code == SOURCE_LOCATOR_DIGEST_CONFLICT

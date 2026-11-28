@@ -101,7 +101,7 @@ def test_empty_ops_returns_empty_result() -> None:
     assert result.findings == ()
     assert result.dispositions == FilterResult()
     assert result.invariant_account is not None
-    assert result.invariant_account.conservation_report.is_conserved
+    assert result.invariant_account.conservation_report.is_conserved()
     assert result.invariant_account.operation_identity_status == "not_applicable"
 
 
@@ -200,7 +200,7 @@ def test_same_moment_incompatible_pair_is_withheld_with_conserved_receipts() -> 
     ]
     result = order_ops(ops, _se_profile())
     assert result.ops == ()
-    assert result.dispositions.rejected_payloads == tuple(ops)
+    assert result.dispositions.rejected_payloads() == tuple(ops)
     assert {
         rejected.reason_code for rejected in result.dispositions.rejected_items
     } == {"se_same_moment_cross_act_incompatible_payload_withheld"}
@@ -391,7 +391,7 @@ def test_disagreeing_validated_claims_preserve_ambiguity_and_withhold() -> None:
     result = order_ops(ops, _se_profile(precedence_claims=claims))
 
     assert result.ops == ()
-    assert result.dispositions.rejected_payloads == tuple(ops)
+    assert result.dispositions.rejected_payloads() == tuple(ops)
     assert result.invariant_account.same_moment_conflict_status == "unresolved_blocking"
 
 
@@ -432,7 +432,7 @@ def test_prospective_rejection_cannot_manufacture_live_same_moment_conflict() ->
 
     assert result.ops == (live,)
     assert result.findings == ()
-    assert result.dispositions.rejected_payloads == (excluded,)
+    assert result.dispositions.rejected_payloads() == (excluded,)
     assert result.invariant_account.same_moment_conflict_status == "not_present"
 
 
@@ -495,7 +495,7 @@ def test_missing_operation_ids_are_withheld_with_distinct_occurrence_witnesses()
         == "missing_or_duplicate_op_ids"
     )
     assert [op.op_id for op in result.ops] == ["kept"]
-    assert result.dispositions.rejected_payloads == (ops[0], ops[1])
+    assert result.dispositions.rejected_payloads() == (ops[0], ops[1])
     assert {r.reason_code for r in result.dispositions.rejected_items} == {
         OPERATION_IDENTITY_AMBIGUOUS_RULE_ID
     }
@@ -565,11 +565,11 @@ def test_prospective_gate_must_return_conserved_typed_partition() -> None:
     )
 
     assert result.ops == (apply_now,)
-    assert result.dispositions.rejected_payloads == (reject,)
-    assert result.dispositions.pending_payloads == (pending,)
+    assert result.dispositions.rejected_payloads() == (reject,)
+    assert result.dispositions.pending_payloads() == (pending,)
     assert result.invariant_account is not None
     assert result.invariant_account.prospective_gate_status == "conserved"
-    assert result.invariant_account.conservation_report.is_conserved
+    assert result.invariant_account.conservation_report.is_conserved()
 
 
 def test_prospective_gate_cannot_silently_drop_an_operation() -> None:
@@ -763,7 +763,7 @@ def test_duplicate_renumber_source_target_is_withheld_with_conserved_receipts() 
     result = order_ops(ops, _se_profile(renumber_vacate=True))
 
     assert result.ops == ()
-    assert {op.op_id for op in result.dispositions.rejected_payloads} == {
+    assert {op.op_id for op in result.dispositions.rejected_payloads()} == {
         "first",
         "second",
     }
@@ -772,7 +772,7 @@ def test_duplicate_renumber_source_target_is_withheld_with_conserved_receipts() 
         "se_duplicate_renumber_target_ambiguous",
     ]
     assert all(finding.blocking for finding in result.findings)
-    assert result.invariant_account.conservation_report.is_conserved
+    assert result.invariant_account.conservation_report.is_conserved()
 
 
 def test_renumber_vacate_keeps_duplicate_labels_distinct_when_ordinals_prove_targets() -> None:
@@ -858,7 +858,7 @@ def test_duplicate_op_ids_without_conflict_withhold_every_occurrence_only() -> N
     result = order_ops(ops, _se_profile())
 
     assert [op.op_id for op in result.ops] == ["u"]
-    assert result.dispositions.rejected_payloads == (ops[0], ops[2])
+    assert result.dispositions.rejected_payloads() == (ops[0], ops[2])
     assert all(r.blocking for r in result.dispositions.rejected_items)
     findings = _identity_findings(result)
     # Neither finding is keyed by the ambiguous id; the occurrence witness and
@@ -888,7 +888,7 @@ def test_duplicate_op_ids_in_a_claimed_conflict_are_not_reordered() -> None:
     result = order_ops([replace_a, repeal_b], _se_profile(precedence_claims=(claim,)))
 
     assert result.ops == ()
-    assert result.dispositions.rejected_payloads == (replace_a, repeal_b)
+    assert result.dispositions.rejected_payloads() == (replace_a, repeal_b)
     assert {r.reason_code for r in result.dispositions.rejected_items} == {
         OPERATION_IDENTITY_AMBIGUOUS_RULE_ID
     }
@@ -948,7 +948,7 @@ def test_winner_op_id_naming_a_duplicate_withholds_the_whole_conflict() -> None:
     )
 
     assert result.ops == ()
-    assert set(map(id, result.dispositions.rejected_payloads)) == {
+    assert set(map(id, result.dispositions.rejected_payloads())) == {
         id(first_a), id(second_a), id(other_b)
     }
     findings = _identity_findings(result)
@@ -996,7 +996,7 @@ def test_conflict_partner_of_an_ambiguous_op_is_withheld_but_other_conflicts_res
 
     # The section-3 claim names act-a, so its op is the final write.
     assert [op.op_id for op in result.ops] == ["x-b", "x-a"]
-    assert set(map(id, result.dispositions.rejected_payloads)) == {
+    assert set(map(id, result.dispositions.rejected_payloads())) == {
         id(dup_in_conflict), id(partner), id(dup_elsewhere)
     }
     findings = _identity_findings(result)
@@ -1052,7 +1052,7 @@ def test_gate_rejected_duplicate_still_withholds_its_admitted_twin() -> None:
         "ambiguous_identity",
         "ambiguous_identity_not_admitted_by_prospective_gate",
     ]
-    assert result.invariant_account.conservation_report.is_conserved
+    assert result.invariant_account.conservation_report.is_conserved()
 
 
 def test_duplicate_id_renumber_cannot_leave_its_source_twin_unopposed() -> None:

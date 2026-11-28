@@ -51,7 +51,7 @@ def _source_accounts() -> tuple[
     staged = get_corpus_store().read_source_staged(FI_DRAFT_AMENDING_WORK_ID)
     assert staged is not None
     assert isinstance(staged.value, SourceReadProduced)
-    admission = staged.authority.source_admission
+    admission = staged.authority().source_admission
     assert admission is not None
     occurrence = build_fi_2000_1021_occurrence_scope(
         staged.value.data,
@@ -153,7 +153,7 @@ def test_real_source_builds_exact_four_row_review_account() -> None:
     assert account.account_root == account.recompute_account_root()
     assert account.occurrence_account_root == occurrence.occurrence_account_root
     assert account.cue_account_root == cue.cue_account_root
-    assert account.source_unit_id == occurrence.source_unit.source_unit_id
+    assert account.source_unit_id == occurrence.source_unit.source_unit_id()
     assert tuple(entry.surface for entry in account.entries) == (
         "3",
         "1995",

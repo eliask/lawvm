@@ -192,7 +192,6 @@ class OperationObservationCapture:
         if self.snapshot.receipt_paths != self.receipt_binding.effective_paths:
             raise ValueError("snapshot and receipt binding effective paths differ")
 
-    @property
     def qualified(self) -> bool:
         """Whether the independent checker qualified this captured attempt."""
 
@@ -256,7 +255,7 @@ def _receipt_binding(
         )
 
     producer_paths = _validated_paths(
-        receipt.declared_footprint,
+        receipt.declared_footprint(),
         field_name="receipt.declared_footprint",
     )
     receipt_op_id = receipt.op_id or None

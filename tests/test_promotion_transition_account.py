@@ -349,7 +349,7 @@ def _closed_operation_subject_record(member: ExecutionSubjectMember, claim: Cand
         member_ordinal=member.member_ordinal,
         member_leaf_hash=member.member_leaf_hash,
         candidate_claim_id=claim.candidate_claim_id,
-        candidate_id=claim.candidate_id,
+        candidate_id=claim.candidate_id(),
         op_id_trace="op:fi:1",
         resolver_binding_id=_RESOLVER_BINDING_ID,
     )
@@ -920,7 +920,7 @@ def test_closed_operation_subject_record_leaf_hash_deterministic_and_tamper_evid
         member_ordinal=1,
         member_leaf_hash=member.member_leaf_hash,
         candidate_claim_id=claim.candidate_claim_id,
-        candidate_id=claim.candidate_id,
+        candidate_id=claim.candidate_id(),
         op_id_trace="op:fi:1",
         resolver_binding_id=_RESOLVER_BINDING_ID,
     )
@@ -2314,7 +2314,7 @@ def _landed_frame(
     member = subject.members[member_ordinal]
     receipt = dc_replace(
         _receipt(),
-        op_id=member.operation_id,
+        op_id=member.operation_id(),
         replaced_paths=(path,),
     )
     audit = build_observed_write_audit(
@@ -2947,7 +2947,7 @@ def test_rc0_validation_distinguishes_rejected_and_unsupported() -> None:
                 transition_account_validation_module
                 .TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0
             ),
-            account=multi_member_checks.provisional_account_value,
+            account=multi_member_checks.provisional_account_value(),
             _core_checks=multi_member_checks,
             issues=(),
         )
@@ -3049,7 +3049,7 @@ def test_rc0_ordered_multi_member_profile_accepts_one_authorized_noop() -> None:
     assert result.validation_profile_id == profile_id
     assert result.account is not None
     assert result._core_checks is not None
-    assert result._core_checks.retained_authorized_noops == (no_op,)
+    assert result._core_checks.retained_authorized_noops() == (no_op,)
     assert len(result._core_checks._captured_content.write_receipts) == 1
 
 
@@ -3181,7 +3181,7 @@ def test_rc0_validation_constructor_rechecks_the_selected_profile() -> None:
                 transition_account_validation_module
                 .TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0
             ),
-            account=multi_checks.provisional_account_value,
+            account=multi_checks.provisional_account_value(),
             _core_checks=multi_checks,
             issues=(),
         )
@@ -3194,7 +3194,7 @@ def test_rc0_validation_constructor_rechecks_the_selected_profile() -> None:
             validation_profile_id=(
                 "lawvm.transition_account_validation.unregistered.rc0"
             ),
-            account=multi_checks.provisional_account_value,
+            account=multi_checks.provisional_account_value(),
             _core_checks=multi_checks,
             issues=(),
         )
@@ -3591,7 +3591,7 @@ def test_v2_preflight_structurally_joins_noop_but_direct_core_cannot_verify_it()
     )
 
     assert type(structural) is CoreTransitionAccountChecksPassed
-    assert structural.retained_authorized_noops == (noop,)
+    assert structural.retained_authorized_noops() == (noop,)
     mismatches = (
         (
             dc_replace(noop, member_ordinal=1),
@@ -3669,7 +3669,7 @@ def test_v2_preflight_structurally_joins_noop_but_direct_core_cannot_verify_it()
         TransitionAccountValidationResultRC0(
             validation_status=TransitionAccountValidationStatusRC0.VERIFIED,
             validation_profile_id=profile_id,
-            account=structural.provisional_account_value,
+            account=structural.provisional_account_value(),
             _core_checks=structural,
             issues=(),
         )
@@ -3934,7 +3934,7 @@ def test_v2_preflight_does_not_trust_substituted_operation_target() -> None:
     subject = _subject()
     evidence = _mutation_boundary_evidence(subject, before, after)
     substituted = LegalOperation(
-        op_id=subject.members[0].operation_id,
+        op_id=subject.members[0].operation_id(),
         sequence=0,
         action=StructuralAction.REPLACE,
         target=LegalAddress(path=(("section", "2"),)),
@@ -4279,7 +4279,7 @@ def test_v2_checked_content_is_detached_and_emits_rc_account_value(
     assert content.execution_subject is not captured_inputs[0].subject.subject
     assert content.execution_subject is not subject
     assert (
-        content.transition_context_root
+        content.transition_context_root()
         == captured_inputs[1].context.context_root
     )
     assert content.transition_context is not context
@@ -4289,10 +4289,10 @@ def test_v2_checked_content_is_detached_and_emits_rc_account_value(
     assert content.after_state is captured_inputs[1].after_state.snapshot
     assert content.after_state is not captured_inputs[0].after_state.snapshot
     assert content.after_state is not after
-    assert content.execution_subject_root == result.execution_subject_root
-    assert content.transition_context_root == result.transition_context_root
-    assert content.before_state_root == before.snapshot_root
-    assert content.after_state_root == after.snapshot_root
+    assert content.execution_subject_root() == result.execution_subject_root
+    assert content.transition_context_root() == result.transition_context_root
+    assert content.before_state_root() == before.snapshot_root
+    assert content.after_state_root() == after.snapshot_root
     assert len(content.closed_operation_subjects) == len(subject.members)
     assert len(content.resolver_bindings) == len(subject.members)
     assert len(content.write_receipts) == len(landed.frames)
@@ -4314,10 +4314,10 @@ def test_v2_checked_content_is_detached_and_emits_rc_account_value(
     assert value.recompute_root() == value.transition_account_root
     reconstructed_lanes = (
         transition_account_module._ReconstructedTransitionAccountLanesRC0(
-            execution_subject_root=content.execution_subject_root,
-            transition_context_root=content.transition_context_root,
-            before_state_root=content.before_state_root,
-            after_state_root=content.after_state_root,
+            execution_subject_root=content.execution_subject_root(),
+            transition_context_root=content.transition_context_root(),
+            before_state_root=content.before_state_root(),
+            after_state_root=content.after_state_root(),
             closed_operation_subjects=content.closed_operation_subjects,
             resolver_bindings=content.resolver_bindings,
             write_receipts=content.write_receipts,
@@ -4446,7 +4446,7 @@ def test_v2_checked_content_is_detached_and_emits_rc_account_value(
         ValueError,
         match="provisional account value disagrees",
     ):
-        _ = result.provisional_account_value
+        _ = result.provisional_account_value()
     object.__setattr__(
         content.account_value,
         "transition_account_root",
@@ -5044,7 +5044,7 @@ def test_v2_preflight_rejects_recomputed_landed_audit_violation() -> None:
     subject = _subject()
     before, after = _landed_states()
     member = subject.members[0]
-    receipt = dc_replace(_receipt(), op_id=member.operation_id)
+    receipt = dc_replace(_receipt(), op_id=member.operation_id())
     audit = build_observed_write_audit(
         before.to_ir_node(),
         after.to_ir_node(),
@@ -5679,7 +5679,7 @@ def test_v2_preflight_rejects_occurrence_member_binding_mismatch() -> None:
         member_leaf_hash=member.member_leaf_hash,
         candidate_claim_id=member.candidate_claim.candidate_claim_id,
         candidate_id="different-candidate",
-        op_id_trace=member.operation_id,
+        op_id_trace=member.operation_id(),
         resolver_binding_id=member.resolver_binding_id,
     )
     population = _occurrence_population(subject, accepted=(record,))
@@ -6355,7 +6355,7 @@ def test_v2_preflight_detects_population_change_between_complete_captures(
         member_leaf_hash=member.member_leaf_hash,
         candidate_claim_id=member.candidate_claim.candidate_claim_id,
         candidate_id="changed-between-captures",
-        op_id_trace=member.operation_id,
+        op_id_trace=member.operation_id(),
         resolver_binding_id=member.resolver_binding_id,
     )
     original_capture = transition_account_validation_module._capture_population
@@ -6523,14 +6523,14 @@ def test_both_claim_reconstruction_boundaries_detach_candidate_and_scope() -> No
     for reconstruct in (_validated_candidate_claim, _owned_claim):
         source = dc_replace(
             original,
-            candidate=dc_replace(original.candidate, effective_time_scope=dc_replace(original.effective_time_scope)),
+            candidate=dc_replace(original.candidate, effective_time_scope=dc_replace(original.effective_time_scope())),
         )
         owned = reconstruct(source, "test.claim")
         assert owned.candidate is not source.candidate
-        assert owned.effective_time_scope is not source.effective_time_scope
+        assert owned.effective_time_scope() is not source.effective_time_scope()
         expected = owned.to_canonical_dict()
         object.__setattr__(source.candidate, "branch_id", "foreign-external-branch")
-        object.__setattr__(source.effective_time_scope, "valid_from", "2099-01-01")
+        object.__setattr__(source.effective_time_scope(), "valid_from", "2099-01-01")
         assert owned.to_canonical_dict() == expected
 
 

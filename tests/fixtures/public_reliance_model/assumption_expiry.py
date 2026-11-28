@@ -334,7 +334,7 @@ def assess_assumption(
             f"unsupported live status {live_status!r}"
         )
     return AssumptionAssessment(
-        assumption_id=assumption.assumption_id,
+        assumption_id=assumption.assumption_id(),
         effect=assumption.effect,
         live_status=live_status,
         expiry_predicate=predicate,

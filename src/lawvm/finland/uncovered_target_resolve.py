@@ -271,7 +271,7 @@ def _family_base_repealed(ops: Iterable[_FamilyRepealOp], family_base_label: str
         return False
     return any(
         op.op_type == OpType.REPEAL
-        and op.target_selector.major_kind == "section"
+        and op.target_selector.major_kind() == "section"
         and len(op.target_selector.relative_path) == 1
         and op.target_selector.relative_path[0].kind == "section"
         and op.target_selector.relative_path[0].label

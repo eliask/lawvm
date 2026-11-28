@@ -376,7 +376,7 @@ def select_applicable_amendments(
     # Production consumer of the filter partition: the accepted lane drives the
     # replay plan; the rejected (out-of-scope) lane is surfaced on the result so
     # the exclusion is inspectable rather than silent.
-    applicable = partition.accepted
+    applicable = partition.accepted()
     ordered = sorted(
         applicable,
         key=lambda candidate: (
@@ -399,7 +399,7 @@ def select_applicable_amendments(
         cutoff_date=cutoff_date,
         oracle_version_amendment_id=oracle_version_amendment_id,
         residuals=residuals,
-        out_of_scope=partition.rejected,
+        out_of_scope=partition.rejected(),
     )
 
 

@@ -23,7 +23,7 @@ from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.semantic_types import StructuralAction, is_text_patch_replace
 from lawvm.core.xml_parse import parse_corpus_xml
-from lawvm.substrate.transition_graph_replay import ReplayBundle
+from lawvm.substrate.transition_graph_replay import ReplayBundle, ReplayMaterializationCache
 from lawvm.substrate.transition_graph_export_profile import TransitionGraphExportProfile
 
 def clear_uk_transition_graph_task_caches() -> None:
@@ -433,8 +433,15 @@ def _materialize_uk_core_text_history(
     return pit.statute
 
 
-def materialize_uk_transition_graph_tree(bundle: ReplayBundle, as_of: str) -> IRNode:
-    """Materialise the UK statute as of ``as_of`` by pure source replay."""
+def materialize_uk_transition_graph_tree(
+    bundle: ReplayBundle,
+    as_of: str,
+    _materialization_cache: ReplayMaterializationCache,
+) -> IRNode:
+    """Materialise the UK statute as of ``as_of`` by pure source replay.
+
+    UK replay keeps no rematerialization acceleration; the cache is unused.
+    """
     from lawvm.uk_legislation import uk_amendment_replay as uk_replay_module
 
     state = bundle.result

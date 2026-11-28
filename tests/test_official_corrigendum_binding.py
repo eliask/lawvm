@@ -18,9 +18,9 @@ def _official_vertical():
     account, policy, delta, _ = _correction_vertical_fixture()
     old_revision, new_revision = account.revisions
     event = OfficialCorrigendumEvent(
-        source_record_id=account.records[0].source_record_id,
-        old_source_unit_id=old_revision.revision_id,
-        new_source_unit_id=new_revision.revision_id,
+        source_record_id=account.records[0].source_record_id(),
+        old_source_unit_id=old_revision.revision_id(),
+        new_source_unit_id=new_revision.revision_id(),
         instrument_ref="FI-CORRIGENDUM-2026-01",
         correction_kind="text_fix",
         legal_effect=LegalEffect.RELATES_BACK,
@@ -28,10 +28,10 @@ def _official_vertical():
     record = account.corrections[0].from_existing(
         event,
         account_seq=4,
-        source_record_id=account.records[0].source_record_id,
-        from_manifestation_id=account.manifestations[0].manifestation_id,
-        to_manifestation_id=account.manifestations[1].manifestation_id,
-        delta_account_id=delta.delta_account_id,
+        source_record_id=account.records[0].source_record_id(),
+        from_manifestation_id=account.manifestations[0].manifestation_id(),
+        to_manifestation_id=account.manifestations[1].manifestation_id(),
+        delta_account_id=delta.delta_account_id(),
         source_evidence_refs=("se:witness:official",),
         effect_from="2025-01-01",
     )
@@ -55,10 +55,10 @@ def _official_vertical():
         ),
     )
     binding = OfficialCorrigendumBinding(
-        correction_event_id=event.correction_event_id,
-        delta_account_id=delta.delta_account_id,
-        source_account_head=official_account.account_head.source_ledger_head,
-        source_account_root=official_account.account_head.source_account_root,
+        correction_event_id=event.correction_event_id(),
+        delta_account_id=delta.delta_account_id(),
+        source_account_head=official_account.account_head().source_ledger_head,
+        source_account_root=official_account.account_head().source_account_root,
         policy_id=policy.policy_id,
         protocol_id=_PROTOCOL_ID,
         proposition="official instrument binds one exact old/new source revision population",
@@ -81,10 +81,10 @@ def test_official_corrigendum_binding_closes_exact_population_and_effect() -> No
     )
 
     assert assessment.verdict is OfficialCorrigendumBindingVerdict.QUALIFIED
-    assert assessment.qualified
-    assert assessment.old_revision_ids == (account.revisions[0].revision_id,)
-    assert assessment.new_revision_ids == (account.revisions[1].revision_id,)
-    assert assessment.affected_coordinate_ids == (account.coordinates[0].coordinate_id,)
+    assert assessment.qualified()
+    assert assessment.old_revision_ids == (account.revisions[0].revision_id(),)
+    assert assessment.new_revision_ids == (account.revisions[1].revision_id(),)
+    assert assessment.affected_coordinate_ids == (account.coordinates[0].coordinate_id(),)
     assert assessment.instrument_ref == "FI-CORRIGENDUM-2026-01"
     assert assessment.legal_effect == LegalEffect.RELATES_BACK.value
     assert assessment.effect_from == "2025-01-01"
@@ -108,7 +108,7 @@ def test_official_corrigendum_binding_retains_stale_account_and_policy_residuals
 
     codes = {item.code for item in assessment.residuals}
     assert assessment.verdict is OfficialCorrigendumBindingVerdict.BLOCKED
-    assert not assessment.qualified
+    assert not assessment.qualified()
     assert any("corrigendum_binding_account_head" in code.value for code in codes)
     assert any("corrigendum_binding_protocol" in code.value for code in codes)
 
@@ -117,8 +117,8 @@ def test_official_corrigendum_binding_does_not_accept_foreign_event_endpoints() 
     account, policy, event, record, binding = _official_vertical()
     foreign = OfficialCorrigendumEvent(
         source_record_id=event.source_record_id,
-        old_source_unit_id=account.revisions[0].revision_id,
-        new_source_unit_id=account.revisions[0].revision_id,
+        old_source_unit_id=account.revisions[0].revision_id(),
+        new_source_unit_id=account.revisions[0].revision_id(),
         instrument_ref=event.instrument_ref,
         correction_kind=event.correction_kind,
         legal_effect=event.legal_effect,
@@ -134,7 +134,7 @@ def test_official_corrigendum_binding_does_not_accept_foreign_event_endpoints() 
     )
 
     assert assessment.verdict is OfficialCorrigendumBindingVerdict.BLOCKED
-    assert assessment.old_revision_ids == (account.revisions[0].revision_id,)
+    assert assessment.old_revision_ids == (account.revisions[0].revision_id(),)
     assert any(
         item.code.value.endswith("binding_event_mismatch")
         for item in assessment.residuals

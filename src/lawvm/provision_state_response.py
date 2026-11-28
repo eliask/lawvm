@@ -1008,7 +1008,7 @@ def _fixed_term_overlay(
         subject_state=ValiditySubjectState.LIVE,
     )
     check = check_statute_validity_account(account)
-    if not check.valid:
+    if not check.valid():
         return FixedTermSeamOverlay(
             disposition=ValidityDisposition.UNRESOLVED,
             diagnostic_code=VALIDITY_ACCOUNT_INVALID,
@@ -3268,9 +3268,9 @@ def _expiry_block(
             # collides when two source rows share those fields; the UK lane
             # remains on its existing narrow owner until its own account cutover.
             block["governing_bound_id"] = (
-                overlay.validity_account.governing_row_id
+                overlay.validity_account.governing_row_id()
                 if overlay.validity_account is not None
-                else bound.bound_id
+                else bound.bound_id()
             )
             if bound.bound_kind != "stated_expiry":
                 # Non-default bound kinds (toistaiseksi outer cap, computed

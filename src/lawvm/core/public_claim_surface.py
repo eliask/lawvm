@@ -447,13 +447,11 @@ class PublicSchemaQualificationReport:
             leaf_hash(_SCHEMA_DOMAIN + ".qualification", self._body()),
         )
 
-    @property
     def qualified(self) -> bool:
         """True only after separate owner-accountable admission (not candidate)."""
 
         return self.status is PublicSchemaQualificationStatus.OWNER_RATIFIED
 
-    @property
     def schema_freeze(self) -> bool:
         """Boundary-local freeze bit; never a universal schema authority.
 
@@ -1249,7 +1247,6 @@ class PublicClaimImplication:
         object.__setattr__(self, "context_projection_root", context_root)
         object.__setattr__(self, "rule_id", rule_id)
 
-    @property
     def implication_root(self) -> str:
         return self.recompute_implication_root()
 
@@ -1353,7 +1350,6 @@ class PublicClaimImplicationRegistry:
         object.__setattr__(self, "rules", rules)
         object.__setattr__(self, "registry_root", self.recompute_registry_root())
 
-    @property
     def implications(self) -> tuple[PublicClaimImplication, ...]:
         """Compatibility spelling for callers that use the edge vocabulary."""
 
@@ -1432,7 +1428,7 @@ def validate_implication_rule_registry(
         return (
             PublicClaimSurfaceResidual(
                 code=SurfaceResidualCode.IMPLICATION_RULE_REGISTRY_MISSING,
-                subject=manifest.manifest_root,
+                subject=manifest.manifest_root(),
                 detail="positive implication checking requires a manifest-bound implication rule registry",
             ),
         )
@@ -1442,13 +1438,13 @@ def validate_implication_rule_registry(
         )
 
     residuals: list[PublicClaimSurfaceResidual] = []
-    if rule_registry.manifest_root != manifest.manifest_root:
+    if rule_registry.manifest_root != manifest.manifest_root():
         residuals.append(
             PublicClaimSurfaceResidual(
                 code=SurfaceResidualCode.IMPLICATION_RULE_REGISTRY_MISMATCH,
                 subject=rule_registry.manifest_root,
                 detail="implication rule registry is bound to a different declaration manifest",
-                references=(manifest.manifest_root, rule_registry.manifest_root),
+                references=(manifest.manifest_root(), rule_registry.manifest_root),
             )
         )
     recomputed_registry_root = rule_registry.recompute_registry_root()
@@ -1489,7 +1485,7 @@ def validate_implication_graph(
         raise PublicClaimSurfaceError(
             "implications must contain exact PublicClaimImplication carriers"
         )
-    claim_ids = set(manifest.claim_ids)
+    claim_ids = set(manifest.claim_ids())
     edges: dict[str, list[str]] = {}
     residuals: list[PublicClaimSurfaceResidual] = []
     for edge in implications:
@@ -1557,7 +1553,7 @@ def validate_implication_graph(
                         code=SurfaceResidualCode.IMPLICATION_RULE_UNREGISTERED,
                         subject=edge.rule_id,
                         detail="supplied implication edge is absent from the validated manifest-bound registry",
-                        references=(edge.implication_root,),
+                        references=(edge.implication_root(),),
                     )
                 )
             elif registered_rule.recompute_implication_root() != edge.recompute_implication_root():
@@ -1566,7 +1562,7 @@ def validate_implication_graph(
                         code=SurfaceResidualCode.IMPLICATION_RULE_REGISTRY_MISMATCH,
                         subject=edge.rule_id,
                         detail="supplied implication edge body differs from its registered rule body",
-                        references=(registered_rule.implication_root, edge.implication_root),
+                        references=(registered_rule.implication_root(), edge.implication_root()),
                     )
                 )
     return tuple(sorted({item.residual_id: item for item in residuals}.values(), key=lambda item: item.residual_id))
@@ -1701,7 +1697,7 @@ def bind_public_claim_evaluation(
                 detail="evaluation claim id is absent from the exact declaration manifest",
             )
         )
-    elif declared.claim_body_hash != evaluation.claim_body_hash:
+    elif declared.claim_body_hash() != evaluation.claim_body_hash:
         residuals.append(
             PublicClaimSurfaceResidual(
                 code=SurfaceResidualCode.CLAIM_BODY_MISMATCH,
@@ -1709,7 +1705,7 @@ def bind_public_claim_evaluation(
                 detail="evaluation claim body hash differs from the declared ClaimSpec",
             )
         )
-    if report.manifest_root != manifest.manifest_root or evaluation.manifest_root != manifest.manifest_root:
+    if report.manifest_root != manifest.manifest_root() or evaluation.manifest_root != manifest.manifest_root():
         residuals.append(
             PublicClaimSurfaceResidual(
                 code=SurfaceResidualCode.REPORT_MANIFEST_MISMATCH,
@@ -1763,7 +1759,7 @@ def bind_public_claim_evaluation(
         return None, tuple(residuals)
     return (
         PublicClaimBinding(
-            manifest_root=manifest.manifest_root,
+            manifest_root=manifest.manifest_root(),
             claim_id=evaluation.claim_id,
             claim_body_hash=evaluation.claim_body_hash,
             evaluation_id=evaluation.evaluation_id,
@@ -2047,7 +2043,7 @@ def check_implication_results(
                         code=SurfaceResidualCode.IMPLICATION_RULE_UNREGISTERED,
                         subject=edge.rule_id,
                         detail="positive implication rule id is absent from the validated manifest-bound registry",
-                        references=(edge.implication_root,),
+                        references=(edge.implication_root(),),
                     )
                 )
                 continue
@@ -2057,7 +2053,7 @@ def check_implication_results(
                         code=SurfaceResidualCode.IMPLICATION_RULE_REGISTRY_MISMATCH,
                         subject=edge.rule_id,
                         detail="positive implication edge body differs from its registered rule body",
-                        references=(registered_rule.implication_root, edge.implication_root),
+                        references=(registered_rule.implication_root(), edge.implication_root()),
                     )
                 )
                 continue

@@ -183,7 +183,6 @@ class AssumptionRegister:
             "finding_refs": list(self.finding_refs),
         }
 
-    @property
     def assumption_id(self) -> str:
         """Content id of the assumption — its ONLY hash (never enters a semantic hash)."""
         return leaf_hash(_DOMAIN_ASSUMPTION_REGISTER, self.to_canonical_dict())
@@ -200,5 +199,5 @@ def assumption_register_root(assumptions: Sequence[AssumptionRegister]) -> str:
     is declared once).
     """
     return set_root(
-        _DOMAIN_ASSUMPTION_REGISTER_ROOT, [a.assumption_id for a in assumptions]
+        _DOMAIN_ASSUMPTION_REGISTER_ROOT, [a.assumption_id() for a in assumptions]
     )

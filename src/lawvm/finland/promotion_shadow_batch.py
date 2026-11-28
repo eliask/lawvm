@@ -949,7 +949,7 @@ def _validate_bindings(
             family = reconcile_action_family(
                 binding.resolved_op,
                 presented_projection=member.closed_executable_operation,
-                presented_action_family=member.candidate_claim.action_family,
+                presented_action_family=member.candidate_claim.action_family(),
             )
         except (ActionReconciliationError, TypeError, ValueError) as error:
             return _rejected(

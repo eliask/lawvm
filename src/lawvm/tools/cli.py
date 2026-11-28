@@ -18815,7 +18815,7 @@ def _main_impl() -> None:
             else CheckMode.BROWSE
         )
         _verdict = check_pack(_pack, mode=_mode)
-        print(f"top_line_verdict: {_verdict.top_line_verdict.value}", flush=True)
+        print(f"top_line_verdict: {_verdict.top_line_verdict().value}", flush=True)
         print(f"integrity:        {_verdict.integrity.value}", flush=True)
         print(f"certification:    {_verdict.certification.value}", flush=True)
         _tot = _verdict.totality

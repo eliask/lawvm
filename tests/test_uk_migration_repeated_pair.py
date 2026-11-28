@@ -88,7 +88,7 @@ def test_return_trip_keeps_both_a_to_b_occurrences() -> None:
         _id("1", "2", "intr-ab-2@2022-03-01"),
     )
     ledger = IdentityLedger.from_events(events)
-    assert ledger.event_count == 3
+    assert ledger.event_count() == 3
     assert tuple(event.event_id for event in ledger.events) == tuple(event.event_id for event in events)
 
 
@@ -147,7 +147,7 @@ def test_date_alone_or_operation_id_alone_splits_the_pair() -> None:
         _id("1", "2", "intr-shared@2020-01-01"),
         _id("1", "2", "intr-shared@2024-01-01"),
     ]
-    assert IdentityLedger.from_events(by_date).event_count == 2
+    assert IdentityLedger.from_events(by_date).event_count() == 2
 
     by_operation = derive_uk_migration_events(
         (
@@ -171,4 +171,4 @@ def test_date_alone_or_operation_id_alone_splits_the_pair() -> None:
         _id("1", "2", "op-1@2020-01-01"),
         _id("1", "2", "op-2@2020-01-01"),
     ]
-    assert IdentityLedger.from_events(by_operation).event_count == 2
+    assert IdentityLedger.from_events(by_operation).event_count() == 2

@@ -662,7 +662,7 @@ class USTemporalOperationAdmission:
             raise TypeError(
                 "USTemporalOperationAdmission.conservation must be FilterConservationReport"
             )
-        if not self.conservation.is_conserved:
+        if not self.conservation.is_conserved():
             raise ValueError(
                 f"{US_TEMPORAL_FILTER_CONSERVATION_RULE_ID}: temporal operation lanes are not conserved"
             )

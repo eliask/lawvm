@@ -64,15 +64,15 @@ def _manifest(provenance: PackProvenance | None = None) -> PackManifest:
 def test_pack_id_is_root_of_roots() -> None:
     m = _manifest()
     expected = leaf_hash("pack_manifest", m._hashed_dict())
-    assert m.pack_id == expected
-    assert m.pack_id.startswith("sha256:")
+    assert m.pack_id() == expected
+    assert m.pack_id().startswith("sha256:")
 
 
 def test_pack_id_excludes_provenance() -> None:
     # A metadata-only republish (new commit + timestamp) must not move pack_id.
     base = _manifest(_provenance("commit-A", "2026-06-22T00:00:00Z"))
     republished = _manifest(_provenance("commit-B", "2026-06-23T09:00:00Z"))
-    assert base.pack_id == republished.pack_id
+    assert base.pack_id() == republished.pack_id()
 
 
 def test_pack_id_moves_with_a_root() -> None:
@@ -81,7 +81,7 @@ def test_pack_id_moves_with_a_root() -> None:
         base,
         roots={**dict(base.roots), "selection_index_root": "sha256:CHANGED"},
     )
-    assert base.pack_id != moved.pack_id
+    assert base.pack_id() != moved.pack_id()
 
 
 def test_hashed_dict_omits_provenance_and_pack_id() -> None:
@@ -94,7 +94,7 @@ def test_canonical_dict_keeps_provenance_visible() -> None:
     m = _manifest()
     body = m.to_canonical_dict()
     assert body["provenance"] == m.provenance.to_dict()
-    assert body["pack_id"] == m.pack_id
+    assert body["pack_id"] == m.pack_id()
     assert body["schema"] == "lawvm.pack_manifest.v1"
 
 
@@ -145,7 +145,7 @@ def test_pack_id_byte_stable_under_absent_reservations() -> None:
     }
     assert set(body) == pre_reservation_keys
     # pack_id over this body is the historical value (recompute independently).
-    assert m.pack_id == leaf_hash("pack_manifest", body)
+    assert m.pack_id() == leaf_hash("pack_manifest", body)
     # to_canonical_dict (the emitted row) also omits the absent reservations.
     emitted = m.to_canonical_dict()
     assert "corpus_totality_root" not in emitted
@@ -159,9 +159,9 @@ def test_pack_id_moves_when_reservation_is_set() -> None:
     with_totality = dataclasses.replace(base, corpus_totality_root="sha256:ct_root")
     with_sig = dataclasses.replace(base, signature_attestation_root="sha256:sig_root")
     with_sigs = dataclasses.replace(base, signatures=("sha256:att1",))
-    assert with_totality.pack_id != base.pack_id
-    assert with_sig.pack_id != base.pack_id
-    assert with_sigs.pack_id != base.pack_id
+    assert with_totality.pack_id() != base.pack_id()
+    assert with_sig.pack_id() != base.pack_id()
+    assert with_sigs.pack_id() != base.pack_id()
     # And they appear in the emitted body when set.
     assert with_totality.to_canonical_dict()["corpus_totality_root"] == "sha256:ct_root"
     assert with_sigs.to_canonical_dict()["signatures"] == ["sha256:att1"]

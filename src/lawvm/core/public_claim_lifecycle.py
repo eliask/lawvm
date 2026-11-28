@@ -402,11 +402,9 @@ class LifecycleStatusEntry:
         object.__setattr__(self, "reason_codes", reasons)
         object.__setattr__(self, "witness_roots", witnesses)
 
-    @property
     def result_id(self) -> str:
         return self.evaluation_id
 
-    @property
     def lifecycle_status(self) -> PublicClaimLifecycleStatus:
         return self.status
 
@@ -443,7 +441,6 @@ class PublicClaimLifecycleProjection:
     def replay_authorized(self) -> bool:
         return False
 
-    @property
     def status_entries(self) -> tuple[LifecycleStatusEntry, ...]:
         return self.statuses
 
@@ -521,7 +518,6 @@ class PublicClaimLifecycleQuery:
             ),
         )
 
-    @property
     def valid(self) -> bool:
         return not self.residuals
 
@@ -581,7 +577,6 @@ class PublicClaimLifecycleLedger:
     def replay_authorized(self) -> bool:
         return False
 
-    @property
     def status_head_root(self) -> str:
         return self.project().status_head_root
 
@@ -630,7 +625,6 @@ class PublicClaimLifecycleRebuild:
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
 
-    @property
     def valid(self) -> bool:
         return not self.residuals
 

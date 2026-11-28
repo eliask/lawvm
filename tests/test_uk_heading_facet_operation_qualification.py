@@ -96,7 +96,7 @@ def test_heading_facet_closure_and_production_observation_remain_blocked() -> No
     operation = _heading_operation()
     closure = close_operation(operation)
     closure_codes = {residual.code for residual in closure.residuals}
-    assert closure.is_blocked
+    assert closure.is_blocked()
     assert ClosureIssueCode.FACET_REPLAY_UNSUPPORTED in closure_codes
     assert ClosureIssueCode.SOURCE_ANCHOR_MISSING in closure_codes
     assert ClosureIssueCode.IDENTITY_UNRESOLVED in closure_codes
@@ -272,7 +272,7 @@ def test_real_heading_facet_occurrence_records_the_current_stop_evidence() -> No
             assert not [row for row in lowering_rejections if row.get("blocking")]
 
             closure = close_operation(operation)
-            assert closure.is_blocked
+            assert closure.is_blocked()
             assert ClosureIssueCode.FACET_REPLAY_UNSUPPORTED in {
                 residual.code for residual in closure.residuals
             }

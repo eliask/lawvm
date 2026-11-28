@@ -439,7 +439,7 @@ def _emit_apply_mutation_event_from_receipt(
             "receipt-derived mutation event requires exactly one of rop, op, "
             "or legal_operation identity"
         )
-    footprint = receipt.declared_footprint
+    footprint = receipt.declared_footprint()
     declared_allowances = tuple(
         DeclaredMutationAllowance(kind="recovery_path", paths=footprint, rule_id=rule_id)
         for rule_id in receipt.recovery_rule_ids

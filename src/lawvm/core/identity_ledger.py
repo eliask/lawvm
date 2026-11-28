@@ -182,7 +182,6 @@ class IdentityNotComputedReport:
     def recompute_root(self) -> str:
         return leaf_hash("lawvm.identity_not_computed_report.v1", self.to_canonical_dict())
 
-    @property
     def sealed(self) -> bool:
         """Whether the report commitment still matches its typed contents."""
 
@@ -224,7 +223,6 @@ class IdentityLedger:
     def from_events(cls, events: Iterable[MigrationEvent]) -> IdentityLedger:
         return cls(events=tuple(events))
 
-    @property
     def event_count(self) -> int:
         """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.events)
@@ -326,11 +324,10 @@ class IdentityLedger:
             occupancy_status=occupancy_status,
             residuals=(residual,),
             lineage_event_count=len(self.events),
-            lineage_residual_count=len(self.intrinsic_identity_residuals),
+            lineage_residual_count=len(self.intrinsic_identity_residuals()),
             evidence_refs=evidence_refs,
         )
 
-    @property
     def intrinsic_identity_residuals(self) -> tuple[IntrinsicIdentityResidual, ...]:
         """Expose the missing intrinsic binding without guessing one.
 

@@ -114,7 +114,7 @@ def prepare_uncovered_body_recovery(
         restructure_uncov_count = _restructure_uncovered_count(cov_report)
         total_units = len(cov_units)
         uncov_ratio = restructure_uncov_count / total_units if total_units > 0 else 0.0
-        if cov_report.uncovered_count > 0:
+        if cov_report.uncovered_count() > 0:
             operative_unit_count = sum(
                 1
                 for unit in cov_units
@@ -123,7 +123,7 @@ def prepare_uncovered_body_recovery(
             _replay_print(
                 f"  [{amendment_id}] Coverage: {operative_unit_count} units, "
                 f"{len(cov_claims)} claimed, "
-                f"{cov_report.uncovered_count} uncovered"
+                f"{cov_report.uncovered_count()} uncovered"
             )
 
         body_pairing = _prepare_body_pairing(
@@ -154,7 +154,7 @@ def prepare_uncovered_body_recovery(
     # empty carrier and avoid lexing/parsing the preamble on this dead lane.
     # Candidate-bearing preparations retain the incumbent context owner and
     # all of its findings/guards unchanged.
-    if cov_report.supplemental_candidates:
+    if cov_report.supplemental_candidates():
         context = source_model.build_uncovered_recovery_context(
             ops=ops,
             new_chapter_labels=request.new_chapter_labels,
@@ -260,7 +260,7 @@ def _emit_coverage_analysis_findings(
                 evidence=rejected.evidence,
             )
         )
-    for gap in cov_report.obligations:
+    for gap in cov_report.obligations():
         findings_out.append(
             _coverage_unresolved_gap_finding(
                 CoverageUnresolvedGapFindingRequest(
@@ -342,7 +342,7 @@ def _restructure_uncovered_count(cov_report: CoverageReport) -> int:
         and gap.unit.kind == "chapter"
         and gap.disposition == "covered_by_broad_scope"
     )
-    return cov_report.uncovered_count + container_chapter_gaps
+    return cov_report.uncovered_count() + container_chapter_gaps
 
 
 def _prepare_restructure_plan(

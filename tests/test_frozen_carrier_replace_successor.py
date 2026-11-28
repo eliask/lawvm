@@ -4,7 +4,7 @@ Evidence only. Does not authorize replay.
 """
 
 from functools import cache
-import json
+import hashlib
 import sys
 from dataclasses import dataclass, replace
 from operator import attrgetter
@@ -302,10 +302,12 @@ from scripts.inventory_frozen_carrier_successors import (  # noqa: E402
     ClassRecord,
     ReplaceSafeRegister,
     apply_disposition_overrides,
-    disposition_debt_keys,
     load_replace_safe_register,
+    load_shape_debt_bank,
     scan_source_text,
     scan_with_register,
+    shape_debt_delta,
+    shape_debt_keys,
     validate_replace_safe_register,
 )
 from lawvm.core.effect_lifecycle import (
@@ -350,8 +352,13 @@ pytestmark = pytest.mark.xdist_group("test_frozen_carrier_replace_successor")
 
 _UNIT_ID = canonical_text_hash("synthetic-unit-id")
 _REGISTER_PATH = _REPO_ROOT / "tests/data/frozen_carrier_replace_safe_register.json"
-_DEBT_BASELINE_PATH = (
-    _REPO_ROOT / "tests/data/frozen_carrier_successor_disposition_debt_baseline.json"
+_SHAPE_DEBT_BANK_PATH = _REPO_ROOT / "tests/data/frozen_carrier_shape_debt_bank.json"
+# Frozen reconstruction overrides (PY-124 / D5): the replace-safe register key
+# set may only shrink. Removing keys lowers the count and changes the digest;
+# adding a key fails. Digest = sha256 of the sorted keys joined by newlines.
+_REPLACE_SAFE_REGISTER_FROZEN_COUNT = 382
+_REPLACE_SAFE_REGISTER_FROZEN_DIGEST = (
+    "84bfa848d4476f969303a80f4c4fd236786622d2202616d494c5619b8daa345f"
 )
 
 @cache
@@ -359,13 +366,6 @@ def _scan_with_register_once() -> tuple[list[ClassRecord], dict[str, Any], Repla
     """Run the full-tree inventory once per test session."""
     return scan_with_register()
 
-
-@cache
-def _successor_census_totals() -> dict[str, Any]:
-    """Run the full-tree successor-patch census once per test session."""
-    from scripts.inventory_successor_patch_census import build_census_payload
-
-    return build_census_payload()["totals"]
 
 
 
@@ -1179,16 +1179,44 @@ def test_promoted_substrate_scope_predicate_replace_patches_and_rejects_invalid(
         replace(base, scope_status="bogus")
 
 
-def _load_debt_baseline() -> dict[str, object]:
-    assert _DEBT_BASELINE_PATH.exists(), (
-        "Missing frozen-carrier disposition debt baseline. Generate with "
-        "`uv run python scripts/inventory_frozen_carrier_successors.py "
-        "--update-debt-baseline`."
-    )
-    return json.loads(_DEBT_BASELINE_PATH.read_text(encoding="utf-8"))
+def _replace_safe_freeze_violation(keys: tuple[str, ...]) -> str | None:
+    digest = hashlib.sha256("\n".join(sorted(keys)).encode("utf-8")).hexdigest()
+    if len(keys) > _REPLACE_SAFE_REGISTER_FROZEN_COUNT:
+        return (
+            f"replace-safe register grew to {len(keys)} keys "
+            f"(frozen at {_REPLACE_SAFE_REGISTER_FROZEN_COUNT}); reconstruction "
+            "overrides are frozen — no new REPLACE_SAFE entries"
+        )
+    if len(keys) < _REPLACE_SAFE_REGISTER_FROZEN_COUNT:
+        return (
+            f"replace-safe register shrank to {len(keys)} keys; lower "
+            "_REPLACE_SAFE_REGISTER_FROZEN_COUNT and set "
+            f"_REPLACE_SAFE_REGISTER_FROZEN_DIGEST = {digest!r}"
+        )
+    if digest != _REPLACE_SAFE_REGISTER_FROZEN_DIGEST:
+        return (
+            "replace-safe register key set changed at constant size (a key was "
+            "swapped in); reconstruction overrides are frozen"
+        )
+    return None
 
 
 class TestFrozenCarrierReplaceSafeRegister:
+    def test_register_key_set_is_frozen(self) -> None:
+        register = load_replace_safe_register(_REGISTER_PATH)
+        assert _replace_safe_freeze_violation(register.replace_safe) is None
+
+    def test_new_replace_safe_override_fails_the_freeze(self) -> None:
+        keys = load_replace_safe_register(_REGISTER_PATH).replace_safe
+        grown = _replace_safe_freeze_violation(keys + ("lawvm.core.synthetic:NewCarrier",))
+        assert grown is not None and "grew" in grown
+        swapped = _replace_safe_freeze_violation(
+            keys[1:] + ("lawvm.core.synthetic:NewCarrier",)
+        )
+        assert swapped is not None and "swapped" in swapped
+        shrunk = _replace_safe_freeze_violation(keys[1:])
+        assert shrunk is not None and "lower" in shrunk
+
     def test_register_schema_and_override_values(self) -> None:
         register = load_replace_safe_register(_REGISTER_PATH)
         assert register.replace_safe
@@ -1286,67 +1314,84 @@ class TestCustomNewForbiddenShapeLiveness:
         assert record.disposition != "REPLACE_SAFE"
 
 
-class TestFrozenCarrierDispositionDebtRatchet:
-    def test_reviewed_debt_additions_carry_an_explicit_factory_reason(self) -> None:
-        """Newly banked debt is named and explains why replace cannot rebuild it."""
-        records, _summary, _register = _scan_with_register_once()
-        by_key = {record.key: record for record in records}
-        baseline = _load_debt_baseline()
-        raw_review = baseline.get("reviewed_debt_additions")
-        assert isinstance(raw_review, dict)
-        reviewed = cast(dict[str, object], raw_review)
-        required_reason_fragments = {
-            "lawvm.core.policy_bundle_check.__init__:PolicyBundle": (
-                "init=True",
-                "dataclasses.replace",
-            ),
-            "lawvm.core.section_evidence_context:SectionEvidenceContext": (
-                "object.__setattr__",
-                "dataclasses.replace",
-            ),
-            "lawvm.core.timeline_results:VerifiedParentReceivingSubject": (
-                "frozen original",
-                "exact parent attempt custody",
-                "materialize_verified_parent_pit_ex",
-            ),
-        }
-        assert set(reviewed) == set(required_reason_fragments)
-        debt_keys = baseline.get("debt_keys")
-        assert isinstance(debt_keys, list)
-        for key, entry in reviewed.items():
-            assert key in by_key
-            assert key in debt_keys
-            assert by_key[key].disposition == "FACTORY_ONLY"
-            assert isinstance(entry, dict)
-            detail = cast(dict[str, object], entry)
-            assert detail["effective_disposition"] == "FACTORY_ONLY"
-            reason = detail["reason"]
-            assert isinstance(reason, str)
-            for fragment in required_reason_fragments[key]:
-                assert fragment in reason
+_SEALED_CARRIER_SOURCE = (
+    "from dataclasses import dataclass, field\n"
+    "@dataclass(frozen=True)\n"
+    "class Sealed:\n"
+    "    x: int\n"
+    "    _seal: object = field(default=None, compare=False)\n"
+)
 
-    def test_debt_keys_only_shrink(self) -> None:
-        """Current non-REPLACE_SAFE keys must be ⊆ baseline (paid-down shrink OK)."""
+
+class TestFrozenCarrierShapeDebtBank:
+    """compare=False private seals and custom __init__ are shrink-only debt."""
+
+    def test_shape_debt_only_shrinks(self) -> None:
         records, _summary, _register = _scan_with_register_once()
-        current = set(disposition_debt_keys(records))
-        baseline = _load_debt_baseline()
-        allowed_raw = baseline["debt_keys"]
-        assert isinstance(allowed_raw, list)
-        allowed = {str(key) for key in allowed_raw}
-        new_debt = sorted(current - allowed)
-        if new_debt:
-            sample = "\n".join(f"  - {key}" for key in new_debt[:20])
-            extra = ""
-            if len(new_debt) > 20:
-                extra = f"\n  ... and {len(new_debt) - 20} more"
-            pytest.fail(
-                "New frozen-carrier disposition debt keys "
-                f"({len(new_debt)} not in baseline):\n{sample}{extra}\n\n"
-                "Qualify/fix the carrier, or regenerate the baseline only after "
-                "review via "
-                "`uv run python scripts/inventory_frozen_carrier_successors.py "
-                "--update-debt-baseline`."
+        unbanked, stale = shape_debt_delta(
+            shape_debt_keys(records), load_shape_debt_bank(_SHAPE_DEBT_BANK_PATH)
+        )
+        assert unbanked == [], (
+            "New frozen-carrier shape debt (compare=False private seal or custom "
+            "__init__). Use an exact constructor or named factory instead:\n  "
+            + "\n  ".join(unbanked)
+        )
+        assert stale == [], (
+            "Paid-down shape debt is still banked; shrink with "
+            "`uv run python scripts/inventory_frozen_carrier_successors.py "
+            "--update-shape-debt-bank`:\n  " + "\n  ".join(stale)
+        )
+
+    def test_new_compare_false_seal_fails(self) -> None:
+        records = scan_source_text(
+            rel_path="src/lawvm/core/synthetic_seal.py", text=_SEALED_CARRIER_SOURCE
+        )
+        current = shape_debt_keys(records)
+        assert len(current) == 1
+        assert current[0].startswith(
+            "lawvm.core.synthetic_seal:Sealed:compare_false_private_seal:ast="
+        )
+        unbanked, stale = shape_debt_delta(current, ())
+        assert unbanked == current and stale == []
+
+    def test_added_seal_field_on_banked_class_fails(self) -> None:
+        banked = shape_debt_keys(
+            scan_source_text(
+                rel_path="src/lawvm/core/synthetic_seal.py", text=_SEALED_CARRIER_SOURCE
             )
+        )
+        grown = shape_debt_keys(
+            scan_source_text(
+                rel_path="src/lawvm/core/synthetic_seal.py",
+                text=_SEALED_CARRIER_SOURCE
+                + "    _token: object = field(default=None, compare=False)\n",
+            )
+        )
+        unbanked, stale = shape_debt_delta(grown, banked)
+        assert unbanked == grown and stale == banked
+
+    def test_custom_init_is_shape_debt_and_public_compare_false_is_not(self) -> None:
+        records = scan_source_text(
+            rel_path="src/lawvm/core/synthetic_shape.py",
+            text=(
+                "from dataclasses import dataclass, field\n"
+                "@dataclass(frozen=True)\n"
+                "class WithInit:\n"
+                "    x: int\n"
+                "    def __init__(self, x: int) -> None:\n"
+                "        object.__setattr__(self, 'x', x)\n"
+                "@dataclass(frozen=True)\n"
+                "class PublicNote:\n"
+                "    x: int\n"
+                "    note: str = field(default='', compare=False)\n"
+            ),
+        )
+        assert [r.shape_debt for r in records] == [("custom_init",), ()]
+
+    def test_removed_banked_shape_requires_shrink(self) -> None:
+        banked = ("lawvm.core.gone:Sealed:compare_false_private_seal:ast=0000000000000000",)
+        unbanked, stale = shape_debt_delta([], banked)
+        assert unbanked == [] and stale == list(banked)
 
 
 class TestFrozenCarrierOverrideLiveness:
@@ -1388,7 +1433,6 @@ class TestFrozenCarrierOverrideLiveness:
         assert effective[0].disposition == "REPLACE_SAFE"
         assert effective[0].override_applied is True
         assert summary["overrides_applied"] == ["synthetic.module:NormalizationCarrier"]
-        assert disposition_debt_keys(effective) == []
 
 
 class TestNamedSuccessorCheapWithFields:
@@ -1489,10 +1533,6 @@ class TestNamedSuccessorCheapWithFields:
         assert not hasattr(type(base), "with_fields")
         with pytest.raises(AttributeError):
             attrgetter("with_fields")(base)(detail="still failed")
-
-    def test_inventory_sees_with_fields_on_paid_carriers(self) -> None:
-        totals = _successor_census_totals()
-        assert totals["with_fields_defs"] == 0
 
 
 class TestNamedSuccessorBatch2WithFields:
@@ -2235,9 +2275,9 @@ class TestNamedSuccessorBatch5WithFields:
         )
         selected = CNFSelectedState(
             context=context,
-            context_root=context.context_root,
+            context_root=context.context_root(),
             profile_id=profile.profile_id,
-            profile_root=profile.profile_root,
+            profile_root=profile.profile_root(),
             legal_state_root=leaf_hash("test.named.b5", {"state": "typed"}),
             units=(unit,),
         )
@@ -2442,10 +2482,6 @@ class TestNamedSuccessorBatch5WithFields:
         assert not hasattr(type(base), "with_fields")
         with pytest.raises(AttributeError):
             attrgetter("with_fields")(base)(reason_code="reviewed")
-
-    def test_inventory_sees_with_fields_on_batch5_paid_carriers(self) -> None:
-        totals = _successor_census_totals()
-        assert totals["with_fields_defs"] == 0
 
 
 _BATCH6_BANKED_NAMED_KEYS: tuple[str, ...] = (

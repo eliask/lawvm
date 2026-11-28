@@ -497,8 +497,8 @@ def _as_path(path: Sequence[PathStep]) -> Path:
 
 
 @lru_cache(maxsize=65536)
-def _normalize_path(path: Path) -> _NormalizedPath:
-    return tuple((_kind_str(kind), _norm(label)) for kind, label in path)
+def _normalize_path(path: tuple[tuple[str, str], ...]) -> _NormalizedPath:
+    return tuple((kind, _norm(label)) for kind, label in path)
 
 
 class AmbiguousLookupError(ValueError):
@@ -722,7 +722,7 @@ def _bind_walk(
     """
     if not path:
         return ()
-    normalized = _normalize_path(path)
+    normalized = _normalize_path(tuple((_kind_str(kind), label) for kind, label in path))
     wanted_ordinals = ordinals if ordinals is not None else {}
     last = len(path) - 1
 
@@ -1992,12 +1992,12 @@ def structural_stage_result(tree: IRNode, receipt: WriteReceipt) -> StructuralSt
         findings; the core op surface emits none).
       * ``authority`` = neutral (the firewall; authorization is attached later).
     """
-    footprint = receipt.declared_footprint
+    footprint = receipt.declared_footprint()
     declared = len(footprint)
     residuals: tuple[Residual, ...] = ()
     violation = 0
     total = declared
-    if not receipt.divergence_explained:
+    if not receipt.divergence_explained():
         residuals = (
             Residual(
                 kind="unowned_violation",
@@ -2609,18 +2609,17 @@ class TreeInvariantViolation:
     container_kind: str | None = None
     container_label: str | None = None
 
-    @property
     def path_text(self) -> str:
         return format_invariant_path(self.path)
 
     @property
     def message(self) -> str:
         if self.kind == "duplicate_label":
-            return f"{self.path_text}: duplicate {self.child_kind}:{self.label} ({self.count} times)"
+            return f"{self.path_text()}: duplicate {self.child_kind}:{self.label} ({self.count} times)"
         if self.kind == "normalized_duplicate_label":
-            return f"{self.path_text}: normalized-duplicate {self.child_kind}:{self.normalized_label}"
+            return f"{self.path_text()}: normalized-duplicate {self.child_kind}:{self.normalized_label}"
         if self.kind == "sort_order":
-            return f"{self.path_text}: {self.child_kind} out of order: {self.previous_label} > {self.next_label}"
+            return f"{self.path_text()}: {self.child_kind} out of order: {self.previous_label} > {self.next_label}"
         if self.kind == "mixed_hierarchy_child":
             container = self.container_kind or "container"
             if self.container_label:
@@ -2628,14 +2627,14 @@ class TreeInvariantViolation:
             child = self.child_kind or "child"
             if self.label:
                 child = f"{child}:{self.label}"
-            return f"{self.path_text}: direct {child} alongside {container}"
-        return f"{self.path_text}: unexpected {self.child_kind} inside {self.parent_kind}"
+            return f"{self.path_text()}: direct {child} alongside {container}"
+        return f"{self.path_text()}: unexpected {self.child_kind} inside {self.parent_kind}"
 
     def to_dict(self) -> dict[str, WireValue]:
         """Return a stable machine-readable projection for audit metadata."""
         return {
             "kind": self.kind,
-            "path": self.path_text,
+            "path": self.path_text(),
             "message": self.message,
             "parent_kind": self.parent_kind,
             "child_kind": self.child_kind,

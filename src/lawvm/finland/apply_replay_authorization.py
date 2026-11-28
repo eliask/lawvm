@@ -269,7 +269,7 @@ def _receipt_boundary_authorized(receipt: "WriteReceipt") -> bool:
     # constructed receipts (``divergence_kind is None`` — defense in depth).
     if receipt.divergence_kind is DivergenceKind.PREFIX_OF_LANDED:
         return True
-    if receipt.divergence_explained:
+    if receipt.divergence_explained():
         return True
     # Legacy reach-back (defense in depth): reconstruct the prefix relation
     # when the typed witness was not set at construction. The bound/landed

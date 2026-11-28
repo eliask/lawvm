@@ -1,5 +1,5 @@
 {
-  "_doc": "Shrink-only banked capability-gate sites for PY-223 dunder, PY-803 doc anti-patterns (hard-zero kinds must stay empty), PY-803 day-two load-bearing doc section presence on the closed allowlist, and PY-703 parser recovery inventory. Target state is hard-zero bankable debt (empty banked_sites). Regenerate with `uv run python scripts/inventory_python_capability_gates.py --update-baseline`. Does not authorize replay or prove full boundary audit completeness.",
+  "_doc": "Shrink-only banked capability-gate sites for PY-223 dunder, PY-803 doc anti-patterns (hard-zero kinds must stay empty), PY-803 day-two load-bearing doc section presence on the closed allowlist, and PY-703 parser recovery inventory. Target state is hard-zero bankable debt (empty banked_sites). Regenerate with `uv run python -m scripts.inventory_python_capability_gates --update-baseline`. Does not authorize replay or prove full boundary audit completeness.",
   "banked_sites": [],
   "gate_kind_counts": {
     "doc": {},

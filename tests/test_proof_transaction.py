@@ -56,7 +56,7 @@ def test_replace_workspace_handles_exact_unique_target_and_checker() -> None:
 
     report.require_valid()
     assert frozen.after_snapshot.root.children[0] is before_root.children[0]
-    assert frozen.after_snapshot.lookup(target).entry.node.text == "changed"
+    assert frozen.after_snapshot.lookup(target).entry().node.text == "changed"
     assert report.independent_frontier is not None
 
 
@@ -64,7 +64,7 @@ def test_replace_fields_preserves_shape_and_child_identity() -> None:
     before_root = _root()
     before = IndexedTreeSnapshot.build(before_root)
     target = LegalAddress(path=(("chapter", "1"), ("section", "2")), ordinals=((1, 2),))
-    old = before.lookup(target).entry.node
+    old = before.lookup(target).entry().node
     content = IRNode(
         kind=old.kind,
         label=old.label,
@@ -78,7 +78,7 @@ def test_replace_fields_preserves_shape_and_child_identity() -> None:
     frozen = workspace.freeze()
 
     check_frozen_tree_transaction(frozen).require_valid()
-    changed = frozen.after_snapshot.lookup(target).entry.node
+    changed = frozen.after_snapshot.lookup(target).entry().node
     assert changed.text == "field-only"
     assert changed.attrs["marker"] == "changed"
     assert changed.kind is old.kind
@@ -101,7 +101,7 @@ def test_replace_fields_checker_rejects_topology_change() -> None:
     workspace.apply(ReplaceNodeFieldsEdit(target=target, content=content))
     report = check_frozen_tree_transaction(workspace.freeze())
 
-    assert not report.valid
+    assert not report.valid()
     assert any("topology" in reason for reason in report.reasons)
 
 
@@ -133,7 +133,7 @@ def test_same_kind_label_checker_rejects_identity_drift() -> None:
     workspace.apply(ReplaceSameKindLabelEdit(target=target, content=content))
     report = check_frozen_tree_transaction(workspace.freeze())
 
-    assert not report.valid
+    assert not report.valid()
     assert any("label" in reason for reason in report.reasons)
 
 
@@ -163,8 +163,8 @@ def test_relabel_requires_and_proves_same_parent_migration() -> None:
     report.require_valid()
     assert frozen.after_snapshot.lookup(target).status == "missing"
     assert frozen.after_snapshot.lookup(destination).status == "unique"
-    relabeled = frozen.after_snapshot.lookup(destination).entry.node
-    original = before.lookup(target).entry.node
+    relabeled = frozen.after_snapshot.lookup(destination).entry().node
+    original = before.lookup(target).entry().node
     assert relabeled.text == original.text
     assert relabeled.attrs == original.attrs
     assert all(
@@ -220,7 +220,7 @@ def test_move_workspace_preserves_subtree_and_requires_migration_event() -> None
         source_statute="synthetic",
     )
 
-    moved_node = before.lookup(target).entry.node
+    moved_node = before.lookup(target).entry().node
     workspace = TreeTransactionWorkspace(before)
     workspace.apply(
         MoveTreeEdit(
@@ -236,7 +236,7 @@ def test_move_workspace_preserves_subtree_and_requires_migration_event() -> None
     report.require_valid()
     assert frozen.after_snapshot.lookup(target).status == "missing"
     assert frozen.after_snapshot.lookup(destination).status == "unique"
-    assert frozen.after_snapshot.lookup(destination).entry.node is moved_node
+    assert frozen.after_snapshot.lookup(destination).entry().node is moved_node
     assert [child.label for child in frozen.after_snapshot.root.children] == ["1"]
     assert [
         child.label
@@ -280,7 +280,7 @@ def test_move_checker_rejects_destination_collision() -> None:
     )
     report = check_frozen_tree_transaction(workspace.freeze())
 
-    assert not report.valid
+    assert not report.valid()
     assert any("occupied" in reason or "uniquely" in reason for reason in report.reasons)
 
 
@@ -357,7 +357,7 @@ def test_no_collision_insert_checker_rejects_occupied_kind_label_key() -> None:
     )
     report = check_frozen_tree_transaction(workspace.freeze())
 
-    assert not report.valid
+    assert not report.valid()
     assert any("occupied" in reason for reason in report.reasons)
 
 
@@ -380,7 +380,7 @@ def test_duplicate_target_requires_ordinal_and_preserves_sibling_identity() -> N
     )
     frozen = workspace.freeze()
     check_frozen_tree_transaction(frozen).require_valid()
-    chapter = frozen.after_snapshot.lookup(LegalAddress(path=(("chapter", "1"),))).entry
+    chapter = frozen.after_snapshot.lookup(LegalAddress(path=(("chapter", "1"),))).entry()
     assert chapter.node.children[0].text == "first"
     assert chapter.node.children[1].text == "second-new"
 
@@ -397,7 +397,7 @@ def test_remove_and_insert_have_exact_child_vector_proofs() -> None:
     remove_workspace.apply(RemoveTreeEdit(target=second))
     removed = remove_workspace.freeze()
     check_frozen_tree_transaction(removed).require_valid()
-    assert len(removed.after_snapshot.lookup(chapter).entry.node.children) == 2
+    assert len(removed.after_snapshot.lookup(chapter).entry().node.children) == 2
 
     insert_workspace = TreeTransactionWorkspace(before)
     insert_workspace.apply(
@@ -409,7 +409,7 @@ def test_remove_and_insert_have_exact_child_vector_proofs() -> None:
     )
     inserted = insert_workspace.freeze()
     check_frozen_tree_transaction(inserted).require_valid()
-    children = inserted.after_snapshot.lookup(chapter).entry.node.children
+    children = inserted.after_snapshot.lookup(chapter).entry().node.children
     assert [child.label for child in children] == ["2", "2a", "2", "3"]
 
 
@@ -449,7 +449,7 @@ def test_checker_rejects_a_lying_candidate_frontier() -> None:
 
     report = check_frozen_tree_transaction(forged)
 
-    assert not report.valid
+    assert not report.valid()
     assert any("candidate frontier" in reason for reason in report.reasons)
 
 
@@ -482,5 +482,5 @@ def test_checker_rejects_unrelated_change_outside_declared_boundary() -> None:
 
     report = check_frozen_tree_transaction(forged)
 
-    assert not report.valid
+    assert not report.valid()
     assert any("mutation boundary" in reason for reason in report.reasons)

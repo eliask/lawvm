@@ -169,7 +169,7 @@ def test_no_gate_passes_on_identical_set():
     base = load_no_baseline()
     result = residual_set_diff_gate(base, dict(base))
     assert result.verdict == "PASS"
-    assert result.failed is False
+    assert result.failed() is False
 
 
 def test_no_new_billable_fails():
@@ -190,7 +190,7 @@ def test_no_typed_move_warns():
         current = {**base, "no/lov/9999-99-99-9": {fam: 1}}
         result = residual_set_diff_gate(current, base)
         assert result.verdict == "WARN", fam
-        assert result.failed is False
+        assert result.failed() is False
 
 
 def test_no_baseline_round_trips(tmp_path):
@@ -266,4 +266,4 @@ def test_no_synthetic_injection_fails_red_over_real_corpus():
     poisoned = {**live, "no/lov/9999-99-99-9": {"replay_bug": 1}}
     result = residual_set_diff_gate(poisoned, load_no_baseline())
     assert result.verdict == "FAIL"
-    assert result.failed is True
+    assert result.failed() is True

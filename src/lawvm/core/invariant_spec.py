@@ -174,12 +174,10 @@ class InvariantSpec:
                     f"InvariantSpec {self.id!r} {token_name} must be a non-empty token"
                 )
 
-    @property
     def is_allowed(self) -> bool:
         """True iff the invariant terminates in an ALLOWED bucket (a live path)."""
         return self.bucket in ALLOWED_BUCKETS
 
-    @property
     def is_forbidden(self) -> bool:
         """True iff the invariant sits in the FORBIDDEN ``implicit_convention`` bucket."""
         return self.bucket == FORBIDDEN_BUCKET
@@ -202,7 +200,6 @@ class InvariantSpec:
             "audit_registry_ref": nfc(self.audit_registry_ref),
         }
 
-    @property
     def invariant_body_hash(self) -> str:
         return leaf_hash(_DOMAIN_INVARIANT_SPEC, self.to_canonical_dict())
 
@@ -213,7 +210,7 @@ class InvariantSet:
 
     Carries the ``(spec_version, claim_surface_version)`` pair (Pro §12):
     completeness is relative to a DECLARED claim surface at a version. The
-    :attr:`invariant_set_root` is a ``MapRoot`` over ``{invariant_id: body_hash}``
+    :meth:`invariant_set_root` is a ``MapRoot`` over ``{invariant_id: body_hash}``
     so adding/dropping/editing any invariant changes the root.
     """
 
@@ -248,16 +245,14 @@ class InvariantSet:
         """The invariants citing ``claim_id`` (the gate's per-claim join)."""
         return tuple(inv for inv in self.invariants if inv.claim_id == claim_id)
 
-    @property
     def forbidden(self) -> tuple[InvariantSpec, ...]:
         """The invariants in the FORBIDDEN ``implicit_convention`` bucket (must be empty)."""
-        return tuple(inv for inv in self.invariants if inv.is_forbidden)
+        return tuple(inv for inv in self.invariants if inv.is_forbidden())
 
-    @property
     def invariant_set_root(self) -> str:
         return map_root(
             _DOMAIN_INVARIANT_SET_ROOT,
-            {inv.id: inv.invariant_body_hash for inv in self.invariants},
+            {inv.id: inv.invariant_body_hash() for inv in self.invariants},
         )
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
@@ -265,11 +260,10 @@ class InvariantSet:
             "schema": _SCHEMA_INVARIANT_SET,
             "spec_version": self.spec_version,
             "claim_surface_version": self.claim_surface_version,
-            "invariant_set_root": self.invariant_set_root,
+            "invariant_set_root": self.invariant_set_root(),
             "invariants": [inv.to_canonical_dict() for inv in self.invariants],
         }
 
-    @property
     def invariant_count(self) -> int:
         """Named population size; prefer this over protocol ``len(self)``."""
         return len(self.invariants)

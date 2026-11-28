@@ -65,9 +65,9 @@ def _selected(
     chosen_context = context or _context()
     return CNFSelectedState(
         context=chosen_context,
-        context_root=chosen_context.context_root,
+        context_root=chosen_context.context_root(),
         profile_id=profile.profile_id,
-        profile_root=profile.profile_root,
+        profile_root=profile.profile_root(),
         legal_state_root=leaf_hash("test.selected.legal_state", {"state": "typed"}),
         units=units,
     )
@@ -100,7 +100,7 @@ def test_population_is_conserved_and_checker_is_independent() -> None:
             kind="subsection",
             label="1",
             order_key="001",
-            parent_identity=parent.key,
+            parent_identity=parent.key(),
             text_payload="child",
         ),
     )
@@ -108,20 +108,20 @@ def test_population_is_conserved_and_checker_is_independent() -> None:
     projection = project_selected_state(selected, profile)
 
     assert projection.status == CNFStatus.COMPLETE.value
-    assert projection.cnf_root is not None
+    assert projection.cnf_root() is not None
     assert len(projection.dispositions) == len(units)
     assert Counter(record.input_unit_hash for record in projection.dispositions) == Counter(
-        unit.input_unit_hash for unit in units
+        unit.input_unit_hash() for unit in units
     )
     assert {record.disposition for record in projection.dispositions} == {CNFDisposition.RETAINED.value}
     report = check_cnf_projection(projection, selected, profile)
-    assert report.valid
+    assert report.valid()
     assert report.status == "valid"
 
     reordered = _selected(tuple(reversed(units)), profile=profile)
     reordered_projection = project_selected_state(reordered, profile)
     assert reordered_projection.account.account_root == projection.account.account_root
-    assert reordered_projection.cnf_root == projection.cnf_root
+    assert reordered_projection.cnf_root() == projection.cnf_root()
 
 
 def test_checker_report_commitment_rejects_post_construction_status_tamper() -> None:
@@ -132,12 +132,12 @@ def test_checker_report_commitment_rejects_post_construction_status_tamper() -> 
     projection = project_selected_state(selected, profile)
     report = check_cnf_projection(projection, selected, profile)
 
-    assert report.valid
+    assert report.valid()
     assert report.result_root_matches_body()
     object.__setattr__(report, "status", CNFCheckStatus.INVALID.value)
 
     assert report.result_root_matches_body() is False
-    assert report.valid is False
+    assert report.valid() is False
 
 
 def test_checker_conserves_witness_residual_and_output_ownership() -> None:
@@ -154,7 +154,7 @@ def test_checker_conserves_witness_residual_and_output_ownership() -> None:
     witness_report = check_cnf_projection(
         replace(projection, witnesses=(forged_witness,)), selected, profile
     )
-    assert not witness_report.valid
+    assert not witness_report.valid()
     witness_codes = {item.code for item in witness_report.issues}
     assert {
         "CNF.DISPOSITION_WITNESS_REFERENCE_MISMATCH",
@@ -170,7 +170,7 @@ def test_checker_conserves_witness_residual_and_output_ownership() -> None:
     residual_report = check_cnf_projection(
         replace(projection, residuals=(forged_residual,)), selected, profile
     )
-    assert not residual_report.valid
+    assert not residual_report.valid()
     residual_codes = {item.code for item in residual_report.issues}
     assert {
         "CNF.RESIDUAL_OWNERSHIP_MISMATCH",
@@ -184,7 +184,7 @@ def test_checker_conserves_witness_residual_and_output_ownership() -> None:
     output_report = check_cnf_projection(
         replace(projection, projected_units=(forged_output,)), selected, profile
     )
-    assert not output_report.valid
+    assert not output_report.valid()
     assert "CNF.OUTPUT_OWNERSHIP_MISMATCH" in {
         item.code for item in output_report.issues
     }
@@ -207,10 +207,10 @@ def test_strict_blocked_projection_retains_conserving_account() -> None:
 
     assert projection.strict is True
     assert projection.status == CNFStatus.BLOCKED.value
-    assert projection.cnf_root is None
+    assert projection.cnf_root() is None
     assert projection.account.account_root.startswith("sha256:")
     report = check_cnf_projection(projection, selected, profile)
-    assert report.valid and report.blocked
+    assert report.valid() and report.blocked()
     assert projection.replay_authorized is False
 
 
@@ -241,7 +241,7 @@ def test_missing_and_duplicate_intrinsic_identity_block_and_remain_accounted() -
     projection = project_selected_state(selected, profile, strict=True)
 
     assert projection.status == CNFStatus.BLOCKED.value
-    assert projection.cnf_root is None
+    assert projection.cnf_root() is None
     assert [record.disposition for record in projection.dispositions] == [
         CNFDisposition.BLOCKED.value,
         CNFDisposition.BLOCKED.value,
@@ -251,7 +251,7 @@ def test_missing_and_duplicate_intrinsic_identity_block_and_remain_accounted() -
     assert "CNF.DUPLICATE_INTRINSIC_IDENTITY" in codes
     assert "CNF.MISSING_INTRINSIC_IDENTITY" in codes
     report = check_cnf_projection(projection, selected, profile)
-    assert report.valid and report.blocked
+    assert report.valid() and report.blocked()
 
 
 def test_profile_and_context_mismatch_are_blocking_not_fallback_selection() -> None:
@@ -261,13 +261,13 @@ def test_profile_and_context_mismatch_are_blocking_not_fallback_selection() -> N
     other_profile = CNFProfile.conservative(profile_id="lawvm.cnf.other.v0")
     profile_projection = project_selected_state(selected, other_profile)
     assert profile_projection.status == CNFStatus.BLOCKED.value
-    assert profile_projection.cnf_root is None
+    assert profile_projection.cnf_root() is None
     assert "CNF.PROFILE_MISMATCH" in {item.code for item in profile_projection.residuals}
 
     other_context = _context(as_of="2025-01-01")
     context_projection = project_selected_state(selected, profile, expected_context=other_context)
     assert context_projection.status == CNFStatus.BLOCKED.value
-    assert context_projection.cnf_root is None
+    assert context_projection.cnf_root() is None
     assert "CNF.CONTEXT_MISMATCH" in {item.code for item in context_projection.residuals}
 
 
@@ -297,7 +297,7 @@ def test_unknown_kind_and_extension_default_to_blocking_residuals() -> None:
     )
     projection = project_selected_state(selected, profile)
     assert projection.status == CNFStatus.BLOCKED.value
-    assert projection.cnf_root is None
+    assert projection.cnf_root() is None
     codes = {item.code for item in projection.residuals}
     assert "CNF.UNKNOWN_NODE_KIND" in codes
     assert "CNF.UNKNOWN_EXTENSION" in codes
@@ -356,13 +356,13 @@ def test_mapping_attribute_order_is_canonical_at_facet_unit_and_root_levels() ->
         facets=(facet_b,),
     )
     assert unit_a.to_canonical_dict() == unit_b.to_canonical_dict()
-    assert unit_a.input_unit_hash == unit_b.input_unit_hash
+    assert unit_a.input_unit_hash() == unit_b.input_unit_hash()
 
     profile = CNFProfile.conservative()
     projection_a = project_selected_state(_selected((unit_a,), profile=profile), profile)
     projection_b = project_selected_state(_selected((unit_b,), profile=profile), profile)
     assert projection_a.account.account_root == projection_b.account.account_root
-    assert projection_a.cnf_root == projection_b.cnf_root
+    assert projection_a.cnf_root() == projection_b.cnf_root()
 
 
 def test_emitted_status_and_disposition_vocabularies_are_closed() -> None:
@@ -392,7 +392,7 @@ def test_checker_binds_disposition_identity_and_status_to_selected_unit() -> Non
     identity_report = check_cnf_projection(
         replace(projection, dispositions=(forged_identity,)), selected, profile
     )
-    assert not identity_report.valid
+    assert not identity_report.valid()
     assert "CNF.DISPOSITION_IDENTITY_MISMATCH" in {
         item.code for item in identity_report.issues
     }
@@ -404,7 +404,7 @@ def test_checker_binds_disposition_identity_and_status_to_selected_unit() -> Non
     status_report = check_cnf_projection(
         replace(projection, dispositions=(forged_status,)), selected, profile
     )
-    assert not status_report.valid
+    assert not status_report.valid()
     assert "CNF.DISPOSITION_STATUS_MISMATCH" in {
         item.code for item in status_report.issues
     }
@@ -427,7 +427,7 @@ def test_checker_rederives_output_payload_parent_and_order() -> None:
                 kind="subsection",
                 label="1",
                 order_key="001",
-                parent_identity=parent.key,
+                parent_identity=parent.key(),
                 text_payload="child",
             ),
         ),
@@ -435,7 +435,7 @@ def test_checker_rederives_output_payload_parent_and_order() -> None:
     )
     projection = project_selected_state(selected, profile)
     child = next(
-        unit for unit in projection.projected_units if unit.identity.key == "entity:child@inc-1"
+        unit for unit in projection.projected_units if unit.identity.key() == "entity:child@inc-1"
     )
 
     forged_payload = replace(child, text_payload="forged")
@@ -450,7 +450,7 @@ def test_checker_rederives_output_payload_parent_and_order() -> None:
         selected,
         profile,
     )
-    assert not payload_report.valid
+    assert not payload_report.valid()
     assert "CNF.PAYLOAD_REDERIVATION_MISMATCH" in {
         item.code for item in payload_report.issues
     }
@@ -467,7 +467,7 @@ def test_checker_rederives_output_payload_parent_and_order() -> None:
         selected,
         profile,
     )
-    assert not parent_report.valid
+    assert not parent_report.valid()
     assert "CNF.PARENT_REFERENCE_MISMATCH" in {
         item.code for item in parent_report.issues
     }
@@ -477,7 +477,7 @@ def test_checker_rederives_output_payload_parent_and_order() -> None:
         selected,
         profile,
     )
-    assert not order_report.valid
+    assert not order_report.valid()
     assert "CNF.OUTPUT_ORDER_MISMATCH" in {
         item.code for item in order_report.issues
     }
@@ -519,7 +519,7 @@ def test_explicit_directives_require_profile_admission_and_cannot_hide_children(
                 kind="section",
                 label="1",
                 order_key="1",
-                parent_identity=wrapper.key,
+                parent_identity=wrapper.key(),
             ),
         ),
         profile=admitted,
@@ -543,7 +543,7 @@ def test_projection_has_no_authority_and_checker_catches_account_tampering() -> 
     )
     tampered = replace(projection, account=tampered_account)
     report = check_cnf_projection(tampered, selected, profile)
-    assert not report.valid
+    assert not report.valid()
     assert "CNF.ACCOUNT_ROOT_MISMATCH" in {item.code for item in report.issues}
     with pytest.raises(CNFError, match="permanently false"):
         replace(projection, replay_authorized=True)
@@ -562,12 +562,10 @@ def test_checker_rejects_lookalike_root_carriers_before_rederivation() -> None:
             return leaf_hash("test.stale.account", {"root": "stale"})
 
     class LookalikeSelectedState(CNFSelectedState):
-        @property
         def selected_state_root(self) -> str:
             return leaf_hash("test.stale.selected", {"root": "stale"})
 
     class LookalikeProfile(CNFProfile):
-        @property
         def profile_root(self) -> str:
             return leaf_hash("test.stale.profile", {"root": "stale"})
 
@@ -620,7 +618,6 @@ def test_cnf_nested_carriers_reject_subclasses_at_construction() -> None:
     projection = project_selected_state(selected, profile)
 
     class LookalikeIdentity(CNFIntrinsicIdentity):
-        @property
         def key(self) -> str:
             return "forged@identity"
 
@@ -664,7 +661,7 @@ def test_ctsf_is_only_shadow_evidence_and_never_authority() -> None:
     )
     projection = project_selected_state(selected, profile, predecessor=shadow)
     assert projection.status == CNFStatus.COMPLETE.value
-    assert projection.account.predecessor_commitment == shadow.commitment
+    assert projection.account.predecessor_commitment == shadow.commitment()
     assert projection.replay_authorized is False
     assert projection.account.authority == "projection_only"
 
@@ -689,7 +686,7 @@ def test_one_sided_snapshot_diagnostic_is_non_authorizing_and_total() -> None:
     selected = _selected(
         (
             _unit("parent", text="parent\r\n"),
-            _unit("child", parent=_identity("parent").key, text="child"),
+            _unit("child", parent=_identity("parent").key(), text="child"),
         ),
         profile=profile,
     )

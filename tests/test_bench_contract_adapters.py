@@ -215,7 +215,7 @@ def test_ee_exception_is_crash() -> None:
 
     r = ee_bench.ee_bench_unit_result(_ee_result(status="EXC:boom", o_secs=0, sec_match=0.0))
     assert r.bench_unit_status is BenchStatus.CRASH
-    assert r.is_failure
+    assert r.is_failure()
     assert r.witnesses == ("EXC:boom",)
 
 
@@ -300,7 +300,7 @@ def test_nz_exception_is_crash() -> None:
 
     r = nz_bench.nz_bench_unit_result(_nz_result(work_status="EXC:boom"))
     assert r.bench_unit_status is BenchStatus.CRASH
-    assert r.is_failure
+    assert r.is_failure()
 
 
 # ---------------------------------------------------------------------------
@@ -392,7 +392,7 @@ def test_us_skipped_is_non_scored() -> None:
 
     r = us_bench.us_bench_unit_result(_us_result(status=us_bench.WindowStatus.SKIPPED))
     assert r.bench_unit_status is BenchStatus.NO_TRUTH
-    assert not r.is_failure
+    assert not r.is_failure()
 
 
 def test_us_no_oracle_change_is_non_scored() -> None:
@@ -528,7 +528,7 @@ def test_se_older_base_required_is_source_unavailable() -> None:
         )
     )
     assert r.bench_unit_status is BenchStatus.SOURCE_UNAVAILABLE
-    assert not r.is_failure
+    assert not r.is_failure()
     assert r.residue_buckets["recovery_mode_older_base_required"] == 1
 
 
@@ -538,7 +538,7 @@ def test_se_no_targets_is_no_truth() -> None:
 
     r = se_bench.se_bench_unit_result(_se_summary(target_count=0, match_count=0))
     assert r.bench_unit_status is BenchStatus.NO_TRUTH
-    assert not r.is_failure
+    assert not r.is_failure()
 
 
 def test_se_error_outcome_is_crash_with_witnesses() -> None:
@@ -554,6 +554,6 @@ def test_se_error_outcome_is_crash_with_witnesses() -> None:
         )
     )
     assert r.bench_unit_status is BenchStatus.CRASH
-    assert r.is_failure
+    assert r.is_failure()
     assert "ValueError" in r.witnesses
     assert any("could not determine effective date" in w for w in r.witnesses)

@@ -148,10 +148,10 @@ def _independent_expected_single_fact_index(
     cell = cells[0]
     fact = dataset.facts[0]
     candidate_set = FiniteCandidateSet(
-        cell_id=cell.cell_id,
+        cell_id=cell.cell_id(),
         candidates=(
             FiniteCandidateRecord(
-                fact_id=fact.fact_id,
+                fact_id=fact.fact_id(),
                 node_version_id=fact.node_version_id,
                 rail=fact.rail,
                 disposition=FiniteCandidateDisposition.ELIGIBLE,
@@ -162,28 +162,28 @@ def _independent_expected_single_fact_index(
     row = FiniteSelectionRow(
         cell=cell,
         status=FiniteSelectionStatus.SELECTED,
-        candidate_set_id=candidate_set.candidate_set_id,
+        candidate_set_id=candidate_set.candidate_set_id(),
         selected_node_version_id=fact.node_version_id,
         decision_basis=FiniteDecisionBasis(
             rule_id=FINITE_SELECTION_RULE_ID,
-            applicability_fact_refs=(fact.fact_id,),
+            applicability_fact_refs=(fact.fact_id(),),
         ),
     )
     return FiniteSelectionIndex(
-        rows={cell.cell_id: row},
-        candidate_sets={cell.cell_id: candidate_set},
+        rows={cell.cell_id(): row},
+        candidate_sets={cell.cell_id(): candidate_set},
         cell_fact_population_roots={
-            cell.cell_id: candidate_set.fact_population_root,
+            cell.cell_id(): candidate_set.fact_population_root(),
         },
         binding=dataset.binding,
-        profile_root=dataset.profile_root,
-        fact_root=dataset.fact_root,
-        scope_predicate_root=dataset.scope_predicate_root,
-        scope_query_root=dataset.scope_query_root,
-        residual_policy_root=dataset.residual_policy_root,
-        precedence_override_root=dataset.precedence_override_root,
-        effect_boundary_root=dataset.effect_boundary_root,
-        account_boundary_root=dataset.account_boundary_root,
+        profile_root=dataset.profile_root(),
+        fact_root=dataset.fact_root(),
+        scope_predicate_root=dataset.scope_predicate_root(),
+        scope_query_root=dataset.scope_query_root(),
+        residual_policy_root=dataset.residual_policy_root(),
+        precedence_override_root=dataset.precedence_override_root(),
+        effect_boundary_root=dataset.effect_boundary_root(),
+        account_boundary_root=dataset.account_boundary_root(),
     )
 
 
@@ -235,10 +235,10 @@ def test_boundary_owner_reference_is_committed_separately_from_derived_cells() -
         ),
     )
 
-    assert owned.effect_cells == foreign.effect_cells
-    assert owned.effect_boundary_root != foreign.effect_boundary_root
-    assert owned.effect_boundaries[0].boundary_id != foreign.effect_boundaries[0].boundary_id
-    assert derive_finite_selection_index(owned).finite_index_root != derive_finite_selection_index(foreign).finite_index_root
+    assert owned.effect_cells() == foreign.effect_cells()
+    assert owned.effect_boundary_root() != foreign.effect_boundary_root()
+    assert owned.effect_boundaries[0].boundary_id() != foreign.effect_boundaries[0].boundary_id()
+    assert derive_finite_selection_index(owned).finite_index_root() != derive_finite_selection_index(foreign).finite_index_root()
 
 
 def test_dataset_derives_total_cartesian_cells_and_explicit_binding() -> None:
@@ -256,7 +256,7 @@ def test_dataset_derives_total_cartesian_cells_and_explicit_binding() -> None:
     assert index.binding.source_bundle_root == dataset.source_bundle_root
     assert index.binding.account_horizon == dataset.account_horizon
     assert index.replay_authorized is False
-    assert index.finite_index_root.startswith("sha256:")
+    assert index.finite_index_root().startswith("sha256:")
 
 
 def test_finite_binding_accepts_only_the_exact_substrate_bundle() -> None:
@@ -270,7 +270,7 @@ def test_finite_binding_accepts_only_the_exact_substrate_bundle() -> None:
     )
     dataset = replace(
         _dataset((_fact("base"),)),
-        source_bundle_root=bundle.source_bundle_version_id,
+        source_bundle_root=bundle.source_bundle_version_id(),
     )
     binding = FiniteSourceBundleBinding.from_bundle(bundle)
 
@@ -296,7 +296,7 @@ def test_heterogeneous_candidate_population_retains_lower_precedence_fact() -> N
     )
     assert middle.status is FiniteSelectionStatus.SELECTED
     assert middle.selected_node_version_id == "temporary"
-    candidates = index.candidate_sets[middle.cell.cell_id].candidates
+    candidates = index.candidate_sets[middle.cell.cell_id()].candidates
     assert {candidate.node_version_id for candidate in candidates} == {"base", "temporary"}
     assert any(
         candidate.node_version_id == "base"
@@ -316,10 +316,10 @@ def test_scope_refinement_preserves_ambiguity_and_out_of_scope_distinction() -> 
     )
     index = derive_finite_selection_index(dataset)
     rows_by_query = {row.cell.scope_query_id: row for row in index.rows.values()}
-    assert rows_by_query[FiniteScopeQuery().scope_query_id].status is FiniteSelectionStatus.AMBIGUOUS_MISSING_SCOPE
-    assert rows_by_query[FiniteScopeQuery().scope_query_id].required_scope_dimensions == ("territory",)
-    assert rows_by_query[FiniteScopeQuery({"territory": ("E",)}).scope_query_id].status is FiniteSelectionStatus.SELECTED
-    assert rows_by_query[FiniteScopeQuery({"territory": ("S",)}).scope_query_id].status is FiniteSelectionStatus.OUT_OF_SCOPE
+    assert rows_by_query[FiniteScopeQuery().scope_query_id()].status is FiniteSelectionStatus.AMBIGUOUS_MISSING_SCOPE
+    assert rows_by_query[FiniteScopeQuery().scope_query_id()].required_scope_dimensions == ("territory",)
+    assert rows_by_query[FiniteScopeQuery({"territory": ("E",)}).scope_query_id()].status is FiniteSelectionStatus.SELECTED
+    assert rows_by_query[FiniteScopeQuery({"territory": ("S",)}).scope_query_id()].status is FiniteSelectionStatus.OUT_OF_SCOPE
 
 
 def test_temporal_and_residual_uncertainty_blocks_with_typed_reasons() -> None:
@@ -369,20 +369,20 @@ def test_incomparable_blockers_retain_exact_facts_and_residuals() -> None:
         _dataset((temporal, residual), residual_dispositions=(expiry,))
     )
     row = _only_row(index)
-    candidate_set = index.candidate_sets[row.cell.cell_id]
+    candidate_set = index.candidate_sets[row.cell.cell_id()]
 
     assert row.status is FiniteSelectionStatus.BLOCKED
     assert len(row.blocker_set.records) == 3
-    assert row.block_reason == row.blocker_set.display_reason
+    assert row.block_reason == row.blocker_set.display_reason()
     assert row.block_reason == "event_bound_unresolved"
-    assert row.blocker_set == candidate_set.blocker_set
+    assert row.blocker_set == candidate_set.blocker_set()
     assert {
         (record.fact_id, record.reason, record.residual_refs)
         for record in row.blocker_set.records
     } == {
-        (temporal.fact_id, "event_bound_unresolved", ()),
-        (residual.fact_id, "expiry_unverified", ("residual:expiry",)),
-        (residual.fact_id, "source_policy_unclassified", ("residual:unknown",)),
+        (temporal.fact_id(), "event_bound_unresolved", ()),
+        (residual.fact_id(), "expiry_unverified", ("residual:expiry",)),
+        (residual.fact_id(), "source_policy_unclassified", ("residual:unknown",)),
     }
     assert row.blocker_set.records == tuple(
         sorted(
@@ -400,7 +400,7 @@ def test_blocker_set_and_roots_are_permutation_invariant() -> None:
 
     first_row = _only_row(first)
     second_row = _only_row(second)
-    assert first.finite_index_root == second.finite_index_root
+    assert first.finite_index_root() == second.finite_index_root()
     assert first_row.blocker_set == second_row.blocker_set
     assert first_row.row_id == second_row.row_id
 
@@ -422,7 +422,7 @@ def test_candidate_blocker_records_bind_their_exact_fact() -> None:
     fact = _fact("event", temporal_kind="event_bound")
     with pytest.raises(FiniteSelectionError, match="candidate fact_id"):
         FiniteCandidateRecord(
-            fact_id=fact.fact_id,
+            fact_id=fact.fact_id(),
             node_version_id=fact.node_version_id,
             rail=fact.rail,
             disposition=FiniteCandidateDisposition.TEMPORAL_UNRESOLVED,
@@ -468,8 +468,8 @@ def test_proof_bearing_override_resolves_incomparable_candidates() -> None:
     left = _fact("left", source="source:left", source_order=None, operation_sequence=None)
     right = _fact("right", source="source:right", source_order=None, operation_sequence=None)
     override = FinitePrecedenceOverride(
-        winner_fact_id=right.fact_id,
-        loser_fact_id=left.fact_id,
+        winner_fact_id=right.fact_id(),
+        loser_fact_id=left.fact_id(),
         rule_id="fixture:explicit-precedence",
         proof_refs=("proof:fixture",),
     )
@@ -478,7 +478,7 @@ def test_proof_bearing_override_resolves_incomparable_candidates() -> None:
     assert row.status is FiniteSelectionStatus.SELECTED
     assert row.selected_node_version_id == "right"
     assert row.decision_basis is not None
-    assert override.override_id in row.decision_basis.precedence_override_refs
+    assert override.override_id() in row.decision_basis.precedence_override_refs
 
 
 def test_nonzero_precedence_requires_explicit_proof() -> None:
@@ -503,11 +503,11 @@ def test_finite_checker_result_commitment_rejects_post_construction_status_tampe
         )
     )
 
-    assert result.valid
+    assert result.valid()
     object.__setattr__(result, "status", FiniteSelectionVerificationStatusRC0.MISMATCH)
 
     assert result.result_root_matches_body() is False
-    assert result.valid is False
+    assert result.valid() is False
 
 
 def test_finite_checker_rejects_tampered_blocker_records() -> None:
@@ -539,7 +539,7 @@ def test_finite_checker_rejects_tampered_blocker_records() -> None:
     assert result.status is FiniteSelectionVerificationStatusRC0.MISMATCH
     assert result.has_code(FiniteSelectionCheckCodeRC0.BLOCKER_SET_MISMATCH)
     assert result.replay_authorized is False
-    assert result.selection_authorized is False
+    assert result.selection_authorized() is False
 
 
 def test_checker_requires_external_anchor_and_detects_row_and_population_tamper() -> None:
@@ -559,9 +559,9 @@ def test_checker_requires_external_anchor_and_detects_row_and_population_tamper(
         )
     )
     assert checked.status is FiniteSelectionVerificationStatusRC0.VERIFIED_EXACT
-    assert checked.valid
+    assert checked.valid()
     assert checked.replay_authorized is False
-    assert checked.selection_authorized is False
+    assert checked.selection_authorized() is False
 
     changed_dataset = replace(dataset, facts=(_fact("other"),))
     changed_dataset_result = check_finite_selection_universe_rc0(
@@ -608,7 +608,7 @@ def test_checker_requires_external_anchor_and_detects_row_and_population_tamper(
 
     row = _only_row(index)
     forged_row = replace(row, status=FiniteSelectionStatus.ABSENT, selected_node_version_id=None)
-    forged = replace(index, rows={row.cell.cell_id: forged_row})
+    forged = replace(index, rows={row.cell.cell_id(): forged_row})
     forged_result = check_finite_selection_universe_rc0(
         FiniteSelectionCheckInputRC0(
             dataset=dataset,
@@ -700,7 +700,7 @@ def test_checker_rejects_expected_population_that_omits_declared_cell() -> None:
         FiniteSelectionCheckCodeRC0.DECLARED_CELL_DOMAIN_MISMATCH
     )
     assert result.replay_authorized is False
-    assert result.selection_authorized is False
+    assert result.selection_authorized() is False
 
 
 def test_checker_rejects_typed_candidate_that_escapes_declared_fact_population() -> None:
@@ -722,14 +722,14 @@ def test_checker_rejects_typed_candidate_that_escapes_declared_fact_population()
     )
     forged_row = replace(
         index.rows[cell_id],
-        candidate_set_id=forged_set.candidate_set_id,
+        candidate_set_id=forged_set.candidate_set_id(),
     )
     forged_index = replace(
         index,
         rows={cell_id: forged_row},
         candidate_sets={cell_id: forged_set},
         cell_fact_population_roots={
-            cell_id: forged_set.fact_population_root,
+            cell_id: forged_set.fact_population_root(),
         },
     )
     # Model an externally produced expected index that independently repeats
@@ -755,7 +755,7 @@ def test_checker_rejects_typed_candidate_that_escapes_declared_fact_population()
         FiniteSelectionCheckCodeRC0.CANDIDATE_POPULATION_MISMATCH
     )
     assert result.replay_authorized is False
-    assert result.selection_authorized is False
+    assert result.selection_authorized() is False
 
 
 def test_checker_and_roots_are_permutation_invariant() -> None:
@@ -764,7 +764,7 @@ def test_checker_and_roots_are_permutation_invariant() -> None:
     first = derive_finite_selection_index(base)
     second = derive_finite_selection_index(reversed_dataset)
     expected_second = _external_expected_index(first)
-    assert first.finite_index_root == second.finite_index_root
+    assert first.finite_index_root() == second.finite_index_root()
     anchor = FiniteSelectionTrustAnchorRC0.from_index(first, externally_owned=True)
     result = check_finite_selection_universe_rc0(
         FiniteSelectionCheckInputRC0(
@@ -774,7 +774,7 @@ def test_checker_and_roots_are_permutation_invariant() -> None:
             trust_anchor=anchor,
         )
     )
-    assert result.valid
+    assert result.valid()
 
 
 def test_source_binding_changes_identity_without_rederiving_legal_state() -> None:
@@ -782,9 +782,9 @@ def test_source_binding_changes_identity_without_rederiving_legal_state() -> Non
     first = derive_finite_selection_index(_dataset((fact,)))
     second_dataset = replace(_dataset((fact,)), source_bundle_root="sha256:another-source")
     second = derive_finite_selection_index(second_dataset)
-    assert first.binding.binding_id != second.binding.binding_id
+    assert first.binding.binding_id() != second.binding.binding_id()
     assert tuple(first.rows) == tuple(second.rows)
-    assert first.finite_index_root != second.finite_index_root
+    assert first.finite_index_root() != second.finite_index_root()
     assert first.replay_authorized is second.replay_authorized is False
 
 
@@ -830,7 +830,7 @@ def _timeline_account_fixture():
         migration_context_root=migration_root,
         source_policy_id=source_policy_id,
     )
-    population = replace(population, population_root=population.recomputed_population_root)
+    population = replace(population, population_root=population.recomputed_population_root())
     profile = TimelineSelectionProfile(
         profile_id="fi.r4.e1",
         work_id=work_id,
@@ -865,7 +865,7 @@ def test_population_relative_timeline_account_qualifies_four_cells() -> None:
     account = build_timeline_selection_account(population, profile, witnesses)
 
     assert account.status is TimelineSelectionAccountStatus.QUALIFIED
-    assert account.qualified
+    assert account.qualified()
     assert len(account.cells) == 4
     assert all(cell.status is TimelineSelectionCellStatus.SELECTED for cell in account.cells)
     assert all(cell.selected_state_root for cell in account.cells)
@@ -889,7 +889,7 @@ def test_population_relative_account_retains_boundary_and_root_blockers() -> Non
     account = build_timeline_selection_account(population, profile, (tampered, witnesses[1]))
 
     assert account.status is TimelineSelectionAccountStatus.BLOCKED
-    assert not account.qualified
+    assert not account.qualified()
     assert any(
         residual.code is TimelineSelectionResidualCode.BOUNDARY_NOT_QUALIFIED
         for residual in account.residuals
@@ -916,22 +916,22 @@ def test_population_relative_account_is_permutation_invariant() -> None:
     second = build_timeline_selection_account(reversed_population, profile, reversed_witnesses)
 
     assert first.account_root == second.account_root
-    assert [cell.cell_id for cell in first.cells] == [cell.cell_id for cell in second.cells]
+    assert [cell.cell_id() for cell in first.cells] == [cell.cell_id() for cell in second.cells]
 
 
 def test_population_relative_account_rejects_stale_reroot_and_candidate_row() -> None:
     population, profile, witnesses = _timeline_account_fixture()
     account = build_timeline_selection_account(population, profile, witnesses)
-    assert account.valid
+    assert account.valid()
 
     stale_boundary = replace(account, boundary_witnesses=(witnesses[1], witnesses[1]))
-    assert not stale_boundary.valid
-    assert not stale_boundary.qualified
+    assert not stale_boundary.valid()
+    assert not stale_boundary.qualified()
 
     foreign_population = replace(population, population_root="sha256:foreign-r4-root")
     stale = replace(account, population=foreign_population)
-    assert not stale.valid
-    assert not stale.qualified
+    assert not stale.valid()
+    assert not stale.qualified()
 
     first_cell = account.cells[0]
     forged_row = replace(
@@ -946,8 +946,8 @@ def test_population_relative_account_rejects_stale_reroot_and_candidate_row() ->
         account,
         cells=(forged_cell, *account.cells[1:]),
     )
-    assert not forged.valid
-    assert not forged.qualified
+    assert not forged.valid()
+    assert not forged.qualified()
 
 
 def test_candidate_record_identity_commits_declared_content_hash() -> None:
@@ -967,8 +967,8 @@ def test_candidate_record_identity_commits_declared_content_hash() -> None:
         candidates=(forged_row, *account.cells[0].candidates[1:]),
     )
     forged_account = replace(account, cells=(forged_cell, *account.cells[1:]))
-    assert not forged_account.valid
-    assert not forged_account.qualified
+    assert not forged_account.valid()
+    assert not forged_account.qualified()
 
 
 def test_population_relative_account_rederives_cell_disposition_and_blocked_population() -> None:
@@ -982,8 +982,8 @@ def test_population_relative_account_rederives_cell_disposition_and_blocked_popu
         selected_state_root=None,
     )
     tampered = replace(account, cells=(absent_cell, *account.cells[1:]))
-    assert not tampered.valid
-    assert not tampered.qualified
+    assert not tampered.valid()
+    assert not tampered.qualified()
 
     missing_population = replace(
         population,
@@ -991,7 +991,7 @@ def test_population_relative_account_rederives_cell_disposition_and_blocked_popu
     )
     missing_population = replace(
         missing_population,
-        population_root=missing_population.recomputed_population_root,
+        population_root=missing_population.recomputed_population_root(),
     )
     blocked = build_timeline_selection_account(
         missing_population,
@@ -999,8 +999,8 @@ def test_population_relative_account_rederives_cell_disposition_and_blocked_popu
         witnesses,
     )
     assert blocked.status is TimelineSelectionAccountStatus.BLOCKED
-    assert blocked.valid
-    assert not blocked.qualified
+    assert blocked.valid()
+    assert not blocked.qualified()
     assert any(
         residual.code is TimelineSelectionResidualCode.MISSING_TIMELINE
         for residual in blocked.residuals
@@ -1016,7 +1016,7 @@ def test_population_relative_account_rederives_cell_disposition_and_blocked_popu
     )
     wrong_branch_population = replace(
         wrong_branch_population,
-        population_root=wrong_branch_population.recomputed_population_root,
+        population_root=wrong_branch_population.recomputed_population_root(),
     )
     wrong_branch_account = build_timeline_selection_account(
         wrong_branch_population,
@@ -1024,7 +1024,7 @@ def test_population_relative_account_rederives_cell_disposition_and_blocked_popu
         witnesses,
     )
     assert wrong_branch_account.status is TimelineSelectionAccountStatus.BLOCKED
-    assert wrong_branch_account.valid
+    assert wrong_branch_account.valid()
     assert any(
         residual.code is TimelineSelectionResidualCode.TIMELINE_CONTEXT_MISMATCH
         for residual in wrong_branch_account.residuals
@@ -1042,8 +1042,8 @@ def test_population_relative_account_requires_base_nonclaim_findings() -> None:
             if finding.code != "source_currentness_not_computed"
         ),
     )
-    assert not without_currentness.valid
-    assert not without_currentness.qualified
+    assert not without_currentness.valid()
+    assert not without_currentness.qualified()
 
 
 def test_population_relative_account_rejects_tampered_base_nonclaim_detail() -> None:
@@ -1062,8 +1062,8 @@ def test_population_relative_account_rejects_tampered_base_nonclaim_detail() -> 
         ),
     )
 
-    assert not tampered.valid
-    assert not tampered.qualified
+    assert not tampered.valid()
+    assert not tampered.qualified()
 
 
 def test_population_relative_account_blocks_equal_rank_frontier() -> None:
@@ -1086,7 +1086,7 @@ def test_population_relative_account_blocks_equal_rank_frontier() -> None:
         ),
     )
     population = replace(population, timelines=(conflicting, population.timelines[1]))
-    population = replace(population, population_root=population.recomputed_population_root)
+    population = replace(population, population_root=population.recomputed_population_root())
     account = build_timeline_selection_account(population, profile, witnesses)
 
     assert account.status is TimelineSelectionAccountStatus.BLOCKED

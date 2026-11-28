@@ -37,6 +37,8 @@ _PACKET1_JOINED = frozenset(
         "runtime_annotation",
     }
 )
+# Categorical-predicate gates have no baseline file.
+_CATEGORICAL_GATES = frozenset({"decorator_caches", "manual_semantic_caches"})
 
 
 @pytest.fixture(scope="module")
@@ -80,7 +82,8 @@ class TestSemanticEffectAuditHarnessSmoke:
         families = cast(dict[str, object], dashboard["families"])
         for name in sorted(_PACKET1_JOINED):
             summary = cast(dict[str, object], families[name])
-            assert summary["baseline_present"] is True
+            if name not in _CATEGORICAL_GATES:
+                assert summary["baseline_present"] is True
             assert summary["gate_status"] == "clear"
 
     def test_assert_harness_clear_on_real_repo(self, real_dashboard) -> None:

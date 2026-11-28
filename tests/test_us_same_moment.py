@@ -190,7 +190,7 @@ def test_same_enacted_date_incompatible_replace_emits_blocking_finding():
     ]
     result = order_us_ops(ops)
     assert result.ops == ()
-    assert result.dispositions.rejected_payloads == tuple(ops)
+    assert result.dispositions.rejected_payloads() == tuple(ops)
     group_findings = [finding for finding in result.findings if not finding.op_id]
     assert len(group_findings) == 1
     assert {finding.op_id for finding in result.findings if finding.op_id} == {

@@ -194,7 +194,7 @@ class TestNewTypedOnlyEnums:
             basis=SourceNormalizationBasis.SCHEMA_INVALID,
         )
         assert fact.kind_value == "tag_reclassify"
-        assert fact.basis_value == "schema_invalid"
+        assert fact.basis_value() == "schema_invalid"
 
     def test_source_normalization_fact_rejects_untyped_or_blank_kind(self):
         with pytest.raises(TypeError, match=SOURCE_NORMALIZATION_KIND_RULE_ID):

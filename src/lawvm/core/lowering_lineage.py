@@ -80,7 +80,6 @@ class LineageComponent:
                 "(an unnamed lineage cannot certify independence)"
             )
 
-    @property
     def token(self) -> str:
         """The canonical, content-address-safe serialization of this component."""
         return f"{self.kind.value}={self.class_id}"
@@ -123,9 +122,8 @@ class LoweringLineage:
 
     def component_tokens(self) -> frozenset[str]:
         """The set of canonical component tokens the disjointness test compares."""
-        return frozenset(c.token for c in self.components)
+        return frozenset(c.token() for c in self.components)
 
-    @property
     def lineage_id(self) -> str:
         """A stable content address of this lineage (its sorted component tokens)."""
         blob = "\x1f".join(sorted(self.component_tokens()))

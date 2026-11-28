@@ -279,7 +279,7 @@ def _root(account: StatuteValidityAccount) -> str:
         "residuals": [_residual_payload(residual) for residual in account.residuals],
         "disposition": account.disposition.value,
         "diagnostic_code": account.diagnostic_code,
-        "governing_row_id": account.governing_row_id,
+        "governing_row_id": account.governing_row_id(),
         "late_extension_gap": account.late_extension_gap,
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
@@ -321,7 +321,7 @@ def check_statute_validity_account(
         if expected_bound is not None
         else None
     )
-    if account.governing_row_id != expected_row_id:
+    if account.governing_row_id() != expected_row_id:
         issues.append("governing_row_mismatch")
     if account.late_extension_gap is not expected_gap:
         issues.append("late_extension_gap_mismatch")

@@ -975,7 +975,7 @@ def baseline_payload(report: dict[str, object]) -> dict[str, object]:
             "load-bearing doc section presence on the closed allowlist, and PY-703 "
             "parser recovery inventory. Target state is hard-zero bankable debt "
             "(empty banked_sites). Regenerate with "
-            "`uv run python scripts/inventory_python_capability_gates.py "
+            "`uv run python -m scripts.inventory_python_capability_gates "
             "--update-baseline`. Does not authorize replay or prove full boundary "
             "audit completeness."
         ),

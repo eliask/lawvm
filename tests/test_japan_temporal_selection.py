@@ -64,7 +64,7 @@ def test_temporal_pit_selects_latest_admitted_branch_by_date() -> None:
 
     before = select_japan_temporal_branch(assessments, date(2020, 12, 31))
     assert before.value.status == "before_first_admitted_branch"
-    assert before.coverage.is_clean
+    assert before.coverage.is_clean()
 
     first = select_japan_temporal_branch(assessments, date(2021, 6, 1))
     assert first.value.status == "selected"

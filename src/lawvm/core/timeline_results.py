@@ -648,7 +648,6 @@ class TimelineCompilationInputAccount:
                 "TimelineCompilationInputAccount.replay_authorized is fixed false"
             )
 
-    @property
     def complete(self) -> bool:
         """Whether every supplied input has a closed account projection."""
 
@@ -770,7 +769,6 @@ class TimelineContributionPolicy:
                 "complete-history contribution policy"
             )
 
-    @property
     def policy_root(
         self,
         _resolve_root: Callable[[TimelineContributionPolicy], str] = (
@@ -786,7 +784,7 @@ def _timeline_complete_history_input_account_root(
         TimelineCompilationInputAccount.account_root.fget
     ),
     _policy_root: Callable[[TimelineContributionPolicy], str] = (
-        TimelineContributionPolicy.policy_root.fget
+        TimelineContributionPolicy.policy_root
     ),
     _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
 ) -> str:
@@ -1019,7 +1017,6 @@ class TimelineCompleteHistoryInputAccount:
             ),
         )
 
-    @property
     def complete(self) -> bool:
         """Whether the compatibility projection has no projection residuals.
 
@@ -1027,7 +1024,7 @@ class TimelineCompleteHistoryInputAccount:
         and owned-root reconstruction, not by this property.
         """
 
-        return self.legacy_input_account.complete
+        return self.legacy_input_account.complete()
 
     @property
     def account_root(
@@ -1209,7 +1206,7 @@ class TimelineAbsenceWriteBinding:
                 "TimelineAbsenceWriteBinding.from_version requires a ProvisionVersion"
             )
         origin = operation_write_origin_or_none(version.replay_origin)
-        if origin is None or not origin.compile_context_root:
+        if origin is None or not origin.compile_context_root():
             return None
         source_statute = version.source.statute_id if version.source is not None else ""
         return cls(
@@ -1224,8 +1221,8 @@ class TimelineAbsenceWriteBinding:
             source_statute=source_statute,
             content_hash=version.content_hash,
             version_state_root=_version_state_root(version),
-            compile_context_root=origin.compile_context_root,
-            accepted_operation_root=origin.accepted_operation_root,
+            compile_context_root=origin.compile_context_root(),
+            accepted_operation_root=origin.accepted_operation_root(),
         )
 
     def to_wire(self) -> dict[str, WireValue]:
@@ -1489,7 +1486,6 @@ class TimelineAbsenceAdmissionContext:
                 "TimelineAbsenceAdmissionContext.replay_authorized is fixed false"
             )
 
-    @property
     def write_bindings_root(self) -> str:
         return _absence_write_bindings_root(self.write_bindings)
 
@@ -1643,7 +1639,6 @@ class TimelineBaseSeedAccount:
         if type(self.replay_authorized) is not bool or self.replay_authorized:
             raise ValueError("TimelineBaseSeedAccount.replay_authorized is fixed false")
 
-    @property
     def complete(self) -> bool:
         """Whether the base seed has no projection residuals."""
 
@@ -1699,7 +1694,7 @@ def _timeline_preexecution_observation_root(
         TimelineBaseSeedAccount.account_root.fget
     ),
     _plan_root: Callable[[TimelineCompilationPlan], str] = (
-        TimelineCompilationPlan.observation_root.fget
+        TimelineCompilationPlan.observation_root
     ),
     _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
 ) -> str:
@@ -1832,7 +1827,6 @@ class TimelinePreExecutionObservation:
                 "TimelinePreExecutionObservation.replay_authorized is fixed false"
             )
 
-    @property
     def observation_root(
         self,
         _resolve_root: Callable[[TimelinePreExecutionObservation], str] = (
@@ -2836,11 +2830,9 @@ class TimelineIssue:
             return False
         return True
 
-    @property
     def strict_disposition(self) -> Literal["block", "record"]:
         return "block" if self.blocking else "record"
 
-    @property
     def quirks_disposition(self) -> QuirksDisposition:
         return QuirksDisposition.RECORD
 
@@ -2857,8 +2849,8 @@ class TimelineIssue:
             "witness_source_statutes": to_wire_jsonable(self.witness_source_statutes),
             "witness_execution_dates": to_wire_jsonable(self.witness_execution_dates),
             "blocking": self.blocking,
-            "strict_disposition": self.strict_disposition,
-            "quirks_disposition": self.quirks_disposition,
+            "strict_disposition": self.strict_disposition(),
+            "quirks_disposition": self.quirks_disposition(),
         }
 
 
@@ -3200,7 +3192,6 @@ class MaterializationResult:
                 )
         object.__setattr__(self, "account", MaterializationAccount.from_result(self))
 
-    @property
     def is_degraded(self) -> bool:
         # A positive status without its coverage denominator is not a clean
         # serving value.  Keep the producer status intact for diagnosis, but
@@ -3668,7 +3659,7 @@ class MaterializationUnavailableError(RuntimeError):
     ) -> None:
         if not consumer.strip():
             raise ValueError("MaterializationUnavailableError.consumer must be non-empty")
-        if not result.is_degraded:
+        if not result.is_degraded():
             raise ValueError(
                 "MaterializationUnavailableError requires a blocking materialization result"
             )
@@ -3798,7 +3789,7 @@ def require_materialized_statute(
     directly and carry :attr:`MaterializationResult.account` forward.
     """
 
-    if result.is_degraded:
+    if result.is_degraded():
         raise MaterializationUnavailableError(
             result,
             consumer=consumer,
@@ -5970,7 +5961,7 @@ class VerifiedTimelineCompilation:
 
     @property
     def input_account(self) -> TimelineCompilationInputAccount:
-        return self.execution_account.input_account
+        return self.execution_account.input_account()
 
     @property
     def complete_history_input_account(self) -> TimelineCompleteHistoryInputAccount:
@@ -14882,7 +14873,7 @@ def check_complete_section_replace_audit_refinement_relation(
         return "refined receipt names a different original operation"
     if refined_audit.op_id != operation.op_id:
         return "refined audit names a different original operation"
-    if refined_receipt.declared_footprint != selected:
+    if refined_receipt.declared_footprint() != selected:
         return "refined receipt footprint is not the refinement-selected section"
     if (
         refined_receipt.bound_target_path != selected_path
@@ -16788,10 +16779,10 @@ def check_timeline_parent_composition_receiving(
                             if (
                                 not audit_receipt_relation_holds
                                 or audit.receipt_declared_paths
-                                != receipt.declared_footprint
+                                != receipt.declared_footprint()
                                 or audit.undeclared_paths
                                 or audit.unobserved_declared_paths
-                                or not receipt.divergence_explained
+                                or not receipt.divergence_explained()
                             ):
                                 refuse(
                                     TimelineParentCompositionRefusalCode.PROCESS_JOIN,
@@ -16799,7 +16790,7 @@ def check_timeline_parent_composition_receiving(
                                     "the original audit does not establish a clean exact receipt-to-diff relation",
                                 )
                             if tuple(state.path for state in member.path_states) != (
-                                receipt.declared_footprint
+                                receipt.declared_footprint()
                             ):
                                 refuse(
                                     TimelineParentCompositionRefusalCode.PROCESS_JOIN,

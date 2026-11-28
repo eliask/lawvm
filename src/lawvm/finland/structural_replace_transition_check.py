@@ -883,7 +883,7 @@ def _witnessed_write_structural_contradictions(
         contradictions.append("receipt non-Replace footprint category")
     if receipt.replaced_paths != audit.observed_changed_paths:
         contradictions.append("receipt Replace footprint")
-    if audit.receipt_declared_paths != receipt.declared_footprint:
+    if audit.receipt_declared_paths != receipt.declared_footprint():
         contradictions.append("audit declared footprint")
     if any(path[: len(native_path)] != native_path for path in audit.observed_changed_paths):
         contradictions.append("audit changed path outside bound target")
@@ -894,12 +894,12 @@ def _witnessed_write_structural_contradictions(
         or audit.matched_rule_ids
     ):
         contradictions.append("audit status or unexplained footprint")
-    if receipt.named_rule_ids or receipt.source_anchor is not None:
+    if receipt.named_rule_ids() or receipt.source_anchor is not None:
         contradictions.append("receipt foreign rule or source claim")
     if receipt.divergence_kind is not None:
         contradictions.append("receipt unexpected divergence classification")
     expected_hash_keys = tuple(
-        sorted(receipt_address_string(path) for path in receipt.declared_footprint)
+        sorted(receipt_address_string(path) for path in receipt.declared_footprint())
     )
     if tuple(sorted(receipt.pre_hashes)) != expected_hash_keys:
         contradictions.append("receipt pre-hash coverage")
@@ -1011,7 +1011,7 @@ def _candidate_receipt_hash_value_contradictions(
     if type(receipt) is not WriteReceipt:
         raise TypeError("receipt must be exactly WriteReceipt")
     contradictions: list[str] = []
-    for path in receipt.declared_footprint:
+    for path in receipt.declared_footprint():
         address = receipt_address_string(path)
         before_node = resolve(before, path)
         after_node = resolve(candidate, path)

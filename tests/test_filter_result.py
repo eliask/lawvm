@@ -27,7 +27,7 @@ def test_filter_result_preserves_accepted_and_rejected_lanes() -> None:
         accepted_items=("keep-a", "keep-b"),
         rejected_items=(rejected,),
     )
-    assert result.rejected_payloads == ("drop-a",)
+    assert result.rejected_payloads() == ("drop-a",)
     assert result.rejected_reason_counts() == {"unsupported": 1}
 
 
@@ -74,7 +74,7 @@ def test_filter_result_normalizes_iterables_to_tuples() -> None:
     )
 
     assert result.accepted_items == ("keep-a",)
-    assert result.rejected_payloads == ("drop-a",)
+    assert result.rejected_payloads() == ("drop-a",)
 
 
 def test_compose_filter_results_preserves_both_residual_ledgers() -> None:
@@ -104,8 +104,8 @@ def test_compose_filter_results_preserves_both_residual_ledgers() -> None:
     result = compose_filter_results((first, second, third), upstream, downstream)
 
     assert result.accepted_items == (first,)
-    assert result.rejected_payloads == (second,)
-    assert result.pending_payloads == (third,)
+    assert result.rejected_payloads() == (second,)
+    assert result.pending_payloads() == (third,)
 
 
 def test_conservation_attachment_rejects_same_cardinality_substitution() -> None:

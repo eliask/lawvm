@@ -585,7 +585,7 @@ def test_fi_all_replayable_selector_uses_oracle_base_laws_not_source_amendments(
     adapter = TransitionGraphJurisdictionAdapter(
         profile=profile,
         replay_runner=lambda _engine_id, *, profile: None,
-        tree_materializer=lambda _bundle, _as_of: None,
+        tree_materializer=lambda _bundle, _as_of, _cache: None,
         interlink_provider=None,
     )
     monkeypatch.setattr(mdgit, "transition_graph_adapter_for_jurisdiction", lambda _jurisdiction: adapter)
@@ -653,7 +653,7 @@ def test_spooled_export_streams_incremental_repo(tmp_path, monkeypatch: pytest.M
             change_dates=list(roots[engine_id]),
         )
 
-    def materializer(bundle: ReplayBundle, as_of: str) -> IRNode:
+    def materializer(bundle: ReplayBundle, as_of: str, _cache: object) -> IRNode:
         return roots[bundle.engine_id][as_of]
 
     profile = TransitionGraphExportProfile(
@@ -772,7 +772,7 @@ def test_prepare_markdown_git_export_includes_future_by_default(monkeypatch: pyt
             timelines={},
         )
 
-    def materializer(_bundle: SimpleNamespace, as_of: str) -> IRNode:
+    def materializer(_bundle: SimpleNamespace, as_of: str, _cache: object) -> IRNode:
         return roots[as_of]
 
     profile = TransitionGraphExportProfile(

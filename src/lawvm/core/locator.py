@@ -42,7 +42,6 @@ class HierarchicalLocator:
     def __str__(self) -> str:
         return "/".join(f"{s.kind}:{s.label}" for s in self.segments)
 
-    @property
     def is_top_level_section(self) -> bool:
         return len(self.segments) == 1 and self.segments[0].kind == "section"
 

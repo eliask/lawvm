@@ -58,7 +58,7 @@ def _is_payloadless_section_relabel_source(op: AmendmentOp, label: str) -> bool:
     selector = op.target_selector
     if (
         op.op_type != OpType.RENUMBER
-        or selector.major_kind != "section"
+        or selector.major_kind() != "section"
         or any(
             segment.kind in {"subsection", "item"}
             for segment in selector.relative_path[1:]
@@ -103,7 +103,7 @@ def peg_owned_section_targets(ops: Iterable[AmendmentOp]) -> PegOwnedSectionTarg
             payload_free_chapter_replacements.add(
                 (part, _norm_num_token(focus_label))
             )
-        if selector.major_kind == "section" and focus_label:
+        if selector.major_kind() == "section" and focus_label:
             label = _norm_num_token(focus_label)
             if _is_payloadless_section_relabel_source(op, label):
                 continue

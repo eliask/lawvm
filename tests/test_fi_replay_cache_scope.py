@@ -5,7 +5,6 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.core import elaboration_context
 from lawvm.finland import frontend_compile, process_pipeline, scope
 from lawvm.finland.replay_cache_scope import fi_amendment_cache_scope
 
@@ -18,14 +17,6 @@ def _seed_amendment_local_caches() -> None:
     )
     frontend_compile._store_cited_scope_cache(cited_key, {"1": (None, "1")})
 
-    provision_index = object()
-    cast(Any, elaboration_context._REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE)[
-        id(provision_index)
-    ] = (
-        provision_index,
-        cast(Any, object()),
-    )
-
     root = object()
     scope._CHAPTER_SECTION_INDEX_CACHE[(id(root), 0)] = (
         cast(Any, root),
@@ -35,7 +26,6 @@ def _seed_amendment_local_caches() -> None:
 
 def _assert_amendment_local_caches_are_empty() -> None:
     assert not frontend_compile._cited_scope_cache
-    assert not elaboration_context._REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE
     assert not scope._CHAPTER_SECTION_INDEX_CACHE
 
 

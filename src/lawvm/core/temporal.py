@@ -202,7 +202,6 @@ class TriggerCoverage:
                 "TriggerCoverage(status='incomplete') requires missing_sources"
             )
 
-    @property
     def certifies_untriggered(self) -> bool:
         return self.certificate_status == TRIGGER_COVERAGE_COMPLETE_NO_RESOLUTION
 
@@ -257,19 +256,15 @@ class ResolutionFact:
                 "or coverage_certificate_id"
             )
 
-    @property
     def is_resolved(self) -> bool:
         return self.resolution_status == RESOLVED_STATUS
 
-    @property
     def is_unresolved(self) -> bool:
         return self.resolution_status == UNRESOLVED_STATUS
 
-    @property
     def is_untriggered_certified(self) -> bool:
         return self.resolution_status == UNTRIGGERED_CERTIFIED_STATUS
 
-    @property
     def is_superseded(self) -> bool:
         return self.resolution_status == SUPERSEDED_STATUS
 
@@ -337,13 +332,13 @@ def derive_temporal_status(
     if resolution is None:
         return "pending_external_resolution"
 
-    if resolution.is_superseded:
+    if resolution.is_superseded():
         return "inactive"
 
-    if resolution.is_unresolved:
+    if resolution.is_unresolved():
         return "pending_external_resolution"
 
-    if resolution.is_untriggered_certified:
+    if resolution.is_untriggered_certified():
         return "inactive"
 
     # resolved
@@ -576,12 +571,10 @@ class TemporalEvent:
                 "target_operation"
             )
 
-    @property
     def has_activation_rule(self) -> bool:
         """True when this temporal event carries an embedded activation rule."""
         return self.activation_rule is not None
 
-    @property
     def activation_rule_kind(self) -> str:
         """Return the embedded activation rule kind, or empty string if absent."""
         if self.activation_rule is None:

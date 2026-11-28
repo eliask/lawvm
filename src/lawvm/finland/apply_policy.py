@@ -90,7 +90,7 @@ def _section_occupancy_target_view(op: AmendmentOp) -> _SectionOccupancyTargetVi
         elif segment.kind == "subitem":
             target_subitem = segment.label
     return _SectionOccupancyTargetView(
-        target_unit_kind=op.target_selector.major_kind,
+        target_unit_kind=op.target_selector.major_kind(),
         target_section=target_section,
         target_paragraph=target_paragraph,
         target_item=target_item or target_subitem,

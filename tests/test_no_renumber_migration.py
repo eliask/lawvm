@@ -419,7 +419,7 @@ def test_no_replay_production_lane_emits_renumber_write_receipt_with_migration_r
     # is True (the §4 receipt-contract property). Without this, the receipt
     # would audit as `violation` (an unexplained mutation-boundary divergence
     # that strict mode must block on).
-    assert receipt.divergence_explained is True, (
+    assert receipt.divergence_explained() is True, (
         "RENUMBER receipt with bound != landed should have divergence_explained=True "
         "via the migration_rule_ids stamp — the §4 receipt-contract property."
     )
@@ -479,7 +479,7 @@ def test_no_emit_one_op_receipt_unit_stamps_migration_rule_id_on_renumber() -> N
     assert receipt.migration_rule_ids == ("no_section_renumber_relabel",)
     assert receipt.recovery_rule_ids == ()
     assert receipt.fallback_rule_ids == ()
-    assert receipt.divergence_explained is True
+    assert receipt.divergence_explained() is True
 
 
 def test_no_emit_one_op_receipt_unit_no_migration_rule_id_on_replace() -> None:
@@ -534,7 +534,7 @@ def test_no_emit_one_op_receipt_unit_no_migration_rule_id_on_replace() -> None:
     assert receipt.migration_rule_ids == (), receipt.migration_rule_ids
     assert receipt.recovery_rule_ids == ()
     assert receipt.fallback_rule_ids == ()
-    assert receipt.divergence_explained is True, (
+    assert receipt.divergence_explained() is True, (
         "REPLACE with bound == landed should have divergence_explained=True "
         "via the equality short-circuit — no named rule id is required."
     )
@@ -587,7 +587,7 @@ def test_apply_no_ops_conserved_emit_receipts_true_emits_renumber_receipt() -> N
     assert receipt.migration_rule_ids == ("no_section_renumber_relabel",)
     assert receipt.recovery_rule_ids == ()
     assert receipt.fallback_rule_ids == ()
-    assert receipt.divergence_explained is True
+    assert receipt.divergence_explained() is True
     # The receipt's partition integrity: the RENUMBER op is in accepted_items
     # AND its receipt is in write_receipts. Mirrors SE's contract.
     renumber_accepted = _renumber_ops(list(result.applied_ops))

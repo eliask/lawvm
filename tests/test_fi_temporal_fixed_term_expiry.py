@@ -539,7 +539,7 @@ def test_start_only_clause_is_nonblocking_non_candidate() -> None:
     )
     assert account.disposition is ValidityDisposition.NOT_COMPUTED
     assert account.complete is False
-    assert check_statute_validity_account(account).valid
+    assert check_statute_validity_account(account).valid()
 
 
 def test_decree_set_commencement_is_not_expiry_residue() -> None:
@@ -564,7 +564,7 @@ def test_decree_set_commencement_is_not_expiry_residue() -> None:
     )
     assert account.disposition is ValidityDisposition.NOT_COMPUTED
     assert account.complete is False
-    assert check_statute_validity_account(account).valid
+    assert check_statute_validity_account(account).valid()
 
 
 def test_out_of_doctrine_event_bound_blocks() -> None:
@@ -611,7 +611,7 @@ def test_referential_voimassa_is_suppressed_non_candidate() -> None:
     )
     assert account.disposition is ValidityDisposition.NOT_COMPUTED
     assert account.complete is False
-    assert check_statute_validity_account(account).valid
+    assert check_statute_validity_account(account).valid()
 
 
 def test_other_subject_voimassa_in_aggregate_text_is_suppressed() -> None:
@@ -637,7 +637,7 @@ def test_other_subject_voimassa_in_aggregate_text_is_suppressed() -> None:
     )
     assert account.disposition is ValidityDisposition.NOT_COMPUTED
     assert account.complete is False
-    assert check_statute_validity_account(account).valid
+    assert check_statute_validity_account(account).valid()
 
 
 def test_month_end_forms_parse_to_last_day_of_month() -> None:
