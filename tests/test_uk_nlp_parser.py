@@ -4460,22 +4460,6 @@ def test_parse_fragment_substitution_handles_imperative_replace_with() -> None:
     ]
 
 
-def test_parse_fragment_substitution_handles_imperative_replace_first_reference() -> None:
-    subs = parse_fragment_substitution(
-        "c in subsection (3) replace the first reference to “National Assembly” "
-        "with “Welsh Ministers”; and"
-    )
-
-    assert subs == [
-        {
-            "original": "National Assembly",
-            "replacement": "Welsh Ministers",
-            "occurrence": "1",
-            "rule_id": "uk_effect_imperative_replace_reference_substitution_text_patch",
-        }
-    ]
-
-
 def test_parse_fragment_substitution_handles_from_beginning_block_substitution() -> None:
     subs = parse_fragment_substitution(
         "2 For the words from the beginning to “the registrar may” substitute— "

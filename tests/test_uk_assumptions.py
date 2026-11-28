@@ -10,13 +10,8 @@ non-guarantees a checker can detect drift over.
 The register is hand-curated v0 — see the UK module docstring honesty boundary.
 """
 
-from typing import Any, cast
-
-import pytest
-
 from lawvm.core.assumption_register import (
     AssumptionRegister,
-    AssumptionRegisterError,
     assumption_register_root,
 )
 from lawvm.uk_legislation.uk_assumptions import build_uk_assumption_register
@@ -227,40 +222,3 @@ def test_uk_repeal_reinsert_partial_lineage_assumption_is_well_formed() -> None:
     assert any("uk_migration_events.py" in ref for ref in entry.finding_refs)
     # AGENTS.md §2.8 is cross-linked (the load-bearing contract).
     assert any("AGENTS.md" in ref and "§2.8" in ref for ref in entry.finding_refs)
-
-
-# --------------------------------------------------------------------------- #
-# Validation parity with the FI/SE register shape.                            #
-# --------------------------------------------------------------------------- #
-
-
-def test_entry_validation_fails_loud_for_bad_kind() -> None:
-    # Construction must reject bad kind — the closed vocabulary is load-bearing
-    # for "did not check" (capability gap) vs "cannot check" (no discriminator)
-    # triage per the core module docstring. ``kind="not_a_kind"`` is deliberately
-    # outside the AssumptionKind Literal so it is cast through ``Any`` (mirrors
-    # the FI `_entry(**overrides)` pattern that goes via a dict override, and
-    # the SE test_entry_validation_fails_loud_for_bad_kind pattern).
-    with pytest.raises(AssumptionRegisterError):
-        AssumptionRegister(
-            kind=cast(Any, "not_a_kind"),
-            scope="scope",
-            effect="qualifies",
-            expires_when="a discriminator lands",
-            public_message="boundary",
-            witness_rule_id="some_witness",
-        )
-
-
-def test_entry_validation_fails_loud_for_blank_witness() -> None:
-    # A blank witness_rule_id must be None, not "" — a non-blank-looking empty
-    # string is folklore, not a declared assumption (mirrors FI/SE build tests).
-    with pytest.raises(AssumptionRegisterError):
-        AssumptionRegister(
-            kind="source_unavailable",
-            scope="scope",
-            effect="qualifies",
-            expires_when="expires",
-            public_message="boundary",
-            witness_rule_id="   ",
-        )

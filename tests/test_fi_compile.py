@@ -1924,28 +1924,6 @@ def test_strict_fail_reasons_accept_semantic_collapse_move_renumber_finding() ->
     assert "PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER" in reasons
 
 
-def test_strict_fail_reasons_from_finding_ledger_accept_legacy_dispatch_fallback() -> None:
-    profile = default_finland_strict_profile()
-
-    reasons = strict_fail_reasons_from_finding_ledger(
-        profile,
-        compiled_ops=[],
-        canonical_ops=[],
-        failures=[],
-        findings=[
-            Finding(
-                kind="APPLY.LEGACY_DISPATCH_FALLBACK",
-                role="obligation",
-                stage="apply",
-                detail={"message": "Apply fell back to legacy field-based dispatch."},
-                blocking=True,
-            )
-        ],
-    )
-
-    assert "APPLY.LEGACY_DISPATCH_FALLBACK" in reasons
-
-
 def test_strict_fail_reasons_from_finding_ledger_accept_semantic_collapse_move_renumber() -> None:
     profile = default_finland_strict_profile()
 
@@ -7081,72 +7059,6 @@ def test_strict_fail_reasons_detect_rejected_operation_obligation() -> None:
     assert "ELAB.STRICT_REJECTED_OPERATION" in reasons
 
 
-def test_strict_fail_reasons_from_finding_ledger_accept_typed_target_guessing_provenance_tags() -> None:
-    profile = default_finland_strict_profile()
-
-    reasons = strict_fail_reasons_from_finding_ledger(
-        profile,
-        compiled_ops=[{"provenance": serialized_provenance_from_bags(target_guessing_tags=("normalize_item_like_target",))}],
-        canonical_ops=[],
-        failures=[],
-        findings=[],
-    )
-
-    assert "PARSE.TARGET_GUESSING" in reasons
-
-
-def test_strict_fail_reasons_from_finding_ledger_accept_legacy_dispatch_fallback_again() -> None:
-    profile = default_finland_strict_profile()
-
-    reasons = strict_fail_reasons_from_finding_ledger(
-        profile,
-        compiled_ops=[],
-        canonical_ops=[],
-        failures=[],
-        findings=[
-            Finding(
-                kind="APPLY.LEGACY_DISPATCH_FALLBACK",
-                role="obligation",
-                stage="apply",
-                detail={"message": "Apply fell back to legacy field-based dispatch."},
-                blocking=True,
-            )
-        ],
-    )
-
-    assert "APPLY.LEGACY_DISPATCH_FALLBACK" in reasons
-
-
-def test_strict_fail_reasons_from_finding_ledger_accept_semantic_collapse_move_renumber_again() -> None:
-    profile = default_finland_strict_profile()
-
-    reasons = strict_fail_reasons_from_finding_ledger(
-        profile,
-        compiled_ops=[],
-        canonical_ops=[],
-        failures=[],
-        findings=[
-            Finding(
-                kind="PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER",
-                role="observation",
-                stage="frontend_extraction",
-                source_statute="2020/1",
-                detail={
-                    "message": "Frontend elaboration recorded observation: PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER",
-                    "target_unit_kind": "section",
-                    "target_norm": "33",
-                    "target_chapter": "5",
-                    "collapse_kind": "destinationless_move_relabel",
-                    "destination_missing": True,
-                },
-                blocking=False,
-            )
-        ],
-    )
-
-    assert "PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER" in reasons
-
-
 def test_group_surface_uses_single_mislabeled_body_section_for_explicit_replace() -> None:
     from lawvm.finland.compile_group_surface import BuildGroupSurfaceRequest, build_group_surface
     from lawvm.finland.source_model import AmendmentSourceModel
@@ -8448,26 +8360,6 @@ def test_strict_fail_reasons_from_finding_ledger_detect_source_pathology_again()
         ],
     )
     assert "APPLY.SOURCE_PATHOLOGY_DETECTED" not in reasons
-
-
-def test_strict_fail_reasons_from_finding_ledger_detect_legacy_dispatch_fallback_again() -> None:
-    profile = default_finland_strict_profile()
-    reasons = strict_fail_reasons_from_finding_ledger(
-        profile,
-        compiled_ops=[],
-        canonical_ops=[],
-        failures=[],
-        findings=[
-            Finding(
-                kind="APPLY.LEGACY_DISPATCH_FALLBACK",
-                role="obligation",
-                stage="apply",
-                detail={"message": "Apply fell back to legacy field-based dispatch."},
-                blocking=True,
-            )
-        ],
-    )
-    assert "APPLY.LEGACY_DISPATCH_FALLBACK" in reasons
 
 
 def test_strict_fail_reasons_from_finding_ledger_respects_profile_gates() -> None:

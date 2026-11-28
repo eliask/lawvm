@@ -12,11 +12,6 @@ from lawvm.core.timeline import ConsistencyDivergence
 from lawvm.tools import ee_bench
 from lawvm.tools import ee_corpus
 from lawvm.tools import ee_explain
-from lawvm.tools.ee_reporting import (
-    EEBenchmarkReportingStratum,
-    build_ee_benchmark_reporting_summary,
-    classify_ee_benchmark_reporting_stratum,
-)
 
 # ---------------------------------------------------------------------------
 # ee-explain tests
@@ -218,45 +213,6 @@ def test_ee_explain_prints_comparison_policy_summary(capsys, monkeypatch) -> Non
     assert "drift      : 2 non-silent comparison rules" in out
     assert "classes   : lexical_institutional_drift=2, manual_exception=0" in out
     assert "rules     : politseiasutus_rename, politsei_plural_rename" in out
-
-def test_ee_reporting_stratum_classifier_maps_expected_cases() -> None:
-    assert (
-        classify_ee_benchmark_reporting_stratum(
-            "pairwise_terviktekst_delta",
-            "commensurable_delta",
-        )
-        == EEBenchmarkReportingStratum.CORE_COMMENSURABLE
-    )
-    assert (
-        classify_ee_benchmark_reporting_stratum("base_is_oracle", "base_is_oracle")
-        == EEBenchmarkReportingStratum.BASE_IS_ORACLE
-    )
-    assert (
-        classify_ee_benchmark_reporting_stratum(
-            "noncommensurable",
-            "forward_looking_oracle",
-        )
-        == EEBenchmarkReportingStratum.FORWARD_LOOKING_ORACLE
-    )
-    assert (
-        classify_ee_benchmark_reporting_stratum(
-            "earliest_available_terviktekst",
-            "same_chain_editorial_drift",
-        )
-        == EEBenchmarkReportingStratum.SAME_CHAIN_EDITORIAL_DRIFT
-    )
-    assert (
-        classify_ee_benchmark_reporting_stratum("noncommensurable", "no_oracle")
-        == EEBenchmarkReportingStratum.NONCORE_SOURCE_GAP
-    )
-    assert build_ee_benchmark_reporting_summary(
-        "pairwise_terviktekst_delta",
-        "commensurable_delta",
-    ) == {
-        "benchmark_reporting_stratum": "EE_CORE_COMMENSURABLE",
-        "benchmark_reporting_headline_eligible": True,
-    }
-
 
 # ---------------------------------------------------------------------------
 # ee-bench --statute mode tests

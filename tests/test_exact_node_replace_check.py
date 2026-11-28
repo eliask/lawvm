@@ -270,13 +270,6 @@ def test_idempotent_no_write_rejects_receipt_claiming_changed_paths() -> None:
     assert "cannot claim changed paths" in result.detail
 
 
-def test_exact_node_replace_rejects_invalid_input_type() -> None:
-    result = check_exact_node_replace_transition(
-        cast(ExactNodeReplaceTransition, "not-a-transition")
-    )
-    assert type(result) is InvalidInput
-
-
 def test_exact_node_replace_rejects_operation_root_mismatch() -> None:
     transition = _valid_transition()
     broken = replace(

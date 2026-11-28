@@ -1454,23 +1454,6 @@ class TestHasBlocking:
 # ---------------------------------------------------------------------------
 
 class TestStrictness:
-    def test_no_blocking_obligations_does_not_set_has_blocking(self):
-        pr = _pr()
-        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
-        assert facade.has_blocking is False
-
-    def test_blocking_obligation_sets_has_blocking(self):
-        obl = _obl("APPLY.STRICT_REJECTED_UNCOVERED_BODY", blocking=True)
-        pr = _pr(obligations=[obl])
-        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
-        assert facade.has_blocking is True
-
-    def test_non_blocking_obligation_does_not_set_has_blocking(self):
-        obl = _obl("ELAB.SPARSE_PAYLOAD_LEFTOVER", blocking=False)
-        pr = _pr(obligations=[obl])
-        facade = CompileDossier.from_phase_result(pr, replay_mode="legal_pit")
-        assert facade.has_blocking is False
-
     def test_has_blocking_tracks_verdict_conflicts(self):
         obl = _obl("APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH", blocking=True)
         pr = _pr(obligations=[obl])

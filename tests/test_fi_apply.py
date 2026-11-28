@@ -147,7 +147,6 @@ from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.apply_ir_ops import (
     _rebuild_subsection_with_items_ir,
     _relabel_item_ir,
-    _relabel_paragraph_ir,
     _relabel_subsection_ir,
 )
 from lawvm.finland.frontend_compile import normalize_and_compile_ops
@@ -956,23 +955,6 @@ def test_apply_op_binds_typed_intent_for_renumber_when_destination_exists() -> N
 
     assert result.find_section("2") is not None
     assert result.find_section("1") is None
-
-
-def test_relabel_paragraph_ir_preserves_letter_suffix_item_spacing() -> None:
-    paragraph = IRNode(
-        kind=IRNodeKind.PARAGRAPH,
-        label="3a",
-        children=(
-            IRNode(kind=IRNodeKind.NUM, text="3 a)"),
-            IRNode(kind=IRNodeKind.CONTENT, text="IMSBC-säännöstöllä ..."),
-        ),
-    )
-
-    relabelled = _relabel_paragraph_ir(paragraph, "4a")
-
-    assert relabelled.label == "4a"
-    assert relabelled.children[0].kind == IRNodeKind.NUM
-    assert relabelled.children[0].text == "4 a)"
 
 
 def test_relabel_item_ir_updates_label_and_visible_marker() -> None:

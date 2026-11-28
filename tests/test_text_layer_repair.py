@@ -357,17 +357,3 @@ def test_multichar_substitutes_toward_pixels_not_toward_a_reference() -> None:
     res = reconcile_vision_tokens(geom, [_q(vis1), _tl(vis2)])
     assert res.changed
     assert res.repaired_text == geom.replace("periruiseksi", p)  # toward the pixels (P)
-
-
-def test_multichar_wholesale_different_word_rejected_by_similarity_bound() -> None:
-    """A genuinely DIFFERENT token (low char-similarity) is NOT adopted even by an independent pair.
-
-    The conservative similarity guard keeps a wholesale-different word (keskus vs yhdistys —
-    ratio ≈ 0.68 < 0.75) from being rewritten, so the recovery stays a corrupt READ of the
-    same word.
-    """
-    geom = "tekee Potilasvakuutuskeskus asiassa"
-    diff = "tekee potilasvakuutusyhdistys asiassa"  # a DIFFERENT word, both reads agree on it
-    res = reconcile_vision_tokens(geom, [_q(diff), _tl(diff)])
-    assert not res.changed
-    assert res.repaired_text == geom

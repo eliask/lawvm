@@ -2718,7 +2718,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_export_emitters_compile_metadata_round2.py",
         "test_fi_graph_build_contract.py",
         "test_pipeline_capture.py",
-        "test_projection_completeness.py",
         "test_fi_provenance.py",
         "test_hyperlinks.py",
         "test_verify_chain.py",

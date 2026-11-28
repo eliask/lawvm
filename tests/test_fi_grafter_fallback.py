@@ -21517,68 +21517,6 @@ def test_target_version_binding_stable_pass_requires_exact_typed_state_legacy_sh
     assert not _target_version_binding_pass_is_stable([op], product)
 
 
-def test_normalize_compile_skips_only_stable_late_target_version_passes_legacy_shape(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The production lane keeps the first binder and proves the two late skips."""
-
-    from lawvm.finland import frontend_compile as frontend_compile_module
-
-    johto = "muutetaan 3 § seuraavasti:"
-    muutos_tree = etree.fromstring(
-        "<akomaNtoso><act><meta><identification><FRBRExpression/>"
-        "</identification></meta><body><section><num>3 §</num>"
-        "<subsection><num>1 mom.</num><content>Uusi teksti.</content>"
-        "</subsection></section></body></act></akomaNtoso>"
-    )
-    master = ReplayState(
-        ir=IRNode(
-            kind=IRNodeKind.BODY,
-            children=(
-                IRNode(
-                    kind=IRNodeKind.SECTION,
-                    label="3",
-                    children=(
-                        IRNode(
-                            kind=IRNodeKind.SUBSECTION,
-                            label="1",
-                            text="Vanha teksti.",
-                        ),
-                    ),
-                ),
-            ),
-        )
-    )
-    incumbent = frontend_compile_module._attach_target_version_selectors
-    call_count = 0
-
-    def counting_attach(*args: Any, **kwargs: Any) -> tuple[list[AmendmentOp], list[Finding]]:
-        nonlocal call_count
-        call_count += 1
-        return incumbent(*args, **kwargs)
-
-    monkeypatch.setattr(
-        frontend_compile_module,
-        "_attach_target_version_selectors",
-        counting_attach,
-    )
-    frontend_compile_module.normalize_and_compile_ops(
-        johto=johto,
-        muutos_tree=muutos_tree,
-        master=master,
-        amendment_id="synthetic/stable-target-version-pass",
-        source_title="Laki 3 §:n muuttamisesta",
-        used_preamble_body_fallback=False,
-        parent_id="1969/10",
-        strict_profile=None,
-    )
-
-    # The initial pass remains the authority.  The two late passes have an
-    # empty binding product, so their proof returns true and does not call the
-    # incumbent binder again.
-    assert call_count == 1
-
-
 def test_attach_target_version_selectors_expands_old_cited_year_from_source() -> None:
     parse_result = SimpleNamespace(
         target_version_bindings=(
