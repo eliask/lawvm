@@ -1236,6 +1236,9 @@ def test_only_a_duplicate_target_unit_prevents_use_of_the_target_text(element: s
 @pytest.mark.parametrize("side", ["source", "target"])
 @pytest.mark.parametrize("wrapper", [
     "<template>{}</template>",
+    "<datalist><option>{}</option></datalist>",
+    "<svg><desc>{}</desc></svg>",
+    "<span class='xHidden'>{}</span>",
     "<blockquote>{}</blockquote>",
     "<div class='cite-body'>{}</div>",
     "<span style='display:none'>{}</span>",
@@ -1286,3 +1289,34 @@ def test_numbered_instruction_in_template_cannot_take_a_siblings_authority() -> 
         r.blocking and r.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY"
         and r.locator == source + "/text.html" and "hidden" in r.snippet for r in report.residuals
     )
+
+def test_editorial_class_cannot_remove_an_operative_restriction() -> None:
+    archive = _archive()
+    locator = "https://api.sejm.gov.pl/eli/acts/DU/2011/676/text.html"
+    qualification = "wyłącznie w tabeli."
+    archive.payloads[locator] = archive.payloads[locator].replace(
+        b";</div>", f"<div class='gloss-section'>{qualification}</div>;</div>".encode(),
+    )
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    assert report.operation_count == report.replay_applied_count == 0
+    assert any(r.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY" and r.blocking
+               and qualification in r.snippet for r in report.residuals)
+
+
+def test_target_article_nested_in_a_declared_peer_cannot_anchor_an_insertion() -> None:
+    archive = _archive()
+    base = "https://api.sejm.gov.pl/eli/acts/DU/2000/718"
+    structure = json.loads(archive.payloads[base + "/struct"])
+    structure[0]["children"].append({"id": "arti_3", "type": "arti", "name": "3", "title": "Art. 3."})
+    archive.payloads[base + "/struct"] = json.dumps(structure).encode()
+    archive.payloads[base + "/text.html"] = (
+        b"<div id='arti_3'>Art. 3. Real.<div id='arti_2'>Art. 2. Phantom.</div></div>"
+    )
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    assert report.compilation is None and report.replay_applied_count == 0
+    assert any(r.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY" and r.blocking
+               and "Art. 2. Phantom." in r.snippet for r in report.residuals)
