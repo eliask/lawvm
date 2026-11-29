@@ -232,6 +232,20 @@ def test_real_unmatched_quoted_structure_stays_residual(
 
 
 @pytest.mark.skipif(not _UK_ARCHIVE.exists(), reason="UK farchive is not available")
+def test_real_nested_instruction_payload_is_not_a_whole_node_replace() -> None:
+    # asc/2021/1 Sch. 5 para. 3(a): 'for sub-paragraph (a) substitute— a for
+    # paragraph (a) substitute—'. The carried payload text is itself an
+    # instruction and has no child provision, so it is not the new text.
+    ops, records = _compile_real("asc/2021/1", "key-22e1f7f2d04c766e9894e457fbe96554")
+
+    assert ops == []
+    blocking = _blocking(records)
+    assert len(blocking) == 1
+    assert blocking[0]["reason_code"] == "structural_substitution_fragment_parse_failed"
+    assert blocking[0]["strict_disposition"] == "block"
+
+
+@pytest.mark.skipif(not _UK_ARCHIVE.exists(), reason="UK farchive is not available")
 def test_real_quoted_section_substitution_still_replaces_section() -> None:
     # ukpga/2003/39 s. 47(1): 'For section 51 of the 1980 Act (issue of summons
     # on complaint) substitute— Issue of summons on complaint 51 Where a

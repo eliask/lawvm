@@ -554,6 +554,11 @@ def _empty_parse_whole_node_replace_admitted(
         lead_words = lead_words[1:]
     lead_probe = " ".join(lead_words)[:60]
     payload_text = " ".join(str(content_ir.get("text") or "").split())
+    # A payload with no children whose own text is an amendment instruction
+    # is the instruction, not the new provision. Nested "for X substitute—"
+    # wording does not share the outer lead-in's 60-character prefix.
+    if not content_ir.get("children") and parse_uk_source_action_instruction(payload_text) is not None:
+        return False
     return not (lead_probe and lead_probe in payload_text)
 
 
