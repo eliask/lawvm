@@ -95,14 +95,14 @@ def test_subart_shapes_lower_to_typed_ops() -> None:
     assert "renumber_to=article:21a" in rn.provenance_tags
 
     # Conservation: the single residual is the out-of-scope entry-into-force
-    # clause (Increment 4 types it non_amending_provision).
+    # clause (typed unclassified_provision).
     residual = [
         d
         for d in r.diagnostics
         if d.rule_id
         in (
             "eu_fmx4_grammar_uncovered_instruction",
-            "eu_fmx4_grammar_non_amending_provision",
+            "eu_fmx4_grammar_unclassified_provision",
         )
     ]
     assert len(residual) == 1

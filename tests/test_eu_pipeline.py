@@ -1644,11 +1644,22 @@ def test_archive_mode_commences_exact_archived_replacement(tmp_path, archive_mod
     }
     replay = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=archive_path)
     try:
+        latest = replay.replay_statute(base_celex)
+        assert latest.error is None and latest.replayed is not None
+        assert latest.temporal_events == ()
+        assert _normalized_article(latest.replayed, "1") == expected["2011-12-31"]
         for cutoff, text in expected.items():
             result = replay.replay_statute(base_celex, cutoff_date=cutoff)
             assert result.error is None
             assert result.replayed is not None
             assert _normalized_article(result.replayed, "1") == text
+            (final_article,) = [
+                a for a in result.adjudications if a.kind == "eu_fmx4_grammar_own_final_provision"
+            ]
+            assert not final_article.blocking and final_article.source_statute == amender_celex
+            assert "on the third day following that of its publication" in (
+                final_article.detail["detail"]["source_excerpt"]
+            )
             assert result.timelines is not None
             assert result.timelines[address].versions[-1].effective == "2012-01-01"
             (event,) = result.temporal_events
@@ -1782,7 +1793,10 @@ _FIXTURE_AMENDING_FORMEX = b"""<ACT><ENACTING.TERMS>
       <ALINEA>The three islands shall be removed from the protected territories, with effect from <DATE ISO="20240201">1 February 2024</DATE>.<QUOT.END/></ALINEA>
     </ARTICLE></QUOT.S>
   </ALINEA></ARTICLE>
-  <ARTICLE><TI.ART>Article 2</TI.ART><ALINEA>This Regulation shall enter into force with effect from <DATE ISO="20240201">1 February 2024</DATE>.</ALINEA></ARTICLE>
+  <ARTICLE><TI.ART>Article 2</TI.ART><ALINEA>
+    <P>This Regulation shall enter into force on the day of its publication in the <HT TYPE="ITALIC">Official Journal of the European Union</HT>.</P>
+    <P>This Regulation shall apply from <DATE ISO="20240201">1 February 2024</DATE>.</P>
+  </ALINEA></ARTICLE>
 </ENACTING.TERMS></ACT>"""
 
 

@@ -1,9 +1,9 @@
 """fmx4_amendment_grammar.py — REAL EU amendment-grammar lowering (Increment 0).
 
-``ops_parser.py`` is a shallow regex placeholder that runs on tag-stripped XHTML
-and has NO quoted-block capture (design §1.5). EU amending acts quote the new
-text INLINE: *"Article 5 is replaced by the following: '…'"*. The replacement
-payload is the load-bearing content; a parser that drops it cannot replay.
+Tag-stripped XHTML has NO quoted-block capture (design §1.5), so no grammar
+lowers it. EU amending acts quote the new text INLINE: *"Article 5 is replaced
+by the following: '…'"*. The replacement payload is the load-bearing content; a
+parser that drops it cannot replay.
 
 This module lowers amendment instructions from STRUCTURED Formex (FMX4), where
 the quoted replacement block is marked up (``QUOT.START`` / ``QUOT.END``), into
@@ -91,11 +91,15 @@ quoted bodies is extracted GRAFTER-COMMENSURABLY (``TI.ART`` headings and
 ``NO.PARAG`` markers excluded — in the IR they are labels, not text), so a
 replay-materialized unit renders exactly as a grafted consolidation does.
 
-Instruction ARTICLEs that are NOT amendment instructions at all (a directive
-amender's own substantive provisions, entry-into-force boilerplate) are typed
-``eu_fmx4_grammar_non_amending_provision`` (family ``non_amending_provision``)
-— visible, non-gap: they cannot touch the base act, so they must not
-commensurability-poison closure scoring. Annex-lane gaps (embedded
+An instruction ARTICLE whose prose carries no verb the grammar lowers is typed
+``eu_fmx4_grammar_unclassified_provision`` (family ``unclassified_provision``),
+a blocking residual. The absence of a known verb does not show that the article
+leaves the base act untouched ("Annex I to Regulation (EU) No 965/2012 is
+corrected in accordance with Annex II", 32021R1296), so it is not benign.
+The amending regulation's own final article can be recorded as non-amending
+when its complete Formex content establishes the publication clause or the
+publication and application clauses described below.
+Annex-lane gaps (embedded
 annex-instruction indirection, annex-internal point edits) are typed with
 annex-lane families for the same reason: the EU anchor compare surface is
 article-only.
@@ -195,18 +199,6 @@ class LoweringResult:
 # Instruction classification (the grammar)
 # ---------------------------------------------------------------------------
 
-# "Article 5 is replaced by the following" / "Article 5 of Regulation (EU)
-# 2016/44 is replaced ...". The gap between the target and the verb admits ONLY
-# an instrument citation ("of Regulation …"), never an arbitrary tract: with a
-# free ``.*?`` this rule SWALLOWED sub-article instructions whose own rule
-# missed ("In Article 2 of Regulation 923/2012, point 104 is replaced …") and
-# nuked the whole article down to the point payload — a mis-lowering CONVICTED
-# by the #221 oracle-touch metric at 32012R0923@20150630.
-_RE_ARTICLE_REPLACE = re.compile(
-    r"\bArticle\s+(?P<num>\d+[a-z]?)\b(?:\s+of\s+[^,;:]{0,90}?)?\s*,?\s*"
-    r"(?:is|shall\s+be)\s+replaced\s+by\s+the\s+following\b",
-    re.I | re.S,
-)
 # "in Article 5, paragraph 2 is replaced by the following"
 _RE_SUBART_REPLACE = re.compile(
     r"\bin\s+Article\s+(?P<art>\d+[a-z]?)\b.*?\bparagraph\s+(?P<par>\d+[a-z]?)\b"
@@ -218,12 +210,31 @@ _RE_ARTICLE_INSERT = re.compile(
     r"\bthe\s+following\s+Article\s+(?P<num>\d+[a-z]?)\b.*?\bis\s+inserted\b",
     re.I | re.S,
 )
-# "Article 5 is deleted" / "is repealed" (same tight target-verb adjacency as
-# _RE_ARTICLE_REPLACE — a free gap swallowed sub-article repeals whole).
+# A complete instrument citation, with no conditions or scope prose between
+# the citation and the verb. Used by direct and numbered amendment subjects.
+_CITABLE_INSTRUMENT = (
+    r"(?:Council |Commission )?(?:Implementing |Delegated )?"
+    r"(?:Regulation|Directive|Decision) "
+    r"(?:\((?:EU|EC|EEC|CFSP|EU, Euratom|EEC, Euratom|Euratom)\) )?(?:No )?"
+    r"[0-9]{1,4}/[0-9]{1,4}(?:/(?:EU|EC|EEC|JHA))?"
+)
+_ARTICLE_INSTRUMENT = _CITABLE_INSTRUMENT + r"(?: \(ECB/[0-9]{4}/[0-9]{1,4}\)|)"
+_ARTICLE_SUBJECT = (
+    rf"(?:In (?P<in_instrument>{_ARTICLE_INSTRUMENT}),? )?"
+    rf"Article (?P<num>\d{{1,4}}[a-z]?)(?: of (?P<of_instrument>{_ARTICLE_INSTRUMENT}))?"
+)
+_RE_ARTICLE_REPLACE = re.compile(
+    rf"{_ARTICLE_SUBJECT},? (?:is|shall be) replaced by the following:?", re.I,
+)
+_REPEAL_VERB = r"(?:is|shall be) (?:deleted|repealed)"
+_REPEAL_ARTICLE = r"Article (?P<art>\d{1,4}[a-z]?)"
+_REPEAL_OF_INSTRUMENT = rf"(?: of (?P<of_instrument>{_CITABLE_INSTRUMENT}))?"
+_REPEAL_POINT_TOKEN = r"[a-z0-9]{1,4}(?:\.[a-z0-9]{1,3}){0,3}"
+_REPEAL_POINT = rf"(?P<label>\({_REPEAL_POINT_TOKEN}\)|{_REPEAL_POINT_TOKEN})"
+# Complete "Article 5 is deleted" and "In Regulation ..., Article 5 is deleted".
 _RE_ARTICLE_REPEAL = re.compile(
-    r"\bArticle\s+(?P<num>\d+[a-z]?)\b(?:\s+of\s+[^,;:]{0,90}?)?\s*,?\s*"
-    r"(?:is|shall\s+be)\s+(?:deleted|repealed)\b",
-    re.I | re.S,
+    rf"{_ARTICLE_SUBJECT},? {_REPEAL_VERB}",
+    re.I,
 )
 # "in Article 12, point (b) is replaced by the following" / "... is replaced by
 # '...'" / "In Article 2 of Regulation X, point 104 is replaced by ..." — the
@@ -239,10 +250,8 @@ _RE_SUBART_POINT_REPLACE = re.compile(
 )
 # "in Article 12, point (b) is deleted" (same label liberality as REPLACE).
 _RE_SUBART_POINT_REPEAL = re.compile(
-    r"\bin\s+Article\s+(?P<art>\d+[a-z]?)\b.*?"
-    r"\bpoint\s+\(?(?P<point>[a-z0-9]{1,4}(?:\.[a-z0-9]{1,3}){0,3})\)?"
-    r"[\s,]*\b(?:is|shall\s+be)\s+(?:deleted|repealed)\b",
-    re.I | re.S,
+    rf"In {_REPEAL_ARTICLE}{_REPEAL_OF_INSTRUMENT}, point {_REPEAL_POINT},? {_REPEAL_VERB}",
+    re.I,
 )
 # Increment 3 — harder sub-article shapes Increment 2 left as typed residuals.
 #
@@ -267,11 +276,10 @@ _RE_SUBART_SUBPARA_REPLACE = re.compile(
 )
 # SUBPARAGRAPH REPEAL — *"… the (second) subparagraph of paragraph M is deleted"*.
 _RE_SUBART_SUBPARA_REPEAL = re.compile(
-    r"\bin\s+Article\s+(?P<art>\d+[a-z]?)\b.*?\bthe\s+(?P<ord>first|second|third|"
+    rf"In {_REPEAL_ARTICLE}{_REPEAL_OF_INSTRUMENT}, the (?P<ord>first|second|third|"
     r"fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th)?)\s+"
-    r"subparagraph\b(?:\s+of\s+paragraph\s+(?P<par>\d+[a-z]?))?"
-    r".*?\bis\s+(?:deleted|repealed)\b",
-    re.I | re.S,
+    rf"subparagraph(?: of paragraph (?P<par>\d+[a-z]?))?,? {_REPEAL_VERB}",
+    re.I,
 )
 # INDENT (list dash item) REPLACE/REPEAL — *"the (first|second|…) indent of
 # Article N(/paragraph M) is replaced by the following: '<block>'"* / *"… is
@@ -284,9 +292,8 @@ _RE_INDENT_REPLACE = re.compile(
 )
 _RE_INDENT_REPEAL = re.compile(
     r"\bthe\s+(?P<ord>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|"
-    r"tenth|\d+(?:st|nd|rd|th)?)\s+indent\b.*?\bof\s+Article\s+(?P<art>\d+[a-z]?)\b"
-    r".*?\bis\s+(?:deleted|repealed)\b",
-    re.I | re.S,
+    rf"tenth|\d+(?:st|nd|rd|th)?) indent of {_REPEAL_ARTICLE}{_REPEAL_OF_INSTRUMENT},? {_REPEAL_VERB}",
+    re.I,
 )
 # RENUMBER — *"Article N is renumbered (as) Article M"* and the point/paragraph
 # renumber *"points (a) to (c) … are renumbered …"*. The structural intent
@@ -472,9 +479,87 @@ def _local(tag: object) -> str:
 #: QUOTED REPLACEMENT BODY of an instruction, NOT a separate amendment
 #: instruction — it must not be counted/iterated as its own instruction.
 _QUOT_WRAPPER_TAGS = frozenset({"QUOT", "QUOT.S", "QUOT.START"})
+_OPERATIVE_CONTAINERS = frozenset({"DIVISION", "CHAPTER"})
 
 
-def _top_level_amending_articles(enacting: ET.Element) -> list[ET.Element]:
+def _publication_page_marker(node: ET.Element) -> bool:
+    if not isinstance(node, etree._ProcessingInstruction) or node.target != "PAGE":
+        return False
+    key, _, number = (node.text or "").partition("=")
+    return (
+        key == "NO" and len(number) >= 3 and number[0] in "\"'" and number[-1] == number[0]
+        and number[1:-1].isascii() and number[1:-1].isdecimal()
+    )
+
+
+def _heading_inline(node: ET.Element) -> bool:
+    return node.tag == "HT" and all(_heading_inline(child) for child in node)
+
+
+_DIVISION_SUBTITLE_WORDS = frozenset({
+    "acceptance", "acts", "amending", "amendments", "and", "area", "civil", "class", "commercial",
+    "common", "cooperation", "delegation", "directives", "ec", "eec", "eu", "euratom", "final",
+    "general", "implementing", "in", "instruments", "judicial", "legal", "matters", "measures",
+    "no", "of", "other", "power", "powers", "provisions", "ratings", "regulations", "reports",
+    "reviews", "the", "to", "transitional", "type", "union",
+})
+_DIVISION_SUBTITLE_INSTRUMENTS = frozenset({"directives", "regulations"})
+_RE_DIVISION_SUBTITLE_SERIAL = re.compile(r"[0-9]{1,4}/[0-9]{1,4}(?:/(?:ec|eec|eu))?")
+
+
+def _nominal_division_subtitle(text: str) -> bool:
+    words = text.casefold().translate(str.maketrans({",": " ", "(": " ", ")": " "})).split()
+    if _DIVISION_SUBTITLE_INSTRUMENTS.isdisjoint(words):
+        return all(word in _DIVISION_SUBTITLE_WORDS for word in words)
+    return all(
+        word in _DIVISION_SUBTITLE_WORDS or _RE_DIVISION_SUBTITLE_SERIAL.fullmatch(word) is not None
+        for word in words
+    )
+
+
+def _division_title(node: ET.Element) -> bool:
+    if [child.tag for child in node] not in (["TI"], ["TI", "STI"]):
+        return False
+    if (node.text or "").strip() or not all(
+        [paragraph.tag for paragraph in child] == ["P"]
+        and not (child.text or "").strip()
+        and not (child.tail or "").strip()
+        and not (child[0].tail or "").strip()
+        and all(_heading_inline(inline) for inline in child[0])
+        for child in node
+    ):
+        return False
+    heading = " ".join(_all_text(node[0]).upper().split())
+    if not heading:
+        return True
+    kind, _, ordinal = heading.partition(" ")
+    if kind == "PART":
+        return ordinal in {"ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "SEVEN A", "EIGHT", "NINE", "TEN"}
+    return kind in {"CHAPTER", "SECTION", "SUBSECTION", "TITLE"} and (
+        ordinal.isascii() and ordinal.isdecimal() or bool(ordinal) and set(ordinal) <= set("IVXLCDMAB")
+    )
+
+
+def _unclaimed_scope_text(node: ET.Element, child_tags: frozenset[str]) -> str | None:
+    """Surface prose for which the enclosing Formex lane has no owner."""
+    if (node.text or "").strip():
+        return (node.text or "").strip()[:400]
+    for child in node:
+        if (child.tail or "").strip():
+            return (child.tail or "").strip()[:400]
+        belongs = child.tag in child_tags and (
+            node.tag not in _OPERATIVE_CONTAINERS or child.tag != "TITLE" or _division_title(child)
+        )
+        if not belongs and not _publication_page_marker(child):
+            source = _all_text(child) if isinstance(child.tag, str) else child.text or ""
+            return " ".join(source.split())[:400] or f"<{_local(child.tag)}>"
+    return None
+
+
+def _top_level_amending_articles(
+    enacting: ET.Element, *, article_subtitles: dict[ET.Element, str] | None = None,
+    scope_findings: list[AmendmentGrammarDiagnostic] | None = None,
+) -> list[ET.Element]:
     """Return the amendment-instruction ARTICLEs, EXCLUDING quoted replacement bodies.
 
     Increment 2 real-bytes fix: a whole-article REPLACE quotes the new article body
@@ -487,22 +572,51 @@ def _top_level_amending_articles(enacting: ET.Element) -> list[ET.Element]:
     """
     out: list[ET.Element] = []
 
-    def _walk(node: ET.Element) -> None:
+    def _walk(node: ET.Element, owned_container: bool, subtitle: str = "") -> None:
         if not isinstance(node.tag, str):
             return
+        if owned_container:
+            allowed = _OPERATIVE_CONTAINERS | {"ARTICLE"}
+            if node.tag in _OPERATIVE_CONTAINERS:
+                allowed |= {"TITLE"}
+            residual = _unclaimed_scope_text(node, allowed)
+            if residual is not None:
+                owned_container = False
+                if scope_findings is not None:
+                    scope_findings.append(_operative_scope_finding(node, residual))
+            elif not subtitle and node.tag in _OPERATIVE_CONTAINERS:
+                heading = node.find("TITLE/STI")
+                text = " ".join(_all_text(heading).split()) if heading is not None else ""
+                if not _nominal_division_subtitle(text):
+                    subtitle = text
+        quote_depth = 0
         for child in node:
             local = _local(child.tag).upper()
+            if local == "QUOT.START":
+                quote_depth += 1
+            elif local in {"QUOT.END", "QUOT.E"}:
+                quote_depth = max(0, quote_depth - 1)
             if local in _QUOT_WRAPPER_TAGS:
                 continue  # the quoted replacement body — not an instruction
             if local == "ARTICLE":
                 out.append(child)
+                if article_subtitles is not None and owned_container and not quote_depth:
+                    article_subtitles[child] = subtitle
                 # Do NOT recurse into an instruction ARTICLE: any ARTICLE nested
                 # below it is a quoted body (already pruned) or sub-structure.
                 continue
-            _walk(child)
+            _walk(child, owned_container and not quote_depth and local in _OPERATIVE_CONTAINERS, subtitle)
 
-    _walk(enacting)
+    _walk(enacting, article_subtitles is not None)
     return out
+
+
+def _operative_scope_finding(node: ET.Element, text: str) -> AmendmentGrammarDiagnostic:
+    return AmendmentGrammarDiagnostic(
+        rule_id="eu_fmx4_grammar_uncovered_instruction",
+        reason=f"Unaccounted text or markup in the owning Formex {_local(node.tag)} container.",
+        source_excerpt=text,
+    )
 
 
 #: Elements whose text is the AMENDING act's own scaffolding (its own article
@@ -602,6 +716,257 @@ def _all_text(el: ET.Element) -> str:
     return " ".join(t.strip() for t in el.itertext() if t and t.strip())
 
 
+def _closed_repeal_text(unit: ET.Element) -> str:
+    """Return the complete prose of one payload-free repeal source unit."""
+    tags = [child.tag for child in unit]
+    if unit.tag == "ARTICLE":
+        body = _amending_article_body(unit)
+        if len(body) != 1 or body[0].tag not in {"ALINEA", "PARAG"}:
+            return ""
+        clause = body[0]
+    elif unit.tag == "NP" and tags == ["NO.P", "TXT"] and _instruction_number(unit[0]):
+        clause = unit[1]
+    else:
+        return ""
+    if (unit.text or "").strip() or any((child.tail or "").strip() for child in unit):
+        return ""
+    if clause.attrib:
+        return ""
+    if [child.tag for child in clause] == ["P"]:
+        if (clause.text or "").strip() or (clause[0].tail or "").strip():
+            return ""
+        clause = clause[0]
+    if len(clause) or clause.attrib:
+        return ""
+    return " ".join((clause.text or "").split())
+
+
+def _repeal_sentence(text: str, *, list_continues: bool = False) -> str:
+    if list_continues:
+        text = text.removesuffix("; and")
+    return text[:-1].rstrip() if text.endswith((".", ";", ";")) else text
+
+
+_RE_INSTRUCTION_NUMBER = re.compile(r"(?:\([0-9a-z]{1,5}\)|[0-9]{1,5}[.)])", re.I)
+_RE_AMENDMENT_HEADING = re.compile(rf"Amendments?(?: (?:to|of) {_ARTICLE_INSTRUMENT})?", re.I)
+
+
+def _instruction_number(node: ET.Element) -> bool:
+    return not len(node) and _RE_INSTRUCTION_NUMBER.fullmatch((node.text or "").strip()) is not None
+
+
+def _amending_article_body(article: ET.Element) -> list[ET.Element]:
+    if (article.text or "").strip() or any((child.tail or "").strip() for child in article):
+        return []
+    children = [child for child in article if not _publication_page_marker(child)]
+    if (
+        not children or children[0].tag != "TI.ART" or len(children[0])
+        or _RE_QUOTED_ARTICLE_HEADING.fullmatch(" ".join((children[0].text or "").split())) is None
+    ):
+        return []
+    if len(children) > 1 and children[1].tag == "STI.ART":
+        subtitle = children[1]
+        if [child.tag for child in subtitle] == ["P"] and not (subtitle.text or "").strip() and not (subtitle[0].tail or "").strip():
+            subtitle = subtitle[0]
+        if not all(_heading_inline(child) for child in subtitle) or _RE_AMENDMENT_HEADING.fullmatch(" ".join(_all_text(subtitle).split())) is None:
+            return []
+        return children[2:]
+    return children[1:]
+
+
+def _whole_article_quote_nodes(article: ET.Element) -> tuple[ET.Element, ...]:
+    """Bind a direct article amendment to one local Formex quote frame."""
+    body = _amending_article_body(article)
+    if len(body) not in {1, 2} or body[0].tag not in {"ALINEA", "PARAG"}:
+        return ()
+    first = body[0]
+    if any((child.tail or "").strip() for child in first):
+        return ()
+    content = [child for child in first if not _publication_page_marker(child)]
+    if not (first.text or "").strip():
+        if not content or content[0].tag != "P" or len(content[0]):
+            return ()
+        content = content[1:]
+    if len(body) == 2:
+        second = body[1]
+        if content:
+            return ()
+        if second.tag in {"QUOT", "QUOT.S"}:
+            content = [second]
+        elif second.tag in {"ALINEA", "PARAG"} and not (second.text or "").strip() and not any(
+            (child.tail or "").strip() for child in second
+        ):
+            content = [child for child in second if not _publication_page_marker(child)]
+        else:
+            return ()
+    return tuple(content)
+
+
+def _numbered_article_quote_source(unit: ET.Element) -> tuple[str, tuple[ET.Element, ...]] | None:
+    children = [child for child in unit if not _publication_page_marker(child)]
+    if (
+        unit.tag != "NP" or [child.tag for child in children[:2]] != ["NO.P", "TXT"]
+        or (unit.text or "").strip() or any((child.tail or "").strip() for child in unit[:-1])
+        or (unit[-1].tail or "").strip() not in _OUTSIDE_QUOTE_PUNCTUATION
+        or not _instruction_number(children[0]) or len(children[1])
+    ):
+        return None
+    return " ".join((children[1].text or "").split()), tuple(children[2:])
+
+
+# The forms observed in published replacement articles. The replacement body
+# may contain lists, notes, tables, formulas and nested quotations. Their text
+# is collected in source order under the same outer marker relation.
+_WHOLE_QUOTE_BODY_TAGS = frozenset({
+    "ADDR.S", "ALINEA", "CELL", "CORPUS", "DATE", "DIVIDEND", "DIVISION", "DIVISOR",
+    "DEFINITION", "DLIST", "DLIST.ITEM", "EXPONENT", "EXPR", "FMT.VALUE", "FORMULA",
+    "FRACTION", "FT", "GR.NOTES", "HT", "IE", "INCL.ELEMENT", "IND", "ITEM", "LINK", "LIST",
+    "NO.P", "NO.PARAG", "NOTE", "NP", "OP.CMP", "OP.MATH", "OVER", "P", "PARAG", "REF.DOC",
+    "REF.DOC.OJ", "ROW", "STI", "STI.ART", "SUM", "TBL", "TERM", "TI", "TI.ART", "TITLE", "TXT", "UNDER",
+})
+_WHOLE_QUOTE_CLOSERS = frozenset({"QUOT.END", "QUOT.E"})
+_OUTSIDE_QUOTE_PUNCTUATION = frozenset({"", ".", ";"})
+
+
+@dataclass(frozen=True, slots=True)
+class _QuotedWholeArticle:
+    label: str | None
+    text: str
+
+
+def _quote_delimiters_match(start: ET.Element, end: ET.Element) -> bool:
+    opening_id, closing_id = start.get("ID"), start.get("REF.END")
+    if (opening_id is None) != (closing_id is None):
+        return False
+    return opening_id == end.get("REF.START") and closing_id == end.get("ID")
+
+
+def _read_whole_article_quote(
+    nodes: tuple[ET.Element, ...], *, omit_metadata: bool,
+) -> tuple[_QuotedWholeArticle, ...]:
+    """Own the quote wrapper, every body text/tail, and its matching delimiter."""
+    if not nodes:
+        return ()
+    if len(nodes) == 1 and nodes[0].tag == "P":
+        wrapper = nodes[0]
+        if (wrapper.text or "").strip() or len(wrapper) != 1 or (
+            (wrapper[0].tail or "").strip() not in _OUTSIDE_QUOTE_PUNCTUATION
+        ):
+            return ()
+        nodes = (wrapper[0],)
+    scope = nodes[0]
+    physical_wrapper = len(nodes) == 1 and scope.tag in {"QUOT", "QUOT.S"}
+    if physical_wrapper:
+        if any(_publication_page_marker(child) and (child.tail or "").strip() for child in scope):
+            return ()
+        nodes = tuple(child for child in scope if not _publication_page_marker(child))
+    elif scope.tag != "QUOT.START" or nodes[-1].tag not in _WHOLE_QUOTE_CLOSERS:
+        return ()
+
+    parts: list[list[str]] = [[]]
+    headings: list[str | None] = [None]
+    markers: list[ET.Element] = []
+    delimiter_ids: set[str] = set()
+    started = False
+    ended = False
+    unquoted_body_text = False
+
+    def append(text: str | None, *, omitted: bool = False, heading: bool = False) -> bool:
+        nonlocal unquoted_body_text
+        stripped = (text or "").strip()
+        if ended:
+            return stripped in _OUTSIDE_QUOTE_PUNCTUATION
+        if stripped and not started and not heading:
+            unquoted_body_text = True
+        if stripped and not omitted:
+            parts[-1].append(stripped)
+        return True
+
+    def visit(node: ET.Element, *, heading: bool = False, omitted: bool = False) -> bool:
+        nonlocal started, ended
+        if _publication_page_marker(node):
+            return True
+        if node.tag == "QUOT.START":
+            if ended or unquoted_body_text or len(node) or (node.text or "").strip():
+                return False
+            if (opening_id := node.get("ID")) is not None and (closing_id := node.get("REF.END")) is not None:
+                if not opening_id or not closing_id or opening_id == closing_id or {opening_id, closing_id} & delimiter_ids:
+                    return False
+                delimiter_ids.update((opening_id, closing_id))
+            started = True
+            markers.append(node)
+            return True
+        if node.tag in _WHOLE_QUOTE_CLOSERS:
+            if not markers or len(node) or (node.text or "").strip() or not _quote_delimiters_match(markers.pop(), node):
+                return False
+            ended = not markers
+            return True
+        if ended or node.tag not in _WHOLE_QUOTE_BODY_TAGS:
+            return False
+        if not heading and node.tag == "TI.ART":
+            return False
+        skip_text = omitted or heading or (omit_metadata and node.tag in _PAYLOAD_MARKER_TAGS)
+        return append(node.text, omitted=skip_text, heading=heading) and all(
+            visit(child, heading=heading, omitted=skip_text) and append(child.tail, omitted=skip_text, heading=heading)
+            for child in node
+        )
+
+    structured = physical_wrapper and scope.tag == "QUOT.S" and bool(nodes) and all(
+        child.tag == "ARTICLE" for child in nodes
+    )
+    if structured:
+        if (scope.text or "").strip():
+            return ()
+        parts.clear()
+        headings.clear()
+        for article in nodes:
+            if not len(article) or article[0].tag != "TI.ART" or (article.text or "").strip():
+                return ()
+            heading = _RE_QUOTED_ARTICLE_HEADING.fullmatch(" ".join(_all_text(article[0]).split()))
+            if heading is None or ended:
+                return ()
+            headings.append(heading.group("num").casefold())
+            parts.append([])
+            if not all(
+                visit(child, heading=index == 0) and append(child.tail)
+                for index, child in enumerate(article)
+            ) or (article.tail or "").strip() not in _OUTSIDE_QUOTE_PUNCTUATION:
+                return ()
+    else:
+        if physical_wrapper and scope.tag == "QUOT.S" and (not nodes or nodes[0].tag != "P"):
+            return ()
+        if physical_wrapper and not append(scope.text):
+            return ()
+        if not all(visit(node) and append(node.tail) for node in nodes):
+            return ()
+    if markers or not all(parts):
+        return ()
+    if not structured:
+        first = parts[0][0]
+        heading = _RE_QUOTED_ARTICLE_HEADING.match(first)
+        if heading is not None:
+            tail = first[heading.end():].lstrip()
+            if not tail or tail.startswith(("—", "–", "-", ":")):
+                headings[0] = heading["num"].casefold()
+                parts[0][0] = tail.lstrip("—–-: ").strip()
+                if not parts[0][0]:
+                    parts[0].pop(0)
+                if not parts[0]:
+                    return ()
+    return tuple(_QuotedWholeArticle(label, " ".join(body)) for label, body in zip(headings, parts, strict=True))
+
+
+def _whole_article_replacement_pairs(
+    quote_nodes: tuple[ET.Element, ...], labels: list[str], *, omit_metadata: bool = True,
+) -> list[tuple[str, str]] | None:
+    frames = _read_whole_article_quote(quote_nodes, omit_metadata=omit_metadata)
+    if len(frames) == 1 and len(labels) == 1 and frames[0].label is None:
+        return [(labels[0], frames[0].text)]
+    if tuple(frame.label for frame in frames) == tuple(label.casefold() for label in labels):
+        return [(label, frame.text) for label, frame in zip(labels, frames, strict=True)]
+    return None
+
+
 def _wrapper_text_until_quot_end(wrapper: ET.Element) -> str:
     """Text of a QUOT/QUOT.S wrapper UP TO its ``QUOT.END`` marker.
 
@@ -679,6 +1044,94 @@ _ENGLISH_MONTHS = (
 )
 
 
+def _read_tagged_english_date(tagged_date: ET.Element) -> date | None:
+    iso = tagged_date.get("ISO", "")
+    if len(iso) != 8 or not iso.isascii() or not iso.isdecimal():
+        return None
+    try:
+        effective = date.fromisoformat(iso)
+    except ValueError:
+        return None
+    if " ".join((tagged_date.text or "").split()) != _english_date_text(effective):
+        return None
+    return effective
+
+
+def _english_date_text(value: date) -> str:
+    return f"{value.day} {_ENGLISH_MONTHS[value.month - 1]} {value.year}"
+
+
+def _matches_final_clause(
+    clause: ET.Element, *, prefix: str, inline_tag: str
+) -> bool:
+    return (
+        not clause.attrib
+        and [child.tag for child in clause] == [inline_tag]
+        and " ".join((clause.text or "").split()) == prefix
+        and not len(clause[0])
+        and (clause[0].tail or "").strip() == "."
+        and not (clause.tail or "").strip()
+    )
+
+
+def _matches_publication_clause(clause: ET.Element, *, timing: str) -> bool:
+    return (
+        _matches_final_clause(
+            clause,
+            prefix=f"This Regulation shall enter into force {timing} its publication in the",
+            inline_tag="HT",
+        )
+        and clause[0].attrib == {"TYPE": "ITALIC"}
+        and " ".join((clause[0].text or "").split()) == "Official Journal of the European Union"
+    )
+
+
+def _own_final_provision(article: ET.Element) -> AmendmentGrammarDiagnostic | None:
+    """Recognize the complete, directly owned final article of a regulation.
+
+    Witnesses: 32010R1126 Article 2 has one publication clause; 32018R1717
+    Article 2 has publication and application clauses in distinct paragraphs.
+    The classification accounts for source prose only. Operation dates still
+    require their own temporal evidence.
+    """
+    if (
+        [child.tag for child in article] != ["TI.ART", "ALINEA"]
+        or (article.text or "").strip()
+    ):
+        return None
+    heading, alinea = article
+    article_word, _, label = " ".join((heading.text or "").split()).partition(" ")
+    identifier = article.get("IDENTIFIER", label)
+    if (
+        len(heading) or heading.attrib or (heading.tail or "").strip()
+        or article_word != "Article"
+        or not label.isascii() or not label.isdecimal()
+        or set(article.attrib) - {"IDENTIFIER"}
+        or identifier.lstrip("0") != label
+    ):
+        return None
+    if [child.tag for child in alinea] == ["P", "P"]:
+        publication, application = alinea
+        if (
+            alinea.attrib or (alinea.text or "").strip() or (alinea.tail or "").strip()
+            or not _matches_publication_clause(publication, timing="on the day of")
+            or not _matches_final_clause(
+                application, prefix="This Regulation shall apply from", inline_tag="DATE",
+            )
+            or set(application[0].attrib) != {"ISO"}
+            or _read_tagged_english_date(application[0]) is None
+        ):
+            return None
+    elif not _matches_publication_clause(alinea, timing="on the third day following that of"):
+        return None
+    return AmendmentGrammarDiagnostic(
+        rule_id="eu_fmx4_grammar_own_final_provision",
+        reason="Final article governs publication or application of the amending regulation itself.",
+        source_excerpt=_all_text(article),
+        family="non_amending_provision",
+    )
+
+
 def _whole_article_effect_date(
     article: ET.Element, op: LegalOperation, base_celex: str
 ) -> WholeArticleEffectDate | None:
@@ -699,6 +1152,7 @@ def _whole_article_effect_date(
     label = op.target.path[0][1]
     if (
         match is None or match["num"] != label or len(cited) != 1
+        or match["in_instrument"] is not None
         or cited[0] not in _base_number_forms(base_celex)
     ):
         return None
@@ -731,20 +1185,13 @@ def _whole_article_effect_date(
         return None
     if (tagged_date.tail or "").strip() != "." or (end.tail or "").strip():
         return None
-    iso = tagged_date.get("ISO", "")
-    if len(iso) != 8 or not iso.isascii() or not iso.isdecimal():
-        return None
-    try:
-        effective = date.fromisoformat(iso)
-    except ValueError:
-        return None
-    visible = f"{effective.day} {_ENGLISH_MONTHS[effective.month - 1]} {effective.year}"
-    if " ".join((tagged_date.text or "").split()) != visible:
+    effective = _read_tagged_english_date(tagged_date)
+    if effective is None:
         return None
     # Confirm the parsed clause is the entire payload that the existing rule
     # selected. Extra text in wrapper/heading tails must not qualify it.
     text = " ".join(_all_text(clause).split())
-    if op.payload is None or op.payload.text != f"{prefix} {visible} .":
+    if op.payload is None or op.payload.text != f"{prefix} {_english_date_text(effective)} .":
         return None
     return WholeArticleEffectDate(effective=effective, clause=text)
 
@@ -829,11 +1276,15 @@ _RE_AMENDED_AS_FOLLOWS = compile_classifier_regex(
     re.I,
     classifier_id="eu_fmx4_amended_as_follows",
 )
+_RE_OMNIBUS_INSTRUMENT = compile_classifier_regex(
+    _ARTICLE_INSTRUMENT,
+    re.I,
+    classifier_id="eu_fmx4_omnibus_instrument",
+)
 
-#: Amendment-instruction verb census for the non-amending-provision classifier.
-#: An instruction ARTICLE whose quote-free prose carries NONE of these (and no
-#: for:/read: corrigendum formula) is a substantive/final provision, not an
-#: amendment instruction.
+#: Verbs the lowering grammar has productions for. An instruction ARTICLE whose
+#: quote-free prose carries none of them (and no for:/read: corrigendum formula)
+#: is unclassified: a typed residual, never a benign non-amendment.
 _RE_AMEND_VERB = compile_classifier_regex(
     r"\b(?:replaced|inserted|added|deleted|repealed|amended|renumbered|"
     r"substituted)\b|\bshall\s+read\b",
@@ -862,19 +1313,19 @@ _PLAB_LIST = r"\([0-9a-z]{1,4}\)(?:\s*(?:,|and|to)\s*\([0-9a-z]{1,4}\)){0,12}"
 _RE_CTX_SUBPARA_OF_ART = re.compile(
     r"^in\s+the\s+(?P<ord>" + _ORD_TOKEN + r")\s+subparagraph\s+of\s+Article\s+"
     r"(?P<art>" + _ART_NUM + r")\s*(?:\((?P<par>" + _PAR_NUM + r")\))?"
-    r"(?:\s+of\s+[^,:;]{0,90}?)?\s*,\s*",
+    r"(?:\s+of\s+(?P<instrument>[^,:;]{0,90}?))?\s*,\s*",
     re.I,
 )
 _RE_CTX_POINT_OF_ART = re.compile(
     r"^in\s+point\s+\((?P<pt>" + _PT_LAB + r")\)\s+of\s+(?:Article\s+"
     r"(?P<art>" + _ART_NUM + r")\s*(?:\((?P<par>" + _PAR_NUM + r")\))?"
-    r"(?:\s+of\s+[^,:;]{0,90}?)?|Annex\s+(?P<ax>" + _AX_NUM + r"))"
+    r"(?:\s+of\s+(?P<instrument>[^,:;]{0,90}?))?|Annex\s+(?P<ax>" + _AX_NUM + r"))"
     r"\s*,?\s*",
     re.I,
 )
 _RE_CTX_ART = re.compile(
     r"^in\s+Article\s+(?P<art>" + _ART_NUM + r")\s*(?:\((?P<par>" + _PAR_NUM + r")\))?"
-    r"(?:\s+of\s+[^,:;]{0,90}?)?\s*,\s*",
+    r"(?:\s+of\s+(?P<instrument>[^,:;]{0,90}?))?\s*,\s*",
     re.I,
 )
 _RE_CTX_PAR = re.compile(
@@ -908,7 +1359,7 @@ _RE_CTX_BARE_PT = compile_classifier_regex(
 # nested NPs are lowered against it.
 _RE_NEST_ART = re.compile(
     r"^Article\s+(?P<art>" + _ART_NUM + r")\s*(?:\((?P<par>" + _PAR_NUM + r")\))?"
-    r"(?:\s+of\s+[^,:;]{0,90}?)?\s+is\s+amended\s+as\s+follows",
+    r"(?:\s+of\s+(?P<instrument>[^,:;]{0,90}?))?\s+is\s+amended\s+as\s+follows",
     re.I,
 )
 _RE_NEST_PAR = compile_classifier_regex(
@@ -952,10 +1403,15 @@ _RE_NPL_KIND_REPLACE = re.compile(
     r"(?:is|are|shall\s+be)\s+replaced\s+by\s+the\s+following(?:\s+text)?",
     re.I,
 )
+_RE_NPL_ARTICLE_REPLACE = re.compile(
+    r"Articles? (?P<list>" + _LAB_LIST + rf")(?: of {_ARTICLE_INSTRUMENT})?,? "
+    r"(?:is|are|shall be) replaced by the following(?: text)?:?",
+    re.I,
+)
 _RE_NPL_KIND_REPEAL = re.compile(
     r"^(?P<kind>articles?|paragraphs?|points?)\s+"
     r"(?P<list>" + _PLAB_LIST + r"|" + _LAB_LIST + r")"
-    r"(?:\s+of\s+[^,;:]{0,90}?)?\s*,?\s+"
+    rf"{_REPEAL_OF_INSTRUMENT}\s*,?\s+"
     r"(?:is|are|shall\s+be)\s+(?:deleted|repealed)\b",
     re.I,
 )
@@ -1323,37 +1779,19 @@ def _parse_points_of_point_replace(rem: str) -> tuple[list[str], str] | None:
     return labels, parent
 
 
-def _parse_point_of_article_repeal(instr: str) -> tuple[str, str] | None:
-    """Parse "Point (h) of Article 1 ... is deleted" as a point repeal."""
-    text = instr.strip()
-    folded = text.casefold()
-    if not folded.startswith("point "):
-        return None
+def _parse_point_of_article_repeal(text: str) -> tuple[str, str] | None:
+    """Bind one point to the same complete article subject used by direct repeals."""
+    start = "point "
     marker = " of article "
-    marker_at = folded.find(marker)
-    if marker_at < 0:
+    folded = text.casefold()
+    index = folded.find(marker)
+    if not folded.startswith(start) or index < 0:
         return None
-    point_raw = text[len("point ") : marker_at].strip()
-    labels = _parse_label_list(point_raw)
+    labels = _parse_label_list(text[len(start):index].strip())
     if labels is None or len(labels) != 1:
         return None
-    after_marker = text[marker_at + len(marker) :].lstrip()
-    article_chars: list[str] = []
-    for ch in after_marker:
-        if ch.isalnum():
-            article_chars.append(ch)
-            continue
-        break
-    article = "".join(article_chars)
-    if not article or len(article) > 6:
-        return None
-    tail = after_marker[len(article) :].casefold()
-    if not any(
-        phrase in tail
-        for phrase in (" is deleted", " is repealed", " shall be deleted", " shall be repealed")
-    ):
-        return None
-    return article, labels[0]
+    article = _RE_ARTICLE_REPEAL.fullmatch("Article " + text[index + len(marker):])
+    return (article.group("num"), labels[0]) if article is not None else None
 
 
 def _parse_paragraph_of_article_replace(instr: str) -> tuple[str, str] | None:
@@ -1386,18 +1824,31 @@ def _parse_paragraph_of_article_replace(instr: str) -> tuple[str, str] | None:
     return article, labels[0]
 
 
+@dataclass(frozen=True, slots=True)
+class _NPContext:
+    path: tuple[tuple[str, str], ...]
+    remainder: str
+    citation_closed: bool
+
+
+def _closed_omnibus_citation(instrument: str | None) -> bool:
+    return instrument is None or _RE_OMNIBUS_INSTRUMENT.fullmatch(instrument.strip()) is not None
+
+
 def _extract_np_context(
     text: str, context: tuple[tuple[str, str], ...]
-) -> tuple[tuple[tuple[str, str], ...], str]:
+) -> _NPContext:
     """Strip leading context clauses ('in Article 5(2),' …) off an NP clause.
 
     Returns the extended context path steps plus the remaining verb clause.
     """
     rem = text.lstrip()
     steps = list(context)
+    citation_closed = True
     while True:
         m = _RE_CTX_SUBPARA_OF_ART.match(rem)
         if m:
+            citation_closed &= _closed_omnibus_citation(m.group("instrument"))
             steps.append(("article", m.group("art")))
             if m.group("par"):
                 steps.append(("paragraph", m.group("par")))
@@ -1406,6 +1857,7 @@ def _extract_np_context(
             continue
         m = _RE_CTX_POINT_OF_ART.match(rem)
         if m:
+            citation_closed &= _closed_omnibus_citation(m.group("instrument"))
             if m.group("ax"):
                 steps.append(("annex", m.group("ax").upper()))
             else:
@@ -1417,6 +1869,7 @@ def _extract_np_context(
             continue
         m = _RE_CTX_ART.match(rem)
         if m:
+            citation_closed &= _closed_omnibus_citation(m.group("instrument"))
             steps.append(("article", m.group("art")))
             if m.group("par"):
                 steps.append(("paragraph", m.group("par")))
@@ -1438,7 +1891,7 @@ def _extract_np_context(
             rem = rem[m.end():]
             continue
         break
-    return tuple(steps), rem
+    return _NPContext(tuple(steps), rem, citation_closed)
 
 
 def _parse_nest_target(
@@ -1464,6 +1917,78 @@ def _parse_nest_target(
     if m:
         return context + (("subparagraph", _ordinal_to_index(m.group("ord"))),)
     return None
+
+
+def _complete_omnibus_opening(text: str) -> bool:
+    opening = _RE_AMENDED_AS_FOLLOWS.search(text)
+    if opening is None or text[opening.end():].strip() not in {"", ":", ";"}:
+        return False
+    article = _RE_NEST_ART.match(text)
+    return article is None or _closed_omnibus_citation(article.group("instrument"))
+
+
+def _owned_numbered_instructions(owner: ET.Element, nps: list[ET.Element]) -> frozenset[ET.Element]:
+    """Account for the complete governing text and numbered list frame."""
+    if owner.tag == "NP":
+        items = [child for child in owner if not _publication_page_marker(child)]
+        if [child.tag for child in items[:2]] != ["NO.P", "TXT"] or not _instruction_number(items[0]):
+            return frozenset()
+        if (owner.text or "").strip() or len(items[1]) or any((child.tail or "").strip() for child in owner):
+            return frozenset()
+        lists = items[2:]
+    else:
+        body = _amending_article_body(owner)
+        if len(body) == 1 and body[0].tag == "PARAG":
+            paragraph = body[0]
+            if _unclaimed_scope_text(paragraph, frozenset({"NO.PARAG", "ALINEA"})) is not None:
+                return frozenset()
+            body = list(paragraph)
+            if body and body[0].tag == "NO.PARAG":
+                if not _instruction_number(body[0]):
+                    return frozenset()
+                body = body[1:]
+        if len(body) != 1 or body[0].tag != "ALINEA":
+            return frozenset()
+        alinea = body[0]
+        if any((child.tail or "").strip() for child in alinea):
+            return frozenset()
+        lists = [child for child in alinea if not _publication_page_marker(child)]
+        lead = alinea.text or ""
+        if not lead.strip() and lists and lists[0].tag == "P" and not len(lists[0]):
+            lead = lists.pop(0).text or ""
+        text = " ".join(lead.split())
+        opening = _RE_AMENDED_AS_FOLLOWS.search(text)
+        if (
+            opening is None or text[opening.end():].strip() != ":"
+            or _RE_OMNIBUS_INSTRUMENT.fullmatch(text[:opening.start()].strip()) is None
+        ):
+            return frozenset()
+
+    candidates = set(nps)
+    proved: set[ET.Element] = set()
+
+    def walk_list(node: ET.Element) -> bool:
+        if node.tag == "NP" and node in candidates:
+            proved.add(node)
+            return True
+        if node.tag == "P":
+            return (
+                _unclaimed_scope_text(node, frozenset({"LIST"})) is None
+                and all(_publication_page_marker(child) or walk_list(child) for child in node)
+            )
+        if node.tag != "LIST" or _unclaimed_scope_text(node, frozenset({"ITEM"})) is not None:
+            return False
+        for item in node:
+            if _publication_page_marker(item):
+                continue
+            if _unclaimed_scope_text(item, frozenset({"NP"})) is not None:
+                return False
+            if len(item) != 1 or item[0] not in candidates:
+                return False
+            proved.add(item[0])
+        return True
+
+    return frozenset(proved) if all(walk_list(node) for node in lists) else frozenset()
 
 
 def _ctx_is_annex_lane(context: tuple[tuple[str, str], ...]) -> bool:
@@ -1591,6 +2116,9 @@ def _lower_np_leaf(
     diagnostics: list[AmendmentGrammarDiagnostic],
     own_annexes: list[ET.Element] | None,
     shared_unnumbered_annex: bool,
+    repeal_scope_proved: bool,
+    list_continues: bool = False,
+    article_replace_prose: str | None = None,
 ) -> list[LegalOperation] | None:
     """Lower ONE leaf NP verb clause against its context path.
 
@@ -1754,15 +2282,26 @@ def _lower_np_leaf(
             return None
         if kind != "article" and not ctx:
             return None  # dangling sub-article replace without scope
-        pairs = _np_payloads_for_labels(np, kind, labels)
+        if kind == "article":
+            if np.tag == "ARTICLE":
+                prose, quote_nodes = article_replace_prose, _whole_article_quote_nodes(np)
+            else:
+                owned_quote = _numbered_article_quote_source(np) if repeal_scope_proved else None
+                if owned_quote is None:
+                    return None
+                prose, quote_nodes = owned_quote
+            exact = _RE_NPL_ARTICLE_REPLACE.fullmatch(prose) if prose is not None else None
+            if exact is None or _parse_label_list(exact["list"]) != labels:
+                return None
+            pairs = _whole_article_replacement_pairs(quote_nodes, labels)
+        else:
+            pairs = _np_payloads_for_labels(np, kind, labels)
         if pairs is None:
             return _missing_payload(kind)
         ops = []
         for label, text in pairs:
             if kind == "article":
-                payload = _payload_node(
-                    node_kind, label, _strip_quoted_article_heading(text, label)
-                )
+                payload = _payload_node(node_kind, label, text)
                 path: tuple[tuple[str, str], ...] = (("article", label),)
             else:
                 payload = _payload_node(node_kind, label, text)
@@ -1797,7 +2336,12 @@ def _lower_np_leaf(
         ]
 
     # ---- REPEAL family ------------------------------------------------------
-    m = _RE_NPL_KIND_REPEAL.match(rem)
+    complete = _closed_repeal_text(np) if repeal_scope_proved else ""
+    repeal = (
+        _repeal_sentence(" ".join(rem.split()), list_continues=list_continues)
+        if complete else ""
+    )
+    m = _RE_NPL_KIND_REPEAL.fullmatch(repeal)
     if m:
         kind = m.group("kind").lower().rstrip("s")
         path_kind, _node_kind, stem = _NP_KIND_TABLE[kind]
@@ -1821,7 +2365,7 @@ def _lower_np_leaf(
             for label in labels
         ]
 
-    m = _RE_NPL_SUBPARA_REPEAL.match(rem)
+    m = _RE_NPL_SUBPARA_REPEAL.fullmatch(repeal)
     if m:
         if not ctx:
             return None
@@ -1843,14 +2387,24 @@ def _lower_np_leaf(
         path_kind, label = ctx[-1]
         if path_kind not in _STEM:
             return None
-        pairs = _np_payloads_for_labels(
-            np, path_kind if path_kind in _NP_PAYLOAD_TAG else "paragraph", [label]
-        )
+        if path_kind == "article":
+            owned_quote = _numbered_article_quote_source(np) if repeal_scope_proved else None
+            if owned_quote is None:
+                return None
+            prose, quote_nodes = owned_quote
+            owned_context = _extract_np_context(prose, ())
+            if (
+                not owned_context.citation_closed
+                or (owned_context.path and ctx[-len(owned_context.path):] != owned_context.path)
+                or _RE_NPL_BARE_REPLACE.fullmatch(owned_context.remainder.strip().removesuffix(":")) is None
+            ):
+                return None
+            pairs = _whole_article_replacement_pairs(quote_nodes, [label])
+        else:
+            pairs = _np_payloads_for_labels(np, path_kind if path_kind in _NP_PAYLOAD_TAG else "paragraph", [label])
         if pairs is None:
             return _missing_payload(path_kind)
         text = pairs[0][1]
-        if path_kind == "article":
-            text = _strip_quoted_article_heading(text, label)
         return [
             _mk(
                 StructuralAction.REPLACE,
@@ -1860,7 +2414,7 @@ def _lower_np_leaf(
                 _apply_class(path_kind, "replace"),
             )
         ]
-    if ctx and _RE_NPL_BARE_REPEAL.match(rem):
+    if ctx and _RE_NPL_BARE_REPEAL.fullmatch(repeal):
         path_kind, _label = ctx[-1]
         if path_kind not in _STEM:
             return None
@@ -1997,10 +2551,12 @@ def _lower_np_instructions(
     own_annexes: list[ET.Element],
     shared_unnumbered_annex: bool,
     resolve_separate_annex: Callable[[str, str], bytes | None] | None,
+    owned_repeals: frozenset[ET.Element],
+    excluded_subtitle: str = "",
     depth: int = 0,
 ) -> None:
     """Lower each NP sub-instruction of an omnibus article (recursing nests)."""
-    for np in nps:
+    for index, np in enumerate(nps):
         text = _np_prose(np, keep_child_nps=False)
         raw = " ".join(text.split())[:400]
         foreign = _foreign_target_instrument(text, base_celex)
@@ -2020,7 +2576,8 @@ def _lower_np_instructions(
                 )
             )
             continue
-        ctx, rem = _extract_np_context(text, context)
+        resolved = _extract_np_context(text, context)
+        ctx, rem = resolved.path, resolved.remainder
         nested = _top_level_nps(np)
         if nested and depth < 6 and _RE_AMENDED_AS_FOLLOWS.search(rem):
             nest_ctx = _parse_nest_target(rem, ctx)
@@ -2037,6 +2594,14 @@ def _lower_np_instructions(
                     own_annexes=own_annexes,
                     shared_unnumbered_annex=shared_unnumbered_annex,
                     resolve_separate_annex=resolve_separate_annex,
+                    owned_repeals=(
+                        _owned_numbered_instructions(np, nested)
+                        if np in owned_repeals
+                        and resolved.citation_closed
+                        and _complete_omnibus_opening(rem)
+                        else frozenset()
+                    ),
+                    excluded_subtitle=excluded_subtitle,
                     depth=depth + 1,
                 )
                 continue
@@ -2084,6 +2649,8 @@ def _lower_np_instructions(
             diagnostics=result.diagnostics,
             own_annexes=own_annexes,
             shared_unnumbered_annex=shared_unnumbered_annex,
+            list_continues=index + 1 < len(nps),
+            repeal_scope_proved=np in owned_repeals and resolved.citation_closed,
         )
         if ops is None:
             result.diagnostics.append(
@@ -2093,7 +2660,7 @@ def _lower_np_instructions(
                         "NP sub-instruction matched no leaf rule (context "
                         f"{'/'.join(f'{k}:{v}' for k, v in ctx) or '-'})"
                     ),
-                    source_excerpt=raw or "(empty NP instruction text)",
+                    source_excerpt=_scope_instruction_excerpt(excluded_subtitle, raw) or "(empty NP instruction text)",
                     family=(
                         "annex_extraction_gap"
                         if _ctx_is_annex_lane(ctx)
@@ -2173,9 +2740,19 @@ def lower_amending_act(
             )
         )
         return result
-    if root_tag != "ACT":
+    direct_act = root_tag == "ACT"
+    owned_act = direct_act
+    if not direct_act:
         act = root.find(".//ACT")
         if act is not None:
+            owned_act = root_tag == "DOC" and root.findall("FMX/ACT") == [act]
+            if owned_act and (fmx := root.find("FMX")) is not None:
+                for wrapper, child_tag in ((root, "FMX"), (fmx, "ACT")):
+                    residue = _unclaimed_scope_text(wrapper, frozenset({child_tag}))
+                    if residue is not None:
+                        result.diagnostics.append(_operative_scope_finding(wrapper, residue))
+                        owned_act = False
+                        break
             root = act
             root_tag = "ACT"
         elif root_tag == "ANNEX" or root.find(".//ANNEX") is not None:
@@ -2228,7 +2805,26 @@ def lower_amending_act(
     # The amending act's OWN <ANNEX> bodies (if any) are the payload for the
     # "amended/replaced as set out in the Annex to this Regulation" indirect form.
     own_annexes = root.findall("ANNEX")
-    articles = _top_level_amending_articles(enacting)
+    root_residue = _unclaimed_scope_text(
+        root, frozenset({"BIB.INSTANCE", "TITLE", "PREAMBLE", "ENACTING.TERMS", "FINAL", "ANNEX"}),
+    ) if owned_act else None
+    if root_residue is not None:
+        result.diagnostics.append(_operative_scope_finding(root, root_residue))
+        owned_act = False
+    article_subtitles: dict[ET.Element, str] = {}
+    articles = _top_level_amending_articles(
+        enacting, article_subtitles=article_subtitles if owned_act else None,
+        scope_findings=result.diagnostics,
+    )
+    result.instruction_count += len(result.diagnostics)
+    final_article = (
+        articles[-1]
+        if direct_act and owned_act and len(articles) > 1
+        and len(root.findall("ENACTING.TERMS")) == 1
+        and not enacting.attrib and not (enacting.text or "").strip()
+        and all(child.tag == "ARTICLE" and not (child.tail or "").strip() for child in enacting)
+        else None
+    )
     shared_unnumbered_annex = (
         len(own_annexes) == 1
         and _annex_number_from_title(own_annexes[0]) is None
@@ -2238,8 +2834,31 @@ def lower_amending_act(
     seq = 0
     for article in articles:
         seq += 1
+        excluded_subtitle = article_subtitles.get(article)
+        operative_scope_proved = excluded_subtitle == ""
         instr = _instruction_text(article)
+        if article is final_article:
+            own_final = _own_final_provision(article)
+            if own_final is not None:
+                result.instruction_count += 1
+                result.diagnostics.append(own_final)
+                continue
+        flat = " ".join(instr.split())
+        prose_with_nps = _np_prose(article, keep_child_nps=True)
+        operative_prose = " ".join(prose_with_nps.split())
+        possible_final = operative_prose.casefold()
         nps = _top_level_nps(article)
+        if ("this regulation shall enter into force" in possible_final or "this regulation shall apply from" in possible_final) and (
+            nps or _RE_AMEND_VERB.search(operative_prose) or _RE_CORRIGENDUM_FOR_READ.search(operative_prose)
+        ):
+            result.instruction_count += 1
+            result.diagnostics.append(AmendmentGrammarDiagnostic(
+                rule_id="eu_fmx4_grammar_unclassified_provision",
+                reason="The complete article did not match a supported final provision of the amending act.",
+                source_excerpt=" ".join(_all_text(article).split())[:400],
+                family="unclassified_provision",
+            ))
+            continue
         if nps and _RE_AMENDED_AS_FOLLOWS.search(instr):
             # Increment 4 — OMNIBUS MULTI-POINT instruction: the opening clause
             # names the amended instrument; each NP is one sub-instruction.
@@ -2288,6 +2907,8 @@ def lower_amending_act(
                 own_annexes=own_annexes,
                 shared_unnumbered_annex=shared_unnumbered_annex,
                 resolve_separate_annex=resolve_separate_annex,
+                owned_repeals=_owned_numbered_instructions(article, nps) if operative_scope_proved else frozenset(),
+                excluded_subtitle=excluded_subtitle or "",
             )
             continue
         # Numberless whole-article INSERT ("The following article is inserted
@@ -2351,15 +2972,11 @@ def lower_amending_act(
                     )
                 )
             continue
-        # NON-AMENDING provision census (typed, non-gap): an instruction
-        # ARTICLE whose quote-free prose (NP clauses included) carries no
-        # amendment verb and no for:/read: corrigendum formula is the amending
-        # act's OWN substantive/final provision — it cannot touch the base act,
-        # so it is typed ``non_amending_provision`` rather than an extraction
-        # gap. A misclassification here cannot hide silently: an unexecuted
-        # real amendment surfaces as a divergence at a fully-covered anchor,
-        # which the oracle-touch metric convicts as billable.
-        prose_with_nps = _np_prose(article, keep_child_nps=True)
+        # An instruction ARTICLE whose quote-free prose (NP clauses included)
+        # carries no verb the grammar lowers and no for:/read: corrigendum
+        # formula is unclassified. Verbs outside the grammar ("is corrected in
+        # accordance with", "shall be supplemented with") still amend, so the
+        # article is a blocking residual, not a benign non-amendment.
         if (
             not _RE_AMEND_VERB.search(prose_with_nps)
             and not _RE_CORRIGENDUM_FOR_READ.search(prose_with_nps)
@@ -2367,19 +2984,18 @@ def lower_amending_act(
             result.instruction_count += 1
             result.diagnostics.append(
                 AmendmentGrammarDiagnostic(
-                    rule_id="eu_fmx4_grammar_non_amending_provision",
+                    rule_id="eu_fmx4_grammar_unclassified_provision",
                     reason=(
-                        "instruction ARTICLE carries no amendment verb and no "
-                        "quoted payload: the amending act's own substantive or "
-                        "final provision, not an amendment instruction"
+                        "instruction ARTICLE carries no verb the lowering grammar "
+                        "recognises and no corrigendum formula; whether it amends "
+                        "the base act is unknown"
                     ),
                     source_excerpt=" ".join(prose_with_nps.split())[:400],
-                    family="non_amending_provision",
+                    family="unclassified_provision",
                 )
             )
             continue
         result.instruction_count += 1
-        flat = " ".join(instr.split())
         raw = flat[:400]
         # Cross-target guard FIRST (before any pattern can match): an omnibus
         # instruction naming a different instrument than the base must never lower
@@ -2421,6 +3037,9 @@ def lower_amending_act(
         op = _lower_one_instruction(
             instr,
             article,
+            operative_prose=operative_prose,
+            operative_scope_proved=operative_scope_proved,
+            excluded_subtitle=excluded_subtitle or "",
             seq=seq,
             amending_celex=amending_celex,
             base_celex=base_celex,
@@ -2450,7 +3069,7 @@ def lower_amending_act(
         ):
             continue
         flat = " ".join(instr.replace("\xa0", " ").split())
-        ctx, rem = _extract_np_context(flat, ())
+        resolved = _extract_np_context(flat, ())
         fallback_idx = [0]
         article_seq = seq
 
@@ -2462,8 +3081,8 @@ def lower_amending_act(
 
         leaf_diags: list[AmendmentGrammarDiagnostic] = []
         leaf_ops = _lower_np_leaf(
-            rem,
-            ctx,
+            resolved.remainder,
+            resolved.path,
             article,
             flat[:400],
             op_ids=_fallback_op_id,
@@ -2471,6 +3090,8 @@ def lower_amending_act(
             diagnostics=leaf_diags,
             own_annexes=own_annexes,
             shared_unnumbered_annex=shared_unnumbered_annex,
+            repeal_scope_proved=operative_scope_proved and resolved.citation_closed,
+            article_replace_prose=operative_prose if operative_scope_proved else None,
         )
         if leaf_ops is None:
             continue  # the classic uncovered diagnostic stands
@@ -2708,10 +3329,17 @@ def _lower_annex_root(
     )
 
 
+def _scope_instruction_excerpt(subtitle: str, instruction: str) -> str:
+    return f"{subtitle[:200]} {instruction[:199]}".strip() if subtitle else instruction
+
+
 def _lower_one_instruction(
     instr: str,
     article: ET.Element,
     *,
+    operative_prose: str,
+    operative_scope_proved: bool,
+    excluded_subtitle: str,
     seq: int,
     amending_celex: str,
     base_celex: str,
@@ -2750,23 +3378,13 @@ def _lower_one_instruction(
             provenance_tags=("ir_apply_class=subsection_replace",),
         )
 
-    point_of_article_repeal = _parse_point_of_article_repeal(instr)
-    if point_of_article_repeal is not None:
-        art, point = point_of_article_repeal
-        path = (("article", art), ("point", point))
-        return LegalOperation(
-            op_id=f"{amending_celex}-{seq}",
-            sequence=seq,
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(path=path),
-            source=src,
-            witness_rule_id="EU_FMX4.SUBART_POINT_REPEAL",
-            provenance_tags=("ir_apply_class=point_repeal",),
-        )
-
-    m = _RE_SUBART_POINT_REPEAL.search(instr)
-    if m:
-        path = (("article", m.group("art")), ("point", m.group("point")))
+    repeal = _repeal_sentence(_closed_repeal_text(article)) if operative_scope_proved else ""
+    point = _parse_point_of_article_repeal(repeal)
+    if point is None and (point_in_article := _RE_SUBART_POINT_REPEAL.fullmatch(repeal)):
+        point = (point_in_article.group("art"), point_in_article.group("label").strip("()"))
+    if point is not None:
+        art, label = point
+        path = (("article", art), ("point", label))
         return LegalOperation(
             op_id=f"{amending_celex}-{seq}",
             sequence=seq,
@@ -2841,7 +3459,7 @@ def _lower_one_instruction(
     # SUBPARAGRAPH REPEAL / REPLACE ("the second subparagraph of paragraph M …").
     # The ordinal is normalised to a 1-based index label. Repeal is checked first
     # (it has no payload, so a payload miss can't shadow it).
-    m = _RE_SUBART_SUBPARA_REPEAL.search(instr)
+    m = _RE_SUBART_SUBPARA_REPEAL.fullmatch(repeal)
     if m:
         idx = _ordinal_to_index(m.group("ord"))
         path = (("article", m.group("art")),)
@@ -2887,7 +3505,7 @@ def _lower_one_instruction(
         )
 
     # INDENT (list-dash item) REPEAL / REPLACE ("the second indent of Article N …").
-    m = _RE_INDENT_REPEAL.search(instr)
+    m = _RE_INDENT_REPEAL.fullmatch(repeal)
     if m:
         idx = _ordinal_to_index(m.group("ord"))
         path = (("article", m.group("art")), ("item", idx))
@@ -3035,15 +3653,17 @@ def _lower_one_instruction(
             provenance_tags=("ir_apply_class=whole_section_insert",),
         )
 
-    m = _RE_ARTICLE_REPLACE.search(instr)
-    if m:
-        block = _quoted_block_text(article)
-        if block is None:
+    m = _RE_ARTICLE_REPLACE.fullmatch(operative_prose) if operative_scope_proved else None
+    if m and not (m.group("in_instrument") and m.group("of_instrument")):
+        pairs = _whole_article_replacement_pairs(
+            _whole_article_quote_nodes(article), [m.group("num")], omit_metadata=False,
+        )
+        if pairs is None:
             diagnostics.append(
                 AmendmentGrammarDiagnostic(
                     rule_id="eu_fmx4_grammar_replace_missing_quoted_block",
-                    reason="article replace had no QUOT block payload",
-                    source_excerpt=raw,
+                    reason="The complete article replacement did not own a single quoted payload for its target.",
+                    source_excerpt=" ".join(_all_text(article).split())[:400],
                 )
             )
             return None
@@ -3056,15 +3676,15 @@ def _lower_one_instruction(
             payload=_payload_node(
                 IRNodeKind.SECTION,
                 m.group("num"),
-                _strip_quoted_article_heading(block, m.group("num")),
+                pairs[0][1],
             ),
             source=src,
             witness_rule_id="EU_FMX4.WHOLE_ARTICLE_REPLACE",
             provenance_tags=("ir_apply_class=whole_section_replace",),
         )
 
-    m = _RE_ARTICLE_REPEAL.search(instr)
-    if m:
+    m = _RE_ARTICLE_REPEAL.fullmatch(repeal)
+    if m and not (m.group("in_instrument") and m.group("of_instrument")):
         path = (("article", m.group("num")),)
         return LegalOperation(
             op_id=f"{amending_celex}-{seq}",
@@ -3170,7 +3790,7 @@ def _lower_one_instruction(
                 "article insert/repeal, point repeal, annex replace, and "
                 "for/read corrigenda; this instruction matched none"
             ),
-            source_excerpt=raw or "(empty instruction text)",
+            source_excerpt=_scope_instruction_excerpt(excluded_subtitle, raw) or "(empty instruction text)",
         )
     )
     return None

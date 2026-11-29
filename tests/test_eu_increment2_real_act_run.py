@@ -44,16 +44,16 @@ def test_act_root_no_double_count_of_quoted_replacement_body() -> None:
     """Regression for the real-bytes double-count: only the genuine amending
     ARTICLEs are instructions; quoted replacement bodies are pruned."""
     r = lower_amending_act(_act_root(), "32017R0488", base_celex=BASE_CELEX)
-    # The single typed residual is the entry-into-force boilerplate (Increment 4
-    # types it non_amending_provision — it cannot touch the base act), NOT a
-    # spurious "instruction" from the nested replacement article.
+    # The single typed residual is the entry-into-force article (typed
+    # unclassified_provision), NOT a spurious "instruction" from the nested
+    # replacement article.
     residual = [
         d
         for d in r.diagnostics
         if d.rule_id
         in (
             "eu_fmx4_grammar_uncovered_instruction",
-            "eu_fmx4_grammar_non_amending_provision",
+            "eu_fmx4_grammar_unclassified_provision",
         )
     ]
     assert len(residual) == 1
@@ -77,7 +77,7 @@ def test_indirect_annex_members_are_accounted_for_when_they_share_one_annex() ->
         ("eu_fmx4_grammar_annex_as_set_out_payload_separate", "@supplements annex:VI"),
         ("eu_fmx4_grammar_annex_as_set_out_payload_separate", "@supplements annex:III"),
         ("eu_fmx4_grammar_annex_as_set_out_target_unresolved", "None"),
-        ("eu_fmx4_grammar_non_amending_provision", "None"),
+        ("eu_fmx4_grammar_unclassified_provision", "None"),
     ]
     assert r.instruction_count == r.covered_count + len(r.diagnostics) == 5
 

@@ -800,6 +800,13 @@ def test_archived_formex_amendment_agrees_with_dated_consolidation(monkeypatch, 
         base_celex, cutoff_date="2019-03-30", temporal_events=(event,),
     )
     assert result.replayed is not None
+    (final_article,) = [
+        a for a in result.adjudications if a.kind == "eu_fmx4_grammar_own_final_provision"
+    ]
+    assert not final_article.blocking and final_article.source_statute == amender_celex
+    excerpt = final_article.detail["detail"]["source_excerpt"]
+    assert "This Regulation shall apply from 30 March 2019" in " ".join(excerpt.split())
+    assert result.temporal_events == (event,)
     assert sentence in irnode_to_text(result.replayed.body)
     assert sentence not in irnode_to_text(result.baseline.body)
 

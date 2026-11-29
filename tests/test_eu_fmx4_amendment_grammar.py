@@ -86,17 +86,16 @@ def test_coverage_measured_honestly() -> None:
     assert r.instruction_count == 6
     assert r.covered_count == 5
     assert abs(r.coverage_fraction - (5 / 6)) < 1e-9
-    # Increment 4: the entry-into-force boilerplate is now TYPED as the amending
-    # act's own non-amending provision (family non_amending_provision) rather
-    # than an extraction gap — it cannot touch the base act.
+    # The entry-into-force article carries no verb the grammar lowers, so it is
+    # an unclassified residual, not a benign non-amendment.
     diagnosed = [d.rule_id for d in r.diagnostics]
-    assert diagnosed.count("eu_fmx4_grammar_non_amending_provision") == 1
+    assert diagnosed.count("eu_fmx4_grammar_unclassified_provision") == 1
     assert diagnosed.count("eu_fmx4_grammar_uncovered_instruction") == 0
     boiler = [
         d for d in r.diagnostics
-        if d.rule_id == "eu_fmx4_grammar_non_amending_provision"
+        if d.rule_id == "eu_fmx4_grammar_unclassified_provision"
     ][0]
-    assert boiler.family == "non_amending_provision"
+    assert boiler.family == "unclassified_provision"
 
 
 def test_point_b_edit_lowered_increment1() -> None:
@@ -548,9 +547,9 @@ def test_paragraph_of_article_replace_does_not_become_whole_article_replace() ->
     assert r.ops[0].payload.label == "1"
 
 
-def test_non_amending_provision_typed_not_gap() -> None:
-    """An amender's OWN substantive article (definitions, duties) is typed
-    non_amending_provision -- it cannot touch the base act."""
+def test_article_without_a_lowered_verb_is_an_unclassified_residual() -> None:
+    """An article with no verb the grammar lowers (here definitions) is an
+    unclassified residual: absence of a known verb does not show it is benign."""
     fmx = b"""<?xml version="1.0"?>
 <ACT><ENACTING.TERMS>
   <ARTICLE><TI.ART>Article 3</TI.ART>
@@ -561,9 +560,9 @@ def test_non_amending_provision_typed_not_gap() -> None:
     r = lower_amending_act(fmx, "32015R0340", base_celex="32012R0923")
     assert r.ops == []
     assert [d.rule_id for d in r.diagnostics] == [
-        "eu_fmx4_grammar_non_amending_provision"
+        "eu_fmx4_grammar_unclassified_provision"
     ]
-    assert r.diagnostics[0].family == "non_amending_provision"
+    assert r.diagnostics[0].family == "unclassified_provision"
 
 
 def test_annex_amended_in_accordance_typed_annex_lane() -> None:
