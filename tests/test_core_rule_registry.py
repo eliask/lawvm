@@ -1,9 +1,11 @@
 """The shared parse-rule registry and its closure checks (``lawvm.core.rule_registry``)."""
 
 from pathlib import Path
+from typing import cast
 
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.rule_registry import (
     ParseRule,
     RuleExample,
@@ -53,6 +55,14 @@ def test_example_fields_are_read_only_copies() -> None:
     reg = RuleRegistry()
     reg.register(_rule("x.a", ex))
     assert reg.example_corpus() == [(reg.get("x.a"), ex)]
+
+
+def test_private_example_storage_rejects_a_mutable_mapping() -> None:
+    with pytest.raises(TypeError, match="frozen expected fields"):
+        RuleExample(
+            input_text="t", expected_node_kind="K",
+            _expected_fields=cast(FrozenDict[str], {"kind": "SECTION"}),
+        )
 
 
 def test_unregistered_rule_ids_names_only_the_missing() -> None:

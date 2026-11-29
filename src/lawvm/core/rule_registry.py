@@ -53,6 +53,10 @@ class RuleExample:
     _expected_fields: FrozenDict[str] = field(default_factory=FrozenDict)
     description: str = ""
 
+    def __post_init__(self) -> None:
+        if type(self._expected_fields) is not FrozenDict:
+            raise TypeError("RuleExample requires frozen expected fields")
+
     @classmethod
     def from_fields(
         cls,
