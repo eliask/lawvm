@@ -1078,9 +1078,16 @@ def test_production_recursive_cited_scope_emits_state_read_account(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The real fallback path must expose its typed dependency observation."""
-    from lxml import etree
-
     from lawvm.finland import frontend_compile
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    source = (
+        '<akomaNtoso><act name="main"><body><section><num>9 §</num></section>'
+        '<hcontainer name="entryIntoForce"><content><p>'
+        'Tämä laki tulee voimaan 1 päivänä tammikuuta 2019. '
+        'Lain 9 §:n 1 momentti tulee voimaan 1 päivänä kesäkuuta 2019.'
+        '</p></content></hcontainer></body></act></akomaNtoso>'
+    ).encode()
 
     parse_result = SimpleNamespace(
         parse_error=None,
@@ -1097,8 +1104,9 @@ def test_production_recursive_cited_scope_emits_state_read_account(
     recursive_op = _op(section="9", chapter="2")
 
     class _Corpus:
-        def read_source(self, _statute_id: str) -> bytes:
-            return b"<body><section><num>9</num></section></body>"
+        def read_source(self, statute_id: str) -> bytes:
+            assert statute_id == "2018/575"
+            return source
 
     monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
     monkeypatch.setattr(
@@ -1116,21 +1124,18 @@ def test_production_recursive_cited_scope_emits_state_read_account(
         "extract_johtolause_legal_ops_from_parse_result",
         lambda _result, diagnostics_out=None: (legal_op,),
     )
-    monkeypatch.setattr(
-        frontend_compile,
-        "parse_corpus_xml",
-        lambda _source: etree.fromstring(b"<body><section><num>9</num></section></body>"),
-    )
-    monkeypatch.setattr(frontend_compile, "_tree_title", lambda _tree: "")
-    monkeypatch.setattr(
-        "lawvm.finland.source_model.AmendmentSourceModel.from_tree",
-        lambda *_args, **_kwargs: SimpleNamespace(),
-    )
-    monkeypatch.setattr(
-        frontend_compile,
-        "normalize_and_compile_ops",
-        lambda *_args, **_kwargs: SimpleNamespace(output=(recursive_op,)),
-    )
+
+    def compile_cited(**kwargs: object) -> SimpleNamespace:
+        model = kwargs["source_model"]
+        assert isinstance(model, AmendmentSourceModel)
+        reading = model.scoped_commencement_effective_overrides(model.source_ref)
+        (commencement,) = reading.exact_addresses
+        assert commencement.target_statute == "2018/575"
+        assert tuple(map(str, commencement.addresses)) == ("section:9/subsection:1",)
+        assert commencement.effective_date.isoformat() == "2019-06-01"
+        return SimpleNamespace(output=(recursive_op,))
+
+    monkeypatch.setattr(frontend_compile, "normalize_and_compile_ops", compile_cited)
 
     accounts: list[CitedScopeStateReadAccount] = []
     frontend_compile.clear_cited_scope_caches()

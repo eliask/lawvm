@@ -4872,6 +4872,7 @@ def _compiled_cited_section_scopes(
     # parsed tree, never a semantic fallback or replay authority.
     cited_source_model = AmendmentSourceModel.from_tree(
         cited_tree,
+        source_ref=cited_id,
         source_bytes=xml_bytes,
     )
     normalized_legal_operations: list[_CitedScopeNormalizedOperationProduct] = []
