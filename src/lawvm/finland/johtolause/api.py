@@ -329,9 +329,9 @@ def infer_move_clause_target_unit_kind(
     return None
 
 
-def _normalize_historical_passive_preverbal_replace(
+def _historical_passive_preverbal_replace_order(
     tokens: list[Token],
-) -> tuple[list[Token], tuple[str, ...]]:
+) -> tuple[int, ...] | None:
     """Parse archaic ``N § ... on muutettava`` formulas as replace targets.
 
     Some early Finnish acts place the full target enumeration before the
@@ -354,15 +354,14 @@ def _normalize_historical_passive_preverbal_replace(
         if (previous.text or "").lower() != "on" and previous.cat != "PROVENANCE_SPAN":
             continue
 
-        end_token = next(
+        end_index = next(
             (
-                candidate
-                for candidate in tokens[verb_idx + 1 :]
-                if candidate.cat in {"END", "END_SENTINEL_SPAN"}
+                index for index in range(verb_idx + 1, len(tokens))
+                if tokens[index].cat in {"END", "END_SENTINEL_SPAN"}
             ),
             None,
         )
-        if end_token is None:
+        if end_index is None:
             continue
 
         predicate_lead_idx = verb_idx - 1
@@ -390,9 +389,9 @@ def _normalize_historical_passive_preverbal_replace(
         ):
             target_start -= 1
 
-        target_tokens = list(tokens[target_start:target_stop])
-        while target_tokens and target_tokens[-1].cat in {"COMMA", "CONJ", "SEKA", "DASH"}:
-            target_tokens.pop()
+        while target_stop > target_start and tokens[target_stop - 1].cat in {"COMMA", "CONJ", "SEKA", "DASH"}:
+            target_stop -= 1
+        target_tokens = tokens[target_start:target_stop]
         if not target_tokens:
             continue
         if not any(candidate.cat == "PYKALA" for candidate in target_tokens):
@@ -400,12 +399,9 @@ def _normalize_historical_passive_preverbal_replace(
         if not any(candidate.cat == "NUM" for candidate in target_tokens):
             continue
 
-        return (
-            [token, *target_tokens, end_token],
-            (_HISTORICAL_PASSIVE_REPLACE_RULE_ID,),
-        )
+        return (verb_idx, *range(target_start, target_stop), end_index)
 
-    return tokens, ()
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -417,6 +413,18 @@ class ClauseParserEvidenceTape:
     parser_tokens: list[Token]
     jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]]
     normalization_rule_ids: tuple[str, ...]
+    parser_to_raw: tuple[tuple[int, int], ...]
+
+    def annotation_source_span_at(self, index: int) -> tuple[int, int] | None:
+        """Locate a synthetic token's annotation in normalized parser text."""
+        from lawvm.finland.johtolause.sentinels import ALL_SENTINEL_CATS
+
+        if self.parser_tokens[index].cat not in ALL_SENTINEL_CATS:
+            return None
+        start, end = self.parser_to_raw[index]
+        first = self.raw_tokens[start].char_start
+        last = self.raw_tokens[end - 1].char_end
+        return (first, last) if 0 <= first < last <= len(self.parser_text) else None
 
 
 def prepare_clause_parser_evidence(text: str) -> ClauseParserEvidenceTape:
@@ -434,12 +442,11 @@ def prepare_clause_parser_evidence(text: str) -> ClauseParserEvidenceTape:
     repaired_tokens, repaired_section_suffix = (
         repair_transport_glued_section_suffix_conjunction(raw_tokens)
     )
-    tokens, jolloin_pairs = apply_annotations_with_jolloin_pairs(repaired_tokens)
-    parser_tokens, token_rule_ids = (
-        _normalize_historical_passive_preverbal_replace(tokens)
-        if not jolloin_pairs
-        else (tokens, ())
-    )
+    view_to_raw: list[tuple[int, int]] = []
+    tokens, jolloin_pairs = apply_annotations_with_jolloin_pairs(repaired_tokens, view_to_raw_out=view_to_raw)
+    order = None if jolloin_pairs else _historical_passive_preverbal_replace_order(tokens)
+    parser_tokens = tokens if order is None else [tokens[index] for index in order]
+    parser_to_raw = tuple(view_to_raw) if order is None else tuple(view_to_raw[index] for index in order)
     return ClauseParserEvidenceTape(
         parser_text=parser_text,
         raw_tokens=repaired_tokens,
@@ -452,8 +459,9 @@ def prepare_clause_parser_evidence(text: str) -> ClauseParserEvidenceTape:
                 if repaired_section_suffix
                 else ()
             ),
-            *token_rule_ids,
+            *((_HISTORICAL_PASSIVE_REPLACE_RULE_ID,) if order is not None else ()),
         ),
+        parser_to_raw=parser_to_raw,
     )
 
 
@@ -686,6 +694,7 @@ def parse_clause(
         parser_tokens,
         jolloin_renumber_pairs=_jolloin_arg,
         source_text=parser_evidence.parser_text,
+        annotation_source_span_at=parser_evidence.annotation_source_span_at,
         source_expression_recorder=source_expression_observer,
     )
     _parsed = _production.clause

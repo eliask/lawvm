@@ -118,3 +118,33 @@ def test_human_mode_prints_key_sections(capsys) -> None:
     assert "OLD vs NEW" not in out
     assert "totality predicate" in out
     assert "parsed ops" in out
+
+
+@_SKIP
+@pytest.mark.parametrize(("sid", "span_field", "label", "witness"), [
+    ("1973/390", "source_span", "Literal token range", "9"),
+    ("1998/29", "annotation_source_span", "Annotation range", ", sellaisena kuin se on viimeksi mainitussa laissa,"),
+    ("2023/8", "annotation_source_span", "Annotation range", "asetuksella 207/2006"),
+    ("2004/935", "annotation_source_span", "Annotation range", ", sellaisena kuin niistä ovat 63 d ja 63 f § mainitussa laissa 1486/1994"),
+])
+def test_archived_decline_report_exposes_parser_coordinates(capsys, sid, span_field, label, witness) -> None:
+    main(argparse.Namespace(sid=sid, ops=True, json=True))
+    record = json.loads(capsys.readouterr().out)
+    assert record["parser_lane"] == "grammar_declined"
+    assert record["parsed_ops"] == []
+    evidence = record["grammar_decline_evidence"]
+    assert sum(evidence[field] is not None for field in ("source_span", "annotation_source_span")) == 1
+    start, end = evidence[span_field]
+    focused_text = evidence["parser_text"][start:end]
+    if sid == "2004/935":
+        assert focused_text.startswith(witness)
+        assert len(evidence["parser_text"]) > 1000
+        assert len(evidence["source_snippet"]) == 400 and evidence["source_snippet_truncated"]
+    else:
+        assert focused_text == witness
+    assert witness in evidence["source_snippet"]
+
+    main(argparse.Namespace(sid=sid, ops=True, json=False))
+    out = capsys.readouterr().out
+    assert evidence["parser_text"] in out
+    assert f"{label} (normalized clause): ({start}, {end})" in out

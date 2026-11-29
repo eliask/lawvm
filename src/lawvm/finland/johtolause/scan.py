@@ -2043,6 +2043,8 @@ def apply_annotations(tokens: list[Token]) -> list[Token]:
 
 def apply_annotations_with_jolloin_pairs(
     tokens: list[Token],
+    *,
+    view_to_raw_out: list[tuple[int, int]] | None = None,
 ) -> tuple[list[Token], dict[int, list[JolloinRenumberPair]]]:
     """Full annotation pipeline with jolloin renumber pair map.
 
@@ -2084,7 +2086,11 @@ def apply_annotations_with_jolloin_pairs(
 
     all_anns = phase1_anns + phase2_raw_anns
     final_stream = AnnotatedStream(tokens=tokens, annotations=all_anns)
-    filtered_tokens = final_stream.structural_view()
+    if view_to_raw_out is None:
+        filtered_tokens = final_stream.structural_view()
+    else:
+        filtered_tokens, final_view_to_raw = final_stream.structural_view_with_map()
+        view_to_raw_out.extend(final_view_to_raw)
 
     # Build the JOLLOIN_MOVE position → renumber_pairs map.
     # jolloin_anns_v contains jolloin annotations in token-stream order.

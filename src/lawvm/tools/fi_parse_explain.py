@@ -161,19 +161,21 @@ def _print_human(record: dict[str, Any], *, want_ops: bool) -> None:
     print(f"fi-parse-explain  {sid}")
     print("=" * 72)
     print()
+    evidence = record.get("grammar_decline_evidence")
     print("johtolause (normalized):")
-    print(f"  {record['johtolause']}")
+    print(f"  {(evidence and evidence.get('parser_text')) or record['johtolause']}")
     print()
 
     print(f"parser_lane            : {record['parser_lane']}")
-    evidence = record.get("grammar_decline_evidence")
     if evidence:
         print(f"grammar_decline_reason : {evidence['reason']}")
         print(f"grammar_decline_source : {evidence['source_snippet']!r}")
         if evidence.get("source_snippet_truncated"):
             print("grammar_decline_source : (bounded to 400 characters)")
         if evidence.get("source_span") is not None:
-            print(f"grammar_decline_span   : {evidence['source_span']}")
+            print(f"Literal token range (normalized clause): {evidence['source_span']}")
+        if evidence.get("annotation_source_span") is not None:
+            print(f"Annotation range (normalized clause): {evidence['annotation_source_span']}")
     if record.get("parse_error"):
         print(f"parse_error            : {record['parse_error']}")
     print()

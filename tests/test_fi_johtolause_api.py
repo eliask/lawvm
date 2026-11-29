@@ -895,6 +895,28 @@ def test_grammar_decline_is_a_typed_residual_and_governed_finding() -> None:
     assert "fi-johtolause-grammar-decline" in surface_parse_rows[0].diagnostic_ids
 
 
+def test_decline_binds_the_second_unicode_citation_occurrence() -> None:
+    citation = "asetuksella 207/2006"
+    text = (
+        f"Äänne 😀 {citation}. lisätään 4 §:ään uusi 6 momentti, "
+        f"{citation} kumotun 10 §:n tilalle uusi 10 § sekä asetukseen uusi "
+        "10 a–10 c § ja liite seuraavasti:"
+    )
+    result = parse_clause(text)
+    evidence = result.grammar_decline_evidence
+    assert evidence is not None and result.parser_evidence is not None
+    assert evidence.parser_text == text
+    assert not result.parsed_ops
+    assert evidence.token_category == "CITATION_SPAN"
+    assert evidence.token_index is not None
+    sentinel = result.parser_evidence.parser_tokens[evidence.token_index]
+    assert sentinel.text == "[CITE]" and (sentinel.char_start, sentinel.char_end) == (-1, -1)
+    assert evidence.source_span is None
+    start = text.rindex(citation)
+    assert evidence.annotation_source_span == (start, start + len(citation))
+    assert len(text[:start].encode()) != start
+
+
 def test_grammar_owned_clause_has_no_decline_finding() -> None:
     result = parse_clause("lisätään lakiin uusi 5 a § seuraavasti:")
 

@@ -207,6 +207,10 @@ class OutOfScope(Exception):
     accounts the clause as a ``grammar_decline`` residual.
     """
 
+    def __init__(self, reason: str, *, token_index: int | None) -> None:
+        super().__init__(reason)
+        self.token_index = token_index
+
 
 def _surface_node_span(nodes: Sequence[SurfaceNode]) -> tuple[int, int] | None:
     """Return the first typed witness span from a transient surface result."""
@@ -1826,7 +1830,7 @@ def _try_recognize_target(
         # The recogniser identified an out-of-scope insertion shape (e.g. a
         # ``… nojalla uusi 8 b`` bare-section authority insert). Decline the
         # whole clause rather than mis-read the authority list as a section ref.
-        raise OutOfScope(str(exc)) from exc
+        raise OutOfScope(str(exc), token_index=start) from exc
     if parsed_ins is not None:
         source_expression_recorder = observation.observer
         if source_expression_recorder is not None:
@@ -1939,7 +1943,7 @@ def _try_recognize_target(
     # rather than let the driver swallow it as benign residue and silently
     # drop the insertion the old parser would have emitted.
     if _uusi_attached_to_current_target(scan):
-        raise OutOfScope("out-of-scope insertion shape (uusi anchor present)")
+        raise OutOfScope("out-of-scope insertion shape (uusi anchor present)", token_index=scan.pos)
     return None
 
 
@@ -2034,7 +2038,7 @@ def _recognize_one_target(
         return result
 
     scan.goto(doc_saved)
-    raise OutOfScope("not a target at target position")
+    raise OutOfScope("not a target at target position", token_index=scan.pos)
 
 
 def _starts_juxtaposed_section_target(scan: _Scan) -> bool:
@@ -2891,7 +2895,7 @@ def _recognize_first_target_or_empty(
     if _group_opens_on_named_provision(scan):
         return None
     if _group_span_has_structural_anchor(scan):
-        raise OutOfScope("not a target at target position")
+        raise OutOfScope("not a target at target position", token_index=scan.pos)
     return None
 
 
@@ -2926,7 +2930,7 @@ def _parse_verb_group(
     verb_group_start = scan.pos
     t = scan.peek()
     if t is None or t.cat != "VERB":
-        raise OutOfScope("expected verb at verb-group start")
+        raise OutOfScope("expected verb at verb-group start", token_index=scan.pos)
     verb = t.verb_code
     scan.advance()
     observation = SourceExpressionObservationContext(
@@ -2978,10 +2982,10 @@ def _parse_verb_group(
     if verb == SourceVerb.SIIRTAA:
         saved_move = scan.pos
         if recognize_cross_verb_move_tail(scan) is not None:
-            raise OutOfScope("cross-verb move retarget (cross-verb-group resolution)")
+            raise OutOfScope("cross-verb move retarget (cross-verb-group resolution)", token_index=saved_move)
         scan.goto(saved_move)
         if recognize_relabel_from_context(scan) is not None:
-            raise OutOfScope("relabel from context (cross-verb-group resolution)")
+            raise OutOfScope("relabel from context (cross-verb-group resolution)", token_index=saved_move)
         scan.goto(saved_move)
         leading_part = recognize_leading_move_destination_part(scan)
         if leading_part is not None:
@@ -3098,7 +3102,7 @@ def _parse_verb_group(
                 batch, kind = rec_batch, rec_kind
                 first_batch_start = target_start
         if scan.pos == recovery_start:
-            raise OutOfScope("authority-basis nojalla citation mis-read as target")
+            raise OutOfScope("authority-basis nojalla citation mis-read as target", token_index=recovery_start)
     nodes = list(batch)
     last_batch: list[SurfaceNode] = list(batch)
     emitted_groups: list[SurfaceVerbGroup] = []
@@ -3307,7 +3311,7 @@ def _parse_verb_group(
                 if recognize_relative_move_destination_bridge(scan) is not None:
                     scan.goto(saved)
                     break
-                raise OutOfScope("undecodable insertion tail (no separator)")
+                raise OutOfScope("undecodable insertion tail (no separator)", token_index=scan.pos)
             provenance_start = scan.pos
             if _try_skip_whole_provenance_remention_run(scan):
                 _record_non_profile_continuation(
@@ -3318,9 +3322,9 @@ def _parse_verb_group(
                 )
                 continue
             if kind == "container" and _has_prov_anaphor_continuation(scan):
-                raise OutOfScope("container näistä/niistä provenance continuation")
+                raise OutOfScope("container näistä/niistä provenance continuation", token_index=scan.pos)
             if kind in ("section", "container") and _section_tail_carries_kept_content(scan, verb):
-                raise OutOfScope("dropped section/container tail keeps old nodes")
+                raise OutOfScope("dropped section/container tail keeps old nodes", token_index=scan.pos)
             if separator_advanced_end > saved and _has_non_profile_sentinel(
                 scan, saved, separator_advanced_end
             ):
@@ -3379,12 +3383,14 @@ def _parse_verb_group(
                     raise AssertionError("invariant violated: validation.rejection is not None")
                 raise OutOfScope(
                     "coordinated section move rejected: "
-                    f"{validation.rejection.value}"
+                    f"{validation.rejection.value}",
+                    token_index=separator_advanced_end,
                 )
             main_segment = nodes[main_segment_start:]
             if not main_segment:
                 raise OutOfScope(
-                    "coordinated section move has no governing target segment"
+                    "coordinated section move has no governing target segment",
+                    token_index=separator_advanced_end,
                 )
             emitted_groups.append(
                 SurfaceVerbGroup(
@@ -3731,7 +3737,7 @@ def _parse_verb_group(
             continue
         if kind == "section":
             if _prov_rementtion_leaks(scan):
-                raise OutOfScope("section näistä/niistä provenance leak")
+                raise OutOfScope("section näistä/niistä provenance leak", token_index=provenance_start)
             provenance_backref_start = scan.pos
             if _try_skip_provenance_anaphor_backref(scan):
                 _record_non_profile_continuation(
@@ -3876,15 +3882,15 @@ def _parse_verb_group(
                     # relative marker and invokes the ordinary SIIRTAA parser.
                     scan.goto(saved)
                     break
-                raise OutOfScope("undecodable insertion continuation")
+                raise OutOfScope("undecodable insertion continuation", token_index=scan.pos)
             if kind == "container" and _has_prov_anaphor_continuation(scan):
-                raise OutOfScope("container näistä/niistä provenance continuation")
+                raise OutOfScope("container näistä/niistä provenance continuation", token_index=scan.pos)
             if kind == "section" and _section_continuation_is_kept(
                 scan, jolloin_renumber_pairs is not None
             ):
-                raise OutOfScope("undecodable heading-change continuation")
+                raise OutOfScope("undecodable heading-change continuation", token_index=scan.pos)
             if kind in ("section", "container") and _section_tail_carries_kept_content(scan, verb):
-                raise OutOfScope("dropped section/container tail keeps old nodes")
+                raise OutOfScope("dropped section/container tail keeps old nodes", token_index=scan.pos)
             break
         # An insertion batch followed by a plain section/container continuation
         # arm (``lisätään … uusi 22 a § ja 88 §:n 3 ja 4 momentti``): the old
@@ -3898,7 +3904,7 @@ def _parse_verb_group(
         # cross-batch scope this driver threads differently).
         if (kind == "insertion") != (more_kind == "insertion"):
             if not _mixed_continuation_is_foldable(kind, more_kind, more, verb):
-                raise OutOfScope("mixed insertion/non-insertion continuation in verb group")
+                raise OutOfScope("mixed insertion/non-insertion continuation in verb group", token_index=more_batch_start)
         nodes.extend(more)
         last_batch = list(more)
         chapter = _chapter_after_batch(scan, more_batch_start, more, chapter, verb)
@@ -4823,7 +4829,7 @@ def parse(
         scan.advance()
 
     if scan.cur.at_end:
-        raise OutOfScope("no amendment verb (meta-only clause)")
+        raise OutOfScope("no amendment verb (meta-only clause)", token_index=None)
 
     verb_groups: list[SurfaceVerbGroup] = []
 
@@ -4831,6 +4837,7 @@ def parse(
     # group's anaphoric arm resolves against). Initialised empty.
     ctx = VerbGroupContext()
 
+    first_verb_index = scan.pos
     first_group = _parse_verb_group(
         scan,
         ctx,
@@ -4848,7 +4855,7 @@ def parse(
         # targets, else the whole clause is empty — out of scope. The verb-seeking
         # skip below (mirroring) then reaches that next group.
         if not _has_later_verb(scan):
-            raise OutOfScope("empty first verb group")
+            raise OutOfScope("empty first verb group", token_index=first_verb_index)
     else:
         first_surface_groups = first_group.verb_groups
         if (
@@ -4901,12 +4908,14 @@ def parse(
                 # so decline loudly instead.
                 if _residue_carries_infinitive_verb_insert(scan):
                     raise OutOfScope(
-                        "infinitive amendment-verb residue keeps insert list"
+                        "infinitive amendment-verb residue keeps insert list",
+                        token_index=scan.pos,
                     )
                 if _residue_carries_unowned_numeric_word_section_bridge(scan):
                     raise OutOfScope(
                         "non-verb residue carries an unowned numeric-word "
-                        "section bridge"
+                        "section bridge",
+                        token_index=scan.pos,
                     )
                 # Consume the benign residue so consumed_count matches, then stop.
                 trailing_start = scan.pos
@@ -4961,7 +4970,7 @@ def parse(
     if not scan.cur.at_end:
         tail = scan.peek()
         tail_cat = tail.cat if tail is not None else "END"
-        raise OutOfScope(f"unconsumed tail at token {scan.pos} ({tail_cat})")
+        raise OutOfScope(f"unconsumed tail at token {scan.pos} ({tail_cat})", token_index=scan.pos)
 
     return SurfaceClause(
         verb_groups=tuple(verb_groups),

@@ -8,15 +8,15 @@ other parser is tried.
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from lawvm.finland.johtolause.jolloin_pair import JolloinRenumberPair
 from lawvm.finland.johtolause.surface_model import SurfaceClause
 from lawvm.finland.johtolause.lexicon import Token
-from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.substrate.canonical_json import JsonValue
 
 if TYPE_CHECKING:
+    from lawvm.finland.johtolause.grammar.parser import OutOfScope
     from lawvm.finland.johtolause.source_expression_denominator import (
         SourceExpressionParseObserver,
     )
@@ -25,10 +25,6 @@ ParserLaneId = Literal["grammar_owned", "grammar_declined"]
 GRAMMAR_OWNED_LANE: ParserLaneId = "grammar_owned"
 GRAMMAR_DECLINED_LANE: ParserLaneId = "grammar_declined"
 
-_UNCONSUMED_TAIL_RE = compile_classifier_regex(
-    r"^unconsumed tail at token (?P<index>[0-9]+) \((?P<category>[^)]{1,80})\)$",
-    classifier_id="fi.parser_facade.unconsumed_tail",
-)
 _MAX_DECLINE_SNIPPET_CHARS = 400
 
 @dataclass(frozen=True, slots=True)
@@ -38,88 +34,90 @@ class GrammarDeclineEvidence:
     This is evidence only; it never authorizes an operation. The source snippet
     is an exact bounded slice of the normalized parser input; offsets, when
     available, refer to that same input.
+    Both ranges use half-open character offsets in ``parser_text``.
+    An annotation range covers the source hidden behind a synthetic token.
     """
 
     reason: str
-    source_snippet: str
-    source_snippet_truncated: bool
+    parser_text: str | None
     token_index: int | None = None
     token_category: str | None = None
     token_text: str | None = None
     source_span: tuple[int, int] | None = None
+    annotation_source_span: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         if not self.reason:
             raise ValueError("grammar decline evidence requires a reason")
-        if len(self.source_snippet) > _MAX_DECLINE_SNIPPET_CHARS:
-            raise ValueError("grammar decline source snippet exceeds 400 characters")
-        if self.source_span is not None:
-            start, end = self.source_span
-            if start < 0 or end <= start:
-                raise ValueError("grammar decline source span must be non-empty")
+        if self.source_span is not None and self.annotation_source_span is not None:
+            raise ValueError("a decline witness has either a literal token or an annotation")
+        span = self.source_span or self.annotation_source_span
+        if span is not None:
+            start, end = span
+            if start < 0 or end <= start or (self.parser_text is not None and end > len(self.parser_text)):
+                raise ValueError("grammar decline source span must be within the parser text")
         if self.token_index is not None and self.token_index < 0:
             raise ValueError("grammar decline token index must be non-negative")
+
+    @property
+    def source_snippet(self) -> str:
+        text = self.parser_text or ""
+        if len(text) <= _MAX_DECLINE_SNIPPET_CHARS:
+            return text
+        span = self.source_span or self.annotation_source_span
+        focus = span[0] if span else 0
+        left = max(0, min(focus - 160, len(text) - _MAX_DECLINE_SNIPPET_CHARS))
+        return text[left:left + _MAX_DECLINE_SNIPPET_CHARS]
+
+    @property
+    def source_snippet_truncated(self) -> bool:
+        return self.parser_text is not None and len(self.parser_text) > _MAX_DECLINE_SNIPPET_CHARS
 
     def to_detail(self) -> dict[str, JsonValue]:
         """Project the carrier into a JSON/report detail row."""
         return {
             "reason": self.reason,
+            "parser_text": self.parser_text,
             "source_snippet": self.source_snippet,
             "source_snippet_truncated": self.source_snippet_truncated,
             "token_index": self.token_index,
             "token_category": self.token_category,
             "token_text": self.token_text,
             "source_span": self.source_span,
+            "annotation_source_span": self.annotation_source_span,
         }
 
 
-def _bounded_decline_snippet(
-    source_text: str,
-    source_span: tuple[int, int] | None,
-) -> tuple[str, bool]:
-    if len(source_text) <= _MAX_DECLINE_SNIPPET_CHARS:
-        return source_text, False
-    if source_span is None:
-        return source_text[:_MAX_DECLINE_SNIPPET_CHARS], True
-    span_start = source_span[0]
-    focus = max(0, min(span_start, len(source_text)))
-    left = max(0, min(focus - 160, len(source_text) - _MAX_DECLINE_SNIPPET_CHARS))
-    return source_text[left : left + _MAX_DECLINE_SNIPPET_CHARS], True
-
-
 def _grammar_decline_evidence(
-    decline: BaseException,
+    decline: "OutOfScope",
     tokens: Sequence[Token],
     source_text: str | None,
+    annotation_source_span_at: Callable[[int], tuple[int, int] | None] | None,
 ) -> GrammarDeclineEvidence:
-    """Capture a decline's bounded source witness without interpreting it."""
+    """Keep the normalized clause and the source coordinates of the decline."""
     reason = str(decline) or "OutOfScope"
-    token_index: int | None = None
-    reported_category: str | None = None
-    match = _UNCONSUMED_TAIL_RE.fullmatch(reason)
-    if match is not None:
-        token_index = int(match.group("index"))
-        reported_category = match.group("category")
-
-    token_category = reported_category
+    token_index = decline.token_index
+    token_category: str | None = None
     token_text: str | None = None
     source_span: tuple[int, int] | None = None
+    annotation_source_span: tuple[int, int] | None = None
     if token_index is not None and 0 <= token_index < len(tokens):
         token = tokens[token_index]
         token_category = token.cat
         token_text = token.text
         if token.char_start >= 0 and token.char_end > token.char_start:
             source_span = (token.char_start, token.char_end)
+        elif annotation_source_span_at is not None:
+            annotation_source_span = annotation_source_span_at(token_index)
 
-    snippet, truncated = _bounded_decline_snippet(source_text or "", source_span)
     return GrammarDeclineEvidence(
         reason=reason,
-        source_snippet=snippet,
-        source_snippet_truncated=truncated,
+        parser_text=source_text,
         token_index=token_index,
         token_category=token_category,
         token_text=token_text,
         source_span=source_span,
+        annotation_source_span=annotation_source_span,
     )
 
 
@@ -144,6 +142,7 @@ def parse_tokens_production(
     *,
     jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]] | None = None,
     source_text: str | None = None,
+    annotation_source_span_at: Callable[[int], tuple[int, int] | None] | None = None,
     source_expression_recorder: "SourceExpressionParseObserver | None" = None,
 ) -> ProductionParseResult:
     """Parse ``tokens`` with the grammar; a decline yields an empty clause.
@@ -151,7 +150,8 @@ def parse_tokens_production(
     ``source_text`` is the normalized text corresponding to ``tokens``. The
     production API supplies it so every decline has a bounded source witness;
     direct token-only callers still receive the typed reason and token metadata
-    when available.
+    when available. The annotation lookup supplies a diagnostic range for
+    synthetic tokens without changing their literal token coordinates.
     """
     from lawvm.finland.johtolause.grammar.parser import (
         OutOfScope as GrammarOutOfScope,
@@ -165,7 +165,7 @@ def parse_tokens_production(
             source_expression_recorder=source_expression_recorder,
         )
     except GrammarOutOfScope as decline:
-        evidence = _grammar_decline_evidence(decline, tokens, source_text)
+        evidence = _grammar_decline_evidence(decline, tokens, source_text, annotation_source_span_at)
         if source_expression_recorder is not None:
             source_expression_recorder.record_parser_decline(evidence.reason)
         return ProductionParseResult(
