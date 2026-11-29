@@ -2329,11 +2329,13 @@ def execute_replay_plan(
                 )
 
     chapter_seed_diagnostics: list[ChapterSeedDiagnostic] = []
+    chapter_seed_ingest_findings: list[Finding] = []
     seeded_ir, chapter_seed_skip = seed_missing_chapters(
         state.ir,
         plan.amendment_ids,
         corpus,
         diagnostics_out=chapter_seed_diagnostics,
+        ingest_findings_out=chapter_seed_ingest_findings,
     )
     if seeded_ir is not state.ir:
         state = state.with_ir(seeded_ir)
@@ -2341,6 +2343,7 @@ def execute_replay_plan(
         build_chapter_seed_finding(diagnostic)
         for diagnostic in chapter_seed_diagnostics
     )
+    signals.findings.extend(chapter_seed_ingest_findings)
     append_chapter_seed_compiled_ops(compiled_ops_out, chapter_seed_diagnostics)
 
     # Adopt base-authored trailing flat sections into a base-declared empty

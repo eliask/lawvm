@@ -2489,7 +2489,7 @@ def test_execute_replay_plan_empty_forward_unresolved_when_signals_grew(
         # Process is fully faked; corpus is unused on this path but typed.
         corpus=cast(CorpusStore, None),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,

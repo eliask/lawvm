@@ -174,3 +174,88 @@ def test_real_rikoslaki_consolidation_vetoes_are_witnessed(_finlex_corpus) -> No
     assert any(
         "maanpetoksesta vankeuteen" in dict(v.detail)["snippet"] for v in vetoes
     )
+
+
+# ---------------------------------------------------------------------------
+# Chapter seeding parses amendment chapters through the generic ingest; a veto
+# there must reach replay findings too (attributed to the seeding amendment).
+# ---------------------------------------------------------------------------
+
+_AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
+
+
+class _Corpus:
+    def __init__(self, payloads: dict[str, bytes]) -> None:
+        self._payloads = payloads
+
+    def read_source(self, statute_id: str) -> bytes | None:
+        return self._payloads.get(statute_id)
+
+
+def _seed_chapter_xml(tail: str) -> bytes:
+    return (
+        f'<akomaNtoso xmlns="{_AKN}"><act><body><chapter eId="chp_7"><num>7 luku</num>'
+        '<section eId="chp_7__sec_33"><num>33 §</num>'
+        + _SUBSECTION.format(tail=tail)
+        + "</section></chapter></body></act></akomaNtoso>"
+    ).encode()
+
+
+def _base_with_gap():
+    from lawvm.core.ir import IRNode
+
+    return IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(kind=IRNodeKind.CHAPTER, label="6", children=(IRNode(kind=IRNodeKind.SECTION, label="32"),)),
+            IRNode(kind=IRNodeKind.OMISSION),
+            IRNode(kind=IRNodeKind.CHAPTER, label="8", children=(IRNode(kind=IRNodeKind.SECTION, label="40"),)),
+        ),
+    )
+
+
+def test_seeded_chapter_veto_reaches_ingest_findings() -> None:
+    from typing import Any, cast
+
+    from lawvm.core.phase_result import Finding
+    from lawvm.finland.chapter_seed import seed_missing_chapters
+
+    findings: list[Finding] = []
+    _updated, seeded = seed_missing_chapters(
+        _base_with_gap(),
+        ["1993/700"],
+        cast(Any, _Corpus({"1993/700": _seed_chapter_xml(_SENTENCING_TAIL)})),
+        diagnostics_out=[],
+        ingest_findings_out=findings,
+    )
+    assert {skip.chapter_label for skip in seeded} == {"7"}
+    assert [f.kind for f in findings] == [INGEST_CONTINUATION_MERGE_VETO]
+    assert findings[0].source_statute == "1993/700"
+    assert findings[0].detail["rule_id"] == SENTENCING_CLAUSE_VETO_RULE_ID
+    assert findings[0].detail["snippet"] == _SENTENCING_TAIL
+
+
+def test_unseeded_chapter_veto_is_not_reported() -> None:
+    from typing import Any, cast
+
+    from lawvm.core.phase_result import Finding
+    from lawvm.finland.chapter_seed import seed_missing_chapters
+
+    findings: list[Finding] = []
+    base = _base_with_gap()
+    # Chapter 7 is not missing here, so nothing is seeded and its parse is discarded.
+    from lawvm.core.ir import IRNode
+
+    base = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(*base.children[:1], IRNode(kind=IRNodeKind.CHAPTER, label="7"), *base.children[2:]),
+    )
+    _updated, seeded = seed_missing_chapters(
+        base,
+        ["1993/700"],
+        cast(Any, _Corpus({"1993/700": _seed_chapter_xml(_SENTENCING_TAIL)})),
+        diagnostics_out=[],
+        ingest_findings_out=findings,
+    )
+    assert seeded == set()
+    assert findings == []

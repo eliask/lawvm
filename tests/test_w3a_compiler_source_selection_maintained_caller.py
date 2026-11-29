@@ -187,6 +187,7 @@ def _noop_seed(
     _mids: Any,
     _corpus: Any,
     diagnostics_out: Any = None,
+    ingest_findings_out: Any = None,
 ) -> tuple[Any, set[Any]]:
     return ir, set()
 

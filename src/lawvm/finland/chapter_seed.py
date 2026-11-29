@@ -21,7 +21,8 @@ import lxml.etree as etree
 from lawvm.contracts import WireValue
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
-from lawvm.xml_ingest import xml_to_ir_node
+from lawvm.core.phase_result import Finding
+from lawvm.xml_ingest import INGEST_CONTINUATION_MERGE_VETO, _IngestSink, xml_to_ir_node
 from lawvm.finland.ingest_continuation_veto import fi_numbered_item_continuation_veto
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops as _tops
@@ -29,6 +30,7 @@ from lawvm.core.tree_ops import DefaultLabelSortKey, default_label_sort_key
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.ops import AmendmentOp
+from lawvm.finland.replay_findings import xml_ingest_observation_finding
 from lawvm.finland.replay_notices import replay_print
 from lawvm.finland.chapter_seed_targets import ChapterSeedSkip
 from lawvm.corpus_store import CorpusStore
@@ -464,8 +466,13 @@ def seed_missing_chapters(
     muutoslait: list[str],
     corpus_store: CorpusStore,
     diagnostics_out: list[ChapterSeedDiagnostic] | None = None,
+    ingest_findings_out: list[Finding] | None = None,
 ) -> tuple[IRNode, set[ChapterSeedSkip]]:
     """Seed missing chapters from amendment bodies for partial-base statutes.
+
+    ``ingest_findings_out`` receives the continuation-merge veto findings
+    raised while parsing each chapter that is actually seeded (attributed to
+    the amendment the chapter came from).
 
     Some pre-1900 statutes have partial base XML where entire chapters are
     omission placeholders.  When amendments target these missing chapters,
@@ -504,6 +511,7 @@ def seed_missing_chapters(
     # Step 3: Scan amendments chronologically for chapters not in the base.
     # Map: chapter_label → (amendment_id, IRNode)
     seedable: dict[str, tuple[str, IRNode]] = {}
+    seed_vetoes: dict[str, tuple[Finding, ...]] = {}
     for amendment_id in muutoslait:
         xml_bytes = corpus_store.read_source(amendment_id)
         if xml_bytes is None:
@@ -543,8 +551,25 @@ def seed_missing_chapters(
             if label in seedable:
                 continue  # already found a seed (first chronological wins)
             # Parse the chapter element into an IRNode
-            ch_ir = xml_to_ir_node(ch_el, _fi_label_postprocessor, continuation_veto=fi_numbered_item_continuation_veto)
+            sink = _IngestSink()
+            ch_ir = xml_to_ir_node(
+                ch_el,
+                _fi_label_postprocessor,
+                sink,
+                continuation_veto=fi_numbered_item_continuation_veto,
+            )
             seedable[label] = (amendment_id, ch_ir)
+            seed_vetoes[label] = tuple(
+                finding
+                for obs in sink.observations
+                if obs.code == INGEST_CONTINUATION_MERGE_VETO
+                for finding in (
+                    xml_ingest_observation_finding(
+                        source_statute=amendment_id, obs_dict=obs.as_dict()
+                    ),
+                )
+                if finding is not None
+            )
 
     _record_unseeded_implicit_chapter_gaps(containers, seedable, diagnostics_out)
 
@@ -707,6 +732,10 @@ def seed_missing_chapters(
                     ]
                     del diagnostics_out[diagnostic_before:]
                     diagnostics_out.extend(retained)
+
+    if ingest_findings_out is not None:
+        for skip in sorted(seeded_set, key=lambda x: _chapter_sort_key(x.chapter_label)):
+            ingest_findings_out.extend(seed_vetoes[skip.chapter_label])
 
     if seeded_set:
         labels_str = ", ".join(

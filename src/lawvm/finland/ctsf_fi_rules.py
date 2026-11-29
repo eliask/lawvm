@@ -22,7 +22,7 @@ FORMER_WORDING_RULE_ID = "ctsf.text.aiempi_sanamuoto_elision"
 MOMENTTI_ORDINAL_RULE_ID = "ctsf.text.momentti_ordinal_elision"
 DIGIT_ITEM_RENESTING_RULE_ID = "ctsf.structure.digit_item_renesting_elision"
 
-# lawvm-regex: Finlex former-wording banner; the block from the marker onward is
+# Finlex former-wording banner; the block from the marker onward is
 # the superseded prior wording a 1-D consolidation shows.  No amendment
 # addresses it (§1.1); the rule cuts from the marker to end of the wording.
 _FORMER_WORDING_MARKER_RE = compile_classifier_regex(
@@ -31,7 +31,7 @@ _FORMER_WORDING_MARKER_RE = compile_classifier_regex(
     classifier_id="finland.ctsf_fi_rules.former_wording_marker",
 )
 
-# lawvm-regex: Finlex renders a momentti's wording with its own ordinal
+# Finlex renders a momentti's wording with its own ordinal
 # prefixed ("1. <text>"); LawVM carries that number in the label only.
 _MOMENTTI_ORDINAL_PREFIX_RE = compile_classifier_regex(
     r"^\s*(\d+)\s*a?\.\s+",
@@ -39,7 +39,7 @@ _MOMENTTI_ORDINAL_PREFIX_RE = compile_classifier_regex(
     classifier_id="finland.ctsf_fi_rules.momentti_ordinal_prefix",
 )
 
-# lawvm-regex: a flat Finlex digit-item ("N) <text>"); LawVM renests these into
+# A flat Finlex digit-item ("N) <text>"); LawVM renests these into
 # item children carrying the number in the label only.
 _DIGIT_ITEM_PREFIX_RE = compile_classifier_regex(
     r"^\s*(\d+[a-zäöå]?)\)\s+",

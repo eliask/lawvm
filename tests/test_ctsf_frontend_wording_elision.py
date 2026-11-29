@@ -52,6 +52,17 @@ def test_kernel_without_frontend_elisions_keeps_label_equal_item_prefix() -> Non
     )
 
 
+def test_shared_normalizer_still_strips_label_equal_dot_ordinal() -> None:
+    """Remaining leak, pinned: semantic.diff._normalize_wording_for_diff (which
+    to_ctsf uses for every jurisdiction) strips a leading "N." equal to the unit
+    label, so the kernel equates these without any frontend elision.  When that
+    strip moves to the FI rules this test flips."""
+    clean = to_ctsf(_unit("subsection", "2", "momentin teksti"))
+    ordinal = to_ctsf(_unit("subsection", "2", "2. momentin teksti"))
+    assert ctsf_equal(clean, ordinal)
+    assert [e.rule_id for e in ordinal.elisions] == ["ctsf.text.grammar_normalization"]
+
+
 def test_fi_elisions_cut_banner_with_witness_of_pre_cut_wording() -> None:
     banner = to_ctsf(_unit("section", "3", _BANNER), wording_elisions=FI_CTSF_WORDING_ELISIONS)
     assert banner.normalized_text == "Uusi teksti tässä"

@@ -18,7 +18,7 @@ from lawvm.core.regex_safety import compile_classifier_regex
 
 SENTENCING_CLAUSE_VETO_RULE_ID = "fi.xml_ingest.sentencing_clause_not_item_continuation.v1"
 
-# lawvm-regex: fixed-shape opening of the Finnish sentencing predicate; a veto
+# Fixed-shape opening of the Finnish sentencing predicate; a veto
 # only keeps an already-separate source paragraph separate (mints no text).
 _SENTENCING_START_RE = compile_classifier_regex(
     r"^\s*on tuomittava\b",

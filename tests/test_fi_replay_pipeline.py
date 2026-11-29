@@ -178,7 +178,7 @@ def test_sv_gap_mode_records_missing_payload_and_continues() -> None:
         plan,
         corpus=cast(CorpusStore, ExpressionStore()),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -506,7 +506,7 @@ def test_execute_replay_plan_emits_base_source_correction_finding() -> None:
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=fail_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [],
         post_process_tree=lambda ir, normalize: ir,
@@ -571,7 +571,7 @@ def test_execute_replay_plan_records_post_amendment_tree_invariant_findings() ->
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -659,7 +659,7 @@ def test_execute_replay_plan_checkpoint_is_emitted_after_step_signals() -> None:
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -716,7 +716,7 @@ def test_execute_replay_plan_collects_phase_result_findings() -> None:
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -754,7 +754,7 @@ def test_execute_replay_plan_records_chapter_seed_repair_findings() -> None:
     findings: list[Finding] = []
     compiled_ops: list[dict[str, object]] = []
 
-    def fake_seed_missing_chapters(ir, mids, corpus, diagnostics_out=None):
+    def fake_seed_missing_chapters(ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None):
         assert mids == ["1991/1"]
         assert diagnostics_out is not None
         diagnostics_out.append(
@@ -842,7 +842,7 @@ def test_execute_replay_plan_records_chapter_seed_source_pathology_findings() ->
     )
     findings: list[Finding] = []
 
-    def fake_seed_missing_chapters(ir, mids, corpus, diagnostics_out=None):
+    def fake_seed_missing_chapters(ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None):
         assert diagnostics_out is not None
         diagnostics_out.append(
             ChapterSeedDiagnostic(
@@ -900,7 +900,7 @@ def test_execute_replay_plan_records_abridged_base_chapter_findings() -> None:
     )
     findings: list[Finding] = []
 
-    def fake_seed_missing_chapters(ir, mids, corpus, diagnostics_out=None):
+    def fake_seed_missing_chapters(ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None):
         assert diagnostics_out is not None
         diagnostics_out.append(
             ChapterSeedDiagnostic(
@@ -987,7 +987,7 @@ def test_execute_replay_plan_projects_vts_prescan_skipped_targets_as_findings() 
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=lambda request, _sinks: PhaseResult(output=request.state),
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=fake_pre_scan,
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -1048,7 +1048,7 @@ def test_execute_replay_plan_projects_vts_prescan_source_diagnostics_as_findings
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=lambda request, _sinks: PhaseResult(output=request.state),
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=fake_pre_scan,
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -1104,7 +1104,7 @@ def test_execute_replay_plan_projects_prescan_diagnostics_as_findings() -> None:
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=lambda request, _sinks: PhaseResult(output=request.state),
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=fake_pre_scan,
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -1204,7 +1204,7 @@ def test_execute_replay_plan_does_not_pass_internal_adjudication_sink() -> None:
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -1255,7 +1255,7 @@ def test_execute_replay_plan_passes_mutation_events_sink_to_process_muutoslaki()
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -1311,7 +1311,7 @@ def test_execute_replay_plan_uses_replay_signal_buffers_for_process_sinks() -> N
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -1357,7 +1357,7 @@ def test_execute_replay_plan_passes_sparse_leftovers_sink_to_process_muutoslaki(
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -1405,7 +1405,7 @@ def test_execute_replay_plan_passes_regex_coverage_sink_to_process_muutoslaki() 
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -1453,7 +1453,7 @@ def test_execute_replay_plan_passes_sparse_slot_bindings_sink_to_process_muutosl
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -1506,7 +1506,7 @@ def test_execute_replay_plan_collects_temporal_events_from_phase_result() -> Non
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -1547,7 +1547,7 @@ def test_execute_replay_plan_handles_empty_temporal_events_without_side_channels
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -1596,7 +1596,7 @@ def test_execute_replay_plan_collapses_exact_duplicate_source_effect_ids() -> No
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [],
         post_process_tree=lambda ir, normalize: ir,
@@ -1645,7 +1645,7 @@ def test_execute_replay_plan_rejects_conflicting_duplicate_source_effect_ids() -
             plan,
             corpus=_corpus_stub(),
             process_muutoslaki=fake_process_muutoslaki,
-            seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+            seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
             pre_scan_repeal_targets=lambda request, sinks=None: [],
             future_repeals_for_index=lambda schedule: [],
             post_process_tree=lambda ir, normalize: ir,
@@ -1693,7 +1693,7 @@ def test_execute_replay_plan_uses_phase_result_contract_without_optional_side_ba
         plan,
         corpus=_corpus_stub(),
         process_muutoslaki=fake_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,

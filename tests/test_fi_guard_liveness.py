@@ -208,7 +208,7 @@ def _run_replay_fold(process_muutoslaki: Callable[..., PhaseResult]) -> list[Fin
         _drill_replay_plan(),
         corpus=cast(Any, object()),  # not read by these drills
         process_muutoslaki=process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
@@ -2346,7 +2346,7 @@ def drill_source_corrected_by_patch_execute_replay_lane() -> None:
         plan,
         corpus=cast(Any, object()),
         process_muutoslaki=fail_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [],
         post_process_tree=lambda ir, normalize: ir,
@@ -6921,7 +6921,7 @@ def drill_expression_base_pair_contradiction_replay_lane() -> None:
         plan,
         corpus=cast(Any, object()),
         process_muutoslaki=fail_process_muutoslaki,
-        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None, ingest_findings_out=None: (ir, set()),
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [],
         post_process_tree=lambda ir, normalize: ir,
@@ -10354,6 +10354,7 @@ def drill_chapter_seed_repair_execute_replay_lane() -> None:
         mids: list[str],
         corpus: object,
         diagnostics_out: list[ChapterSeedDiagnostic] | None = None,
+        ingest_findings_out: list[object] | None = None,
     ) -> tuple[IRNode, set[tuple[str, str]]]:
         assert mids == ["1991/1"]
         assert diagnostics_out is not None
@@ -10421,6 +10422,7 @@ def drill_chapter_seed_source_pathology_execute_replay_lane() -> None:
         mids: list[str],
         corpus: object,
         diagnostics_out: list[ChapterSeedDiagnostic] | None = None,
+        ingest_findings_out: list[object] | None = None,
     ) -> tuple[IRNode, set[tuple[str, str]]]:
         assert mids == ["1991/1"]
         assert diagnostics_out is not None
