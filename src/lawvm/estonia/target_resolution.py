@@ -39,6 +39,7 @@ from lawvm.estonia.act_identity_registry import (
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.estonia.peg import (
     _EE_REGULATION_CITATION_DATE,
+    _ee_generic_body_repeal_targets,
     _ee_has_relative_section_target,
     _ee_parse_residual_op,
     _ee_mask_quoted_spans,
@@ -59,6 +60,11 @@ _EE_REGULATION_CITATION_RE = compile_classifier_regex(
 )
 
 _EE_DIRECT_TARGET_PREFIX_STRIP_RULE = "ee_direct_target_title_prefix_stripped_for_structural_repeal"
+_EE_BOUND_RT_PUBLICATION_PREFIX_RE = compile_classifier_regex(
+    r"\(RT I, [0-9]{2}\.[0-9]{2}\.[0-9]{4}, [0-9]{1,6}\) ",
+    classifier_id="estonia.target_resolution.bound_rt_publication_prefix",
+    enable_prefilter=False,
+)
 _EE_OLD_FORMAT_DIRECT_TARGET_PREFIX_STRIP_BEFORE_CARRY_RULE = (
     "ee_old_format_direct_target_title_prefix_stripped_before_carry"
 )
@@ -2064,15 +2070,38 @@ def _old_format_effective_has_section_ref(text: str) -> bool:
     return old_format_has_section_ref(text) or _old_format_has_title_prefixed_section_ref(text)
 
 
+def _strip_bound_repeal_publication_citation(text: str) -> str:
+    match = _EE_BOUND_RT_PUBLICATION_PREFIX_RE.match(text)
+    if match is None:
+        return text
+    tail = text[match.end():]
+    return tail if _ee_generic_body_repeal_targets(tail) is not None else text
+
+
 def strip_direct_target_title_prefix(
     text: str,
     target_title: str,
     *,
     title_matcher: Callable[[str, str], bool] = title_matches_para,
+    quoted_title_context: str = "",
 ) -> tuple[str, bool]:
     """Strip an explicit target-act lead-in before a structural target."""
-    if not text or not target_title:
+    if not text or not (target_title or quoted_title_context):
         return text, False
+    # For an unquoted repeal chapeau, require the exact selected work in its
+    # published genitive and a completely read structural subject after it.
+    title = " ".join(target_title.casefold().split())
+    normalized = " ".join(text.split())
+    for nominative, genitive in (
+        ("seadus", "seaduse"), ("seadustik", "seadustiku"), ("koodeks", "koodeksi"), ("määrus", "määruse"),
+    ):
+        if not title.endswith(nominative):
+            continue
+        prefix = title.removesuffix(nominative) + genitive
+        parts = normalized.split(" ", len(prefix.split()))
+        if " ".join(parts[:-1]).casefold() == prefix and _ee_generic_body_repeal_targets(parts[-1]) is not None:
+            return parts[-1], True
+        break
     match = re.match(
         r"^[A-ZÜÕÖÄ].{0,360}?\b"
         r"(?:seaduse|seadustiku|koodeksi|määruse)\b"
@@ -2085,7 +2114,7 @@ def strip_direct_target_title_prefix(
         return text, False
     quoted_title = re.sub(r"\s+", " ", match.group("title")).strip()
     tail = re.sub(r"\s+", " ", match.group("tail")).strip()
-    if not tail or not title_matcher(target_title, quoted_title):
+    if not tail or not title_matcher(target_title or quoted_title_context, quoted_title):
         return text, False
     if not re.match(
         r"(?:\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*\.\s*,?\s*)?"
@@ -2750,10 +2779,13 @@ def old_format_lower_op_texts(
         )
         if section_heading_stripped:
             normalization_rule_id = _EE_HTML_AMENDMENT_SECTION_HEADING_WRAPPER_STRIPPED_RULE
+            if target_title:
+                effective = _strip_bound_repeal_publication_citation(effective)
         effective, direct_prefix_stripped = strip_direct_target_title_prefix(
             effective,
-            target_title or source.title,
+            target_title,
             title_matcher=title_matches_para,
+            quoted_title_context=source.title,
         )
         explicit_target = _old_format_effective_has_section_ref(effective)
         section = block_section if block_section is not None else last_section

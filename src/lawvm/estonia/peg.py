@@ -51,6 +51,8 @@ from functools import lru_cache
 from itertools import pairwise
 
 from lawvm.core.provenance import compute_source_anchor
+from datetime import date
+
 from lawvm.core.ir import (
     TextPatchKindEnum,
     IRNodeKind,
@@ -3712,6 +3714,153 @@ def _ee_instruction_surface(clean: str) -> str:
     return surface[: intro.start()] if intro is not None else surface
 
 
+_EE_BODY_LEAD_RE = compile_classifier_regex(
+    r"(?:seaduse |seadustiku |määruse )?"
+    r"(?:paragrahv(?:i|is|ist|iga)? |§(?:-s|-st|-i|-ga|-iga)? ?)"
+    + _EE_EXCLUSION_LABEL,
+    re.IGNORECASE,
+    classifier_id="estonia.peg.complete_body.section",
+    enable_prefilter=False,
+)
+_EE_BODY_REPEAL_MEMBER_RE = compile_classifier_regex(
+    r"(?:, | (?:ja|ning) )(?=(?:paragrahv|§|lõig|lõik|punkt|seaduse [0-9]|määruse [0-9]))",
+    re.IGNORECASE,
+    classifier_id="estonia.peg.complete_body.repeal_member",
+    enable_prefilter=False,
+)
+_EE_BODY_REPEAL_DIVISION_RE = compile_classifier_regex(
+    r"(?:seaduse |määruse )?(?P<chapter>" + _EE_EXCLUSION_LABEL + r")\. peatüki "
+    r"(?P<division>" + _EE_EXCLUSION_LABEL + r")\. jagu",
+    classifier_id="estonia.peg.complete_body.repeal_division",
+    enable_prefilter=False,
+)
+_EE_BODY_REPEAL_SUBDIVISION_RE = compile_classifier_regex(
+    r"(?:seaduse |määruse )?(?P<chapter>" + _EE_EXCLUSION_LABEL + r")\. peatüki "
+    r"(?P<division>" + _EE_EXCLUSION_LABEL + r")\. jao (?P<subdivision>" + _EE_EXCLUSION_LABEL + r")\. jaotis",
+    classifier_id="estonia.peg.complete_body.repeal_subdivision",
+    enable_prefilter=False,
+)
+_EE_BODY_REPEAL_NUMBER_DOT_RE = compile_classifier_regex(
+    r"(?<=\d)\.(?= |[–-]|$)",
+    classifier_id="estonia.peg.complete_body.repeal_ordinal_dot",
+    enable_prefilter=False,
+)
+_EE_REPEAL_NUMBERED_CHILD_RE = compile_classifier_regex(
+    r"lõikes (?P<parent>" + _EE_EXCLUSION_LABEL + r") tehakse järgmised muudatused: [0-9]{1,4}\) (?P<child>punkt .{1,32})",
+    classifier_id="estonia.peg.complete_body.repeal_numbered_child",
+    enable_prefilter=False,
+)
+_EE_REPEAL_EFFECTIVE_DATE_RE = compile_classifier_regex(
+    r"[0-9]{4}\. aasta (?:[1-9]|[12][0-9]|3[01])\. "
+    r"(?:jaanuarist|veebruarist|märtsist|aprillist|maist|juunist|juulist|augustist)\b",
+    classifier_id="estonia.peg.complete_body.repeal_effective_date",
+    enable_prefilter=False,
+)
+
+
+def _ee_complete_repeal_subject(text: str) -> str | None:
+    """Require a terminal structural-repeal verb and an owned date, if present."""
+    normalized = " ".join(_normalize_ee_parse_text(text).casefold().split()).rstrip(".;")
+    if " alates " in normalized:
+        head, _, effective = normalized.rpartition(" alates ")
+        if " alates " in head or _EE_REPEAL_EFFECTIVE_DATE_RE.fullmatch(effective) is None:
+            return None
+        try:
+            date.fromisoformat(_extract_clause_local_effective_date(normalized))
+        except ValueError:
+            return None
+        normalized = head
+    for verb in (" tunnistatakse kehtetuks", " loetakse kehtetuks", " jäetakse välja", " lõpetatakse kehtivus"):
+        if normalized.endswith(verb):
+            subject = normalized.removesuffix(verb)
+            if not {"tunnistatakse", "loetakse", "jäetakse", "lõpetatakse"}.intersection(subject.split()):
+                return subject
+    return None
+
+
+def _ee_generic_body_repeal_targets(text: str) -> set[LegalAddress] | None:
+    """Consume a full section-led repeal list, including inherited local parents."""
+    subject = _ee_complete_repeal_subject(text)
+    if subject is None:
+        return None
+    subject = _normalize_section_symbol_case_suffixes(subject)
+    targets: list[LegalAddress] = []
+    section = ""
+    subsection = ""
+    parts = _EE_BODY_REPEAL_MEMBER_RE.split(subject)
+    for part in parts:
+        if (subdivision := _EE_BODY_REPEAL_SUBDIVISION_RE.fullmatch(part)) is not None:
+            targets.append(LegalAddress(path=tuple(
+                (kind, _normalize_num(subdivision.group(kind)))
+                for kind in ("chapter", "division", "subdivision")
+            )))
+            section = subsection = ""
+            continue
+        if (division := _EE_BODY_REPEAL_DIVISION_RE.fullmatch(part)) is not None:
+            targets.append(LegalAddress(path=(
+                ("chapter", _normalize_num(division.group("chapter"))),
+                ("division", _normalize_num(division.group("division"))),
+            )))
+            section = subsection = ""
+            continue
+        ordinal_text, _, noun = part.removeprefix("seaduse ").removeprefix("määruse ").rpartition(" ")
+        if noun in {"peatükk", "osa"}:
+            labels = _parse_complete_ee_label_list(_EE_BODY_REPEAL_NUMBER_DOT_RE.sub("", ordinal_text))
+            if labels is None:
+                return None
+            kind = "chapter" if noun == "peatükk" else "part"
+            targets.extend(LegalAddress(path=((kind, label),)) for label in labels)
+            section = subsection = ""
+            continue
+        if part.startswith(("§-d ", "paragrahvid ")):
+            _, _, label_list = part.partition(" ")
+            labels = _parse_complete_ee_label_list(label_list)
+            if labels is None:
+                return None
+            targets.extend(LegalAddress(path=(("section", label),)) for label in labels)
+            section = subsection = ""
+            continue
+        lead = _EE_BODY_LEAD_RE.match(part)
+        if lead is not None:
+            address = parse_target(lead.group())
+            if address is None or address.depth() != 1:
+                return None
+            section = address.path[0][1]
+            subsection = ""
+            part = part[lead.end():].strip()
+            if not part:
+                targets.append(address)
+                continue
+        if not section:
+            return None
+        path: tuple[tuple[str, str], ...] = (("section", section),)
+        if (numbered_child := _EE_REPEAL_NUMBERED_CHILD_RE.fullmatch(part)) is not None:
+            subsection = _normalize_num(numbered_child.group("parent"))
+            part = numbered_child.group("child")
+        noun, _, label_list = part.partition(" ")
+        if noun == "lõike":
+            label = _EE_EXCLUSION_LABEL_RE.match(label_list)
+            if label is None:
+                return None
+            subsection = _normalize_num(label.group())
+            noun, _, label_list = label_list[label.end():].strip().partition(" ")
+        if noun in {"lõige", "lõiked"}:
+            kind = "subsection"
+            subsection = ""
+        elif noun in {"punkt", "punktid"}:
+            kind = "item"
+            if subsection:
+                path = (*path, ("subsection", subsection))
+        else:
+            return None
+        labels = _parse_complete_ee_label_list(label_list)
+        if labels is None or (noun in {"lõige", "punkt"} and len(labels) != 1):
+            return None
+        targets.extend(LegalAddress(path=(*path, (kind, label))) for label in labels)
+    unique = set(targets)
+    return unique if unique and len(unique) == len(targets) else None
+
+
 def _extract_global_text_replace_exclusions(text: str) -> _EEGlobalTextReplaceExclusions:
     """Read the exception markers of a statute-wide replace clause.
 
@@ -4614,7 +4763,21 @@ def extract_ee_ops(
     replay output is byte-identical (AGENTS.md §0 grounding-neutral).
     """
     per_op_clause_text = _ee_per_op_clause_text(op_text)
-    ops = _extract_ee_ops_inner(op_text, source, seq_start)
+    clause = _ee_enacting_clause(per_op_clause_text)
+    ops = _extract_ee_ops_inner(clause, source, seq_start)
+    repeal_targets = [
+        op.target for op in ops if op.action is StructuralAction.REPEAL
+        and op.witness_rule_id != _EE_UNPARSED_OPERATION_CLAUSE_RULE
+    ]
+    distinct_repeals = set(repeal_targets)
+    if repeal_targets and (
+        len(distinct_repeals) != len(repeal_targets)
+        or distinct_repeals != _ee_generic_body_repeal_targets(clause.operand or "")
+    ):
+        return [_ee_parse_residual_op(
+            per_op_clause_text, source, seq_start, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+            parser_action="repeal", unconsumed=per_op_clause_text,
+        )]
     clause_folded = per_op_clause_text.casefold()
     if ("alapunkt" in clause_folded or "alampunkt" in clause_folded) and any(
         op.action is not StructuralAction.META for op in ops
@@ -4638,12 +4801,33 @@ def extract_ee_ops(
 def _ee_per_op_clause_text(op_text: str) -> str:
     """The per-op verbatim instruction text used as provenance footing.
 
-    Mirrors the inner lowerer's leading normalization (``\\xa0`` → space, strip
+    Normalizes the leading wrapper (``\\xa0`` → space, strip
     the leading ``N) `` item marker) so the recorded ``raw_text`` is the literal
     instruction clause that produced the op, not the raw item-numbered wrapper.
     """
     normalized = op_text.replace("\xa0", " ")
     return re.sub(r"^\(?\d+\)\s*", "", normalized.strip()).strip()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _EEEnactingClause:
+    """The original instruction after item numbering and its governing operand."""
+
+    text: str
+    operand: str | None
+    printed_section_operand: bool
+
+
+def _ee_enacting_clause(text: str) -> _EEEnactingClause:
+    governed = _strip_leading_clause_wrapper(text)
+    printed = governed != text and _EE_SECTION_REF_RE.match(governed) is not None
+    if printed:
+        text = governed
+    return _EEEnactingClause(
+        text=text,
+        operand=_strip_leading_quoted_act_reference(text),
+        printed_section_operand=printed,
+    )
 
 
 # Raw-amendment-source context for the byte-span SourceAnchor pilot .
@@ -4845,7 +5029,7 @@ def _ee_exception_gate_residual(
 
 
 def _extract_ee_ops_inner(
-    op_text: str,
+    clause: _EEEnactingClause,
     source: OperationSource,
     seq_start: int = 1,
 ) -> list[LegalOperation]:
@@ -4857,19 +5041,8 @@ def _extract_ee_ops_inner(
     ops: list[LegalOperation] = []
     seq = seq_start
 
-    # Normalize non-breaking spaces to regular spaces.  \xa0 in amendment
-    # text (e.g. from <tavatekst> fallback extraction) would cause mismatches
-    # against the oracle which uses _tavatekst_text (already normalizes \xa0).
-    op_text = op_text.replace('\xa0', ' ')
-
-    # Strip leading "N) " item marker
-    clean = re.sub(r'^\(?\d+\)\s*', '', op_text.strip())
-    governed = _strip_leading_clause_wrapper(clean)
-    printed_section_operand = governed != clean and _EE_SECTION_REF_RE.match(governed) is not None
-    if printed_section_operand:
-        clean = governed
-    clean_before_act_ref_strip = clean
-    operand = _strip_leading_quoted_act_reference(clean)
+    clean = clean_before_act_ref_strip = clause.text
+    operand = clause.operand
     if operand is None:
         return [_ee_parse_residual_op(
             clean, source, seq, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
@@ -4895,7 +5068,7 @@ def _extract_ee_ops_inner(
             provenance_tags=(clean_before_act_ref_strip[:400], rule),
             witness_rule_id=rule,
         )]
-    if printed_section_operand and action == "repeal" and not _ee_printed_subsection_repeal_is_complete(clean):
+    if clause.printed_section_operand and action == "repeal" and not _ee_printed_subsection_repeal_is_complete(clean):
         return [_ee_parse_residual_op(
             clean, source, seq, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
             parser_action=action, unconsumed=clean,

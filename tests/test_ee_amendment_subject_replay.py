@@ -165,3 +165,45 @@ def test_fronted_restriction_does_not_become_a_work_wide_wording_change() -> Non
     assert result.statute == work and not result.applied_ops
     assert [s.reason_code for s in result.skipped_items] == ["ee_replay_unparsed_operation_skipped"]
     assert any(finding.blocking for finding in findings)
+
+
+@pytest.mark.parametrize("subject", [
+    "Paragrahvi 14 lõige 1", "Paragrahvi 14 lõiked 1 ja 2", "§-d 14 ja 15",
+    "Paragrahvi 14 lõike 1 punktid 1 ja 2", "5. peatüki 2. jagu",
+])
+@pytest.mark.parametrize(("lead", "inside", "tail"), [
+    ("", "", " üksnes vormil."), ("", "", " üksnes lisas 2."),
+    ("", "", " ainult lisas 2 ja paragrahv 16 tunnistatakse kehtetuks."),
+    ("Üksnes vormil ", "", "."), ("", " tabelireal", "."),
+])
+def test_archived_repeal_requires_its_full_operative_clause(subject: str, lead: str, inside: str, tail: str) -> None:
+    title = "Riigisaladuse ja salastatud välisteabe kaitse kord"
+    original = (
+        "<p><b>54)</b> &bdquo;Riigisaladuse ja salastatud v&auml;listeabe kaitse korra&rdquo; "
+        "lisa&#160;2 lisade loetelu punktis&#160;1\nasendatakse s&otilde;nad "
+        "&bdquo;taotleja ankeedi lisa&rdquo; s&otilde;nadega &bdquo;pikendaja ankeet&rdquo;;</p>"
+    )
+    changed = f"{lead}{subject}{inside} tunnistatakse kehtetuks{tail}"
+    ops = _archived_clause("114012011006", title, changed, transfer=(
+        original, f"<p><b>54)</b> {changed}</p>",
+    ))
+    subsection = IRNode(kind=IRNodeKind.SUBSECTION, label="1", children=tuple(
+        IRNode(kind=IRNodeKind.ITEM, label=str(number), text=f"Punkt {number}") for number in (1, 2)
+    ))
+    chapter = IRNode(kind=IRNodeKind.CHAPTER, label="5", children=(
+        IRNode(kind=IRNodeKind.DIVISION, label="2", children=(
+            IRNode(kind=IRNodeKind.SECTION, label="17", text="Säte"),
+        )),
+    ))
+    base = IRStatute(statute_id="ee/proov", title=title, body=IRNode(kind=IRNodeKind.BODY, children=(
+        IRNode(kind=IRNodeKind.SECTION, label="14", children=(
+            subsection, IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="Muu säte"),
+        )),
+        *(IRNode(kind=IRNodeKind.SECTION, label=str(number), text="Muu säte") for number in (15, 16)),
+        chapter,
+    )))
+    findings = []
+    result = apply_ee_ops_conserved(base, ops, adjudications_out=findings)
+    assert len(ops) == 1
+    assert not result.applied_ops and result.statute == base
+    assert any(finding.blocking for finding in findings)

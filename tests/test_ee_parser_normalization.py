@@ -5538,10 +5538,23 @@ def test_extract_ee_ops_handles_subdivision_level_repeal() -> None:
     ]
 
 
+def _parse_named_repeal(title: str, text: str) -> list[LegalOperation]:
+    source = f"""
+    <muutmisseadus xmlns="muutmisseadus_1_10.02.2010">
+      <sisu><paragrahv>
+        <paragrahvNr>20</paragrahvNr>
+        <paragrahvPealkiri>{title}e muutmine</paragrahvPealkiri>
+        <sisuTekst><tavatekst>{text}</tavatekst></sisuTekst>
+      </paragrahv></sisu>
+    </muutmisseadus>
+    """.encode()
+    return parse_ee_amendment_ops(source, "ee/test", target_title=title)
+
+
 def test_extract_ee_ops_handles_mixed_division_section_and_subsection_repeal_clause() -> None:
-    ops = extract_ee_ops(
-        ("Riigikaitseseaduse 5. peatüki 2. jagu, §-d 90 ja 92 ning § 96 lõige 2 tunnistatakse kehtetuks."),
-        OperationSource(statute_id="ee/test", raw_text="test"),
+    ops = _parse_named_repeal(
+        "Riigikaitseseadus",
+        "Riigikaitseseaduse 5. peatüki 2. jagu, §-d 90 ja 92 ning § 96 lõige 2 tunnistatakse kehtetuks.",
     )
 
     assert sorted((op.action, op.target.path) for op in ops) == sorted(
@@ -5698,13 +5711,13 @@ def test_extract_ee_ops_handles_mixed_section_and_subsection_repeal_clause() -> 
 
 
 def test_extract_ee_ops_keeps_leading_plain_section_repeal_in_mixed_clause() -> None:
-    ops = extract_ee_ops(
+    ops = _parse_named_repeal(
+        "Elektroonilise side seadus",
         (
             "Elektroonilise side seaduse § 87 2, § 100 3 lõige 3, "
             "§ 100 4 lõige 2, § 100 5 lõige 2, § 133 lõige 5, "
             "§ 170 1 ja § 188 lõige 8 tunnistatakse kehtetuks."
         ),
-        OperationSource(statute_id="ee/test", raw_text="test"),
     )
 
     assert [(op.action, op.target.path) for op in ops] == [
