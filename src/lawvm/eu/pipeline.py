@@ -1725,31 +1725,19 @@ class EUReplayPipeline:
         return self._archive_handle
 
     def _read_archive_source(
-        self, celex: str, fmt: str, *, role: str, required: bool = False
+        self, celex: str, fmt: str, *, role: str, required: bool = False, report_missing: bool = True
     ) -> _EUArchiveSource | None:
         """Read one enacted English witness for ``celex`` from the local archive.
 
-        Exactly one locator is tried: the enacted manifestation the acquisition
-        lane stores for this CELEX and format. A missing locator is a typed
-        coverage gap naming that locator. No other format, date-slug
-        consolidation, or network fetch substitutes for the enacted bytes.
+        Exactly one locator is tried for this CELEX and format. When a caller
+        checks multiple named formats, it records the coverage gap after it has
+        accounted for the available witness.
         """
         locator = celex_locator(celex, EU_ARCHIVE_ENACTED_KEY, EU_ARCHIVE_LANGUAGE, fmt)
         data = self._archive().get(locator)
         if data is None:
-            self.diagnostics.append(
-                EUPipelineDiagnostic(
-                    rule_id=EU_ARCHIVE_LOCATOR_MISSING,
-                    family="source_pathology",
-                    phase="acquisition",
-                    reason=f"The local EU Cellar archive holds no enacted English {fmt} witness at {locator}.",
-                    celex=celex,
-                    exception_type="missing_archive_locator",
-                    blocking=required,
-                    strict_disposition="block" if required else "record",
-                    detail={"locator": locator, "role": role, "format": fmt},
-                )
-            )
+            if report_missing:
+                self._record_missing_archive_source(celex, fmt, role=role, required=required)
             return None
         selection = EUArchiveSourceSelection(
             celex=celex,
@@ -1761,6 +1749,22 @@ class EUReplayPipeline:
         if selection not in self.source_selections:
             self.source_selections.append(selection)
         return _EUArchiveSource(selection=selection, data=data)
+
+    def _record_missing_archive_source(self, celex: str, fmt: str, *, role: str, required: bool) -> None:
+        locator = celex_locator(celex, EU_ARCHIVE_ENACTED_KEY, EU_ARCHIVE_LANGUAGE, fmt)
+        self.diagnostics.append(
+            EUPipelineDiagnostic(
+                rule_id=EU_ARCHIVE_LOCATOR_MISSING,
+                family="source_pathology",
+                phase="acquisition",
+                reason=f"The local EU Cellar archive holds no enacted English {fmt} witness at {locator}.",
+                celex=celex,
+                exception_type="missing_archive_locator",
+                blocking=required,
+                strict_disposition="block" if required else "record",
+                detail={"locator": locator, "role": role, "format": fmt},
+            )
+        )
 
     def _fetch_archive_source(
         self,
@@ -2170,7 +2174,12 @@ class EUReplayPipeline:
         temporal_events: tuple[TemporalEvent, ...],
         adjudications: list[CompileAdjudication],
     ) -> EUReplayResult:
-        rule_ids = ", ".join(diagnostic.rule_id for diagnostic in self._acquisition_failures())
+        rule_ids = ", ".join(
+            f"{diagnostic.rule_id} (XHTML affecting act {diagnostic.celex})"
+            if diagnostic.rule_id == EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE
+            else diagnostic.rule_id
+            for diagnostic in self._acquisition_failures()
+        )
         return EUReplayResult(
             celex=celex,
             baseline=baseline,
@@ -2217,6 +2226,26 @@ class EUReplayPipeline:
         """Compile Formex enacting terms and account for XHTML-only affecting acts."""
         return self._compile_ops_for_statute(celex)
 
+    def _record_xhtml_extraction_residual(
+        self, celex: str, data: bytes, *, source: EUArchiveSourceSelection | None = None
+    ) -> None:
+        detail: dict[str, object] = {
+            "source_excerpt": " ".join(_xhtml_amendment_text(data).split())[:400],
+        }
+        if source is not None:
+            detail.update(locator=source.locator, sha256=source.sha256, byte_count=source.byte_count)
+        self.diagnostics.append(
+            EUPipelineDiagnostic(
+                rule_id=EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE,
+                family="extraction_gap",
+                phase="extraction",
+                reason="The EU affecting act is available only as XHTML prose, which no lowering grammar reads.",
+                celex=celex,
+                exception_type="not_applicable",
+                detail=detail,
+            )
+        )
+
     def _compile_ops_for_statute(
         self, celex: str, *, archive_commencement: _EUArchiveCommencementInput | None = None
     ) -> list[LegalOperation]:
@@ -2233,38 +2262,26 @@ class EUReplayPipeline:
         for act_celex in affecting_acts:
             try:
                 archive_source = None
-                if archive_commencement is not None:
-                    archive_source = self._read_archive_source(act_celex, "fmx4", role="amendment", required=True)
+                if self.source_archive is not None:
+                    archive_source = self._read_archive_source(act_celex, "fmx4", role="amendment", report_missing=False)
                     if archive_source is None:
+                        xhtml = self._read_archive_source(act_celex, "xhtml", role="amendment", report_missing=False)
+                        if xhtml is None:
+                            self._record_missing_archive_source(
+                                act_celex, "fmx4", role="amendment", required=archive_commencement is not None,
+                            )
+                        else:
+                            self._record_xhtml_extraction_residual(act_celex, xhtml.data, source=xhtml.selection)
                         continue
-                    data, suffix = archive_source.data, ".fmx4"
+                    data = archive_source.data
                 else:
                     source = self._fetch_source(act_celex, "amendment")
                     if source is None:
                         continue
-                    data, suffix = source.read_bytes(), source.suffix
-                if suffix != ".fmx4":
-                    # No grammar lowers legacy XHTML prose. Its instructions
-                    # are one non-executable residual carrying their text.
-                    self.diagnostics.append(
-                        EUPipelineDiagnostic(
-                            rule_id=EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE,
-                            family="extraction_gap",
-                            phase="extraction",
-                            reason=(
-                                "The EU affecting act is available only as XHTML "
-                                "prose, which no lowering grammar reads."
-                            ),
-                            celex=act_celex,
-                            exception_type="not_applicable",
-                            detail={
-                                "source_excerpt": " ".join(
-                                    _xhtml_amendment_text(data).split()
-                                )[:400]
-                            },
-                        )
-                    )
-                    continue
+                    data = source.read_bytes()
+                    if source.suffix != ".fmx4":
+                        self._record_xhtml_extraction_residual(act_celex, data)
+                        continue
                 lowering = self._compile_formex(
                     data, act_celex, celex, effective=amendment_dates.get(act_celex, "")
                 )

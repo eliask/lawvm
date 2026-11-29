@@ -11,7 +11,7 @@ import pytest
 from lawvm.core.temporal import TemporalEvent, TemporalOperationSelector, TemporalScope
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.eu.pipeline import EUReplayPipeline, EUReplayResult, apply_eu_ops
+from lawvm.eu.pipeline import EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE, EUReplayPipeline, EUReplayResult, apply_eu_ops
 from lawvm.replay_adjudication import CompileAdjudication
 
 def test_discover_affecting_acts_deduplicates_filters_and_sorts(monkeypatch, tmp_path) -> None:
@@ -1808,6 +1808,49 @@ def _commencement_fixture(
         _enacted_locator(_FIXTURE_BASE, "notice"): notice.encode(),
         _enacted_locator(_FIXTURE_AMENDER, "fmx4"): amender,
     })
+
+
+@pytest.mark.parametrize("cutoff_date", [None, _FIXTURE_DATE])
+def test_archived_xhtml_amender_blocks_mixed_replay(tmp_path, archive_mode_refuses_network, cutoff_date) -> None:
+    xhtml_amender = "32023R0205"
+    xhtml_locator = _enacted_locator(xhtml_amender, "xhtml")
+    repeal = "Article 4 of Regulation (EU) 2019/42 is repealed."
+    xhtml = f"<html><body><p>{repeal}</p><p>{'More source. ' * 60}</p></body></html>".encode()
+    formex_relation = _fixture_relation(_FIXTURE_DATE)
+    notice = f"""<NOTICE><WORK>
+        <SAMEAS><URI><TYPE>celex</TYPE><IDENTIFIER>{_FIXTURE_BASE}</IDENTIFIER></URI></SAMEAS>
+        {formex_relation}
+        {formex_relation.replace(_FIXTURE_AMENDER, xhtml_amender)}
+    </WORK></NOTICE>"""
+    archive_path = _write_archive(tmp_path / "mixed.farchive", {
+        _enacted_locator(_FIXTURE_BASE, "fmx4"): _FIXTURE_BASE_FORMEX,
+        _enacted_locator(_FIXTURE_BASE, "notice"): notice.encode(),
+        _enacted_locator(_FIXTURE_AMENDER, "fmx4"): _FIXTURE_AMENDING_FORMEX,
+        xhtml_locator: xhtml,
+    })
+    replay = EUReplayPipeline(cache_dir=tmp_path / "cache", source_archive=archive_path)
+    try:
+        result = replay.replay_statute(_FIXTURE_BASE, cutoff_date=cutoff_date)
+        assert result.replayed is None and result.timelines is None
+        assert result.apply_filter_result is None
+        assert _normalized_article(result.baseline, "3") == "The list covers all three islands."
+        assert [op.op_id for op in result.ops] == [_FIXTURE_OP]
+        assert result.error and f"XHTML affecting act {xhtml_amender}" in result.error
+        [refusal] = [finding for finding in result.adjudications if finding.blocking]
+        assert refusal.kind == EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE
+        assert refusal.source_statute == xhtml_amender
+        assert refusal.detail["strict_disposition"] == "block"
+        detail = refusal.detail["detail"]
+        assert detail["source_excerpt"].startswith(repeal)
+        assert len(detail["source_excerpt"]) == 400
+        assert detail["locator"] == xhtml_locator
+        assert detail["sha256"] == hashlib.sha256(xhtml).hexdigest()
+        assert detail["byte_count"] == len(xhtml)
+        [selected] = [row for row in replay.source_selections if row.celex == xhtml_amender]
+        assert selected.locator == xhtml_locator
+        assert _archived_witness(archive_path, xhtml_amender, "xhtml") == xhtml
+    finally:
+        replay.close()
 
 
 @pytest.mark.parametrize("validities, acquisition_reason", [
