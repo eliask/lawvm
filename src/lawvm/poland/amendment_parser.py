@@ -44,6 +44,18 @@ _FAMILY_PREFILTER_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="pl.amendment_parser.family_prefilter",
 )
+
+
+def has_poland_amendment_family_marker(text: str) -> bool:
+    """Return whether ``text`` could belong to an admitted amendment family.
+
+    This is the parser's own prefilter, exported so source extraction routes a
+    unit on the vocabulary the parser admits.
+    """
+
+    return _FAMILY_PREFILTER_RE.search(text) is not None
+
+
 _TARGET_TOKEN_RE = compile_classifier_regex(
     # The corpus uses both abbreviated and full-form target nouns.  Keep the
     # lexical variants in the one canonical target scanner; downstream

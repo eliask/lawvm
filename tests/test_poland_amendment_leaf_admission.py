@@ -1,0 +1,250 @@
+"""Marked Polish leaves the parser would lower wrongly stay residuals.
+
+An exact ``dotychczasowy`` renumber is still handed to the parser.  The
+production entry is ``compile_poland_archive_pilot``; the archived witness
+is read through ``extract_poland_amendment_clauses_from_archive``.
+"""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from lawvm.core.semantic_types import StructuralAction
+from lawvm.poland.archive_pilot import (
+    PLExtractionUnitDisposition,
+    POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED,
+    compile_poland_archive_pilot,
+    extract_poland_amendment_clauses_from_archive,
+)
+from lawvm.poland.eli_api import official_journal_landing_locator
+from lawvm.poland.identifiers import PLPublicationRef
+
+_ARCHIVE = Path("data/poland.farchive")
+_SENATU = "w art. 2 po wyrazie „Senatu” wstawia się wyrazy „i Sądu”"
+_LIST = "ust. 3 i 4 otrzymują brzmienie: „3. A.” „4. B.”"
+_RENUMBER = "b) dotychczasowy ust. 2 oznacza się jako ust. 3;"
+_PERIOD = "3) dotychczasowy ust. 3 oznacza się jako ust. 2."
+_INSERT = "1) po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. inserted ”;"
+
+
+class _Archive:
+    def __init__(self, payloads: dict[str, bytes]) -> None:
+        self.payloads = payloads
+
+    def get(self, locator: str) -> bytes | None:
+        return self.payloads.get(locator)
+
+
+def _metadata(publication_id: str, *, target_id: str | None = None) -> bytes:
+    publisher, year, position = publication_id.split("/")
+    row: dict[str, object] = {
+        "ELI": publication_id,
+        "address": f"W{publisher}{year}{int(position):05d}",
+        "announcementDate": "2024-01-01",
+        "changeDate": "2024-01-02",
+        "displayAddress": f"Dz.U. {year} poz. {position}",
+        "pos": int(position),
+        "publisher": publisher,
+        "promulgation": "2024-01-03",
+        "title": "Ustawa testowa",
+        "type": "Ustawa",
+        "year": int(year),
+        "texts": [{"fileName": "text.html", "type": "H"}],
+    }
+    if target_id is not None:
+        row["references"] = {"Akty zmienione": [{"id": target_id}]}
+    return json.dumps(row, ensure_ascii=False).encode("utf-8")
+
+
+def _pilot_archive() -> _Archive:
+    source = "DU/2011/676"
+    target = "DU/2000/718"
+    source_base = f"https://api.sejm.gov.pl/eli/acts/{source}"
+    target_base = f"https://api.sejm.gov.pl/eli/acts/{target}"
+    leaves = (
+        ("arti_1-pint_1", _INSERT),
+        ("arti_1-pint_2", _RENUMBER),
+        ("arti_1-pint_3", _SENATU),
+        ("arti_1-pint_4", _LIST),
+        ("arti_1-pint_5", _PERIOD),
+        ("arti_1-pint_6", "Przepisy wprowadzające nie zmieniają ustawy."),
+    )
+    structure = [
+        {
+            "id": "part_1",
+            "type": "part",
+            "title": "Treść ustawy",
+            "children": [
+                {
+                    "id": "arti_1",
+                    "type": "arti",
+                    "name": "1",
+                    "title": "Art. 1.",
+                    "children": [
+                        {"id": element_id, "type": "pint", "name": str(index), "title": f"{index})"}
+                        for index, (element_id, _text) in enumerate(leaves, start=1)
+                    ],
+                }
+            ],
+        }
+    ]
+    html = "<div id='arti_1'>Art. 1." + "".join(
+        f"<div id='{element_id}'>{text}</div>" for element_id, text in leaves
+    ) + "</div>"
+    target_structure = [
+        {
+            "id": "part_1",
+            "type": "part",
+            "title": "Treść ustawy",
+            "children": [
+                {
+                    "id": "arti_2",
+                    "type": "arti",
+                    "name": "2",
+                    "title": "Art. 2.",
+                    "children": [],
+                }
+            ],
+        }
+    ]
+    landing = official_journal_landing_locator(PLPublicationRef.parse(source))
+    official_pdf = f"{landing}/D2011117067601.pdf"
+    return _Archive(
+        {
+            source_base: _metadata(source, target_id=target),
+            source_base + "/struct": json.dumps(structure, ensure_ascii=False).encode("utf-8"),
+            source_base + "/text.html": html.encode("utf-8"),
+            source_base + "/text.pdf": b"%PDF-1.7 source",
+            target_base: _metadata(target),
+            target_base + "/struct": json.dumps(target_structure).encode("utf-8"),
+            target_base + "/text.html": b"<div id='arti_2'>Art. 2. Existing.</div>",
+            landing: f"<a href='{official_pdf}'>official</a>".encode(),
+            official_pdf: b"%PDF-1.7 source",
+        }
+    )
+
+
+def _leaf(report, text: str):
+    matches = [unit for unit in report.extraction.units if unit.text == text]
+    assert len(matches) == 1
+    return matches[0]
+
+
+def _patch_match(operation) -> str:
+    patch = operation.text_patch
+    if patch is None or patch.selector is None:
+        return ""
+    return patch.selector.match_text or ""
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_withheld_leaves_do_not_become_deleting_ops(strict: bool) -> None:
+    report = compile_poland_archive_pilot(
+        _pilot_archive(),
+        source_work_id="DU/2011/676",
+        target_work_id="DU/2000/718",
+        strict=strict,
+    )
+
+    assert report.extraction is not None
+    assert report.compilation is not None
+    senatu = _leaf(report, _SENATU)
+    listed = _leaf(report, _LIST)
+    period = _leaf(report, _PERIOD)
+    renumber = _leaf(report, _RENUMBER)
+    inserted = _leaf(report, _INSERT)
+    benign = _leaf(report, "Przepisy wprowadzające nie zmieniają ustawy.")
+    assert senatu.disposition is PLExtractionUnitDisposition.RESIDUAL
+    assert listed.disposition is PLExtractionUnitDisposition.RESIDUAL
+    assert period.disposition is PLExtractionUnitDisposition.RESIDUAL
+    assert senatu.rule_id == listed.rule_id == period.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
+    assert renumber.disposition is PLExtractionUnitDisposition.CLAUSE
+    assert inserted.disposition is PLExtractionUnitDisposition.CLAUSE
+    assert benign.disposition is PLExtractionUnitDisposition.BENIGN
+    withheld = [
+        item
+        for item in report.residuals
+        if item.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
+    ]
+    assert len(withheld) == 3
+    assert all(item.blocking for item in withheld)
+    snippets = {item.snippet for item in withheld}
+    assert _SENATU in snippets
+    assert _LIST in snippets
+    assert _PERIOD in snippets
+
+    operations = report.compilation.lowered.operations
+    assert [operation.action for operation in operations] == [
+        StructuralAction.INSERT,
+        StructuralAction.RENUMBER,
+    ]
+    assert operations[1].target.path[-1][1] == "2"
+    assert operations[1].destination is not None
+    assert operations[1].destination.path[-1][1] == "3"
+    assert all(_patch_match(operation) != "Senatu" for operation in operations)
+    assert all(
+        "3. A." not in (operation.payload.text if operation.payload is not None else "")
+        for operation in operations
+    )
+
+
+def test_archived_bad_shapes_stay_residual_and_exact_renumber_is_a_clause() -> None:
+    if not _ARCHIVE.is_file():
+        pytest.skip("Poland archive unavailable")
+    from farchive import Farchive
+
+    with Farchive(_ARCHIVE, readonly=True) as archive:
+        listed = extract_poland_amendment_clauses_from_archive(
+            archive,
+            source_work_id="DU/1927/298",
+            target_work_id="DU/1921/491",
+        )
+        inserted = extract_poland_amendment_clauses_from_archive(
+            archive,
+            source_work_id="DU/1933/247",
+            target_work_id="DU/1921/447",
+        )
+        renumbered = extract_poland_amendment_clauses_from_archive(
+            archive,
+            source_work_id="DU/1958/5",
+            target_work_id="DU/1949/40",
+        )
+
+    list_units = [
+        unit
+        for unit in listed.units
+        if unit.disposition is not PLExtractionUnitDisposition.CONTEXT
+        and "a) ust. 1 i 2 otrzymują brzmienie" in unit.text
+    ]
+    assert list_units
+    assert all(unit.disposition is PLExtractionUnitDisposition.RESIDUAL for unit in list_units)
+    assert all(unit.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED for unit in list_units)
+    list_snippets = [
+        item.snippet
+        for item in listed.residuals
+        if item.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
+        and item.blocking
+        and "a) ust. 1 i 2 otrzymują brzmienie" in item.snippet
+    ]
+    assert len(list_snippets) == 1
+    assert len(list_snippets[0]) >= 300
+    insert_units = [
+        unit
+        for unit in inserted.units
+        if unit.disposition is not PLExtractionUnitDisposition.CONTEXT
+        and "po wyrazach" in unit.text
+        and "mogą otrzymać" in unit.text
+        and "wstawia się" in unit.text
+    ]
+    assert len(insert_units) == 1
+    assert insert_units[0].disposition is PLExtractionUnitDisposition.RESIDUAL
+    assert insert_units[0].rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
+    assert "mogą otrzymać" in insert_units[0].text[:400]
+    renumber_units = [
+        unit
+        for unit in renumbered.units
+        if unit.text == "b) dotychczasowy ust. 2 oznacza się jako ust. 3;"
+    ]
+    assert len(renumber_units) == 1
+    assert renumber_units[0].disposition is PLExtractionUnitDisposition.CLAUSE
