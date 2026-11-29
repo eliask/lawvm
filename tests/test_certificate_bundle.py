@@ -1058,24 +1058,25 @@ def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
         as_of="2020-07-01",
         timeline_breaks=(timeline_break,),
     )
+    detail: JsonObj = {
+        "target_label": "7",
+        "target_chapter": "2",
+        "incoming_source_statute": "2020/900",
+        "incoming_effective": "2020-06-01",
+        "incoming_expires": "2021-01-01",
+        "occupant_source_statute": "2020/901",
+        "occupant_effective": "2021-01-01",
+        "rule_id": "temporally_bounded_overlay_insert",
+    }
     owner_finding: JsonObj = {
         "diagnostic_code": "APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT",
         "source_refs": ["fi.finlex.alkup.2020.900"],
-        "detail": {
-            "target_label": "7",
-            "target_chapter": "2",
-            "incoming_source_statute": "2020/900",
-            "incoming_effective": "2020-06-01",
-            "incoming_expires": "2021-01-01",
-            "occupant_source_statute": "2020/901",
-            "occupant_effective": "2021-01-01",
-            "rule_id": "temporally_bounded_overlay_insert",
-        },
+        "detail": detail,
     }
     if structured_target:
-        del owner_finding["detail"]["target_label"]
-        del owner_finding["detail"]["target_chapter"]
-        owner_finding["detail"]["target_address"] = legal_address_wire(address)
+        del detail["target_label"]
+        del detail["target_chapter"]
+        detail["target_address"] = legal_address_wire(address)
 
     check_state_payload_status_relations(payload)
     # This is an inclusion-consistency relation only. A true result is never
@@ -1086,11 +1087,11 @@ def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
         residual_rows=[],
     )
     if structured_target:
-        owner_finding["detail"]["target_address"] = legal_address_wire(
+        detail["target_address"] = legal_address_wire(
             LegalAddress(path=(("chapter", "9"), ("section", "7")))
         )
     else:
-        owner_finding["detail"]["target_chapter"] = "9"
+        detail["target_chapter"] = "9"
     assert not _projection_status_matches_bundle_ledger(
         payload,
         finding_rows=[owner_finding],
