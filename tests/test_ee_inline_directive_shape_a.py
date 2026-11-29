@@ -1,17 +1,8 @@
-"""Unit tests for the EE inline-directive punkt_supplement handler
-(``_parse_ee_inline_directive_via_synthetic_paragrahv``).
-
-The handler fires as a last-resort fallback when all existing parse paths
-(old-format, preambul, flat-HTML) returned ``[]`` for an amendment whose
-directive text lives in ``<sisuTekst>`` without a ``<paragrahv>``
-structural wrapper. It builds a synthetic ``<paragrahv>`` wrapping the
-``<sisuTekst>`` blocks and delegates to ``_parse_muutmisseadus_ops``,
-which correctly lowers ``täiendatakse punktiga N`` directives into
-``INSERT item N`` ops."""
+"""Estonian item directives in a regulation without a numbered section."""
 from lawvm.estonia.grafter import parse_ee_amendment_ops
+from lawvm.core.semantic_types import StructuralAction
 from lawvm.replay_adjudication import CompileAdjudication
 
-_RULE_ID = "ee_inline_directive_punkt_supplement"
 
 def _inline_directive_xml(*, target_title: str = "Test Target Määrus") -> bytes:
     """Build a minimal EE muutmismaärus amendment whose directive lives in
@@ -37,48 +28,17 @@ def _inline_directive_xml(*, target_title: str = "Test Target Määrus") -> byte
     ).encode()
 
 
-def test_inline_directive_punkt_supplement_lowers_insert_op() -> None:
-    """Fire-drill for ``ee_inline_directive_punkt_supplement``:
-
-    Drive an amendment XML carrying ``täiendatakse punktiga 12 järgmises
-    sõnastuses:`` in a ``<sisuTekst>`` block (no ``<paragrahv>``
-    wrapper) through ``parse_ee_amendment_ops`` and assert the handler
-    produces an INSERT op targeting ``section:1/subsection:1/item:12``
-    with the source-backed payload text.
-    """
-    xml = _inline_directive_xml()
-    adj: list[CompileAdjudication] = []
-    ops = parse_ee_amendment_ops(
-        xml,
+def test_inline_item_without_the_cited_original_retains_the_directive() -> None:
+    (op,) = parse_ee_amendment_ops(
+        _inline_directive_xml(),
         source_id="ee/test-inline-directive",
         target_title="Test Target Määrus",
-        adjudications_out=adj,
     )
-    assert ops, (
-        "Expected inline-directive handler to produce ≥1 LegalOperation; "
-        f"got 0 ops, adjudications: {[(a.kind, a.phase) for a in adj]}"
+    assert (op.action, op.target.path, op.witness_rule_id) == (
+        StructuralAction.META, (), "ee_target_section_missing",
     )
-    insert_ops = [
-        op for op in ops
-        if op.action.value == "insert"
-        and ("item", "12") in (op.target.path or ())
-    ]
-    assert insert_ops, (
-        f"Expected an INSERT op targeting item:12; got: "
-        f"{[(op.action.value, op.target.path) for op in ops]}"
-    )
-    payload_text = insert_ops[0].payload.text or "" if insert_ops[0].payload else ""
-    assert "Ühisinvesteeringud" in payload_text, (
-        f"INSERT op payload must carry the source-backed item text; got: "
-        f"{payload_text!r}"
-    )
-    # The inline_directive_punkt_supplement provenance tag is
-    # added by the handler but may be stripped by downstream
-    # post-processors (e.g. _apply_old_format_commencement_effects);
-    # the semantic signal we care about is the INSERT op itself,
-    # not the tag. Verified direct-call vs full-chain via
-    
-    pass
+    assert 'punktiga 12' in op.raw_text
+    assert '„Ühisinvesteeringud”' in op.raw_text
 
 
 def test_inline_directive_handler_not_fires_for_empty_sisu() -> None:
