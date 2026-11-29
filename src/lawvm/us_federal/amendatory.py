@@ -3241,6 +3241,14 @@ class USAmendatoryFinding:
         }
 
 
+def _prose_href_disagreement_message(target_phrase: str, target_href: str) -> str:
+    return (
+        "the enacted target prose and the converter href name different "
+        f"units (prose={target_phrase[:200]!r}, href={target_href!r}); the "
+        "prose address was kept as the target"
+    )
+
+
 class USInstructionStatus(StrEnum):
     """Closed set of lowered-instruction outcomes.
 
@@ -13705,12 +13713,15 @@ def _lower_instruction(
     status = USInstructionStatus.UNSUPPORTED
     finding: USAmendatoryFinding | None = None
 
-    # Tagged provenance suffix for target resolutions that used a non-local source
-    # lane (currently the PLAW metadata title fallback). Appended to all operations
-    # built by this instruction so the title-supply mechanism is visible.
+    # Shared provenance suffixes for resolution facts carried by explicit
+    # operation constructors rather than ``_make_op``.
     _metadata_provenance = (
         (TARGET_TITLE_FROM_PLAW_METADATA,)
         if resolution_status in {"metadata_title", "metadata_bare_section_strike"}
+        else ()
+    ) + (
+        (PROSE_HREF_DISAGREEMENT_RULE_ID,)
+        if resolution_status == "prose_href_disagree"
         else ()
     ) + ((RULE_RELATIVE_PLURAL_SECTION_TARGET,) if relative_plural_target else ())
     (
@@ -18826,9 +18837,7 @@ def _lower_instruction(
         elif resolution_status == "prose_href_disagree" and finding is None:
             finding = _finding(
                 PROSE_HREF_DISAGREEMENT_RULE_ID,
-                "the enacted target prose and the converter href name different "
-                f"units (prose={target_phrase[:200]!r}, href={target_href!r}); the "
-                "prose address was kept as the target",
+                _prose_href_disagreement_message(target_phrase, target_href),
             )
         elif cross_act_effective_date and finding is None:
             finding = _finding(
@@ -21539,10 +21548,38 @@ def _lower_plaw_amendatory_body(
         )
     reference_mappings = associated_mappings
     # A source instruction may already have a more specific primary finding
-    # (for example the Statutes-at-Large catchline projection) while the same
-    # typed payload also required structural-marker normalization.  Keep both
-    # claims in the report-level evidence ledger; do not overwrite the primary
-    # instruction finding or make the normalization invisible.
+    # while a separate target-resolution or payload observation also applies.
+    # Keep both claims in the report-level ledger without replacing the primary
+    # instruction finding.
+    existing_prose_href_findings = {
+        (finding.rule_id, finding.instruction_id) for finding in findings
+    }
+    for instruction in instructions:
+        operations = (instruction.operation, *instruction.extra_operations)
+        if not any(
+            operation is not None
+            and PROSE_HREF_DISAGREEMENT_RULE_ID in operation.provenance_tags
+            for operation in operations
+        ):
+            continue
+        finding_key = (PROSE_HREF_DISAGREEMENT_RULE_ID, instruction.instruction_id)
+        if finding_key in existing_prose_href_findings:
+            continue
+        findings.append(
+            USAmendatoryFinding(
+                rule_id=PROSE_HREF_DISAGREEMENT_RULE_ID,
+                message=_prose_href_disagreement_message(
+                    instruction.target_phrase,
+                    instruction.target_href,
+                ),
+                statute_id=statute_id,
+                instruction_id=instruction.instruction_id,
+                target_phrase=instruction.target_phrase,
+                target_href=instruction.target_href,
+                raw_text=instruction.raw_text,
+            )
+        )
+        existing_prose_href_findings.add(finding_key)
     existing_normalization_findings = {
         (finding.rule_id, finding.instruction_id) for finding in findings
     }
