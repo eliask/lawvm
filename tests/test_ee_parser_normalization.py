@@ -3742,7 +3742,7 @@ def test_extract_ee_ops_does_not_invent_section_renumber_for_appendix_replacemen
     assert ops[0].action is StructuralAction.META
     assert ops[0].target.path == ()
     assert ops[0].payload is not None
-    assert ops[0].payload.attrs["source_family"] == "ee_unparsed_operation_clause"
+    assert ops[0].payload.attrs["source_family"] == "ee_out_of_body_appendix_or_note_clause"
 
 
 def test_parse_ee_amendment_ops_preserves_real_appendix_only_clause_as_meta() -> None:

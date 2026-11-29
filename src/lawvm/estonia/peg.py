@@ -373,6 +373,8 @@ def parse_target(text: str) -> LegalAddress | None:
     preamble = _normalize_section_symbol_case_suffixes(
         _strip_embedded_reference_wrapper(_instruction_preamble(text, mask_quoted=True))
     )
+    if ee_has_appendix_subject(preamble):
+        return None
     path: list[tuple[str, str]] = []
 
     # Part + chapter + division title:
@@ -2988,26 +2990,33 @@ def _ee_label_ranges(raw_group: str) -> tuple[tuple[str, str], ...]:
 
 def _strip_leading_clause_wrapper(text: str) -> str:
     """Drop an outer old-format clause heading like ``§ 10. ...`` when present."""
-    return re.sub(r'^§\s*\d[\d\s_]*\.\s+(?=[A-ZÕÄÖÜŠŽ])', '', text)
+    heading, dot, operand = text.partition(".")
+    if dot and heading.startswith("§") and operand[:1].isspace():
+        label = heading[1:].strip().replace(" ", "").replace("_", "")
+        operand = operand.lstrip()
+        if label.isdecimal() and (operand[:1].isupper() or _EE_SECTION_REF_RE.match(operand)):
+            return operand
+    return text
 
 
 def _strip_leading_quoted_act_reference(text: str) -> str:
-    """Drop explicit act-title prefix before a structural target list."""
-    if re.match(r"^\s*(?:§|paragrahvi?|lõike|punkti)\b", text, re.IGNORECASE):
+    """Consume one cited act and leave every word of its governing instruction."""
+    # lawvm-regex: owning_parser separates the first quoted title from the citation.
+    title = _EE_QUOTED_SPAN_RE.search(text)
+    if title is None:
         return text
-    preamble = _instruction_preamble(text)
-    stripped_preamble = re.sub(
-        r"^[A-ZÜÕÖÄ][^\n]{0,520}?\b(?:seaduse|seaduses|seadustiku|koodeksi|määruse|määruses)\b"
-        r"(?:\s+nr\.?\s*[\w./-]+)?\s+[„\"“].+[”“\"]\s+"
-        r"(?=(?:§|paragrahv|asendatakse|muudetakse|täiendatakse|tunnistatakse|jäetakse))",
-        "",
-        preamble,
-        count=1,
-        flags=re.IGNORECASE,
-    ).strip()
-    if stripped_preamble == preamble.strip():
-        return text.strip()
-    return f"{stripped_preamble}{text[len(preamble):]}".strip()
+    prefix = text[:title.start()].strip()
+    if not prefix or len(prefix) > 520 or any(char in prefix for char in '§;„“”«»"'):
+        return text
+    words = prefix.casefold().split()
+    if any(word.endswith("takse") for word in words):
+        return text
+    if len(words) >= 3 and words[-2].rstrip(".") == "nr":
+        words = words[:-2]
+    if words[-1] not in {"seaduse", "seaduses", "seadustiku", "koodeksi", "määruse", "määruses"}:
+        return text
+    return text[title.end():].lstrip()
+
 
 
 def _extract_secondary_subsection_repeals(clean: str) -> list[tuple[str, str]]:
@@ -3581,48 +3590,78 @@ def _ee_mask_quoted_spans(clean: str) -> str:
 
 def ee_has_appendix_subject(text: str) -> bool:
     """Recognize an appendix as the governing noun, after any quoted title."""
-    text = text.lstrip()
-    if text.startswith(("„", "“", '"', "«")):
-        # lawvm-regex: owning_parser consumes the cited title before the subject.
-        title = _EE_QUOTED_SPAN_RE.match(text)
-        if title is None:
+    surface = _ee_instruction_surface(text).casefold().lstrip()
+    heading, dot, clause = surface.partition(".")
+    if dot and heading.startswith("§") and heading[1:].strip().isdecimal() and clause[:1].isspace():
+        surface = clause.lstrip()
+    # The first provision may be *inside* the appendix. A provision before the
+    # appendix belongs to the separately represented section/table construction.
+    scope, _, _ = surface.partition("§")
+    section = _EE_SECTION_REF_RE.search(scope)
+    words = (scope[:section.start()] if section else scope).split()
+    for index, word in enumerate(words):
+        if word in {"määruses,", "seaduses,", "peatükk", "peatüki", "peatükis", "jao", "jagu", "osa"}:
             return False
-        text = text[title.end():]
-    words = iter(text.casefold().split(maxsplit=3))
-    word = next(words, "")
-    if word in {"määruse", "seaduse"}:
-        word = next(words, "")
-    if word == "senise":
-        word = next(words, "")
-    return word in {"lisa", "lisas", "lisad", "lisaga"}
+        if word in {"asendatakse", "sõnastatakse", "muudetakse", "täiendatakse",
+                    "tunnistatakse", "jäetakse", "kehtestatakse", "lisatakse"}:
+            break
+        if word.strip(".,;:") in {
+            "lisa", "lisas", "lisast", "lisasse", "lisale", "lisalt", "lisaga",
+            "lisad", "lisade", "lisades", "lisadest", "lisadesse", "lisadega",
+        }:
+            return words[max(0, index - 2):index] not in (["ja", "selle"], ["ning", "selle"])
+    return False
 
 
-def _ee_unqualified_wording_pairs(text: str) -> list[tuple[str, str]]:
+def _ee_printed_subsection_repeal_is_complete(text: str) -> bool:
+    """A printed section heading is outside the enacted repeal of an enumerated subsection list."""
+    clause = " ".join(_normalize_ee_parse_text(text).casefold().split()).rstrip(".;")
+    subject, verb, remainder = clause.partition(" tunnistatakse kehtetuks")
+    if not verb or remainder:
+        return False
+    section = subject.removeprefix("paragrahvi ").removeprefix("paragrahv ").removeprefix("§").lstrip()
+    for noun in (" lõiked ", " lõige "):
+        number, separator, labels = section.partition(noun)
+        if separator:
+            return bool(_EE_EXCLUSION_LABEL_RE.fullmatch(number) and _parse_complete_ee_label_list(labels))
+    return bool(_EE_EXCLUSION_LABEL_RE.fullmatch(section))
+
+
+def _ee_unqualified_wording_pairs(text: str, *, cited_act: bool) -> list[tuple[str, str]]:
     """Consume the wording list and its modifiers before admitting a work-wide patch."""
     # lawvm-regex: owning_parser separates quoted operands from their complete instruction.
     quotes = list(_EE_QUOTED_SPAN_RE.finditer(text))
     delimiters = {("„", "“"), ("„", "”"), ("“", "”"), ('"', '"'), ("«", "»")}
-    if len(quotes) < 3 or any(
+    if len(quotes) < (2 if cited_act else 3) or any(
         (m.group()[0], m.group()[-1]) not in delimiters or not m.group()[1:-1].strip() for m in quotes
     ):
         return []
     prefix = " ".join(text[:quotes[0].start()].casefold().split())
     nouns = {"sõnad", "sõnu", "lauseosad", "tekstiosad"}
-    leading_verb = prefix.startswith("kogu tekstis asendatakse ")
-    if prefix.removeprefix("kogu tekstis asendatakse ") not in nouns:
+    verb_first = False
+    for start in ("kogu tekstis asendatakse ", "asendatakse läbivalt ", "asendatakse "):
+        if prefix.startswith(start) and (cited_act or start.startswith("kogu tekstis")):
+            prefix = prefix.removeprefix(start)
+            verb_first = True
+            break
+    if prefix not in nouns and not (cited_act and prefix in {"sõna", "lauseosa", "tekstiosa", "arv"}):
         return []
     gaps = [
         " ".join(text[left.end():right.start()].casefold().split())
         for left, right in pairwise(quotes)
     ]
-    if any(gap not in {",", "ja", "ning", ", ja", ", ning"} for gap in gaps[:-1]):
-        return []
+    for gap in gaps[:-1]:
+        separator, _, noun = gap.rpartition(" ")
+        if noun in {"sõnad", "sõna", "sõnu"} and separator:
+            gap = separator
+        if gap not in {",", "ja", "ning", ", ja", ", ning"}:
+            return []
     verb, _, destination = gaps[-1].rpartition(" ")
-    if leading_verb:
-        destination = gaps[-1]
+    if verb_first:
+        destination = gaps[-1].removeprefix("läbivalt ")
     elif verb not in {"asendatakse", "asendatakse kogu seaduse tekstis", "mis tahes käändes asendatakse"}:
         return []
-    if destination not in {"sõnaga", "sõnadega", "tekstiosaga", "lauseosaga"}:
+    if destination not in {"sõnaga", "sõnadega", "tekstiosaga", "lauseosaga", "arvuga"}:
         return []
     tail = " ".join(text[quotes[-1].end():].casefold().split()).removesuffix(";").removesuffix(".")
     if tail not in {"", "vastavas käändes", "vastavas käändes kogu teksti ulatuses"}:
@@ -4730,7 +4769,7 @@ def _ee_statute_wide_text_replace_match(clean: str) -> "re.Match[str] | None":
         rf'|\b{statute_ref}\s*,\s*välja\s+arvatud\s+[^„“”"]+?\s+asendatakse\s+(?:sõna[a-z]*|sõnu|arv[a-z]*|aastaarv[a-z]*|tekstiosa[a-z]*|lauseosa[a-z]*|number[a-z]*)'
         rf'|\b{statute_ref}\s+\d+[^§]*peatüki[s]?\s+(?:pealkirjas\s+)?asendatakse'
         rf'|\b{statute_ref}\s+asendatakse\s+(?:sõna[a-z]*|arv[a-z]*|aastaarv[a-z]*|tekstiosa[a-z]*|lauseosa[a-z]*|number[a-z]*)',
-        clean,
+        _ee_instruction_surface(clean),
         re.IGNORECASE,
     )
 
@@ -4798,7 +4837,8 @@ def _extract_ee_ops_inner(
     # Strip leading "N) " item marker
     clean = re.sub(r'^\(?\d+\)\s*', '', op_text.strip())
     governed = _strip_leading_clause_wrapper(clean)
-    if _EE_SECTION_REF_RE.match(governed):
+    printed_section_operand = governed != clean and _EE_SECTION_REF_RE.match(governed) is not None
+    if printed_section_operand:
         clean = governed
     clean_before_act_ref_strip = clean
     clean = _strip_leading_quoted_act_reference(clean)
@@ -4810,10 +4850,32 @@ def _extract_ee_ops_inner(
 
     action = _classify_verb(clean)
     if ee_has_appendix_subject(instruction_scope):
-        return [_ee_parse_residual_op(
-            clean, source, seq, rule_id="ee_out_of_body_appendix_clause_not_section_scoped",
-            parser_action=action, unconsumed=instruction_scope,
+        rule = "ee_out_of_body_appendix_or_note_clause"
+        return [LegalOperation(
+            op_id=f"ee-out-of-body-appendix-{seq}-{source.statute_id}",
+            sequence=seq,
+            action=StructuralAction.META,
+            target=LegalAddress(path=()),
+            payload=IRNode(kind=IRNodeKind.CONTENT, text=clean, attrs={"source_family": rule}),
+            source=source,
+            provenance_tags=(clean_before_act_ref_strip[:400], rule),
+            witness_rule_id=rule,
         )]
+    if printed_section_operand and action == "repeal" and not _ee_printed_subsection_repeal_is_complete(clean):
+        return [_ee_parse_residual_op(
+            clean, source, seq, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+            parser_action=action, unconsumed=clean,
+        )]
+    if action in {"text_replace", "repeal"}:
+        # A body address has no table, row or column coordinate. Examine only
+        # instruction words, including restrictions after the quoted operands.
+        words = {word.strip(".,;:") for word in _ee_instruction_surface(clean).casefold().split()}
+        if words.intersection({"tabel", "tabelis", "tabeli", "tabelist", "tabelisse", "tabelites",
+                               "veerus", "veerust", "veergu", "real", "reast", "ridades"}):
+            return [_ee_parse_residual_op(
+                clean, source, seq, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
+                parser_action=action, unconsumed=clean,
+            )]
     if action == "repeal" and clean.startswith("§"):
         wrapper, dot, operand = _ee_instruction_surface(clean).partition(".")
         words = operand.casefold().split()
@@ -6932,14 +6994,16 @@ def _extract_ee_ops_inner(
                 witness_rule_id=rule_id,
             ))
             return ops
-        if action == "text_replace" and stripped_explicit_act_reference:
-            direct_title_pairs = (
-                _extract_many_old_single_new_text_replace_pairs(clean)
-                or _extract_text_replace_pairs(clean)
-            )
-            if direct_title_pairs:
-                rule_id = "ee_direct_title_global_text_replace"
-                for old_t, new_t in direct_title_pairs:
+        if action == "text_replace":
+            unscoped_pairs = _ee_unqualified_wording_pairs(clean, cited_act=stripped_explicit_act_reference)
+            if unscoped_pairs:
+                if stripped_explicit_act_reference:
+                    rule_id = "ee_direct_title_global_text_replace"
+                    op_family = "direct-title"
+                else:
+                    rule_id = "ee_unscoped_many_old_single_new_text_replace"
+                    op_family = "many-old-single-new"
+                for old_t, new_t in unscoped_pairs:
                     payload = IRNode(kind=IRNodeKind.CONTENT, text=new_t)
                     payload, _rewrite_witness = _set_text_replace_payload_attrs(
                         payload,
@@ -6949,7 +7013,7 @@ def _extract_ee_ops_inner(
                         source_family=rule_id,
                     )
                     ops.append(LegalOperation(
-                        op_id=f"ee-global-text_replace-direct-title-{seq}-{source.statute_id}",
+                        op_id=f"ee-global-text_replace-{op_family}-{seq}-{source.statute_id}",
                         sequence=seq,
                         action=_to_structural_action("text_replace"),
                         target=LegalAddress(path=()),
@@ -6961,61 +7025,10 @@ def _extract_ee_ops_inner(
                     ))
                     seq += 1
                 return ops
-            old_t, new_t = _normalize_text_replace_args(
-                clean,
-                *_extract_text_replace_args(clean),
-            )
-            if old_t is not None or new_t is not None:
-                rule_id = "ee_direct_title_global_text_replace"
-                payload = IRNode(kind=IRNodeKind.CONTENT, text=new_t or "")
-                payload, _rewrite_witness = _set_text_replace_payload_attrs(
-                    payload,
-                    clean,
-                    old_t,
-                    new_t,
-                )
-                ops.append(LegalOperation(
-                    op_id=f"ee-global-text_replace-direct-title-{seq}-{source.statute_id}",
-                    sequence=seq,
-                    action=_to_structural_action("text_replace"),
-                    target=LegalAddress(path=()),
-                    payload=payload,
-                    text_patch=_typed_text_replace_patch(old_t, new_t),
-                    source=source,
-                    provenance_tags=(clean_before_act_ref_strip[:200], rule_id),
-                    witness_rule_id=rule_id,
-                ))
-                return ops
-        if action == "text_replace":
-            unscoped_pairs = _ee_unqualified_wording_pairs(clean)
-            if unscoped_pairs:
-                rule_id = "ee_unscoped_many_old_single_new_text_replace"
-                for old_t, new_t in unscoped_pairs:
-                    payload = IRNode(kind=IRNodeKind.CONTENT, text=new_t)
-                    payload, _rewrite_witness = _set_text_replace_payload_attrs(
-                        payload,
-                        clean,
-                        old_t,
-                        new_t,
-                        source_family=rule_id,
-                    )
-                    ops.append(LegalOperation(
-                        op_id=f"ee-global-text_replace-many-old-single-new-{seq}-{source.statute_id}",
-                        sequence=seq,
-                        action=_to_structural_action("text_replace"),
-                        target=LegalAddress(path=()),
-                        payload=payload,
-                        text_patch=_typed_text_replace_patch(old_t, new_t),
-                        source=source,
-                        provenance_tags=(clean[:200], rule_id),
-                        witness_rule_id=rule_id,
-                    ))
-                    seq += 1
-                return ops
-            if _extract_many_old_single_new_text_replace_pairs(clean):
+            if stripped_explicit_act_reference or _extract_many_old_single_new_text_replace_pairs(clean):
                 return [_ee_parse_residual_op(
                     clean, source, seq, rule_id=_EE_UNPARSED_OPERATION_CLAUSE_RULE,
-                    parser_action=action, unconsumed=instruction_scope,
+                    parser_action=action, unconsumed=clean_before_act_ref_strip,
                 )]
         # Could not identify a provision target — return unknown op for diagnostics
         unparsed_action = _to_structural_action(action)

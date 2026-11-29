@@ -9,19 +9,29 @@ from lawvm.estonia.grafter import apply_ee_ops_conserved, parse_ee_amendment_ops
 from lawvm.estonia.peg import extract_ee_ops
 
 
-def _archived_clause(act: str, title: str, snippet: str) -> list[LegalOperation]:
+def _archived_clause(
+    act: str, title: str, snippet: str, *, transfer: tuple[str, str] | None = None,
+) -> list[LegalOperation]:
     if not _DEFAULT_RT_DB.is_file():
         pytest.skip("Riigi Teataja archive unavailable")
     with open_rt_archive(_DEFAULT_RT_DB, readonly=True) as archive:
         raw = archive.get(f"https://www.riigiteataja.ee/akt/{act}.xml")
         assert raw
+    if transfer is not None:
+        old, new = (text.encode() for text in transfer)
+        assert raw.count(old) == 1
+        raw = raw.replace(old, new)
     ops = parse_ee_amendment_ops(raw, f"ee/{act}", target_title=title)
     return [op for op in ops if snippet in (op.raw_text or "")]
 
 
 @pytest.mark.parametrize("title", ["", "Korteriühistuseadus"])
-def test_printed_amendment_section_is_not_an_additional_repeal(title: str) -> None:
-    ops = _archived_clause("77274", title, "Paragrahvi 11 lõiked 3 ja 4")
+@pytest.mark.parametrize("spelling", ["Paragrahvi", "paragrahvi", "§"])
+def test_printed_amendment_section_is_not_an_additional_repeal(title: str, spelling: str) -> None:
+    subject = f"{spelling} 11 lõiked 3 ja 4"
+    ops = _archived_clause("77274", title, subject, transfer=(
+        "Paragrahvi\xa011\nlõiked\xa03 ja\xa04", subject,
+    ) if spelling != "Paragrahvi" else None)
     wrapper_number = IRNode(kind=IRNodeKind.SECTION, label="5", text="Teine säte")
     section = IRNode(kind=IRNodeKind.SECTION, label="11", children=tuple(
         IRNode(kind=IRNodeKind.SUBSECTION, label=label, text=label) for label in ("2", "3", "4")
@@ -88,3 +98,42 @@ def test_work_wide_wording_requires_the_entire_instruction(text: str, admitted: 
     else:
         assert result.statute == work
         assert [s.reason_code for s in result.skipped_items] == ["ee_replay_unparsed_operation_skipped"]
+
+
+@pytest.mark.parametrize("instruction", [
+    "§ 11 lõiked 3 ja 4 tunnistatakse kehtetuks ainult tabelis.",
+    "Paragrahvi 11 lõiked 3 ja 4 tunnistatakse kehtetuks üksnes kindlal kuupäeval.",
+    "Paragrahvi 11 lõikes 3 tabelis asendatakse sõna „vana” sõnaga „uus”.",
+    "Käesoleva määruse lisas 2 paragrahvi 11 lõikes 3 asendatakse sõna „vana” sõnaga „uus”.",
+    "Määruse lisast 2 jäetakse välja § 11.",
+])
+def test_published_clause_with_unrepresented_scope_is_withheld(instruction: str) -> None:
+    ops = _archived_clause("77274", "Korteriühistuseadus", instruction.rstrip("."), transfer=(
+        "Paragrahvi\xa011\nlõiked\xa03 ja\xa04 tunnistatakse kehtetuks.", instruction,
+    ))
+    assert len(ops) == 1
+    base = IRStatute(statute_id="ee/proov", title="Korteriühistuseadus", body=IRNode(
+        kind=IRNodeKind.BODY, children=tuple(IRNode(kind=IRNodeKind.SECTION, label=number, children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="3", text="vana"),
+            IRNode(kind=IRNodeKind.SUBSECTION, label="4", text="vana"),
+        )) for number in ("5", "11")),
+    ))
+    findings = []
+    result = apply_ee_ops_conserved(base, ops, adjudications_out=findings)
+    assert result.statute == base and not result.applied_ops
+    assert len(result.skipped_items) == 1
+    assert any(finding.blocking for finding in findings)
+
+
+@pytest.mark.parametrize(("ending", "admitted"), [
+    (".", True), (" ainult tabelis.", False), (" üksnes selle lisa esimeses reas.", False),
+])
+def test_quoted_act_title_does_not_authorize_a_partially_read_global_rewrite(ending: str, admitted: bool) -> None:
+    clause = "Vabariigi Valitsuse määruse „Proovi kord” asendatakse sõnad „vana” ja „endine” sõnaga „uus”" + ending
+    ops = extract_ee_ops(clause, OperationSource(statute_id="ee/muutja"))
+    work = IRStatute(statute_id="ee/proov", title="Proovi kord", body=IRNode(
+        kind=IRNodeKind.BODY, children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="vana endine"),),
+    ))
+    result = apply_ee_ops_conserved(work, ops)
+    assert len(result.applied_ops) == (2 if admitted else 0)
+    assert result.statute.body.children[0].text == ("uus uus" if admitted else "vana endine")
