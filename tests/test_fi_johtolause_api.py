@@ -861,7 +861,7 @@ def test_grammar_decline_is_a_typed_residual_and_governed_finding() -> None:
     assert len(typed) == 1
     diag = typed[0]
     assert diag.severity == "warning"
-    assert diag.blocking is False
+    assert diag.blocking is True
     assert diag.strict_disposition == "block"
     assert diag.rule_id == "fi.johtolause.grammar_decline.v1"
     assert diag.phase == "surface_parse"
@@ -871,6 +871,7 @@ def test_grammar_decline_is_a_typed_residual_and_governed_finding() -> None:
         Mapping[str, Any], diag.detail["grammar_decline_evidence"]
     )
     assert diag_evidence["source_snippet"] == text
+    assert diag_evidence["parser_text"] == text
     assert diag_evidence["reason"] == evidence.reason
 
     finding_hits = [
