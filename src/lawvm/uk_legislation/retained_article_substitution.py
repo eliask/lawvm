@@ -8,7 +8,7 @@ from lxml import etree as ET
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.effects import UKEffectRecord
-from lawvm.uk_legislation.target_parser import _parse_affected_target
+from lawvm.uk_legislation.provision_extractor import _source_elements_by_id
 from lawvm.uk_legislation.uk_grafter import _LEG_NS, _parse_section
 from lawvm.uk_legislation.xml_helpers import _tag
 
@@ -26,6 +26,7 @@ _METADATA_TAG = "{http://www.legislation.gov.uk/namespaces/metadata}Metadata"
 class RetainedArticleSubstitution:
     target: LegalAddress
     work: str
+    source_locator: str
     operative_provision: str
     work_heading: str
     article_chapeau: str
@@ -136,13 +137,10 @@ def _closed_quote_payload(quote: ET._Element, number: str) -> IRNode | None:
     return replace(payload, kind=IRNodeKind.SUBSECTION)
 
 
-def read_retained_article_substitution(
-    effect: UKEffectRecord,
-    source: ET._Element | None,
-    source_root: ET._Element | None,
-    authority_layer: str,
-) -> RetainedArticleSubstitution | RetainedArticleSubstitutionUnread | None:
-    """Prove one article paragraph, its exact operative instruction, and its quote."""
+def retained_article_paragraph(
+    effect: UKEffectRecord, source: ET._Element | None,
+) -> tuple[str, str] | None:
+    """Identify a feed article paragraph with a quoted P1 to examine."""
     if (
         source is None
         or effect.affected_class != "EuropeanUnionRegulation"
@@ -164,14 +162,64 @@ def read_retained_article_substitution(
     ):
         return None
 
+    return article, paragraph
+
+
+def _official_uri_matches(uri: str | None, path: str) -> bool:
+    parts = urlsplit(uri or "")
+    return (
+        parts.scheme in {"http", "https"} and parts.netloc == "www.legislation.gov.uk"
+        and parts.path == path and not parts.query and not parts.fragment
+    )
+
+
+def _has_only_enacted_attributes(source: ET._Element, parents: tuple[ET._Element, ...]) -> bool:
+    """Admit only the non-operative markup on the two published quote layouts."""
+    presentation = {
+        "DocumentURI", "IdURI", "id", "NumberOfProvisions", "SchemaVersion",
+        "{http://www.w3.org/2001/XMLSchema-instance}schemaLocation",
+    }
+    if any(set(node.attrib) - presentation for node in (source, *parents)):
+        return False
+    for node in source.iterdescendants():
+        match _tag(node):
+            case "Pnumber":
+                allowed = {"PuncBefore", "PuncAfter"}
+            case "FootnoteRef":
+                allowed = {"Ref"}
+            case "BlockAmendment":
+                if any(node.get(key) != "unknown" for key in ("Context", "TargetClass", "TargetSubClass")):
+                    return False
+                allowed = {"Format", "Context", "TargetClass", "TargetSubClass"}
+            case _:
+                if node.attrib:
+                    return False
+                continue
+        if set(node.attrib) - allowed:
+            return False
+    return True
+
+
+def read_retained_article_substitution(
+    effect: UKEffectRecord,
+    source: ET._Element | None,
+    source_root: ET._Element | None,
+    authority_layer: str,
+) -> RetainedArticleSubstitution | RetainedArticleSubstitutionUnread | None:
+    """Prove one article paragraph, its exact operative instruction, and its quote."""
+    pair = retained_article_paragraph(effect, source)
+    if pair is None or source is None:
+        return None
+    article, paragraph = pair
     parents = tuple(source.iterancestors())
     if (
         len(parents) != 9
-        or tuple(_tag(parent) for parent in parents) != (
+        or tuple(parent.tag for parent in parents) != tuple(f"{{{_LEG_NS}}}{tag}" for tag in (
             "P2para", "P2", "P1para", "P1", "P1group", "Part", "Body", "Secondary", "Legislation",
-        )
+        ))
         or source.getroottree().getroot() is not source_root
-        or authority_layer not in {"AFFECTING_ACT_ENACTED_TEXT", "AFFECTING_ACT_TEXT"}
+        or authority_layer != "AFFECTING_ACT_ENACTED_TEXT"
+        or not _has_only_enacted_attributes(source, parents)
     ):
         return RetainedArticleSubstitutionUnread(reason="retained amendment governing frame is unread")
     article_para, article_carrier, regulation_para, regulation, group, part, body, secondary, root = parents
@@ -189,6 +237,11 @@ def read_retained_article_substitution(
         or not _local_frame(group, "Title", "P1")
         or not _local_frame(part, "Number", "Title", *("P1group",) * (len(part) - 2))
         or _plain_text(part[1]) not in _PART_TITLES
+        or any(set(node.attrib) - {"id"} for node in (part[0], part[1], group[0], article_para[0]))
+        or any(
+            set(number.attrib) - {"PuncBefore", "PuncAfter"}
+            for number in (regulation[0], article_carrier[0])
+        )
         or not _local_frame(body, *("Part",) * (len(body) - 1), "SignedSection")
         or not (
             _local_frame(secondary, "SecondaryPrelims", "Body", "ExplanatoryNotes")
@@ -205,16 +258,26 @@ def read_retained_article_substitution(
     labels = tuple(_printed_number(owner[0]) for owner in (regulation, article_carrier, source))
     work = f"eur/{effect.affected_year}/{effect.affected_number}"
     work_heading = _plain_text(group[0])
+    act = effect.affecting_act_id if effect.affecting_class_is_recognized else ""
     if (
-        not _closed_title(work_heading, effect)
-        or urlsplit(effect.affected_uri).path != f"/id/{work}"
+        not act or not _closed_title(work_heading, effect)
+        or not _official_uri_matches(effect.affected_uri, f"/id/{work}")
+        or not _official_uri_matches(effect.affecting_uri, f"/id/{act}")
         or effect.affecting_provisions != f"reg. {labels[0]}({labels[1]})({labels[2]})"
-        or not effect.affecting_act_id
-        or source.get("id") != f"regulation-{'-'.join(labels)}"
-        or urlsplit(root.get("DocumentURI") or "").path.removesuffix("/enacted") != f"/{effect.affecting_act_id}"
-        or urlsplit(source.get("IdURI") or "").path != f"/id/{effect.affecting_act_id}/regulation/{'/'.join(labels)}"
+        or not _official_uri_matches(root.get("IdURI"), f"/id/{act}")
+        or not _official_uri_matches(root.get("DocumentURI"), f"/{act}/enacted")
     ):
         return RetainedArticleSubstitutionUnread(reason="retained amendment work or locator does not agree with its source")
+    buckets = _source_elements_by_id(root)
+    for depth, owner in enumerate((regulation, article_carrier, source), 1):
+        expected_id = "regulation-" + "-".join(labels[:depth])
+        path = f"{act}/regulation/" + "/".join(labels[:depth])
+        if (
+            owner.get("id") != expected_id or buckets.get(expected_id) != (owner,)
+            or not _official_uri_matches(owner.get("IdURI"), f"/id/{path}")
+            or not _official_uri_matches(owner.get("DocumentURI"), f"/{path}/enacted")
+        ):
+            return RetainedArticleSubstitutionUnread(reason="the enacted operative provision is ambiguous or its identifiers disagree")
     block = source[1][1]
     if not _local_frame(block, "P1") or block.get("Format") != "double":
         return RetainedArticleSubstitutionUnread(reason="retained amendment quote does not have one owned paragraph")
@@ -222,7 +285,8 @@ def read_retained_article_substitution(
     if payload is None:
         return RetainedArticleSubstitutionUnread(reason="retained amendment payload is not a complete numbered paragraph")
     return RetainedArticleSubstitution(
-        target=_parse_affected_target(effect.affected_provisions),
-        work=work, operative_provision=source.get("id") or "", work_heading=work_heading,
+        target=LegalAddress(path=(("section", article), ("subsection", paragraph))),
+        work=work, source_locator=source.get("DocumentURI") or "",
+        operative_provision=source.get("id") or "", work_heading=work_heading,
         article_chapeau=chapeau, instruction=instruction, payload=payload,
     )

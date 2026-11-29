@@ -788,6 +788,7 @@ def compile_effect_to_ir_ops(
                     "work": retained.work,
                     "operative_provision": retained.operative_provision,
                     "work_heading": retained.work_heading,
+                    "source_document_uri": retained.source_locator,
                     "article_chapeau": retained.article_chapeau,
                     "instruction": retained.instruction,
                     "payload": retained.payload.to_jsonable_dict(),

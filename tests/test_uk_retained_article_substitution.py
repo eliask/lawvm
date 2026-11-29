@@ -1,6 +1,7 @@
 """A retained Article paragraph quote requires source and application ownership."""
 
 from collections.abc import Iterator
+from copy import deepcopy
 from typing import Any
 
 import pytest
@@ -85,6 +86,9 @@ def test_archived_paragraph_and_geography_are_conserved(source, strict_profile, 
     result = _blocked_replay(effect, selection.extracted_el, original, selection.source_context.authority_layer, base)
     assert ET.tostring(original) == before
     assert result["rule_id"] == RETAINED_ARTICLE_APPLICATION_UNAVAILABLE_RULE
+    assert selection.source_context.authority_layer == "AFFECTING_ACT_ENACTED_TEXT"
+    assert result["source_document_uri"] == selection.extracted_el.get("DocumentURI")
+    assert result["source_document_uri"].endswith("/enacted")
     assert result["effects_extent"] == "E+W+S+N.I."
     paragraph = result["payload"]
     assert paragraph["kind"] == "subsection"
@@ -133,5 +137,49 @@ def test_unowned_retained_article_source_remains_blocked(source, defect):
         case "detached":
             extracted = ET.fromstring(ET.tostring(extracted))
     result = _blocked_replay(effect, extracted, root, selection.source_context.authority_layer, base)
+    assert result["rule_id"] == RETAINED_ARTICLE_SCOPE_UNREAD_RULE
+    assert "payload" not in result
+
+
+@pytest.mark.parametrize("defect", [
+    "duplicate_before", "duplicate_after", "later_start", "narrow_extent", "different_revision",
+    "qualified_chapeau", "qualified_work_title", "foreign_root",
+])
+def test_official_selector_requires_one_unqualified_enacted_instruction(source, defect):
+    effect, selection, base = source
+    root = deepcopy(selection.source_context.root)
+    (extracted,) = root.xpath("//*[@id=$id]", id=selection.extracted_el.get("id"))
+    parents = tuple(extracted.iterancestors())
+    if defect.startswith("duplicate"):
+        other = deepcopy(parents[4])
+        (twin,) = other.xpath(".//*[@id=$id]", id=extracted.get("id"))
+        twin[1][1][0][1][0].text = "An alternative quoted replacement."
+        if defect == "duplicate_before":
+            parents[4].addprevious(other)
+        else:
+            parents[4].addnext(other)
+    elif defect == "later_start":
+        parents[3].set("RestrictStartDate", "2040-04-01")
+    elif defect == "narrow_extent":
+        parents[3].set("RestrictExtent", "W")
+    elif defect == "qualified_chapeau":
+        parents[0][0].set("RestrictStartDate", "2040-04-01")
+    elif defect == "qualified_work_title":
+        parents[4][0].set("RestrictExtent", "W")
+    elif defect == "foreign_root":
+        root.tag = "{urn:other}Legislation"
+    else:
+        extracted.set("DocumentURI", extracted.get("DocumentURI").removesuffix("/enacted") + "/2030-01-01")
+    with Farchive(str(_ARCHIVE), readonly=True) as archive:
+        attempted = select_source_for_effect(
+            effect=effect, archive=archive, applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={}, enacted_extraction_cache={}, effect_diagnostics_out=[],
+            enacted_xml_loader=lambda *_: ET.tostring(root),
+        )
+    assert attempted.extracted_el is not None and attempted.source_context.root is not None
+    result = _blocked_replay(
+        effect, attempted.extracted_el, attempted.source_context.root,
+        attempted.source_context.authority_layer, base,
+    )
     assert result["rule_id"] == RETAINED_ARTICLE_SCOPE_UNREAD_RULE
     assert "payload" not in result
