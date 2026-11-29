@@ -1325,6 +1325,71 @@ def _rows_from_corrections(
     return official_rows, adjudication_rows
 
 
+# "Lisätään saamenkielinen/saamenkieliset käännös/käännökset:" — a full translation
+# addition spanning many pages, recorded as one sami_translation row.
+_SAMI_RE = compile_classifier_regex(
+    r"Lisätään saamenkieliset?\s+käännökset?:",
+    re.IGNORECASE,
+    classifier_id="tools.corrigendum.sami_translation",
+    enable_prefilter=True,
+)
+
+# Some corrigenda carry their corrections on the first pages followed by a
+# full appendix body introduced by a "lisätään liite" line.  The text lane
+# reads only the text before that line; the rest is recorded, not dropped.
+LIITE_CUT_RULE_ID = "tools.corrigendum.liite_cut"
+_LIITE_CUT_RE = compile_classifier_regex(
+    r"\n[^\n]*lisätään\s+liite\b",
+    re.IGNORECASE,
+    classifier_id=LIITE_CUT_RULE_ID,
+    enable_prefilter=True,
+)
+_TRUNCATION_SNIPPET_CHARS = 400
+
+
+@dataclass(frozen=True, slots=True)
+class CorrigendumTextTruncation:
+    """Corrigendum PDF text the text lane did not read, cut by a named rule.
+
+    The vision lane still sees every rendered page, so a correction inside the
+    dropped span is not lost to the image extractor; this record makes the
+    text-lane gap countable and shows its first characters.
+    """
+
+    rule_id: str
+    offset: int
+    dropped_chars: int
+    dropped_snippet: str
+
+    def __post_init__(self) -> None:
+        if self.offset < 0 or self.dropped_chars <= 0:
+            raise ValueError("CorrigendumTextTruncation needs a non-empty dropped span")
+        if len(self.dropped_snippet) > _TRUNCATION_SNIPPET_CHARS:
+            raise ValueError("CorrigendumTextTruncation snippet exceeds 400 characters")
+
+    def as_row(self) -> JsonRow:
+        return {
+            "rule_id": self.rule_id,
+            "offset": self.offset,
+            "dropped_chars": self.dropped_chars,
+            "dropped_snippet": self.dropped_snippet,
+        }
+
+
+def cut_corrigendum_text_at_liite(text: str) -> tuple[str, CorrigendumTextTruncation | None]:
+    """Return the text before the first "lisätään liite" line and the dropped span."""
+    m = _LIITE_CUT_RE.search(text)
+    if m is None:
+        return text, None
+    dropped = text[m.start():]
+    return text[:m.start()], CorrigendumTextTruncation(
+        rule_id=LIITE_CUT_RULE_ID,
+        offset=m.start(),
+        dropped_chars=len(dropped),
+        dropped_snippet=dropped.strip()[:_TRUNCATION_SNIPPET_CHARS],
+    )
+
+
 async def _classify_pdf(
     session: aiohttp.ClientSession,
     sem: asyncio.Semaphore,
@@ -1351,15 +1416,8 @@ async def _classify_pdf(
     expected_pair_count: int | None = _count_pairs(text) if text else None
 
     # ---------------------------------------------------------------- sámi translation
-    # "Lisätään saamenkielinen/saamenkieliset käännös/käännökset:" — a full translation
-    # addition spanning many pages. Recognise and record as sami_translation type;
-    # do not attempt LLM extraction on the full translation body.
-    _SAMI_RE = compile_classifier_regex(
-        r"Lisätään saamenkieliset?\s+käännökset?:",
-        re.IGNORECASE,
-        classifier_id="tools.corrigendum.sami_translation",
-        enable_prefilter=True,
-    )
+    # Recognise and record as sami_translation type; do not attempt LLM
+    # extraction on the full translation body.
     if text and _SAMI_RE.search(text[:500]):
         if verbose:
             print(f"  {pdf_name}: {amendment_id}  [sami_translation]")
@@ -1387,18 +1445,11 @@ async def _classify_pdf(
                 "amendment_id": amendment_id, "types": [], "has_johtolause": False,
                 "official_rows": [], "adjudication_rows": [], "pages": pages}
 
-    # Truncate at liite boundary — some corrigenda have corrections on the first
-    # pages followed by a full appendix body. Only the correction preamble matters.
-    _LIITE_CUT_RE = compile_classifier_regex(
-        r"\n[^\n]*lisätään\s+liite\b",
-        re.IGNORECASE,
-        classifier_id="tools.corrigendum.liite_cut",
-        enable_prefilter=True,
-    )
+    # Truncate at liite boundary; the dropped span travels with every result.
+    truncation: CorrigendumTextTruncation | None = None
     if text:
-        m = _LIITE_CUT_RE.search(text)
-        if m:
-            text = text[:m.start()]
+        text, truncation = cut_corrigendum_text_at_liite(text)
+    truncation_row = truncation.as_row() if truncation is not None else None
 
     # ------------------------------------------------------------------ render PDF to images (always, for vision)
     try:
@@ -1431,7 +1482,8 @@ async def _classify_pdf(
             if verbose:
                 print(f"  {pdf_name}: NO_TEXT")
             return {"pdf": pdf_name, "pdf_status": "NO_TEXT", "source_pdf": source_pdf,
-                    "official_rows": [], "adjudication_rows": []}
+                    "official_rows": [], "adjudication_rows": [],
+                    "text_truncation": truncation_row}
         raw_vision = await _call_llm_vision(session, sem, images_b64)
         vision_ext = _parse_llm_lines(raw_vision, [], pdf_name)
         types = [c.type for c in vision_ext.corrections]
@@ -1448,7 +1500,8 @@ async def _classify_pdf(
         return {"pdf": pdf_name, "source_pdf": source_pdf, "pdf_status": "OK",
                 "amendment_id": amendment_id, "types": types,
                 "has_johtolause": "johtolause" in types,
-                "official_rows": rows, "adjudication_rows": arows}
+                "official_rows": rows, "adjudication_rows": arows,
+                "text_truncation": truncation_row}
 
     # ----------------------------------------- number lines for LLM span refs
     lines, numbered_text = _number_lines(text)
@@ -1462,7 +1515,8 @@ async def _classify_pdf(
         )
         return {"pdf": pdf_name, "source_pdf": source_pdf, "pdf_status": "TOO_LARGE",
                 "amendment_id": amendment_id, "types": [], "has_johtolause": False,
-                "official_rows": [], "adjudication_rows": [], "chars": len(numbered_text)}
+                "official_rows": [], "adjudication_rows": [], "chars": len(numbered_text),
+                "text_truncation": truncation_row}
 
     # ------------------------------------------------------------------- regex
     regex_ops = _regex_parse(text, amendment_id)
@@ -1647,6 +1701,7 @@ async def _classify_pdf(
         "has_johtolause": has_johtolause,
         "official_rows": official_rows,
         "adjudication_rows": adjudication_rows,
+        "text_truncation": truncation_row,
     }
 
 
@@ -1786,6 +1841,12 @@ async def _run_classify(args) -> None:
     for r in too_large:
         detail = f"{r['pages']} pages" if "pages" in r else f"{r.get('chars', '?')} chars"
         print(f"    {r['pdf']}  {detail}")
+    truncated = [r for r in results if r.get("text_truncation")]
+    print(f"  Text cut at liite: {len(truncated)}")
+    for r in truncated:
+        cut = r["text_truncation"]
+        print(f"    {r['pdf']}  {cut['dropped_chars']} chars after offset {cut['offset']} "
+              f"[{cut['rule_id']}]: {cut['dropped_snippet'][:80]!r}")
     print("\n  By correction type:")
     for t, count in sorted(by_type.items(), key=lambda x: -x[1]):
         print(f"    {t:<15} {count}")

@@ -1794,6 +1794,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "finland_replay_rules": (
         "test_fi_corrigendum_*.py",
         "test_corrigendum_fail_loud.py",
+        "test_corrigendum_liite_truncation.py",
         # §1.10 guard-liveness tests for scripts/diff_pdf_xml_corrigenda.py.
         "test_diff_pdf_xml_corrigenda_fail_loud.py",
         "test_fi_guard_liveness.py",
