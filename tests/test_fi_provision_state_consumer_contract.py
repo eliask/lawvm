@@ -362,14 +362,14 @@ def test_base_version_reports_populated_enacted_date(
     assert payload["version"]["effective"] == expected_effective
 
 
-def test_draft_0_5_preserves_base_june_pin(provision_state_runtime_for_statute) -> None:
+def test_draft_0_4_checked_base_june_pin(provision_state_runtime_for_statute) -> None:
     payload = provision_state_runtime_for_statute("2024/482").resolve(
         provision="section:4",
         as_of=_AS_OF,
         query_type=_QT,
         jurisdiction="fi",
     )
-    assert payload["spec_version"] == "0.5"
+    assert payload["spec_version"] == "0.4"
     assert payload["provision_status"] == "selected"
     assert payload["version"]["effective"] == "2024-07-22"
     assert payload["version"]["enacted"] == "2024-07-16"
@@ -412,7 +412,7 @@ def test_checked_base_is_in_force_from_commencement(provision_state_runtime_for_
     )
 
 
-def test_draft_0_5_preserves_temporary_overlay_without_locator(
+def test_draft_0_4_checked_temporary_overlay_withholds_locator(
     provision_state_runtime_for_statute,
 ) -> None:
     payload = provision_state_runtime_for_statute("2024/482").resolve(
@@ -421,7 +421,7 @@ def test_draft_0_5_preserves_temporary_overlay_without_locator(
         query_type=_QT,
         jurisdiction="fi",
     )
-    assert payload["spec_version"] == "0.5"
+    assert payload["spec_version"] == "0.4"
     assert payload["provision_status"] == "selected"
     assert payload["selection"]["certificate"]["selected_rail"] == "overlay"
     assert payload["text"]["available"] is True

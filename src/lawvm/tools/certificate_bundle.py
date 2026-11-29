@@ -64,6 +64,8 @@ from lawvm.core.temporal_scheduler import (
 )
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.provision_state_response import (
+    DRAFT_SPEC_VERSION,
+    ProvisionStateSpecVersion,
     SPEC_VERSION as _SEAM_CONTRACT_VERSION,
     _relevant_timeline_breaks,
     _timeline_integrity_payloads,
@@ -2043,7 +2045,9 @@ def _write_json(path: Path, obj: Any) -> None:
     )
 
 
-def compile_seam_row_runtime(statute_id: str) -> "ProvisionStateRuntime":
+def compile_seam_row_runtime(
+    statute_id: str, *, spec_version: ProvisionStateSpecVersion = SEAM_SPEC_VERSION,
+) -> "ProvisionStateRuntime":
     """Compile the LIVE provision-state runtime the bundle's seam rows use.
 
     One canonical runtime waist: this is literally
@@ -2058,7 +2062,7 @@ def compile_seam_row_runtime(statute_id: str) -> "ProvisionStateRuntime":
     """
     from lawvm.provision_state import compile_provision_state_runtime
 
-    return compile_provision_state_runtime(statute_id=statute_id)
+    return compile_provision_state_runtime(statute_id=statute_id, spec_version=spec_version)
 
 
 def build_certificate_bundle(
@@ -2068,6 +2072,7 @@ def build_certificate_bundle(
     granularity: str = DEFAULT_GRANULARITY,
     quiet: bool = True,
     graph_store_root: str | Path | None = None,
+    provision_state_spec_version: ProvisionStateSpecVersion = SEAM_SPEC_VERSION,
 ) -> BundleWriteResult:
     """Write an EXPERIMENTAL certificate bundle for one Finnish statute.
 
@@ -2090,13 +2095,18 @@ def build_certificate_bundle(
             f"granularity {granularity!r} outside the experimental-writer boundary "
             "(certificate spec §11.3: subsection or section)"
         )
+    if provision_state_spec_version not in (SEAM_SPEC_VERSION, DRAFT_SPEC_VERSION):
+        raise BundleSpecError(f"unsupported provision-state version {provision_state_spec_version!r}")
+    draft = provision_state_spec_version == DRAFT_SPEC_VERSION
     notes: List[str] = []
     canonical_id = _canonical_statute_id(statute_id)
     engine_id = _engine_statute_id(canonical_id)
     out_path = Path(out_dir)
 
     bundle = run_engine_replay(engine_id)
-    seam_runtime = compile_seam_row_runtime(canonical_id)
+    draft_runtime = (
+        compile_seam_row_runtime(canonical_id, spec_version=DRAFT_SPEC_VERSION) if draft else None
+    )
 
     # --- time axis: ALL timeline boundary dates (certificate spec §2.1) ---
     from lawvm.finland.fixed_term_expiry import extract_fixed_term_bounds
@@ -2112,13 +2122,14 @@ def build_certificate_bundle(
             f"statute {canonical_id} has no committed boundary dates; cannot declare a "
             "closed_interval time_scope (§1)"
         )
-    first_date = min(boundary_dates)
-    temporal_dates = _timeline_break_boundaries(seam_runtime.timeline_breaks)
-    temporal_dates.update(
-        day for delta in seam_runtime.temporal_schedule_deltas
-        for day in (delta.interval.effective, delta.interval.expires)
-    )
-    boundary_dates.update(day for day in temporal_dates if day >= first_date)
+    if draft_runtime is not None:
+        first_date = min(boundary_dates)
+        temporal_dates = _timeline_break_boundaries(draft_runtime.timeline_breaks)
+        temporal_dates.update(
+            day for delta in draft_runtime.temporal_schedule_deltas
+            for day in (delta.interval.effective, delta.interval.expires)
+        )
+        boundary_dates.update(day for day in temporal_dates if day >= first_date)
     boundary = sorted(boundary_dates)
     time_scope = {"kind": "closed_interval", "from": boundary[0], "to": boundary[-1]}
 
@@ -2831,13 +2842,13 @@ def build_certificate_bundle(
     }
     policy_hash = leaf_hash(D_INTERPRETATION_POLICY, policy_manifest)
 
-    seam_spec_hash = _seam_spec_hash()
+    seam_spec_hash = _seam_spec_hash(provision_state_spec_version)
     projection_specs_manifest = {
         "schema": D_PROJECTION_SPECS,
         "projections": {
             "seam": {
                 "schema": SEAM_SCHEMA,
-                "spec_version": SEAM_SPEC_VERSION,
+                "spec_version": provision_state_spec_version,
                 "spec_hash": seam_spec_hash,
                 # §3.4/§3.5: pinned run-provenance exclusion list for the
                 # projection-hash input.
@@ -2883,14 +2894,14 @@ def build_certificate_bundle(
     # --- findings ledger (§5.7) ---
     lineage_dated_breaks = {
         dataclasses.replace(item, effective=""): item.effective
-        for item in seam_runtime.timeline_breaks
+        for item in (draft_runtime.timeline_breaks if draft_runtime is not None else ())
         if item.scope != "window" and item.diagnostic_code != _TIMELINE_OCCUPANCY_VIOLATION_CODE
     }
     scheduled_windows = {
         occupancy_observation_key(
             item.interval.target_address, item.interval.source_work_id, item.interval.op_id,
-        ): item.to_wire()
-        for item in seam_runtime.temporal_schedule_deltas
+        ): item.to_wire(include_identity=True)
+        for item in (draft_runtime.temporal_schedule_deltas if draft_runtime is not None else ())
     }
     finding_rows: List[Dict[str, Any]] = []
     seen_finding_ids: set[str] = set()
@@ -2917,7 +2928,15 @@ def build_certificate_bundle(
             if sid in artifact_id_by_engine_sid:
                 src_refs = [artifact_id_by_engine_sid[sid]]
         timeline_evidence = None
-        timeline_break = timeline_break_from_finding(finding.kind, finding.source_statute, finding.detail)
+        detail = finding.detail
+        if not draft and finding.kind == _TIMELINE_OCCUPANCY_VIOLATION_CODE:
+            detail = {
+                key: value for key, value in detail.items()
+                if key not in {"incoming_source_statute", "incoming_effective"}
+            }
+        timeline_break = (
+            timeline_break_from_finding(finding.kind, finding.source_statute, detail) if draft else None
+        )
         if timeline_break is not None:
             timeline_evidence = {"timeline_source_work_id": timeline_break.amendment_id}
             if timeline_break.scope == "window":
@@ -2941,7 +2960,7 @@ def build_certificate_bundle(
             date_range=list(full_range),
             source_refs=src_refs,
             phase=finding.stage,
-            detail=finding.detail,
+            detail=detail,
             timeline_evidence=timeline_evidence,
         )
         added = _add_finding(row)
@@ -3099,6 +3118,7 @@ def build_certificate_bundle(
     # previously let a bundle row assert `absent`/`selected` where the live
     # seam refuses with `timeline_unverified` — a bundle must never certify
     # a weaker read than the seam itself performs).
+    seam_runtime = draft_runtime if draft_runtime is not None else compile_seam_row_runtime(canonical_id)
     seam_entries: List[Dict[str, Any]] = []  # wrapper rows, parentage filled later
     projection_hashes: List[str] = []
     blocked_row_count = 0
@@ -3478,7 +3498,7 @@ def build_certificate_bundle(
                     "certificate_root": certificate_root,
                     "projection_kind": "lawvm.provision_state",
                     "projection_schema": SEAM_SCHEMA,
-                    "projection_spec_version": SEAM_SPEC_VERSION,
+                    "projection_spec_version": provision_state_spec_version,
                     "projection_spec_hash": seam_spec_hash,
                     "projection_hash": entry["_projection_hash"],
                     "inclusion_path": ["projections/seam_rows.jsonl"],
@@ -4067,8 +4087,9 @@ def _verify_draft_timeline_projection(
     as_of = wrapper.interval[0]
     relevant = _relevant_timeline_breaks(
         evidence.breaks, address=address, candidates=(), requested=wrapper.address, as_of=as_of,
+        include_identity=True,
     )
-    marker, expected, blocking = _timeline_integrity_payloads(relevant, as_of)
+    marker, expected, blocking = _timeline_integrity_payloads(relevant, as_of, include_identity=True)
     supplied = payload.get("timeline_integrity")
     if expected is not None and address is None:
         expected["resolution_status"] = "address_not_found"

@@ -1126,6 +1126,22 @@ def bundle_482(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return out
 
 
+@pytest.fixture(scope="module")
+def draft_bundle_482(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    from lawvm.tools.certificate_bundle import build_certificate_bundle
+
+    root = tmp_path_factory.mktemp("certbundle_draft")
+    out = root / "482_2024"
+    build_certificate_bundle(
+        "482/2024",
+        out,
+        granularity="section",
+        graph_store_root=root / "provenance_graph",
+        provision_state_spec_version="0.5",
+    )
+    return out
+
+
 def _envelope(bundle_dir: Path) -> JsonObj:
     return json.loads((bundle_dir / "certificate.json").read_text(encoding="utf-8"))
 
@@ -2353,6 +2369,7 @@ def seam_witness_482(runtime_482: Any) -> _SeamRuntimeWitness:
                 *runtime_482.temporal_schedule_deltas,
                 synthetic_delta,
             ),
+            spec_version="0.5",
         ),
         parent_address=parent,
         break_address=break_target,
@@ -2380,7 +2397,7 @@ def materialization_bundle(
     out = root / "482_2024_materialization"
     try:
         mp.setattr(
-            cb, "compile_seam_row_runtime", lambda statute_id: seam_witness_482.runtime
+            cb, "compile_seam_row_runtime", lambda statute_id, *, spec_version: seam_witness_482.runtime
         )
         # The grafted break is intentionally outside the real replay result,
         # so the ordinary writer self-check must wait until this fixture has
@@ -2392,6 +2409,7 @@ def materialization_bundle(
             out,
             granularity="section",
             graph_store_root=root / "provenance_graph",
+            provision_state_spec_version="0.5",
         )
     finally:
         mp.undo()
@@ -3025,7 +3043,7 @@ def test_bundle_refuses_unmatched_timeline_bundle_ledger_identity(
 
     with pytest.raises(
         BundleSelfCheckError,
-        match="does not match the complete dated bundle-local findings",
+        match="does not match its separately hash-committed bundle-local",
     ):
         verify_bundle(forged)
 
@@ -3039,14 +3057,12 @@ def test_bundle_local_timeline_match_cannot_satisfy_c2(
     wrappers = _seam_wrappers(forged)
     target = _wrapper_without_materialization(wrappers)
     payload = target["projection_payload"]
-    effective = target["universe"]["interval"][0]
     amendment_id = "9999/9999"
     diagnostic_code = "APPLY.FAILED_OPERATION"
     _relabel_as_timeline_unverified(
         payload,
         amendment_id=amendment_id,
         diagnostic_code=diagnostic_code,
-        effective=effective,
     )
     payload["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(
         payload
@@ -3054,20 +3070,17 @@ def test_bundle_local_timeline_match_cannot_satisfy_c2(
     _set_wrapper_status(forged, wrappers, target, "blocked")
     _write_seam_wrappers(forged, wrappers)
 
-    for other in wrappers:
-        if other is target or other["universe"]["address"] != target["universe"]["address"]:
-            continue
-        earlier = other["projection_payload"]
-        earlier["timeline_broken_at"] = payload["timeline_broken_at"]
-        earlier["timeline_integrity"] = {**payload["timeline_integrity"], "blocking": False}
-        earlier["hashes"]["derived_state_hash"] = seam_payload_derived_state_hash(earlier)
-    _write_seam_wrappers(forged, wrappers)
-
     target_section = next(
         segment["label"]
         for segment in payload["resolved_address"]["path"]
         if segment["kind"] == "section"
     )
+    finding_path = forged / "residue/findings.jsonl"
+    finding_rows = [
+        json.loads(line)
+        for line in finding_path.read_text(encoding="utf-8").splitlines()
+        if line
+    ]
     bundle_local_match: JsonObj = {
         "diagnostic_code": diagnostic_code,
         "role": "observation",
@@ -3075,8 +3088,6 @@ def test_bundle_local_timeline_match_cannot_satisfy_c2(
         "scope": {"address": None, "date_range": ["2999-01-01", None]},
         "source_refs": ["fi.finlex.alkup.9999.9999"],
         "phase": "apply",
-        "timeline_source_work_id": amendment_id,
-        "timeline_lineage_effective": effective,
         "detail": {
             "amendment_id": amendment_id,
             "target_unit_kind": "section",
@@ -3085,7 +3096,33 @@ def test_bundle_local_timeline_match_cannot_satisfy_c2(
             "reason_code": "target_not_found",
         },
     }
-    _append_timeline_findings(forged, [bundle_local_match])
+    bundle_local_match["finding_id"] = leaf_hash(
+        D_FINDING_LEDGER + ".id", bundle_local_match
+    )
+    finding_rows.append(bundle_local_match)
+    assert _projection_status_matches_bundle_ledger(
+        payload,
+        finding_rows=finding_rows,
+        residual_rows=[],
+    )
+    finding_path.write_text(
+        "\n".join(
+            canonical_json_bytes(row).decode("ascii") for row in finding_rows
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    envelope = _envelope(forged)
+    finding_root = set_root(
+        D_FINDING_LEDGER,
+        [leaf_hash(D_FINDING_LEDGER, row) for row in finding_rows],
+    )
+    envelope["artifacts"]["finding_ledger"]["root"] = finding_root
+    envelope["roots"]["finding_root"] = finding_root
+    (forged / "certificate.json").write_text(
+        json.dumps(envelope, ensure_ascii=True, sort_keys=True, indent=1),
+        encoding="utf-8",
+    )
     _reroot_after_seam_row_forge(forged)
 
     with pytest.raises(
@@ -3411,7 +3448,7 @@ def test_bundle_rows_serve_the_live_runtime_temporal_state(
 @_corpus_skip
 @pytest.mark.parametrize("change", ("advance", "restore_selection", "drop_distinct", "drop_warning"))
 def test_draft_bundle_rejects_changed_dated_occupancy_population(
-    bundle_482: Path, materialization_bundle: Path, tmp_path: Path, change: str,
+    draft_bundle_482: Path, materialization_bundle: Path, tmp_path: Path, change: str,
 ) -> None:
     forged = tmp_path / change
     shutil.copytree(materialization_bundle, forged)
@@ -3423,7 +3460,7 @@ def test_draft_bundle_rejects_changed_dated_occupancy_population(
     )
     payload = target["projection_payload"]
     if change in {"drop_warning", "restore_selection"}:
-        clean = next(row for row in _seam_wrappers(bundle_482) if row["universe"] == target["universe"])
+        clean = next(row for row in _seam_wrappers(draft_bundle_482) if row["universe"] == target["universe"])
         target["projection_payload"] = payload = clean["projection_payload"]
         assert payload["provision_status"] == "selected"
         _set_wrapper_status(forged, wrappers, target, clean["certification_status"])
@@ -3450,10 +3487,10 @@ def test_draft_bundle_rejects_changed_dated_occupancy_population(
 
 @_corpus_skip
 def test_draft_bundle_refuses_a_known_break_without_a_time_axis_boundary(
-    bundle_482: Path, tmp_path: Path,
+    draft_bundle_482: Path, tmp_path: Path,
 ) -> None:
     forged = tmp_path / "omitted_timeline_boundary"
-    shutil.copytree(bundle_482, forged)
+    shutil.copytree(draft_bundle_482, forged)
     _append_timeline_findings(forged, [{
         "diagnostic_code": "APPLY.OCCUPANCY_POLICY_VIOLATION",
         "role": "observation",

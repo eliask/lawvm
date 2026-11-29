@@ -1729,7 +1729,7 @@ def check_state_payload_status_relations(payload: Mapping[str, object]) -> None:
     if type(status) is not str or status not in _PROVISION_STATE_STATUSES:
         raise ValueError(f"provision_status is outside the closed seam {spec_version} vocabulary")
     include_identity = spec_version == _PROVISION_STATE_SPEC_V05
-    if status == "timeline_unverified" or include_identity and (
+    if include_identity and status != "timeline_unverified" and (
         "timeline_integrity" in payload or "timeline_broken_at" in payload
     ):
         _check_state_timeline_evidence(payload, include_identity=include_identity)
@@ -1783,6 +1783,7 @@ def check_state_payload_status_relations(payload: Mapping[str, object]) -> None:
             require_version_member=False,
             require_text_member=False,
         )
+        _check_state_timeline_evidence(payload, include_identity=include_identity)
         return
 
     if status == "ambiguous_equal_rank":

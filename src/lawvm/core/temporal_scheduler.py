@@ -58,12 +58,12 @@ class TemporalWriteInterval:
     origin_rule_id: str
     provenance_findings: tuple[str, ...] = ()
 
-    def to_wire(self) -> dict[str, WireValue]:
+    def to_wire(self, *, include_identity: bool = False) -> dict[str, WireValue]:
         return {
             "write_id": self.write_id,
             "op_id": self.op_id,
             "fold_sequence": self.fold_sequence,
-            "target_address": legal_address_wire(self.target_address),
+            "target_address": _schedule_address_wire(self.target_address, include_identity=include_identity),
             "action": self.action,
             "effective": self.effective,
             "expires": self.expires,
@@ -91,16 +91,18 @@ class TemporalScheduleDelta:
     occupant_effective: str
     occupant_op_id: str
 
-    def to_wire(self) -> dict[str, WireValue]:
-        return {
+    def to_wire(self, *, include_identity: bool = False) -> dict[str, WireValue]:
+        result = {
             "schedule_status": self.schedule_status,
             "scheduled_version_id": self.scheduled_version_id,
             "diagnostic_code": self.diagnostic_code,
             "occupant_source_work_id": self.occupant_source_work_id,
             "occupant_effective": self.occupant_effective,
-            "occupant_op_id": self.occupant_op_id,
-            "interval": self.interval.to_wire(),
+            "interval": self.interval.to_wire(include_identity=include_identity),
         }
+        if include_identity:
+            result["occupant_op_id"] = self.occupant_op_id
+        return result
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -161,6 +163,8 @@ def materialize_temporal_write_windows(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     ops: Iterable[LegalOperation],
     timeline_breaks: Iterable[_TimelineBreakLike],
+    *,
+    include_identity: bool = False,
 ) -> TemporalScheduleResult:
     """Splice proved temporary-twin windows into provision timelines.
 
@@ -192,7 +196,7 @@ def materialize_temporal_write_windows(
         if not isinstance(item, _TimelineBreakLike) or item.scope != "window":
             unresolved.append(item)
             continue
-        window = _interval_for_window(item, op_list)
+        window = _interval_for_window(item, op_list, include_identity=include_identity)
         if window is None:
             unresolved.append(item)
             continue
@@ -248,7 +252,7 @@ def materialize_temporal_write_windows(
         deltas.append(
             TemporalScheduleDelta(
                 schedule_status="materialized",
-                scheduled_version_id=_scheduled_version_id(interval),
+                scheduled_version_id=_scheduled_version_id(interval, include_identity=include_identity),
                 interval=interval,
                 diagnostic_code=item.diagnostic_code,
                 occupant_source_work_id=item.occupant_source_statute,
@@ -297,6 +301,8 @@ def has_competing_window(item: _TimelineBreakLike, claims: Sequence[_TimelineBre
 def _interval_for_window(
     item: _TimelineBreakLike,
     ops: tuple[LegalOperation, ...],
+    *,
+    include_identity: bool,
 ) -> TemporalWindowPayload | None:
     source_work_id = item.amendment_id
     target = item.target_address
@@ -337,7 +343,7 @@ def _interval_for_window(
         return None
     payload_hash = irnode_content_hash(op.payload)
     interval = TemporalWriteInterval(
-        write_id=_write_id(op, payload_hash),
+        write_id=_write_id(op, payload_hash, include_identity=include_identity),
         op_id=op.op_id,
         fold_sequence=op.sequence,
         target_address=op.target,
@@ -432,23 +438,27 @@ def _action_value(action: StructuralAction) -> str:
     return action.value
 
 
-def _write_id(op: LegalOperation, payload_hash: str) -> str:
+def _schedule_address_wire(address: LegalAddress, *, include_identity: bool) -> WireValue:
+    return legal_address_wire(address) if include_identity else str(address)
+
+
+def _write_id(op: LegalOperation, payload_hash: str, *, include_identity: bool) -> str:
     return "temporal-write:" + _sha256(
         {
             "op_id": op.op_id,
             "sequence": op.sequence,
-            "target": legal_address_wire(op.target),
+            "target": _schedule_address_wire(op.target, include_identity=include_identity),
             "source_work_id": _op_source_id(op),
             "payload_hash": payload_hash,
         }
     )
 
 
-def _scheduled_version_id(interval: TemporalWriteInterval) -> str:
+def _scheduled_version_id(interval: TemporalWriteInterval, *, include_identity: bool) -> str:
     return "temporal-version:" + _sha256(
         {
             "write_id": interval.write_id,
-            "target": legal_address_wire(interval.target_address),
+            "target": _schedule_address_wire(interval.target_address, include_identity=include_identity),
             "effective": interval.effective,
             "expires": interval.expires,
             "payload_hash": interval.payload_hash,

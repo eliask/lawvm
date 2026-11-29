@@ -460,6 +460,7 @@ def test_temporal_scheduler_materializes_proved_window() -> None:
         timelines,
         [occupant, _temporary_window_op()],
         [_window_break()],
+        include_identity=True,
     )
     assert scheduled.unresolved_breaks == ()
     assert len(scheduled.deltas) == 1
@@ -470,6 +471,7 @@ def test_temporal_scheduler_materializes_proved_window() -> None:
         jurisdiction="fi",
         provision="chapter:1/section:1",
         as_of="2021-03-15",
+        spec_version="0.5",
         timeline_breaks=cast(Any, scheduled.unresolved_breaks),
         temporal_schedule_deltas=scheduled.deltas,
     )
@@ -484,6 +486,15 @@ def test_temporal_scheduler_materializes_proved_window() -> None:
     assert delta["interval"]["op_id"] == "op_0"
     assert delta["occupant_op_id"] == "op_perm"
     check_seam_row_state_payload(payload)
+    historical = _scheduled_response(
+        materialize_temporal_write_windows(timelines, [occupant, _temporary_window_op()], [_window_break()]),
+        "2021-03-15",
+    )
+    assert historical["spec_version"] == "0.4"
+    assert historical["text"] == payload["text"]
+    historical_delta, = historical["temporal_schedule"]["deltas"]
+    assert historical_delta["interval"]["target_address"] == "chapter:1/section:1"
+    assert "occupant_op_id" not in historical_delta
     owner = _disjoint_finding()
     finding = {
         "diagnostic_code": owner.kind,
@@ -676,6 +687,7 @@ def test_distinct_breaks_retain_exact_scope_and_op_ids_at_the_seam() -> None:
             jurisdiction="fi",
             provision="section:1",
             as_of="2021-03-15",
+            spec_version="0.5",
             timeline_breaks=order,
         )
         assert payload["spec_version"] == "0.5"

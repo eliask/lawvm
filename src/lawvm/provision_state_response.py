@@ -79,7 +79,9 @@ from lawvm.timeline_integrity import (
 )
 
 SCHEMA = "lawvm.provision_state.v1"
-SPEC_VERSION = "0.5"
+type ProvisionStateSpecVersion = Literal["0.4", "0.5"]
+SPEC_VERSION: Literal["0.4"] = "0.4"
+DRAFT_SPEC_VERSION: Literal["0.5"] = "0.5"
 DUMP_SCHEMA = "lawvm.dump.v1"
 
 type CommittedSourceLocatorProvider = Callable[[LegalAddress, ProvisionVersion], SourceLocator | None]
@@ -322,9 +324,11 @@ def build_provision_state_response(
     committed_source_locator_provider: CommittedSourceLocatorProvider | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
     required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
+    spec_version: ProvisionStateSpecVersion = SPEC_VERSION,
 ) -> dict[str, Any]:
     """Return a stable provision-state response for one PIT address query."""
 
+    include_identity = spec_version == DRAFT_SPEC_VERSION
     query_diagnostic = provision_query_diagnostic(as_of=as_of, query_type=query_type)
     if query_diagnostic is not None:
         return invalid_query_payload(
@@ -335,6 +339,7 @@ def build_provision_state_response(
             query_type=query_type,
             territory=territory,
             diagnostic=query_diagnostic,
+            spec_version=spec_version,
         )
     selector_diagnostic = provision_selector_diagnostic(
         jurisdiction=jurisdiction,
@@ -349,6 +354,7 @@ def build_provision_state_response(
             query_type=query_type,
             territory=territory,
             diagnostic=selector_diagnostic,
+            spec_version=spec_version,
         )
 
     query = _query_payload(
@@ -394,8 +400,11 @@ def build_provision_state_response(
         candidates=resolution.candidates,
         requested=provision,
         as_of=as_of,
+        include_identity=include_identity,
     )
-    tl_marker, tl_block, tl_blocking = _timeline_integrity_payloads(relevant_breaks, as_of)
+    tl_marker, tl_block, tl_blocking = _timeline_integrity_payloads(
+        relevant_breaks, as_of, include_identity=include_identity,
+    )
     if resolution.resolution_status != "resolved":
         mat_integrity = resolution.materialization_integrity
         mat_wire: dict[str, Any] | None = None
@@ -431,7 +440,7 @@ def build_provision_state_response(
             tl_block = {**tl_block, "resolution_status": resolution.resolution_status}
         payload: dict[str, Any] = {
             "schema": SCHEMA,
-            "spec_version": SPEC_VERSION,
+            "spec_version": spec_version,
             "jurisdiction": jurisdiction,
             "statute_id": statute_id,
             "title": title,
@@ -445,7 +454,9 @@ def build_provision_state_response(
                 migration_events=migration_events,
                 as_of=as_of,
             ),
-            "address_candidates": [_address_wire(candidate) for candidate in resolution.candidates],
+            "address_candidates": [
+                _address_wire(candidate, include_identity=include_identity) for candidate in resolution.candidates
+            ],
             "selection": None,
             "hashes": _hash_payload(
                 payload_status=status,
@@ -528,6 +539,7 @@ def build_provision_state_response(
         committed_source_locator_provider=committed_source_locator_provider,
         admission_context=admission_context,
         required_effect_influence_account=required_effect_influence_account,
+        spec_version=spec_version,
     )
 
 
@@ -761,6 +773,7 @@ def invalid_provision_selector_payload(
     query_type: str = "governing",
     territory: str | None = None,
     diagnostic: Mapping[str, Any],
+    spec_version: ProvisionStateSpecVersion = SPEC_VERSION,
 ) -> dict[str, Any]:
     """Return a stable invalid-address seam payload without running replay."""
 
@@ -773,7 +786,7 @@ def invalid_provision_selector_payload(
     )
     return {
         "schema": SCHEMA,
-        "spec_version": SPEC_VERSION,
+        "spec_version": spec_version,
         "jurisdiction": jurisdiction,
         "statute_id": statute_id,
         "title": "",
@@ -815,6 +828,7 @@ def invalid_query_payload(
     query_type: str = "governing",
     territory: str | None = None,
     diagnostic: Mapping[str, Any],
+    spec_version: ProvisionStateSpecVersion = SPEC_VERSION,
 ) -> dict[str, Any]:
     """Return a stable invalid-query seam payload without running replay."""
 
@@ -827,7 +841,7 @@ def invalid_query_payload(
     )
     return {
         "schema": SCHEMA,
-        "spec_version": SPEC_VERSION,
+        "spec_version": spec_version,
         "jurisdiction": jurisdiction,
         "statute_id": statute_id,
         "title": "",
@@ -867,6 +881,7 @@ def _relevant_timeline_breaks(
     candidates: tuple[LegalAddress, ...],
     requested: str,
     as_of: str,
+    include_identity: bool,
 ) -> tuple[TimelineBreak, ...]:
     """Statute-scoped breaks always apply; address-scoped only on target match."""
     if not timeline_breaks:
@@ -887,12 +902,14 @@ def _relevant_timeline_breaks(
             for candidate in candidates
         ):
             relevant.append(item)
-    return sorted_breaks(relevant, include_identity=True)
+    return sorted_breaks(relevant, include_identity=include_identity)
 
 
 def _timeline_integrity_payloads(
     relevant_breaks: tuple[TimelineBreak, ...],
     as_of: str,
+    *,
+    include_identity: bool,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, bool]:
     """Build (timeline_broken_at marker, timeline_integrity block, blocking)."""
     if not relevant_breaks:
@@ -909,8 +926,8 @@ def _timeline_integrity_payloads(
     block: dict[str, Any] = {
         "timeline_status": "timeline_broken",
         "blocking": blocking,
-        "broken_at": anchor.to_wire(include_identity=True),
-        "breaks": [item.to_wire(include_identity=True) for item in relevant_breaks],
+        "broken_at": anchor.to_wire(include_identity=include_identity),
+        "breaks": [item.to_wire(include_identity=include_identity) for item in relevant_breaks],
     }
     return marker, block, blocking
 
@@ -948,6 +965,8 @@ def _relevant_temporal_schedule_deltas(
 
 def _temporal_schedule_payload(
     deltas: tuple[TemporalScheduleDelta, ...],
+    *,
+    include_identity: bool,
 ) -> dict[str, Any] | None:
     if not deltas:
         return None
@@ -955,7 +974,7 @@ def _temporal_schedule_payload(
         "materialization_status": "materialized",
         "scheduler": "temporal_write_interval_stage_1",
         "hash_role": "excluded_from_derived_state_hash",
-        "deltas": [delta.to_wire() for delta in deltas],
+        "deltas": [delta.to_wire(include_identity=include_identity) for delta in deltas],
     }
 
 
@@ -1919,7 +1938,9 @@ def _selected_response(
     committed_source_locator_provider: CommittedSourceLocatorProvider | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
     required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
+    spec_version: ProvisionStateSpecVersion,
 ) -> dict[str, Any]:
+    include_identity = spec_version == DRAFT_SPEC_VERSION
     address = _require_address(resolution)
     version = selection.version
     # Fixed-term overlay only fires when a live version would otherwise be
@@ -2016,20 +2037,20 @@ def _selected_response(
     )
     payload: dict[str, Any] = {
         "schema": SCHEMA,
-        "spec_version": SPEC_VERSION,
+        "spec_version": spec_version,
         "jurisdiction": jurisdiction,
         "statute_id": statute_id,
         "title": title,
         "provision_status": status,
         "query": query,
-        "resolved_address": _address_wire(address),
+        "resolved_address": _address_wire(address, include_identity=include_identity),
         "lineage": lineage,
         "address_match": {
             "requested": resolution.requested,
             "mode": resolution.mode
             or ("exact" if str(address) == resolution.requested else "unique_suffix"),
         },
-        "selection": _selection_payload(selection),
+        "selection": _selection_payload(selection, include_identity=include_identity),
         "version": _version_payload(payload_version, content_state_override=("expired" if expired else None)),
         "hashes": _hash_payload(
             payload_status=status,
@@ -2045,6 +2066,7 @@ def _selected_response(
             timeline_broken_at=timeline_broken_at,
             timeline_integrity=timeline_integrity,
             materialization_integrity=materialization_wire,
+            include_address_identity=include_identity,
         ),
         "text": _text_payload(payload_version),
         "source": _source_payload(payload_version),
@@ -2080,7 +2102,8 @@ def _selected_response(
             address=address,
             as_of=query["as_of"],
             version=payload_version if status == "selected" else None,
-        )
+        ),
+        include_identity=include_identity,
     )
     if temporal_schedule is not None:
         payload["temporal_schedule"] = temporal_schedule
@@ -3173,19 +3196,24 @@ def _query_payload(
     }
 
 
-def _address_wire(address: LegalAddress) -> dict[str, Any]:
+def _address_wire(address: LegalAddress, *, include_identity: bool = False) -> dict[str, Any]:
     wire = legal_address_wire(address)
     if wire is None:
         raise AssertionError("resolved address lost its legal address projection")
+    if not include_identity:
+        wire.pop("root", None)
+        wire.pop("ordinals", None)
     return {**wire, "special": wire.get("special"), "text": str(address)}
 
 
-def _selection_payload(selection: VersionSelectionResult) -> dict[str, Any]:
+def _selection_payload(
+    selection: VersionSelectionResult, *, include_identity: bool,
+) -> dict[str, Any]:
     certificate = selection.certificate
     cert_payload = None
     if certificate is not None:
         cert_payload = {
-            "address": _address_wire(certificate.address),
+            "address": _address_wire(certificate.address, include_identity=include_identity),
             "as_of": certificate.as_of,
             "query_type": certificate.query_type,
             "territory": certificate.territory,
@@ -3403,6 +3431,7 @@ def _hash_payload(
     timeline_broken_at: Mapping[str, Any] | None = None,
     timeline_integrity: Mapping[str, Any] | None = None,
     materialization_integrity: Mapping[str, Any] | None = None,
+    include_address_identity: bool = False,
 ) -> dict[str, str]:
     structured_content_hash = _structured_content_hash(version)
     derived_input = {
@@ -3411,7 +3440,9 @@ def _hash_payload(
         "jurisdiction": jurisdiction,
         "statute_id": statute_id,
         "query": query,
-        "resolved_address": _address_wire(address) if address is not None else None,
+        "resolved_address": (
+            _address_wire(address, include_identity=include_address_identity) if address is not None else None
+        ),
         "lineage": _lineage_hash_input(lineage),
         "version": _version_payload(version, content_state_override=content_state_override),
         "content_hash": content_hash,
@@ -4483,10 +4514,11 @@ def unsupported_jurisdiction_payload(
     provision: str,
     as_of: str,
     query_type: str,
+    spec_version: ProvisionStateSpecVersion = SPEC_VERSION,
 ) -> dict[str, Any]:
     return {
         "schema": SCHEMA,
-        "spec_version": SPEC_VERSION,
+        "spec_version": spec_version,
         "jurisdiction": jurisdiction,
         "statute_id": statute_id,
         "provision_status": "unsupported_jurisdiction",

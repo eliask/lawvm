@@ -15,7 +15,10 @@ from lawvm.core.timeline_results import (
     TimelineRequiredEffectInfluenceAccount,
 )
 from lawvm.provision_state_response import (
+    DRAFT_SPEC_VERSION,
+    SPEC_VERSION,
     CommittedSourceLocatorProvider,
+    ProvisionStateSpecVersion,
     build_provision_state_response,
     invalid_query_payload,
     invalid_provision_selector_payload,
@@ -41,6 +44,7 @@ class ProvisionStateRuntime:
     source_xml_provider: Callable[[str], bytes | None]
     required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None
     committed_source_locator_provider: CommittedSourceLocatorProvider | None = None
+    spec_version: ProvisionStateSpecVersion = SPEC_VERSION
 
     def resolve(
         self,
@@ -61,6 +65,7 @@ class ProvisionStateRuntime:
                 provision=provision,
                 as_of=as_of,
                 query_type=query_type,
+                spec_version=self.spec_version,
             )
         return build_provision_state_response(
             timelines=self.timelines,
@@ -81,6 +86,7 @@ class ProvisionStateRuntime:
             committed_source_locator_provider=self.committed_source_locator_provider,
             admission_context=self.absence_admission_context,
             required_effect_influence_account=self.required_effect_influence_account,
+            spec_version=self.spec_version,
         )
 
 
@@ -155,6 +161,7 @@ def compile_provision_state_runtime(
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None,
     _ordinary_cli_bound_amendment_policy: bool = False,
+    spec_version: ProvisionStateSpecVersion = SPEC_VERSION,
 ) -> ProvisionStateRuntime:
     """Replay one FI statute into a reusable provision-state read model."""
 
@@ -193,17 +200,19 @@ def compile_provision_state_runtime(
         title=master.title,
         body=master.ctx.base_ir,
     )
-    timeline_breaks = attach_effective_dates(
-        timeline_breaks_from_findings(getattr(master, "findings", ()) or ()),
-        replay_meta.get("lineage") or (),
-        date_unknown_occupancy_by_lineage=False,
-    )
+    timeline_breaks = timeline_breaks_from_findings(master.findings or ())
     from lawvm.core.temporal_scheduler import materialize_temporal_write_windows
 
     scheduled = materialize_temporal_write_windows(
         master.timelines,
         lo_ops,
         timeline_breaks,
+        include_identity=spec_version == DRAFT_SPEC_VERSION,
+    )
+    unresolved_breaks = attach_effective_dates(
+        cast(tuple[TimelineBreak, ...], scheduled.unresolved_breaks),
+        replay_meta.get("lineage") or (),
+        occupancy_date_from_lineage=spec_version == SPEC_VERSION,
     )
     source_xml_provider = _source_xml_provider(
         statute_id=statute_id, timelines=scheduled.timelines,
@@ -216,10 +225,11 @@ def compile_provision_state_runtime(
         migration_events=tuple(master.migration_events or ()),
         absence_admission_context=absence_admission_context,
         base=base_ir,
-        timeline_breaks=cast(tuple[TimelineBreak, ...], scheduled.unresolved_breaks),
+        timeline_breaks=unresolved_breaks,
         temporal_schedule_deltas=scheduled.deltas,
         findings=tuple(getattr(master, "findings", ()) or ()),
         source_xml_provider=source_xml_provider,
+        spec_version=spec_version,
         committed_source_locator_provider=checked_replace_source_locator_provider(
             master.products, master.source_read_results,
         ),

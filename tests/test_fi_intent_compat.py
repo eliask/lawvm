@@ -831,7 +831,7 @@ def test_occupancy_policy_violation_emits_finding(source_work: str, expected_eff
     (timeline_break,) = attach_effective_dates(
         timeline_breaks_from_findings(findings),
         ({"statute_id": "2020/1", "effective_date": "2020-01-15"},),
-        date_unknown_occupancy_by_lineage=False,
+        occupancy_date_from_lineage=False,
     )
     assert timeline_break.effective == expected_effective
 

@@ -11,6 +11,9 @@ at SHA-256 `25da486512b1250902d32c93ee68f64caa326b040a8d996f355393bbcf034544`.
 The remaining 0.4 provisions apply. Adoption as an outward contract requires
 owner ratification. Readers choose the contract using the exact schema and
 version. Stored 0.4 results retain their original shape and hash rules.
+The public reader and the certificate command continue to emit 0.4.
+The experimental writer can be invoked with
+`provision_state_spec_version="0.5"` to produce a draft bundle.
 
 Each `timeline_integrity.breaks` entry and its `broken_at` witness carries
 `target_address` and `op_id`. A known address uses the core legal-address

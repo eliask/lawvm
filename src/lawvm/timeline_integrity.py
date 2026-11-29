@@ -278,17 +278,18 @@ def attach_effective_dates(
     breaks: Iterable[TimelineBreak],
     lineage_records: Iterable[Mapping[str, Any]],
     *,
-    date_unknown_occupancy_by_lineage: bool = True,
+    occupancy_date_from_lineage: bool = True,
 ) -> tuple[TimelineBreak, ...]:
-    """Fill each break's ``effective`` from replay lineage records."""
+    """Date lineage-owned breaks and preserve the historical occupancy projection."""
     effective_by_id = {
         str(record.get("statute_id") or ""): str(record.get("effective_date") or "")
         for record in lineage_records
     }
     return tuple(
         replace(item, effective=effective_by_id.get(item.amendment_id, ""))
-        if not item.effective and item.scope != "window" and (
-            date_unknown_occupancy_by_lineage or item.diagnostic_code != OCCUPANCY_VIOLATION_KIND
+        if item.scope != "window" and (
+            occupancy_date_from_lineage
+            if item.diagnostic_code == OCCUPANCY_VIOLATION_KIND else not item.effective
         )
         else item
         for item in breaks
