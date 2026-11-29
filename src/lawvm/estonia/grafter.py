@@ -3664,8 +3664,14 @@ _EE_INLINE_COMMENCEMENT_EXCEPTION_START_RE = compile_classifier_regex(
     classifier_id="estonia.grafter.inline_commencement_exception_start",
     enable_prefilter=False,
 )
+_EE_ACT_COMMENCEMENT_CUE_RE = compile_classifier_regex(
+    r"\b(?:Käesolev (?:seadus|määrus)|Määrus) jõustub\b",
+    re.IGNORECASE,
+    classifier_id="estonia.grafter.act_commencement_cue",
+    enable_prefilter=False,
+)
 _EE_COMMENCEMENT_ITEM_EXCEPTION_RE = compile_classifier_regex(
-    r" § ?[0-9][0-9¹²³⁴⁵⁶⁷⁸⁹⁰ ]{0,11} punkt(?:id|e|i)?\b",
+    r"§ ?[0-9][^;]{0,100}\bpunkt(?:id|e|i)?\b",
     re.IGNORECASE,
     classifier_id="estonia.grafter.commencement_item_exception",
     enable_prefilter=False,
@@ -3895,10 +3901,13 @@ def _extract_old_format_commencement_effects(
 
     item_exception = enabling_exception = False
     for group in (*published_groups, *legacy_groups):
-        if opener := _EE_INLINE_COMMENCEMENT_EXCEPTION_START_RE.search(group):
-            if structured:
-                item_exception |= _EE_COMMENCEMENT_ITEM_EXCEPTION_RE.match(group, pos=opener.end()) is not None
-            enabling_exception |= _EE_COMMENCEMENT_ENABLING_EXCEPTION_RE.search(group, pos=opener.end()) is not None
+        cue = _EE_ACT_COMMENCEMENT_CUE_RE.search(group)
+        if cue is None:
+            continue
+        for exceptions in group[cue.end():].casefold().split("välja arvatud")[1:]:
+            subject = exceptions.partition(", mis ")[0]
+            item_exception |= structured and _EE_COMMENCEMENT_ITEM_EXCEPTION_RE.search(subject) is not None
+            enabling_exception |= _EE_COMMENCEMENT_ENABLING_EXCEPTION_RE.search(exceptions) is not None
     if item_exception or enabling_exception:
         # Only the entire authored group can bind the exception. The legacy
         # projection detects candidates but may have deleted scope or conditions.

@@ -372,6 +372,8 @@ def test_published_inline_commencement_exception_dates_its_own_amendment_item() 
     assert original.count(old_tail) == 1
     old_subject = "§ 1 punkt 3, mis".encode()
     assert original.count(old_subject) == 1
+    old_boundary = b"25. jaanuaril, "
+    assert original.count(old_boundary) == 1
     for transferred, restriction in (
         (
             original.replace(old_tail, b"26. jaanuaril, kui minister on selle kinnitanud."),
@@ -391,6 +393,10 @@ def test_published_inline_commencement_exception_dates_its_own_amendment_item() 
             ),
             "26. jaanuaril.",
         ),
+        (original.replace(old_boundary, b"25. jaanuaril; "), "25. jaanuaril;"),
+        (original.replace(old_boundary, b"25. jaanuaril, kuid "), "kuid välja arvatud"),
+        (original.replace(old_subject, "üksnes § 1 punkt 3, mis".encode()), "üksnes"),
+        (original.replace(old_subject, "§ 1 lõike 3 punkt 3, mis".encode()), "§ 1 lõike 3 punkt 3"),
     ):
         conditional = parse_ee_amendment_ops(
             transferred, "ee/118012023001", target_title=title, ref_effective="2023-01-25",
