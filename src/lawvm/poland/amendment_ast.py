@@ -638,6 +638,8 @@ class PLSourceClause:
     # exclude the source heading from the target chain without re-scanning
     # raw prose for authority.
     source_heading: PLTargetRef | None = None
+    # Independently marked members inside one quotation, relative to `text`.
+    quoted_paragraph_spans: tuple[PLSourceSpan, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.source_work_id.strip():

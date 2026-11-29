@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.poland.archive_pilot import (
     PLArchivePilotDisposition,
     PLExtractionUnitDisposition,
@@ -149,7 +149,7 @@ def _patch_match(operation) -> str:
 
 
 @pytest.mark.parametrize("strict", [False, True])
-def test_withheld_leaves_do_not_become_deleting_ops(strict: bool) -> None:
+def test_unproved_leaves_stay_residual_when_word_insertion_is_admitted(strict: bool) -> None:
     report = compile_poland_archive_pilot(
         _pilot_archive(),
         source_work_id="DU/2011/676",
@@ -165,10 +165,10 @@ def test_withheld_leaves_do_not_become_deleting_ops(strict: bool) -> None:
     renumber = _leaf(report, _RENUMBER)
     inserted = _leaf(report, _INSERT)
     benign = _leaf(report, "Przepisy wprowadzające nie zmieniają ustawy.")
-    assert senatu.disposition is PLExtractionUnitDisposition.RESIDUAL
+    assert senatu.disposition is PLExtractionUnitDisposition.CLAUSE
     assert listed.disposition is PLExtractionUnitDisposition.RESIDUAL
     assert period.disposition is PLExtractionUnitDisposition.RESIDUAL
-    assert senatu.rule_id == listed.rule_id == period.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
+    assert listed.rule_id == period.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
     assert renumber.disposition is PLExtractionUnitDisposition.CLAUSE
     assert inserted.disposition is PLExtractionUnitDisposition.CLAUSE
     assert benign.disposition is PLExtractionUnitDisposition.BENIGN
@@ -177,10 +177,9 @@ def test_withheld_leaves_do_not_become_deleting_ops(strict: bool) -> None:
         for item in report.residuals
         if item.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
     ]
-    assert len(withheld) == 4
+    assert len(withheld) == 3
     assert all(item.blocking for item in withheld)
     snippets = {item.snippet for item in withheld}
-    assert _SENATU in snippets
     assert _LIST in snippets
     assert _PERIOD in snippets
     assert _RENAMED_POINT in snippets
@@ -188,19 +187,23 @@ def test_withheld_leaves_do_not_become_deleting_ops(strict: bool) -> None:
     operations = report.compilation.lowered.operations
     assert [operation.action for operation in operations] == [
         StructuralAction.INSERT,
+        StructuralAction.TEXT_PATCH,
         StructuralAction.RENUMBER,
     ]
-    assert operations[1].target.path[-1][1] == "2"
-    assert operations[1].destination is not None
-    assert operations[1].destination.path[-1][1] == "3"
-    assert all(_patch_match(operation) != "Senatu" for operation in operations)
+    assert operations[2].target.path[-1][1] == "2"
+    assert operations[2].destination is not None
+    assert operations[2].destination.path[-1][1] == "3"
+    assert _patch_match(operations[1]) == "Senatu"
+    assert operations[1].text_patch is not None
+    assert operations[1].text_patch.kind is TextPatchKindEnum.REPLACE
+    assert operations[1].text_patch.replacement == "Senatu i Sądu"
     assert all(
         "3. A." not in (operation.payload.text if operation.payload is not None else "")
         for operation in operations
     )
 
 
-def test_archived_bad_shapes_stay_residual_and_exact_renumber_is_a_clause() -> None:
+def test_archived_unsegmented_list_stays_residual_and_exact_insertion_is_a_clause() -> None:
     if not _ARCHIVE.is_file():
         pytest.skip("Poland archive unavailable")
     from farchive import Farchive
@@ -234,7 +237,7 @@ def test_archived_bad_shapes_stay_residual_and_exact_renumber_is_a_clause() -> N
     list_snippets = [
         item.snippet
         for item in listed.residuals
-        if item.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
+        if item.rule_id == "POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED"
         and item.blocking
         and "a) ust. 1 i 2 otrzymują brzmienie" in item.snippet
     ]
@@ -249,8 +252,7 @@ def test_archived_bad_shapes_stay_residual_and_exact_renumber_is_a_clause() -> N
         and "wstawia się" in unit.text
     ]
     assert len(insert_units) == 1
-    assert insert_units[0].disposition is PLExtractionUnitDisposition.RESIDUAL
-    assert insert_units[0].rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
+    assert insert_units[0].disposition is PLExtractionUnitDisposition.CLAUSE
     assert "mogą otrzymać" in insert_units[0].text[:400]
     renumber_units = [
         unit
@@ -259,6 +261,121 @@ def test_archived_bad_shapes_stay_residual_and_exact_renumber_is_a_clause() -> N
     ]
     assert len(renumber_units) == 1
     assert renumber_units[0].disposition is PLExtractionUnitDisposition.CLAUSE
+
+
+@pytest.mark.parametrize(
+    ("parent", "paired_text", "expected"),
+    [
+        ("w art. 2", "„3. A.” „4. B.”", ("3. A.", "4. B.")),
+        ("w art. 2", "„4. B.” „3. A.”", ("3. Stare A.", "4. Stare B.")),
+        ("w art. 2", "„3. A. 4. B.”", ("3. Stare A.", "4. Stare B.")),
+        ("w art. 1 i art. 2", "„3. A.” „4. B.”", ("3. Stare A.", "4. Stare B.")),
+    ],
+)
+def test_word_insertion_and_numbered_paragraphs_reach_strict_replay(
+    parent: str, paired_text: str, expected: tuple[str, str],
+) -> None:
+    archive = _pilot_archive()
+    source_html = "https://api.sejm.gov.pl/eli/acts/DU/2011/676/text.html"
+    target_base = "https://api.sejm.gov.pl/eli/acts/DU/2000/718"
+    clause = f"{parent} ust. 3 i 4 otrzymują brzmienie: {paired_text}"
+    archive.payloads[source_html] = archive.payloads[source_html].replace(_LIST.encode(), clause.encode())
+    target_structure = json.loads(archive.payloads[target_base + "/struct"])
+    target_structure[0]["children"][0]["children"] = [
+        {"id": f"arti_2-pass_{number}", "type": "pass", "name": str(number)}
+        for number in (3, 4)
+    ]
+    archive.payloads[target_base + "/struct"] = json.dumps(target_structure).encode()
+    archive.payloads[target_base + "/text.html"] = (
+        "<div id='arti_2'>Art. 2. Zadania Senatu wskazano niżej."
+        "<div id='arti_2-pass_3'>3. Stare A.</div>"
+        "<div id='arti_2-pass_4'>4. Stare B.</div></div>"
+    ).encode()
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    assert report.compilation is not None
+    first_article = report.compilation.replay.state.children[0]
+    assert "Senatu i Sądu" in first_article.text
+    assert tuple(section.text for section in first_article.children) == expected
+    assert any(
+        item.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
+        and item.blocking and item.snippet == clause
+        for item in report.residuals
+    ) == ("Stare" in expected[0])
+
+
+def test_archived_quote_owns_both_numbered_paragraph_replacements() -> None:
+    if not _ARCHIVE.is_file():
+        pytest.skip("Poland archive unavailable")
+    from farchive import Farchive
+
+    with Farchive(_ARCHIVE, readonly=True) as archive:
+        supported = compile_poland_archive_pilot(
+            archive, source_work_id="DU/1984/269", target_work_id="DU/1982/268", strict=True,
+        )
+        unnumbered = compile_poland_archive_pilot(
+            archive, source_work_id="DU/1927/298", target_work_id="DU/1921/491", strict=True,
+        )
+
+    assert supported.disposition is PLArchivePilotDisposition.COMPILED
+    assert supported.extraction is not None
+    assert supported.extraction.target_element_ids == ("arti_10",)
+    assert supported.replay_applied_count == supported.operation_count == 2
+    assert supported.compilation is not None
+    assert [str(step.operation.target) for step in supported.compilation.replay.steps] == [
+        "chapter:1/section:13/subsection:2", "chapter:1/section:13/subsection:3",
+    ]
+    article = next(node for node in supported.compilation.replay.state.children[0].children if node.label == "13")
+    expected = (
+        "2. Wydatki na zasiłki rodzinne są pokrywane z funduszu gminnego.",
+        "3. Rada Ministrów, w drodze rozporządzenia, określa zasady, tryb przyznawania i wysokość zasiłku rodzinnego",
+    )
+    assert tuple(node.label for node in article.children) == ("1", "2", "3")
+    assert article.children[0].text.startswith("1. Zasiłek rodzinny przysługuje ubezpieczonemu")
+    assert tuple(node.text for node in article.children[1:]) == expected
+    change, = supported.compilation.program.changes
+    assert tuple(member.source_text for member in change.members) == expected
+    for member in change.members:
+        assert member.source_span is not None
+        assert change.source_text[member.source_span.start:member.source_span.end] == member.source_text
+
+    assert unnumbered.operation_count == unnumbered.replay_applied_count == 0
+    assert unnumbered.extraction is not None
+    assert any(
+        unit.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
+        and "ust. 1 i 2 otrzymują brzmienie" in unit.text
+        for unit in unnumbered.extraction.units
+    )
+    assert any(
+        row.rule_id == "POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED" and row.blocking
+        and "ust. 1 i 2 otrzymują brzmienie" in row.snippet
+        for row in unnumbered.residuals
+    )
+
+
+def test_numbered_quote_with_nested_legal_units_stays_out_of_flat_replay() -> None:
+    archive = _pilot_archive()
+    source_html = "https://api.sejm.gov.pl/eli/acts/DU/2011/676/text.html"
+    clause = (
+        "<div class='unit-inner'>w art. 2 ust. 3 i 4 otrzymują brzmienie: "
+        "<div class='cite-box'><div class='qmark-opn'>„</div><div class='cite-body'>"
+        "<div class='unit unit_pass' data-id='pass_3'>3. Obejmuje: "
+        "<div class='unit unit_pint' data-id='pint_1'>1) treść punktu.</div></div>"
+        "<div class='unit unit_pass' data-id='pass_4'>4. Własna treść.</div>"
+        "</div><div class='qmark-cls'>”</div></div></div>"
+    )
+    archive.payloads[source_html] = archive.payloads[source_html].replace(_LIST.encode(), clause.encode())
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    assert report.compilation is not None
+    assert not any("otrzymują brzmienie" in operation.raw_text for operation in report.compilation.lowered.operations)
+    assert any(
+        item.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
+        and item.blocking and "1) treść punktu." in item.snippet
+        for item in report.residuals
+    )
 
 
 def test_archive_withheld_leaves_follow_their_target_and_keep_the_full_source_account() -> None:
@@ -414,7 +531,9 @@ def test_quoted_act_title_cannot_assign_a_withheld_instruction_to_that_act() -> 
     for suffix in ("/struct", "/text.html"):
         archive.payloads[base + second + suffix] = archive.payloads[base + first + suffix]
     locator = base + source + "/text.html"
-    quoted = _SENATU.replace("i Sądu", "ustawa o ubezpieczeniach społecznych")
+    quoted = _SENATU.replace(
+        "wyrazy „i Sądu”", "przecinek i wyrazy „ustawa o ubezpieczeniach społecznych”",
+    )
     archive.payloads[locator] = archive.payloads[locator].decode().replace(
         "Art. 1.", "Art. 1. W ustawie z dnia 1 stycznia 2000 r. o emeryturach powszechnych wprowadza się zmiany:",
     ).replace(_SENATU, quoted).encode()

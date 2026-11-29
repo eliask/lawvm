@@ -18,6 +18,7 @@ from lxml import etree, html
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.poland.amendment_ast import PLSourceSpan
 from lawvm.substrate.canonical_json import JsonValue
 
 POLAND_STRUCT_SOURCE_SCHEMA: Final[str] = "lawvm.poland.structural_source.v1"
@@ -78,6 +79,7 @@ class PLStructureNode:
     html_text: str
     children: tuple["PLStructureNode", ...]
     raw: Mapping[str, JsonValue]
+    quoted_paragraph_spans: tuple[PLSourceSpan, ...] = ()
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -223,7 +225,64 @@ def _optional_string(row: Mapping[str, JsonValue], key: str) -> str:
     return value
 
 
-def _html_text_by_id(html_bytes: bytes | None) -> tuple[dict[str, str], tuple[PLStructureFinding, ...], int]:
+@dataclass(frozen=True, slots=True)
+class _HtmlUnitText:
+    text: str
+    quoted_paragraph_spans: tuple[PLSourceSpan, ...] = ()
+
+
+def _element_text(element: etree._Element) -> str:
+    return _SPACE_RE.sub(" ", " ".join(str(value) for value in element.itertext())).strip()
+
+
+def _has_class(element: etree._Element, name: str) -> bool:
+    return name in element.get("class", "").split()
+
+
+def _quoted_paragraph_spans(element: etree._Element, text: str) -> tuple[PLSourceSpan, ...]:
+    """Locate two separately marked source paragraphs in the flattened unit text."""
+    containers = [child for child in element if _has_class(child, "unit-inner")]
+    if len(containers) != 1:
+        return ()
+    quotes = [child for child in containers[0] if _has_class(child, "cite-box")]
+    if len(quotes) != 1:
+        return ()
+    quote = list(quotes[0])
+    if len(quote) == 4 and _has_class(quote[3], "trailer"):
+        quote.pop()
+    if (
+        len(quote) != 3
+        or not _has_class(quote[0], "qmark-opn") or _element_text(quote[0]) != "„"
+        or not _has_class(quote[1], "cite-body") or len(quote[1]) != 2
+        or not _has_class(quote[2], "qmark-cls") or _element_text(quote[2]) != "”"
+    ):
+        return ()
+    paragraphs: list[str] = []
+    for member in quote[1]:
+        identifier = member.get("data-id", "")
+        label = identifier.removeprefix("pass_")
+        wording = _element_text(member)
+        if (
+            not _has_class(member, "unit_pass") or label == identifier
+            or not label.isascii() or not label.isdecimal()
+        ):
+            return ()
+        # The current payload builder cannot preserve independently addressed children.
+        if any(_has_class(child, "unit") for child in member.iterdescendants()):
+            return ()
+        if not wording.startswith((f"{label}. ", f"{label}) ")):
+            return ()
+        paragraphs.append(wording)
+    body = " ".join(paragraphs)
+    quoted = f"„ {body} ”"
+    if _element_text(quote[1]) != body or text.count(quoted) != 1:
+        return ()
+    start = text.index(quoted) + len("„ ")
+    end_first = start + len(paragraphs[0])
+    return (PLSourceSpan(start, end_first), PLSourceSpan(end_first + 1, end_first + 1 + len(paragraphs[1])))
+
+
+def _html_text_by_id(html_bytes: bytes | None) -> tuple[dict[str, _HtmlUnitText], tuple[PLStructureFinding, ...], int]:
     if html_bytes is None:
         return {}, (), 0
     try:
@@ -235,15 +294,13 @@ def _html_text_by_id(html_bytes: bytes | None) -> tuple[dict[str, str], tuple[PL
             reason=str(exc),
             snippet=html_bytes[:400].decode("utf-8", errors="replace"),
         ) from exc
-    values: dict[str, str] = {}
+    values: dict[str, _HtmlUnitText] = {}
     findings: list[PLStructureFinding] = []
     elements = cast(list[etree._Element], root.xpath("//*[@id]"))
     for element in elements:
         element_id = element.get("id")
         if not element_id:
             continue
-        text_parts: list[str] = [str(value) for value in element.itertext()]
-        text = _SPACE_RE.sub(" ", " ".join(text_parts)).strip()
         if element_id in values:
             findings.append(
                 PLStructureFinding(
@@ -255,8 +312,10 @@ def _html_text_by_id(html_bytes: bytes | None) -> tuple[dict[str, str], tuple[PL
                     snippet=element_id,
                 )
             )
+            values[element_id] = _HtmlUnitText(values[element_id].text)
             continue
-        values[element_id] = text
+        text = _element_text(element)
+        values[element_id] = _HtmlUnitText(text, _quoted_paragraph_spans(element, text))
     return values, tuple(findings), len(elements)
 
 
@@ -320,15 +379,17 @@ def parse_poland_structure_bytes(
                 snippet=str(children_value),
             )
         children = tuple(parse_node(child, path=f"{path}.children[{index}]") for index, child in enumerate(children_value))
+        source_html = html_values.get(element_id)
         return PLStructureNode(
             source_id=f"{publication_id}:struct:{element_id}",
             element_id=element_id,
             source_type=source_type,
             label=name if isinstance(name, str) else None,
             title=_optional_string(row, "title"),
-            html_text=html_values.get(element_id, ""),
+            html_text=source_html.text if source_html is not None else "",
             children=children,
             raw=row,
+            quoted_paragraph_spans=source_html.quoted_paragraph_spans if source_html is not None else (),
         )
 
     nodes = tuple(parse_node(item, path=f"$[{index}]") for index, item in enumerate(payload))

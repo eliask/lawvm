@@ -20,9 +20,11 @@ from pathlib import Path
 from typing import Protocol
 
 from lawvm.core.regex_safety import compile_classifier_regex
-from lawvm.poland.amendment_ast import PLSourceClause, PLTargetKind, PLTargetRef
+from lawvm.poland.amendment_ast import PLSourceClause, PLSourceSpan, PLTargetKind, PLTargetRef
 from lawvm.poland.amendment_parser import (
     PLDeclaredScopeParseError,
+    POLAND_PAIRED_PARAGRAPH_REPLACEMENT_RULE,
+    POLAND_TEXT_INSERT_AFTER_WORDS_RULE,
     poland_amendment_marker_start,
     parse_poland_amendment_clause,
     parse_poland_declared_scope,
@@ -51,14 +53,13 @@ from lawvm.poland.structural_source import (
 from lawvm.substrate.canonical_json import JsonValue
 
 POLAND_ARCHIVE_PILOT_SCHEMA = "lawvm.poland.archive_pilot.v1"
-# A marked leaf that is not the already-routed lexicon and not an exact
-# dotychczasowy renumber.  It stays on the extraction account and is not parsed.
+# A marked leaf outside the admitted constructions stays on the extraction account.
 POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED = (
     "POLAND.EXTRACTION.AMENDMENT_LEAF_UNADMITTED"
 )
 _DETAIL_BASE = "https://api.sejm.gov.pl/eli/acts/"
 # Leaves this lexicon already routes stay on that route.  The exported family
-# prefilter names the wider set; only the checked renumber below is added.
+# prefilter names the wider set; additional leaves need a typed reading.
 _AMENDMENT_MARKER_RE = compile_classifier_regex(
     r"(?:otrzymuje\s+brzmienie|dodaje\s+si[eę]|uchyla\s+si[eę]|"
     r"skre[sś]la\s+si[eę]|zast[eę]puje\s+si[eę])",
@@ -79,8 +80,7 @@ _RENUMBER_UNIT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="pl.archive_pilot.renumber_unit",
 )
-_TITLE_COMPARE_RE = re.compile(r"[^0-9a-ząćęłńóśźż]+", re.IGNORECASE)
-_YEAR_RE = re.compile(r"\b(?:19|20)[0-9]{2}\b")
+_TITLE_COMPARE_RE = re.compile(r"[^0-9a-ząćęłńóśźż§]+", re.IGNORECASE)
 _NAMED_ACT_DATE_RE = compile_classifier_regex(
     r"\bz\s+dnia\s+(?P<day>[0-3]?[0-9])\s+"
     r"(?P<month>stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|"
@@ -90,37 +90,43 @@ _NAMED_ACT_DATE_RE = compile_classifier_regex(
     classifier_id="pl.archive_pilot.named_act_date",
 )
 _PUBLICATION_MARKER_RE = compile_classifier_regex(
-    r"\bdz\s{0,3}u\b",
+    r"\bdz\.? ?u(?:st)?\.?(?!\w)(?: r(?:z)?\.? p\.?(?!\w))?+",
     re.IGNORECASE,
     classifier_id="pl.archive_pilot.publication_marker",
 )
-_PUBLICATION_ISSUE_RE = compile_classifier_regex(
-    r"\bnr\s{0,3}(?P<volume>[0-9]{1,4})\b",
-    re.IGNORECASE,
-    classifier_id="pl.archive_pilot.publication_issue",
+_ORIGINAL_PUBLICATION_RE = compile_classifier_regex(
+    r"(?:(?:z )?(?P<year>(?:19|20)[0-9]{2}) (?:r )?)?+"
+    r"(?:nr (?P<issue>[0-9]{1,4}) )?+poz (?P<position>[0-9]{1,6})\b",
+    classifier_id="pl.archive_pilot.original_journal_reference",
 )
-_PUBLICATION_RP_RE = compile_classifier_regex(
-    r"\bdz\s{0,3}u\s+r\s+p\b",
-    re.IGNORECASE,
-    classifier_id="pl.archive_pilot.publication_rp_series",
-)
-_PUBLICATION_HISTORY_RE = compile_classifier_regex(
-    r"\bi\s+z\s+(?:19|20)[0-9]{2}\s+r\b",
-    re.IGNORECASE,
-    classifier_id="pl.archive_pilot.publication_history",
-)
-_PUBLICATION_POSITION_RE = compile_classifier_regex(
-    r"\bpoz\.?\s{0,8}(?P<position>[0-9]{1,6})\b",
-    classifier_id="pl.archive_pilot.publication_position",
+_ACT_NOUN = (
+    r"(?:(?P<ustawa>ustaw(?:a|ie|y|ę|ą))|(?P<kodeks>kodeks(?:ie|u)?)|"
+    r"(?P<dekret>dekre(?:t|cie|tu))|(?P<rozporzadzenie>rozporządzeni(?:e|u|a))|"
+    r"(?P<ordynacja>ordynacj(?:a|i|ę))|(?P<prawo>praw(?:o|ie|a))|"
+    r"(?P<statut>statu(?:t|cie|tu))|(?P<regulamin>regulamin(?:ie|u)?)|"
+    r"(?P<instrument>instrument|instrumencie))"
 )
 _OPERATIVE_TARGET_INTRO_RE = compile_classifier_regex(
     r"\b(?:przepis\s+art\.?\s{0,3}[0-9]{1,3}|"
-    r"(?:w|do)\s+(?:art\.?\s{0,3}[0-9]{1,3}|"
-    r"ust\.?\s{0,3}[0-9]{1,3}|ustawie|ustawy|ustępie|"
-    r"kodeksie|kodeksu|dekrecie|dekretu|rozporządzeniu|"
-    r"rozporządzenia|instrumencie))\b",
+    r"(?:w|we|do)\s+(?:(?:art\.?|§)\s{0,3}[0-9]{1,3}|"
+    rf"ust\.?\s{{0,3}}[0-9]{{1,3}}|ustępie|postanowieniach|{_ACT_NOUN}))\b",
     re.IGNORECASE,
     classifier_id="pl.archive_pilot.operative_target_intro",
+)
+_OPERATIVE_ACT_NAME_RE = compile_classifier_regex(
+    rf"\b{_ACT_NOUN}\b",
+    re.IGNORECASE,
+    classifier_id="pl.archive_pilot.operative_act_name",
+)
+_DIRECT_NAMED_PROVISION_RE = compile_classifier_regex(
+    rf"(?<!\w)(?:art\.?|ust\.?|pkt|§) ?[0-9]{{1,4}}[a-z]? (?={_ACT_NOUN}\b)",
+    re.IGNORECASE,
+    classifier_id="pl.archive_pilot.direct_named_provision",
+)
+_ACT_TITLE_END_RE = compile_classifier_regex(
+    r"(?:^| )(?:w|we|po|do) (?:art|artykule|§|ust|ustępie|pkt|punkcie|lit)(?: |\Z)"
+    r"|(?:^| )(?:wyraz|wyrazy|wyrażenie|określenie|słowo|słowa|zwrot|zdanie|tekst)\Z",
+    classifier_id="pl.archive_pilot.act_title_end",
 )
 _INTRODUCES_CHANGES_RE = compile_classifier_regex(
     r"wprowadza\s+si[eę]", re.IGNORECASE,
@@ -146,18 +152,20 @@ class PLArchivePilotArchive(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class _PLTargetCitationMatch:
-    """One typed source witness linking a clause to a related act."""
+class _PLOriginalJournal:
+    year: int
+    position: int
+    issue: int | None
 
-    target_work_id: str
-    start: int
-    rule_id: str
-    source_text: str
-
-    def __post_init__(self) -> None:
-        if not self.target_work_id or self.start < 0 or not self.rule_id:
-            raise ValueError("Polish target-citation match identity is required")
-        object.__setattr__(self, "source_text", self.source_text[:400])
+    def matches(self, metadata: PolandActMetadata) -> bool:
+        # The archived Dziennik Ustaw series also carries historical citations
+        # printed as "Dz. U. R. P.", e.g. the original journal of DU/1951/38.
+        return (
+            metadata.act_id.publisher == "DU"
+            and metadata.act_id.year == self.year
+            and metadata.act_id.position == self.position
+            and (self.issue is None or metadata.volume == self.issue)
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,6 +229,7 @@ class PLAmendmentExtractionUnit:
     reason: str = ""
     scope: PLTargetRef | None = None
     source_heading: PLTargetRef | None = None
+    quoted_paragraph_spans: tuple[PLSourceSpan, ...] = ()
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -446,276 +455,135 @@ def _normalise_title_for_match(value: str) -> str:
     return " ".join(_TITLE_COMPARE_RE.sub(" ", value.casefold()).split())
 
 
-def _title_citation_signature(value: str) -> str:
-    """Use the stable date/title tail, not the inflected ``ustawa`` noun."""
-
-    normalised = _normalise_title_for_match(value)
-    marker = normalised.find("z dnia ")
-    return normalised[marker:] if marker >= 0 else normalised
+def _named_date_key(match: re.Match[str]) -> str:
+    return f"{int(match['day'])} {match['month'].casefold()} {match['year']}"
 
 
-def _publication_citation_matches(
-    text: str,
-    *,
-    target_work_id: str,
-) -> tuple[_PLTargetCitationMatch, ...]:
-    """Recognize an exact ``Dz. U. ... poz. N`` witness for one target.
+def _read_original_journal(
+    text: str, *, named_date: re.Match[str] | None,
+) -> _PLOriginalJournal | None:
+    coordinates = _ORIGINAL_PUBLICATION_RE.match(_normalise_title_for_match(text.replace("№", " Nr ")))
+    if coordinates is None:
+        return None
+    year = coordinates["year"] or (named_date["year"] if named_date is not None else None)
+    if year is None:
+        return None
+    issue = coordinates["issue"]
+    return _PLOriginalJournal(int(year), int(coordinates["position"]), int(issue) if issue else None)
 
-    Historical Polish acts often cite a related act by journal position rather
-    than repeating its title. The year is bound to the nearest preceding
-    position in the same ``Dz. U.`` occurrence; a year elsewhere in the
-    sentence cannot be paired with this position.
+
+def _act_prefix_agrees(printed: str, archived: str, *, inflected_statute: bool) -> bool:
+    if printed == archived:
+        return True
+    if not inflected_statute:
+        return False
+    # A printed locative adjective agrees with "w ustawie". ELI uses the
+    # nominative, e.g. "karnej skarbowej" and "karna skarbowa" in DU/1975/234.
+    nominative = (word[:-2] + "a" if word.endswith("ej") else word for word in printed.split())
+    return " ".join(nominative) == archived
+
+
+def _governing_citations(
+    text: str, targets: dict[str, PolandActMetadata],
+) -> set[str] | None:
+    """Bind the printed date, complete title and original journal in one operand.
+
+    None denotes a leaf with no act citation of its own. An empty result
+    denotes an explicit citation that did not establish one related act.
     """
-
-    parts = target_work_id.split("/")
-    if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
-        return ()
-    target_year = int(parts[1])
-    target_position = int(parts[2])
-    normalised = _normalise_title_for_match(text)
-    publication_starts = tuple(
-        match.start() for match in _PUBLICATION_MARKER_RE.finditer(normalised)
+    prefix = text[:poland_amendment_marker_start(text)]
+    introduces_changes = _INTRODUCES_CHANGES_RE.search(prefix)
+    if introduces_changes is not None:
+        prefix = prefix[:introduces_changes.start()]
+    quote_openers = [prefix.find(opener) for opener in ("„", '"', "«") if opener in prefix]
+    if quote_openers:
+        prefix = prefix[:min(quote_openers)]
+    prefix = _normalise_text(prefix)
+    introductions = (
+        match for pattern in (_DIRECT_NAMED_PROVISION_RE, _OPERATIVE_TARGET_INTRO_RE)
+        if (match := pattern.search(prefix)) is not None
     )
-    matches: list[_PLTargetCitationMatch] = []
-    for position_match in _PUBLICATION_POSITION_RE.finditer(normalised):
-        raw_position = position_match.group("position")
-        if raw_position is None or int(raw_position) != target_position:
+    intro = min(introductions, key=lambda match: match.start(), default=None)
+    if intro is None:
+        return set() if _NAMED_ACT_DATE_RE.search(prefix) and _OPERATIVE_ACT_NAME_RE.search(prefix) else None
+
+    publication = _PUBLICATION_MARKER_RE.search(prefix, intro.end())
+    operand_end = len(prefix)
+    publication_end = len(prefix)
+    if publication is not None:
+        operand_end = prefix.rfind("(", intro.end(), publication.start())
+        publication_end = prefix.find(")", publication.end())
+        if operand_end < 0 or publication_end < 0 or prefix[operand_end + 1:publication.start()].strip():
+            return set()
+        after_journal = prefix[publication_end + 1:]
+        if _OPERATIVE_ACT_NAME_RE.search(after_journal) or _PUBLICATION_MARKER_RE.search(after_journal):
+            return set()
+    name = prefix[intro.start():operand_end]
+    named_act = _OPERATIVE_ACT_NAME_RE.search(name)
+    named_date = _NAMED_ACT_DATE_RE.search(name, named_act.end() if named_act is not None else 0)
+    if named_act is not None and intro.start() + named_act.start() > intro.end():
+        if prefix[intro.end():intro.start() + named_act.start()].strip():
+            return set()
+    title = qualifier = ""
+    title_end = None
+    if named_date is not None or named_act is not None:
+        subject = named_date if named_date is not None else named_act
+        assert subject is not None
+        tail = _normalise_title_for_match(name[subject.end():])
+        title_end = _ACT_TITLE_END_RE.search(tail) if publication is None else None
+        title = tail[:title_end.start()].rstrip() if title_end is not None else tail
+        if named_date is not None and named_act is not None:
+            qualifier = _normalise_title_for_match(name[named_act.end():named_date.start()])
+
+    journal = None
+    if publication is not None:
+        if named_act is None and name.strip() != intro.group().strip():
+            return set()
+        journal = _read_original_journal(prefix[publication.end():publication_end], named_date=named_date)
+        if journal is None:
+            return set()
+    elif not title:
+        if named_date is not None or (quote_openers and named_act is not None and title_end is None):
+            return set()
+        return None
+
+    candidates: set[str] = set()
+    act_kind = named_act.lastgroup if named_act is not None else None
+    for target_work_id, metadata in targets.items():
+        if metadata.act_id.canonical != target_work_id:
             continue
-        publication_start = next(
-            (start for start in reversed(publication_starts) if start < position_match.start()),
-            None,
-        )
-        if publication_start is None:
+        if journal is not None and not journal.matches(metadata):
             continue
-        left = normalised[publication_start : position_match.start()]
-        years = tuple(_YEAR_RE.finditer(left))
-        if not years:
+        metadata_title = _normalise_title_for_match(metadata.title)
+        metadata_date = _NAMED_ACT_DATE_RE.search(metadata_title)
+        metadata_act = _OPERATIVE_ACT_NAME_RE.match(metadata_title)
+        target_subject = metadata_date or metadata_act
+        target_title = metadata_title[target_subject.end():].strip() if target_subject is not None else metadata_title
+        target_kind = metadata_act.lastgroup if metadata_act is not None else None
+        if act_kind == "kodeks" and journal is not None and target_title.startswith("kodeks "):
+            target_kind = "kodeks"
+            target_title = target_title.removeprefix("kodeks ")
+        if act_kind is not None and act_kind != target_kind:
             continue
-        year_match = years[-1]
-        if position_match.start() - (publication_start + year_match.end()) > 80:
+        if named_date is not None and (
+            metadata_date is None or _named_date_key(named_date) != _named_date_key(metadata_date)
+        ):
             continue
-        if int(year_match.group()) != target_year:
-            continue
-        matches.append(
-            _PLTargetCitationMatch(
-                target_work_id=target_work_id,
-                start=position_match.start(),
-                rule_id="POLAND.EXTRACTION.PUBLICATION_CITATION_TARGET",
-                source_text=normalised[publication_start : position_match.end()],
-            )
-        )
-    return tuple(matches)
-
-
-def _target_citation_matches(
-    text: str,
-    *,
-    target_work_id: str,
-    target_metadata: PolandActMetadata,
-) -> tuple[_PLTargetCitationMatch, ...]:
-    """Return title and publication witnesses for one related act."""
-
-    normalised = _normalise_title_for_match(text)
-    matches: list[_PLTargetCitationMatch] = []
-    title_signature = _title_citation_signature(target_metadata.title)
-    if title_signature:
-        start = normalised.find(title_signature)
-        if start >= 0:
-            matches.append(
-                _PLTargetCitationMatch(
-                    target_work_id=target_work_id,
-                    start=start,
-                    rule_id="POLAND.EXTRACTION.TITLE_CITATION_TARGET",
-                    source_text=normalised[start : start + len(title_signature)],
-                )
-            )
-    matches.extend(
-        _publication_citation_matches(
-            text,
-            target_work_id=target_work_id,
-        )
-    )
-    # The named act identifies the operand. Its later publication history may
-    # contain citations to amendment acts that are also metadata relations;
-    # those citations do not replace the named operand.
-    title_matches = tuple(
-        match for match in matches
-        if match.rule_id == "POLAND.EXTRACTION.TITLE_CITATION_TARGET"
-    )
-    if title_matches:
-        return (min(title_matches, key=lambda item: item.start),)
-    publication_matches = tuple(
-        match for match in matches
-        if match.rule_id == "POLAND.EXTRACTION.PUBLICATION_CITATION_TARGET"
-    )
-    return () if not publication_matches else (min(publication_matches, key=lambda item: item.start),)
-
-
-def _article_target_citation_matches(
-    text: str,
-    *,
-    target_metadata_by_id: dict[str, PolandActMetadata],
-) -> tuple[_PLTargetCitationMatch, ...]:
-    matches: list[_PLTargetCitationMatch] = []
-    for target_work_id, target_metadata in target_metadata_by_id.items():
-        matches.extend(
-            _target_citation_matches(
-                text,
-                target_work_id=target_work_id,
-                target_metadata=target_metadata,
-            )
-        )
-    return tuple(sorted(matches, key=lambda item: (item.start, item.target_work_id)))
-
-
-def _named_act_publication_targets(
-    text: str,
-    *,
-    targets: dict[str, PolandActMetadata],
-    operative_intros: tuple[re.Match[str], ...],
-) -> tuple[set[str], bool]:
-    """Bind the first original journal reference to its named act date.
-
-    Some Polish clauses name an act by its enactment date, then cite its
-    original journal issue and position without repeating the year. Later
-    ``i z YYYY r. Nr N, poz. M`` entries in the same parenthesis describe
-    amendment history; they do not become governing targets.
-    """
-
-    normalised = _normalise_title_for_match(text)
-    dates = tuple(
-        date
-        for date in _NAMED_ACT_DATE_RE.finditer(normalised)
-        if any(intro.start() <= date.start() for intro in operative_intros)
-    )
-    if not dates or not operative_intros:
-        return set(), False
-    if len(dates) != 1:
-        return set(), False
-    publication_starts = tuple(
-        match.start() for match in _PUBLICATION_MARKER_RE.finditer(normalised)
-    )
-    for date_match in dates:
-        publication_start = next(
-            (start for start in publication_starts if start > date_match.end()),
-            None,
-        )
-        if publication_start is None:
-            continue
-        next_publication_start = next(
-            (start for start in publication_starts if start > publication_start),
-            len(normalised),
-        )
-        history_match = _PUBLICATION_HISTORY_RE.search(
-            normalised,
-            publication_start,
-            next_publication_start,
-        )
-        citation_end = (
-            history_match.start()
-            if history_match is not None
-            else next_publication_start
-        )
-        issue_match = _PUBLICATION_ISSUE_RE.search(
-            normalised,
-            publication_start,
-            citation_end,
-        )
-        if issue_match is None:
-            return set(), True
-        position_match = _PUBLICATION_POSITION_RE.search(
-            normalised,
-            issue_match.end(),
-            citation_end,
-        )
-        if position_match is None:
-            return set(), True
-        if position_match.start() - issue_match.end() > 80:
-            continue
-
-        named_date = (
-            int(date_match.group("day")),
-            date_match.group("month").casefold(),
-            int(date_match.group("year")),
-        )
-        named_issue = int(issue_match.group("volume"))
-        named_position = int(position_match.group("position"))
-        publication_prefix = normalised[publication_start : issue_match.start()]
-        publication_years = tuple(_YEAR_RE.finditer(publication_prefix))
-        citation_year = (
-            int(publication_years[-1].group())
-            if publication_years
-            else named_date[2]
-        )
-        publication_series = (
-            "DURP"
-            if _PUBLICATION_RP_RE.search(publication_prefix) is not None
-            else "DU"
-        )
-        matching_targets: set[str] = set()
-        for target_work_id, metadata in targets.items():
-            parts = target_work_id.split("/")
-            if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
+        if qualifier:
+            if metadata_act is None or metadata_date is None:
                 continue
-            if (
-                parts[0] != publication_series
-                or int(parts[1]) != citation_year
-                or metadata.volume != named_issue
-                or int(parts[2]) != named_position
+            target_qualifier = metadata_title[metadata_act.end():metadata_date.start()].strip()
+            if not _act_prefix_agrees(
+                qualifier, target_qualifier, inflected_statute=act_kind == "ustawa" and journal is not None,
             ):
                 continue
-            title_date = _NAMED_ACT_DATE_RE.search(
-                _normalise_title_for_match(metadata.title)
-            )
-            if title_date is None:
+        if title:
+            if named_date is None and metadata_date is not None and journal is None:
                 continue
-            target_date = (
-                int(title_date.group("day")),
-                title_date.group("month").casefold(),
-                int(title_date.group("year")),
-            )
-            if target_date == named_date:
-                matching_targets.add(target_work_id)
-        return matching_targets, True
-    return set(), False
-
-
-def _governing_citations(text: str, targets: dict[str, PolandActMetadata]) -> set[str]:
-    """Bind an act title or publication citation inside the operative target operand."""
-    prefix = text[:poland_amendment_marker_start(text)]
-    intro = _INTRODUCES_CHANGES_RE.search(prefix)
-    if intro is not None:
-        prefix = prefix[:intro.start()]
-    for opening_quote in ("„", '"', "«"):
-        prefix = prefix.partition(opening_quote)[0]
-    normalised_prefix = _normalise_title_for_match(prefix)
-    target_intros = tuple(_OPERATIVE_TARGET_INTRO_RE.finditer(normalised_prefix))
-    if not target_intros:
-        return set()
-    matches = tuple(
-        row
-        for row in _article_target_citation_matches(prefix, target_metadata_by_id=targets)
-        if any(intro.start() <= row.start for intro in target_intros)
-    )
-    title_targets = {
-        row.target_work_id
-        for row in matches
-        if row.rule_id == "POLAND.EXTRACTION.TITLE_CITATION_TARGET"
-    }
-    if title_targets:
-        return title_targets
-    named_targets, named_publication_found = _named_act_publication_targets(
-        prefix,
-        targets=targets,
-        operative_intros=target_intros,
-    )
-    if named_publication_found:
-        return named_targets
-    return {
-        row.target_work_id
-        for row in matches
-        if row.rule_id == "POLAND.EXTRACTION.PUBLICATION_CITATION_TARGET"
-    }
+            if title != target_title:
+                continue
+        candidates.add(target_work_id)
+    return candidates
 
 
 def _relation_targets(metadata: PolandActMetadata) -> tuple[str, ...]:
@@ -933,26 +801,32 @@ def _official_pdf_evidence(
 
 
 def _leaf_related_targets(
-    document: PLStructureDocument, targets: dict[str, PolandActMetadata],
-) -> dict[str, set[str]]:
+    document: PLStructureDocument,
+    targets: dict[str, PolandActMetadata],
+    eligible_leaves: set[str],
+) -> dict[str, set[str] | None]:
     """Bind each leaf to its governing citation or its structural parent's chapeau."""
-    by_leaf: dict[str, set[str]] = {}
+    by_leaf: dict[str, set[str] | None] = {}
 
-    def visit(node: PLStructureNode, inherited: set[str]) -> None:
+    def visit(node: PLStructureNode, inherited: set[str] | None) -> None:
         if not node.children:
-            by_leaf[node.element_id] = _governing_citations(node.html_text, targets) or inherited
+            if node.element_id in eligible_leaves:
+                local = _governing_citations(node.html_text, targets)
+                by_leaf[node.element_id] = inherited if local is None else local
             return
         local = inherited
-        first_child = node.children[0].html_text
+        first_child = next((child.html_text for child in node.children if child.html_text), "")
         if first_child:
             prefix, found, _ = node.html_text.partition(first_child)
             if found:
-                local = _governing_citations(prefix, targets) or inherited
+                citation = _governing_citations(prefix, targets)
+                if citation is not None:
+                    local = citation
         for child in node.children:
             visit(child, local)
 
     for node in document.nodes:
-        visit(node, set())
+        visit(node, None)
     return by_leaf
 
 
@@ -1116,9 +990,25 @@ def extract_poland_amendment_clauses(
                 )
             )
             return
-        if _AMENDMENT_MARKER_RE.search(text) is not None or _exact_existing_unit_renumber(
+        marked = poland_amendment_marker_start(text) is not None
+        admitted = _AMENDMENT_MARKER_RE.search(text) is not None or _exact_existing_unit_renumber(
             text, source_work_id=source_work_id, scope=current_scope, source_heading=source_heading
-        ):
+        )
+        if marked and not admitted:
+            parsed = parse_poland_amendment_clause(
+                text,
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                scope=current_scope,
+                source_article=current_article,
+                source_heading=source_heading,
+                quoted_paragraph_spans=node.quoted_paragraph_spans,
+            )
+            admitted = parsed.instruction is not None and parsed.instruction.rule_id in {
+                POLAND_PAIRED_PARAGRAPH_REPLACEMENT_RULE,
+                POLAND_TEXT_INSERT_AFTER_WORDS_RULE,
+            }
+        if admitted:
             units.append(
                 PLAmendmentExtractionUnit(
                     source_id=node.source_id,
@@ -1128,13 +1018,14 @@ def extract_poland_amendment_clauses(
                     text=text,
                     disposition=PLExtractionUnitDisposition.CLAUSE,
                     rule_id="POLAND.EXTRACTION.AMENDMENT_LEAF",
-                    reason="bounded family prefilter routed the unit to the typed parser",
+                    reason="the amendment leaf is admitted to typed parsing",
                     scope=current_scope,
                     source_heading=source_heading,
+                    quoted_paragraph_spans=node.quoted_paragraph_spans,
                 )
             )
             return
-        if poland_amendment_marker_start(text) is not None:
+        if marked:
             units.append(
                 PLAmendmentExtractionUnit(
                     source_id=node.source_id,
@@ -1145,8 +1036,7 @@ def extract_poland_amendment_clauses(
                     disposition=PLExtractionUnitDisposition.RESIDUAL,
                     rule_id=POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED,
                     reason=(
-                        "marked amendment leaf is withheld from the parser; "
-                        "only the already-routed lexicon and an exact renumber are admitted"
+                        "the amendment marker remains outside the admitted source constructions"
                     ),
                     scope=current_scope,
                     source_heading=source_heading,
@@ -1202,6 +1092,7 @@ def _build_extraction_report(
             article_label=unit.article_label,
             scope=unit.scope,
             source_heading=unit.source_heading,
+            quoted_paragraph_spans=unit.quoted_paragraph_spans,
         )
         for unit in units
         if (
@@ -1281,7 +1172,7 @@ def _build_extraction_report(
         relation_target_ids=relation_targets,
         relation_target_confirmed=relation_confirmed,
         article_target_map=article_target_map,
-        target_scope_resolved=relation_confirmed and (len(relation_targets) == 1 or bool(selected_ids)),
+        target_scope_resolved=relation_confirmed and bool(selected_ids),
         units=units,
         clauses=clauses,
         residuals=tuple(residuals),
@@ -1368,27 +1259,34 @@ def extract_poland_amendment_clauses_from_archive(
         target_work_id=target_work_id,
     )
 
-    competing = len(relation_targets) > 1
-    by_leaf = _leaf_related_targets(document, target_detail_by_id) if competing else {}
-    for unit in extraction_units:
-        if (
-            unit.disposition is not PLExtractionUnitDisposition.CLAUSE
-            and unit.rule_id != POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
-        ):
-            continue
-        possible = by_leaf.get(unit.element_id, set()) if competing else set(relation_targets)
+    candidate_units = tuple(
+        unit for unit in extraction_units
+        if unit.disposition is PLExtractionUnitDisposition.CLAUSE
+        or unit.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED
+    )
+    by_leaf = _leaf_related_targets(
+        document, target_detail_by_id, {unit.element_id for unit in candidate_units},
+    )
+    single_related = set(relation_targets) if len(relation_targets) == 1 else set()
+    for unit in candidate_units:
+        cited = by_leaf[unit.element_id]
+        possible = single_related if cited is None else cited
         if len(possible) == 1:
             owner = next(iter(possible))
-            if competing:
+            if len(relation_targets) > 1:
                 article_target_pairs.add((unit.article_label, owner))
             if owner == target_work_id:
                 selected_element_ids.add(unit.element_id)
-        elif competing and (not possible or target_work_id in possible):
+        elif relation_targets and (not possible or target_work_id in possible):
             scope_residuals.append(
                 PLArchivePilotResidual(
                     source_work_id=source_work_id, target_work_id=target_work_id,
                     locator=structure_locator, rule_id="POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED",
-                    reason="amendment leaf lacks a unique governing related-act citation",
+                    reason=(
+                        "the governing date, title and original journal did not establish one related act"
+                        if cited is not None else
+                        "amendment leaf has no governing related-act citation among competing relations"
+                    ),
                     blocking=True, snippet=unit.text,
                 )
             )

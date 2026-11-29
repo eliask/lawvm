@@ -1,12 +1,13 @@
 import json
 
+import pytest
+
 from lawvm.core.temporal import TemporalEvent
 from lawvm.poland.eli_api import official_journal_landing_locator
 from lawvm.poland.identifiers import PLPublicationRef
 from lawvm.poland.archive_pilot import (
     PLArchivePilotDisposition,
     PLExtractionUnitDisposition,
-    _publication_citation_matches,
     compile_poland_archive_pilot,
     extract_poland_amendment_clauses,
     extract_poland_amendment_clauses_from_archive,
@@ -229,7 +230,7 @@ def _compound_target_archive() -> _Archive:
         "1. W art. 2 ustawy z dnia 1 stycznia 2019 r. o pierwszym celu "
         "otrzymuje brzmienie: „ 2. First. ”"
         "</div><div id='arti_1-pass_2'>"
-        "2. W art. 3 instrumencie drugim (Dz. U. z 2019 r. Nr 2, poz. 2) "
+        "2. W art. 3 instrumencie (Dz. U. z 2019 r. poz. 2) "
         "uchyla się wyrazy „old”."
         "</div></div>"
     ).encode()
@@ -441,22 +442,161 @@ def test_archive_pinned_resolves_compound_leaf_target_citations() -> None:
         assert compiled.compilation.replay.residuals == ()
 
 
-def test_publication_target_witness_requires_the_target_year() -> None:
-    assert _publication_citation_matches(
-        "Dz. U. z 2019 r. Nr 2, poz. 2",
-        target_work_id="DU/2019/2",
+@pytest.mark.parametrize("citation", ["z 2018 r. poz. 2", "z 2019 r. Nr 2, poz. 2"])
+def test_publication_witness_needs_its_stated_year_and_issue(citation: str) -> None:
+    archive = _compound_target_archive()
+    locator = "https://api.sejm.gov.pl/eli/acts/DU/2020/100/text.html"
+    archive.payloads[locator] = archive.payloads[locator].replace(
+        b"z 2019 r. poz. 2", citation.encode(),
     )
-    assert not _publication_citation_matches(
-        "Dz. U. z 2018 r. Nr 2, poz. 2",
-        target_work_id="DU/2019/2",
+    result = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2020/100", target_work_id="DU/2019/2", strict=True,
+    )
+    assert result.extraction is not None
+    assert not result.extraction.target_scope_resolved
+    assert result.operation_count == result.replay_applied_count == 0
+    assert any(
+        item.rule_id == "POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED"
+        and item.blocking and citation in item.snippet
+        for item in result.residuals
     )
 
 
-def test_publication_target_witness_binds_the_year_to_its_position_occurrence() -> None:
-    citation = "Dz. U. z 2019 r. poz. 7, z 2020 r. poz. 44"
+@pytest.mark.parametrize("singleton", [False, True])
+@pytest.mark.parametrize("with_parent", [False, True])
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "ustawy z dnia 2 lutego 2018 r. o trzecim celu (Dz. U. z 2018 r. Nr 8, poz. 900)",
+        "ustawy z dnia 1 stycznia 2019 r. o pierwszym celu (Dz. U. z 2018 r. Nr 8, poz. 900)",
+        "ustawy z dnia 1 stycznia 2019 r. o pierwszym celu dodatkowym o innych rzeczach",
+        "Ordynacji wyborczej",
+    ],
+)
+def test_unresolved_explicit_act_does_not_inherit_an_owner(
+    singleton: bool, with_parent: bool, reference: str,
+) -> None:
+    archive = _compound_target_archive()
+    source_base = "https://api.sejm.gov.pl/eli/acts/DU/2020/100"
+    if singleton:
+        archive.payloads[source_base] = _metadata("DU/2020/100", target_id="DU/2019/1")
+    parent = (
+        "W art. 2 ustawy z dnia 1 stycznia 2019 r. o pierwszym celu wprowadza się następujące zmiany:"
+        if with_parent else ""
+    )
+    archive.payloads[source_base + "/text.html"] = (
+        f"<div id='arti_1'>{parent}<div id='arti_1-pass_1'>"
+        f"1. W art. 2 {reference} otrzymuje brzmienie: „ 2. Zmiana sprzeczna. ”"
+        "</div><div id='arti_1-pass_2'>Inna treść.</div></div>"
+    ).encode()
+    result = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2020/100", target_work_id="DU/2019/1", strict=True,
+    )
+    assert result.extraction is not None
+    assert not result.extraction.target_element_ids
+    assert result.operation_count == result.replay_applied_count == 0
+    assert any(
+        item.rule_id == "POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED"
+        and item.blocking and reference in item.snippet
+        for item in result.residuals
+    )
 
-    assert _publication_citation_matches(citation, target_work_id="DU/2020/44")
-    assert not _publication_citation_matches(citation, target_work_id="DU/2019/44")
+
+def test_original_journal_does_not_override_a_contradictory_printed_title() -> None:
+    archive = _named_original_publication_archive()
+    locator = "https://api.sejm.gov.pl/eli/acts/DU/2020/100/text.html"
+    archive.payloads[locator] = archive.payloads[locator].replace(
+        b"1968 r. (", b"1968 r. o drogach (",
+    )
+    result = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2020/100", target_work_id="DU/1968/63", strict=True,
+    )
+    assert result.operation_count == result.replay_applied_count == 0
+    assert any(
+        item.rule_id == "POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED"
+        and item.blocking and "o drogach (Dz. U. Nr 12, poz. 63" in item.snippet
+        for item in result.residuals
+    )
+
+
+def test_first_missing_child_does_not_hide_an_explicit_parent_citation() -> None:
+    archive = _compound_target_archive()
+    source_base = "https://api.sejm.gov.pl/eli/acts/DU/2020/100"
+    archive.payloads[source_base] = _metadata("DU/2020/100", target_id="DU/2019/1")
+    archive.payloads[source_base + "/text.html"] = (
+        "<div id='arti_1'>W ustawie z dnia 2 lutego 2018 r. o trzecim celu "
+        "wprowadza się następujące zmiany:<div id='arti_1-pass_2'>"
+        "W art. 2 wyrazy „Existing” zastępuje się wyrazami „Obcy” .</div></div>"
+    ).encode()
+    result = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2020/100", target_work_id="DU/2019/1", strict=True,
+    )
+    assert result.operation_count == result.replay_applied_count == 0
+    assert any(
+        item.rule_id == "POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED"
+        and item.blocking and "Obcy" in item.snippet
+        for item in result.residuals
+    )
+
+
+@pytest.mark.parametrize(
+    ("printed_act", "compiled"),
+    [
+        ("rozporządzeniu Ministra Finansów", True),
+        ("rozporządzeniu Ministra Zdrowia", False),
+        ("ustawie", False),
+    ],
+)
+def test_named_act_kind_and_issuer_must_agree_with_the_original_journal(
+    printed_act: str, compiled: bool,
+) -> None:
+    archive = _named_original_publication_archive()
+    source = "https://api.sejm.gov.pl/eli/acts/DU/2020/100/text.html"
+    target = "https://api.sejm.gov.pl/eli/acts/DU/1968/63"
+    archive.payloads[source] = archive.payloads[source].replace(b"ustawie", printed_act.encode())
+    archive.payloads[source] = archive.payloads[source].replace(b"1968 r. (", b"1968 r. o bibliotekach (")
+    metadata = json.loads(archive.payloads[target])
+    metadata["title"] = "Rozporządzenie Ministra Finansów z dnia 9 kwietnia 1968 r. o bibliotekach"
+    archive.payloads[target] = json.dumps(metadata, ensure_ascii=False).encode()
+    result = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2020/100", target_work_id="DU/1968/63", strict=True,
+    )
+    assert result.operation_count == result.replay_applied_count == int(compiled)
+    assert any(
+        item.rule_id == "POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED"
+        and item.blocking and printed_act in item.snippet
+        for item in result.residuals
+    ) is not compiled
+
+
+@pytest.mark.parametrize(
+    "operand",
+    [
+        "Art. 2 ustawy z dnia 2 lutego 2018 r. o trzecim celu",
+        "W art. 2 zgodnie z przepisami (Dz. U. z 2019 r. poz. 1)",
+        "W art. 2 ustawy z dnia 1 stycznia 2019 r. o pierwszym celu "
+        "(Dz. U. z 2019 r. poz. 1) oraz ustawy z dnia 1 stycznia 2019 r. o trzecim celu",
+        "W art. 2 ustawy z dnia 1 stycznia 2019 r. o pierwszym celu "
+        "(Dz. U. z 2019 r. poz. 1) oraz (Dz. U. z 2018 r. poz. 900)",
+    ],
+)
+def test_direct_and_ancillary_act_references_do_not_take_singleton_fallback(operand: str) -> None:
+    archive = _compound_target_archive()
+    source_base = "https://api.sejm.gov.pl/eli/acts/DU/2020/100"
+    archive.payloads[source_base] = _metadata("DU/2020/100", target_id="DU/2019/1")
+    archive.payloads[source_base + "/text.html"] = (
+        f"<div id='arti_1'><div id='arti_1-pass_1'>{operand} otrzymuje brzmienie: „ 2. Obcy. ”"
+        "</div><div id='arti_1-pass_2'>Treść.</div></div>"
+    ).encode()
+    result = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2020/100", target_work_id="DU/2019/1", strict=True,
+    )
+    assert result.operation_count == result.replay_applied_count == 0
+    assert any(
+        item.rule_id == "POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED"
+        and item.blocking and operand in item.snippet
+        for item in result.residuals
+    )
 
 
 def test_named_act_date_and_original_issue_position_exclude_later_amender() -> None:

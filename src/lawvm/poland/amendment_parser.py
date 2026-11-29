@@ -33,6 +33,8 @@ from lawvm.poland.amendment_ast import (
 from lawvm.poland.drafting_rules import PLDraftingPolicy, PLDraftingPolicyId
 
 POLAND_AMENDMENT_PARSER_SCHEMA = "lawvm.poland.amendment_parser.v1"
+POLAND_PAIRED_PARAGRAPH_REPLACEMENT_RULE = "POLAND.AST.REPLACE_LIST_QUOTED_PARAGRAPHS"
+POLAND_TEXT_INSERT_AFTER_WORDS_RULE = "POLAND.AST.TEXT_INSERT_AFTER_EXACT_WORDS"
 
 # These patterns only answer "could this clause belong to a known family?".
 # Captures are validated by the typed scanners below before an instruction is
@@ -123,6 +125,21 @@ _INSERT_AFTER_WORDS_RE = compile_classifier_regex(
     r"(?![A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])[ ]{0,8}:?",
     re.IGNORECASE,
     classifier_id="pl.amendment_parser.insert_after_words",
+)
+_INSERT_AFTER_WORDS_VERB_RE = compile_classifier_regex(
+    r"(?:dodaje|wstawia)\s{1,8}si[eę]\b",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.insert_after_words_verb",
+)
+_PAIRED_PARAGRAPH_REPLACEMENT_RE = compile_classifier_regex(
+    r"\bust\.?\s{1,8}(?P<first>[1-9][0-9]{0,3})\s{1,8}i\s{1,8}"
+    r"(?P<second>[1-9][0-9]{0,3})\s{1,8}otrzymują\s{1,8}brzmienie\b",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.paired_paragraph_replacement",
+)
+_QUOTED_PARAGRAPH_LABEL_RE = compile_classifier_regex(
+    r"(?P<label>[1-9][0-9]{0,3})[.)]\s{1,8}",
+    classifier_id="pl.amendment_parser.quoted_paragraph_label",
 )
 _INSERT_AT_END_RE = compile_classifier_regex(
     # ``na końcu dodaje się wyrazy/zdanie ...`` and the witnessed inverse
@@ -945,6 +962,59 @@ def _scan_enumerated_payload_segments(
     return tuple(segments)
 
 
+def _quoted_paragraph_segment(body: str, source: PLSourceSpan) -> _EnumeratedPayloadSegment | None:
+    wording = body.strip()
+    label = _QUOTED_PARAGRAPH_LABEL_RE.match(wording)
+    if label is None or not wording[label.end():].strip():
+        return None
+    start = source.start + len(body) - len(body.lstrip())
+    return _EnumeratedPayloadSegment(
+        label=int(label["label"]), start=start, end=start + len(wording), source_text=wording,
+    )
+
+
+def _scan_quoted_paragraph_segments(
+    text: str, *, start: int, member_spans: tuple[PLSourceSpan, ...],
+) -> tuple[_EnumeratedPayloadSegment, ...]:
+    segments: list[_EnumeratedPayloadSegment] = []
+    if member_spans:
+        quoted = _outer_polish_quoted_payload(text, start=start)
+        if quoted is None or len(member_spans) != 2:
+            return ()
+        _, envelope = quoted
+        if text[start:envelope.start].strip() or text[envelope.end:].strip(" \t\r\n,;."):
+            return ()
+        cursor = envelope.start + 1
+        for member in member_spans:
+            if member.unit != "char" or not cursor <= member.start < member.end < envelope.end:
+                return ()
+            if text[cursor:member.start].strip():
+                return ()
+            segment = _quoted_paragraph_segment(text[member.start:member.end], member)
+            if segment is None:
+                return ()
+            segments.append(segment)
+            cursor = member.end
+        return tuple(segments) if not text[cursor:envelope.end - 1].strip() else ()
+
+    cursor = start
+    for _ in range(2):
+        while cursor < len(text) and (text[cursor].isspace() or (segments and text[cursor] in ",;")):
+            cursor += 1
+        if text[cursor:cursor + 1] != "„":
+            return ()
+        quoted = _outer_polish_quoted_payload(text, start=cursor)
+        if quoted is None:
+            return ()
+        body, envelope = quoted
+        segment = _quoted_paragraph_segment(body, PLSourceSpan(envelope.start + 1, envelope.end - 1))
+        if segment is None:
+            return ()
+        segments.append(segment)
+        cursor = envelope.end
+    return tuple(segments) if not text[cursor:].strip(" \t\r\n,;.") else ()
+
+
 def _build_enumerated_compound_result(
     *,
     clause: str,
@@ -959,15 +1029,14 @@ def _build_enumerated_compound_result(
     scope: PLTargetRef | None,
     rule_id: str,
     notes: tuple[str, ...] = (),
+    source_segments: tuple[_EnumeratedPayloadSegment, ...] | None = None,
 ) -> PLAmendmentParseResult:
     """Admit a complete ordered payload enumeration for one target group."""
 
     colon = clause.find(":", action_end)
-    segments = (
-        _scan_enumerated_payload_segments(clause, start=colon + 1)
-        if colon >= 0
-        else ()
-    )
+    segments = source_segments
+    if segments is None:
+        segments = _scan_enumerated_payload_segments(clause, start=colon + 1) if colon >= 0 else ()
     observed_labels = tuple(segment.label for segment in segments)
     if observed_labels != target_labels:
         return _residual(
@@ -1037,6 +1106,57 @@ def _target_list_connector_is_explicit(
     connector = text[start:end].lower().replace(",", " ").replace(";", " ")
     words = connector.split()
     return bool(words) and all(word in {"i", "oraz"} for word in words)
+
+
+def _try_parse_paired_paragraph_replacement(
+    *,
+    clause: str,
+    source_work_id: str,
+    target_work_id: str,
+    span: PLSourceSpan,
+    target_start: int,
+    action_start: int,
+    scope: PLTargetRef | None,
+    quoted_paragraph_spans: tuple[PLSourceSpan, ...],
+) -> PLAmendmentParseResult | None:
+    match = _PAIRED_PARAGRAPH_REPLACEMENT_RE.search(clause, target_start)
+    if match is None or not match.start() <= action_start < match.end():
+        return None
+    if any(quote in clause[:match.start()] for quote in ("„", '"')):
+        return None
+    parent_tokens = _scan_target_tokens(clause, start=target_start, end=match.start())
+    parent = _scoped_target(_target_ref_from_tokens(parent_tokens), scope)
+    first, second = int(match["first"]), int(match["second"])
+    if (
+        parent is None or parent.kind not in {PLTargetKind.ARTICLE, PLTargetKind.SECTION}
+        or len(parent_tokens) > 1
+        or first == second or not clause[match.end():].lstrip().startswith(":")
+    ):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.RANGE_REQUIRES_ENUMERATION",
+            reason="paired paragraph replacement requires one containing provision and two distinct numbered payloads",
+        )
+    colon = clause.index(":", match.end())
+    return _build_enumerated_compound_result(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_kind=PLTargetKind.PARAGRAPH,
+        target_labels=(first, second),
+        parent=parent,
+        marker_text="ust.",
+        action_end=match.end(),
+        scope=scope,
+        rule_id=POLAND_PAIRED_PARAGRAPH_REPLACEMENT_RULE,
+        source_segments=_scan_quoted_paragraph_segments(
+            clause, start=colon + 1, member_spans=quoted_paragraph_spans,
+        ),
+    )
 
 
 def _marker_text_for_kind(kind: PLTargetKind) -> str:
@@ -1952,7 +2072,7 @@ def _try_parse_insert_after_words(
 
     insertion_markers = tuple(
         match
-        for match in _INSERT_MARKER_RE.finditer(clause)
+        for match in _INSERT_AFTER_WORDS_VERB_RE.finditer(clause)
         if outside(match)
     )
     anchors = tuple(
@@ -1998,7 +2118,7 @@ def _try_parse_insert_after_words(
         _REN_NUMBER_RE,
     )
     if any(
-        outside(match)
+        outside(match) and match.span() != marker.span()
         for pattern in mixed_patterns
         for match in pattern.finditer(clause)
     ):
@@ -2055,7 +2175,7 @@ def _try_parse_insert_after_words(
         target_work_id=target_work_id,
         source_text=clause,
         source_span=span,
-        rule_id="POLAND.AST.TEXT_INSERT_AFTER_EXACT_WORDS",
+        rule_id=POLAND_TEXT_INSERT_AFTER_WORDS_RULE,
         scope_confidence=PLScopeConfidence(
             rung_id=(
                 "explicit_source_with_context" if scope is not None else "explicit_source"
@@ -3520,6 +3640,7 @@ def parse_poland_amendment_clause(
     scope: PLTargetRef | None = None,
     source_article: str = "",
     source_heading: PLTargetRef | None = None,
+    quoted_paragraph_spans: tuple[PLSourceSpan, ...] = (),
 ) -> PLAmendmentParseResult:
     """Parse one clause into one typed instruction or one residual.
 
@@ -3826,6 +3947,19 @@ def parse_poland_amendment_clause(
     )
     if same_level_replacement_list is not None:
         return same_level_replacement_list
+
+    paired_paragraph_replacement = _try_parse_paired_paragraph_replacement(
+        clause=clause,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        span=span,
+        target_start=target_start,
+        action_start=action_end,
+        scope=scope,
+        quoted_paragraph_spans=quoted_paragraph_spans,
+    )
+    if paired_paragraph_replacement is not None:
+        return paired_paragraph_replacement
 
     delete_words_prefix = _try_parse_delete_words_prefix(
         clause=clause,
@@ -4577,6 +4711,7 @@ def parse_poland_amendment_program(
             scope=clause.scope or declared_scope,
             source_article=clause.article_label or source_article,
             source_heading=clause.source_heading,
+            quoted_paragraph_spans=clause.quoted_paragraph_spans,
         )
         if result.instruction is not None:
             changes.append(result.instruction)
