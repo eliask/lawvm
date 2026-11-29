@@ -323,6 +323,42 @@ def test_chapter_and_section_overlap_withholds_before_rewriting_either_scope(mon
     assert any("7 luvun 16 b §" in f.detail["clause_text"] for f in refusals)
 
 
+@pytest.mark.parametrize("foreign", [False, True])
+def test_enacted_commencement_withholds_a_quoted_or_foreign_section(monkeypatch, foreign: bool) -> None:
+    store = get_corpus_store(readonly=True)
+    raw = store.read_source("2026/31")
+    assert raw is not None
+    root = etree.fromstring(raw)
+    content = root.find('./{*}act/{*}body/{*}hcontainer[@name="entryIntoForce"]/{*}content')
+    assert content is not None
+    prefix = f"{{{etree.QName(content).namespace}}}"
+    scope = "7 luvun 16 b § tulee voimaan 1 päivänä tammikuuta 2027."
+    if foreign:
+        etree.SubElement(content, prefix + "p").text = (
+            "Laki esimerkkilaista (275/2017) tulee voimaan 1 päivänä tammikuuta 2024."
+        )
+        etree.SubElement(content, prefix + "p").text = f"Sen {scope}"
+    else:
+        quote = etree.SubElement(content, prefix + "quotedStructure")
+        etree.SubElement(quote, prefix + "p").text = f"Lain {scope}"
+    replacement = etree.tostring(root)
+    original_read = type(store)._read_source_bytes
+
+    def read_varying_source(self, sid: str):
+        return replacement if sid == "2026/31" else original_read(self, sid)
+
+    monkeypatch.setattr(type(store), "_read_source_bytes", read_varying_source)
+    ctx, result, operations = _process_archived_amendment("1978/38", "2026/31", strict=True)
+    assert operations == []
+    assert result.temporal_events == ()
+    assert result.output.ir == ctx.base_ir
+    findings = [f for f in result.findings() if f.kind == "TIME.SCOPED_COMMENCEMENT_REFUSED"]
+    assert any(
+        f.blocking and f.detail["reason"] == "scoped_commencement_source_boundary_unproved"
+        and "7 luvun 16 b §" in f.detail["clause_text"] for f in findings
+    )
+
+
 def test_archived_2009_116_retains_all_dates_in_the_unbound_annex_clause() -> None:
     ctx, result, operations = _process_archived_amendment("2007/680", "2009/116", strict=True)
     assert result.output.ir == ctx.base_ir

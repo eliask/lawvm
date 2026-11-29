@@ -36,7 +36,7 @@ from lawvm.finland.fi_dates import (
     parse_fi_day_month_year,
 )
 from lawvm.finland.helpers import _norm_num_token, _parse_iso_date
-from lawvm.finland.johtolause.meta_parse import extract_meta_surface_clauses
+from lawvm.finland.johtolause.meta_parse import extract_meta_surface_clauses, recognize_commencement_cue
 from lawvm.finland.johtolause.surface_model import (
     MetaClauseScope,
     MetaClauseTemporalShape,
@@ -3928,9 +3928,9 @@ def _untagged_enacted_scoped_commencement_unit(
     # The final numbered provision carries a separate unnumbered paragraph
     # with the enactment's fixed date followed only by scoped date sentences.
     # Keep prose outside that closed construction in the undecided population.
-    if not remainder or _scoped_commencement_sentence_candidates(remainder) != tuple(
-        sentence.strip() for sentence in _COMMENCEMENT_SENTENCE_BOUNDARY_RE.split(remainder)
-    ):
+    if not remainder or tuple(
+        row.text for row in _scoped_commencement_sentence_candidates(remainder)
+    ) != tuple(sentence.strip() for sentence in _COMMENCEMENT_SENTENCE_BOUNDARY_RE.split(remainder)):
         return None
     locator = tree.getroottree().getelementpath(final[-1])
     return EnactedScopedCommencementUnit(
@@ -4023,27 +4023,37 @@ def _scoped_commencement_effective_overrides(
             if not _scoped_commencement_guard(text):
                 return ScopedCommencementOverrides()
             return ScopedCommencementOverrides(refusals=tuple(
-                ScopedCommencementRefusal("scoped_commencement_source_boundary_unproved", sentence[:400])
-                for sentence in _scoped_commencement_sentence_candidates(text, marked_only=True)
+                ScopedCommencementRefusal("scoped_commencement_source_boundary_unproved", row.text[:400])
+                for row in _scoped_commencement_sentence_candidates(text, marked_only=True)
             ))
         units = (source_unit,)
     clauses = (
-        (unit, sentence)
+        (unit, row)
         for unit in units
-        for sentence in _scoped_commencement_sentence_candidates(unit.text)
+        for row in _scoped_commencement_sentence_candidates(unit.text)
     )
     honoured: list[_HonouredScopedCommencement] = []
     refusals: list[ScopedCommencementRefusal] = []
-    for unit, sentence in clauses:
+    previous_bound_unit: EnactedScopedCommencementUnit | None = None
+    previous_bound_clause = ""
+    for unit, row in clauses:
+        sentence = row.text
         clause_text = sentence.removesuffix(".")[:400]
+        anaphoric = sentence.casefold().startswith("sen ")
+        unbound_anaphora = anaphoric and not (
+            row.follows_own_commencement_inline
+            or (unit is previous_bound_unit and row.previous_text == previous_bound_clause)
+            or _proves_own_commencement_antecedent(row.previous_text)
+        )
+        if unit.has_quoted_content or unbound_anaphora:
+            refusals.append(ScopedCommencementRefusal(
+                "scoped_commencement_source_boundary_unproved", clause_text,
+            ))
+            continue
         if "§" not in sentence:
             chapter_claim = _read_chapter_commencement_sentence(sentence)
             if chapter_claim is None:
                 refusals.append(ScopedCommencementRefusal("scoped_commencement_clause_unparsed", clause_text))
-            elif unit.has_quoted_content or sentence.casefold().startswith("sen "):
-                refusals.append(ScopedCommencementRefusal(
-                    "scoped_commencement_source_boundary_unproved", clause_text,
-                ))
             else:
                 chapters, effective = chapter_claim
                 honoured.append(_HonouredScopedCommencement(
@@ -4056,6 +4066,8 @@ def _scoped_commencement_effective_overrides(
                         source_locator=unit.source_locator,
                     ),
                 ))
+                previous_bound_unit = unit
+                previous_bound_clause = row.source_text
             continue
         # lawvm-regex: owning_parser — anchor at the complete sentence’s subject.
         match = _SCOPED_COMMENCEMENT_RE.match(sentence)
@@ -4069,6 +4081,11 @@ def _scoped_commencement_effective_overrides(
             continue
         subject = match.group(1).strip()
         tail = sentence[match.end():].removesuffix(".").strip()
+        if anaphoric and not tail and not _mentions_other_instrument(subject):
+            # Scope can remain unlowered even when its explicit, already
+            # bound subject still identifies the antecedent for the next cue.
+            previous_bound_unit = unit
+            previous_bound_clause = row.source_text
         if "kumoami" in subject.casefold() and not _has_marked_scoped_commencement_verb(sentence.casefold()):
             # The existing exact-address carrier does not distinguish a
             # repeal from another write to the same address.
@@ -4120,6 +4137,8 @@ def _scoped_commencement_effective_overrides(
                 exact_addresses=exact_row,
             )
         )
+        previous_bound_unit = unit
+        previous_bound_clause = row.source_text
 
     conflicts: dict[int, ScopedCommencementRefusalReason] = {}
     for (i, left), (j, right) in combinations(enumerate(honoured), 2):
@@ -4327,24 +4346,84 @@ def _following_scoped_commencement_sentence(text: str) -> str:
     return following if following.startswith(_OWN_SCOPED_COMMENCEMENT_PREFIXES) else text
 
 
+@dataclass(frozen=True, slots=True)
+class _ScopedCommencementSentence:
+    text: str
+    source_text: str
+    previous_text: str
+    follows_own_commencement_inline: bool
+
+
+def _proves_own_commencement_antecedent(sentence: str) -> bool:
+    """Identify an immediately preceding, explicitly self-referential commencement."""
+    cue = recognize_commencement_cue(sentence)
+    if cue is None or cue.scope is not MetaClauseScope.LAW_WIDE or cue.char_start != 0:
+        return False
+    # The date is not used here. Its closed surface shows that no competing
+    # instrument was introduced by the antecedent sentence.
+    clause = sentence.removesuffix(".")
+    # lawvm-regex: owning_parser validate one complete decree-set commencement.
+    if _DECREE_SET_COMMENCEMENT_RE.fullmatch(clause):
+        return True
+    # Older sources can put the essive marker before the date.
+    tail = clause[cue.char_end:].strip().casefold()
+    words = tail.split()
+    if len(words) == 4 and words[0] == "päivänä":
+        return parse_fi_day_month_year(words[1], words[2], words[3]) is not None
+    # lawvm-regex: owning_parser bind the dated, explicitly own-law commencement.
+    head = _EFFECTIVE_DATE_RE.match(clause)
+    if head is None or match_fi_date(head[0]) is None:
+        return False
+    suffix = clause[head.end():].strip().casefold()
+    if not suffix:
+        return True
+    for prefix in ("ja on voimassa ", "ja se on voimassa "):
+        if suffix.startswith(prefix):
+            expiry = suffix.removeprefix(prefix)
+            expiry_date = match_fi_date(expiry, forms={FiDateForm.ALLATIVE, FiDateForm.YEAR_END})
+            return expiry_date is not None and expiry_date.start == 0 and expiry_date.end == len(expiry)
+    # Coordinated application retains the same instrument in the explicit
+    # object "sitä". Leave complements that mention another instrument open.
+    application = suffix.removeprefix("ja sitä sovelletaan siitä ")
+    return application != suffix and "§" not in application and not _mentions_other_instrument(application)
+
+
+def _mentions_other_instrument(text: str) -> bool:
+    return _STATUTE_CITATION_RE.search(text) is not None or any(
+        word.strip("(),.;:[]").endswith((
+            "laki", "lain", "laissa", "lakiin", "laista", "lailla", "lakia",
+            "asetus", "asetuksen", "asetuksessa", "asetukseen", "asetuksesta", "asetuksella", "asetusta",
+            "päätös", "päätöksen", "päätöksessä", "päätökseen", "päätöksestä", "päätöksellä", "päätöstä",
+        ))
+        for word in text.casefold().split()
+    )
+
+
 def _scoped_commencement_sentence_candidates(
     text: str, *, marked_only: bool = False,
-) -> tuple[str, ...]:
-    """Inventory scoped commencement independently of the fixed-date parser."""
+) -> tuple[_ScopedCommencementSentence, ...]:
+    """Inventory scoped commencement with its physical sentence context."""
     if "§" not in text and (marked_only or _LABELED_COMMENCEMENT_UNIT_RE.search(text) is None):
         return ()
-    candidates: list[str] = []
+    candidates: list[_ScopedCommencementSentence] = []
+    previous = ""
     for sentence in _COMMENCEMENT_SENTENCE_BOUNDARY_RE.split(text):
         normalized = _WHITESPACE_RE.sub(" ", sentence).strip()
-        if "§" not in normalized and (marked_only or _LABELED_COMMENCEMENT_UNIT_RE.search(normalized) is None):
+        if not normalized:
             continue
-        if marked_only:
-            interested = _has_marked_scoped_commencement_verb(normalized.casefold())
-        else:
-            normalized = _following_scoped_commencement_sentence(normalized)
-            interested = _is_scoped_commencement_candidate(normalized)
-        if interested:
-            candidates.append(normalized)
+        if "§" in normalized or (not marked_only and _LABELED_COMMENCEMENT_UNIT_RE.search(normalized) is not None):
+            if marked_only:
+                scoped = normalized
+                interested = _has_marked_scoped_commencement_verb(normalized.casefold())
+            else:
+                scoped = _following_scoped_commencement_sentence(normalized)
+                interested = _is_scoped_commencement_candidate(scoped)
+            if interested:
+                candidates.append(_ScopedCommencementSentence(
+                    text=scoped, source_text=normalized, previous_text=previous,
+                    follows_own_commencement_inline=scoped != normalized,
+                ))
+        previous = normalized
     return tuple(candidates)
 
 

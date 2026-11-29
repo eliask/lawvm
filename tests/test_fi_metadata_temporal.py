@@ -1084,6 +1084,60 @@ def test_chapter_commencement_withholds_a_quoted_or_unbound_subject(clause: str)
     assert "2 luku tulee voimaan" in reading.refusals[0].clause_text
 
 
+@pytest.mark.parametrize("subject", [
+    "2 luku", "2 §", "2 §:n 1 momentti",
+])
+@pytest.mark.parametrize("context", ["quoted", "foreign", "same_act_then_foreign"])
+def test_scoped_commencement_requires_the_same_source_owner(subject: str, context: str) -> None:
+    foreign = "Laki esimerkkilaista (275/2017) tulee voimaan 1 päivänä tammikuuta 2024."
+    scope = f"{subject} tulee voimaan 1 päivänä tammikuuta 2025."
+    text = {
+        "quoted": f"<quotedStructure><p>Lain {scope}</p></quotedStructure>",
+        "foreign": f"{foreign}</p><p>Sen {scope}",
+        "same_act_then_foreign": (
+            "Tämä laki tulee voimaan 1 päivänä syyskuuta 2023.</p>"
+            f"<p>{foreign}</p><p>Sen {scope}"
+        ),
+    }[context]
+    reading = _scoped_commencement(text, "2026/31")
+    assert reading.chapters == reading.sections == reading.exact_addresses == ()
+    [refusal] = reading.refusals
+    assert refusal.reason_code == "scoped_commencement_source_boundary_unproved"
+    assert subject in refusal.clause_text
+
+
+@pytest.mark.parametrize("own", [
+    "Tämä laki tulee voimaan 1 päivänä syyskuuta 2023.",
+    "Tämä laki tulee voimaan asetuksella säädettävänä ajankohtana.",
+    "Tämä asetus tulee voimaan 13 päivänä toukokuuta 2011 ja se on voimassa 31 päivään joulukuuta 2011.",
+    "Tämä asetus tulee voimaan päivänä 1 elokuuta 2021.",
+    "Tämä laki tulee voimaan 1 päivänä huhtikuuta 2024 ja sitä sovelletaan "
+    "siitä ja myöhäisemmästä ajankohdasta myönnettävään tai tarkistettavaan tukeen.",
+])
+def test_anaphoric_scopes_can_follow_a_verified_own_commencement(own: str) -> None:
+    reading = _scoped_commencement(
+        f"{own}</p><p>Sen 2 luku tulee voimaan 1 päivänä tammikuuta 2025.</p>"
+        "<p>Sen 3 luvun 4 § tulee voimaan 1 päivänä tammikuuta 2026.",
+        "2026/31",
+    )
+    assert not reading.refusals
+    [chapter] = reading.chapters
+    [section] = reading.sections
+    assert chapter.chapter_labels == frozenset({"2"})
+    assert section.chapter_section_map() == {"3": {"4"}}
+
+
+def test_application_antecedent_with_a_named_other_act_is_ambiguous() -> None:
+    reading = _scoped_commencement(
+        "Tämä laki tulee voimaan 1 päivänä syyskuuta 2023 ja sitä sovelletaan siitä "
+        "myönnettyyn tuloverolain mukaiseen etuuteen."
+        " Sen 2 § tulee voimaan 1 päivänä tammikuuta 2025.",
+        "2026/31",
+    )
+    assert reading.sections == ()
+    assert reading.refusals[0].reason_code == "scoped_commencement_source_boundary_unproved"
+
+
 @pytest.mark.parametrize(("section", "year", "overlap"), [
     ("2 luvun 3 §", 2026, True),
     ("2 luvun 3 §", 2025, True),
