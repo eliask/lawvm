@@ -65,7 +65,6 @@ def _pilot_archive() -> _Archive:
     target_base = f"https://api.sejm.gov.pl/eli/acts/{target}"
     leaves = (
         ("arti_1-pint_1", _INSERT),
-        ("arti_1-pint_2", _RENUMBER),
         ("arti_1-pint_3", _SENATU),
         ("arti_1-pint_4", _LIST),
         ("arti_1-pint_5", _PERIOD),
@@ -86,14 +85,17 @@ def _pilot_archive() -> _Archive:
                     "children": [
                         {"id": element_id, "type": "pint", "name": str(index), "title": f"{index})"}
                         for index, (element_id, _text) in enumerate(leaves, start=1)
-                    ],
+                    ] + [{
+                        "id": "arti_1-pint_2", "type": "pint", "name": "2", "title": "2)",
+                        "children": [{"id": "arti_1-pint_2-lett_b", "type": "lett", "name": "b", "title": "b)"}],
+                    }],
                 }
             ],
         }
     ]
     html = "<div id='arti_1'>Art. 1." + "".join(
         f"<div id='{element_id}'>{text}</div>" for element_id, text in leaves
-    ) + "</div>"
+    ) + f"<div id='arti_1-pint_2'>2) w art. 6: <div id='arti_1-pint_2-lett_b'>{_RENUMBER}</div></div></div>"
     target_structure = [
         {
             "id": "part_1",
@@ -251,3 +253,28 @@ def test_archived_bad_shapes_stay_residual_and_exact_renumber_is_a_clause() -> N
     ]
     assert len(renumber_units) == 1
     assert renumber_units[0].disposition is PLExtractionUnitDisposition.CLAUSE
+
+
+def test_archive_withheld_leaves_follow_their_target_and_keep_the_full_source_account() -> None:
+    if not _ARCHIVE.is_file():
+        pytest.skip("Poland archive unavailable")
+    from farchive import Farchive
+
+    with Farchive(_ARCHIVE, readonly=True) as archive:
+        for target, expected in (("DU/1971/116", 0), ("DU/1961/160", 1), ("DU/1964/59", 3), ("DU/1964/296", 4)):
+            report = extract_poland_amendment_clauses_from_archive(
+                archive, source_work_id="DU/1975/234", target_work_id=target,
+            )
+            assert sum(u.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED for u in report.units) == 8
+            assert sum(r.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED for r in report.residuals) == expected
+        annex = extract_poland_amendment_clauses_from_archive(
+            archive, source_work_id="DU/2013/1326", target_work_id="DU/2003/2181",
+        )
+    cycle = [u for u in annex.units if u.element_id in {
+        "para_1-pint_1-lett_b", "para_1-pint_1-lett_c", "para_1-pint_1-lett_d",
+    }]
+    assert len(cycle) == 3
+    assert all(u.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED for u in cycle)
+    for leaf in cycle:
+        assert all(clause.text != leaf.text for clause in annex.clauses)
+        assert any(row.blocking and row.snippet == leaf.text for row in annex.residuals)

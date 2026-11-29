@@ -773,13 +773,20 @@ def _article_nodes(document: PLStructureDocument) -> tuple[PLStructureNode, ...]
     return tuple(nodes)
 
 
-def _exact_existing_unit_renumber(text: str, *, source_work_id: str) -> bool:
-    """Admit one dotychczasowy renumber whose labels match the parser's.
+def _exact_existing_unit_renumber(
+    text: str, *, source_work_id: str, scope: PLTargetRef | None, source_heading: PLTargetRef | None
+) -> bool:
+    """Admit a single unit renumber under a separately declared target parent.
 
     The destination label must be the source token, not a trailing period the
     parser would otherwise keep.  Any other ``oznacza się`` leaf stays residual.
     """
 
+    if scope is None or (
+        source_heading is not None and scope.parent is None
+        and (scope.kind, scope.label) == (source_heading.kind, source_heading.label)
+    ):
+        return False
     body = _RENUMBER_ENUM_RE.sub("", text, count=1)
     if body[-1:] in {";", ",", "."}:
         body = body[:-1]
@@ -805,10 +812,10 @@ def _exact_existing_unit_renumber(text: str, *, source_work_id: str) -> bool:
     destination = _RENUMBER_UNIT_RE.fullmatch(right)
     if source is None or destination is None or source[1].casefold() != destination[1].casefold():
         return False
-    for label in (source[2], destination[2]):
-        parts = label.split(".")
-        if len(parts) > 4 or not all(part and len(part) <= 4 for part in parts):
-            return False
+    # A dotted annex designation needs the annex/part address and can be one
+    # side of a joint permutation. A parent article alone cannot qualify it.
+    if any("." in label or len(label) > 4 for label in (source[2], destination[2])):
+        return False
     parsed = parse_poland_amendment_clause(
         text,
         source_work_id=source_work_id,
@@ -925,7 +932,7 @@ def extract_poland_amendment_clauses(
             )
             return
         if _AMENDMENT_MARKER_RE.search(text) is not None or _exact_existing_unit_renumber(
-            text, source_work_id=source_work_id
+            text, source_work_id=source_work_id, scope=current_scope, source_heading=source_heading
         ):
             units.append(
                 PLAmendmentExtractionUnit(
@@ -998,6 +1005,7 @@ def _build_extraction_report(
     selected_element_ids: tuple[str, ...] = (),
     article_target_map: tuple[tuple[str, str], ...] = (),
     scope_residuals: tuple[PLArchivePilotResidual, ...] = (),
+    target_metadata_by_id: dict[str, PolandActMetadata],
     extraction_units: tuple[PLAmendmentExtractionUnit, ...] | None = None,
 ) -> PLAmendmentExtractionReport:
     relation_targets = _relation_targets(metadata)
@@ -1040,6 +1048,33 @@ def _build_extraction_report(
     for unit in units:
         if unit.rule_id != POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED:
             continue
+        if len(relation_targets) > 1:
+            candidates = _article_target_citation_matches(
+                unit.text, target_metadata_by_id=target_metadata_by_id,
+            )
+            witness = _select_unique_scope_witness(unit.text, candidates)
+            if witness is not None:
+                if witness.target_work_id != target_work_id:
+                    continue
+            else:
+                possible = (
+                    {row.target_work_id for row in candidates}
+                    if candidates else
+                    {target for label, target in article_target_map if label == unit.article_label}
+                )
+                if possible and target_work_id not in possible:
+                    continue
+                if len(possible) != 1:
+                    residuals.append(
+                        PLArchivePilotResidual(
+                            source_work_id=source_work_id, target_work_id=target_work_id,
+                            locator=document.structure_locator,
+                            rule_id="POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED",
+                            reason="withheld amendment leaf lacks a unique related target",
+                            blocking=True, snippet=unit.text,
+                        )
+                    )
+                    continue
         residuals.append(
             PLArchivePilotResidual(
                 source_work_id=source_work_id,
@@ -1301,6 +1336,7 @@ def extract_poland_amendment_clauses_from_archive(
         selected_element_ids=tuple(sorted(selected_element_ids)),
         article_target_map=tuple(sorted(article_target_pairs)),
         scope_residuals=tuple(scope_residuals),
+        target_metadata_by_id=target_detail_by_id,
         extraction_units=extraction_units,
     )
 
