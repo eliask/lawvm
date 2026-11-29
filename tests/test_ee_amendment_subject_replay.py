@@ -30,6 +30,42 @@ def _archived_clause(
     return [op for op in ops if snippet in (op.raw_text or (op.source.raw_text if op.source else ""))]
 
 
+@pytest.mark.parametrize("table_only", [False, True])
+def test_archived_sentence_repeal_keeps_independently_named_whole_siblings(table_only: bool) -> None:
+    title = "Keskkonnasõbraliku majandamise toetus"
+    clause = "paragrahvi 19 lõike 2 teine lause, § 20 lõige 4"
+    ops = _archived_clause(
+        "104012018001", title, clause,
+        transfer=(clause, f"Ainult tabelis {clause}") if table_only else None,
+    )
+    pairs = (("19", "2"), ("20", "4"), ("21", "3"), ("22", "3"), ("23", "2"))
+    sections = tuple(
+        IRNode(kind=IRNodeKind.SECTION, label=section, children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label=subsection, text="Esimene lause. Teine lause."),
+        ))
+        for section, subsection in pairs
+    )
+    base = IRStatute(statute_id="ee/proov", title=title, body=IRNode(kind=IRNodeKind.BODY, children=sections))
+    findings = []
+    result = apply_ee_ops_conserved(base, ops, adjudications_out=findings)
+    first = resolve_required(result.statute.body, (("section", "19"), ("subsection", "2")))
+    assert first.text == "Esimene lause. Teine lause."
+    assert any(f.kind == "ee_replay_unparsed_operation_skipped" and f.blocking for f in findings)
+    if table_only:
+        assert result.statute.body == base.body
+        assert not result.applied_ops
+    else:
+        assert [(op.action, op.target.path) for op in result.applied_ops] == [
+            (StructuralAction.REPEAL, (("section", section), ("subsection", subsection)))
+            for section, subsection in pairs[1:]
+        ]
+        assert any(
+            op.action is StructuralAction.META and op.payload is not None
+            and op.payload.attrs.get("unconsumed_text") == "section:19/subsection:2 sentences (2,)"
+            for op in ops
+        )
+
+
 @pytest.mark.parametrize("sibling_order", ["published", "reversed", "limited_table"])
 @pytest.mark.skipif(not _DEFAULT_RT_DB.is_file(), reason="Riigi Teataja archive unavailable")
 def test_archived_dotted_siblings_keep_their_own_structural_subject(sibling_order: str) -> None:
