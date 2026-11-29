@@ -14,12 +14,24 @@ import pytest
 from typing import Any, cast
 
 from lawvm.corpus_store import resolve_farchive_path
-from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.effect_lifecycle import legal_address_wire
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    ProvisionTimeline,
+    ProvisionVersion,
+    ProvisionWriteOrigin,
+    ScopePredicate,
+)
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.temporal_scheduler import materialize_temporal_write_windows
+from lawvm.core.timeline import compile_timelines
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.finland.process_temporal_postprocessing import (
     _temporal_occupancy_reconciliation_findings,
 )
@@ -55,23 +67,34 @@ def _timeline() -> dict[LegalAddress, ProvisionTimeline]:
     return {address: ProvisionTimeline(address=address, versions=[version])}
 
 
-def _timeline_with_deferred_occupant() -> dict[LegalAddress, ProvisionTimeline]:
-    address = LegalAddress(path=(("chapter", "1"), ("section", "1")))
-    content = IRNode(kind=IRNodeKind.SECTION, label="1", text="Permanent provision duty.")
-    version = ProvisionVersion(
-        effective="2021-07-01",
-        enacted="2020-12-01",
-        content=content,
-        source=OperationSource(
-            statute_id="2020/901",
-            title="Permanent Amending Act",
-            enacted="2020-12-01",
-            effective="2021-07-01",
-            raw_text="Section 1 is inserted permanently.",
+def _version_from_operation(op: LegalOperation) -> ProvisionVersion:
+    assert op.source is not None and isinstance(op.payload, IRNode)
+    return ProvisionVersion(
+        effective=op.source.effective,
+        enacted=op.source.enacted,
+        expires=op.source.expires,
+        variant_kind="temporary" if op.source.expires else "permanent",
+        content=op.payload,
+        source=op.source,
+        operation_sequence=op.sequence,
+        applicability=op.applicability,
+        content_hash=irnode_content_hash(op.payload),
+        replay_origin=ProvisionWriteOrigin.from_operation(
+            op, op.target, resolved_effective=op.source.effective,
         ),
-        content_hash=irnode_content_hash(content),
     )
-    return {address: ProvisionTimeline(address=address, versions=[version])}
+
+
+def _timeline_with_deferred_occupant(
+    occupant: LegalOperation | None = None,
+) -> dict[LegalAddress, ProvisionTimeline]:
+    occupant = occupant or _permanent_occupant_op()
+    return {
+        occupant.target: ProvisionTimeline(
+            address=occupant.target,
+            versions=[_version_from_operation(occupant)],
+        ),
+    }
 
 
 def _temporary_window_op() -> LegalOperation:
@@ -97,7 +120,7 @@ def _temporary_window_op() -> LegalOperation:
 def _permanent_occupant_op(
     *,
     source_statute: str = "2020/901",
-    effective: str = "2021-01-01",
+    effective: str = "2021-07-01",
 ) -> LegalOperation:
     address = LegalAddress(path=(("chapter", "1"), ("section", "1")))
     content = IRNode(kind=IRNodeKind.SECTION, label="1", text="Permanent provision duty.")
@@ -127,17 +150,24 @@ def _disjoint_finding(
     occupant_effective: str = "2021-07-01",
     occupant_source_statute: str = "2020/901",
     reconciles: bool = False,
+    target_address: LegalAddress | None = None,
 ) -> Finding:
-    detail = {
+    if target_address is None:
+        path = (("section", target_label),)
+        if target_chapter:
+            path = (("chapter", target_chapter), *path)
+        target_address = LegalAddress(path=path)
+    detail: dict[str, JsonValue] = {
         "ctx_label": f"[{source_statute}] INSERT {target_label} §",
         "op_id": "op_0",
         "legacy_action": "INSERT",
-        "target_label": target_label,
-        "target_chapter": target_chapter,
+        "target_address": legal_address_wire(target_address),
         "incoming_effective": incoming_effective,
         "incoming_expires": incoming_expires,
         "occupant_effective": occupant_effective,
         "occupant_source_statute": occupant_source_statute,
+        "occupant_op_id": "op_perm",
+        "occupant_address": legal_address_wire(target_address),
         "rule_id": "temporally_disjoint_twin_insert",
     }
     if reconciles:
@@ -156,6 +186,7 @@ def _occupancy_violation_finding(
     *,
     target_label: str = "1",
     source_statute: str = "2020/900",
+    target_address: LegalAddress | None = None,
 ) -> Finding:
     return Finding(
         kind="APPLY.OCCUPANCY_POLICY_VIOLATION",
@@ -166,8 +197,9 @@ def _occupancy_violation_finding(
             "ctx_label": f"[{source_statute}] INSERT 1 luku {target_label} §",
             "op_id": "op_0",
             "legacy_action": "INSERT",
-            "target_label": target_label,
-            "target_chapter": "1",
+            "target_address": legal_address_wire(
+                target_address or LegalAddress(path=(("chapter", "1"), ("section", target_label)))
+            ),
             "current_occupancy": "substantive",
             "allowed_from": ("absent", "scaffold", "tombstone"),
             "primary_expected_from": ("absent",),
@@ -237,15 +269,24 @@ def test_attach_effective_dates_preserves_window_start() -> None:
     assert breaks[0].effective == "2021-01-01"
 
 
-def test_reconciled_window_finding_consumes_matching_occupancy_break() -> None:
+def test_only_the_installed_window_consumes_its_original_occupancy_break() -> None:
     breaks = timeline_breaks_from_findings(
         [
             _occupancy_violation_finding(),
             _disjoint_finding(target_chapter="1", reconciles=True),
         ]
     )
-    assert [item.scope for item in breaks] == ["window"]
-    assert breaks[0].diagnostic_code == WINDOW_UNMATERIALIZED_CODE
+    assert [item.scope for item in breaks] == ["address", "window"]
+    assert breaks[1].diagnostic_code == WINDOW_UNMATERIALIZED_CODE
+    refusal = materialize_temporal_write_windows(_timeline(), [], breaks)
+    assert refusal.unresolved_breaks == breaks
+    restored = materialize_temporal_write_windows(
+        _timeline_with_deferred_occupant(),
+        [_permanent_occupant_op(), _temporary_window_op()],
+        breaks,
+    )
+    assert restored.unresolved_breaks == ()
+    assert len(restored.deltas) == 1
 
 
 def test_post_temporal_reconciliation_emits_bounded_window_observation() -> None:
@@ -257,15 +298,16 @@ def test_post_temporal_reconciliation_emits_bounded_window_observation() -> None
     )
     assert len(notes) == 1
     assert notes[0].kind == "APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT"
-    assert notes[0].detail["target_label"] == "1"
+    assert notes[0].detail["target_address"] == findings[0].detail["target_address"]
     assert notes[0].detail["incoming_effective"] == "2021-01-01"
     assert notes[0].detail["incoming_expires"] == "2021-07-01"
     assert notes[0].detail["occupant_source_statute"] == "2020/901"
-    assert notes[0].detail["rule_id"] == "temporally_bounded_overlay_insert"
+    assert notes[0].detail["occupant_op_id"] == "op_perm"
+    assert notes[0].detail["rule_id"] == "temporally_disjoint_twin_insert"
     assert notes[0].detail["reconciles_finding"] == "APPLY.OCCUPANCY_POLICY_VIOLATION"
 
 
-@pytest.mark.parametrize("qualifier", ["ordinal", "root", "part", "subsection"])
+@pytest.mark.parametrize("qualifier", ["ordinal", "root", "part", "subsection", "case"])
 def test_prior_occupant_on_a_different_address_cannot_prove_a_window(qualifier: str) -> None:
     prior = _permanent_occupant_op()
     address = prior.target
@@ -275,8 +317,17 @@ def test_prior_occupant_on_a_different_address_cannot_prove_a_window(qualifier: 
         address = replace(address, root="supplements")
     elif qualifier == "part":
         address = LegalAddress(path=(("part", "I"), *address.path))
-    else:
+    elif qualifier == "subsection":
         address = LegalAddress(path=(*address.path, ("subsection", "1")))
+    else:
+        observed = _occupancy_violation_finding(target_label="1A")
+        lowercase = LegalAddress(path=(("chapter", "1"), ("section", "1a")))
+        assert _temporal_occupancy_reconciliation_findings(
+            [replace(prior, target=lowercase), replace(_temporary_window_op(), target=lowercase)],
+            [observed],
+            amendment_id="2020/900",
+        ) == ()
+        return
     qualified = replace(prior, target=address)
     assert _temporal_occupancy_reconciliation_findings(
         [qualified, _temporary_window_op()], [_occupancy_violation_finding()], amendment_id="2020/900",
@@ -297,7 +348,13 @@ def test_window_reconciles_only_the_observed_operation() -> None:
     notes = _temporal_occupancy_reconciliation_findings(
         ops, [observed, other], amendment_id="2020/900",
     )
-    assert [item.scope for item in timeline_breaks_from_findings([observed, other, *notes])] == ["address", "window"]
+    breaks = timeline_breaks_from_findings([observed, other, *notes])
+    assert [item.scope for item in breaks] == ["address", "address", "window"]
+    scheduled = materialize_temporal_write_windows(
+        _timeline_with_deferred_occupant(), ops, breaks,
+    )
+    assert len(scheduled.deltas) == 1
+    assert [item.op_id for item in scheduled.unresolved_breaks] == ["elsewhere"]
 
 
 @pytest.mark.parametrize("alteration", ["chapter", "operation", "missing_chapter"])
@@ -305,14 +362,17 @@ def test_wrong_window_owner_cannot_install_a_temporary_version(alteration: str) 
     observed = _disjoint_finding()
     detail = dict(observed.detail)
     if alteration == "missing_chapter":
-        del detail["target_chapter"]
+        del detail["target_address"]
+        detail["target_label"] = "1"
     elif alteration == "chapter":
-        detail["target_chapter"] = "2"
+        detail["target_address"] = legal_address_wire(
+            LegalAddress(path=(("chapter", "2"), ("section", "1")))
+        )
     else:
         detail["op_id"] = "elsewhere"
     breaks = timeline_breaks_from_findings([replace(observed, detail=detail)])
     result = materialize_temporal_write_windows(
-        _timeline_with_deferred_occupant(), [_temporary_window_op()], breaks,
+        _timeline_with_deferred_occupant(), [_permanent_occupant_op(), _temporary_window_op()], breaks,
     )
     assert result.deltas == ()
     assert result.unresolved_breaks == breaks
@@ -323,9 +383,13 @@ def test_other_or_missing_chapter_never_reconciles_from_display_text(chapter: st
     original = _occupancy_violation_finding()
     detail = dict(original.detail)
     if chapter is None:
-        del detail["target_chapter"]
+        del detail["target_address"]
+        detail["target_label"] = "1"
     else:
-        detail["target_chapter"] = chapter
+        path = (("section", "1"),)
+        if chapter:
+            path = (("chapter", chapter), *path)
+        detail["target_address"] = legal_address_wire(LegalAddress(path=path))
     finding = replace(original, detail=detail)
     notes = _temporal_occupancy_reconciliation_findings(
         [_permanent_occupant_op(), _temporary_window_op()], [finding], amendment_id="2020/900",
@@ -363,9 +427,29 @@ def test_in_window_query_on_target_address_is_blocked() -> None:
 
 
 def test_temporal_scheduler_materializes_proved_window() -> None:
+    base = IRStatute(
+        statute_id="2000/1",
+        title="Test statute",
+        body=IRNode(kind=IRNodeKind.BODY, children=(IRNode(kind=IRNodeKind.CHAPTER, label="1"),)),
+    )
+    occupant = replace(_permanent_occupant_op(), group_id="permanent")
+    commencement = TemporalEvent(
+        event_id="permanent:commence",
+        group_id="permanent",
+        kind="commence",
+        effective="2021-07-01",
+        activation_rule=ActivationRule(kind="fixed_date", effective_date="2021-07-01"),
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    issues = []
+    timelines = compile_timelines(
+        base, [occupant], base_date="2020-01-01",
+        temporal_events=(commencement,), issue_sink=issues,
+    )
+    assert issues == []
     scheduled = materialize_temporal_write_windows(
-        _timeline_with_deferred_occupant(),
-        [_temporary_window_op()],
+        timelines,
+        [occupant, _temporary_window_op()],
         [_window_break()],
     )
     assert scheduled.unresolved_breaks == ()
@@ -386,6 +470,9 @@ def test_temporal_scheduler_materializes_proved_window() -> None:
     assert "timeline_integrity" not in payload
     assert payload["temporal_schedule"]["scheduler"] == "temporal_write_interval_stage_1"
     assert payload["temporal_schedule"]["deltas"][0]["interval"]["source_work_id"] == "2020/900"
+    assert _scheduled_response(scheduled, "2020-12-31")["provision_status"] == "absent"
+    assert _scheduled_response(scheduled, "2021-06-30")["text"]["rendered"] == "Temporary provision duty."
+    assert _scheduled_response(scheduled, "2021-07-01")["text"]["rendered"] == "Permanent provision duty."
 
 
 @pytest.mark.parametrize("kind", ["unknown_source", "temporary_only", "finite_occupant", "two_permanent_occupants"])
@@ -402,7 +489,9 @@ def test_window_requires_an_identified_deferred_permanent_occupant(kind: str) ->
     else:
         rival = replace(timeline.versions[0], content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Other"))
         timelines[address] = replace(timeline, versions=[*timeline.versions, rival])
-    result = materialize_temporal_write_windows(timelines, [_temporary_window_op()], [window])
+    result = materialize_temporal_write_windows(
+        timelines, [_permanent_occupant_op(), _temporary_window_op()], [window],
+    )
     assert result.deltas == ()
     assert result.unresolved_breaks == (window,)
 
@@ -415,6 +504,191 @@ def test_temporal_scheduler_keeps_break_when_payload_is_missing() -> None:
     )
     assert scheduled.deltas == ()
     assert scheduled.unresolved_breaks == (_window_break(),)
+
+
+@pytest.mark.parametrize("mismatch", ["source", "enacted", "scope", "payload", "duplicate"])
+def test_existing_competing_temporary_version_preserves_original_break(mismatch: str) -> None:
+    occupant = _permanent_occupant_op()
+    incoming = _temporary_window_op()
+    timelines = _timeline_with_deferred_occupant(occupant)
+    current = timelines[incoming.target]
+    exact = _version_from_operation(incoming)
+    if mismatch == "source":
+        assert exact.source is not None
+        prior = (replace(exact, source=replace(exact.source, raw_text="Unbound witness.")),)
+    elif mismatch == "enacted":
+        prior = (replace(exact, enacted="2021-02-01"),)
+    elif mismatch == "scope":
+        prior = (replace(exact, applicability=[ScopePredicate("territory", frozenset({"islands"}))]),)
+    elif mismatch == "payload":
+        other = IRNode(kind=IRNodeKind.SECTION, label="1", text="Other temporary duty.")
+        prior = (replace(exact, content=other, content_hash=irnode_content_hash(other)),)
+    else:
+        prior = (exact, exact)
+    timelines[incoming.target] = replace(current, versions=(*current.versions, *prior))
+    breaks = timeline_breaks_from_findings(
+        [_occupancy_violation_finding(), _disjoint_finding(reconciles=True)],
+    )
+    scheduled = materialize_temporal_write_windows(timelines, (occupant, incoming), breaks)
+    assert scheduled.deltas == ()
+    assert scheduled.timelines == timelines
+    assert _scheduled_response(scheduled, "2021-03-15")["provision_status"] == "timeline_unverified"
+    # The unproved reclassification never consumes the original.
+    outside = _scheduled_response(scheduled, "2021-07-02")
+    assert outside["provision_status"] == "timeline_unverified"
+    assert outside["timeline_broken_at"]["diagnostic_code"] == "APPLY.OCCUPANCY_POLICY_VIOLATION"
+
+
+def _scheduled_response(scheduled, as_of: str) -> dict[str, Any]:
+    return build_provision_state_response(
+        timelines=scheduled.timelines,
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="chapter:1/section:1",
+        as_of=as_of,
+        timeline_breaks=cast(tuple[TimelineBreak, ...], scheduled.unresolved_breaks),
+        temporal_schedule_deltas=scheduled.deltas,
+    )
+
+
+def test_preinstalled_exact_window_verifies_once_and_retains_its_source() -> None:
+    occupant = _permanent_occupant_op()
+    incoming = _temporary_window_op()
+    timelines = _timeline_with_deferred_occupant(occupant)
+    current = timelines[incoming.target]
+    timelines[incoming.target] = replace(
+        current, versions=(_version_from_operation(incoming), *current.versions),
+    )
+    breaks = timeline_breaks_from_findings(
+        [_occupancy_violation_finding(), _disjoint_finding(reconciles=True)],
+    )
+    scheduled = materialize_temporal_write_windows(
+        timelines, (occupant, incoming), (*breaks, *breaks),
+    )
+    assert scheduled.timelines == timelines
+    assert scheduled.unresolved_breaks == ()
+    assert len(scheduled.deltas) == 1
+    inside = _scheduled_response(scheduled, "2021-03-15")
+    assert inside["provision_status"] == "selected"
+    assert inside["text"]["rendered"] == "Temporary provision duty."
+    assert inside["source"]["statute_id"] == "2020/900"
+    assert inside["temporal_schedule"]["deltas"][0]["interval"]["op_id"] == incoming.op_id
+    after = _scheduled_response(scheduled, "2021-07-01")
+    assert after["text"]["rendered"] == "Permanent provision duty."
+    assert "temporal_schedule" not in after
+
+
+@pytest.mark.parametrize(
+    ("member", "value"),
+    (
+        ("occupant_op_id", "wrong-prior-operation"),
+        ("occupant_source_statute", "2020/999"),
+        ("incoming_expires", "2021-01-01"),
+        ("incoming_expires", "2021-06-01"),
+        ("incoming_expires", "2021-02-30"),
+    ),
+)
+def test_unproved_reclassification_does_not_clear_post_window_reader(
+    member: str, value: str,
+) -> None:
+    original = _occupancy_violation_finding()
+    window = _disjoint_finding(reconciles=True)
+    window = replace(window, detail={**window.detail, member: value})
+    ops = [_permanent_occupant_op(), _temporary_window_op()]
+    findings = timeline_breaks_from_findings((original, window))
+    scheduled = materialize_temporal_write_windows(_timeline_with_deferred_occupant(), ops, findings)
+    payload = _scheduled_response(scheduled, "2021-07-02")
+    assert scheduled.deltas == ()
+    assert payload["provision_status"] == "timeline_unverified"
+    assert payload["version"] is None
+    assert payload["timeline_broken_at"]["diagnostic_code"] == "APPLY.OCCUPANCY_POLICY_VIOLATION"
+
+
+def test_competing_window_findings_refuse_without_installing_either() -> None:
+    original = _occupancy_violation_finding()
+    window = _disjoint_finding(reconciles=True)
+    rival = replace(window, detail={**window.detail, "op_id": "second_operation"})
+    ops = [_permanent_occupant_op(), _temporary_window_op()]
+    findings = timeline_breaks_from_findings((original, window, rival))
+    initial = _timeline_with_deferred_occupant()
+    for order in (findings, tuple(reversed(findings))):
+        scheduled = materialize_temporal_write_windows(initial, ops, order)
+        assert scheduled.deltas == ()
+        assert scheduled.timelines == initial
+        assert {item.op_id for item in scheduled.unresolved_breaks} == {"op_0", "second_operation"}
+
+
+def test_distinct_permanent_operation_disallows_a_false_window() -> None:
+    occupant = _permanent_occupant_op()
+    rival = _permanent_occupant_op(source_statute="2020/998")
+    rival = replace(rival, op_id="rival")
+    incoming = _temporary_window_op()
+    timelines = _timeline_with_deferred_occupant(occupant)
+    scheduled = materialize_temporal_write_windows(
+        timelines, [occupant, rival, incoming], (_window_break(),),
+    )
+    assert scheduled.timelines == timelines
+    assert scheduled.unresolved_breaks == (_window_break(),)
+    assert scheduled.deltas == ()
+
+
+@pytest.mark.parametrize("tag", ["root", "chapter", "part", "compartment", "ordinary", "ordinal"])
+def test_typed_break_leaves_distinct_live_address_selected(tag: str) -> None:
+    chapter, timeline = next(iter(_timeline().items()))
+    body = LegalAddress(path=(("section", "1"),))
+    if tag == "root":
+        broken = body
+        other = chapter
+    elif tag == "chapter":
+        broken = chapter
+        other = body
+    elif tag == "part":
+        broken = LegalAddress(path=(("part", "I"), *chapter.path))
+        other = chapter
+    elif tag == "compartment":
+        broken = replace(chapter, root="supplements")
+        other = chapter
+    elif tag == "ordinal":
+        broken = replace(chapter, ordinals=((1, 2),))
+        other = chapter
+    else:
+        broken = LegalAddress(path=(("chapter", "2"), ("section", "1")))
+        other = chapter
+    original = _occupancy_violation_finding(target_address=broken)
+    issue, = timeline_breaks_from_findings((original,))
+    assert issue.target_address == broken
+    payload = build_provision_state_response(
+        timelines={other: replace(timeline, address=other)},
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision=str(other),
+        as_of="2021-03-15",
+        timeline_breaks=(issue,),
+    )
+    assert payload["provision_status"] == "selected"
+    assert payload["text"]["rendered"] == "A provision duty."
+
+
+def test_opaque_legacy_section_does_not_acquire_a_root_scope() -> None:
+    legacy = _occupancy_violation_finding()
+    legacy = replace(
+        legacy,
+        detail={
+            **{k: v for k, v in legacy.detail.items() if k != "target_address"},
+            "target_label": "1",
+        },
+    )
+    issue, = timeline_breaks_from_findings((legacy,))
+    assert issue.target_address is None
+    payload = build_provision_state_response(
+        timelines=_timeline(),
+        statute_id="2000/1",
+        jurisdiction="fi",
+        provision="chapter:1/section:1",
+        as_of="2021-03-15",
+        timeline_breaks=(issue,),
+    )
+    assert payload["provision_status"] == "timeline_unverified"
 
 
 def test_window_blocks_start_day_and_last_in_force_day() -> None:

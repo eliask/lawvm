@@ -1,6 +1,7 @@
 """Path-resolution and occupancy-policy helpers for Finland apply flows."""
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
 from datetime import date
@@ -8,6 +9,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from lawvm.core import tree_ops as _tops
+from lawvm.core.effect_lifecycle import legal_address_wire
 from lawvm.core.tree_ops import Path, normalized_label_key
 from lawvm.core.ir import LegalAddress
 from lawvm.core.occupancy import (
@@ -30,6 +32,7 @@ from lawvm.core.resolver_binding import (
     binding_id_for,
 )
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.statute_tree_paths import rooted_tree_path_from_legal_address
 
 from lawvm.finland.op_provenance import RecognizerId, has_recognizer
 from lawvm.finland.ops import (
@@ -955,24 +958,15 @@ def _occupant_slot_identity(
     )
 
 
-def _occupant_installer_effective(
-    replay_history_ops,
+def _occupant_installer(
+    replay_history_ops: "Sequence[LegalOperation] | None",
     target_address: LegalAddress | None,
-) -> tuple[str, str, str] | None:
-    """Return (effective, source_statute, expires) of the latest prior slot write.
+) -> "LegalOperation | None":
+    """Return the latest prior installation in the same apply slot.
 
-    Scans the fold-order replay history for the most recent INSERT/REPLACE
-    LegalOperation whose target is the same exact slot. This is the typed
-    evidence for the staggered twin-law family: the document-order fold can
-    place a LATER-commencing occupant in the slot before an earlier-window
-    temporary insert is applied — or, in the serial temporary re-enactment
-    family, place an EARLIER already-expired temporary occupant in the slot
-    before a later-window re-insert is applied. ``expires`` (the kernel's
-    EXCLUSIVE cutoff, may be "") is returned so the disjoint-window check can
-    reason about the occupant's window END, not just its start. A later row
-    in another root, ordinal, or chapter is not this slot and cannot supply
-    the expiry. The returned expiry is the observed source value; an empty
-    string is the only checked non-expiry.
+    The fold can install a deferred twin before applying a temporary insert,
+    or retain an expired version before a later re-insert. Preserve the
+    installer itself so read-time scheduling can check the exact write.
     """
     if not replay_history_ops or target_address is None:
         return None
@@ -992,7 +986,7 @@ def _occupant_installer_effective(
         source = lo.source
         if source is None or not source.effective:
             return None
-        return source.effective, source.statute_id, source.expires or ""
+        return lo
     return None
 
 
@@ -1086,6 +1080,8 @@ class FiOccupancyPolicyEvaluation:
     occupant_effective: str = ""
     occupant_expires: str = ""
     occupant_statute: str = ""
+    occupant_op_id: str = ""
+    occupant_address: LegalAddress | None = None
     temporal_exception_kind: FiTemporalOccupancyExceptionKind | None = None
     base_frame_payload_kind: str = ""
     base_frame_substantive_child_kinds: tuple[str, ...] = ()
@@ -1139,9 +1135,15 @@ class FiOccupancyPolicyEvaluation:
             self.occupant_effective,
             self.occupant_expires,
             self.occupant_statute,
+            self.occupant_op_id,
         )
         if any(type(value) is not str or value != value.strip() for value in metadata):
             raise ValueError("occupancy evaluation metadata must be canonical text")
+        if self.occupant_address is not None and (
+            type(self.occupant_address) is not LegalAddress
+            or self.temporal_exception_kind is None
+        ):
+            raise ValueError("only a temporal exception may carry a typed occupant address")
         if self.disposition is FiOccupancyPolicyEvaluationDisposition.NOT_APPLICABLE:
             if self.observed is not None or self.rule_id != "target_outside_section_slot_model":
                 raise ValueError("not-applicable evaluation has an incoherent rule or occupancy")
@@ -1447,18 +1449,22 @@ def evaluate_fi_occupancy_policy(
         and current not in policy.allowed_from
     ):
         incoming = rop.resolved_op_source
-        occupant = _occupant_installer_effective(
+        installer = _occupant_installer(
             replay_history_ops, rop.resolved_target_address
         )
+        occupant = installer.source if installer is not None else None
         temporal_kind: FiTemporalOccupancyExceptionKind | None = None
         if incoming is not None and occupant is not None:
             temporal_kind = _temporal_exception_kind(
                 incoming.effective,
                 incoming.expires,
-                occupant[0],
-                occupant[2],
+                occupant.effective,
+                occupant.expires,
             )
-        if temporal_kind is not None and incoming is not None and occupant is not None:
+        if (
+            temporal_kind is not None and incoming is not None
+            and occupant is not None and installer is not None
+        ):
             rule_id = (
                 "temporally_bounded_overlay_insert"
                 if temporal_kind is FiTemporalOccupancyExceptionKind.BOUNDED_OVERLAY
@@ -1471,9 +1477,11 @@ def evaluate_fi_occupancy_policy(
                 evaluated_path,
                 incoming_effective=incoming.effective,
                 incoming_expires=incoming.expires,
-                occupant_effective=occupant[0],
-                occupant_expires=occupant[2],
-                occupant_statute=occupant[1],
+                occupant_effective=occupant.effective,
+                occupant_expires=occupant.expires,
+                occupant_statute=occupant.statute_id,
+                occupant_op_id=installer.op_id,
+                occupant_address=installer.target,
                 temporal_exception_kind=temporal_kind,
             )
         bounded_candidate = (
@@ -1503,6 +1511,20 @@ def evaluate_fi_occupancy_policy(
     )
 
 
+def _observed_section_address(
+    target: LegalAddress | None, path: Path | None,
+) -> LegalAddress | None:
+    if path is None:
+        return target
+    if target is not None:
+        if path == target.path or path == rooted_tree_path_from_legal_address(target):
+            return target
+        if target.root is not None or target.ordinals or target.special is not None:
+            # The plain landed path cannot transport qualifiers to a different slot.
+            return None
+    return LegalAddress(path=path)
+
+
 def _check_occupancy_policy(
     state: "ReplayState",
     rop: ResolvedOp,
@@ -1523,25 +1545,14 @@ def _check_occupancy_policy(
     )
     if evaluation.disposition is FiOccupancyPolicyEvaluationDisposition.NOT_APPLICABLE:
         return
-    target_path = evaluation.evaluated_path
-    if target_path is None and rop.resolved_target_address is not None:
-        target_path = rop.resolved_target_address.path
-    target_label = next(
-        (label for kind, label in reversed(target_path or ()) if kind == "section"),
-        rop.target_norm,
+    target_address = _observed_section_address(
+        rop.resolved_target_address, evaluation.evaluated_path,
     )
-    target_detail = {"target_label": target_label}
-    if target_path:
-        chapter = _chapter_from_section_path(target_path) or ""
-        target_detail["target_chapter"] = chapter
-        section_path = (("section", target_label),)
-        if chapter:
-            section_path = (("chapter", chapter), *section_path)
-        declared = rop.resolved_target_address
-        if target_path != section_path or (
-            declared is not None and (declared.ordinals or declared.root or declared.special)
-        ):
-            target_detail["unrepresented_section_scope"] = "full target exceeds chapter and section"
+    target_detail = (
+        {"target_address": legal_address_wire(target_address)}
+        if target_address is not None
+        else {"target_label": rop.target_norm}
+    )
     if evaluation.rule_id == "section_move_replace_destination_rebind":
         logger.debug(
             "  %s → occupancy evaluated at move-rider bound slot %s "
@@ -1595,6 +1606,8 @@ def _check_occupancy_policy(
                         "occupant_effective": evaluation.occupant_effective,
                         "occupant_expires": evaluation.occupant_expires,
                         "occupant_source_statute": evaluation.occupant_statute,
+                        "occupant_op_id": evaluation.occupant_op_id,
+                        "occupant_address": legal_address_wire(evaluation.occupant_address),
                         "rule_id": evaluation.rule_id,
                         "temporal_exception_kind": (
                             evaluation.temporal_exception_kind.value

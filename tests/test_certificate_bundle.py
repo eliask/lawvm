@@ -25,6 +25,7 @@ import pytest
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.api.domain import check_state_payload_status_relations
 from lawvm.core.certified_transition import certified_tree_transitions_from_receipt
+from lawvm.core.effect_lifecycle import legal_address_wire
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -1001,7 +1002,10 @@ def test_status_relation_accepts_each_honest_producer_shape(
     check_state_payload_status_relations(honest_status_payloads[status])
 
 
-def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity() -> None:
+@pytest.mark.parametrize("structured_target", (False, True))
+def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
+    structured_target: bool,
+) -> None:
     address = LegalAddress(path=(("chapter", "2"), ("section", "7")))
     timeline_break = TimelineBreak(
         amendment_id="2020/900",
@@ -1045,6 +1049,10 @@ def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
             "rule_id": "temporally_bounded_overlay_insert",
         },
     }
+    if structured_target:
+        del owner_finding["detail"]["target_label"]
+        del owner_finding["detail"]["target_chapter"]
+        owner_finding["detail"]["target_address"] = legal_address_wire(address)
 
     check_state_payload_status_relations(payload)
     # This is an inclusion-consistency relation only. A true result is never
@@ -1054,7 +1062,12 @@ def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
         finding_rows=[owner_finding],
         residual_rows=[],
     )
-    owner_finding["detail"]["target_chapter"] = "9"
+    if structured_target:
+        owner_finding["detail"]["target_address"] = legal_address_wire(
+            LegalAddress(path=(("chapter", "9"), ("section", "7")))
+        )
+    else:
+        owner_finding["detail"]["target_chapter"] = "9"
     assert not _projection_status_matches_bundle_ledger(
         payload,
         finding_rows=[owner_finding],

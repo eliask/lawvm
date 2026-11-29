@@ -82,6 +82,8 @@ import time
 from collections import Counter, defaultdict
 from typing import Any
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.timeline_addresses import legal_address_identity_token
+from lawvm.timeline_integrity import occupancy_address_from_detail, occupancy_display_labels
 
 # ---------------------------------------------------------------------------
 # Signal taxonomy
@@ -479,8 +481,14 @@ def _occupancy_rows_from_findings(
         legacy_action = str(detail.get("legacy_action", ""))
         current = str(detail.get("current_occupancy", ""))
         allowed = sorted(str(c) for c in (detail.get("allowed_from") or []))
-        target_label = str(detail.get("target_label", ""))
-        scope = _occupancy_scope(str(detail.get("target_chapter") or ""), target_label)
+        target = occupancy_address_from_detail(detail)
+        target_label, chapter = occupancy_display_labels(detail, target)
+        scope = _occupancy_scope(chapter, target_label)
+        if target is not None and (
+            target.root is not None or target.ordinals
+            or any(kind not in {"section", "chapter"} for kind, _ in target.path)
+        ):
+            scope = legal_address_identity_token(target)
         rows.append({
             "statute_id": statute_id,
             "amendment_id": str(finding.source_statute or amendment_id),

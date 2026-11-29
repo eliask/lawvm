@@ -62,6 +62,7 @@ from lawvm.substrate.transition_graph_replay import (
 from lawvm.substrate.canonical_json import (
     canonical_json_bytes as _substrate_canonical_json_bytes,
 )
+from lawvm.timeline_integrity import occupancy_address_from_detail, occupancy_display_labels
 
 if TYPE_CHECKING:
     from lawvm.finland.apply_replay_authorization import ApplyOutcomeConsistency
@@ -3781,6 +3782,9 @@ def _timeline_break_matches_finding(
     if break_code == _TIMELINE_WINDOW_UNMATERIALIZED_CODE:
         if finding_code != _TIMELINE_DISJOINT_INSERT_CODE:
             return False
+        target_section, target_chapter = occupancy_display_labels(
+            detail_map, occupancy_address_from_detail(detail_map),
+        )
         expected_window = {
             "start": str(detail_map.get("incoming_effective") or ""),
             "end": str(detail_map.get("incoming_expires") or ""),
@@ -3797,8 +3801,8 @@ def _timeline_break_matches_finding(
             "diagnostic_code": _TIMELINE_WINDOW_UNMATERIALIZED_CODE,
             "scope": "window",
             "target_unit_kind": "section",
-            "target_section": str(detail_map.get("target_label") or ""),
-            "target_chapter": str(detail_map.get("target_chapter") or ""),
+            "target_section": target_section,
+            "target_chapter": target_chapter,
             "effective": expected_window["start"],
             "reason": expected_window["rule_id"],
             "window": expected_window,
@@ -3808,15 +3812,16 @@ def _timeline_break_matches_finding(
     if break_code == _TIMELINE_OCCUPANCY_VIOLATION_CODE:
         if detail_map.get("allowed_non_primary"):
             return False
-        target_section = str(detail_map.get("target_label") or "")
+        target_section, target_chapter = occupancy_display_labels(
+            detail_map, occupancy_address_from_detail(detail_map),
+        )
         return all(
             (
                 timeline_break.get("scope")
                 == ("address" if target_section else "statute"),
                 timeline_break.get("target_unit_kind") == "section",
                 timeline_break.get("target_section") == target_section,
-                timeline_break.get("target_chapter")
-                == str(detail_map.get("target_chapter") or ""),
+                timeline_break.get("target_chapter") == target_chapter,
                 timeline_break.get("reason")
                 == str(detail_map.get("current_occupancy") or ""),
             )

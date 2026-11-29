@@ -1970,7 +1970,7 @@ def test_timeline_break_classifier_targetless_occupancy_violation_is_statute_sco
     assert breaks[0].target_section == ""
 
 
-def test_timeline_break_classifier_occupancy_extracts_chapter_from_context_label() -> None:
+def test_legacy_occupancy_context_label_cannot_supply_a_chapter() -> None:
     base = _occupancy_finding()
     finding = Finding(
         kind=base.kind,
@@ -1985,7 +1985,8 @@ def test_timeline_break_classifier_occupancy_extracts_chapter_from_context_label
 
     assert len(breaks) == 1
     assert breaks[0].scope == "address"
-    assert breaks[0].target_chapter == "11"
+    assert breaks[0].target_chapter == ""
+    assert breaks[0].target_address is None
     assert breaks[0].target_section == "29e"
 
 
