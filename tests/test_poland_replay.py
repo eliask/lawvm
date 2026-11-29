@@ -1,9 +1,11 @@
 """Shared apply-seam replay gates for the Poland frontend."""
 
+import pytest
+
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.poland.amendatory import PLLoweringContext, lower_poland_instruction
-from lawvm.poland.amendment_parser import parse_poland_amendment_clause
+from lawvm.poland.amendment_parser import PLAmendmentParseError, parse_poland_amendment_clause
 from lawvm.poland.replay import replay_poland_operations
 from lawvm.poland.dry_run import PLDryRunDisposition, dry_run_poland_operations
 from lawvm.poland.pipeline import compile_poland_program
@@ -450,6 +452,59 @@ def test_pipeline_preserves_parse_lower_dry_run_and_replay_accounts() -> None:
     assert result.dry_run.would_apply_count == 1
     assert result.replay.state.children[0].text == "Art. 5. pipeline"
     assert result.replay_authorized is False
+
+
+@pytest.mark.parametrize(
+    ("text", "rule_id"),
+    [
+        ("Nie uchyla się art. 5.", "POLAND.AST.NEGATED_AMENDMENT_MARKER"),
+        ("W art. 5 nie dodaje się wyrazu „nowy”.", "POLAND.AST.NEGATED_AMENDMENT_MARKER"),
+        ("uchyla się art. 5 ust. 1.", "POLAND.AST.REPEAL_TARGET_LIST_UNADMITTED"),
+        (
+            "W art. 5 ustawy z dnia 1 stycznia 2000 r. o „innym celu” skreśla się wyraz „old”.",
+            "POLAND.AST.GOVERNING_ACT_UNPROVED",
+        ),
+        (
+            "W art. 5 „Nagłówek” otrzymuje brzmienie: „Art. 5. nowe”.",
+            "POLAND.AST.NAMED_PROVISION_SELECTOR_UNADMITTED",
+        ),
+    ],
+)
+def test_public_program_protects_article_from_unproved_amendment(text: str, rule_id: str) -> None:
+    before = _body()
+    result = compile_poland_program(
+        before, [PLSourceClause("DU/2025/28", "DU/2000/2", text)],
+        source_work_id="DU/2025/28", target_work_id="DU/2000/2", strict=True,
+    )
+
+    assert result.replay.state is before
+    assert result.replay.steps == ()
+    (residual,) = result.program.residuals
+    assert residual.rule_id == rule_id
+    assert residual.source_text == text
+
+
+def test_public_program_rejects_clause_from_another_target_work() -> None:
+    before = _body()
+    with pytest.raises(PLAmendmentParseError, match="target_work_id does not match"):
+        compile_poland_program(
+            before, [PLSourceClause("DU/2025/28", "DU/2000/5", "uchyla się art. 5.")],
+            source_work_id="DU/2025/28", target_work_id="DU/2000/2", strict=True,
+        )
+    assert before.children[0].text == "old"
+
+
+def test_public_program_preserves_negation_in_the_replacement_words() -> None:
+    authored = "Nie uchyla się art. 6."
+    result = compile_poland_program(
+        _body(), [PLSourceClause(
+            "DU/2025/28", "DU/2000/2", f"W art. 5 wyraz „old” zastępuje się wyrazem „{authored}”.",
+        )],
+        source_work_id="DU/2025/28", target_work_id="DU/2000/2", strict=True,
+    )
+
+    assert result.replay.state.children[0].text == authored
+    assert result.replay.state.children[1].text == "six"
 
 
 def test_pipeline_binds_unique_chapter_context_before_replay() -> None:

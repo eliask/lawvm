@@ -475,11 +475,10 @@ def test_archived_quoted_act_title_and_original_publication_reach_their_own_targ
     assert supported.operation_count == supported.replay_applied_count == 1
     assert supported.extraction is not None and supported.compilation is not None
     (clause,) = supported.extraction.clauses
-    span = clause.quoted_act_span
-    assert span is not None
-    assert "„Wsparcie inwestycji w przetwarzanie produktów rolnych, obrót nimi lub ich rozwój”" in clause.text[span.start:span.end]
-    assert clause.text[span.end:].lstrip().startswith("( Dz. U. poz. 1581 oraz z 2016 r. poz. 1191 )")
+    assert "„Wsparcie inwestycji w przetwarzanie produktów rolnych, obrót nimi lub ich rozwój”" in clause.text
+    assert "( Dz. U. poz. 1581 oraz z 2016 r. poz. 1191 )" in clause.text
     (step,) = supported.compilation.replay.steps
+    assert step.operation.raw_text == clause.text
     assert str(step.operation.target) == "section:32a"
     assert str(step.operation.anchor) == "section:32"
     added = next(node for node in supported.compilation.replay.state.children if node.label == "32a")
@@ -491,6 +490,26 @@ def test_archived_quoted_act_title_and_original_publication_reach_their_own_targ
         and "„Polskie Koleje Państwowe”" in issue.snippet
         and "z 1948 r. Nr 43, poz. 312" in issue.snippet
         for issue in unresolved.residuals
+    )
+
+
+def test_archived_quoted_table_name_keeps_its_governing_regulation() -> None:
+    if not _ARCHIVE.is_file():
+        pytest.skip("Poland archive unavailable")
+    from farchive import Farchive
+
+    with Farchive(_ARCHIVE, readonly=True) as archive:
+        report = compile_poland_archive_pilot(
+            archive, source_work_id="DU/2015/1118", target_work_id="DU/2012/326", strict=True,
+        )
+
+    assert report.extraction is not None and report.compilation is not None
+    assert "para_1-pint_5" in report.extraction.target_element_ids
+    assert report.operation_count == report.replay_applied_count == 4
+    assert any(
+        row.rule_id == "POLAND.AST.NAMED_PROVISION_SELECTOR_UNADMITTED"
+        and "„Dopuszczone standardy pasów/kamizelek ratunkowych”" in row.source_text
+        for row in report.compilation.program.residuals
     )
 
 

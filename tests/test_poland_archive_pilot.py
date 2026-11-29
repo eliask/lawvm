@@ -617,9 +617,8 @@ def test_complete_quoted_act_name_and_journal_govern_strict_replay(
     assert str(step.operation.target) == "section:2"
     assert "2. Zmieniona." in result.compilation.replay.state.children[0].text
     source_clause, = result.extraction.clauses
-    cite_span = source_clause.quoted_act_span
-    assert cite_span is not None
-    assert source_clause.text[cite_span.start:cite_span.end].strip() == cited_name
+    assert source_clause.text == clause
+    assert result.compilation.program.changes[0].source_text == clause
 
 
 def test_quoted_act_words_are_separate_from_the_governed_text_edit() -> None:

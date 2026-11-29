@@ -142,8 +142,33 @@ def compile_poland_program(
     replay.
     """
 
+    program = parse_poland_amendment_program(
+        clauses,
+        source_work_id=source_work_id,
+        target_work_id=target_work_id,
+        source_article=source_article,
+        declared_scope=declared_scope,
+        target_metadata={},
+    )
+    return _compile_parsed_poland_program(
+        state, program, context=context, strict=strict,
+        publication_date=publication_date, commencement_clauses=commencement_clauses,
+    )
+
+
+def _compile_parsed_poland_program(
+    state: IRNode,
+    program: PLAmendmentProgram,
+    *,
+    context: PLLoweringContext | None,
+    strict: bool,
+    publication_date: str,
+    commencement_clauses: tuple[PLSourceClause, ...] | list[PLSourceClause],
+) -> PLCompilationResult:
     if not isinstance(state, IRNode):
         raise TypeError("compile_poland_program state must be IRNode")
+    source_work_id = program.source_work_id
+    target_work_id = program.target_work_id
     if context is None:
         context = PLLoweringContext(
             source_work_id=source_work_id,
@@ -151,13 +176,6 @@ def compile_poland_program(
         )
     elif context.source_work_id != source_work_id or context.target_work_id != target_work_id:
         raise ValueError("lowering context identities must match the compilation identities")
-    program = parse_poland_amendment_program(
-        clauses,
-        source_work_id=source_work_id,
-        target_work_id=target_work_id,
-        source_article=source_article,
-        declared_scope=declared_scope,
-    )
     lowered = lower_poland_program(program, context)
     binding = bind_poland_operation_targets(state, lowered.operations)
     dry_run = dry_run_poland_operations(state, binding.operations)

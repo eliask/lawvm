@@ -8,7 +8,7 @@ discarded and never lowered from a late raw-text fallback.
 
 import re
 from dataclasses import dataclass, replace
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.poland.amendment_ast import (
@@ -31,6 +31,7 @@ from lawvm.poland.amendment_ast import (
     PLTextPayload,
 )
 from lawvm.poland.drafting_rules import PLDraftingPolicy, PLDraftingPolicyId
+from lawvm.poland.sources import PolandActMetadata
 
 POLAND_AMENDMENT_PARSER_SCHEMA = "lawvm.poland.amendment_parser.v1"
 POLAND_PAIRED_PARAGRAPH_REPLACEMENT_RULE = "POLAND.AST.REPLACE_LIST_QUOTED_PARAGRAPHS"
@@ -54,6 +55,14 @@ def poland_amendment_marker_start(text: str) -> int | None:
     return match.start() if match is not None else None
 
 
+def _negates_amendment_marker(text: str, start: int) -> bool:
+    while start and text[start - 1].isspace():
+        start -= 1
+    return text[max(0, start - 3):start].casefold() == "nie" and (
+        start == 3 or not (text[start - 4].isalnum() or text[start - 4] == "_")
+    )
+
+
 _TARGET_TOKEN_RE = compile_classifier_regex(
     # The corpus uses both abbreviated and full-form target nouns.  Keep the
     # lexical variants in the one canonical target scanner; downstream
@@ -66,6 +75,12 @@ _TARGET_TOKEN_RE = compile_classifier_regex(
     r"(?P<label>[0-9A-Za-z][0-9A-Za-z.]{0,11}))",
     re.IGNORECASE,
     classifier_id="pl.amendment_parser.target_token",
+)
+_LOCAL_HEADING_SELECTOR_RE = compile_classifier_regex(
+    r"(?:\b(?:tabel[aię]|kolumn[aeę]|kolumnie|części|część)(?: [IVXLCDM]{1,8}| [0-9]{1,4})?+"
+    r"|^[a-z]\) [0-9]{1,4}\.[0-9]{1,4}\.?)\Z",
+    re.IGNORECASE,
+    classifier_id="pl.amendment_parser.local_heading_selector",
 )
 _FULL_FORM_TARGET_LABEL_RE = compile_classifier_regex(
     r"^[0-9][0-9A-Za-z.]{0,11}$",
@@ -799,6 +814,273 @@ def poland_source_quotations(text: str) -> tuple[str, tuple[PLSourceSpan, ...]]:
         cursor = end
     chunks.append(text[cursor:])
     return "".join(chunks), tuple(quotes)
+
+
+def _has_quoted_local_selector(
+    frame: str, quotations: Sequence[PLSourceSpan], *, before: int,
+) -> bool:
+    """Recognize a heading that qualifies a local provision or table selector."""
+    for quote in quotations:
+        if quote.end > before:
+            break
+        prefix = frame[:quote.start].rstrip()
+        if _LOCAL_HEADING_SELECTOR_RE.search(prefix):
+            return True
+        for marker in _TARGET_TOKEN_RE.finditer(prefix, max(0, len(prefix) - 64)):
+            if marker.end() != len(prefix):
+                continue
+            leading = prefix[:marker.start()].rsplit(maxsplit=1)
+            if not leading or leading[-1].casefold() in {"w", "we", "po", "do"}:
+                return True
+    return False
+
+
+_TITLE_COMPARE_RE = re.compile(r"[^0-9a-ząćęłńóśźż§]+", re.IGNORECASE)
+_NAMED_ACT_DATE_RE = compile_classifier_regex(
+    r"\bz\s+dnia\s+(?P<day>[0-3]?[0-9])\s+"
+    r"(?P<month>stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|"
+    r"sierpnia|września|października|listopada|grudnia)\s+"
+    r"(?P<year>(?:19|20)[0-9]{2})\s+r\b",
+    re.IGNORECASE,
+    classifier_id="pl.archive_pilot.named_act_date",
+)
+_PUBLICATION_MARKER_RE = compile_classifier_regex(
+    r"\bdz\.? ?u(?:st)?\.?(?!\w)(?: r(?:z)?\.? p\.?(?!\w))?+",
+    re.IGNORECASE,
+    classifier_id="pl.archive_pilot.publication_marker",
+)
+_ORIGINAL_PUBLICATION_RE = compile_classifier_regex(
+    r"(?:(?:z )?(?P<year>(?:19|20)[0-9]{2}) (?:r )?)?+"
+    r"(?:nr (?P<issue>[0-9]{1,4}) )?+poz (?P<position>[0-9]{1,6})\b",
+    classifier_id="pl.archive_pilot.original_journal_reference",
+)
+_ACT_NOUN = (
+    r"(?:(?P<ustawa>ustaw(?:a|ie|y|ę|ą))|(?P<kodeks>kodeks(?:ie|u)?)|"
+    r"(?P<dekret>dekre(?:t|cie|tu))|(?P<rozporzadzenie>rozporządzeni(?:e|u|a))|"
+    r"(?P<ordynacja>ordynacj(?:a|i|ę))|(?P<prawo>praw(?:o|ie|a))|"
+    r"(?P<statut>statu(?:t|cie|tu))|(?P<regulamin>regulamin(?:ie|u)?)|"
+    r"(?P<instrument>instrument|instrumencie))"
+)
+_OPERATIVE_TARGET_INTRO_RE = compile_classifier_regex(
+    r"\b(?:przepis\s+art\.?\s{0,3}[0-9]{1,3}|"
+    r"(?:w|we|do)\s+(?:(?:art\.?|§)\s{0,3}[0-9]{1,3}|"
+    rf"ust\.?\s{{0,3}}[0-9]{{1,3}}|ustępie|postanowieniach|{_ACT_NOUN}))\b",
+    re.IGNORECASE,
+    classifier_id="pl.archive_pilot.operative_target_intro",
+)
+_OPERATIVE_ACT_NAME_RE = compile_classifier_regex(
+    rf"\b{_ACT_NOUN}\b",
+    re.IGNORECASE,
+    classifier_id="pl.archive_pilot.operative_act_name",
+)
+_DIRECT_NAMED_PROVISION_RE = compile_classifier_regex(
+    rf"(?<!\w)(?:art\.?|ust\.?|pkt|§) ?[0-9]{{1,4}}[a-z]? (?={_ACT_NOUN}\b)",
+    re.IGNORECASE,
+    classifier_id="pl.archive_pilot.direct_named_provision",
+)
+_ACT_TITLE_SCOPE_RE = compile_classifier_regex(
+    r"\b(?:w|we|po|do) (?:(?:art\.?|artykule|§|ust\.?|ustępie|pkt\.?|punkcie)"
+    r" ?[0-9]{1,4}[a-z]?|lit\.? [a-z])(?!\w)",
+    re.IGNORECASE, classifier_id="pl.archive_pilot.act_title_scope",
+)
+_ACT_TITLE_TEXT_OPERAND_RE = compile_classifier_regex(
+    r"\b(?:po )?(?:wyraz(?:y|ie|ach)?|wyrażenie|określenie|słowo|słowa|zwrot|zdanie|tekst)[: ]{0,4}\Z",
+    re.IGNORECASE, classifier_id="pl.archive_pilot.act_title_text_operand",
+)
+_OPERATIVE_TEXT_EDIT_RE = compile_classifier_regex(
+    r"(?:zast[eę]puje|skre[sś]la|wstawia|dodaje) si[eę]\b",
+    re.IGNORECASE, classifier_id="pl.archive_pilot.operative_text_edit",
+)
+_INTRODUCES_CHANGES_RE = compile_classifier_regex(
+    r"wprowadza\s+si[eę]", re.IGNORECASE,
+    classifier_id="pl.archive_pilot.introduces_changes",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _PLOriginalJournal:
+    year: int
+    position: int
+    issue: int | None
+
+    def matches(self, metadata: PolandActMetadata) -> bool:
+        # The archived Dziennik Ustaw series also carries historical citations
+        # printed as "Dz. U. R. P.", e.g. the original journal of DU/1951/38.
+        return (
+            metadata.act_id.publisher == "DU"
+            and metadata.act_id.year == self.year
+            and metadata.act_id.position == self.position
+            and (self.issue is None or metadata.volume == self.issue)
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _PLGoverningCitation:
+    target_ids: frozenset[str] = frozenset()
+    quoted_act_span: PLSourceSpan | None = None
+
+
+_UNRESOLVED_GOVERNING_CITATION = _PLGoverningCitation()
+
+
+def _normalise_title_for_match(value: str) -> str:
+    return " ".join(_TITLE_COMPARE_RE.sub(" ", value.casefold()).split())
+
+
+def _named_date_key(match: re.Match[str]) -> str:
+    return f"{int(match['day'])} {match['month'].casefold()} {match['year']}"
+
+
+def _read_original_journal(
+    text: str, *, named_date: re.Match[str] | None,
+) -> _PLOriginalJournal | None:
+    coordinates = _ORIGINAL_PUBLICATION_RE.match(_normalise_title_for_match(text.replace("№", " Nr ")))
+    if coordinates is None:
+        return None
+    year = coordinates["year"] or (named_date["year"] if named_date is not None else None)
+    if year is None:
+        return None
+    issue = coordinates["issue"]
+    return _PLOriginalJournal(int(year), int(coordinates["position"]), int(issue) if issue else None)
+
+
+def _act_prefix_agrees(printed: str, archived: str, *, inflected_statute: bool) -> bool:
+    if printed == archived:
+        return True
+    if not inflected_statute:
+        return False
+    # A printed locative adjective agrees with "w ustawie". ELI uses the
+    # nominative, e.g. "karnej skarbowej" and "karna skarbowa" in DU/1975/234.
+    nominative = (word[:-2] + "a" if word.endswith("ej") else word for word in printed.split())
+    return " ".join(nominative) == archived
+
+
+def poland_governing_citation(
+    text: str, targets: Mapping[str, PolandActMetadata],
+) -> _PLGoverningCitation | None:
+    """Bind the printed date, complete title and original journal in one operand.
+
+    None denotes a leaf with no act citation of its own. An empty target set
+    denotes an explicit citation that did not establish any related act.
+    """
+    raw = text.strip()
+    frame, quotations = poland_source_quotations(raw)
+    verb = poland_amendment_marker_start(frame)
+    introduces_changes = _INTRODUCES_CHANGES_RE.search(frame, 0, verb if verb is not None else len(frame))
+    boundary = introduces_changes.start() if introduces_changes is not None else verb
+    prefix = frame[:boundary]
+    quotes = tuple(quote for quote in quotations if quote.end <= len(prefix))
+    introductions = (
+        match for pattern in (_DIRECT_NAMED_PROVISION_RE, _OPERATIVE_TARGET_INTRO_RE)
+        if (match := pattern.search(prefix)) is not None
+    )
+    intro = min(introductions, key=lambda match: match.start(), default=None)
+    if intro is None:
+        if _NAMED_ACT_DATE_RE.search(prefix) and _OPERATIVE_ACT_NAME_RE.search(prefix):
+            return _UNRESOLVED_GOVERNING_CITATION
+        return None
+
+    publication = _PUBLICATION_MARKER_RE.search(prefix, intro.end())
+    operand_end = len(prefix)
+    publication_end = len(prefix)
+    if publication is not None:
+        operand_end = prefix.rfind("(", intro.end(), publication.start())
+        publication_end = prefix.find(")", publication.end())
+        if operand_end < 0 or publication_end < 0 or prefix[operand_end + 1:publication.start()].strip():
+            return _UNRESOLVED_GOVERNING_CITATION
+        after_journal = prefix[publication_end + 1:]
+        if _OPERATIVE_ACT_NAME_RE.search(after_journal) or _PUBLICATION_MARKER_RE.search(after_journal):
+            return _UNRESOLVED_GOVERNING_CITATION
+    named_act = _OPERATIVE_ACT_NAME_RE.search(prefix, intro.start(), operand_end)
+    named_date = _NAMED_ACT_DATE_RE.search(prefix, named_act.end() if named_act is not None else intro.start(), operand_end)
+    if named_act is not None and named_act.start() > intro.end() and raw[intro.end():named_act.start()].strip():
+        return _UNRESOLVED_GOVERNING_CITATION
+    if publication is None and named_date is None:
+        if _has_quoted_local_selector(prefix, quotes, before=len(prefix)):
+            if named_act is None:
+                return None
+            local = prefix[named_act.end():].strip().split(maxsplit=1)
+            if len(local) == 2 and local[0].casefold() in {"w", "we", "po", "do"} and _TARGET_TOKEN_RE.match(local[1]):
+                return None
+
+    subject = named_date or named_act
+    subject_end = subject.end() if subject is not None else intro.end()
+    title_end = operand_end
+    if publication is None:
+        if verb is not None and _OPERATIVE_TEXT_EDIT_RE.match(frame, verb):
+            cue_ends = (quote.start for quote in reversed(quotes)) if quotes else (len(prefix),)
+            for cue_end in cue_ends:
+                cue = _ACT_TITLE_TEXT_OPERAND_RE.search(prefix[subject_end:cue_end].rstrip())
+                if cue is not None:
+                    title_end = subject_end + cue.start()
+                    break
+        scope = _ACT_TITLE_SCOPE_RE.search(prefix, subject_end, title_end)
+        if scope is not None and not any(scope.end() <= quote.start < title_end for quote in quotes):
+            title_end = scope.start()
+    title = _normalise_title_for_match(raw[subject_end:title_end]) if subject is not None else ""
+    qualifier = (
+        _normalise_title_for_match(raw[named_act.end():named_date.start()])
+        if named_date is not None and named_act is not None else ""
+    )
+    quoted_act_span = None
+    if any(delimiter in prefix[intro.end():title_end] for delimiter in ('"', '„', '”', '«', '»')):
+        return _UNRESOLVED_GOVERNING_CITATION
+    title_quote = next((quote for quote in quotes if intro.end() <= quote.start < title_end), None)
+    if title_quote is not None:
+        if named_act is not None:
+            quoted_act_span = PLSourceSpan(named_act.start(), title_end)
+        elif not raw[intro.end():title_quote.start].strip(" ,:."):
+            return _UNRESOLVED_GOVERNING_CITATION
+
+    journal = None
+    if publication is not None:
+        if named_act is None and raw[intro.start():operand_end].strip() != intro.group().strip():
+            return _UNRESOLVED_GOVERNING_CITATION
+        journal = _read_original_journal(prefix[publication.end():publication_end], named_date=named_date)
+        if journal is None:
+            return _UNRESOLVED_GOVERNING_CITATION
+    elif not title:
+        if named_date is not None or quoted_act_span is not None:
+            return _UNRESOLVED_GOVERNING_CITATION
+        return None
+
+    candidates: set[str] = set()
+    act_kind = named_act.lastgroup if named_act is not None else None
+    for target_work_id, metadata in targets.items():
+        if metadata.act_id.canonical != target_work_id:
+            continue
+        if journal is not None and not journal.matches(metadata):
+            continue
+        metadata_title = _normalise_title_for_match(metadata.title)
+        metadata_date = _NAMED_ACT_DATE_RE.search(metadata_title)
+        metadata_act = _OPERATIVE_ACT_NAME_RE.match(metadata_title)
+        target_subject = metadata_date or metadata_act
+        target_title = metadata_title[target_subject.end():].strip() if target_subject is not None else metadata_title
+        target_kind = metadata_act.lastgroup if metadata_act is not None else None
+        if act_kind == "kodeks" and journal is not None and target_title.startswith("kodeks "):
+            target_kind = "kodeks"
+            target_title = target_title.removeprefix("kodeks ")
+        if act_kind is not None and act_kind != target_kind:
+            continue
+        if named_date is not None and (
+            metadata_date is None or _named_date_key(named_date) != _named_date_key(metadata_date)
+        ):
+            continue
+        if qualifier:
+            if metadata_act is None or metadata_date is None:
+                continue
+            target_qualifier = metadata_title[metadata_act.end():metadata_date.start()].strip()
+            if not _act_prefix_agrees(
+                qualifier, target_qualifier, inflected_statute=act_kind == "ustawa" and journal is not None,
+            ):
+                continue
+        if title:
+            if named_date is None and metadata_date is not None and journal is None:
+                continue
+            if title != target_title:
+                continue
+        candidates.add(target_work_id)
+    return _PLGoverningCitation(frozenset(candidates), quoted_act_span)
 
 
 def _outer_polish_quoted_payload(
@@ -3682,7 +3964,8 @@ def parse_poland_amendment_clause(
         raise PLAmendmentParseError("source_work_id must be non-empty")
     clause = text.strip()
     span = _span_for_clause(clause, source_span)
-    family = _FAMILY_PREFILTER_RE.search(clause)
+    frame, quotations = poland_source_quotations(clause)
+    family = _FAMILY_PREFILTER_RE.search(frame)
     if family is None:
         return _residual(
             source_work_id=source_work_id,
@@ -3691,6 +3974,24 @@ def parse_poland_amendment_clause(
             span=span,
             rule_id="POLAND.AST.UNSUPPORTED_FAMILY",
             reason="no admitted Polish amendment-family marker",
+        )
+    if any(_negates_amendment_marker(clause, marker.start()) for marker in _FAMILY_PREFILTER_RE.finditer(frame)):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.NEGATED_AMENDMENT_MARKER",
+            reason="a negated amendment verb does not authorize a change",
+        )
+    if _has_quoted_local_selector(frame, quotations, before=family.start()):
+        return _residual(
+            source_work_id=source_work_id,
+            target_work_id=target_work_id,
+            text=clause,
+            span=span,
+            rule_id="POLAND.AST.NAMED_PROVISION_SELECTOR_UNADMITTED",
+            reason="a quoted local heading qualifies the target and its address is unresolved",
         )
 
     action_markers = tuple(
@@ -4718,8 +5019,14 @@ def parse_poland_amendment_program(
     source_article: str = "",
     declared_scope: PLTargetRef | None = None,
     drafting_policy: PLDraftingPolicy | None = None,
+    target_metadata: Mapping[str, PolandActMetadata] | None = None,
 ) -> PLAmendmentProgram:
-    """Parse ordered source clauses while conserving every input unit."""
+    """Parse ordered source clauses while conserving every input unit.
+
+    A metadata mapping requests agreement with independently supplied target
+    records before compilation. Syntax-only callers may omit the mapping.
+    Hiding quoted act words requires agreement even during syntax-only parsing.
+    """
 
     changes: list[PLAmendmentInstruction] = []
     residuals: list[PLParserResidual] = []
@@ -4729,20 +5036,41 @@ def parse_poland_amendment_program(
             raise PLAmendmentParseError(
                 "program source_work_id does not match a clause source_work_id"
             )
-        operand = clause.quoted_act_span
-        parser_text = clause.text if operand is None else (
-            clause.text[:operand.start] + " " * (operand.end - operand.start) + clause.text[operand.end:]
-        )
-        result = parse_poland_amendment_clause(
-            parser_text,
-            source_work_id=source_work_id,
-            target_work_id=target_work_id,
-            source_span=clause.span,
-            scope=clause.scope or declared_scope,
-            source_article=clause.article_label or source_article,
-            source_heading=clause.source_heading,
-            quoted_paragraph_spans=clause.quoted_paragraph_spans,
-        )
+        if clause.target_work_id != target_work_id:
+            raise PLAmendmentParseError(
+                "program target_work_id does not match a clause target_work_id"
+            )
+        raw = clause.text.strip()
+        citation = poland_governing_citation(raw, target_metadata or {})
+        operand = None
+        if (
+            citation is not None
+            and (target_metadata is not None or citation.quoted_act_span is not None)
+            and target_work_id not in citation.target_ids
+        ):
+            result = _residual(
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                text=raw,
+                span=_span_for_clause(raw, clause.span),
+                rule_id="POLAND.AST.GOVERNING_ACT_UNPROVED",
+                reason="the printed governing act could not be bound to the requested work",
+            )
+        else:
+            operand = citation.quoted_act_span if citation is not None else None
+            parser_text = raw if operand is None else (
+                raw[:operand.start] + " " * (operand.end - operand.start) + raw[operand.end:]
+            )
+            result = parse_poland_amendment_clause(
+                parser_text,
+                source_work_id=source_work_id,
+                target_work_id=target_work_id,
+                source_span=clause.span,
+                scope=clause.scope or declared_scope,
+                source_article=clause.article_label or source_article,
+                source_heading=clause.source_heading,
+                quoted_paragraph_spans=clause.quoted_paragraph_spans,
+            )
         if result.instruction is not None:
             changes.append(result.instruction if operand is None else replace(result.instruction, source_text=clause.text))
         elif result.residual is not None:
