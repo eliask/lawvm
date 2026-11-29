@@ -104,7 +104,9 @@ from lawvm.sweden.grafter import (
     _build_se_official_payload_surface,
     _coerce_official_act,
     _lower_se_official_effects_plan,
+    parse_se_amendment_ops,
     parse_se_official_act_text,
+    se_utf8_anchor_artifact,
     se_official_act_text_to_dict,
     se_legal_operation_from_dict,
     se_legal_operation_to_dict,
@@ -5411,6 +5413,20 @@ def test_replay_rejects_another_amendment_at_requested_locator() -> None:
     with pytest.raises(ValueError, match="under 2024:99 identifies itself as '2024:2'"):
         compile_se_official_ops_to_archive(archive, "2024:99")
     assert archive.get(se_official_ops_locator("2024:99")) is None
+
+
+@pytest.mark.parametrize("requested", ["2024:99", "se/2024:99"])
+def test_public_parser_binds_source_anchors_to_archived_act(requested: str) -> None:
+    archive = _se_replacement_range_archive("3a")
+    source = archive.get(se_official_act_locator("2024:2"))
+    assert source is not None
+    with pytest.raises(ValueError, match="identifies itself as '2024:2'"):
+        parse_se_amendment_ops(source, requested)
+    with pytest.raises(ValueError, match="identifies itself as '2024:2'"):
+        se_utf8_anchor_artifact(source, requested)
+    for valid in ("2024:2", "se/2024:2", ""):
+        assert parse_se_amendment_ops(source, valid)
+        assert se_utf8_anchor_artifact(source, valid)[0] == f"{valid or '2024:2'}#utf8"
 
 
 @pytest.mark.parametrize("publication", ["2024:2", "2022:3"])

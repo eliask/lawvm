@@ -4557,6 +4557,12 @@ class SEOfficialActCompilation:
     planned_operation_count: int
 
 
+def _bound_official_source_id(requested: str, sfs_id: str) -> str:
+    if not sfs_id or (requested and requested not in (sfs_id, f"se/{sfs_id}")):
+        raise ValueError(f"Swedish official act under {requested} identifies itself as {sfs_id!r}")
+    return requested or sfs_id
+
+
 def _build_se_official_compilation_plan(
     payload: bytes | str | dict[str, Any],
     source_id: str,
@@ -4566,21 +4572,18 @@ def _build_se_official_compilation_plan(
 ) -> SEOfficialEffectsPlan:
     payload_row_diagnostics: list[dict[str, Any]] = []
     act = _coerce_official_act(payload, diagnostics_out=payload_row_diagnostics)
-    if load_official_text is not None and source_id and source_id != act.sfs_id:
-        raise ValueError(
-            f"Swedish official act under {source_id} identifies itself as {act.sfs_id!r}"
-        )
+    source_id = _bound_official_source_id(source_id, act.sfs_id)
     _append_se_official_payload_row_adjudications(
         residuals,
-        source_id=source_id or act.sfs_id,
+        source_id=source_id,
         diagnostics=payload_row_diagnostics,
     )
     _append_se_official_clause_diagnostic_adjudications(
         residuals,
-        source_id=source_id or act.sfs_id,
+        source_id=source_id,
         diagnostics=_section_renumber_arity_mismatch_diagnostics(
             act.enacting_clause,
-            source_id or act.sfs_id,
+            source_id,
         ),
     )
     return _build_se_official_effects_plan(_build_se_official_elaboration(act, load_official_text))
@@ -4819,13 +4822,10 @@ def se_utf8_anchor_artifact(json_bytes: bytes, source_id: str) -> tuple[str, byt
     UTF-8 source (``…#utf8`` suffix), keeping it distinct from the canonical
     artifact id.
 
-    Falls back to ``(source_id, json_bytes)`` if the bytes are not decodable JSON
-    (no SE act reaches here that way; the fallback simply never anchors non-ASCII).
+    The SFS number in the document binds the id on the returned bytes.
     """
-    try:
-        act = json.loads(json_bytes.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return source_id, json_bytes
+    act = _coerce_document(json_bytes)
+    source_id = _bound_official_source_id(source_id, str(act.get("sfs_id") or ""))
     utf8_bytes = json.dumps(act, ensure_ascii=False).encode("utf-8")
     return f"{source_id}#utf8", utf8_bytes
 
