@@ -50,7 +50,7 @@ from lawvm.poland.sources import (
     parse_poland_act_metadata_bytes,
 )
 from lawvm.poland.structural_source import (
-    POLAND_HTML_AMBIGUOUS_UNIT,
+    POLAND_HTML_UNIT_REFUSALS,
     PLStructureDocument,
     PLStructureParseError,
     PLStructureNode,
@@ -66,7 +66,7 @@ POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED = (
     "POLAND.EXTRACTION.AMENDMENT_LEAF_UNADMITTED"
 )
 _AMENDMENT_LEAF_RESIDUALS = frozenset({
-    POLAND_HTML_AMBIGUOUS_UNIT,
+    *POLAND_HTML_UNIT_REFUSALS,
     POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED,
     POLAND_GOVERNING_CHAPEAU_UNPROVED,
     POLAND_DECLARED_SCOPE_AMBIGUOUS,
@@ -758,7 +758,7 @@ def extract_poland_amendment_clauses(
     if not source_work_id.strip() or not target_work_id.strip():
         raise ValueError("source and target work ids are required")
     units: list[PLAmendmentExtractionUnit] = []
-    ambiguous = {row.source_id: row for row in document.ambiguous_html_units}
+    unbound = {row.source_id: row for row in document.unbound_html_units}
 
     def visit(
         node: PLStructureNode,
@@ -786,8 +786,8 @@ def extract_poland_amendment_clauses(
         text = _normalise_text(node.html_text)
         current_scope = inherited_scope
         context = node.html_context
-        if node.element_id in ambiguous:
-            witness = ambiguous[node.element_id]
+        if node.element_id in unbound:
+            witness = unbound[node.element_id]
             governing_residual = PLDeclaredScopeParseError(
                 source_text=witness.snippet, rule_id=witness.rule_id, reason=witness.reason,
             )
@@ -849,7 +849,7 @@ def extract_poland_amendment_clauses(
             return
         if not text:
             missing_binding = governing_residual if (
-                governing_residual is not None and governing_residual.rule_id == POLAND_HTML_AMBIGUOUS_UNIT
+                governing_residual is not None and governing_residual.rule_id in POLAND_HTML_UNIT_REFUSALS
             ) else None
             units.append(
                 PLAmendmentExtractionUnit(
@@ -995,7 +995,7 @@ def _build_extraction_report(
             PLArchivePilotResidual(
                 source_work_id=source_work_id,
                 target_work_id=target_work_id,
-                locator=html_locator if unit.rule_id == POLAND_HTML_AMBIGUOUS_UNIT else document.structure_locator,
+                locator=html_locator if unit.rule_id in POLAND_HTML_UNIT_REFUSALS else document.structure_locator,
                 rule_id=unit.rule_id,
                 reason=unit.reason,
                 blocking=True,
@@ -1365,13 +1365,13 @@ def compile_poland_archive_pilot(
         flatten_presentation_wrappers=True,
     )
     target_findings = tuple(finding.rule_id for finding in target_ir.findings)
-    ambiguous_targets = target_document.ambiguous_html_units
+    unbound_targets = target_document.unbound_html_units
     residuals.extend(
         PLArchivePilotResidual(
             source_work_id=source_work_id, target_work_id=target_work_id, locator=target_html_locator,
             rule_id=row.rule_id, reason=row.reason, blocking=True, snippet=row.snippet,
         )
-        for row in ambiguous_targets
+        for row in unbound_targets
     )
     source_admission_blocked = (
         not extraction.relation_target_confirmed
@@ -1390,7 +1390,7 @@ def compile_poland_archive_pilot(
                 snippet=source_work_id,
             )
         )
-    if source_admission_blocked or ambiguous_targets:
+    if source_admission_blocked or unbound_targets:
         return PLArchiveReplayPilotReport(
             source_work_id=source_work_id,
             target_work_id=target_work_id,
@@ -1399,7 +1399,7 @@ def compile_poland_archive_pilot(
             target_findings=target_findings,
             compilation=None,
             residuals=tuple(residuals),
-            disposition=PLArchivePilotDisposition.BLOCKED if ambiguous_targets else PLArchivePilotDisposition.PARTIAL,
+            disposition=PLArchivePilotDisposition.BLOCKED if unbound_targets else PLArchivePilotDisposition.PARTIAL,
         )
     if not extraction.official_pdf_present:
         residuals.append(

@@ -261,10 +261,10 @@ def compare_poland_checkpoint_structural(
             reason=exc.reason,
             snippet=exc.snippet,
         )
-    if ambiguous := document.ambiguous_html_units:
+    if unbound := document.unbound_html_units:
         return _structural_residual(
             checkpoint_id=checkpoint_id, legal_as_of=legal_as_of, structure_locator=structure_locator,
-            rule_id=ambiguous[0].rule_id, reason=ambiguous[0].reason, snippet=ambiguous[0].snippet,
+            rule_id=unbound[0].rule_id, reason=unbound[0].reason, snippet=unbound[0].snippet,
             source_digest=expected.source_digest, findings=expected.findings,
         )
     comparison = compare_poland_checkpoint(

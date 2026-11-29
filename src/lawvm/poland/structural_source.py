@@ -25,6 +25,8 @@ POLAND_STRUCT_SOURCE_SCHEMA: Final[str] = "lawvm.poland.structural_source.v1"
 POLAND_STRUCT_IR_SCHEMA: Final[str] = "lawvm.poland.structural_ir.v1"
 POLAND_FLATTENED_ANNEX_ATTR: Final[str] = "lawvm_poland_flattened_annex"
 POLAND_HTML_AMBIGUOUS_UNIT: Final[str] = "POLAND.HTML.AMBIGUOUS_STRUCTURAL_UNIT"
+POLAND_HTML_UNIT_OUTSIDE_BODY: Final[str] = "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY"
+POLAND_HTML_UNIT_REFUSALS = frozenset({POLAND_HTML_AMBIGUOUS_UNIT, POLAND_HTML_UNIT_OUTSIDE_BODY})
 _SPACE_RE = re.compile(r"\s+")
 
 
@@ -130,8 +132,8 @@ class PLStructureDocument:
     findings: tuple[PLStructureFinding, ...]
 
     @property
-    def ambiguous_html_units(self) -> tuple[PLStructureFinding, ...]:
-        return tuple(row for row in self.findings if row.rule_id == POLAND_HTML_AMBIGUOUS_UNIT)
+    def unbound_html_units(self) -> tuple[PLStructureFinding, ...]:
+        return tuple(row for row in self.findings if row.rule_id in POLAND_HTML_UNIT_REFUSALS)
 
     def __post_init__(self) -> None:
         if not self.publication_id or not self.structure_locator or not self.source_digest:
@@ -252,6 +254,18 @@ def _element_text(element: etree._Element) -> str:
     return _SPACE_RE.sub(" ", " ".join(str(value) for value in element.itertext())).strip()
 
 
+def _publisher_gloss(element: etree._Element) -> bool:
+    if element.tag == "div" and element.get("class") == "gloss-section":
+        return True
+    return (
+        element.tag == "a" and set(element.get("class", "").split()) == {"gloss-link", "tooltip"}
+        and element.get("href", "").startswith("#gloss-")
+        and len(element) == 2 and element[0].tag == "sup"
+        and element[1].tag == "span" and element[1].get("class") == "tooltip-text"
+        and not (element.text or "").strip() and all(not (child.tail or "").strip() for child in element)
+    )
+
+
 def _html_context(source: _HtmlUnitText, children: tuple[PLStructureNode, ...]) -> PLSourceContext | None:
     """Read the words owned by the parent around its identified child units."""
     if source.element is None:
@@ -270,7 +284,7 @@ def _html_context(source: _HtmlUnitText, children: tuple[PLStructureNode, ...]) 
             seen_children.add(element_id)
             active = after
             return
-        if not isinstance(element.tag, str) or _has_class(element, "gloss-section"):
+        if not isinstance(element.tag, str) or _publisher_gloss(element):
             return
         if element.text:
             active.append(element.text)
@@ -291,6 +305,127 @@ def _has_class(element: etree._Element, name: str) -> bool:
     return name in element.get("class", "").split()
 
 
+def _body_container(element: etree._Element) -> bool:
+    """Recognize the HTML body and the ELI publisher's structural containers."""
+    attrs = set(element.attrib) - {"id", "class"}
+    classes = set(element.get("class", "").split())
+    if element.tag == "html":
+        return not classes and attrs <= {"lang"}
+    if element.tag in {"body", "section", "article", "p", "li"}:
+        return not classes and not attrs
+    if element.tag == "ul":
+        return classes == {"enum", "pro-text"} and attrs <= {"data-template"}
+    if element.tag != "div":
+        return False
+    if "unit" in classes:
+        kinds = {name for name in classes if name.startswith("unit_")}
+        return (
+            len(kinds) == 1 and classes - kinds <= {"unit", "pro-text", "false", "with-title"}
+            and attrs <= {"data-id", "data-bookmark"}
+        )
+    return not attrs and (not classes or len(classes) == 1 and classes <= {
+        "unit-inner", "block", "part", "parts", "pro-text",
+    })
+
+
+def _unbound_html_container(
+    element: etree._Element, source_type: str, parent: etree._Element | None,
+) -> str:
+    if element.tag not in {"div", "section", "article", "p"}:
+        return str(element.tag)
+    if _has_class(element, "unit") and not _has_class(element, f"unit_{source_type}"):
+        return element.get("class", "")
+    found_parent = parent is None
+    current: etree._Element | None = element
+    while current is not None:
+        if not _body_container(current):
+            return f"<{current.tag}> {current.get('class', '')}".strip()
+        if current is parent:
+            found_parent = True
+        current = current.getparent()
+    if not found_parent and parent is not None:
+        return f"outside structural parent {parent.get('id')!r}"
+    return ""
+
+
+def _quoted_body(box: etree._Element) -> etree._Element | None:
+    members = list(box)
+    if len(members) == 4 and _has_class(members[-1], "trailer"):
+        members.pop()
+    if (
+        len(members) == 3
+        and _has_class(members[0], "qmark-opn")
+        and _has_class(members[1], "cite-body")
+        and _has_class(members[2], "qmark-cls")
+        and not (box.text or "").strip() and all(not (member.tail or "").strip() for member in box)
+    ):
+        marks = (_element_text(members[0]), _element_text(members[2]))
+        if marks == ("„", "”") or (
+            marks == ("", "") and len(members[1]) > 0
+            and not (members[1].text or "").strip()
+            and all(row.tag in {"tr", "table"} and not (row.tail or "").strip() for row in members[1])
+        ):
+            return members[1]
+    return None
+
+
+def _unbound_html_wording(element: etree._Element, child_ids: set[str]) -> str:
+    """A numbered unit can contain another unit or a quotation of its proposed text."""
+    has_quotation = False
+    has_gloss = False
+    body_wording = False
+
+    def has_own_text(node: etree._Element) -> bool:
+        if not isinstance(node.tag, str) or node.get("id") in child_ids:
+            return False
+        return bool((node.text or "").strip()) or any(
+            has_own_text(child) or (child.tail or "").strip() for child in node
+        )
+
+    def visit(node: etree._Element, *, inside_quotation: bool = False, heading: bool = False) -> str:
+        nonlocal has_quotation, has_gloss, body_wording
+        if not isinstance(node.tag, str) or (node is not element and node.get("id") in child_ids):
+            return ""
+        if _publisher_gloss(node):
+            has_gloss = True
+            return ""
+        if (
+            node.tag in {"template", "script", "style", "noscript", "blockquote", "aside", "button"}
+            or "hidden" in node.attrib or "inert" in node.attrib
+            or node.get("aria-hidden", "").casefold() == "true"
+            or set(node.get("class", "").split()) & {"tooltip-text", "gloss-link", "pro-gloss-inner"}
+        ):
+            return str(node.tag) if not child_ids or has_own_text(node) else ""
+        style = node.get("style")
+        if style is not None and not (
+            node.tag == "td" and style.strip().rstrip(";") in {"padding: 0 10px", "padding-top:5px"}
+        ):
+            return "unrecognized inline style"
+        if _has_class(node, "cite-box"):
+            if _quoted_body(node) is None:
+                return "undelimited quotation"
+            has_quotation = inside_quotation = True
+        if _has_class(node, "cite-body"):
+            box = node.getparent()
+            if box is None or not _has_class(box, "cite-box") or _quoted_body(box) is not node:
+                return "detached quotation"
+        heading = heading or node.tag in {"h1", "h2", "h3"}
+        owns_text = not heading and not inside_quotation
+        if owns_text and (node.text or "").strip():
+            body_wording = True
+        for child in node:
+            if reason := visit(child, inside_quotation=inside_quotation, heading=heading):
+                return reason
+            if owns_text and (child.tail or "").strip(" \t\r\n.;,"):
+                body_wording = True
+        return ""
+
+    reason = visit(element)
+    if (has_quotation or has_gloss) and not body_wording and not child_ids and not reason:
+        return "no operative wording outside the quotation or publisher annotation"
+    return reason
+
+
 def _quoted_paragraph_spans(element: etree._Element, text: str) -> tuple[PLSourceSpan, ...]:
     """Locate two separately marked source paragraphs in the flattened unit text."""
     containers = [child for child in element if _has_class(child, "unit-inner")]
@@ -299,18 +434,11 @@ def _quoted_paragraph_spans(element: etree._Element, text: str) -> tuple[PLSourc
     quotes = [child for child in containers[0] if _has_class(child, "cite-box")]
     if len(quotes) != 1:
         return ()
-    quote = list(quotes[0])
-    if len(quote) == 4 and _has_class(quote[3], "trailer"):
-        quote.pop()
-    if (
-        len(quote) != 3
-        or not _has_class(quote[0], "qmark-opn") or _element_text(quote[0]) != "„"
-        or not _has_class(quote[1], "cite-body") or len(quote[1]) != 2
-        or not _has_class(quote[2], "qmark-cls") or _element_text(quote[2]) != "”"
-    ):
+    quoted = _quoted_body(quotes[0])
+    if quoted is None or len(quoted) != 2:
         return ()
     paragraphs: list[str] = []
-    for member in quote[1]:
+    for member in quoted:
         identifier = member.get("data-id", "")
         label = identifier.removeprefix("pass_")
         wording = _element_text(member)
@@ -326,10 +454,10 @@ def _quoted_paragraph_spans(element: etree._Element, text: str) -> tuple[PLSourc
             return ()
         paragraphs.append(wording)
     body = " ".join(paragraphs)
-    quoted = f"„ {body} ”"
-    if _element_text(quote[1]) != body or text.count(quoted) != 1:
+    delimited = f"„ {body} ”"
+    if _element_text(quoted) != body or text.count(delimited) != 1:
         return ()
-    start = text.index(quoted) + len("„ ")
+    start = text.index(delimited) + len("„ ")
     end_first = start + len(paragraphs[0])
     return (PLSourceSpan(start, end_first), PLSourceSpan(end_first + 1, end_first + 1 + len(paragraphs[1])))
 
@@ -349,11 +477,24 @@ def _html_text_by_id(html_bytes: bytes | None) -> tuple[dict[str, _HtmlUnitText]
     values: dict[str, _HtmlUnitText] = {}
     duplicate_excerpts: dict[str, list[str]] = {}
     elements = cast(list[etree._Element], root.xpath("//*[@id]"))
+    glosses = [element for element in root.iter("a", "div") if _publisher_gloss(element)]
+    gloss_ancestors = {parent for gloss in glosses for parent in gloss.iterancestors()}
+
+    def wording(element: etree._Element) -> str:
+        if element not in gloss_ancestors:
+            return _element_text(element)
+        pieces = [element.text or ""]
+        for child in element:
+            if isinstance(child.tag, str) and not _publisher_gloss(child):
+                pieces.append(wording(child))
+            pieces.append(child.tail or "")
+        return _SPACE_RE.sub(" ", " ".join(pieces)).strip()
+
     for element in elements:
         element_id = element.get("id")
         if not element_id:
             continue
-        text = _element_text(element)
+        text = wording(element)
         if element_id in duplicate_excerpts:
             duplicate_excerpts[element_id].append(text[:175])
             continue
@@ -372,7 +513,18 @@ def _html_text_by_id(html_bytes: bytes | None) -> tuple[dict[str, _HtmlUnitText]
         )
         for element_id, excerpts in duplicate_excerpts.items()
     )
-    return values, findings, len(elements)
+    annotations = tuple(
+        PLStructureFinding(
+            source_id=gloss.get("href") or next(
+                (identity for node in gloss.iterancestors() if (identity := node.get("id"))), "<document>",
+            ),
+            rule_id="POLAND.HTML.PUBLISHER_GLOSS", kind="editorial_annotation", source_type="html",
+            reason="ELI publisher annotation is separate from the structural unit's wording",
+            snippet=_element_text(gloss),
+        )
+        for gloss in glosses if len(gloss) or (gloss.text or "").strip()
+    )
+    return values, findings + annotations, len(elements)
 
 
 def parse_poland_structure_bytes(
@@ -404,8 +556,9 @@ def parse_poland_structure_bytes(
         )
     html_values, html_findings, html_count = _html_text_by_id(html_bytes)
     seen_ids: set[str] = set()
+    placement_findings: list[PLStructureFinding] = []
 
-    def parse_node(value: object, *, path: str) -> PLStructureNode:
+    def parse_node(value: object, *, path: str, parent: etree._Element | None = None) -> PLStructureNode:
         row = _object(value, path=path)
         element_id = _required_string(row, "id", path=path)
         source_type = _required_string(row, "type", path=path)
@@ -433,8 +586,22 @@ def parse_poland_structure_bytes(
                 reason="children must be an array",
                 snippet=str(children_value),
             )
-        children = tuple(parse_node(child, path=f"{path}.children[{index}]") for index, child in enumerate(children_value))
         source_html = html_values.get(element_id)
+        element = source_html.element if source_html is not None else None
+        children = tuple(
+            parse_node(child, path=f"{path}.children[{index}]", parent=element if element is not None else parent)
+            for index, child in enumerate(children_value)
+        )
+        if source_html is not None and element is not None and (outside := (
+            _unbound_html_container(element, source_type, parent)
+            or _unbound_html_wording(element, {child.element_id for child in children})
+        )):
+            placement_findings.append(PLStructureFinding(
+                source_id=element_id, rule_id=POLAND_HTML_UNIT_OUTSIDE_BODY, kind="source_pathology",
+                reason=f"HTML id {element_id!r} does not identify a unit of the operative body ({outside})",
+                source_type="html", snippet=_element_text(element),
+            ))
+            source_html = None
         return PLStructureNode(
             source_id=f"{publication_id}:struct:{element_id}",
             element_id=element_id,
@@ -459,7 +626,7 @@ def parse_poland_structure_bytes(
             replace(finding, rule_id=POLAND_HTML_AMBIGUOUS_UNIT)
             if finding.rule_id == "POLAND.HTML.DUPLICATE_ELEMENT_ID" and finding.source_id in seen_ids
             else finding for finding in html_findings
-        ),
+        ) + tuple(placement_findings),
     )
 
 

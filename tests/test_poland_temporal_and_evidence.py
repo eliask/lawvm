@@ -280,6 +280,19 @@ def test_structural_checkpoint_comparison_is_exact_and_one_way() -> None:
     assert ambiguous.source_digest == actual_document.source_digest
     assert len(ambiguous.findings) == 1
 
+    for wrapped in (
+        b"<template><div id='para_1'>Actual</div></template>",
+        b"<div id='para_1'><template>Actual</template></div>",
+    ):
+        outside = compare_poland_checkpoint_structural(
+            actual, checkpoint_id="DU/2025/7", legal_as_of="2025-06-01", publication_id="DU/2025/6",
+            structure_locator="pl://checkpoint/structure", structure_bytes=structure, html_bytes=wrapped,
+        )
+        assert outside.disposition is PLCheckpointStructuralDisposition.RESIDUAL
+        assert outside.comparison is None and outside.residual is not None
+        assert outside.residual.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY"
+        assert "Actual" in outside.residual.snippet
+
 
 def test_structural_checkpoint_archive_adapter_conserves_missing_source() -> None:
     class Archive:

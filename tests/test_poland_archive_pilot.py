@@ -1231,3 +1231,58 @@ def test_only_a_duplicate_target_unit_prevents_use_of_the_target_text(element: s
     else:
         assert report.compilation is not None
         assert report.compilation.replay.state.children[-1].label == "2a"
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
+@pytest.mark.parametrize("wrapper", [
+    "<template>{}</template>",
+    "<blockquote>{}</blockquote>",
+    "<div class='cite-body'>{}</div>",
+    "<span style='display:none'>{}</span>",
+    "<a class='gloss-link tooltip' href='#gloss-1'><sup>1)</sup>"
+    "<span class='tooltip-text'>{}</span></a>",
+    "<div class='cite-box'><div class='qmark-opn'>„</div><div class='cite-body'>{}</div>"
+    "<div class='qmark-cls'>”</div></div>",
+])
+def test_numbered_unit_cannot_take_operative_words_from_another_role(side: str, wrapper: str) -> None:
+    archive = _archive()
+    work = "DU/2011/676" if side == "source" else "DU/2000/718"
+    locator = f"https://api.sejm.gov.pl/eli/acts/{work}/text.html"
+    content = archive.payloads[locator].decode()
+    start = content.rindex("'>") + 2
+    end = content.index("</div>", start)
+    original = content[start:end]
+    archive.payloads[locator] = (content[:start] + wrapper.format(original) + content[end:]).encode()
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    assert report.operation_count == report.replay_applied_count == 0
+    assert any(
+        row.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY" and row.blocking
+        and row.locator == locator and original in row.snippet for row in report.residuals
+    )
+
+
+def test_numbered_instruction_in_template_cannot_take_a_siblings_authority() -> None:
+    archive = _archive()
+    source = "https://api.sejm.gov.pl/eli/acts/DU/2011/676"
+    tree = json.loads(archive.payloads[source + "/struct"])
+    tree[0]["children"][0]["children"].append({"id": "point2", "type": "pint", "name": "2"})
+    archive.payloads[source + "/struct"] = json.dumps(tree).encode()
+    first = '<div id="arti_1-pint_1">1) po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. hidden ”;</div>'
+    second = '<div id="point2">2) po art. 2 dodaje się art. 2b w brzmieniu: „ Art. 2b. sibling ”;</div>'
+    archive.payloads[source + "/text.html"] = (
+        '<div id="arti_1">Art. 1. W ustawie wprowadza się następujące zmiany: '
+        '<template>' + first + '</template>' + second + '</div>'
+    ).encode()
+    report = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2011/676", target_work_id="DU/2000/718", strict=True,
+    )
+    assert report.compilation is not None
+    assert [(node.label, node.text.strip()) for node in report.compilation.replay.state.children] == [
+        ("2", "Art. 2. Existing."), ("2b", "Art. 2b. sibling"),
+    ]
+    assert any(
+        r.blocking and r.rule_id == "POLAND.HTML.STRUCTURAL_UNIT_OUTSIDE_BODY"
+        and r.locator == source + "/text.html" and "hidden" in r.snippet for r in report.residuals
+    )
