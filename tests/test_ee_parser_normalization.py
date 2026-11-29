@@ -397,6 +397,10 @@ def test_published_inline_commencement_exception_dates_its_own_amendment_item() 
         (original.replace(old_boundary, b"25. jaanuaril, kuid "), "kuid välja arvatud"),
         (original.replace(old_subject, "üksnes § 1 punkt 3, mis".encode()), "üksnes"),
         (original.replace(old_subject, "§ 1 lõike 3 punkt 3, mis".encode()), "§ 1 lõike 3 punkt 3"),
+        *(
+            (original.replace(old_subject, f"{subject}, mis".encode()), f"välja arvatud {subject},")
+            for subject in ("§ 1", "§-d 1 ja 2", "paragrahvi 1 punkt 3", "§ 1 lõige 3", "§ 1 alapunkt 3")
+        ),
     ):
         conditional = parse_ee_amendment_ops(
             transferred, "ee/118012023001", target_title=title, ref_effective="2023-01-25",

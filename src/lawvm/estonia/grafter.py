@@ -3670,12 +3670,6 @@ _EE_ACT_COMMENCEMENT_CUE_RE = compile_classifier_regex(
     classifier_id="estonia.grafter.act_commencement_cue",
     enable_prefilter=False,
 )
-_EE_COMMENCEMENT_ITEM_EXCEPTION_RE = compile_classifier_regex(
-    r"§ ?[0-9][^;]{0,100}\bpunkt(?:id|e|i)?\b",
-    re.IGNORECASE,
-    classifier_id="estonia.grafter.commencement_item_exception",
-    enable_prefilter=False,
-)
 _EE_COMMENCEMENT_ENABLING_EXCEPTION_RE = compile_classifier_regex(
     r"\bvolitusnormid, mis jõustuvad käesoleva paragrahvi lõikes [0-9]{1,3} sätestatud ajal\b",
     re.IGNORECASE,
@@ -3899,19 +3893,20 @@ def _extract_old_format_commencement_effects(
         if html_texts:
             legacy_groups.append(" ".join(html_texts))
 
-    item_exception = enabling_exception = False
+    structured_exception = enabling_exception = False
     for group in (*published_groups, *legacy_groups):
         cue = _EE_ACT_COMMENCEMENT_CUE_RE.search(group)
         if cue is None:
             continue
-        for exceptions in group[cue.end():].casefold().split("välja arvatud")[1:]:
-            subject = exceptions.partition(", mis ")[0]
-            item_exception |= structured and _EE_COMMENCEMENT_ITEM_EXCEPTION_RE.search(subject) is not None
-            enabling_exception |= _EE_COMMENCEMENT_ENABLING_EXCEPTION_RE.search(exceptions) is not None
-    if item_exception or enabling_exception:
+        exceptions = group[cue.end():].casefold().split("välja arvatud")[1:]
+        if structured:
+            structured_exception |= bool(exceptions)
+        else:
+            enabling_exception |= any(_EE_COMMENCEMENT_ENABLING_EXCEPTION_RE.search(tail) for tail in exceptions)
+    if structured_exception or enabling_exception:
         # Only the entire authored group can bind the exception. The legacy
         # projection detects candidates but may have deleted scope or conditions.
-        if item_exception and not enabling_exception and len(published_groups) == 1 and inline_source:
+        if structured_exception and len(published_groups) == 1 and inline_source:
             whole_act_effective = _record_inline_commencement_group(inline_source)
         if not whole_act_effective:
             unqualified_clause = " ".join(published_groups or legacy_groups)
