@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.sweden.grafter import SeCapabilityGap, compile_se_official_act_compilation
 
@@ -167,6 +168,78 @@ def _compile_real(sfs_id: str):
     except SeCapabilityGap:
         return None, rows
     return compilation, rows
+
+
+@_needs_archive
+@pytest.mark.parametrize(("sfs_id", "base", "chapter", "section", "text"), [
+    ("2023:641", "2011:1261", "9", "1a", "Betaltjänstleverantörer"),
+    ("2025:934", "2009:400", "10", "15a", "Uppgift om enskilds personliga eller ekonomiska förhållanden"),
+])
+def test_real_heading_and_new_section_share_the_printed_chapter(sfs_id, base, chapter, section, text) -> None:
+    from lawvm.sweden.fetch import _se_resolve_chain_step_effects, open_se_archive
+    from lawvm.sweden.grafter import apply_se_ops_conserved, se_legal_operation_from_dict
+
+    with open_se_archive(_ARCHIVE, readonly=True) as archive:
+        effects = _se_resolve_chain_step_effects(archive, sfs_id, replay_base_sfs_id=base)
+    assert not effects.population_gap()
+    insert, heading = (se_legal_operation_from_dict(row) for row in effects.ops_json or ())
+    path = (("chapter", chapter), ("section", section))
+    assert insert.target == heading.anchor == LegalAddress(path=path)
+    assert heading.target == LegalAddress(path=path, special=FacetKind.HEADING)
+    assert heading.payload is not None and heading.payload.text == text
+
+    decoy = IRNode(kind=IRNodeKind.SECTION, label=section, text="En paragraf i det andra kapitlet.")
+    chapter_1 = IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(decoy,))
+    chapter_target = IRNode(kind=IRNodeKind.CHAPTER, label=chapter, children=(
+        IRNode(kind=IRNodeKind.SECTION, label="2", text="Befintlig paragraf i det namngivna kapitlet."),
+    ))
+    statute = IRStatute(
+        statute_id=base, title="Replay control",
+        body=IRNode(kind=IRNodeKind.BODY, children=(chapter_1, chapter_target)),
+    )
+    replay = apply_se_ops_conserved(statute, (insert, heading), emit_receipts=True)
+    assert replay.applied_ops == (insert, heading)
+    assert {receipt.op_id for receipt in replay.write_receipts} == {insert.op_id, heading.op_id}
+    decoy_after, scope = replay.statute.body.children
+    assert decoy_after is chapter_1
+    at = next(i for i, node in enumerate(scope.children) if node.label == section)
+    assert scope.children[at - 1].text == text
+    assert scope.children[at] == insert.payload
+    occupied = apply_se_ops_conserved(replay.statute, (insert, heading), emit_receipts=True)
+    assert occupied.statute.body is replay.statute.body
+    assert occupied.applied_ops == occupied.write_receipts == ()
+    assert [item.reason_code for item in occupied.skipped_items] == [
+        "se_replay_unsupported_action", "se_replay_target_not_found",
+    ]
+
+
+@_needs_archive
+def test_real_unscoped_heading_is_served_by_official_replay() -> None:
+    from lawvm.sweden.fetch import check_se_official_replay, open_se_archive
+
+    with open_se_archive(_ARCHIVE, readonly=True) as archive:
+        replay = check_se_official_replay(archive, "2026:290")
+    assert replay["outcome"] == "replay_feasible"
+    [heading] = [row for row in replay["rows"] if row["target_kind"] == "heading"]
+    assert heading["section"] == "7a"
+    assert heading["match"] and heading["classification"] == "exact"
+    assert heading["replay_text"] == "Kriterier för funktionsprestanda"
+
+
+@_needs_archive
+@pytest.mark.parametrize("sfs_id", ["2021:463", "2022:1255"])
+def test_real_truncated_printed_heading_leaves_its_pair_unlowered(sfs_id: str) -> None:
+    from lawvm.sweden.fetch import _se_resolve_chain_step_effects, open_se_archive
+
+    with open_se_archive(_ARCHIVE, readonly=True) as archive:
+        effects = _se_resolve_chain_step_effects(archive, sfs_id)
+    assert not effects.ops_json
+    assert effects.population_gap()
+    assert any(
+        row.blocking and row.detail.get("rule_id") == "se_official_effect_plan_unsupported"
+        and "närmast före" in str(row.detail.get("clause_text"))
+        for row in effects.residuals or ()
+    )
 
 
 @_needs_archive

@@ -15,6 +15,8 @@ adjudication SE emits IS a genuine skip, so the filter is a no-op on current
 behaviour; this test pins the gate so a future recovery adjudication cannot
 silently mis-bucket an applied op.
 """
+import pytest
+
 from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.ir import (
     IRNode,
@@ -24,7 +26,7 @@ from lawvm.core.ir import (
     OperationSource,
     StructuralAction,
 )
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.sweden.grafter import (
     _SE_SKIP_ADJUDICATION_KINDS,
@@ -53,6 +55,47 @@ def _replace_op(*, op_id: str, sequence: int, label: str, text: str, source_id: 
         payload=IRNode(kind=IRNodeKind.SECTION, label=label, text=text),
         source=OperationSource(statute_id=source_id),
     )
+
+
+@pytest.mark.parametrize("case", ["named", "unique", "missing", "ambiguous", "repeal", "missing_heading"])
+def test_se_heading_replay_resolves_the_section_sibling(case: str) -> None:
+    def section(label: str) -> IRNode:
+        return IRNode(kind=IRNodeKind.SECTION, label=label, text=f"Section {label}")
+
+    heading = IRNode(kind=IRNodeKind.HEADING, text="Rubriken")
+    preceding = (heading,) if case == "repeal" else ()
+    chapter_1 = IRNode(
+        kind=IRNodeKind.CHAPTER, label="1",
+        children=(section("4"), section("6" if case == "unique" else "5")),
+    )
+    chapter_2 = IRNode(kind=IRNodeKind.CHAPTER, label="2", children=(section("1"), *preceding, section("5")))
+    statute = IRStatute(
+        statute_id="2000:1", title="Test",
+        body=IRNode(kind=IRNodeKind.BODY, children=(chapter_1, chapter_2)),
+    )
+    scope = () if case in {"unique", "ambiguous"} else (("chapter", "3" if case == "missing" else "2"),)
+    repeal = case in {"repeal", "missing_heading"}
+    op = LegalOperation(
+        op_id="heading", sequence=1, source=OperationSource(statute_id="2026:1"),
+        action=StructuralAction.REPEAL if repeal else StructuralAction.INSERT,
+        target=LegalAddress(path=(*scope, ("section", "5")), special=FacetKind.HEADING),
+        payload=None if repeal else heading,
+    )
+    result = apply_se_ops_conserved(statute, [op], emit_receipts=True)
+    assert result.conservation_report.is_conserved()
+    if case in {"missing", "ambiguous", "missing_heading"}:
+        assert result.statute.body is statute.body and not result.write_receipts
+        (rejection,) = result.skipped_items
+        assert rejection.blocking
+        assert rejection.reason_code == (
+            "se_replay_target_ambiguous" if case == "ambiguous" else "se_replay_target_not_found"
+        )
+    else:
+        assert result.applied_ops == (op,)
+        assert len(result.write_receipts) == 1
+        actual_1, actual_2 = result.statute.body.children
+        assert actual_1 is chapter_1
+        assert actual_2.children == (section("1"), *(() if repeal else (heading,)), section("5"))
 
 
 def test_apply_se_ops_conserved_partitions_accepted_and_skipped() -> None:

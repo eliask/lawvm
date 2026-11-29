@@ -5974,7 +5974,7 @@ def test_check_se_official_replay_matches_inline_numbering_before_capital_letter
     assert section_row["classification"] != "content_mismatch", section_row["classification"]
 
 
-def test_check_se_official_replay_matches_mixed_section_heading_and_appendix_family() -> None:
+def test_check_se_official_replay_refuses_occupied_section_in_mixed_heading_and_appendix_act() -> None:
     # This fixture intentionally exercises a preexisting insert-target mismatch.
     # Under the strict replay contract, that is a hard precondition block rather
     # than something to recover through compatibility behavior.
@@ -5994,7 +5994,7 @@ def test_check_se_official_replay_matches_mixed_section_heading_and_appendix_fam
                 "2 § /Träder i kraft I:2026-05-01/\nNy lydelse. Förordning (2026:290).\n\n"
                 "7 § Befintlig paragraf.\n\n"
                 "Kriterier för funktionsprestanda /Träder i kraft I:2026-05-01/\n\n"
-                "7 a § /Träder i kraft I:2026-05-01/\nDe kriterier för funktionsprestanda som anges i bilaga 3 ska användas. Förordning (2026:290).\n\n"
+                "7 a § En befintlig paragraf med en annan lydelse. Förordning (2025:1).\n\n"
                 "8 § Efterföljande paragraf.\n\n"
                 "Bilaga 3 /Träder i kraft I:2026-05-01/\nKriterier för funktionsprestanda\n\n"
                 "1. Ett krav.\n"
@@ -6034,24 +6034,8 @@ def test_check_se_official_replay_matches_mixed_section_heading_and_appendix_fam
         }
     )
 
-    try:
-        result = check_se_official_replay(archive, "2026:290")
-    except NotImplementedError:
-        raise AssertionError(
-            "check_se_official_replay must surface the unresolved replay state as a typed "
-            "outcome, not raise NotImplementedError (the exception-driven control flow was "
-            "retired; the structured outcome field now carries the typed signal)."
-        )
+    result = check_se_official_replay(archive, "2026:290")
 
-    # The structured outcome surfaces the unresolved replay state without
-    # raising: ``outcome`` is one of ``older_base_required`` /
-    # ``precondition_issues_blocking`` (both are non-fatal replay-frontier
-    # states), and the typed reason_code names the specific unresolved
-    # shape. This fixture triggers the precondition_issues_blocking path
-    # (the recovered pre_statute lacks structural targets the ops require).
-    # The previous NotImplementedError string now lives in the structured
-    # ``message`` / ``outcome_detail`` fields so callers can read the typed
-    # signal without catching exceptions + substring-matching.
     assert result["outcome"] in {
         "older_base_required",
         "precondition_issues_blocking",
