@@ -27,6 +27,7 @@ from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.section_evidence_context import validate_section_bisect_rows
 from lawvm.core.target_scope import TargetUnitKind
 from lawvm.finland.corrigendum_records import load_patch_records, load_source_records
+from lawvm.finland.editorial_notice import editorial_notice_source_amendment_id
 from lawvm.finland.proof_surfaces import finland_evidence_bundle_evidence_surface
 from lawvm.finland.source_witness_proof_projector import (
     corrigendum_source_witness,
@@ -117,17 +118,6 @@ _SPARSE_BLOCKER_KINDS = frozenset(
         "ELAB.SPLIT_SPARSE_OMISSION_CONSECUTIVE",
         "ELAB.SPLIT_SINGLE_TARGET_SUBSECTION_CARRIED_LIVE_TAIL",
     }
-)
-_ORACLE_REPEAL_SOURCE_RE = re.compile(
-    r"on\s+kumottu\s+(?:\d{1,2}\.\d{1,2}\.\d{4}\s+)?(?:[LAP](?:\:ll[äa])?)\s+"
-    r"((?:\d{1,2}\.\d{1,2}\.\d{4}/\d+)|(?:\d+/\d{4}))(?:\s+v\.\s+\d{4})?",
-    re.IGNORECASE,
-)
-_ORACLE_TEMPORARY_SOURCE_RE = re.compile(
-    r"oli\s+väliaikaisesti\s+voimassa\s+\d{1,2}\.\d{1,2}\.\d{4}\s*[–—\-]\s*"
-    r"\d{1,2}\.\d{1,2}\.\d{4}\s+(?:[LAP](?:\:ll[äa])?)\s+"
-    r"((?:\d{1,2}\.\d{1,2}\.\d{4}/\d+)|(?:\d+/\d{4}))(?:\s+v\.\s+\d{4})?",
-    re.IGNORECASE,
 )
 
 
@@ -2476,39 +2466,6 @@ def _finlex_section_url(statute_id: str, section: str = "") -> str:
     return base
 
 
-def _canonical_amendment_id(value: str) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return ""
-    m = re.fullmatch(r"\d{1,2}\.\d{1,2}\.(\d{4})/(\d+)", text)
-    if m:
-        return f"{m.group(1)}/{int(m.group(2))}"
-    m = re.fullmatch(r"(\d+)/(\d{4})", text)
-    if m:
-        return f"{m.group(2)}/{int(m.group(1))}"
-    return text
-
-
-def _oracle_text_repeal_source_id(text: str) -> str:
-    raw = str(text or "")
-    if "on kumottu" not in raw:
-        return ""
-    match = _ORACLE_REPEAL_SOURCE_RE.search(raw)
-    if not match:
-        return ""
-    return _canonical_amendment_id(match.group(1))
-
-
-def _oracle_text_temporary_source_id(text: str) -> str:
-    raw = str(text or "")
-    if "väliaikaisesti voimassa" not in raw:
-        return ""
-    match = _ORACLE_TEMPORARY_SOURCE_RE.search(raw)
-    if not match:
-        return ""
-    return _canonical_amendment_id(match.group(1))
-
-
 def _recover_oracle_artifact_blame_source(
     item: dict[str, Any],
     *,
@@ -2530,8 +2487,7 @@ def _recover_oracle_artifact_blame_source(
             }
             if not worst_sources or worst_sources == {first_drop}:
                 return first_drop
-    oracle_text = str(item.get("oracle_text") or "")
-    return _oracle_text_repeal_source_id(oracle_text) or _oracle_text_temporary_source_id(oracle_text)
+    return editorial_notice_source_amendment_id(str(item.get("oracle_text") or ""))
 
 
 def _ordered_unique_strings(values: Iterable[str]) -> list[str]:

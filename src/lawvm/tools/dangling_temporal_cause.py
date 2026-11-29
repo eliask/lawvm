@@ -50,6 +50,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from lxml import etree
+
+from lawvm.finland.editorial_notice import NoticeUnit, leading_unit_repeal_notice
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.tools.dangling_references import (
     STATUS_DANGLING,
@@ -80,25 +83,15 @@ class DanglingCauseError(ValueError):
 # Repeal-note recognition over the target act's consolidated XML.
 # ---------------------------------------------------------------------------
 
-# A Finlex in-place repeal note. The unit spec may be a single number ("84",
-# "10 a") OR a range ("67–84", "3 a–4 §"); the dash may be en/em/hyphen. The
-# amending act + date is captured from the first id-shaped token after the cue
-# (it sits inside the following ``<ref>…</ref>`` in the rendered text, which the
-# ``(?:<[^>]*>)*`` skips past). The cue verb form "on kumottu" (and the rarer
-# "kumotaan") is matched; the authority is "L:lla" (lailla) / "A:lla"/"asetuksella".
-_REPEAL_NOTE = re.compile(
-    r"(?P<spec>[0-9][0-9 a-zà-ÿ]*(?:\s*[–—-]\s*[0-9][0-9 a-zà-ÿ]*)?)\s*"
-    r"(?P<unit>§|momentti(?:a)?|luku(?:a)?|kohta|kohdat)\s+"
-    r"on\s+kumottu\s+(?:L:lla|A:lla|asetuksella|lailla)\s*"
-    r"(?:<[^>]*>)*\s*(?P<evid>\d[0-9.]*/\d+)",
-    re.IGNORECASE,
-)
-
-#: Closed unit vocabulary the note recognizer emits (for legibility in evidence).
+# Unit classes as Finlex prints them, keyed by the editorial-notice unit.
 _UNIT_SECTION = "§"
-_UNIT_MOMENTTI = "momentti"
-_UNIT_LUKU = "luku"
-_UNIT_KOHTA = "kohta"
+_UNIT_SYMBOL: dict[NoticeUnit, str] = {
+    "section": _UNIT_SECTION,
+    "subsection": "momentti",
+    "chapter": "luku",
+    "item": "kohta",
+    "subitem": "alakohta",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,7 +101,8 @@ class RepealNoteEvidence:
     Attributes:
         spec: The unit spec verbatim as it appeared (e.g. ``"84"``, ``"67–84"``,
             ``"3 a–4"``) — the independently-checkable surface.
-        unit: The normalized unit class (``§`` / ``momentti`` / ``luku`` / ``kohta``).
+        unit: The unit class as printed (``§`` / ``momentti`` / ``luku`` /
+            ``kohta`` / ``alakohta``).
         amending_act: The amending act id + date as Finlex rendered it
             (e.g. ``"16.4.1987/411"``) — the repeal evidence.
     """
@@ -159,32 +153,33 @@ def _spec_covers_section(spec: str, section_label: str) -> bool:
     return _key(lo) <= _key(sec) <= _key(hi)
 
 
-def _normalize_unit(raw: str) -> str:
-    r = raw.lower()
-    if r.startswith("§"):
-        return _UNIT_SECTION
-    if r.startswith("moment"):
-        return _UNIT_MOMENTTI
-    if r.startswith("luku") or r.startswith("lukua"):
-        return _UNIT_LUKU
-    if r.startswith("kohta") or r.startswith("kohdat"):
-        return _UNIT_KOHTA
-    return raw
+def parse_repeal_notes(xml_text: str | bytes) -> tuple[RepealNoteEvidence, ...]:
+    """Extract every in-place repeal note from a target act's consolidated XML.
 
-
-def parse_repeal_notes(xml_text: str) -> tuple[RepealNoteEvidence, ...]:
-    """Extract every in-place repeal note from a target act's consolidated XML text.
-
-    Pure function of the act's serialized XML; the result is the set of evidenced
-    repeals Finlex left in place. Order follows appearance in the text.
+    A note is a paragraph whose text opens with a cited Finlex repeal notice
+    (``"84 § on kumottu L:lla 16.4.1987/411."``, also after its container
+    coordinate ``"III osa, 67–84 § ..."``).  A notice later in a paragraph —
+    typically an authorial note about another act
+    (``"PerusopetusL:n 628/1998 17 § on kumottu ..."``) — is not this act's
+    repeal note.  Order follows appearance in the text.
     """
+    data = xml_text.encode("utf-8") if isinstance(xml_text, str) else xml_text
+    try:
+        root = etree.fromstring(data)
+    # lawvm-failloud: an unparseable oracle yields no repeal evidence, so every row stays UNDETERMINED.
+    except etree.XMLSyntaxError:
+        return ()
     out: list[RepealNoteEvidence] = []
-    for m in _REPEAL_NOTE.finditer(xml_text):
+    for element in root.iter("{*}p", "p"):
+        text = " ".join(etree.tostring(element, method="text", encoding="unicode").split())
+        notice = leading_unit_repeal_notice(text)
+        if notice is None or notice.unit is None:
+            continue
         out.append(
             RepealNoteEvidence(
-                spec=m.group("spec").strip(),
-                unit=_normalize_unit(m.group("unit")),
-                amending_act=m.group("evid"),
+                spec=notice.spec,
+                unit=_UNIT_SYMBOL[notice.unit],
+                amending_act=notice.citation,
             )
         )
     return tuple(out)
@@ -254,7 +249,7 @@ class RepealNoteCauseOracle:
         if xml is None:
             result: tuple[RepealNoteEvidence, ...] = ()
         else:
-            result = parse_repeal_notes(xml.decode("utf-8", "replace"))
+            result = parse_repeal_notes(xml)
         self._notes_cache[statute_id] = result
         return result
 
@@ -271,7 +266,9 @@ class RepealNoteCauseOracle:
         if section is None:
             return (CAUSE_UNDETERMINED, None)
         for note in self._notes(target_statute_id):
-            if _spec_covers_section(note.spec, section):
+            # A momentti, kohta or luku note names a different unit than the
+            # cited section, however its number reads.
+            if note.unit == _UNIT_SECTION and _spec_covers_section(note.spec, section):
                 return (CAUSE_REPEALED_TARGET, note)
         return (CAUSE_UNDETERMINED, None)
 

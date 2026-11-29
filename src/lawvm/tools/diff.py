@@ -23,7 +23,7 @@ from lawvm.xml_ingest import xml_element_to_text
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools._compile_report_record import report_record_from_facade
-from lawvm.finland.oracle_comparison import normalize_kumottu_stubs, strip_editorial_annotations
+from lawvm.finland.oracle_comparison import normalize_finlex_oracle_comparison_text
 from lawvm.tools.section_keys import (
     display_section_key,
     extract_ir_sections,
@@ -86,17 +86,14 @@ def _el_text(el: etree._Element) -> str:
 
 
 def _normalize_kumottu(t: str) -> str:
-    """Strip kumottu-editorial annotations before scoring.
+    """Strip Finlex editorial annotations before scoring, exactly as bench does.
 
-    Mirrors bench.py ``_normalize`` so that repeal placeholders (which carry
-    no editorial "on kumottu" text) compare correctly against oracle sections
-    that do carry the attribution (e.g. "1 § on kumottu A:lla 18.2.2000/172.").
+    Repeal placeholders (which carry no editorial "on kumottu" text) then
+    compare correctly against oracle sections that do carry the attribution
+    (e.g. "1 § on kumottu A:lla 18.2.2000/172."), and a former-wording block
+    ("Aiempi sanamuoto kuuluu: ...") is not scored as current text.
     """
-    t = normalize_kumottu_stubs(t)
-    # Date annotations and historical wording markers
-    t = re.sub(r"\(\d{1,2}\.\d{1,2}\.\d{4}/\d+\)", "", t)
-    t = re.sub(r"Aiempi sanamuoto kuuluu:", "", t)
-    return strip_editorial_annotations(t)
+    return normalize_finlex_oracle_comparison_text(t, strip_editorial=True)
 
 
 def _clean(text: str) -> str:

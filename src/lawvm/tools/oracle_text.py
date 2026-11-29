@@ -24,6 +24,7 @@ import sys
 from typing import Any
 
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.finland.editorial_notice import opens_with_repeal_notice
 
 importlib.import_module("lawvm.finland.section_resolver")
 
@@ -109,23 +110,12 @@ _TULEE_VOIMAAN_DATE_RE = compile_classifier_regex(
 #   "4 momentti on kumottu L:lla 22.5.2026/380, joka tulee voimaan 1.7.2026."
 # This is editorial metadata, never in-force legal text, so it must be labeled
 # NOTE (and date-gated by its commencement), not CURRENT — otherwise oracle-L1
-# leaks the marker prose as if it were current law.
-# Discriminator vs substantive prose that merely mentions a repeal: a marker
-# says "on kumottu L:lla <D.M.YYYY/NNN>" near the START of the span (optionally
-# led by the repealed unit reference "N §" / "N momentti" / "tämä pykälä"), and
-# the repealing act citation always carries a date. Substantive text instead
-# says "on kumottu lailla / hallinto-oikeudessa / ..." mid-sentence, without a
-# dated "L:lla D.M.YYYY/NNN" citation, so it does not match.
-_REPEAL_MARKER_RE = re.compile(
-    r"^\s*(?:\d+\s*(?:[a-zäöå])?\s*(?:§|moment(?:ti|tti))"
-    r"|t[äa]m[äa]\s+(?:pykälä|laki|momentti))?"
-    r"\s*.{0,40}?\bon\s+kumott[ua]\s+L:lla\s+\d{1,2}\.\d{1,2}\.\d{4}\s*/\s*\d+",
-    re.IGNORECASE,
-)
-
-
+# leaks the marker prose as if it were current law.  The Finland editorial
+# notice owner decides what a marker is: a cited repeal notice near the start
+# of the span.  Substantive text that says "on kumottu" mid-sentence without a
+# cited repealing act is not a marker.
 def _is_repeal_marker_text(text: str) -> bool:
-    return bool(_REPEAL_MARKER_RE.search(text or ""))
+    return opens_with_repeal_notice(text or "")
 
 
 def _local_tag(el: Any) -> str:

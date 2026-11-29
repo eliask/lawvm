@@ -4,6 +4,9 @@ import pytest
 
 from lxml import etree
 
+# Oracle projection classifies Finnish editorial notices through the Finland
+# registration; import it as production entry points do.
+import lawvm.finland.inline_repeal_stub  # noqa: F401
 import lawvm.semantic.align as semantic_align
 import lawvm.semantic.contracts as semantic_contracts
 import lawvm.semantic.diff as semantic_diff_module
@@ -2060,10 +2063,10 @@ def test_wording_category_and_unit_folds_are_bounded() -> None:
     "3 luku on kumottu A:lla 30.12.2008/1085.",
 ])
 def test_kumottu_whole_node_regex_matches_known_patterns(text: str) -> None:
-    """Every known editorial kumottu pattern must match _KUMOTTU_WHOLE_NODE_RE."""
-    from lawvm.semantic.projection import _get_kumottu_whole_node_re
+    """Every known editorial kumottu pattern is a Finlex editorial notice node."""
+    from lawvm.finland.editorial_notice import is_finlex_editorial_notice_text
 
-    assert _get_kumottu_whole_node_re().match(text), f"Pattern not matched: {text!r}"
+    assert is_finlex_editorial_notice_text(text), f"Pattern not matched: {text!r}"
 
 
 # ---------------------------------------------------------------------------
@@ -2195,9 +2198,9 @@ def test_visible_oracle_shell_text_remains_a_missing_unit() -> None:
     ("3 alakohta on kumottu L:lla 1.1.2020/123.", [3]),
 ])
 def test_extract_kumottu_ordinal_range_parses_known_patterns(text: str, expected: list[int]) -> None:
-    from lawvm.semantic.projection import _extract_kumottu_ordinal_range
+    from lawvm.finland.editorial_notice import finlex_editorial_notice_ordinals
 
-    result = _extract_kumottu_ordinal_range(text)
+    result = finlex_editorial_notice_ordinals(text)
     assert result == expected, f"text={text!r}: expected {expected}, got {result}"
 
 
@@ -2210,9 +2213,9 @@ def test_extract_kumottu_ordinal_range_parses_known_patterns(text: str, expected
     "",
 ])
 def test_extract_kumottu_ordinal_range_returns_none_for_non_ordinal_texts(text: str) -> None:
-    from lawvm.semantic.projection import _extract_kumottu_ordinal_range
+    from lawvm.finland.editorial_notice import finlex_editorial_notice_ordinals
 
-    result = _extract_kumottu_ordinal_range(text)
+    result = finlex_editorial_notice_ordinals(text)
     assert result is None, f"text={text!r}: expected None, got {result}"
 
 

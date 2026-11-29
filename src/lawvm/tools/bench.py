@@ -54,6 +54,7 @@ from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.consolidated_store import pin_selection_as_of
 from lawvm.finland.corpus import get_ground_truth, get_ground_truth_bytes, get_ground_truth_tree
+from lawvm.finland.editorial_notice import contains_repeal_notice
 from lawvm.finland.effect_lifecycle_projection import TEMPORAL_EFFECT_RULE_ID
 from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 from lawvm.finland.cli_replay_support import (
@@ -6787,14 +6788,6 @@ def _show_compare(label_a: str, label_b: str, top: int = 20) -> None:
 # Failure-mode diagnosis (--diagnose, used with --show)
 # ---------------------------------------------------------------------------
 
-_KUMOTTU_RE = compile_classifier_regex(
-    r"\bon\s+kumottu\s+[LAP]:ll[äa]|\b\d+\s+momentti\s+on\s+kumottu",
-    re.IGNORECASE,
-    classifier_id="tools.bench.kumottu",
-    enable_prefilter=True,
-)
-
-
 def _diag_num_text(el) -> str:
     num = el.find("{*}num")
     if num is None:
@@ -6895,11 +6888,11 @@ def _diag_score(r_el, o_el) -> float:
 def _classify_section_pair(r_el, o_el, o_text: str) -> str:
     """Classify a diverging section pair into a failure category."""
     if r_el is None:
-        return "KUMOTTU_ORACLE" if _KUMOTTU_RE.search(o_text) else "UNCOVERED_INSERT"
+        return "KUMOTTU_ORACLE" if contains_repeal_notice(o_text) else "UNCOVERED_INSERT"
     if o_el is None:
         return "EXTRA_REPLAY"
     # Both present, diverging content
-    if _KUMOTTU_RE.search(o_text):
+    if contains_repeal_notice(o_text):
         return "KUMOTTU_ORACLE"
     return "CONTENT_DRIFT"
 

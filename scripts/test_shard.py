@@ -1355,6 +1355,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_corpus_lints.py",
         "test_fi_editorial_filter.py",
         "test_fi_editorial_num_label.py",
+        "test_fi_editorial_notice.py",
         "test_corpus_surface_graph_export.py",
         "test_fi_finlex_*.py",
         "test_fi_name_registry_build.py",

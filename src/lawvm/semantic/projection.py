@@ -22,23 +22,6 @@ from lawvm.semantic.model import (
     normalize_semantic_label,
     normalize_visible_semantic_label,
 )
-# The concrete regexes are FI-specific and live in finland/oracle_comparison.
-# We import them lazily inside the functions that build the combined kumottu
-# regexes, to avoid top-level import cycles with the registration code.
-
-_KUMOTTU_EDITORIAL_TEXT_RE = compile_classifier_regex(
-    r"\bon\s+kumottu\b",
-    re.IGNORECASE,
-    classifier_id="semantic.projection.kumottu_editorial_text",
-    enable_prefilter=True,
-)
-_KUMOTTU_EDITORIAL_LAW_REF_RE = compile_classifier_regex(
-    r"\b[LAP]:ll[äa]\b",
-    re.IGNORECASE,
-    classifier_id="semantic.projection.kumottu_editorial_law_ref",
-    enable_prefilter=True,
-)
-
 # Witness that a projection omitted wording carried by a kind outside
 # SEMANTIC_STRUCTURE_KINDS.  The text is not copied into the wording facet.
 # Num-only repeal placeholders do not carry this token: a ``num`` child is a
@@ -136,16 +119,33 @@ def register_oracle_editorial_ordinal_extractor(
     _ORACLE_EDITORIAL_ORDINAL_EXTRACTORS[jurisdiction] = fn
 
 
+class OracleEditorialRecognizerMissing(LookupError):
+    """No frontend registered the oracle editorial-notice recognizer used here.
+
+    Oracle projection classifies repeal notices only through the frontend
+    that owns their language; projecting without it would silently present
+    editorial shells as provision text.
+    """
+
+
 def _detect_oracle_editorial_text(text: str, kind: str, jurisdiction: str) -> bool:
     detector = _ORACLE_EDITORIAL_TEXT_DETECTORS.get(jurisdiction)
-    return detector(text, kind) if detector is not None else False
+    if detector is None:
+        raise OracleEditorialRecognizerMissing(
+            f"no oracle editorial-text detector registered for jurisdiction {jurisdiction!r}"
+        )
+    return detector(text, kind)
 
 
 def _extract_oracle_editorial_ordinal_range(
     text: str, jurisdiction: str
 ) -> list[int] | None:
     extractor = _ORACLE_EDITORIAL_ORDINAL_EXTRACTORS.get(jurisdiction)
-    return extractor(text) if extractor is not None else None
+    if extractor is None:
+        raise OracleEditorialRecognizerMissing(
+            f"no oracle editorial ordinal extractor registered for jurisdiction {jurisdiction!r}"
+        )
+    return extractor(text)
 
 
 def register_oracle_structural_projector(
@@ -217,85 +217,15 @@ def is_presentation_structural_diff(
     return fn(sd, events)
 
 
-# These are built lazily to avoid import-time cycles with the FI oracle_comparison
-# module (which registers itself back into projection).
-_KUMOTTU_WHOLE_NODE_RE = None
-_KUMOTTU_ORDINAL_PREFIX_RE = None
-
-def _get_kumottu_whole_node_re():
-    global _KUMOTTU_WHOLE_NODE_RE
-    if _KUMOTTU_WHOLE_NODE_RE is None:
-        from lawvm.finland.oracle_comparison import _EDITORIAL_RE, _TEMPORARY_RESIDUE_RE
-        _KUMOTTU_WHOLE_NODE_RE = re.compile(
-            r'^\s*(?:'
-            + _EDITORIAL_RE.pattern
-            + r'|'
-            + _TEMPORARY_RESIDUE_RE.pattern
-            + r')\s*$',
-            re.DOTALL | re.IGNORECASE,
-        )
-    return _KUMOTTU_WHOLE_NODE_RE
-
-def _get_kumottu_ordinal_prefix_re():
-    global _KUMOTTU_ORDINAL_PREFIX_RE
-    if _KUMOTTU_ORDINAL_PREFIX_RE is None:
-        _KUMOTTU_ORDINAL_PREFIX_RE = re.compile(
-            r'^\s*(\d+)'                                          # first number
-            r'(?:'
-            r'\s*[–\-—]\s*(\d+)'                                 # optional range end: "1–2"
-            r'|'
-            r'((?:\s*,\s*\d+)*(?:\s+ja\s+\d+)?)'                 # optional enumeration: ", 2 ja 3"
-            r')'
-            r'\s*(?:mome?ntti|momentit|mom\.?|kohta|kohdat|alakohta|alakohdat)',
-            re.IGNORECASE,
-        )
-    return _KUMOTTU_ORDINAL_PREFIX_RE
-
-
-def _extract_kumottu_ordinal_range(text: str) -> list[int] | None:
-    """Extract the subsection/item ordinals mentioned in a kumottu editorial text.
-
-    Finnish legal identity rule (Lainkirjoittajan opas): repeal does NOT shift
-    ordinals. "1–2 momentit on kumottu" means ordinals 1 and 2 are gone; the
-    next surviving child stays at its original ordinal (e.g. 3).
-
-    Returns a sorted list of integers (e.g. [1, 2]) or None if no ordinals found.
-    """
-    m = _get_kumottu_ordinal_prefix_re().match(text.strip())
-    if not m:
-        return None
-    first = int(m.group(1))
-    range_end = m.group(2)
-    enum_tail = m.group(3)
-    if range_end is not None:
-        return list(range(first, int(range_end) + 1))
-    if enum_tail:
-        nums: list[int] = [first]
-        for n in re.findall(r'\d+', enum_tail):
-            nums.append(int(n))
-        return sorted(nums)
-    return [first]
-
-
 def _is_kumottu_editorial_node(
     text: str, kind: str, *, jurisdiction: str = "fi"
 ) -> bool:
+    """Return True when an oracle node's text is a frontend-owned editorial notice."""
     if kind not in {"subsection", "section", "item"}:
         return False
     if not text:
         return False
-    stripped = text.strip()
-    if _get_kumottu_whole_node_re().match(stripped):
-        return True
-    # Finlex sometimes inserts the source-law title between "L:lla"/"A:lla"
-    # and the repeal citation, e.g.:
-    #   "1 momentti on kumottu L:lla isyyslain voimaanpanosta 5.9.1975/701."
-    # Treat these as the same editorial repeal notice family even when the
-    # stricter citation regex in editorial_hygiene does not match verbatim.
-    return bool(
-        _KUMOTTU_EDITORIAL_TEXT_RE.search(stripped)
-        and _KUMOTTU_EDITORIAL_LAW_REF_RE.search(stripped)
-    ) or _detect_oracle_editorial_text(stripped, kind, jurisdiction)
+    return _detect_oracle_editorial_text(text.strip(), kind, jurisdiction)
 
 
 def _annotate_oracle_structural_projection(
@@ -1260,12 +1190,10 @@ def semantic_structure_from_oracle(
         # receive their correct legal ordinals.
         if child.kind in {"subsection", "item", "subitem"}:
             if not child.label and child.label_basis == "editorial_repeal_notice":
-                # Try to extract the explicit ordinal range from the kumottu text.
-                kumottu_range = _extract_kumottu_ordinal_range(child.text or "")
-                if kumottu_range is None:
-                    kumottu_range = _extract_oracle_editorial_ordinal_range(
-                        child.text or "", jurisdiction
-                    )
+                # Extract the printed ordinal range from the editorial notice.
+                kumottu_range = _extract_oracle_editorial_ordinal_range(
+                    child.text or "", jurisdiction
+                )
                 if kumottu_range:
                     # Advance counter to the last repealed ordinal (next increment lands right).
                     semantic_ordinals[child.kind] = max(kumottu_range)
