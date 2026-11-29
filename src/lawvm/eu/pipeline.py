@@ -1606,12 +1606,16 @@ def _archive_commencement_events(
     target_counts = Counter(
         (op.source.statute_id, bound_targets[op.op_id]) for op in ops if op.source is not None
     )
+    unresolved_amenders = {
+        row.celex for row in witnesses.relations
+        if row.location is None or (row.celex, row.location) not in target_counts
+    }
     events: list[TemporalEvent] = []
     for op in ops:
         amender = op.source.statute_id if op.source is not None else ""
         bound = bound_targets[op.op_id]
         rows = relations_by_amender.get(amender, [])
-        relevant = [row for row in rows if row.location == bound or row.location is None]
+        relevant = [row for row in rows if row.location == bound]
         amendment = witnesses.amendments.get(amender)
         effect = amendment.dates.get(op.op_id) if amendment is not None else None
         dates = {row.start_of_validity for row in relevant}
@@ -1622,8 +1626,8 @@ def _archive_commencement_events(
             code, reason = "unsupported_operation", "The operation is not an exactly bound whole-article replacement."
         elif target_counts[amender, bound] != 1:
             code, reason = "ambiguous_operation", "The notice cannot distinguish multiple operations on this article."
-        elif not relevant or any(row.location != bound for row in relevant):
-            code, reason = "modified_location_mismatch", "The notice does not unambiguously name the bound article."
+        elif not relevant or amender in unresolved_amenders:
+            code, reason = "modified_location_mismatch", "The notice locations do not agree with the bound articles of the amender."
         elif any(row.kind is not _EUArchiveRelationKind.AMENDED_BY or (
             row.roles and row.roles != (_EU_ARCHIVE_REPLACEMENT_ROLE,)
         ) for row in relevant):
@@ -1631,7 +1635,7 @@ def _archive_commencement_events(
         elif len(dates) != 1 or None in dates:
             code, reason = "unestablished_relation_date", "The matching notice rows do not establish one application date."
         elif effect is None:
-            code, reason = "operative_date_missing", "The enacted replacement does not corroborate an operative effect date."
+            code, reason = "operative_date_missing", "The enacted source does not prove the replacement's application date."
         elif dates != {effect.effective}:
             code, reason = "operative_date_conflict", "The enacted replacement and notice disagree on the application date."
         else:

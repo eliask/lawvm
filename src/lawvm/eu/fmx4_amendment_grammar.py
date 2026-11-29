@@ -1144,16 +1144,46 @@ def _own_final_provision(article: ET.Element) -> AmendmentGrammarDiagnostic | No
     )
 
 
-def _whole_article_effect_date(
-    article: ET.Element, op: LegalOperation, base_celex: str
-) -> WholeArticleEffectDate | None:
-    """Read a terminal effect date of a single quoted removal directive.
+_RE_BENEFICIARY_REMOVAL = compile_classifier_regex(
+    r"The Republic of (?P<beneficiary>[A-Z][a-zA-Z -]{0,80}) shall be removed from "
+    r"the list of beneficiaries of the special arrangement for (?:the )?least[- ]developed countries "
+    r"in Annex [IVXLCDM]{1,8} to (?:Council |Commission )?Regulation "
+    r"\((?:EEC|EC|EU)\) (?:No )?[0-9]{1,4}/[0-9]{1,4}",
+    classifier_id="eu.fmx4.beneficiary_removal_directive",
+)
+_RE_BENEFICIARY_TITLE = compile_classifier_regex(
+    r"\bwithdrawing the Republic of (?P<beneficiary>[A-Z][a-zA-Z -]{0,80}) "
+    r"from the list of beneficiary countries of the special arrangement for least developed countries\b",
+    classifier_id="eu.fmx4.beneficiary_title",
+)
 
-    Inspect the quoted structure before it is lost in the replacement payload.
-    Dates in the instruction, another article, a recital, or a nested unit do
-    not corroborate commencement of this operation.
+
+def _titled_beneficiary(act: ET.Element) -> str | None:
+    titles = act.findall("TITLE")
+    if len(titles) != 1:
+        return None
+    names = [
+        match["beneficiary"]
+        for paragraph in titles[0].findall("TI/P")
+        for match in _RE_BENEFICIARY_TITLE.finditer(" ".join(_all_text(paragraph).split()))
+    ]
+    if len(names) != 1:
+        return None
+    (name,) = names
+    return name if all(word.isalpha() and word.istitle() for word in name.split()) else None
+
+
+def _whole_article_effect_date(
+    article: ET.Element, op: LegalOperation, base_celex: str, act: ET.Element,
+) -> WholeArticleEffectDate | None:
+    """Read the terminal date of a complete, quoted beneficiary removal.
+
+    Enacted Regulations 1547/2007 and 1127/2010 name the beneficiary and
+    cited roster in this form. Regulation 1126/2010 quotes the same complete
+    construction when it replaces an article. The title corroborates the
+    beneficiary, while the quoted directive supplies the date.
     """
-    if [child.tag for child in article] != ["TI.ART", "ALINEA"]:
+    if set(article.attrib) - {"IDENTIFIER"} or [child.tag for child in article] != ["TI.ART", "ALINEA"]:
         return None
     if [child.tag for child in article[1]] != ["P", "QUOT.S"]:
         return None
@@ -1163,37 +1193,33 @@ def _whole_article_effect_date(
     match = _RE_ARTICLE_REPLACE.fullmatch(prose)
     label = op.target.path[0][1]
     if (
-        match is None or match["num"] != label or len(cited) != 1
+        instruction.attrib or article[1].attrib
+        or match is None or match["num"] != label or len(cited) != 1
         or match["in_instrument"] is not None
         or cited[0] not in _base_number_forms(base_celex)
     ):
         return None
-    if [child.tag for child in quote] != ["ARTICLE"]:
+    if quote.attrib not in ({}, {"LEVEL": "1"}) or [child.tag for child in quote] != ["ARTICLE"]:
         return None
-    if [child.tag for child in quote[0]] != ["TI.ART", "ALINEA"]:
+    quoted_article = quote[0]
+    if set(quoted_article.attrib) - {"IDENTIFIER"} or [child.tag for child in quoted_article] != ["TI.ART", "ALINEA"]:
         return None
-    heading, clause = quote[0]
-    if [child.tag for child in heading] != ["QUOT.START"]:
+    heading, clause = quoted_article
+    if heading.attrib or [child.tag for child in heading] != ["QUOT.START"]:
         return None
     if " ".join(_all_text(heading).split()) != f"Article {label}":
         return None
-    if [child.tag for child in clause] != ["DATE", "QUOT.END"]:
+    if clause.attrib or [child.tag for child in clause] != ["DATE", "QUOT.END"]:
         return None
     tagged_date, end = clause
+    if set(heading[0].attrib) - {"CODE", "ID", "REF.END"} or set(end.attrib) - {"CODE", "ID", "REF.START"}:
+        return None
     prefix = " ".join((clause.text or "").split())
     operative, marker, suffix = prefix.partition(", with effect from")
-    subject, removal, source = operative.partition(" shall be removed from ")
-    if not marker or suffix or not removal or not subject or not source:
+    removal = _RE_BENEFICIARY_REMOVAL.fullmatch(operative)
+    if not marker or suffix or removal is None or removal["beneficiary"] != _titled_beneficiary(act):
         return None
-    # Commas, additional clauses and timing/condition connectors put the date
-    # outside this single-directive construction.
-    words = operative.casefold().split()
-    if (
-        any(char in operative for char in ",.?!;:\"“”") or words.count("shall") != 1
-        or set(words) & {"after", "before", "except", "if", "once", "or", "provided", "subject", "unless", "until", "when", "where"}
-    ):
-        return None
-    if "with effect from" in operative.casefold() or len(tagged_date) or len(end) or end.text:
+    if set(tagged_date.attrib) != {"ISO"} or len(tagged_date) or len(end) or end.text:
         return None
     if (tagged_date.tail or "").strip() != "." or (end.tail or "").strip():
         return None
@@ -3062,7 +3088,7 @@ def lower_amending_act(
         if op is not None:
             result.ops.append(op)
             if op.witness_rule_id == "EU_FMX4.WHOLE_ARTICLE_REPLACE":
-                effect_date = _whole_article_effect_date(article, op, base_celex)
+                effect_date = _whole_article_effect_date(article, op, base_celex, root)
                 if effect_date is not None:
                     result.whole_article_effect_dates[op.op_id] = effect_date
             continue
