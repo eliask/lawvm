@@ -126,7 +126,7 @@ debt under existing rules, not permission to add sites.
 |---|---|---|---|
 | Dynamic shape | AST curtain (+ typecheck support) | `tests/test_core_reflection_ratchet.py` + `tests/data/core_reflection_ratchet_baseline.json`; `tests/test_dataclass_reflection_ratchet.py`; `tests/test_descriptor_property_inertness_ratchet.py` + `scripts/inventory_descriptor_property_inertness.py`; `tests/test_object_setattr_discipline.py` + `scripts/inventory_object_setattr.py` (§4.0); `tests/test_module_getattr_lazy_export_ratchet.py`; `tests/test_runtime_annotation_curtain_ratchet.py`; `scripts/inventory_python_language_features.py` reflection features; CI `ty`/`ruff` | Shrink-only banks on reflection / descriptor / setattr / module-`__getattr__` residual sites. Metaclass discovery beyond named curtains is not separately hard-zeroed. |
 | Untyped shape | typecheck + AST curtain | CI `ty` on scoped packages; `tests/test_core_typing_budget_ratchet.py` + `scripts/inventory_python_language_features.py` (`typing_any_or_object`, `cast`); `tests/test_typed_carrier_boundary_ratchet.py`; `tests/test_half_quoted_union_ratchet.py`; `tests/test_typeguard_predicate_ratchet.py` + `scripts/inventory_typeguard_predicates.py`; §4.1 requirements | The Core `Any` / bare-`object` / `cast()` budget is hard zero. Typed-carrier adapter and TypeGuard banks remain shrink-only where their own gates say so. Semantic `TypedDict`/`NamedTuple` / variadic APIs rely on review + ty where no dedicated hard-zero tooth exists. |
-| Mutable escape | AST curtain + runtime falsifier | `tests/test_deep_ownership_ratchet.py` + `scripts/inventory_deep_ownership.py`; `tests/test_copy_deepcopy_ownership_ratchet.py`; `tests/test_semantic_decorator_caches_ratchet.py`; `tests/test_manual_semantic_caches_ratchet.py`; frozen/slots + `object.__setattr__` owners (§3 / §4.0 / §4.2); nested-mutation / alias runtime checks on selected carrier families (§4.2) | The ownership-shaped copy/deepcopy bank is hard zero. The decorator- and manual-cache curtains are hard zero outside the PY-320 categorical forms. Manual-cache detection is name-based (a binding or `self` attribute named `*_cache` / `*_memo` in any case, or a non-`Protocol` class named `*Cache` / `*Memo`); a differently named cache, including closure-cell state, is not detected. Live `memoryview`/`mmap` admission is specified in §4.6; no separate whole-cone AST tooth beyond deep-ownership / codec tests. |
+| Mutable escape | AST curtain + runtime falsifier | `tests/test_deep_ownership_ratchet.py` + `scripts/inventory_deep_ownership.py`; `tests/test_copy_deepcopy_ownership_ratchet.py`; `tests/test_semantic_decorator_caches_ratchet.py`; `tests/test_manual_semantic_caches_ratchet.py`; frozen/slots + `object.__setattr__` owners (§3 / §4.0 / §4.2); nested-mutation / alias runtime checks on selected carrier families (§4.2) | The ownership-shaped copy/deepcopy bank is hard zero. The decorator- and manual-cache curtains are hard zero outside the PY-320 categorical forms; their detection limits are stated in §4.5a. Live `memoryview`/`mmap` admission is specified in §4.6; no separate whole-cone AST tooth beyond deep-ownership / codec tests. |
 | Implicit protocols | AST curtain | `tests/test_python_capability_gates_ratchet.py` + `scripts/inventory_python_capability_gates.py` (PY-223 dunder: `__bool__`, custom eq/hash, `order=True`, inert `__len__`/`__iter__`); `tests/test_match_args_discipline_ratchet.py`; `tests/test_class_pattern_profile_ratchet.py` (§4.5a) | Dunder / class-pattern sites banked shrink-only. Positional unpacking / length-as-status outside frozen-dataclass dunders is not fully AST-covered. |
 | Population loss | AST curtain (+ structural contract tests) | `tests/test_population_multiplicity_ratchet.py` + `scripts/population_multiplicity_census.py` (core hard-zero: `non_strict_zip`, `dict_zip_mapping`, incomplete-key selection); `tests/test_mutation_during_iteration_ratchet.py`; `tests/test_filter_conservation_ratchet.py`; `tests/test_population_first_last_subscript_ratchet.py`; §4.3 | Broader census families remain observation-only until subject-identified (§4.3). Filter conservation pins named producers — not every filter site. |
 | Accidental identity | runtime falsifier + partial AST + manual review | Runtime: `tests/test_semantic_effect_audit_perturbations.py` (`PYTHONHASHSEED` / `-O` parity); `tests/test_replay_determinism.py`; content-address / canonical-hash carrier tests (e.g. promotion / stage identity suites). Partial AST: `tests/test_determinism_spine_ratchet.py` (order→hash-sink heuristic); §4.6 forbids `hash()` in identity/root/cache keys in policy | **No** dedicated whole-cone AST hard-zero on `id()` / built-in `hash()` / address-alone identity. Residual owner for uncurtained forms: LawVM Python enforcement maintainer + manual adversarial review (manual review only until a capability gate lands). |
@@ -337,10 +337,16 @@ Gate:
 CM suppress/cleanup curtain (context-manager suppression curtain): shrink-only bank in
 ``tests/data/context_manager_suppress_cleanup_baseline.json`` via
 ``scripts/inventory_context_manager_suppress_cleanup.py`` (core+substrate), the
-sole owner of `@contextmanager` generators. A mechanical `@contextmanager`
-scope (PY-401: exactly one `yield` outside loops, every handler around it ends in
-an unconditional bare `raise`, no value returned) is categorical: neither
-counted nor listed.
+sole owner of `@contextmanager` generators (a decorator that resolves through
+imports and module-level aliases to `contextlib.contextmanager` /
+`asynccontextmanager`). A mechanical `@contextmanager` scope (PY-401: exactly
+one `yield` outside loops, every `except` / `except*` handler around it ends in
+an unconditional bare `raise`, every `with` around it only opens a builtin
+`open` file, no value returned) is categorical: neither counted nor listed.
+Suppression reached through a call (a swallowing helper, a decorator wrapping
+the generator, an `__exit__` outside the scan roots) or a name supplied by
+`getattr`, a re-exporting module or a function-local alias is not detected, so
+a zero count means no hit of the detected shapes.
 
 Run a maintained `python -O` semantic smoke suite.
 
@@ -358,22 +364,32 @@ Capability-level gates (not one scanner per token):
   lambda / raise-bearing nested closure is hard-zero; returning
   ``iter``/``zip``/``reversed``/``finditer`` is banked shrink-only, except that
   a `collections.abc` container's `__iter__` whose body only returns `iter` of
-  its own declared field or of a tuple projecting that field (standard §8.2
-  container iteration, PY-223) is categorical; `@contextmanager` generators belong to the CM
-  curtain (§4.5);
+  its own declared field or of a tuple projecting that field through plain
+  comprehension names (standard §8.2 container iteration, PY-223), takes only
+  `self` and sits in a module binding neither `iter` nor `tuple`, is categorical;
+  `@contextmanager` generators belong to the CM curtain (§4.5);
 - dangerous custom dunders that invent semantic protocols (PY-223);
 - `@lru_cache` / `@cache` / `@cached_property` in semantic-profile core+substrate
   (PY-320 / decorator-cache curtain): every decorator cache is a bounded pure
   scalar memo (`cached_property` hard zero), and each memo is in the shared
-  cold/warm parity test; every other decorator cache fails;
+  cold/warm parity test; every other decorator cache fails. Detection covers
+  `functools` caches on functions under import or module-level aliases and the
+  call form; a cached class, a function-local or cross-module alias, a
+  non-`functools` cache, and `cache_clear` / `cache_info` reached through an
+  alias of the cached function are not detected, so a zero count means no hit
+  of the detected shapes;
 - manual (non-decorator) caches in semantic-profile core+substrate (PY-320,
   ``scripts/inventory_manual_semantic_caches.py``): every hit is a local memo
   or a cache service, one site per owner class, and the curtain names each
   service's cold/warm parity and changed-premise tests; module globals,
-  frozen-carrier cache fields, escaping locals and non-conforming owners
-  fail; hits are found by name only (a binding or ``self`` attribute named
-  ``*_cache`` / ``*_memo`` in any case, or a non-``Protocol`` class named
-  ``*Cache`` / ``*Memo``), so a differently named cache is not detected;
+  frozen-carrier cache fields, escaping locals, mutable parameter defaults
+  and non-conforming owners fail. Detection is name-based (a binding, ``self``
+  attribute or literal-name ``setattr`` attribute named ``*_cache`` /
+  ``*_memo`` in any case, or a non-``Protocol`` class named ``*Cache`` /
+  ``*Memo``) plus mutable parameter defaults; a differently named cache,
+  closure-cell or function-attribute state, a memo bound by walrus, loop
+  target or unpacking, a value or live view read out of a memo, and dynamic
+  access are not detected, so a zero count means no hit of the detected shapes;
 - structural class/mapping/sequence patterns in core+substrate (PY-142 /
   class-pattern curtain): hard-zero positional class patterns, mapping/sequence patterns,
   class-pattern keyword binds that name `@property` attributes, and
@@ -454,10 +470,19 @@ need no permanent per-class exception and ordinary values need no denial hooks.
 Constructor-replay reducers (standard section 8.2) are likewise categorical and
 neither counted nor listed: synchronous methods (an `@override` decorator is
 allowed) with no defaults, whose body is exactly `return (OwnClass, (<self
-field, or dict/tuple/list of one>,))`, or a `__deepcopy__` that only builds
-`OwnClass(...)`, assigns `memo[id(self)]`, and returns it. A different class,
-extra state or arguments, other statements, or a rebound builtin do not
-qualify. The baseline declares scan roots only; there is no per-site allowlist.
+field projections>,))`, or a `__deepcopy__` that only builds `OwnClass(...)`,
+assigns `memo[id(self)]`, and returns it. The projections name every declared
+field of the class once, in declaration order (a whole-`self` view only for a
+single-field class); `self.__dict__` / `vars(self)` never qualify, and a class
+whose fields are not derivable from its own annotations, literal `__slots__` and
+same-module bases never qualifies. A different class, extra state or arguments,
+other statements, or a rebound builtin do not qualify. A hook bound by
+class-body assignment, attribute store or literal-name `setattr` is a hit,
+except the data-model seal `__reduce__` / `__reduce_ex__ = None` (a denial).
+Hooks installed through a metaclass, `__init_subclass__`, `type(...)`
+namespaces or a computed `setattr` name are not detected, so a zero count
+means no hit of the detected shapes. The baseline declares scan roots only;
+there is no per-site allowlist.
 
 PY-221/501 runtime evidence includes species-confused scalars, nested fields,
 sequences and ordering in `tests/substrate/test_canonical_json.py`. PY-320
@@ -543,8 +568,10 @@ After adoption:
 - implicit semantic protocols: zero;
 - mutable carrier escape: zero;
 - broad/suppressed failure: zero outside the sole owned primitive `named_swallow`
-  (PY-401), whose call sites are count-only and no-growth
-  (`tests/test_core_exc_lazy_async_ratchet.py`);
+  (PY-401); references to it and its wrapper `swallow_call` anywhere in
+  `src/lawvm` outside the primitive's module, under any import alias or module
+  path, are count-only and no-growth (`tests/test_core_exc_lazy_async_ratchet.py`;
+  `getattr` / `importlib` access is not counted);
 - accidental identity/order/ambient input: zero;
 - generic codec escape: zero;
 - semantic-profile exception deviations: exact register only.

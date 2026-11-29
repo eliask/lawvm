@@ -11,9 +11,35 @@ refusals (denial) and constructor-replay hooks (standard section 8.2): a reducer
 that is exactly ``return (OwnClass, (<self projection>,))`` or a
 ``__deepcopy__`` that rebuilds ``OwnClass(...)`` from self projections, their
 ``deepcopy(..., memo)``, or ``{k: deepcopy(v, memo) for k, v in self.items()}``,
-registers it as ``memo[id(self)]`` and returns it. Every other hook is hard-zero; there is no per-site allowlist.
+registers it as ``memo[id(self)]`` and returns it. The replayed projections
+must cover every declared field of the class exactly once, in declaration order
+(a whole-``self`` view such as ``dict(self)`` covers a class with exactly one
+field, the FrozenDict shape); ``self.__dict__``, ``vars(self)`` and other dunder
+attributes never qualify. Declared fields are derived from class-body
+annotations (``ClassVar`` / ``InitVar`` excluded) and a literal ``__slots__``,
+plus module-level same-module base classes; a nested class, or a class whose
+fields are not derivable that way
+(a base other than ``object`` or a ``collections.abc`` / ``typing`` ABC, a
+decorator other than ``dataclass`` / ``final``, a non-literal ``__slots__``, a
+``field(init=...)`` member) never qualifies. A hook bound by assignment in a
+class body (``__reduce__ = _r``), by attribute store (``C.__reduce__ = f``) or
+by ``setattr`` with a literal hook name is a hit and never categorical, except
+the data-model seal ``__reduce__ = None`` / ``__reduce_ex__ = None`` (a single
+name bound to the literal ``None`` in the class body, optionally annotated),
+which makes copy and pickle fail and counts as a denial. ``__copy__ = None`` and
+``__deepcopy__ = None`` do not refuse anything (copy falls through to the
+reducer) and are hits. Every other hook is hard-zero; there is no per-site
+allowlist.
 Does not authorize pickle as a LawVM codec or integrity path (PY-002 still owns
 that).
+
+Detection limits: a zero count means no hit of the shapes above, not that no
+lifecycle hook exists. Not detected: hooks installed through a metaclass or
+``__init_subclass__`` body, ``type(name, bases, namespace)``, ``setattr`` with a
+computed name, ``copyreg`` reached through a non-import alias or
+``importlib``, reduction via ``__class_getitem__`` / ``__new__`` tricks, and
+anything outside the two scan roots. The whole-``self`` view is assumed to be
+the view of the class's sole field; the scanner does not check ``__iter__``.
 
 Evidence only — does not authorize replay. Does not touch FI apply.
 """
@@ -24,7 +50,6 @@ import hashlib
 import json
 import sys
 from collections import Counter
-from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -151,40 +176,56 @@ def _is_self(expr: ast.expr) -> bool:
     return isinstance(expr, ast.Name) and expr.id == "self"
 
 
-def _is_self_field(expr: ast.expr) -> bool:
-    return isinstance(expr, ast.Attribute) and _is_self(expr.value)
+# Projection of the whole ``self`` view (``dict(self)``, the FrozenDict shape).
+_WHOLE_SELF = "<self>"
 
 
-def _is_self_projection(expr: ast.expr) -> bool:
-    """``self.<field>``, or ``dict`` / ``tuple`` / ``list`` of ``self`` or one."""
+def _self_field(expr: ast.expr) -> str | None:
+    """The field named by ``self.<field>``; dunder attributes never qualify."""
+    if not (isinstance(expr, ast.Attribute) and _is_self(expr.value)):
+        return None
+    if expr.attr.startswith("__") and expr.attr.endswith("__"):
+        return None
+    return expr.attr
+
+
+def _self_projection(expr: ast.expr) -> str | None:
+    """``self.<field>``, or ``dict`` / ``tuple`` / ``list`` of ``self`` or one.
+
+    Returns the covered field, ``_WHOLE_SELF`` for the whole view, else ``None``.
+    """
     if isinstance(expr, ast.Call):
-        return (
+        if not (
             isinstance(expr.func, ast.Name) and expr.func.id in _BUILTIN_PROJECTORS
             and not expr.keywords and len(expr.args) == 1
-            and (_is_self(expr.args[0]) or _is_self_field(expr.args[0]))
-        )
-    return _is_self_field(expr)
+        ):
+            return None
+        (arg,) = expr.args
+        return _WHOLE_SELF if _is_self(arg) else _self_field(arg)
+    return _self_field(expr)
 
 
-def _is_deepcopy_of(expr: ast.expr, copied: Callable[[ast.expr], bool]) -> bool:
-    """``deepcopy(<copied>, memo)``."""
-    return (
+def _deepcopy_of(expr: ast.expr) -> ast.expr | None:
+    """The copied operand of ``deepcopy(<operand>, memo)``."""
+    if (
         isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id == "deepcopy"
-        and not expr.keywords and len(expr.args) == 2 and copied(expr.args[0])
+        and not expr.keywords and len(expr.args) == 2
         and isinstance(expr.args[1], ast.Name) and expr.args[1].id == "memo"
-    )
+    ):
+        return expr.args[0]
+    return None
 
 
-def _is_copy_projection(expr: ast.expr, *, deepcopy_bound: bool) -> bool:
+def _copy_projection(expr: ast.expr, *, deepcopy_bound: bool) -> str | None:
     """A self projection, ``deepcopy`` of one, or ``{k: deepcopy(v, memo) for k, v in self.items()}``."""
-    if _is_self_projection(expr):
-        return True
-    if not deepcopy_bound:
-        return False
-    if _is_deepcopy_of(expr, _is_self_projection):
-        return True
+    covered = _self_projection(expr)
+    if covered is not None or not deepcopy_bound:
+        return covered
+    operand = _deepcopy_of(expr)
+    if operand is not None:
+        return _self_projection(operand)
     if not (isinstance(expr, ast.DictComp) and len(expr.generators) == 1):
-        return False
+        return None
     (gen,) = expr.generators
     if not (
         not gen.ifs and not gen.is_async
@@ -194,12 +235,138 @@ def _is_copy_projection(expr: ast.expr, *, deepcopy_bound: bool) -> bool:
         and isinstance(gen.iter.func, ast.Attribute) and gen.iter.func.attr == "items"
         and _is_self(gen.iter.func.value)
     ):
-        return False
+        return None
     key, value = (e.id for e in gen.target.elts if isinstance(e, ast.Name))
-    return (
+    copied = _deepcopy_of(expr.value)
+    if (
         isinstance(expr.key, ast.Name) and expr.key.id == key
-        and _is_deepcopy_of(expr.value, lambda e: isinstance(e, ast.Name) and e.id == value)
-    )
+        and isinstance(copied, ast.Name) and copied.id == value
+    ):
+        return _WHOLE_SELF
+    return None
+
+
+def _covers_declared_fields(covered: list[str | None], fields: tuple[str, ...] | None) -> bool:
+    """Replayed projections name every declared field once, in order."""
+    if fields is None or not fields or None in covered:
+        return False
+    if covered == [_WHOLE_SELF]:
+        return len(fields) == 1
+    return tuple(covered) == fields
+
+
+# Field-free bases whose names a module may import from these modules.
+_FIELD_FREE_ABC_MODULES = frozenset({"collections.abc", "typing"})
+_FIELD_FREE_ABCS = frozenset(
+    {
+        "Collection", "Container", "Generic", "Hashable", "Iterable", "Mapping",
+        "Reversible", "Sequence", "Set", "Sized",
+    }
+)
+_FIELD_NEUTRAL_DECORATORS = frozenset({"dataclass", "final"})
+
+
+def _base_name(expr: ast.expr) -> str | None:
+    if isinstance(expr, ast.Subscript):
+        expr = expr.value
+    return expr.id if isinstance(expr, ast.Name) else None
+
+
+def _decorator_name(expr: ast.expr) -> str | None:
+    if isinstance(expr, ast.Call):
+        expr = expr.func
+    return expr.id if isinstance(expr, ast.Name) else None
+
+
+def _annotation_head(expr: ast.expr) -> str | None:
+    if isinstance(expr, ast.Subscript):
+        expr = expr.value
+    if isinstance(expr, ast.Name):
+        return expr.id
+    if isinstance(expr, ast.Attribute):
+        return expr.attr
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+        return expr.value.split("[", 1)[0].rsplit(".", 1)[-1]
+    return None
+
+
+def _literal_slots(value: ast.expr) -> tuple[str, ...] | None:
+    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+        return (value.value,)
+    if isinstance(value, (ast.Tuple, ast.List)) and all(
+        isinstance(e, ast.Constant) and isinstance(e.value, str) for e in value.elts
+    ):
+        return tuple(e.value for e in value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str))
+    return None
+
+
+class _FieldIndex:
+    """Declared instance fields per module-level class, or ``None`` if not derivable."""
+
+    def __init__(self, tree: ast.Module) -> None:
+        self._classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+        self._abc_imports = {
+            (a.asname or a.name)
+            for n in tree.body
+            if isinstance(n, ast.ImportFrom) and n.module in _FIELD_FREE_ABC_MODULES
+            for a in n.names
+            if a.name in _FIELD_FREE_ABCS
+        }
+        self._neutral_decorators = {
+            (a.asname or a.name)
+            for n in tree.body
+            if isinstance(n, ast.ImportFrom) and n.module in {"dataclasses", "typing"}
+            for a in n.names
+            if a.name in _FIELD_NEUTRAL_DECORATORS
+        }
+        self._stored = {
+            n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)
+        }
+
+    def fields(self, node: ast.ClassDef, *, seen: frozenset[str] = frozenset()) -> tuple[str, ...] | None:
+        if node.name in seen or node.keywords:
+            return None
+        if any(_decorator_name(d) not in self._neutral_decorators for d in node.decorator_list):
+            return None
+        inherited: list[str] = []
+        for base in node.bases:
+            name = _base_name(base)
+            if name is None or name in self._stored:
+                return None
+            if name == "object" or name in self._abc_imports:
+                continue
+            parent = self._classes.get(name)
+            if parent is None:
+                return None
+            parent_fields = self.fields(parent, seen=seen | {node.name})
+            if parent_fields is None:
+                return None
+            inherited.extend(parent_fields)
+        annotated: list[str] = []
+        slots: tuple[str, ...] | None = None
+        for stmt in node.body:
+            if isinstance(stmt, ast.AnnAssign):
+                if not isinstance(stmt.target, ast.Name):
+                    return None
+                if _annotation_head(stmt.annotation) in {"ClassVar", "InitVar"}:
+                    continue
+                if isinstance(stmt.value, ast.Call) and any(k.arg == "init" for k in stmt.value.keywords):
+                    return None
+                annotated.append(stmt.target.id)
+            elif isinstance(stmt, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "__slots__" for t in stmt.targets
+            ):
+                slots = _literal_slots(stmt.value)
+                if slots is None:
+                    return None
+        own = tuple(annotated)
+        if slots is not None and own and set(slots) != set(own):
+            return None
+        own = own or (slots or ())
+        declared = (*inherited, *own)
+        if len(set(declared)) != len(declared) or any(f.startswith("__") for f in declared):
+            return None
+        return declared
 
 
 def _binds_only_copy_deepcopy(tree: ast.Module) -> bool:
@@ -229,6 +396,7 @@ def _is_constructor_replay(
     node: ast.FunctionDef | ast.AsyncFunctionDef,
     *,
     owner: str,
+    fields: tuple[str, ...] | None,
     shadowed: bool,
     deepcopy_bound: bool,
 ) -> bool:
@@ -248,7 +416,7 @@ def _is_constructor_replay(
             return False
         if not (isinstance(args, ast.Tuple) and len(args.elts) == 1):
             return False
-        return _is_self_projection(args.elts[0])
+        return _covers_declared_fields([_self_projection(args.elts[0])], fields)
     if node.name == "__deepcopy__":
         if not _plain_signature(node, ("self", "memo")) or len(body) != 3:
             return False
@@ -256,8 +424,10 @@ def _is_constructor_replay(
         if not (
             isinstance(build, ast.Assign) and len(build.targets) == 1 and isinstance(build.targets[0], ast.Name)
             and isinstance(build.value, ast.Call) and isinstance(build.value.func, ast.Name)
-            and build.value.func.id == owner and build.value.args and not build.value.keywords
-            and all(_is_copy_projection(arg, deepcopy_bound=deepcopy_bound) for arg in build.value.args)
+            and build.value.func.id == owner and not build.value.keywords
+            and _covers_declared_fields(
+                [_copy_projection(arg, deepcopy_bound=deepcopy_bound) for arg in build.value.args], fields
+            )
         ):
             return False
         var = build.targets[0].id
@@ -273,6 +443,31 @@ def _is_constructor_replay(
             and isinstance(ret, ast.Return) and isinstance(ret.value, ast.Name) and ret.value.id == var
         )
     return False
+
+
+def _is_none_reduction_seal(stmt: ast.stmt) -> bool:
+    """``__reduce__ = None`` / ``__reduce_ex__: T = None``: the data-model refusal."""
+    if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+        target = stmt.targets[0]
+    elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
+        target = stmt.target
+    else:
+        return False
+    return (
+        isinstance(target, ast.Name) and target.id in {"__reduce__", "__reduce_ex__"}
+        and isinstance(stmt.value, ast.Constant) and stmt.value.value is None
+    )
+
+
+def _bound_hook_names(stmt: ast.stmt) -> set[str]:
+    """Hook names a non-def class-body statement binds (assignment, import, ``for``, ``with``)."""
+    found: set[str] = set()
+    for n in ast.walk(stmt):
+        if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load) and n.id in _HOOK_NAMES:
+            found.add(n.id)
+        elif isinstance(n, ast.alias) and (n.asname or n.name.split(".", 1)[0]) in _HOOK_NAMES:
+            found.add(n.asname or n.name.split(".", 1)[0])
+    return found
 
 
 def scan_source(
@@ -317,6 +512,7 @@ def scan_source(
         isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names) for n in ast.walk(tree)
     )
     deepcopy_bound = _binds_only_copy_deepcopy(tree)
+    field_index = _FieldIndex(tree)
     copyreg_aliases: set[str] = set()
     pickle_from_copyreg: set[str] = set()
 
@@ -361,11 +557,25 @@ def scan_source(
                             constructor_replay=_is_constructor_replay(
                                 stmt,
                                 owner=node.name,
+                                fields=field_index.fields(node) if node in field_index_scope else None,
                                 shadowed=shadowed_projector or node.name in rebound,
                                 deepcopy_bound=deepcopy_bound,
                             ),
                         )
                     )
+                elif not isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    for name in sorted(_bound_hook_names(stmt)):
+                        hits.append(
+                            LifecycleHookHit(
+                                path=rel_path,
+                                line=stmt.lineno,
+                                kind=name,
+                                class_name=owner,
+                                label=f"{owner}.{name} (bound by assignment)",
+                                structural_fingerprint=_stable_ast_fingerprint(stmt),
+                                denial_only=_is_none_reduction_seal(stmt),
+                            )
+                        )
             self.generic_visit(node)
             self.scope.pop()
 
@@ -401,7 +611,30 @@ def scan_source(
             self.generic_visit(node)
             self.scope.pop()
 
+        def visit_Attribute(self, node: ast.Attribute) -> None:
+            if node.attr in _HOOK_NAMES and not isinstance(node.ctx, ast.Load):
+                self._installed(node, node.attr)
+            self.generic_visit(node)
+
+        def _installed(self, node: ast.expr, hook: str) -> None:
+            owner = self._owner()
+            hits.append(
+                LifecycleHookHit(
+                    path=rel_path,
+                    line=node.lineno,
+                    kind=hook,
+                    class_name=None if owner == "<module>" else owner,
+                    label=f"{hook} (installed on a class object)",
+                    structural_fingerprint=_stable_ast_fingerprint(node),
+                )
+            )
+
         def visit_Call(self, node: ast.Call) -> None:
+            if (
+                isinstance(node.func, ast.Name) and node.func.id == "setattr" and len(node.args) >= 2
+                and isinstance(node.args[1], ast.Constant) and node.args[1].value in _HOOK_NAMES
+            ):
+                self._installed(node, str(node.args[1].value))
             name = _call_name(node.func)
             is_copyreg_pickle = name in pickle_from_copyreg if name else False
             if name and "." in name:
@@ -421,6 +654,7 @@ def scan_source(
                 )
             self.generic_visit(node)
 
+    field_index_scope = {n for n in tree.body if isinstance(n, ast.ClassDef)}
     Visitor().visit(tree)
 
     return hits, None

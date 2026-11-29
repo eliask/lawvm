@@ -12,10 +12,22 @@ enforcement §4.5 shapes:
   is categorical: neither counted nor listed)
 - ``@contextmanager`` that is not a mechanical scope but does not suppress
   (shrink-only bank); a mechanical scope (PY-401: one yield outside loops,
-  handlers only re-raise, no value returned) is categorical, neither counted
-  nor listed
+  ``except``/``except*`` handlers only re-raise, every ``with`` around the
+  yield only opens a builtin ``open`` file, no value returned) is categorical,
+  neither counted nor listed
 - ``finally`` control flow (return/break/continue)
 - ``finally`` raise of a new exception without cause (cleanup can replace primary)
+
+A ``@contextmanager`` is a decorator that resolves through imports and
+module-level aliases to ``contextlib.contextmanager`` /
+``contextlib.asynccontextmanager``; any other decorator of that name leaves the
+generator to the lazy curtain.
+
+Detection limits: a zero count means no hit of the detected shapes, not that
+no suppression exists. Suppression reached through a call (a helper that
+swallows, an ``__exit__`` defined on a class outside the scan roots, a
+decorator that wraps the generator) and names supplied by ``getattr``, a
+re-exporting module or a function-local alias are not seen.
 
 Cousin: ``scripts/inventory_semantic_exc_lazy_async.py`` (core-only suppress /
 finally CF day-one). This curtain owns the CM/cleanup cone for core+substrate.
@@ -31,6 +43,13 @@ from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from scripts.inventory_ast_bindings import (
+    build_binding_map,
+    module_binds_any,
+    resolve_callee,
+    resolve_name,
+)
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 SCHEMA_ID = "lawvm.context_manager_suppress_cleanup"
@@ -43,7 +62,9 @@ SCAN_ROOTS = (
     Path("src/lawvm/substrate"),
 )
 
-_CONTEXTMANAGER_DECORATORS = frozenset({"contextmanager", "asynccontextmanager"})
+_CONTEXTMANAGER_DECORATORS = frozenset(
+    {"contextlib.contextmanager", "contextlib.asynccontextmanager"}
+)
 _EXIT_DUNDERS = frozenset({"__exit__", "__aexit__"})
 _EXIT_STACK_NAMES = frozenset({"ExitStack", "AsyncExitStack"})
 _SUPPRESS_NAMES = frozenset({"suppress"})
@@ -73,6 +94,11 @@ _NAMED_SWALLOW_PATH = "src/lawvm/core/named_swallow.py"
 _NAMED_SWALLOW_QUALNAME = "named_swallow"
 _NESTED_SCOPE_TYPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _LOOP_TYPES = (ast.For, ast.AsyncFor, ast.While)
+_TRY_TYPES = (ast.Try, ast.TryStar)
+_WITH_TYPES = (ast.With, ast.AsyncWith)
+# Context managers whose ``__exit__`` cannot suppress and may enclose the
+# ``yield`` of a mechanical scope: the builtin ``open`` (io file objects).
+_NON_SUPPRESSING_WITH_CALLEES = frozenset({"open"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,21 +149,16 @@ def _call_name(func: ast.expr) -> str:
     return ""
 
 
-def is_contextmanager_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    for decorator in node.decorator_list:
-        if isinstance(decorator, ast.Name):
-            if decorator.id in _CONTEXTMANAGER_DECORATORS:
-                return True
-        elif isinstance(decorator, ast.Attribute):
-            if decorator.attr in _CONTEXTMANAGER_DECORATORS:
-                return True
-        elif isinstance(decorator, ast.Call):
-            callee = decorator.func
-            if isinstance(callee, ast.Name) and callee.id in _CONTEXTMANAGER_DECORATORS:
-                return True
-            if isinstance(callee, ast.Attribute) and callee.attr in _CONTEXTMANAGER_DECORATORS:
-                return True
-    return False
+def is_contextmanager_function(
+    node: ast.FunctionDef | ast.AsyncFunctionDef, bindings: dict[str, str]
+) -> bool:
+    """A decorator resolving (through imports and aliases) to ``contextlib``'s
+    ``contextmanager`` / ``asynccontextmanager``."""
+    return any(
+        isinstance(decorator, ast.Name | ast.Attribute)
+        and resolve_callee(decorator, bindings)[0] in _CONTEXTMANAGER_DECORATORS
+        for decorator in node.decorator_list
+    )
 
 
 def _own_nodes(stmts: list[ast.stmt]) -> Iterator[ast.AST]:
@@ -174,7 +195,7 @@ def _contextmanager_suppresses(node: ast.FunctionDef | ast.AsyncFunctionDef) -> 
     ignored so mechanical CMs are not false-positived.
     """
     for cur in _own_nodes(node.body):
-        if isinstance(cur, ast.Try) and (
+        if isinstance(cur, _TRY_TYPES) and (
             _body_has_yield_excluding_nested_defs(cur.body)
             or _body_has_yield_excluding_nested_defs(cur.orelse)
         ):
@@ -183,11 +204,26 @@ def _contextmanager_suppresses(node: ast.FunctionDef | ast.AsyncFunctionDef) -> 
     return False
 
 
-def is_mechanical_contextmanager(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+def _is_non_suppressing_with(node: ast.With | ast.AsyncWith, bindings: dict[str, str]) -> bool:
+    """Every item is a call of a builtin whose context manager cannot suppress."""
+    return all(
+        isinstance(item.context_expr, ast.Call)
+        and isinstance(item.context_expr.func, ast.Name)
+        and item.context_expr.func.id in _NON_SUPPRESSING_WITH_CALLEES
+        and resolve_name(item.context_expr.func.id, bindings) == item.context_expr.func.id
+        for item in node.items
+    )
+
+
+def is_mechanical_contextmanager(
+    node: ast.FunctionDef | ast.AsyncFunctionDef, bindings: dict[str, str]
+) -> bool:
     """PY-401 categorical: a resource/lifetime scope that cannot suppress.
 
     Exactly one ``yield`` (not ``yield from``), not in a loop; every handler
-    around it ends in an unconditional bare ``raise``; no value is returned.
+    (``except`` or ``except*``) around it ends in an unconditional bare
+    ``raise``; every ``with`` around it only opens builtin ``open`` files; no
+    value is returned.
     """
     yields = [n for n in _own_nodes(node.body) if isinstance(n, (ast.Yield, ast.YieldFrom))]
     if len(yields) != 1 or not isinstance(yields[0], ast.Yield):
@@ -198,6 +234,12 @@ def is_mechanical_contextmanager(node: ast.FunctionDef | ast.AsyncFunctionDef) -
         if isinstance(loop, _LOOP_TYPES)
     )
     if in_loop or _contextmanager_suppresses(node):
+        return False
+    if any(
+        not _is_non_suppressing_with(scope, bindings)
+        for scope in _own_nodes(node.body)
+        if isinstance(scope, _WITH_TYPES) and _body_has_yield_excluding_nested_defs(scope.body)
+    ):
         return False
     return not any(
         isinstance(inner, ast.Return) and inner.value is not None
@@ -214,6 +256,7 @@ def owned_named_swallow_try(
     node: ast.FunctionDef | ast.AsyncFunctionDef,
     *,
     module_level: bool,
+    bindings: dict[str, str],
 ) -> ast.Try | None:
     """Return the ``try`` of the sole owned ``named_swallow`` primitive, else None.
 
@@ -226,7 +269,7 @@ def owned_named_swallow_try(
         or not module_level
         or not isinstance(node, ast.FunctionDef)
         or node.name != _NAMED_SWALLOW_QUALNAME
-        or not is_contextmanager_function(node)
+        or not is_contextmanager_function(node, bindings)
     ):
         return None
     body = list(node.body)
@@ -317,6 +360,10 @@ def scan_source(
             )
         )
 
+    bindings = build_binding_map(tree)
+    if module_binds_any(tree, _NON_SUPPRESSING_WITH_CALLEES):
+        # A module that could shadow ``open`` gets no builtin-``open`` admission.
+        bindings = {**bindings, **{name: f"<shadowed>.{name}" for name in _NON_SUPPRESSING_WITH_CALLEES}}
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             name = _call_name(node.func)
@@ -331,15 +378,18 @@ def scan_source(
                     if isinstance(stmt, ast.Return) and _exit_return_can_suppress(stmt):
                         record("cm_exit_suppress_return", node.name, stmt)
 
-            if is_contextmanager_function(node):
+            if is_contextmanager_function(node, bindings):
                 owned = owned_named_swallow_try(
-                    rel_path, node, module_level=any(node is top for top in tree.body)
+                    rel_path,
+                    node,
+                    module_level=any(node is top for top in tree.body),
+                    bindings=bindings,
                 )
                 if owned is not None:
                     pass  # sole owned primitive: categorical, not counted
                 elif _contextmanager_suppresses(node):
                     record("cm_contextmanager_suppress_unowned", node.name, node)
-                elif not is_mechanical_contextmanager(node):
+                elif not is_mechanical_contextmanager(node, bindings):
                     record("cm_contextmanager_non_mechanical", node.name, node)
 
         if isinstance(node, ast.Try) and node.finalbody:

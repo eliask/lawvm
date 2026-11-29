@@ -185,3 +185,35 @@ def is_dataclass_decorator(deco: ast.expr, bindings: dict[str, str]) -> bool:
     """True when a decorator resolves to ``dataclass`` / ``dataclasses.dataclass``."""
     name = resolve_decorator_name(deco, bindings)
     return name in {"dataclass", "dataclasses.dataclass"} or name.endswith(".dataclass")
+
+
+def module_binds_any(tree: ast.AST, names: frozenset[str]) -> bool:
+    """True when any scope of the module could bind one of ``names``.
+
+    Over-approximates (any store, def/class, import, parameter, handler or
+    pattern name anywhere in the module; a star import binds every name) so a
+    shadowed builtin fails closed.
+    """
+    for node in ast.walk(tree):
+        bound: list[str] = []
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            bound.append(node.id)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            bound.append(node.name)
+        elif isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names):
+            return True
+        elif isinstance(node, ast.Import | ast.ImportFrom):
+            bound.extend(alias.asname or alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.Global | ast.Nonlocal):
+            bound.extend(node.names)
+        elif isinstance(node, ast.arg):
+            bound.append(node.arg)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            bound.append(node.name)
+        elif isinstance(node, ast.MatchAs | ast.MatchStar) and node.name:
+            bound.append(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            bound.append(node.rest)
+        if names.intersection(bound):
+            return True
+    return False

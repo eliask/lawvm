@@ -2,13 +2,23 @@
 """Semantic-profile decorator-cache inventory (PY-320).
 
 Scans ``src/lawvm/core`` and ``src/lawvm/substrate`` for ``@lru_cache``,
-``@cache``, and ``@cached_property`` (also under a ``from functools import ...
-as`` alias), and for the call form ``functools.lru_cache(...)(f)`` /
-``functools.cache(f)``. A decorator cache is allowed only as a *bounded pure
-scalar memo* (PY-320); every other decorator cache, including every call-form
-wrapper, is a violation and ``cached_property`` is hard zero. The gate fails on every
-non-conforming site, naming the site and each unmet predicate clause. Evidence
-only — does not authorize replay.
+``@cache``, and ``@cached_property`` on functions (also under a ``from functools
+import ... as`` alias or a module-level alias binding such as ``memo =
+lru_cache`` / ``c = functools.cache``, chained), and for the call form
+``functools.lru_cache(...)(f)`` / ``functools.cache(f)``. A decorator cache is
+allowed only as a *bounded pure scalar memo* (PY-320); every other decorator
+cache, including every call-form wrapper, is a violation and
+``cached_property`` is hard zero. The gate fails on every non-conforming site,
+naming the site and each unmet predicate clause. Evidence only — does not
+authorize replay.
+
+Detection limits. A zero count means no hit of the shapes above, not that no
+decorator cache exists. Not detected: a cache decorator on a class; an alias
+bound inside a function or imported from another module; caches other than
+``functools`` (``cachetools``, custom memoizing decorators). ``cache_clear`` /
+``cache_info`` use is matched by function name (attribute access or
+``getattr`` with a literal name), so access through an alias of the cached
+function or a non-literal ``getattr`` is not seen.
 """
 
 import argparse
@@ -133,6 +143,8 @@ def _cache_kind(func: ast.expr, ctx: "_ModuleContext", *, require_functools: boo
     """
 
     if isinstance(func, ast.Name):
+        if func.id in ctx.cache_aliases:
+            return ctx.cache_aliases[func.id]
         source = ctx.imported_names.get(func.id)
         if source is not None and source[0] == "functools" and source[1] in CACHE_DECORATOR_NAMES:
             return source[1]
@@ -170,6 +182,9 @@ class _ModuleContext:
     imported_names: dict[str, tuple[str, str]]
     imported_modules: frozenset[str]
     constants: frozenset[str]
+    # Module-level ``name = <functools cache>`` bindings (``memo = lru_cache``,
+    # ``c = functools.cache``), chained aliases included.
+    cache_aliases: dict[str, str]
 
 
 def _is_constant_value(node: ast.expr, constants: set[str]) -> bool:
@@ -266,6 +281,21 @@ def _module_context(name: str, tree: ast.Module) -> _ModuleContext:
         if isinstance(node, ast.Global)
         for name in node.names
     }
+    cache_aliases: dict[str, str] = {}
+    for target, value in candidates:
+        kind: str | None = None
+        if isinstance(value, ast.Name):
+            source = imported_names.get(value.id)
+            if value.id in cache_aliases:
+                kind = cache_aliases[value.id]
+            elif source is not None and source[0] == "functools":
+                kind = source[1] if source[1] in CACHE_DECORATOR_NAMES else None
+            elif value.id in CACHE_DECORATOR_NAMES:
+                kind = value.id
+        elif isinstance(value, ast.Attribute) and value.attr in CACHE_DECORATOR_NAMES:
+            kind = value.attr
+        if kind is not None:
+            cache_aliases[target] = kind
     constants: set[str] = set()
     for target, value in candidates:
         if (
@@ -282,6 +312,7 @@ def _module_context(name: str, tree: ast.Module) -> _ModuleContext:
         imported_names=imported_names,
         imported_modules=frozenset(imported_modules),
         constants=frozenset(constants),
+        cache_aliases=cache_aliases,
     )
 
 
@@ -615,14 +646,27 @@ def _memo_violations(
 
 
 def _cache_controlled_names(tree: ast.AST) -> set[str]:
+    """Names whose ``cache_clear``/``cache_info`` is read, written or ``getattr``-ed."""
+
     names: set[str] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr in _CACHE_CONTROL_ATTRS:
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and len(node.args) >= 2
+            and isinstance(node.args[1], ast.Constant)
+            and node.args[1].value in _CACHE_CONTROL_ATTRS
+        ):
+            base = node.args[0]
+        elif isinstance(node, ast.Attribute) and node.attr in _CACHE_CONTROL_ATTRS:
             base = node.value
-            if isinstance(base, ast.Name):
-                names.add(base.id)
-            elif isinstance(base, ast.Attribute):
-                names.add(base.attr)
+        else:
+            continue
+        if isinstance(base, ast.Name):
+            names.add(base.id)
+        elif isinstance(base, ast.Attribute):
+            names.add(base.attr)
     return names
 
 

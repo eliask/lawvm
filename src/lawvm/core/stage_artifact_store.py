@@ -433,7 +433,7 @@ class LocalStageArtifactStore:
 
         _durable_mkdir(self.locks)
         lock_path = self.locks / f"{key}.lock"
-        with lock_path.open("a+b") as handle:
+        with open(lock_path, "a+b") as handle:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
             try:
                 yield

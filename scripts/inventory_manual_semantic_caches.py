@@ -2,10 +2,12 @@
 """Manual semantic-profile cache census (PY-320).
 
 Scans ``src/lawvm/core`` and ``src/lawvm/substrate`` for manual (non-decorator)
-caches, found by name: module-global and function-local ``*_cache`` / ``*_memo``
-bindings (any case) of a mutable container, and owner classes (one site per
-class) named ``*Cache`` / ``*Memo`` or holding a cache-named field or ``self``
-attribute.  A differently named cache is not detected.
+caches: module-global ``*_cache`` / ``*_memo`` bindings (any case, any value, at
+module scope or under ``global``/``nonlocal``), function-local ones bound to a
+mutable container, mutable parameter defaults (any name), and owner classes
+(one site per class) named ``*Cache`` / ``*Memo`` or holding a cache-named
+field, non-constant class attribute, or ``self`` attribute (assigned, or set
+through ``object.__setattr__`` / ``setattr`` with a literal name).
 
 Two categorical forms are allowed and not counted (PY-320):
 
@@ -19,11 +21,24 @@ Two categorical forms are allowed and not counted (PY-320):
   attribute, no equality/hash/codec surface, whose instances are never a
   frozen-dataclass field or a module-scope binding.
 
-Every other hit — module globals, cache fields on frozen carriers, escaping
-locals, non-conforming owners — fails the gate, which names the site and each
-unmet clause. Evidence only — does not authorize replay or prove cache-key
-completeness. Does not replace the decorator curtain
+Every other hit — module globals, mutable defaults, cache fields on frozen
+carriers, escaping or rebound locals, non-conforming owners — fails the gate,
+which names the site and each unmet clause. Evidence only — does not authorize
+replay or prove cache-key completeness. Does not replace the decorator curtain
 (``inventory_semantic_decorator_caches.py``).
+
+Detection limits. A zero count means no hit of the shapes above, not that no
+manual cache exists. Not detected: a differently named cache (including
+closure-cell state, function attributes and a non-cache-named class
+container); a local memo bound by walrus, ``for``/``with`` target or tuple
+unpacking; a cache-named local bound to a call other than a known mutable
+factory (read as a reference to existing storage); a value, iterator or live
+view (``memo.items()``) read out of a memo and then escaping; what a helper
+does with the memo it receives; dynamic access (``getattr``/``setattr`` with a
+non-literal name, ``vars()``, ``__dict__``, ``globals()``); and a service
+instance bound at module scope through a factory function rather than its
+constructor or annotation. A same-named local in a nested function counts as a
+rebinding (conservative).
 """
 
 import argparse
@@ -72,6 +87,10 @@ _MUTABLE_FACTORIES = frozenset(
     }
 )
 _MODULE_GLOBAL_VIOLATION = "module-global cache; no categorical allowance"
+_MUTABLE_DEFAULT_VIOLATION = (
+    "mutable parameter default persists across calls; no categorical allowance"
+)
+_SETATTR_NAMES = frozenset({"__setattr__", "setattr"})
 
 _FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 
@@ -82,7 +101,7 @@ class ManualCacheHit:
     module: str
     line: int
     symbol: str
-    scope: str  # module | service | local
+    scope: str  # module | service | local | default
     kind: str
     # Unmet clauses of the categorical allowance for this scope; empty means
     # the hit is a LOCAL_MEMO or PY320_SERVICE.
@@ -278,8 +297,13 @@ def _memo_use_escape(
     """Why one load of the memo name lets the memo escape its call, if it does."""
 
     parent = parents.get(node)
-    if isinstance(parent, (ast.Attribute, ast.Subscript)) and parent.value is node:
+    if isinstance(parent, ast.Subscript) and parent.value is node:
         return None
+    if isinstance(parent, ast.Attribute) and parent.value is node:
+        method_call = parents.get(parent)
+        if isinstance(method_call, ast.Call) and method_call.func is parent:
+            return None
+        return f"bound method .{parent.attr} escapes"
     if isinstance(parent, ast.Compare):
         return None
     if isinstance(parent, ast.Call) and node in parent.args:
@@ -304,21 +328,40 @@ def _memo_use_escape(
     return f"escapes as {type(parent).__name__}"
 
 
-def _local_memo_violations(name: str, value: ast.AST | None, fn: _FunctionNode) -> list[str]:
-    violations: list[str] = []
-    is_empty_dict = isinstance(value, ast.Dict) and not value.keys
-    is_dict_call = (
+def _is_empty_memo(value: ast.AST | None) -> bool:
+    """``{}`` or ``dict()``."""
+
+    if isinstance(value, ast.Dict):
+        return not value.keys
+    return (
         isinstance(value, ast.Call)
         and _callee_name(value) == "dict"
         and not value.args
         and not value.keywords
     )
-    if not (is_empty_dict or is_dict_call):
+
+
+def _local_memo_violations(name: str, value: ast.AST | None, fn: _FunctionNode) -> list[str]:
+    violations: list[str] = []
+    if not _is_empty_memo(value):
         violations.append("not an empty {}/dict() memo")
     parents: dict[ast.AST, ast.AST] = {}
     for parent in ast.walk(fn):
         for child in ast.iter_child_nodes(parent):
             parents[child] = parent
+    # Every other binding of the name must reset it to an empty memo.
+    for node in ast.walk(fn):
+        if not (isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Store)):
+            continue
+        stmt = parents.get(node)
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is value:
+            continue
+        resets = (
+            isinstance(stmt, ast.Assign) and stmt.targets == [node]
+            or isinstance(stmt, ast.AnnAssign) and stmt.target is node
+        ) and _is_empty_memo(stmt.value)
+        if not resets:
+            violations.append(f"rebound to a non-empty-memo value at line {node.lineno}")
     capturing: set[ast.AST] = set()
     global_names = {
         declared
@@ -396,6 +439,24 @@ def _self_attr(node: ast.AST) -> str | None:
     return None
 
 
+def _setattr_self_attr(node: ast.AST) -> tuple[str, ast.expr] | None:
+    """``(name, value)`` of ``object.__setattr__(self, "<name>", value)`` / ``setattr(...)``."""
+
+    if not (isinstance(node, ast.Call) and _callee_name(node) in _SETATTR_NAMES):
+        return None
+    if len(node.args) != 3:
+        return None
+    owner, name, value = node.args
+    if (
+        isinstance(owner, ast.Name)
+        and owner.id == "self"
+        and isinstance(name, ast.Constant)
+        and isinstance(name.value, str)
+    ):
+        return name.value, value
+    return None
+
+
 def _service_cache_attributes(cls: ast.ClassDef, *, is_dataclass: bool) -> tuple[set[str], list[str]]:
     """Return ``(cache attributes, class-level cache violations)``."""
 
@@ -420,6 +481,12 @@ def _service_cache_attributes(cls: ast.ClassDef, *, is_dataclass: bool) -> tuple
             continue
         in_init = stmt.name == "__init__" and not is_dataclass
         for node in ast.walk(stmt):
+            via_setattr = _setattr_self_attr(node)
+            if via_setattr is not None:
+                attr, value = via_setattr
+                if _is_cache_symbol(attr) or (in_init and _value_is_mutable_cache(value)):
+                    attrs.add(attr)
+                continue
             if not isinstance(node, (ast.Assign, ast.AnnAssign)):
                 continue
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
@@ -470,7 +537,9 @@ def _service_violations(cls: ast.ClassDef, tree: ast.Module) -> list[str]:
     else:
         reset: set[str] = set()
         for node in ast.walk(clear):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if (via_setattr := _setattr_self_attr(node)) is not None:
+                reset.add(via_setattr[0])
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                 if node.func.attr == "clear" and (attr := _self_attr(node.func.value)):
                     reset.add(attr)
             elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
@@ -579,9 +648,10 @@ def scan_source(
             owner = _lexical_owner(stack[: stack.index(cls)], current=cls)
             owners.setdefault(owner, cls)
             return
-        if scope == "local" and _is_service_type_name(_callee_name(value)):
+        call_scoped = scope == "local" and not _binds_shared_state(name, value)
+        if call_scoped and _is_service_type_name(_callee_name(value)):
             return  # a use of a service instance; the owner class is the site
-        if scope == "local" and not (_is_cache_symbol(name) or _value_is_mutable_cache(value)):
+        if call_scoped and not (_is_cache_symbol(name) or _value_is_mutable_cache(value)):
             return  # a typed reference to a service, not cache storage
         if scope == "module":
             violations: tuple[str, ...] = (_MODULE_GLOBAL_VIOLATION,)
@@ -603,6 +673,24 @@ def scan_source(
             )
         )
 
+    def _binds_shared_state(name: str, value: ast.AST | None) -> bool:
+        """A cache-named binding that outlives the call.
+
+        Any value at module scope or under ``global``/``nonlocal``; at class
+        scope any value but a literal constant (an enum member value).
+        """
+
+        scope = _scope_for_stack(stack)
+        if scope == "module":
+            return True
+        if scope == "instance":
+            return not isinstance(value, ast.Constant)
+        fn = nearest((ast.FunctionDef, ast.AsyncFunctionDef))
+        return any(
+            isinstance(node, (ast.Global, ast.Nonlocal)) and name in node.names
+            for node in ast.walk(fn)
+        )
+
     class Visitor(ast.NodeVisitor):
         def generic_visit(self, node: ast.AST) -> None:
             stack.append(node)
@@ -618,9 +706,58 @@ def scan_source(
                 owners.setdefault(_lexical_owner(stack, current=node), node)
             self.generic_visit(node)
 
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            self.record_mutable_defaults(node)
+            self.generic_visit(node)
+
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+            self.record_mutable_defaults(node)
+            self.generic_visit(node)
+
+        def visit_Lambda(self, node: ast.Lambda) -> None:
+            self.record_mutable_defaults(node)
+            self.generic_visit(node)
+
+        def record_mutable_defaults(self, node: _FunctionNode | ast.Lambda) -> None:
+            args = node.args
+            positional = (*args.posonlyargs, *args.args)
+            pairs = [
+                *zip(positional[len(positional) - len(args.defaults) :], args.defaults, strict=True),
+                *((arg, default) for arg, default in zip(args.kwonlyargs, args.kw_defaults, strict=True)
+                  if default is not None),
+            ]
+            for arg, default in pairs:
+                if not _value_is_mutable_cache(default):
+                    continue
+                hits.append(
+                    ManualCacheHit(
+                        path=rel_path,
+                        module=module,
+                        line=default.lineno,
+                        symbol=arg.arg,
+                        scope="default",
+                        kind="mutable_default",
+                        violations=(_MUTABLE_DEFAULT_VIOLATION,),
+                        snippet=(ast.get_source_segment(text, default) or arg.arg)[:200],
+                        owner=_lexical_owner(
+                            stack, current=None if isinstance(node, ast.Lambda) else node
+                        ),
+                    )
+                )
+
+        def visit_Call(self, node: ast.Call) -> None:
+            via_setattr = _setattr_self_attr(node)
+            if via_setattr is not None:
+                self.record_self_attribute_name(*via_setattr)
+            self.generic_visit(node)
+
         def record_self_attribute(self, target: ast.AST, value: ast.AST | None) -> None:
             attr = _self_attr(target)
-            if attr is None or not (_is_cache_symbol(attr) or _is_known_service_value(None, value)):
+            if attr is not None:
+                self.record_self_attribute_name(attr, value)
+
+        def record_self_attribute_name(self, attr: str, value: ast.AST | None) -> None:
+            if not (_is_cache_symbol(attr) or _is_known_service_value(None, value)):
                 return
             classes = [n for n in stack if isinstance(n, ast.ClassDef)]
             if classes:
@@ -643,7 +780,10 @@ def scan_source(
                     if (
                         isinstance(elt, ast.Name)
                         and _is_cache_symbol(elt.id)
-                        and _value_is_mutable_cache(node.value)
+                        and (
+                            _value_is_mutable_cache(node.value)
+                            or _binds_shared_state(elt.id, node.value)
+                        )
                     ):
                         record(node, elt.id, None, node.value)
                     else:

@@ -1516,6 +1516,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Integration-M1 producer: HE PDF↔XML proposed-op disposition adapter emits a
         
         "test_he_disposition_adapter.py",
+        # FI statute disposition adapter: only malformed reference XML is contained;
+        # every other lowering defect propagates.
+        "test_statute_disposition_adapter.py",
         "test_fi_he_operation_claim_overlay.py",
         
         # tests/fixtures/he_assessment_bundle_golden.json (the cross-repo validation consumes it).

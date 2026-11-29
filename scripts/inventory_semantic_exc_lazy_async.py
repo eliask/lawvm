@@ -17,7 +17,18 @@ shrink-only.
 (``scripts/inventory_context_manager_suppress_cleanup.py``), not this scanner.
 Categorical (not counted, not listed): the sole owned ``named_swallow`` primitive
 (exact path, qualname and shape) and a collections.abc container's ``__iter__``
-returning ``iter`` of its own declared field (PY-223).
+returning ``iter`` of its own declared field (PY-223), in a module that binds
+neither ``iter`` nor ``tuple``.
+
+``count_named_swallow_call_sites`` counts every load of ``named_swallow`` or
+``swallow_call`` outside the primitive's module, under any import alias or
+module path (no-growth count).
+
+Detection limits: a zero count means no hit of the detected shapes, not that
+the behaviour is absent. Names are resolved through imports and module-level
+assignments only; access by ``getattr``/``importlib``, through a module that
+re-exports an entry point, a builtin replaced via ``builtins``, or a type
+supplied at runtime is not resolved.
 
 Joins ``scripts/inventory_python_profile_assignment.py`` so only modules assigned
 ``primary_profile == "semantic"`` are in scope. Does not claim a full effect-audit
@@ -37,6 +48,7 @@ from typing import Any, cast
 
 from scripts.inventory_ast_bindings import (
     build_binding_map,
+    module_binds_any,
     resolve_callee,
     resolve_type_label,
 )
@@ -278,11 +290,26 @@ def _is_declared_self_field(expr: ast.expr, self_name: str, fields: set[str]) ->
     )
 
 
+_CONTAINER_ITER_BUILTINS = frozenset({"iter", "tuple"})
+
+
+def _is_name_pattern(target: ast.expr) -> bool:
+    """A comprehension target made only of plain names (no attribute/subscript store)."""
+    if isinstance(target, ast.Name):
+        return True
+    if isinstance(target, ast.Starred):
+        return _is_name_pattern(target.value)
+    if isinstance(target, ast.Tuple | ast.List):
+        return all(_is_name_pattern(elt) for elt in target.elts)
+    return False
+
+
 def _is_field_tuple(expr: ast.expr, self_name: str, fields: set[str]) -> bool:
     """``tuple(self.<field>)`` or ``tuple(<name> for <targets> in self.<field>)``.
 
-    The comprehension has one unfiltered generator and yields a name bound by
-    its target, so it only projects a component of each stored element.
+    The comprehension has one unfiltered generator whose target is made only of
+    plain names and yields one of them, so it only projects a component of each
+    stored element and stores nothing outside the comprehension.
     """
     if not (
         isinstance(expr, ast.Call)
@@ -302,26 +329,62 @@ def _is_field_tuple(expr: ast.expr, self_name: str, fields: set[str]) -> bool:
     return (
         not generator.ifs
         and not generator.is_async
+        and _is_name_pattern(generator.target)
         and isinstance(arg.elt, ast.Name)
         and arg.elt.id in bound
         and _is_declared_self_field(generator.iter, self_name, fields)
     )
 
 
-def count_named_swallow_call_sites(repo_root: Path) -> int:
-    """Count ``named_swallow(...)`` call sites across ``src/lawvm`` (no-growth count).
+_NAMED_SWALLOW_MODULE_PATH = "src/lawvm/core/named_swallow.py"
+_NAMED_SWALLOW_ENTRY_POINTS = frozenset({"named_swallow", "swallow_call"})
 
-    Count only: each site is a broad-failure containment the standard wants as a
-    narrow handler (PY-401); the count may fall, never rise.
+
+def _is_named_swallow_entry_point(canonical: str, *, star_imported: bool) -> bool:
+    parts = canonical.split(".")
+    if parts[-1] not in _NAMED_SWALLOW_ENTRY_POINTS:
+        return False
+    if len(parts) >= 2:
+        return parts[-2] == "named_swallow"
+    return star_imported
+
+
+def count_named_swallow_call_sites(repo_root: Path) -> int:
+    """Count references to the ``named_swallow`` primitive's entry points (no-growth count).
+
+    Counted: every load of ``named_swallow`` or its higher-order wrapper
+    ``swallow_call`` in ``src/lawvm`` outside the primitive's own module, by any
+    name or module path an import binds (``from ... import swallow_call as s``,
+    ``import lawvm.core.named_swallow as m; m.named_swallow``, a star import, or a
+    plain ``f = named_swallow`` rebinding). A load that is not a call (passing
+    the function on) counts too, because it is still a containment site. Not
+    counted: access by ``getattr``/``importlib`` or through a module that
+    re-exports the entry points (none does today).
+
+    Each site is a broad-failure containment the standard wants as a narrow
+    handler (PY-401); the count may fall, never rise.
     """
     total = 0
     for path in sorted((repo_root / "src/lawvm").rglob("*.py")):
+        if path.relative_to(repo_root).as_posix() == _NAMED_SWALLOW_MODULE_PATH:
+            continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        total += sum(
-            1
+        bindings = build_binding_map(tree)
+        star_imported = any(
+            isinstance(node, ast.ImportFrom)
+            and (node.module or "").endswith("named_swallow")
+            and any(alias.name == "*" for alias in node.names)
             for node in ast.walk(tree)
-            if isinstance(node, ast.Call) and _call_short_name(node.func) == "named_swallow"
         )
+        chain_inner = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Name | ast.Attribute) or id(node) in chain_inner:
+                continue
+            if not isinstance(node.ctx, ast.Load):
+                continue
+            canonical, _short = resolve_callee(node, bindings)
+            if _is_named_swallow_entry_point(canonical, star_imported=star_imported):
+                total += 1
     return total
 
 
@@ -345,11 +408,13 @@ class _PatternVisitor(ast.NodeVisitor):
         module: str,
         source_lines: list[str],
         bindings: dict[str, str],
+        container_builtins_rebound: bool,
     ) -> None:
         self.rel_path = rel_path
         self.module = module
         self.source_lines = source_lines
         self.bindings = bindings
+        self.container_builtins_rebound = container_builtins_rebound
         self.hits: list[PatternHit] = []
         self._fn_stack: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
         self._nested_defs_by_owner: list[dict[str, ast.FunctionDef | ast.AsyncFunctionDef]] = []
@@ -453,7 +518,9 @@ class _PatternVisitor(ast.NodeVisitor):
         self._visit_function_like(node)
 
     def _visit_function_like(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
-        owned = owned_named_swallow_try(self.rel_path, node, module_level=not self._scope_stack)
+        owned = owned_named_swallow_try(
+            self.rel_path, node, module_level=not self._scope_stack, bindings=self.bindings
+        )
         if owned is not None:
             self._owned_handlers.update(id(handler) for handler in owned.handlers)
         self._record_generator_function(node)
@@ -480,7 +547,7 @@ class _PatternVisitor(ast.NodeVisitor):
         if not _function_has_own_yield(node):
             return
         owner = self._current_owner()
-        if is_contextmanager_function(node):
+        if is_contextmanager_function(node, self.bindings):
             return  # CM curtain owns @contextmanager generators
         if node.name.startswith("_"):
             self._record("lazy_private_generator", node.name, node, owner=owner)
@@ -495,9 +562,20 @@ class _PatternVisitor(ast.NodeVisitor):
         The class directly subclasses Mapping/Sequence/Set/Collection, the method
         body is exactly ``return iter(self.<field>)`` or ``return iter`` of a
         field tuple (``_is_field_tuple``), directly or after one assignment of
-        it to a local name, with ``<field>`` declared on that class.
+        it to a local name, with ``<field>`` declared on that class. ``__iter__``
+        takes only ``self``, and nothing in the module may bind ``iter`` or
+        ``tuple``.
         """
-        if fn.name != "__iter__" or not self._class_stack or not fn.args.args:
+        if fn.name != "__iter__" or not self._class_stack or self.container_builtins_rebound:
+            return False
+        args = fn.args
+        if (
+            len(args.args) != 1
+            or args.posonlyargs
+            or args.vararg
+            or args.kwonlyargs
+            or args.kwarg
+        ):
             return False
         cls = self._class_stack[-1]
         if not any(stmt is fn for stmt in cls.body) or _function_has_own_yield(fn):
@@ -617,6 +695,7 @@ def scan_source(
         module=module,
         source_lines=source_lines,
         bindings=bindings,
+        container_builtins_rebound=module_binds_any(tree, _CONTAINER_ITER_BUILTINS),
     )
     visitor.visit(tree)
     # Exact duplicates share the structural identity and are accounted for by

@@ -254,26 +254,35 @@ def test_cli_update_and_check_share_denial_classification(tmp_path: Path, monkey
         inventory.main(["--check", "--baseline", str(baseline)])
 
 
-def _hook(src: str, *, prefix: str = "from copy import deepcopy\n"):
-    hits, residual = scan_source(rel_path="x.py", text=prefix + "class Carrier:\n" + src)
+def _hook(src: str, *, prefix: str = "from copy import deepcopy\n", fields: str = "    items: tuple\n"):
+    hits, residual = scan_source(rel_path="x.py", text=prefix + "class Carrier:\n" + fields + src)
     assert residual is None and len(hits) == 1
     return hits[0]
 
 
-@pytest.mark.parametrize("src", [
-    "    def __reduce_ex__(self, protocol):\n        return (Carrier, (dict(self),))\n",
-    "    def __reduce_ex__(self, protocol):\n        \"doc\"\n        return (Carrier, (tuple(self.items),))\n",
-    "    def __reduce__(self):\n        return (Carrier, (self.items,))\n",
-    "    @override\n    def __reduce_ex__(self, protocol: int) -> tuple:\n        return (Carrier, (dict(self),))\n",
-    "    def __deepcopy__(self, memo):\n        frozen = Carrier(deepcopy(dict(self), memo))\n"
-    "        memo[id(self)] = frozen\n        return frozen\n",
-    "    def __deepcopy__(self, memo):\n        frozen = Carrier(self.items, deepcopy(self.rows, memo))\n"
-    "        memo[id(self)] = frozen\n        return frozen\n",
-    "    def __deepcopy__(self, memo):\n        frozen = Carrier({k: deepcopy(v, memo) for k, v in self.items()})\n"
-    "        memo[id(self)] = frozen\n        return frozen\n",
+_TWO_FIELDS = "    items: tuple\n    rows: tuple\n"
+
+
+@pytest.mark.parametrize("src,fields", [
+    ("    def __reduce_ex__(self, protocol):\n        return (Carrier, (dict(self),))\n", None),
+    ("    def __reduce_ex__(self, protocol):\n        \"doc\"\n        return (Carrier, (tuple(self.items),))\n", None),
+    ("    def __reduce__(self):\n        return (Carrier, (self.items,))\n", None),
+    ("    @override\n    def __reduce_ex__(self, protocol: int) -> tuple:\n        return (Carrier, (dict(self),))\n", None),
+    ("    def __deepcopy__(self, memo):\n        frozen = Carrier(deepcopy(dict(self), memo))\n"
+     "        memo[id(self)] = frozen\n        return frozen\n", None),
+    ("    def __deepcopy__(self, memo):\n        frozen = Carrier(self.items, deepcopy(self.rows, memo))\n"
+     "        memo[id(self)] = frozen\n        return frozen\n", _TWO_FIELDS),
+    ("    def __deepcopy__(self, memo):\n        frozen = Carrier({k: deepcopy(v, memo) for k, v in self.items()})\n"
+     "        memo[id(self)] = frozen\n        return frozen\n", None),
+    # ClassVar / InitVar members are not instance fields
+    ("    def __reduce__(self):\n        return (Carrier, (self.items,))\n",
+     "    items: tuple\n    KIND: ClassVar[str] = 'k'\n    seed: InitVar[int] = 0\n"),
+    # literal __slots__ declares the fields when nothing is annotated
+    ("    def __reduce__(self):\n        return (Carrier, (self.items,))\n", "    __slots__ = ('items',)\n"),
+    ("    def __reduce__(self):\n        return (Carrier, (self.items,))\n", "    __slots__ = 'items'\n    items: tuple\n"),
 ])
-def test_constructor_replay_hooks_do_not_count(src: str) -> None:
-    hit = _hook(src)
+def test_constructor_replay_hooks_do_not_count(src: str, fields: str | None) -> None:
+    hit = _hook(src) if fields is None else _hook(src, fields=fields)
     assert hit.constructor_replay and hit.categorical and not hit.denial_only
     evaluate_against_baseline([hit], [], _BASELINE)
 
@@ -355,3 +364,114 @@ def test_replay_owner_is_the_enclosing_class() -> None:
         text="class A:\n    class B:\n        def __reduce__(self):\n            return (A, (dict(self),))\n",
     )
     assert not hits[0].constructor_replay
+
+
+_REDUCE_ITEMS = "    def __reduce__(self):\n        return (Carrier, (self.items,))\n"
+_DEEPCOPY_TWO = (
+    "    def __deepcopy__(self, memo):\n        frozen = Carrier({args})\n"
+    "        memo[id(self)] = frozen\n        return frozen\n"
+)
+
+
+@pytest.mark.parametrize("src,fields", [
+    # a declared field is not replayed
+    (_REDUCE_ITEMS, _TWO_FIELDS),
+    (_DEEPCOPY_TWO.format(args="self.items"), _TWO_FIELDS),
+    # whole-self view of a class with two fields, or with none
+    ("    def __reduce__(self):\n        return (Carrier, (dict(self),))\n", _TWO_FIELDS),
+    ("    def __reduce__(self):\n        return (Carrier, (dict(self),))\n", ""),
+    # fields out of declaration order, or one twice
+    (_DEEPCOPY_TWO.format(args="self.rows, self.items"), _TWO_FIELDS),
+    (_DEEPCOPY_TWO.format(args="self.items, self.items"), _TWO_FIELDS),
+    # projected attribute is not a declared field
+    ("    def __reduce__(self):\n        return (Carrier, (self.other,))\n", "    items: tuple\n"),
+    # self.__dict__ / vars(self) / dunder fields
+    ("    def __reduce__(self):\n        return (Carrier, (self.__dict__,))\n", "    items: tuple\n"),
+    ("    def __reduce__(self):\n        return (Carrier, (dict(self.__dict__),))\n", "    items: tuple\n"),
+    ("    def __reduce__(self):\n        return (Carrier, (vars(self),))\n", "    items: tuple\n"),
+    (_DEEPCOPY_TWO.format(args="deepcopy(self.__dict__, memo)"), "    items: tuple\n"),
+    ("    def __reduce__(self):\n        return (Carrier, (self.__dict__,))\n", "    __dict__: dict\n"),
+    # fields not derivable: non-literal or disagreeing __slots__, field(init=...)
+    (_REDUCE_ITEMS, "    __slots__ = make_slots()\n"),
+    (_REDUCE_ITEMS, "    __slots__ = ('items', 'rows')\n    items: tuple\n"),
+    (_REDUCE_ITEMS, "    items: tuple = field(init=False)\n"),
+])
+def test_replay_must_cover_every_declared_field(src: str, fields: str) -> None:
+    hit = _hook(src, fields=fields)
+    assert not hit.constructor_replay and not hit.categorical
+    with pytest.raises(CarrierLifecycleHookCurtainError, match="unauthorized"):
+        evaluate_against_baseline([hit], [], _BASELINE)
+
+
+@pytest.mark.parametrize("header,ok", [
+    ("from dataclasses import dataclass\nfrom typing import final\n@final\n@dataclass(frozen=True, slots=True)\nclass Carrier:\n", True),
+    ("from collections.abc import Mapping\nclass Carrier(Mapping[str, int]):\n", True),
+    ("class Carrier(object):\n", True),
+    ("class Base:\n    lead: int\nclass Carrier(Base):\n", None),
+    ("from elsewhere import Base\nclass Carrier(Base):\n", False),
+    ("from elsewhere import Mapping\nclass Carrier(Mapping):\n", False),
+    ("import attrs\n@attrs.define\nclass Carrier:\n", False),
+    ("@register\nclass Carrier:\n", False),
+    ("class Carrier(metaclass=Meta):\n", False),
+    ("def factory():\n    class Carrier:\n", False),
+])
+def test_declared_fields_fail_closed_when_not_derivable(header: str, ok: bool | None) -> None:
+    indent = "    " * (header.count("def factory") + 1)
+    body = f"{indent}items: tuple\n{indent}def __reduce__(self):\n{indent}    return (Carrier, (self.items,))\n"
+    hits, _ = scan_source(rel_path="x.py", text=header + body)
+    (hit,) = hits
+    # ``None``: the same-module base declares ``lead``, which replaying only ``items`` omits.
+    assert hit.constructor_replay is bool(ok)
+
+
+def test_same_module_base_fields_are_replayed_first() -> None:
+    text = (
+        "class Base:\n    lead: int\nclass Carrier(Base):\n    items: tuple\n"
+        "    def __deepcopy__(self, memo):\n        frozen = Carrier(self.lead, self.items)\n"
+        "        memo[id(self)] = frozen\n        return frozen\n"
+    )
+    (hit,) = scan_source(rel_path="x.py", text=text)[0]
+    assert hit.constructor_replay
+
+
+@pytest.mark.parametrize("stmt,kinds", [
+    ("    __reduce__ = _r\n", ["__reduce__"]),
+    ("    __deepcopy__ = _deep\n", ["__deepcopy__"]),
+    ("    __copy__ = None\n", ["__copy__"]),
+    ("    __deepcopy__ = None\n", ["__deepcopy__"]),
+    ("    __getstate__: Callable = _state\n", ["__getstate__"]),
+    ("    __reduce__, other = _r, 1\n", ["__reduce__"]),
+    ("    __reduce__ = __reduce_ex__ = None\n", ["__reduce__", "__reduce_ex__"]),
+    ("    __reduce__ = NONE\n", ["__reduce__"]),
+    ("    __reduce_ex__: None\n", ["__reduce_ex__"]),
+    ("    from helpers import __reduce__\n", ["__reduce__"]),
+    ("    for __setstate__ in (_s,):\n        pass\n", ["__setstate__"]),
+])
+def test_assignment_bound_hooks_are_hits_and_never_categorical(stmt: str, kinds: list[str]) -> None:
+    hits, residual = scan_source(rel_path="x.py", text="class Carrier:\n    items: tuple\n" + stmt)
+    assert residual is None
+    assert sorted(h.kind for h in hits) == kinds
+    assert not any(h.categorical for h in hits)
+    with pytest.raises(CarrierLifecycleHookCurtainError, match="unauthorized"):
+        evaluate_against_baseline(hits, [], _BASELINE)
+
+
+@pytest.mark.parametrize("stmt", ["    __reduce__ = None\n", "    __reduce_ex__: None = None\n"])
+def test_none_reduction_seal_is_a_denial(stmt: str) -> None:
+    (hit,) = scan_source(rel_path="x.py", text="class Carrier:\n" + stmt)[0]
+    assert hit.denial_only and hit.categorical
+    evaluate_against_baseline([hit], [], _BASELINE)
+
+
+@pytest.mark.parametrize("tail", [
+    "Carrier.__reduce__ = _r\n",
+    "Carrier.__deepcopy__ = None\n",
+    "setattr(Carrier, '__reduce_ex__', _r)\n",
+    "def install(cls):\n    cls.__getstate__ = _state\n",
+])
+def test_hooks_installed_on_a_class_object_are_hits(tail: str) -> None:
+    hits, residual = scan_source(rel_path="x.py", text="class Carrier:\n    pass\n" + tail)
+    assert residual is None
+    assert len(hits) == 1 and not hits[0].categorical
+    with pytest.raises(CarrierLifecycleHookCurtainError, match="unauthorized"):
+        evaluate_against_baseline(hits, [], _BASELINE)

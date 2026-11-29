@@ -393,6 +393,43 @@ _HEADER = "import re\nfrom functools import lru_cache, cache\n"
             "import functools\ndef f(s: str) -> str:\n    return s\ng = functools.cache(f)\n",
             "call-form cache wrapper",
         ),
+        (
+            "@lru_cache(maxsize=8)\ndef f(s: str, **options: str) -> str:\n    return s\n",
+            "*args/**kwargs",
+        ),
+        ("@lru_cache(maxsize=8)\nasync def f(s: str) -> str:\n    return s\n", "async function"),
+        (
+            "@lru_cache(maxsize=8)\ndef f(s: str) -> str:\n    s.seen = True\n    return s\n",
+            "attribute/subscript store",
+        ),
+        (
+            "@lru_cache(maxsize=8)\ndef f(s: str) -> str:\n    return s\n"
+            "def stats() -> object:\n    return f.cache_info()\n",
+            "cache_clear/cache_info",
+        ),
+        (
+            "@lru_cache(maxsize=8)\ndef f(s: str) -> str:\n    return s\nreset = f.cache_clear\n",
+            "cache_clear/cache_info",
+        ),
+        (
+            "@lru_cache(maxsize=8)\ndef f(s: str) -> str:\n    return s\n"
+            "reset = getattr(f, 'cache_clear')\n",
+            "cache_clear/cache_info",
+        ),
+        ("memo = lru_cache\n@memo\ndef f(s: str) -> str:\n    return s\n", "bare lru_cache"),
+        (
+            "import functools\nmemo = functools.cache\n@memo\ndef f(s: str) -> str:\n    return s\n",
+            "functools.cache",
+        ),
+        (
+            "import functools\na = functools.lru_cache\nb = a\n@b(maxsize=8)\n"
+            "def f(s: str) -> str:\n    print(s)\n    return s\n",
+            "reads 'print'",
+        ),
+        (
+            "memo = lru_cache\ndef f(s: str) -> str:\n    return s\ng = memo(maxsize=8)(f)\n",
+            "call-form cache wrapper",
+        ),
     ],
 )
 def test_near_miss_memos_fail_the_predicate(source: str, expected: str) -> None:
@@ -411,6 +448,12 @@ def test_call_form_wrapper_is_one_site_named_by_the_wrapped_function() -> None:
     assert [(h.label, h.kind, h.owner) for h in hits] == [("_f", "lru_cache", "<module>")]
     (failure,) = gate_failures(hits, [])
     assert ":_f @lru_cache" in failure and "call-form" in failure
+
+
+def test_aliased_conforming_memo_is_a_counted_site() -> None:
+    hits = _scan(_HEADER + "memo = lru_cache\n@memo(maxsize=8)\ndef f(s: str) -> str:\n    return s\n")
+    assert [(h.label, h.kind, h.violations) for h in hits] == [("f", "lru_cache", ())]
+    assert memo_hits(hits) == hits
 
 
 def test_literal_and_module_constant_defaults_are_admitted() -> None:

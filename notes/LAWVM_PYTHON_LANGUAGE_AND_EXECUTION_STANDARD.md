@@ -2028,7 +2028,9 @@ These are part of the standard and are not exception entries:
   positional arguments, each such a projection, `deepcopy(<projection>, memo)`
   or `{k: deepcopy(v, memo) for k, v in self.items()}` with `deepcopy` bound
   only by `from copy import deepcopy`, registers it as `memo[id(self)]`, and
-  returns it.
+  returns it. The projections name every declared field of the class once, in
+  declaration order; a whole-`self` view replays only a single-field class, and
+  `self.__dict__` / `vars(self)` never qualify.
   The shape replays the public constructor and grants no codec, state, or
   retained-pickle capability (PY-002); any other reducer remains forbidden;
 - container iteration (PY-223): the `__iter__` of a class directly subclassing
@@ -2036,8 +2038,9 @@ These are part of the standard and are not exception entries:
   `yield`, whose body is exactly `return iter(<p>)`, or `<name> = <t>` then
   `return iter(<name>)`, where `<p>` is `self.<field>` or `<t>`, `<t>` is
   `tuple(self.<field>)` or `tuple(<n> for <target> in self.<field>)` with one
-  unfiltered generator and `<n>` a name bound by `<target>`, and `<field>` is
-  declared on that class;
+  unfiltered generator, `<target>` made only of names and `<n>` one of them,
+  `<field>` is declared on that class, `__iter__` takes only `self`, and the
+  module binds neither `iter` nor `tuple`;
 - ordinary exact field access;
 - exact type checks;
 - generic same-type patch (`dataclasses.replace` / `copy.replace` / equivalent)

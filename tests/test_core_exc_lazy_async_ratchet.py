@@ -267,6 +267,14 @@ class TestSemanticExcLazyAsyncGuardLiveness:
         )
         assert hits == []
 
+    def test_non_contextlib_contextmanager_generator_is_a_lazy_generator(self) -> None:
+        hits, _ = scan_source(
+            rel_path=_SAMPLE,
+            module="lawvm.core.tree_ops",
+            text="from mylib import contextmanager\n@contextmanager\ndef scope():\n    yield\n",
+        )
+        assert [hit.kind for hit in hits] == ["lazy_public_generator"]
+
     def test_outer_wrapping_nested_generator_is_not_itself_a_generator(self) -> None:
         hits, _ = scan_source(
             rel_path=_SAMPLE,
@@ -547,7 +555,49 @@ class TestNamedSwallowCategorical:
         )
 
 
-_NAMED_SWALLOW_CALL_SITES = 6
+# 5 ``named_swallow`` (finland/graph.py x4, substrate/worker_pool.py) and
+# 5 ``swallow_call`` (sweden/fetch.py, finland/transparent_store.py,
+# new_zealand/dry_run.py, finland/corpus.py, estonia/spec_ledger_adapter.py).
+_NAMED_SWALLOW_CALL_SITES = 10
+
+
+def _swallow_count(tmp_path: Path, text: str, rel: str = "src/lawvm/x/m.py") -> int:
+    path = tmp_path / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return count_named_swallow_call_sites(tmp_path)
+
+
+class TestNamedSwallowCount:
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "from lawvm.core.named_swallow import named_swallow\nwith named_swallow(default=0):\n    pass\n",
+            "from lawvm.core.named_swallow import swallow_call\nswallow_call(f, rule_id='r', default=0)\n",
+            "from lawvm.core.named_swallow import swallow_call as sc\nsc(f, rule_id='r', default=0)\n",
+            "import lawvm.core.named_swallow as ns\nns.swallow_call(f, rule_id='r', default=0)\n",
+            "import lawvm.core.named_swallow\nlawvm.core.named_swallow.named_swallow(default=0)\n",
+            "from lawvm.core import named_swallow as mod\nmod.named_swallow(default=0)\n",
+            "from lawvm.core.named_swallow import *\nswallow_call(f, rule_id='r', default=0)\n",
+            "from lawvm.core.named_swallow import named_swallow\ncontain = named_swallow\n",
+        ],
+        ids=["direct", "wrapper", "from-alias", "module-alias", "module-path", "module-from-core", "star", "passed-on"],
+    )
+    def test_each_entry_point_form_counts_once(self, tmp_path: Path, text: str) -> None:
+        assert _swallow_count(tmp_path, text) == 1
+
+    def test_builder_and_unrelated_names_do_not_count(self, tmp_path: Path) -> None:
+        text = (
+            "from lawvm.core.named_swallow import build_named_swallow_finding\n"
+            "build_named_swallow_finding(exc)\n"
+            "def named_swallow():\n    return 0\n"
+            "named_swallow()\n"
+        )
+        assert _swallow_count(tmp_path, text) == 0
+
+    def test_primitive_module_itself_is_not_a_site(self, tmp_path: Path) -> None:
+        text = "def swallow_call(fn):\n    with named_swallow(default=0):\n        return fn()\n"
+        assert _swallow_count(tmp_path, text, rel="src/lawvm/core/named_swallow.py") == 0
 
 
 def _iter_returns(text: str) -> list[str]:
@@ -666,6 +716,56 @@ class TestContainerIterCategorical:
             "class M(Mapping):\n"
             "    _data: dict[str, int]\n"
             "    def __iter__(self):\n" + body
+        )
+        assert _iter_returns(text) == ["M.__iter__"]
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "        return iter(tuple(self for self.cursor in self._data))\n",
+            "        return iter(tuple(k for k, self._seen[k] in self._data))\n",
+            "        return iter(tuple(k for (k, *self.rest) in self._data))\n",
+        ],
+        ids=["attribute-target", "subscript-target", "starred-attribute-target"],
+    )
+    def test_comprehension_storing_outside_its_names_is_counted(self, body: str) -> None:
+        text = (
+            "from collections.abc import Mapping\n"
+            "class M(Mapping):\n"
+            "    _data: dict[str, int]\n"
+            "    def __iter__(self):\n" + body
+        )
+        assert _iter_returns(text) == ["M.__iter__"]
+
+    @pytest.mark.parametrize(
+        "rebinding",
+        [
+            "iter = list\n",
+            "tuple = list\n",
+            "from itertools import chain as iter\n",
+            "def tuple(x):\n    return x\n",
+            "def _install():\n    global iter\n    iter = list\n",
+        ],
+        ids=["assign-iter", "assign-tuple", "import-as-iter", "def-tuple", "global-iter"],
+    )
+    def test_rebound_iter_or_tuple_in_module_is_counted(self, rebinding: str) -> None:
+        text = (
+            "from collections.abc import Mapping\n"
+            + rebinding
+            + "class M(Mapping):\n"
+            "    _data: dict[str, int]\n"
+            "    def __iter__(self):\n"
+            "        return iter(tuple(self._data))\n"
+        )
+        assert _iter_returns(text) == ["M.__iter__"]
+
+    def test_extra_parameter_is_counted(self) -> None:
+        text = (
+            "from collections.abc import Mapping\n"
+            "class M(Mapping):\n"
+            "    _data: dict[str, int]\n"
+            "    def __iter__(self, source=None):\n"
+            "        return iter(self._data)\n"
         )
         assert _iter_returns(text) == ["M.__iter__"]
 

@@ -256,8 +256,67 @@ class TestCmSuppressCleanupCurtain:
     def test_mechanical_try_finally_cm_is_categorical(self) -> None:
         assert _cm_kinds(_CM_PREFIX + "    try:\n        yield\n    finally:\n        release()\n") == []
 
-    def test_mechanical_with_cm_is_categorical(self) -> None:
-        assert _cm_kinds(_CM_PREFIX + "    with lock:\n        yield\n") == []
+    def test_yield_under_builtin_open_is_categorical(self) -> None:
+        body = "    with open(path, 'a+b') as handle:\n        yield handle\n"
+        assert _cm_kinds(_CM_PREFIX + body) == []
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "    with lock:\n        yield\n",
+            "    with path.open('a+b') as handle:\n        yield handle\n",
+            "    with open(path) as handle, quiet():\n        yield handle\n",
+            "    try:\n        with acquire():\n            yield\n    finally:\n        release()\n",
+        ],
+        ids=["name", "attribute-open", "second-item", "under-try"],
+    )
+    def test_yield_under_other_with_is_not_mechanical(self, body: str) -> None:
+        assert _cm_kinds(_CM_PREFIX + body) == ["cm_contextmanager_non_mechanical"]
+
+    def test_yield_under_async_with_is_not_mechanical(self) -> None:
+        text = (
+            "from contextlib import asynccontextmanager\n@asynccontextmanager\n"
+            "async def scope():\n    async with session():\n        yield\n"
+        )
+        assert _cm_kinds(text) == ["cm_contextmanager_non_mechanical"]
+
+    @pytest.mark.parametrize(
+        "shadow",
+        ["open = quiet_open\n", "from io_helpers import open\n", "from io_helpers import *\n"],
+        ids=["assign", "import", "star-import"],
+    )
+    def test_yield_under_shadowed_open_is_not_mechanical(self, shadow: str) -> None:
+        body = "    with open(path) as handle:\n        yield handle\n"
+        assert _cm_kinds(shadow + _CM_PREFIX + body) == ["cm_contextmanager_non_mechanical"]
+
+    def test_except_star_swallow_is_suppressing(self) -> None:
+        body = "    try:\n        yield\n    except* ValueError:\n        pass\n"
+        assert _cm_kinds(_CM_PREFIX + body) == ["cm_contextmanager_suppress_unowned"]
+
+    def test_except_star_reraise_is_categorical(self) -> None:
+        body = "    try:\n        yield\n    except* ValueError:\n        log()\n        raise\n"
+        assert _cm_kinds(_CM_PREFIX + body) == []
+
+    @pytest.mark.parametrize(
+        "header",
+        [
+            "import contextlib\n@contextlib.contextmanager\n",
+            "import contextlib as cl\n@cl.contextmanager\n",
+            "from contextlib import contextmanager as scoped\n@scoped\n",
+            "import contextlib\nscoped = contextlib.contextmanager\n@scoped\n",
+        ],
+        ids=["module-attr", "module-alias", "from-alias", "assigned-alias"],
+    )
+    def test_contextlib_decorator_forms_are_resolved(self, header: str) -> None:
+        text = header + "def quiet():\n    try:\n        yield\n    except Exception:\n        pass\n"
+        assert _cm_kinds(text) == ["cm_contextmanager_suppress_unowned"]
+
+    def test_non_contextlib_contextmanager_is_not_a_cm_scope(self) -> None:
+        text = (
+            "from mylib import contextmanager\n@contextmanager\n"
+            "def quiet():\n    try:\n        yield\n    except Exception:\n        pass\n"
+        )
+        assert _cm_kinds(text) == []
 
     def test_reraising_handler_cm_is_categorical(self) -> None:
         body = (
