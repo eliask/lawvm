@@ -1297,7 +1297,7 @@ def _apply_intent_section_level(
     def _fail(
         reason: str,
         *,
-        reason_code: str = "",
+        reason_code: str,
         helper: str = "apply_op",
         resolved_target_path: Path | None = None,
         use_resolved_target_path: bool = False,
@@ -3952,7 +3952,7 @@ def _apply_canonical_intent(
 ) -> "ReplayState":
     from lawvm.core.canonical_intent import Replace, Insert, Repeal, Relabel, Move, TextPatch
 
-    def _fail(reason: str, *, reason_code: str = "") -> None:
+    def _fail(reason: str, *, reason_code: str) -> None:
         replay_print(f"  {ctx_label} → FAILED ({reason})")
         if failed_ops_out is not None:
             failed_ops_out.append(

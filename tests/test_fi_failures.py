@@ -2,6 +2,8 @@ import json
 from types import SimpleNamespace
 from typing import Any, cast
 
+import pytest
+
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.source_pathology import (
     build_item_target_structure_absent_pathology,
@@ -9,6 +11,15 @@ from lawvm.finland.source_pathology import (
 )
 from lawvm.finland.ops import FailedOp, OpType
 from lawvm.tools import failures
+
+def test_new_failed_operation_requires_a_nonblank_reason_code() -> None:
+    with pytest.raises(ValueError, match="reason code"):
+        FailedOp.from_scope(
+            amendment_id="2024/2", description="REPLACE 3 §",
+            target_unit_kind="section", target_section="3",
+            action_type=OpType.REPLACE, reason="missing section", reason_code=" ",
+        )
+
 
 def test_categorize_failure_prefers_typed_source_pathology_over_legacy_heuristic() -> None:
     master = SimpleNamespace(find_section=lambda section, chapter=None: None)

@@ -6995,6 +6995,7 @@ def test_normalize_group_payload_drops_sparse_item_replace_without_amendment_bod
     assert pathologies[0].target_unit_kind == "section"
     assert [failed.description for failed in got.rejected_ops] == ["REPLACE 2 § 1 mom 4 kohta"]
     assert [failed.reason for failed in got.rejected_ops] == ["ELAB.DROP_ITEM_REPLACES_MISSING"]
+    assert [failed.reason_code for failed in got.rejected_ops] == ["ELAB.DROP_ITEM_REPLACES_MISSING"]
     assert [obs.kind for obs in observations] == ["ELAB.DROP_ITEM_REPLACES_MISSING"]
     first_detail = observations[0].detail
     assert first_detail is not None
@@ -7114,6 +7115,7 @@ def test_normalize_group_payload_drops_redundant_item_op_when_plain_sparse_slot_
     assert [op.description() for op in got.group_ops] == ["REPLACE 20 § 2 mom"]
     assert [failed.description for failed in got.rejected_ops] == ["INSERT 20 § 2 mom 5a kohta"]
     assert [failed.reason for failed in got.rejected_ops] == ["ELAB.DROP_REDUNDANT_ITEM_OPS_IN_SPARSE_SLOT"]
+    assert [failed.reason_code for failed in got.rejected_ops] == ["ELAB.DROP_REDUNDANT_ITEM_OPS_IN_SPARSE_SLOT"]
     observations = _observations(got)
     assert [obs.kind for obs in observations] == ["ELAB.DROP_REDUNDANT_ITEM_OPS_IN_SPARSE_SLOT"]
     detail = observations[0].detail
@@ -7173,6 +7175,7 @@ def test_normalize_group_payload_drops_redundant_item_op_even_after_omission_is_
     assert [op.description() for op in got.group_ops] == ["REPLACE 27 § 2 mom"]
     assert [failed.description for failed in got.rejected_ops] == ["INSERT 27 § 2 mom 7a kohta"]
     assert [failed.reason for failed in got.rejected_ops] == ["ELAB.DROP_REDUNDANT_ITEM_OPS_IN_SPARSE_SLOT"]
+    assert [failed.reason_code for failed in got.rejected_ops] == ["ELAB.DROP_REDUNDANT_ITEM_OPS_IN_SPARSE_SLOT"]
     observations = _observations(got)
     assert [obs.kind for obs in observations] == ["ELAB.DROP_REDUNDANT_ITEM_OPS_IN_SPARSE_SLOT"]
     detail = observations[0].detail

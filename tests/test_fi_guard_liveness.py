@@ -3146,70 +3146,19 @@ def drill_frontend_internal_error_finland_ingress() -> None:
 
 
 def drill_strict_rejected_target_guessing_frontend_compile() -> None:
-    """PARSE.STRICT_REJECTED_TARGET_GUESSING reaches the frontend ledger.
+    """Strict compilation withholds a title-only repeal and names its reason."""
+    from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
 
-    Production lane: ``normalize_and_compile_ops`` with
-    ``allows_target_guessing=False`` rejects parse_ops fallback candidates via
-    ``_strict_rejected_op_findings``. The drill forces an empty typed parse and
-    a non-empty fallback candidate so the registered PARSE barrier fires from
-    the live compile path.
-    """
-    from unittest.mock import patch as _patch
-
-    from lxml import etree
-
-    import lawvm.finland.frontend_compile as frontend_compile_module
-
-    amendment_tree = etree.fromstring(
-        "<akomaNtoso><act><body><section><num>1 §</num></section>"
-        "</body></act></akomaNtoso>".encode()
+    result = normalize_and_compile_ops(
+        johto="",
+        muutos_tree=etree.fromstring(b"<akomaNtoso><act><body/></act></akomaNtoso>"),
+        master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
+        amendment_id="2099/2",
+        source_title="Laki eräiden säännösten 2 §:n kumoamisesta",
+        used_preamble_body_fallback=False,
+        parent_id="2000/1",
+        strict_profile=FINLAND_INGESTION_V1,
     )
-    master = ReplayState(
-        ir=IRNode(
-            kind=IRNodeKind.BODY,
-            children=(IRNode(kind=IRNodeKind.SECTION, label="1"),),
-        )
-    )
-    fallback_op = AmendmentOp(
-        op_id="fallback-op",
-        op_type=OpType.REPLACE,
-        target_section="1",
-        target_unit_kind="section",
-        source_statute="2099/2",
-        source_issue_date=None,
-    )
-    strict = StrictProfile(
-        name="strict_rejected_target_guessing_fire_drill",
-        allows_target_guessing=False,
-        allows_uncovered_body_recovery=False,
-        allows_omission_expansion=False,
-        allows_estimated_dates=False,
-        allows_context_dependent_anchor_resolution=False,
-        allows_fallback_whole_section_replace=False,
-        allows_word_substitution=False,
-    )
-    with (
-        _patch.object(
-            frontend_compile_module,
-            "extract_johtolause_legal_ops_from_parse_result",
-            lambda _result, diagnostics_out=None: [],
-        ),
-        _patch.object(
-            frontend_compile_module,
-            "parse_ops_title_fallback",
-            lambda _title: [fallback_op],
-        ),
-    ):
-        result = normalize_and_compile_ops(
-            "Puuttuu johtolause.",
-            amendment_tree,
-            master,
-            "2099/2",
-            "Strict target-guessing guard drill",
-            False,
-            parent_id="2000/1",
-            strict_profile=strict,
-        )
     hits = [
         finding
         for finding in result.findings()
@@ -3219,6 +3168,7 @@ def drill_strict_rejected_target_guessing_frontend_compile() -> None:
         "strict target-guessing refuse did not reach the frontend PhaseResult "
         "finding ledger as PARSE.STRICT_REJECTED_TARGET_GUESSING"
     )
+    assert hits[0].detail["reason_code"] == "PARSE.STRICT_REJECTED_TARGET_GUESSING"
     assert hits[0].role == "obligation"
     assert hits[0].blocking is True
     assert result.has_blocking
