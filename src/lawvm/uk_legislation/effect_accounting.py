@@ -33,11 +33,12 @@ from lawvm.uk_legislation.uk_operation_account import (
 
 @dataclass(frozen=True, slots=True)
 class UKEffectAccounting:
-    """Typed source-effect ledger plus all seam violations."""
+    """Typed source-effect ledger plus seam violations and group evidence."""
 
     ledger: EffectLedger
     violations: tuple[str, ...] = ()
     operation_bindings: tuple[UKEffectOperationBinding, ...] = ()
+    group_observations: tuple[Mapping[str, Any], ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.ledger) is not EffectLedger:
@@ -55,6 +56,8 @@ class UKEffectAccounting:
             raise TypeError(
                 "UK effect accounting operation_bindings must contain UKEffectOperationBinding values"
             )
+        if type(self.group_observations) is not tuple:
+            raise TypeError("UK effect accounting group_observations must be a tuple")
 
     @property
     def clean(self) -> bool:
@@ -68,12 +71,43 @@ class UKEffectAccounting:
         return self.ledger.disposition_counts()
 
 
+
+@dataclass(frozen=True, slots=True)
+class UKEffectDiagnosticRouting:
+    """Effect-scoped ledger diagnostics and retained group-level evidence."""
+
+    effect_diagnostics: tuple[Mapping[str, Any], ...]
+    group_observations: tuple[Mapping[str, Any], ...]
+
+
+def route_uk_effect_diagnostics(
+    diagnostics: Sequence[Mapping[str, Any]],
+) -> UKEffectDiagnosticRouting:
+    """Route only the named ordering finding away from per-effect accounting.
+
+    Unknown, keyless, and nonblocking diagnostics stay effect-scoped, where the
+    ledger accounts them or emits its normal unmatched-diagnostic refusal.
+    """
+
+    effect_diagnostics: list[Mapping[str, Any]] = []
+    group_observations: list[Mapping[str, Any]] = []
+    for diagnostic in diagnostics:
+        if diagnostic.get("rule_id") == "uk_effect_source_provision_order_normalized":
+            group_observations.append(diagnostic)
+        else:
+            effect_diagnostics.append(diagnostic)
+    return UKEffectDiagnosticRouting(
+        effect_diagnostics=tuple(effect_diagnostics),
+        group_observations=tuple(group_observations),
+    )
+
 def build_uk_effect_accounting(
     *,
     unit_id: str,
     effects: Sequence[UKEffectRecord],
     ops: Sequence[LegalOperation],
     diagnostics: Sequence[Mapping[str, Any]],
+    group_observations: Sequence[Mapping[str, Any]] = (),
     raw_by_artifact: Mapping[str, bytes] | None = None,
     require_independent_binding: bool = False,
 ) -> UKEffectAccounting:
@@ -180,14 +214,10 @@ def build_uk_effect_accounting(
             )
             finding_kind = _diagnostic_kind(matching)
         else:
-            # Preserve the missing owner as a typed receipt so the ledger is
-            # total while also failing the gate.  This is deliberately not a
-            # success/default disposition.
+            # Preserve the missing owner as a typed receipt while failing the gate.
             disposition = EffectDisposition.TYPED_REJECTION
             finding_kind = "uk_effect_accounting_missing_receipt"
-            violations.append(
-                f"uk_effect_accounting_silent_effect:{effect_id}"
-            )
+            violations.append(f"uk_effect_accounting_silent_effect:{effect_id}")
         receipts.append(
             EffectReceipt(
                 effect_id=effect_id,
@@ -219,6 +249,7 @@ def build_uk_effect_accounting(
         ledger=ledger,
         violations=tuple(violations),
         operation_bindings=operation_bindings,
+        group_observations=tuple(group_observations),
     )
 
 
@@ -248,4 +279,9 @@ def _effect_id_for_op(
     return None
 
 
-__all__ = ["UKEffectAccounting", "build_uk_effect_accounting"]
+__all__ = [
+    "UKEffectAccounting",
+    "UKEffectDiagnosticRouting",
+    "build_uk_effect_accounting",
+    "route_uk_effect_diagnostics",
+]

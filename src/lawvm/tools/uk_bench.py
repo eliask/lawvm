@@ -2699,6 +2699,7 @@ def _score_statute(
                     _mark_phase("compile_ops")
                 from lawvm.uk_legislation.effect_accounting import (
                     build_uk_effect_accounting,
+                    route_uk_effect_diagnostics,
                 )
 
                 validated_historical_claim_ids = {
@@ -2756,11 +2757,13 @@ def _score_statute(
                     *admitted_historical_table_substitution_effects,
                     *admitted_historical_table_effects,
                 ]
+                diagnostic_routing = route_uk_effect_diagnostics(effect_diagnostics)
                 effect_accounting = build_uk_effect_accounting(
                     unit_id=sid,
                     effects=effect_records_for_replay,
                     ops=ops,
-                    diagnostics=effect_diagnostics,
+                    diagnostics=diagnostic_routing.effect_diagnostics,
+                    group_observations=diagnostic_routing.group_observations,
                 )
                 effect_accounting_clean = effect_accounting.clean
                 effect_accounting_disposition_counts = (
