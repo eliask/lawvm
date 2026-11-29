@@ -27,12 +27,14 @@ def _metadata(
     target_id: str | None = None,
     target_ids: tuple[str, ...] = (),
     title: str = "Ustawa testowa",
+    announcement_date: str = "2024-01-01",
+    volume: int | None = None,
 ) -> bytes:
     publisher, year, position = publication_id.split("/")
     row: dict[str, object] = {
         "ELI": publication_id,
         "address": f"W{publisher}{year}{int(position):05d}",
-        "announcementDate": "2024-01-01",
+        "announcementDate": announcement_date,
         "changeDate": "2024-01-02",
         "displayAddress": f"Dz.U. {year} poz. {position}",
         "pos": int(position),
@@ -43,6 +45,8 @@ def _metadata(
         "year": int(year),
         "texts": [{"fileName": "text.html", "type": "H"}],
     }
+    if volume is not None:
+        row["volume"] = volume
     related = target_ids or ((target_id,) if target_id is not None else ())
     if related:
         row["references"] = {"Akty zmienione": [{"id": item} for item in related]}
@@ -255,6 +259,117 @@ def _compound_target_archive() -> _Archive:
     return _Archive(payloads)
 
 
+def _cross_year_publication_archive(*, citation_before_operand: bool = False) -> _Archive:
+    source = "DU/2020/100"
+    named_target = "DU/2019/7"
+    same_position_other_year = "DU/2019/44"
+    later_amendment = "DU/2020/44"
+    source_base = f"https://api.sejm.gov.pl/eli/acts/{source}"
+    named_base = f"https://api.sejm.gov.pl/eli/acts/{named_target}"
+    same_position_base = f"https://api.sejm.gov.pl/eli/acts/{same_position_other_year}"
+    later_base = f"https://api.sejm.gov.pl/eli/acts/{later_amendment}"
+    clause = "1) po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. inserted ”;"
+    if citation_before_operand:
+        chapeau = (
+            "Na podstawie Dz. U. z 2019 r. poz. 7, "
+            "w ustawie wprowadza się następujące zmiany: "
+        )
+    else:
+        chapeau = (
+            "W ustawie z dnia 1 stycznia 2018 r. o pierwszym celu "
+            "(Dz. U. z 2019 r. poz. 7, z 2020 r. poz. 44) "
+            "wprowadza się następujące zmiany: "
+        )
+    source_html = (
+        "<div id='arti_1'>Art. 1. " + chapeau
+        + "<div id='arti_1-pint_1'>" + clause + "</div></div>"
+    ).encode("utf-8")
+    source_landing = official_journal_landing_locator(PLPublicationRef.parse(source))
+    official_pdf = f"{source_landing}/D2020010000001.pdf"
+    payloads = {
+        source_base: _metadata(
+            source,
+            target_ids=(named_target, same_position_other_year, later_amendment),
+            title="Ustawa źródłowa",
+        ),
+        source_base + "/struct": _structure(amendment=True),
+        source_base + "/text.html": source_html,
+        source_base + "/text.pdf": b"%PDF-1.7 cross-year-source",
+        named_base: _metadata(
+            named_target,
+            title="Ustawa z dnia 1 stycznia 2018 r. o pierwszym celu",
+        ),
+        named_base + "/struct": _structure(amendment=False),
+        named_base + "/text.html": b"<div id='arti_2'>Art. 2. Existing.</div>",
+        same_position_base: _metadata(
+            same_position_other_year,
+            title="Ustawa z dnia 1 marca 2019 r. o innym celu",
+        ),
+        same_position_base + "/struct": _structure(amendment=False),
+        same_position_base + "/text.html": b"<div id='arti_2'>Art. 2. Existing.</div>",
+        later_base: _metadata(
+            later_amendment,
+            title="Ustawa z dnia 1 stycznia 2020 r. o zmianie ustawy",
+        ),
+        later_base + "/struct": _structure(amendment=False),
+        later_base + "/text.html": b"<div id='arti_2'>Art. 2. Existing.</div>",
+        source_landing: f"<a href='{official_pdf}'>official</a>".encode(),
+        official_pdf: b"%PDF-1.7 cross-year-source",
+    }
+    return _Archive(payloads)
+
+
+def _named_original_publication_archive() -> _Archive:
+    source = "DU/2020/100"
+    original_target = "DU/1968/63"
+    later_amender = "DU/1984/129"
+    source_base = f"https://api.sejm.gov.pl/eli/acts/{source}"
+    original_base = f"https://api.sejm.gov.pl/eli/acts/{original_target}"
+    later_base = f"https://api.sejm.gov.pl/eli/acts/{later_amender}"
+    clause = (
+        "1) W ustawie z dnia 9 kwietnia 1968 r. "
+        "(Dz. U. Nr 12, poz. 63 i z 1984 r. Nr 26, poz. 129) "
+        "w art. 2 wyrazy „old” zastępuje się wyrazami „new”."
+    )
+    source_html = (
+        "<div id='arti_1'>Art. 1.<div id='arti_1-pint_1'>" + clause
+        + "</div></div>"
+    ).encode("utf-8")
+    target_structure = _structure(amendment=False)
+    target_html = b"<div id='arti_2'>Art. 2. old</div>"
+    landing = official_journal_landing_locator(PLPublicationRef.parse(source))
+    official_pdf = f"{landing}/D2020010000001.pdf"
+    payloads = {
+        source_base: _metadata(
+            source,
+            target_ids=(original_target, later_amender),
+            title="Ustawa źródłowa",
+        ),
+        source_base + "/struct": _structure(amendment=True),
+        source_base + "/text.html": source_html,
+        source_base + "/text.pdf": b"%PDF-1.7 original-target-source",
+        original_base: _metadata(
+            original_target,
+            title="Ustawa z dnia 9 kwietnia 1968 r. o bibliotekach",
+            announcement_date="1968-04-09",
+            volume=12,
+        ),
+        original_base + "/struct": target_structure,
+        original_base + "/text.html": target_html,
+        later_base: _metadata(
+            later_amender,
+            title="Ustawa z dnia 26 kwietnia 1984 r. o późniejszym zakresie",
+            announcement_date="1984-04-26",
+            volume=26,
+        ),
+        later_base + "/struct": target_structure,
+        later_base + "/text.html": target_html,
+        landing: f"<a href='{official_pdf}'>official</a>".encode(),
+        official_pdf: b"%PDF-1.7 original-target-source",
+    }
+    return _Archive(payloads)
+
+
 def test_archive_pinned_extracts_leaf_units_and_preserves_context() -> None:
     report = extract_poland_amendment_clauses_from_archive(
         _archive(),
@@ -280,6 +395,16 @@ def test_archive_pinned_extracts_leaf_units_and_preserves_context() -> None:
 
 def test_archive_pinned_resolves_compound_leaf_target_citations() -> None:
     archive = _compound_target_archive()
+    second_base = "https://api.sejm.gov.pl/eli/acts/DU/2019/2"
+    second_structure = json.loads(archive.payloads[second_base + "/struct"])
+    second_article = second_structure[0]["children"][0]
+    second_article["id"] = "arti_3"
+    second_article["name"] = "3"
+    second_article["title"] = "Art. 3."
+    archive.payloads[second_base + "/struct"] = json.dumps(second_structure).encode()
+    archive.payloads[second_base + "/text.html"] = (
+        b"<div id='arti_3'>Art. 3. Existing old.</div>"
+    )
 
     first = extract_poland_amendment_clauses_from_archive(
         archive,
@@ -302,6 +427,18 @@ def test_archive_pinned_resolves_compound_leaf_target_citations() -> None:
         residual.rule_id.endswith("TARGET_SCOPE_UNRESOLVED")
         for residual in (*first.residuals, *second.residuals)
     )
+    for target in ("DU/2019/1", "DU/2019/2"):
+        compiled = compile_poland_archive_pilot(
+            archive,
+            source_work_id="DU/2020/100",
+            target_work_id=target,
+            strict=True,
+        )
+        assert compiled.disposition is PLArchivePilotDisposition.COMPILED
+        assert compiled.operation_count == 1
+        assert compiled.replay_applied_count == 1
+        assert compiled.compilation is not None
+        assert compiled.compilation.replay.residuals == ()
 
 
 def test_publication_target_witness_requires_the_target_year() -> None:
@@ -313,6 +450,99 @@ def test_publication_target_witness_requires_the_target_year() -> None:
         "Dz. U. z 2018 r. Nr 2, poz. 2",
         target_work_id="DU/2019/2",
     )
+
+
+def test_publication_target_witness_binds_the_year_to_its_position_occurrence() -> None:
+    citation = "Dz. U. z 2019 r. poz. 7, z 2020 r. poz. 44"
+
+    assert _publication_citation_matches(citation, target_work_id="DU/2020/44")
+    assert not _publication_citation_matches(citation, target_work_id="DU/2019/44")
+
+
+def test_named_act_date_and_original_issue_position_exclude_later_amender() -> None:
+    archive = _named_original_publication_archive()
+    original = compile_poland_archive_pilot(
+        archive,
+        source_work_id="DU/2020/100",
+        target_work_id="DU/1968/63",
+        strict=True,
+    )
+    later = compile_poland_archive_pilot(
+        archive,
+        source_work_id="DU/2020/100",
+        target_work_id="DU/1984/129",
+        strict=True,
+    )
+
+    assert original.disposition is PLArchivePilotDisposition.COMPILED
+    assert original.extraction is not None
+    assert original.extraction.target_element_ids == ("arti_1-pint_1",)
+    assert original.operation_count == original.replay_applied_count == 1
+    assert original.compilation is not None
+    assert original.compilation.replay.residuals == ()
+    assert original.compilation.replay.state.children[0].text == "Art. 2. new"
+
+    assert later.extraction is not None
+    assert "arti_1-pint_1" not in later.extraction.target_element_ids
+    assert later.operation_count == later.replay_applied_count == 0
+    assert later.compilation is None
+    assert any(
+        row.blocking
+        and row.rule_id == "POLAND.EXTRACTION.NO_AMENDMENT_CLAUSES"
+        for row in later.residuals
+    )
+
+
+def test_named_operands_exclude_same_position_and_later_amendment_citations_at_replay() -> None:
+    archive = _cross_year_publication_archive()
+
+    named = compile_poland_archive_pilot(
+        archive,
+        source_work_id="DU/2020/100",
+        target_work_id="DU/2019/7",
+        strict=True,
+    )
+    assert named.disposition is PLArchivePilotDisposition.COMPILED
+    assert named.extraction is not None
+    assert named.extraction.target_element_ids == ("arti_1-pint_1",)
+    assert named.operation_count == 1
+    assert named.replay_applied_count == 1
+
+    for target in ("DU/2019/44", "DU/2020/44"):
+        report = compile_poland_archive_pilot(
+            archive,
+            source_work_id="DU/2020/100",
+            target_work_id=target,
+            strict=True,
+        )
+        assert report.compilation is None
+        assert report.operation_count == 0
+        assert report.replay_applied_count == 0
+        assert any(
+            residual.blocking
+            and residual.rule_id == "POLAND.PILOT.SOURCE_ADMISSION_BLOCKED"
+            for residual in report.residuals
+        )
+
+
+def test_publication_citation_before_operand_does_not_bind_the_act_at_replay() -> None:
+    archive = _cross_year_publication_archive(citation_before_operand=True)
+
+    for target in ("DU/2019/7", "DU/2019/44", "DU/2020/44"):
+        report = compile_poland_archive_pilot(
+            archive,
+            source_work_id="DU/2020/100",
+            target_work_id=target,
+            strict=True,
+        )
+        assert report.compilation is None
+        assert report.operation_count == 0
+        assert report.replay_applied_count == 0
+        assert any(
+            residual.blocking
+            and residual.rule_id == "POLAND.PILOT.SOURCE_ADMISSION_BLOCKED"
+            for residual in report.residuals
+        )
 
 
 def test_paragraph_heading_is_propagated_to_nested_leaf_units() -> None:

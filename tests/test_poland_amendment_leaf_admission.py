@@ -12,6 +12,7 @@ import pytest
 
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.poland.archive_pilot import (
+    PLArchivePilotDisposition,
     PLExtractionUnitDisposition,
     POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED,
     compile_poland_archive_pilot,
@@ -19,6 +20,11 @@ from lawvm.poland.archive_pilot import (
 )
 from lawvm.poland.eli_api import official_journal_landing_locator
 from lawvm.poland.identifiers import PLPublicationRef
+from lawvm.poland.replay import replay_poland_operations
+from lawvm.poland.structural_source import (
+    build_poland_structural_ir,
+    parse_poland_structure_bytes,
+)
 
 _ARCHIVE = Path("data/poland.farchive")
 _SENATU = "w art. 2 po wyrazie „Senatu” wstawia się wyrazy „i Sądu”"
@@ -267,9 +273,20 @@ def test_archive_withheld_leaves_follow_their_target_and_keep_the_full_source_ac
             )
             assert sum(u.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED for u in report.units) == 8
             assert sum(r.rule_id == POLAND_EXTRACTION_AMENDMENT_LEAF_UNADMITTED for r in report.residuals) == expected
+        real_positive = compile_poland_archive_pilot(
+            archive,
+            source_work_id="DU/1975/234",
+            target_work_id="DU/1971/116",
+            strict=True,
+        )
         annex = extract_poland_amendment_clauses_from_archive(
             archive, source_work_id="DU/2013/1326", target_work_id="DU/2003/2181",
         )
+    assert real_positive.disposition.value == "compiled"
+    assert real_positive.operation_count == 1
+    assert real_positive.replay_applied_count == 1
+    assert real_positive.compilation is not None
+    assert real_positive.compilation.replay.residuals == ()
     cycle = [u for u in annex.units if u.element_id in {
         "para_1-pint_1-lett_b", "para_1-pint_1-lett_c", "para_1-pint_1-lett_d",
     }]
@@ -278,6 +295,109 @@ def test_archive_withheld_leaves_follow_their_target_and_keep_the_full_source_ac
     for leaf in cycle:
         assert all(clause.text != leaf.text for clause in annex.clauses)
         assert any(row.blocking and row.snippet == leaf.text for row in annex.residuals)
+
+
+def test_archived_przepis_art_target_reaches_replay_and_day_mismatch_stays_withheld() -> None:
+    if not _ARCHIVE.is_file():
+        pytest.skip("Poland archive unavailable")
+    from farchive import Farchive
+
+    with Farchive(_ARCHIVE, readonly=True) as archive:
+        supported = compile_poland_archive_pilot(
+            archive,
+            source_work_id="DU/1952/38",
+            target_work_id="DU/1951/38",
+            strict=True,
+        )
+        date_mismatch = compile_poland_archive_pilot(
+            archive,
+            source_work_id="DU/1989/155",
+            target_work_id="DU/1968/63",
+            strict=True,
+        )
+
+    assert supported.disposition is PLArchivePilotDisposition.COMPILED
+    assert supported.extraction is not None
+    assert supported.extraction.target_element_ids == ("bran_X-arti_74",)
+    assert supported.compilation is not None
+    assert len(supported.compilation.binding.operations) == 1
+    assert supported.compilation.binding.operations[0].action is StructuralAction.REPLACE
+    assert supported.replay_applied_count == 1
+    assert supported.compilation.replay.residuals == ()
+    assert supported.compilation.replay.state.children[0].text.startswith(
+        "„ Art. 1. Rada Ministrów może"
+    )
+
+    assert date_mismatch.extraction is not None
+    assert "bran_IV-arti_44" not in date_mismatch.extraction.target_element_ids
+    assert date_mismatch.operation_count == date_mismatch.replay_applied_count == 0
+    assert date_mismatch.compilation is None
+    assert any(
+        row.blocking
+        and row.rule_id == "POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED"
+        and "19 kwietnia 1968" in row.snippet
+        and "Nr 12, poz. 63" in row.snippet
+        for row in date_mismatch.residuals
+    )
+
+
+def test_ambiguous_receipt_path_is_a_blocking_residual_without_state_change() -> None:
+    if not _ARCHIVE.is_file():
+        pytest.skip("Poland archive unavailable")
+    from farchive import Farchive
+
+    with Farchive(_ARCHIVE, readonly=True) as archive:
+        report = compile_poland_archive_pilot(
+            archive,
+            source_work_id="DU/1974/157",
+            target_work_id="DU/1964/296",
+        )
+        assert report.disposition is PLArchivePilotDisposition.PARTIAL
+        assert report.compilation is not None
+        operation = next(
+            operation
+            for operation in report.compilation.binding.operations
+            if operation.op_id == "DU/1974/157:pl:char:0:370:insert_unit"
+        )
+        residual = next(
+            finding
+            for finding in report.compilation.replay.residuals
+            if finding.op_id == operation.op_id
+        )
+        assert residual.rule_id == "POLAND.REPLAY.APPLY_RECEIPT_PATH_AMBIGUOUS"
+        assert residual.blocking
+        assert "w art. 761 dodaje się § 3" in residual.reason
+
+        structure_locator = "https://api.sejm.gov.pl/eli/acts/DU/1964/296/struct"
+        html_locator = "https://api.sejm.gov.pl/eli/acts/DU/1964/296/text.html"
+        structure_bytes = archive.get(structure_locator)
+        assert structure_bytes is not None
+        structure = parse_poland_structure_bytes(
+            structure_bytes,
+            publication_id="DU/1964/296",
+            structure_locator=structure_locator,
+            html_bytes=archive.get(html_locator),
+        )
+        original_state = build_poland_structural_ir(
+            structure,
+            flatten_presentation_wrappers=True,
+        ).root
+        isolated = replay_poland_operations(original_state, (operation,))
+        assert isolated.state == original_state
+        assert isolated.steps == ()
+        assert isolated.residuals == (residual,)
+
+        supported = compile_poland_archive_pilot(
+            archive,
+            source_work_id="DU/1975/234",
+            target_work_id="DU/1971/116",
+            strict=True,
+        )
+    assert supported.disposition is PLArchivePilotDisposition.COMPILED
+    assert supported.compilation is not None
+    assert len(supported.compilation.binding.operations) == 1
+    assert supported.replay_applied_count == 1
+    assert supported.compilation.replay.residuals == ()
 
 
 def test_quoted_act_title_cannot_assign_a_withheld_instruction_to_that_act() -> None:

@@ -31,6 +31,7 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKin
 
 POLAND_REPLAY_SCHEMA = "lawvm.poland.replay.v1"
 _INSERT_AFTER_REPEALED_ANCHOR_RULE_ID = "POLAND.REPLAY.INSERT_AFTER_REPEALED_ANCHOR"
+_APPLY_RECEIPT_PATH_AMBIGUOUS_RULE_ID = "POLAND.REPLAY.APPLY_RECEIPT_PATH_AMBIGUOUS"
 
 
 @dataclass(frozen=True, slots=True)
@@ -601,17 +602,38 @@ def replay_poland_operations(
                     target=str(operation.target),
                     blocking=False,
                 )
-        applied = apply_op(
-            current,
-            replay_operation,
-            provenance=replay_operation.source,
-            profile=profile,
-            source_statute=(
-                replay_operation.source.statute_id
-                if replay_operation.source is not None
-                else ""
-            ),
-        )
+        try:
+            applied = apply_op(
+                current,
+                replay_operation,
+                provenance=replay_operation.source,
+                profile=profile,
+                source_statute=(
+                    replay_operation.source.statute_id
+                    if replay_operation.source is not None
+                    else ""
+                ),
+            )
+        except tree_ops.AmbiguousLookupError as exc:
+            if not str(exc).startswith(
+                "receipt diff path is not a unique raw occurrence:"
+            ):
+                raise
+            source_clause = operation.raw_text
+            if not source_clause and operation.source is not None:
+                source_clause = operation.source.raw_text
+            residual = _finding(
+                operation,
+                rule_id=_APPLY_RECEIPT_PATH_AMBIGUOUS_RULE_ID,
+                reason=(
+                    "shared apply could not produce a unique raw-path write receipt; "
+                    f"{exc}; source clause: {source_clause[:300]}"
+                ),
+                blocking=True,
+            )
+            findings.append(residual)
+            residuals.append(residual)
+            continue
         if recovery_finding is not None:
             applied = replace(
                 applied,
