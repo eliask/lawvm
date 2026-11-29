@@ -165,25 +165,25 @@ def _build_registry() -> RuleRegistry:
             category="structural",
             shape="NUM+ PYKALA [SUB_REF]",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 12 §",
                     expected_node_kind="SurfaceTargetRef",
                     expected_fields={"kind": "SECTION", "label": "12"},
                     description="basic single section ref",
                 ),
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 3, 5 ja 7 §",
                     expected_node_kind="SurfaceTargetRef",
                     expected_fields={"kind": "SECTION"},
                     description="comma+ja section list",
                 ),
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 21–23 §",
                     expected_node_kind="SurfaceTargetRef",
                     expected_fields={"kind": "SECTION"},
                     description="section range expansion",
                 ),
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 5 a §",
                     expected_node_kind="SurfaceTargetRef",
                     expected_fields={"kind": "SECTION", "label": "5a"},
@@ -234,19 +234,19 @@ def _build_registry() -> RuleRegistry:
             category="structural",
             shape="NUM+ LUKU [SUB_REF]",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="kumotaan 3 luku",
                     expected_node_kind="SurfaceTargetRef",
                     expected_fields={"kind": "CHAPTER", "label": "3"},
                     description="basic chapter repeal",
                 ),
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 5 luvun otsikko",
                     expected_node_kind="SurfaceTargetRef",
                     expected_fields={"kind": "CHAPTER", "label": "5"},
                     description="chapter heading",
                 ),
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 3 luvun 12 §:n 2 momentti",
                     expected_node_kind="SurfaceTargetRef",
                     expected_fields={"kind": "SECTION", "label": "12", "chapter": "3"},
@@ -264,13 +264,13 @@ def _build_registry() -> RuleRegistry:
             category="structural",
             shape="NUM+ OSA",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 1 osa",
                     expected_node_kind="SurfaceTargetRef",
                     expected_fields={"kind": "PART", "label": "1"},
                     description="Arabic numeral part",
                 ),
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan III ja V osa",
                     expected_node_kind="SurfaceTargetRef",
                     expected_fields={"kind": "PART"},
@@ -288,7 +288,7 @@ def _build_registry() -> RuleRegistry:
             category="structural",
             shape="NIMIKE",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan nimike ja 1 §",
                     expected_node_kind="SurfaceTargetRef",
                     expected_fields={"kind": "NIMIKE"},
@@ -306,7 +306,7 @@ def _build_registry() -> RuleRegistry:
             category="structural",
             shape="LIITE [NUM]",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 1 § ja liite",
                     expected_node_kind="SurfaceTargetRef",
                     expected_fields={"kind": "APPENDIX"},
@@ -323,7 +323,13 @@ def _build_registry() -> RuleRegistry:
             node_kind="SurfaceTargetRef",
             category="structural",
             shape="LIITE:GEN LETTER NUM KOHTA:NOM",
-            examples=(),
+            examples=(
+                RuleExample.from_fields(
+                    input_text="muutetaan liitteen E 2 kohta",
+                    expected_node_kind="SurfaceTargetRef",
+                    expected_fields={"kind": "APPENDIX", "label": "E"},
+                ),
+            ),
         )
     )
     reg.register(
@@ -333,7 +339,12 @@ def _build_registry() -> RuleRegistry:
             node_kind="SurfaceInsertion",
             category="insertion",
             shape="DOC:ILL UUSI LIITE:NOM LETTER END",
-            examples=(),
+            examples=(
+                RuleExample(
+                    input_text="lisätään lakiin uusi liite F",
+                    expected_node_kind="SurfaceInsertion",
+                ),
+            ),
         )
     )
 
@@ -382,7 +393,7 @@ def _build_registry() -> RuleRegistry:
             category="insertion",
             shape="NUM+ PYKALA:ILL [REINST] UUSI SUB_TARGET",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="lisätään 8 §:ään uusi 3 momentti",
                     expected_node_kind="SurfaceInsertion",
                     expected_fields={"kind": "SECTION", "label": "8"},
@@ -405,7 +416,7 @@ def _build_registry() -> RuleRegistry:
             category="insertion",
             shape="NUM PYKALA:GEN NUM MOMENTTI:ILL [REINST] UUSI SUB_TARGET",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="lisätään 3 §:n 1 momenttiin uusi 5 kohta",
                     expected_node_kind="SurfaceInsertion",
                     expected_fields={"kind": "SECTION", "label": "3"},
@@ -428,7 +439,7 @@ def _build_registry() -> RuleRegistry:
             category="insertion",
             shape="NUM PYKALA:GEN NUM MOMENTTI:GEN NUM KOHTA:ILL UUSI LETTER ALAKOHTA",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="lisätään 1 §:n 1 momentin 1 kohtaan uusi c alakohta",
                     expected_node_kind="SurfaceInsertion",
                     expected_fields={"kind": "SECTION", "label": "1"},
@@ -446,13 +457,13 @@ def _build_registry() -> RuleRegistry:
             category="insertion",
             shape="DOC:ILL UUSI NUM+ PYKALA|LUKU",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="lisätään lakiin uusi 5 a §",
                     expected_node_kind="SurfaceInsertion",
                     expected_fields={"kind": "SECTION", "label": "5a"},
                     description="law-level section insert with letter suffix",
                 ),
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="lisätään lakiin uusi 3 luku",
                     expected_node_kind="SurfaceInsertion",
                     expected_fields={"kind": "CHAPTER", "label": "3"},
@@ -470,7 +481,7 @@ def _build_registry() -> RuleRegistry:
             category="insertion",
             shape="DOC:ILL [target citation residue] UUSI NUM [LETTER] END",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="lisätään asetukseen (1546 /2011) uusi 1 a seuraavasti:",
                     expected_node_kind="SurfaceInsertion",
                     expected_fields={"kind": "SECTION", "label": "1a"},
@@ -488,7 +499,7 @@ def _build_registry() -> RuleRegistry:
             category="insertion",
             shape="DOC:ILL UUSI NUM+ PYKALA:NOM LUKU:NOM",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="lisätään lakiin uusi 7 a § luku",
                     expected_node_kind="SurfaceInsertion",
                     expected_fields={"kind": "CHAPTER", "label": "7a"},
@@ -506,7 +517,7 @@ def _build_registry() -> RuleRegistry:
             category="insertion",
             shape="NUM LUKU:ILL [REINST] UUSI NUM+ PYKALA|LUKU",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="lisätään 10 lukuun siitä lailla 361/1999 kumotun 14 §:n tilalle uusi 14 §",
                     expected_node_kind="SurfaceInsertion",
                     expected_fields={"kind": "SECTION", "label": "14", "chapter": "10"},
@@ -550,13 +561,13 @@ def _build_registry() -> RuleRegistry:
             category="structural",
             shape="NUM PYKALA EDELLE UUSI VALIOTSIKKO|LUVUN_OTSIKKO",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="lisätään lakiin uusi 53 a § ja 53 §:n edelle uusi luvun otsikko",
                     expected_node_kind="SurfaceHeadingPlacement",
                     expected_fields={"target_section": "53"},
                     description="heading placement before section 53",
                 ),
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="sekä lisätään lakiin uusi 25 a ja 25 b §, 38 §:n edelle uusi väliotsikko",
                     expected_node_kind="SurfaceHeadingPlacement",
                     expected_fields={"target_section": "38"},
@@ -578,13 +589,13 @@ def _build_registry() -> RuleRegistry:
             category="sub_ref",
             shape="NUM+ MOMENTTI[:GEN]",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 5 §:n 2 momentti",
                     expected_node_kind="SurfaceSubRef",
                     expected_fields={"momentti": "2"},
                     description="section sub-ref: momentti",
                 ),
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 70 §:n 2 momentin 1 ja 3 kohta",
                     expected_node_kind="SurfaceSubRef",
                     expected_fields={"momentti": "2"},
@@ -602,7 +613,7 @@ def _build_registry() -> RuleRegistry:
             category="sub_ref",
             shape="NUM+ KOHTA",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 5 §:n 1 momentin 3 kohta",
                     expected_node_kind="SurfaceSubRef",
                     expected_fields={"item": "3"},
@@ -620,7 +631,7 @@ def _build_registry() -> RuleRegistry:
             category="sub_ref",
             shape="OTSIKKO",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 6 §:n otsikko",
                     expected_node_kind="SurfaceSubRef",
                     expected_fields={"special": "otsikko"},
@@ -638,7 +649,7 @@ def _build_registry() -> RuleRegistry:
             category="sub_ref",
             shape="JOHD",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 15 §:n johdantokappale",
                     expected_node_kind="SurfaceSubRef",
                     expected_fields={"special": "johd"},
@@ -660,13 +671,13 @@ def _build_registry() -> RuleRegistry:
             category="resolution",
             shape="BACKREF:SG PYKALA [SUB_REF]",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 2 §:n numero 4:ksi ja mainitun pykälän 1 momentti",
                     expected_node_kind="SurfaceBackRef",
                     expected_fields={"referent_type": "singular"},
                     description="mainitun pykälän genitive backref",
                 ),
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 11 §:n numero 13:ksi ja mainittu pykälä",
                     expected_node_kind="SurfaceBackRef",
                     expected_fields={"referent_type": "singular"},
@@ -684,7 +695,7 @@ def _build_registry() -> RuleRegistry:
             category="resolution",
             shape="BACKREF:PL PYKALA [SUB_REF]",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 5 ja 6 §:n numero 7 ja 8:ksi ja mainittujen pykälien 1 momentti",
                     expected_node_kind="SurfaceBackRef",
                     expected_fields={"referent_type": "plural"},
@@ -819,7 +830,7 @@ def _build_registry() -> RuleRegistry:
             category="resolution",
             shape="WORD:joista NUM+ PYKALA [WORD:samalla] VERB:SIIRTAA NUM LUKU:ILL",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text=(
                         "muutetaan 31–34 §, joista 33 ja 34 § samalla "
                         "siirretään 5 lukuun"
@@ -895,7 +906,7 @@ def _build_registry() -> RuleRegistry:
             category="renumber",
             shape="NUM+ PYKALA NUMERO NUM+",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="muutetaan 1 §:n numero 3:ksi",
                     expected_node_kind="SurfaceRenumberTail",
                     expected_fields={"new_label": "3"},
@@ -1095,13 +1106,13 @@ def _build_registry() -> RuleRegistry:
             category="meta",
             shape="tulee|tuli voimaan",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="Tämä laki tulee voimaan 1 päivänä tammikuuta 2020.",
                     expected_node_kind="SurfaceMetaClause",
                     expected_fields={"kind": "commencement"},
                     description="standard commencement clause",
                 ),
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="Tämä asetus tulee voimaan 15 päivänä maaliskuuta 2023.",
                     expected_node_kind="SurfaceMetaClause",
                     expected_fields={"kind": "commencement"},
@@ -1119,7 +1130,7 @@ def _build_registry() -> RuleRegistry:
             category="meta",
             shape="on voimassa | voimassaoloaika",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="Tämä laki on voimassa 31 päivään joulukuuta 2025.",
                     expected_node_kind="SurfaceMetaClause",
                     expected_fields={"kind": "expiry"},
@@ -1137,13 +1148,13 @@ def _build_registry() -> RuleRegistry:
             category="meta",
             shape="siirtymäsäännös | tätä lakia sovelletaan | ennen voimaantuloa",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="Tätä lakia sovelletaan lain voimaantulon jälkeen vireille tuleviin asioihin.",
                     expected_node_kind="SurfaceMetaClause",
                     expected_fields={"kind": "transition"},
                     description="applicability transition sentence",
                 ),
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="Ennen tämän lain voimaantuloa vireille tulleisiin asioihin sovelletaan aiempaa lakia.",
                     expected_node_kind="SurfaceMetaClause",
                     expected_fields={"kind": "transition"},
@@ -1161,7 +1172,7 @@ def _build_registry() -> RuleRegistry:
             category="meta",
             shape="antaa [tarkempia] säännöksiä|määräyksiä",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text="Valtioneuvoston asetuksella voidaan antaa tarkempia säännöksiä lain täytäntöönpanosta.",
                     expected_node_kind="SurfaceMetaClause",
                     expected_fields={"kind": "delegation"},
@@ -1183,13 +1194,13 @@ def _build_registry() -> RuleRegistry:
             category="text_amend",
             shape='[N §:n [M momentissa]] sana "X" korvataan sanalla "Y"',
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text='5 §:n 2 momentissa sana "lääninhallitus" korvataan sanalla "aluehallintovirasto"',
                     expected_node_kind="SurfaceTextAmend",
                     expected_fields={"old_text": "lääninhallitus", "new_text": "aluehallintovirasto"},
                     description="section+momentti scoped single word replacement",
                 ),
-                RuleExample(
+                RuleExample.from_fields(
                     input_text='3 §:ssä sana "terveyskeskus" korvataan sanalla "hyvinvointialue"',
                     expected_node_kind="SurfaceTextAmend",
                     expected_fields={"old_text": "terveyskeskus", "new_text": "hyvinvointialue"},
@@ -1207,7 +1218,7 @@ def _build_registry() -> RuleRegistry:
             category="text_amend",
             shape='[N §:n [M momentissa]] sanat "X" korvataan sanoilla "Y"',
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text='sanat "kauppa- ja teollisuusministeriö" korvataan sanoilla "työ- ja elinkeinoministeriö"',
                     expected_node_kind="SurfaceTextAmend",
                     expected_fields={
@@ -1256,7 +1267,7 @@ def _build_registry() -> RuleRegistry:
             category="meta",
             shape="TARGET tulee voimaan DATE",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text=(
                         "muutetaan lain voimaantulosäännös näin kuuluvaksi: "
                         "Tämä laki tulee voimaan 1 päivänä marraskuuta 1984."
@@ -1280,7 +1291,7 @@ def _build_registry() -> RuleRegistry:
             category="meta",
             shape="INSTRUMENT [(NUMBER/YEAR)] tulee|tuli voimaan DATE",
             examples=(
-                RuleExample(
+                RuleExample.from_fields(
                     input_text=(
                         "Isyyslaki (700/75) tulee voimaan "
                         "1 päivänä lokakuuta 1976."

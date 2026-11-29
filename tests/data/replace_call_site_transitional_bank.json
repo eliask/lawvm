@@ -33,30 +33,9 @@
     },
     {
       "path": "src/lawvm/core/ctsf_rules.py",
-      "enclosing": "_apply_substitute_3_ctsf",
-      "subject_key": "lawvm.core.ctsf:CTSFNode",
-      "structural_fingerprint": "e3486fee436e2835",
-      "multiplicity": 1
-    },
-    {
-      "path": "src/lawvm/core/ctsf_rules.py",
       "enclosing": "_apply_substitute_5_ctsf",
       "subject_key": "lawvm.core.ctsf:CTSFNode",
       "structural_fingerprint": "485deba95ac577fc",
-      "multiplicity": 1
-    },
-    {
-      "path": "src/lawvm/core/ctsf_rules.py",
-      "enclosing": "_apply_substitute_item3_ctsf",
-      "subject_key": "lawvm.core.ctsf:CTSFNode",
-      "structural_fingerprint": "69f5e26d028c874e",
-      "multiplicity": 1
-    },
-    {
-      "path": "src/lawvm/core/ctsf_rules.py",
-      "enclosing": "_apply_substitute_mom2_ctsf",
-      "subject_key": "lawvm.core.ctsf:CTSFNode",
-      "structural_fingerprint": "e2994617797129f9",
       "multiplicity": 1
     },
     {

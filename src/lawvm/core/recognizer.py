@@ -30,7 +30,7 @@ Contract:
 """
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Generic, Protocol, TypeVar
 
 from lawvm.core.parse_witness import ParseWitness
@@ -45,7 +45,7 @@ _T_co = TypeVar("_T_co", covariant=True)
 # ---------------------------------------------------------------------------
 # Span — a half-open token-index range, the unit of provenance.
 # ---------------------------------------------------------------------------
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Span:
     """A half-open [start, end) range of token indices in the tape."""
 
@@ -72,7 +72,7 @@ class Span:
 # ---------------------------------------------------------------------------
 # Expectation — a furthest-reach expectation, for precise error reporting.
 # ---------------------------------------------------------------------------
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Expectation:
     """What a production expected, and where, when it failed."""
 
@@ -83,7 +83,7 @@ class Expectation:
 # ---------------------------------------------------------------------------
 # Cursor — an immutable position over the token tape.
 # ---------------------------------------------------------------------------
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, match_args=False)
 class Cursor(Generic[_Tok_co]):
     """An immutable read position over a token tape.
 
@@ -133,7 +133,7 @@ class Scanner[Tok]:
 # ---------------------------------------------------------------------------
 # ParseResult — the transactional success/failure value.
 # ---------------------------------------------------------------------------
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ParseResult(Generic[_Tok_co, _T_co]):
     """The outcome of running a parser at a cursor.
 
@@ -166,7 +166,10 @@ class ParseResult(Generic[_Tok_co, _T_co]):
         return None if self.found is None else self.found[0]
 
     def with_furthest(self, other: Expectation | None) -> ParseResult[_Tok_co, _T_co]:
-        return replace(self, furthest=_deeper(self.furthest, other))
+        return ParseResult(
+            found=self.found, next=self.next, committed=self.committed,
+            expectation=self.expectation, furthest=_deeper(self.furthest, other),
+        )
 
     def unwrap(self) -> _T_co:
         """The value of a SUCCESS (which may itself be ``None`` for a nullable value)."""
@@ -339,7 +342,11 @@ def commit[Tok, T](parser: Parser[Tok, T]) -> Parser[Tok, T]:
     """
 
     def run(c: Cursor[Tok]) -> ParseResult[Tok, T]:
-        return replace(parser(c), committed=True)
+        result = parser(c)
+        return ParseResult(
+            found=result.found, next=result.next, committed=True,
+            expectation=result.expectation, furthest=result.furthest,
+        )
 
     return run
 
@@ -357,7 +364,7 @@ def lazy[Tok, T](thunk: Callable[[], Parser[Tok, T]]) -> Parser[Tok, T]:
 # ---------------------------------------------------------------------------
 # Witnessed rules, named precedence, and typed ambiguity.
 # ---------------------------------------------------------------------------
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Witnessed(Generic[_T_co]):
     """A parsed value stamped with the rule that produced it and the tokens it consumed."""
 
@@ -376,7 +383,7 @@ class Witnessed(Generic[_T_co]):
         return ParseWitness(rule_id=self.rule_id, source_span=source_span)
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Ambiguity(Generic[_T_co]):
     """Two or more distinct readings of one token span, none preferred by a named rule.
 
@@ -509,7 +516,7 @@ class SourceToken(Protocol):
     def char_end(self) -> int: ...
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ResidualSpan:
     """Tokens no production recognized, with the core residual that describes them."""
 
@@ -517,7 +524,7 @@ class ResidualSpan:
     residual: Residual
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Recognition(Generic[_T_co]):
     """A partition of a token tape: every token is accepted, ambiguous, residual or skipped.
 

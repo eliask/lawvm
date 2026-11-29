@@ -1,6 +1,6 @@
 {
   "_doc": "Shrink-only banked @property sites on frozen @dataclass carriers in semantic-profile core+substrate (Packet1 #2 DETECTOR_REFINED). Protocol @property stubs are excluded. Hard-zero: cached_property, custom __get__/__set__/__delete__, parse_failure. New unbanked frozen-carrier properties fail. Regenerate with `uv run python scripts/inventory_descriptor_property_inertness.py --update-baseline` after paying down sites. Does not authorize replay or claim all banked properties were line-reviewed.",
-  "banked_count": 114,
+  "banked_count": 121,
   "banked_sites": [
     "src/lawvm/core/apply_seam.py:AppliedOp.account",
     "src/lawvm/core/authority_verifier.py:IndependentVerificationReport.verified",
@@ -53,7 +53,14 @@
     "src/lawvm/core/public_claim_lifecycle.py:PublicClaimLifecycleLedger.replay_authorized",
     "src/lawvm/core/public_claim_lifecycle.py:PublicClaimLifecycleProjection.authorizes_mutation",
     "src/lawvm/core/public_claim_lifecycle.py:PublicClaimLifecycleProjection.replay_authorized",
+    "src/lawvm/core/recognizer.py:Cursor.at_end",
+    "src/lawvm/core/recognizer.py:ParseResult.ok",
+    "src/lawvm/core/recognizer.py:ParseResult.value",
+    "src/lawvm/core/recognizer.py:Span.is_empty",
+    "src/lawvm/core/recognizer.py:Witnessed.witness",
+    "src/lawvm/core/regex_safety.py:LiteralLocation.satisfied",
     "src/lawvm/core/resolver_binding.py:ResolverCandidateSet.candidate_count",
+    "src/lawvm/core/rule_registry.py:RuleExample.expected_fields",
     "src/lawvm/core/semantic_types.py:SourceNormalizationFact.kind_value",
     "src/lawvm/core/source_completeness.py:SourceCompletenessStatus.row_id",
     "src/lawvm/core/source_completeness.py:SourceCompletenessStatus.status",
@@ -121,7 +128,7 @@
     "AUTHORITY_ADJACENT": 24,
     "CONSTANT_SENTINEL": 2,
     "FIELD_ALIAS": 10,
-    "PURE_DERIVED_PROJECTION": 55,
+    "PURE_DERIVED_PROJECTION": 62,
     "PURE_IDENTITY_ROOT": 23
   },
   "schema_id": "lawvm.descriptor_property_inertness_baseline",

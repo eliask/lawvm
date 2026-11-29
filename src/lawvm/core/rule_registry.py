@@ -17,10 +17,10 @@ Closure checks a frontend runs over its own registry:
 
 import ast
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field
 from pathlib import Path
-from types import MappingProxyType
 from typing import Literal, override
+from lawvm.core.frozen_values import FrozenDict
 
 # A static drafting-register tier per rule: metadata only, it does NOT affect
 # parsing. A grammar keeps parsing every form (old laws are immutable); the tier
@@ -36,7 +36,7 @@ from typing import Literal, override
 Register = Literal["canonical", "accepted", "discouraged", "archaic"]
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class RuleExample:
     """One concrete example for a parse rule.
 
@@ -50,28 +50,31 @@ class RuleExample:
 
     input_text: str
     expected_node_kind: str
-    _expected_fields: Mapping[str, str]
-    description: str
+    _expected_fields: FrozenDict[str] = field(default_factory=FrozenDict)
+    description: str = ""
 
-    def __init__(
-        self,
+    @classmethod
+    def from_fields(
+        cls,
         *,
         input_text: str,
         expected_node_kind: str,
-        expected_fields: Mapping[str, str] | None = None,
+        expected_fields: Mapping[str, str],
         description: str = "",
-    ) -> None:
-        object.__setattr__(self, "input_text", input_text)
-        object.__setattr__(self, "expected_node_kind", expected_node_kind)
-        object.__setattr__(self, "_expected_fields", MappingProxyType(dict(expected_fields or {})))
-        object.__setattr__(self, "description", description)
+    ) -> RuleExample:
+        return cls(
+            input_text=input_text,
+            expected_node_kind=expected_node_kind,
+            _expected_fields=FrozenDict(expected_fields),
+            description=description,
+        )
 
     @property
     def expected_fields(self) -> dict[str, str]:
         return dict(self._expected_fields)
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ParseRule:
     """A parse rule with stable identity and examples.
 
@@ -115,7 +118,11 @@ class RuleRegistry:
         if stale:
             raise ValueError(f"Register tiers name unregistered rules: {sorted(stale)}")
         for rule_id, rule in self._rules.items():
-            self._rules[rule_id] = replace(rule, register=tiers[rule_id])
+            self._rules[rule_id] = ParseRule(
+                rule_id=rule.rule_id, description=rule.description, node_kind=rule.node_kind,
+                examples=rule.examples, category=rule.category, shape=rule.shape,
+                register=tiers[rule_id],
+            )
 
     def get(self, rule_id: str) -> ParseRule | None:
         """Return the rule with this ID, or None."""

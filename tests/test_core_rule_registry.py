@@ -44,7 +44,9 @@ def test_assign_registers_rejects_missing_and_stale_tiers() -> None:
 
 
 def test_example_fields_are_read_only_copies() -> None:
-    ex = RuleExample(input_text="t", expected_node_kind="K", expected_fields={"kind": "SECTION"})
+    original = {"kind": "SECTION"}
+    ex = RuleExample.from_fields(input_text="t", expected_node_kind="K", expected_fields=original)
+    original["kind"] = "PARAGRAPH"
     fields = ex.expected_fields
     fields["kind"] = "CHAPTER"
     assert ex.expected_fields == {"kind": "SECTION"}

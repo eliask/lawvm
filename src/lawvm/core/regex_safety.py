@@ -1304,7 +1304,7 @@ def compile_lexeme_regex(pattern: str, flags: int = 0, *, lexeme_id: str) -> Lex
     return Lexeme(rx, lexeme_id)
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ScanToken:
     """One scanner token: the named group that matched and its character span."""
 
@@ -1359,7 +1359,7 @@ class LiteralPolicy(Enum):
     """Every non-overlapping occurrence, left to right; none is a miss."""
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LiteralLocation:
     """Where a literal occurs in a text, and whether that satisfies the locator's policy."""
 
