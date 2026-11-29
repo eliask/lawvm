@@ -434,6 +434,7 @@ class SEOfficialActText:
     signatories: tuple[str, ...] = ()
     footnotes: tuple[str, ...] = ()
     truncated_enacting_clause: str = ""
+    printed_wrapped_replacement_clause: str = ""
 
 
 @dataclass(frozen=True)
@@ -936,12 +937,9 @@ def _extract_labels_from_label_list(text: str) -> tuple[str, ...]:
     """Section or point labels in one list. An SFS serial is not a label."""
 
     text = _expand_plain_section_ranges(_SE_SFS_ID_RE.sub(" ", text))
-    out: list[str] = []
-    for label in re.findall(r"\b(\d+\s*[a-z]?)\b", text, re.IGNORECASE):
-        normalized = _label_norm(label)
-        if normalized and normalized not in out:
-            out.append(normalized)
-    return tuple(out)
+    return tuple(dict.fromkeys(
+        _label_norm(label) for label in re.findall(r"\b(\d+\s*[a-z]?)\b", text, re.IGNORECASE)
+    ))
 
 
 # Compiled at module scope per §1.11.  The tempered-greedy idiom
@@ -2640,31 +2638,38 @@ _SE_REPLACEMENT_ISSUER_RE = compile_classifier_regex(
     enable_prefilter=True,
 )
 _SE_REPLACEMENT_TERMINALS = (" ska ha följande lydelse.", " skall ha följande lydelse.")
+_SE_WRAPPED_REPLACEMENT_LIMIT = 400  # The ordinary lydelse clause extractor has the same scan width.
+_SE_NAMED_STATUTE_RE = compile_classifier_regex(
+    r"\b[a-zåäö]{0,50}(?:lag(?:en)?|förordning(?:en)?|kungörelse(?:n)?|balk(?:en)?"
+    r"|stadga(?:n)?|föreskrift(?:en|er|erna)?)\b",
+    re.IGNORECASE,
+    classifier_id="sweden.grafter.named_statute",
+    enable_prefilter=False,
+)
 
 
-def _se_complete_replacement_labels(clause: str, base_title: str) -> tuple[str, ...]:
+def _se_closed_replacement_operands(clause: str, base_title: str) -> str:
+    if len(clause) > _SE_WRAPPED_REPLACEMENT_LIMIT:
+        return ""
     folded = clause.casefold()
     issuer = _SE_REPLACEMENT_ISSUER_RE.match(folded)
     terminal = next((ending for ending in _SE_REPLACEMENT_TERMINALS if folded.endswith(ending)), "")
     if issuer is None or not terminal:
-        return ()
+        return ""
     label_text, separator, stated_title = folded[issuer.end():-len(terminal)].partition("§")
     stated_title = stated_title.removeprefix("§").removeprefix(" ")
     if not separator or not stated_title.startswith(base_title):
-        return ()
+        return ""
     marker = stated_title.removeprefix(base_title)
     if marker and (len(marker) > 2 or not marker.isascii() or not marker.isdecimal()):
-        return ()
+        return ""
     leading, conjunction, last_term = label_text.strip().partition(" och ")
     terms = leading.removesuffix(",").split(", ") if conjunction else leading.split(", ")
     if conjunction:
         terms.append(last_term)
     if not all(_SE_CLOSED_REPLACEMENT_TERM_RE.fullmatch(term) for term in terms):
-        return ()
-    if _unsupported_plain_section_spans(label_text):
-        return ()
-    labels = _extract_labels_from_label_list(label_text)
-    return labels if _extract_replace_section_labels_from_clause(clause) == labels else ()
+        return ""
+    return label_text
 
 
 def _se_has_plain_commencement(clause: str, act_type: str) -> bool:
@@ -2677,56 +2682,88 @@ def _se_has_plain_commencement(clause: str, act_type: str) -> bool:
     )
 
 
-def _se_closed_section_wording_boundary(
-    lines: list[str], title: str, amended_act_sfs_id: str,
-) -> tuple[int, int] | None:
-    """Bind a wrapped replacement list before promoting a printed section to body."""
-    prefix, separator, base_title = title.casefold().removesuffix(";").partition(" om ändring i ")
-    if (
-        not separator or prefix not in {"lag", "förordning", "kungörelse"}
-        or not amended_act_sfs_id or not lines
-    ):
+def _se_wrapped_replacement_opening(lines: list[str]) -> tuple[int, int] | None:
+    """Find the premature section break and the printed end of its formula."""
+    if not lines or not _SE_REPLACEMENT_ISSUER_RE.match(lines[0]):
         return None
     first_marker: int | None = None
+    suffix = ""
+    terminal_width = max(map(len, _SE_REPLACEMENT_TERMINALS))
     for index, line in enumerate(lines[:16]):
         if not line:
             break
-        if first_marker is None and _SECTION_RE.match(line):
+        if _SECTION_RE.match(line) and first_marker is None:
             first_marker = index
-        if first_marker is None or not line.casefold().endswith("lydelse."):
-            continue
-        labels = _se_complete_replacement_labels(_normalize_space(" ".join(lines[:index + 1])), base_title)
-        if not labels:
-            return None
-        first_body_line = next((line for line in lines[index+1:] if line), "")
-        first_section = _SECTION_RE.match(first_body_line)
-        if first_section is None or _label_norm(first_section["label"]) not in labels:
-            return None
-        # The consumption of sections depends on the existing commencement
-        # split. Prove its boundary here before making a new payload executable.
-        first_temporal_line = next(
-            (
-                i for i in range(index + 1, len(lines))
-                if lines[i].casefold().startswith("denna ") or _SE_TRANSITIONAL_LIST_ITEM_RE.match(lines[i])
-            ),
-            len(lines),
-        )
-        if not _se_has_plain_commencement(" ".join(lines[first_temporal_line:]), prefix):
-            return None
-        printed_labels: list[str] = []
-        for body_line in lines[index + 1:first_temporal_line]:
-            if section := _SECTION_RE.match(body_line):
-                tail = _clean_official_section_tail(body_line, section["tail"])
-                if (
-                    not _is_bare_official_section_citation(tail)
-                    and not _is_cross_reference_continuation(tail)
-                    and not _is_lowercase_wrapped_cross_reference(tail)
-                ):
-                    printed_labels.append(_label_norm(section["label"]))
-        if tuple(printed_labels) != labels:
-            return None
-        return first_marker, index + 1
+        suffix = (suffix + " " + line[-terminal_width:]).casefold()[-terminal_width:]
+        if suffix.endswith(_SE_REPLACEMENT_TERMINALS):
+            return None if first_marker is None else (first_marker, index + 1)
     return None
+
+
+def _se_proves_closed_section_wording(
+    clause: str,
+    label_text: str,
+    body_lines: list[str],
+    *,
+    act_type: str,
+    base_title: str,
+    amended_act_sfs_id: str,
+) -> bool:
+    """Bind the entire printed formula and its body to one unchaptered statute."""
+    if (
+        not amended_act_sfs_id
+        or _SE_SFS_ID_RE.findall(base_title) != [amended_act_sfs_id]
+    ):
+        return False
+    name, citation, description = base_title.partition(f" ({amended_act_sfs_id})")
+    if (
+        not citation or not _SE_NAMED_STATUTE_RE.fullmatch(name)
+        or (description and not description.startswith((" om ", " med anledning av ")))
+        or _SE_NAMED_STATUTE_RE.search(description)
+    ):
+        return False
+    if _unsupported_plain_section_spans(label_text):
+        return False
+    labels = _extract_labels_from_label_list(label_text)
+    if not labels or _extract_replace_section_labels_from_clause(clause) != labels:
+        return False
+    first_body_line = next((line for line in body_lines if line), "")
+    first_section = _SECTION_RE.match(first_body_line)
+    if first_section is None or _label_norm(first_section["label"]) != labels[0]:
+        return False
+    # Prove the same commencement boundary the ordinary body reader uses.
+    first_temporal_line = next(
+        (i for i, line in enumerate(body_lines)
+         if line.casefold().startswith("denna ") or _SE_TRANSITIONAL_LIST_ITEM_RE.match(line)),
+        len(body_lines),
+    )
+    if not _se_has_plain_commencement(" ".join(body_lines[first_temporal_line:]), act_type):
+        return False
+    printed_labels: list[str] = []
+    for index, body_line in enumerate(body_lines[:first_temporal_line]):
+        if _APPENDIX_RE.match(body_line):
+            return False
+        if chapter := _CHAPTER_RE.match(body_line):
+            previous = body_lines[index - 1].casefold() if index else ""
+            citation = _SECTION_RE.match(chapter["title"])
+            if not (
+                previous.endswith((" enligt", " i"))
+                and citation is not None
+                and (
+                    _is_cross_reference_continuation(citation["tail"])
+                    or _is_lowercase_wrapped_cross_reference(citation["tail"])
+                )
+            ):
+                return False
+        if section := _SECTION_RE.match(body_line):
+            tail = _clean_official_section_tail(body_line, section["tail"])
+            if (
+                not _is_bare_official_section_citation(tail)
+                and not _is_cross_reference_continuation(tail)
+                and not _is_lowercase_wrapped_cross_reference(tail)
+            ):
+                printed_labels.append(_label_norm(section["label"]))
+    return tuple(printed_labels) == labels
 
 
 def parse_se_official_act_text(text: str, sfs_id: str) -> SEOfficialActText:
@@ -2796,11 +2833,22 @@ def parse_se_official_act_text(text: str, sfs_id: str) -> SEOfficialActText:
 
     enacting_clause_lines: list[str] = []
     truncated_enacting_clause = ""
-    if is_amending_act and (boundary := _se_closed_section_wording_boundary(main_lines, title, amended_act_sfs_id)):
+    printed_wrapped_replacement_clause = ""
+    if is_amending_act and (boundary := _se_wrapped_replacement_opening(main_lines)):
         old_end, clause_end = boundary
-        truncated_enacting_clause = _join_preserving_paragraphs(main_lines[:old_end])
-        enacting_clause_lines = main_lines[:clause_end]
-        main_lines = main_lines[clause_end:]
+        formula = _normalize_space(" ".join(main_lines[:clause_end]))
+        category, separator, base_title = title.casefold().removesuffix(";").partition(" om ändring i ")
+        if separator and category in {"lag", "förordning", "kungörelse"} and (
+            label_text := _se_closed_replacement_operands(formula, base_title)
+        ):
+            printed_wrapped_replacement_clause = formula
+            if not any(_APPENDIX_RE.match(line) for line in trailing_lines) and _se_proves_closed_section_wording(
+                formula, label_text, main_lines[clause_end:], act_type=category,
+                base_title=base_title, amended_act_sfs_id=amended_act_sfs_id,
+            ):
+                truncated_enacting_clause = _join_preserving_paragraphs(main_lines[:old_end])
+                enacting_clause_lines = main_lines[:clause_end]
+                main_lines = main_lines[clause_end:]
     provision_lines: list[str] = []
     effective_lines: list[str] = []
     seen_section = False
@@ -3017,6 +3065,7 @@ def parse_se_official_act_text(text: str, sfs_id: str) -> SEOfficialActText:
         signatories=signatories,
         footnotes=footnotes,
         truncated_enacting_clause=truncated_enacting_clause,
+        printed_wrapped_replacement_clause=printed_wrapped_replacement_clause,
     )
 
 

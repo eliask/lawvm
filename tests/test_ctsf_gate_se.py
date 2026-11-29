@@ -166,6 +166,7 @@ def test_se_baseline_path_is_under_tests_data():
 @requires_se_corpus
 @pytest.mark.parametrize(("sfs_id", "effective", "section_count", "last_label", "witness"), [
     ("2005:480", "2005-07-01", 13, "25", "Avgörandet får överklagas av den enskilde."),
+    ("2018:1326", "2018-09-01", 13, "27", "kontrollprogram som kan krävas enligt 26 kap. 19 § miljöbalken."),
     ("2022:587", "2022-07-01", 18, "33", "den mätutrustning som behövs vid undantag enligt 32 §."),
 ])
 def test_printed_wrapped_replacement_reaches_dated_replay(

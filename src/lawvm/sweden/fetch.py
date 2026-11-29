@@ -520,8 +520,9 @@ def se_amending_act_base_sfs_id(archive: _ArchiveLike, amending_sfs_id: str) -> 
     Reads the archived ``official.act.json`` recorded base, falling back to the
     enacting-clause inference used by the replay lane.
     """
-    official_act = load_se_official_act_from_archive(archive, amending_sfs_id)
-    if official_act is None:
+    archived = _se_read_archived_official_act(archive, amending_sfs_id)
+    official_act = archived.act
+    if official_act is None or archived.refusal is not None:
         return ""
     base = str(official_act.get("amended_act_sfs_id") or "")
     if base:
@@ -1917,19 +1918,24 @@ def load_se_bundle_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObjec
     return _read_json_locator(archive, se_bundle_manifest_locator(sfs_id))
 
 
-def load_se_official_act_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObject | None:
+@dataclass(frozen=True, slots=True)
+class _SEArchivedOfficialAct:
+    act: JsonObject | None
+    refusal: CompileAdjudication | None = None
+
+
+def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArchivedOfficialAct:
     act = _read_json_locator(archive, se_official_act_locator(sfs_id))
-    if act is None or not act.get("is_amending_act") or act.get("sfs_id") != sfs_id:
-        return act
+    archived = _SEArchivedOfficialAct(act)
+    if act is None or act.get("sfs_id") != sfs_id:
+        return archived
     old_clause = " ".join(str(act.get("enacting_clause") or "").split())
-    if not _SE_REPLACEMENT_ISSUER_RE.match(old_clause) or "följande lydelse" in old_clause.casefold():
-        return act
     raw_pdf_text = _load_se_official_pdf_text(archive, sfs_id)
     if raw_pdf_text is None:
-        return act
-    heading = raw_pdf_text.lstrip().splitlines()[:24]
+        return archived
+    heading = raw_pdf_text.lstrip().split("\n", 24)[:24]
     if not heading or heading[0].strip().casefold() != "svensk författningssamling":
-        return act
+        return archived
     masthead = next(
         (
             " ".join(line.split()) for line in heading
@@ -1938,18 +1944,54 @@ def load_se_official_act_from_archive(archive: _ArchiveLike, sfs_id: str) -> Jso
         "",
     )
     if masthead.casefold() != f"sfs {sfs_id}":
-        return act
+        return archived
+    if not _SE_REPLACEMENT_ISSUER_RE.match(old_clause) and not any(
+        _SE_REPLACEMENT_ISSUER_RE.match(" ".join(line.split())) for line in heading
+    ):
+        return archived
     parsed = parse_se_official_act_text(clean_se_pdf_text(raw_pdf_text), sfs_id)
+    if not parsed.printed_wrapped_replacement_clause:
+        return archived
     archived_title = " ".join(str(act.get("title") or "").split()).removeprefix(f"SFS {sfs_id} ")
     archived_title = archived_title.partition(" Utkom från trycket ")[0]
+    archived_publication = act.get("published_date")
+    # The older "Utkom från trycket" layout left the structured date blank.
+    # A printed day may fill that gap, but must agree with any recorded day.
     if (
-        old_clause != " ".join(parsed.truncated_enacting_clause.split())
-        or archived_title != parsed.title or act.get("issued_date") != parsed.issued_date
-        or act.get("amended_act_sfs_id") != parsed.amended_act_sfs_id
-        or _parse_swedish_date_text(str(act.get("effective_clause") or "")) != _parse_swedish_date_text(parsed.effective_clause)
+        parsed.truncated_enacting_clause and act.get("is_amending_act")
+        and old_clause in {
+            " ".join(parsed.truncated_enacting_clause.split()), parsed.printed_wrapped_replacement_clause,
+        }
+        and archived_title == parsed.title and act.get("issued_date") == parsed.issued_date
+        and act.get("amended_act_sfs_id") == parsed.amended_act_sfs_id
+        and parsed.published_date and (not archived_publication or archived_publication == parsed.published_date)
+        and _parse_swedish_date_text(str(act.get("effective_clause") or "")) == _parse_swedish_date_text(parsed.effective_clause)
     ):
-        return act
-    return se_official_act_text_to_dict(parsed)
+        return _SEArchivedOfficialAct(se_official_act_text_to_dict(parsed))
+    kind = "se_official_wrapped_replacement_source_conflict"
+    return _SEArchivedOfficialAct(act, CompileAdjudication(
+        kind=kind,
+        message="The printed Sweden replacement does not establish a complete single-act amendment consistent with the archived record.",
+        source_statute=f"se/{sfs_id}",
+        blocking=True,
+        phase="extract",
+        detail=diagnostic_detail(
+            rule_id=kind,
+            phase="extract",
+            family="replay_conservation",
+            blocking=True,
+            source_locator=se_pdf_text_locator(sfs_id),
+            source_excerpt=parsed.printed_wrapped_replacement_clause[:400],
+            source_amended_act_sfs_id=parsed.amended_act_sfs_id,
+            archived_amended_act_sfs_id=act.get("amended_act_sfs_id"),
+            source_published_date=parsed.published_date,
+            archived_published_date=archived_publication,
+        ),
+    ))
+
+
+def load_se_official_act_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObject | None:
+    return _se_read_archived_official_act(archive, sfs_id).act
 
 
 def load_se_official_base_ir_from_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObject | None:
@@ -2009,9 +2051,17 @@ def load_se_backfill_official_chunk_plan_from_archive(archive: _ArchiveLike) -> 
 
 
 def compile_se_official_ops_to_archive(archive: _ArchiveLike, sfs_id: str) -> JsonObjectList:
-    act = load_se_official_act_from_archive(archive, sfs_id)
+    archived = _se_read_archived_official_act(archive, sfs_id)
+    act = archived.act
     if act is None:
         raise FileNotFoundError(f"no archived official act surface for {sfs_id}")
+    if refusal := archived.refusal:
+        archive.store(
+            se_official_ops_adjudications_locator(sfs_id),
+            _json_bytes([se_compile_adjudication_to_dict(refusal)]),
+            storage_class="json",
+        )
+        raise SeCapabilityGap(refusal.kind, refusal.message, residuals=(refusal,))
     adjudications: list[CompileAdjudication] = []
     effects_plan = _build_se_official_compilation_plan(
         act, sfs_id, adjudications, load_official_text=lambda sid: _load_se_official_pdf_text(archive, sid),
@@ -3041,9 +3091,19 @@ def _se_resolve_chain_step_effects(
     *,
     replay_base_sfs_id: str | None = None,
     replay_effective_date: str | None = None,
+    archived: _SEArchivedOfficialAct | None = None,
 ) -> _SEChainStepEffects:
     """Use the current source compilation when an official act is available."""
-    act = load_se_official_act_from_archive(archive, sfs_id)
+    if archived is None:
+        archived = _se_read_archived_official_act(archive, sfs_id)
+    act = archived.act
+    if refusal := archived.refusal:
+        return _SEChainStepEffects(
+            ops_json=[],
+            residuals=(refusal,),
+            planned_operation_count=None,
+            failure_status=SeOpsStatus.LOWERING_RESIDUAL,
+        )
     if act is None:
         cached = _se_load_cached_chain_effects(archive, sfs_id)
         if cached.ops_json is None:
@@ -3788,7 +3848,8 @@ def analyze_se_official_replay_feasibility(
     contamination detector, or temporary recovery aid while older-base rebuild
     infrastructure matures.
     """
-    official_act = load_se_official_act_from_archive(archive, amending_sfs_id)
+    archived = _se_read_archived_official_act(archive, amending_sfs_id)
+    official_act = archived.act
     if official_act is None:
         raise FileNotFoundError(f"no archived official act surface for {amending_sfs_id}")
 
@@ -3800,10 +3861,13 @@ def analyze_se_official_replay_feasibility(
 
     current_json = archive.get(se_rk_current_json_locator(resolved_base_sfs_id))
     if current_json is None:
+        if refusal := archived.refusal:
+            raise SeCapabilityGap(refusal.kind, refusal.message, residuals=(refusal,))
         raise FileNotFoundError(f"no archived RK current JSON for base statute {resolved_base_sfs_id}")
 
     effects = _se_resolve_chain_step_effects(
         archive, amending_sfs_id, replay_base_sfs_id=resolved_base_sfs_id, replay_effective_date=as_of,
+        archived=archived,
     )
     if effects.ops_json is None:
         if effects.capability_gap_code:
