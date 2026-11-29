@@ -6,10 +6,11 @@ violations and replay lint warnings from replay metadata and findings.
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, cast
+from typing import Literal, cast
 
+from lawvm.core.phase_result import Finding
 from lawvm.core.regex_safety import compile_classifier_regex
 
 # Patterns for classifying violation strings produced by check_invariants()
@@ -95,6 +96,7 @@ class InvariantHarvestRecord:
     surface: str = ""
     profile_id: str = ""
     replay_profile_id: str = ""
+    amendment_id: str = ""
 
 
 def classify_violation(violation: str) -> tuple[str, str, str]:
@@ -137,10 +139,12 @@ def classify_violation(violation: str) -> tuple[str, str, str]:
     return "other", path, message[:200]
 
 
-def classify_typed_tree_violation(record: dict[str, object]) -> tuple[str, str, str]:
+def classify_typed_tree_violation(record: Mapping[str, object]) -> tuple[str, str, str]:
     """Return audit classification from typed TreeInvariantViolation metadata."""
-    kind = str(record.get("kind") or "")
-    path = str(record.get("path") or "")
+    kind = record.get("kind")
+    path = record.get("path")
+    if not isinstance(kind, str) or not kind or not isinstance(path, str):
+        raise UntypedReplayInvariantViolations("Tree invariant record lacks its checked kind or path.")
     child_kind = str(record.get("child_kind") or "")
     parent_kind = str(record.get("parent_kind") or "")
     label = str(record.get("label") or "")
@@ -224,7 +228,7 @@ def phase_from_surface(surface: str) -> str:
 
 def _append_record(
     records: list[InvariantHarvestRecord],
-    seen: set[tuple[str, str, str, str]],
+    seen: set[tuple[str, ...]],
     *,
     violation_type: str,
     path: str,
@@ -236,8 +240,9 @@ def _append_record(
     surface: str = "",
     profile_id: str = "",
     replay_profile_id: str = "",
+    amendment_id: str = "",
 ) -> None:
-    key = (severity, violation_type, path, detail)
+    key = (severity, violation_type, path, detail, phase, amendment_id)
     if key in seen:
         return
     records.append(
@@ -252,6 +257,7 @@ def _append_record(
             surface=surface,
             profile_id=profile_id,
             replay_profile_id=replay_profile_id,
+            amendment_id=amendment_id,
         )
     )
     seen.add(key)
@@ -260,57 +266,14 @@ def _append_record(
 def harvest_replay_invariants(
     *,
     replay_meta: Mapping[str, object],
-    findings: Any = (),
+    findings: Iterable[Finding] = (),
 ) -> list[InvariantHarvestRecord]:
     """Collect tree/product invariant violations and lint warnings from one replay."""
     records: list[InvariantHarvestRecord] = []
-    seen: set[tuple[str, str, str, str]] = set()
+    seen: set[tuple[str, ...]] = set()
     replay_profile_by_surface = replay_profile_ids_by_surface(
         replay_meta.get("replay_invariant_profiles")
     )
-
-    for finding in findings or ():
-        finding_kind = str(getattr(finding, "kind", "") or "")
-        if finding_kind == "RUNTIME.VIOLATION":
-            raw_detail = dict(getattr(finding, "detail", {}) or {})
-            barrier_code = str(raw_detail.get("barrier_code") or "")
-            if barrier_code not in _TREE_BARRIER_CODES:
-                continue
-            violation_str = str(
-                raw_detail.get("violation") or raw_detail.get("message") or ""
-            )
-            phase = str(raw_detail.get("phase") or "")
-            vtype, path, detail = classify_violation(violation_str)
-            _append_record(
-                records,
-                seen,
-                violation_type=vtype,
-                path=path,
-                detail=detail,
-                source="finding_ledger",
-                adj_kind=barrier_code,
-                phase=phase,
-                severity="violation",
-            )
-            continue
-
-        if finding_kind in _LINT_FINDING_KINDS:
-            raw_detail = dict(getattr(finding, "detail", {}) or {})
-            lint_kind = str(raw_detail.get("kind") or finding_kind)
-            path = str(raw_detail.get("path") or "")
-            node_kind = str(raw_detail.get("node_kind") or "")
-            detail = f"{node_kind}:{lint_kind}" if node_kind else lint_kind
-            _append_record(
-                records,
-                seen,
-                violation_type=lint_kind,
-                path=path,
-                detail=detail,
-                source="finding_ledger_lint",
-                adj_kind=finding_kind,
-                phase=str(raw_detail.get("phase") or "materialized"),
-                severity="warning",
-            )
 
     typed_replay_violations = _coerce_typed_tree_violation_records(
         replay_meta.get("typed_invariant_violations")
@@ -422,6 +385,63 @@ def harvest_replay_invariants(
                 severity="warning",
             )
 
+    for finding in findings:
+        finding_kind = finding.kind
+        if finding_kind in {"RUNTIME.VIOLATION", "APPLY.TREE_INVARIANT_VIOLATION"}:
+            raw_detail = finding.detail
+            barrier_code = (
+                str(raw_detail.get("barrier_code") or "")
+                if finding_kind == "RUNTIME.VIOLATION" else finding_kind
+            )
+            if barrier_code not in _TREE_BARRIER_CODES:
+                continue
+            violation_str = str(
+                raw_detail.get("violation") or raw_detail.get("message") or ""
+            )
+            phase = str(raw_detail.get("phase") or "")
+            if barrier_code == "APPLY.TREE_INVARIANT_VIOLATION":
+                tree_record = raw_detail.get("tree_violation")
+                if not isinstance(tree_record, Mapping):
+                    raise UntypedReplayInvariantViolations(
+                        f"{barrier_code} lacks its typed tree violation: {violation_str[:400]}"
+                    )
+                vtype, path, detail = classify_typed_tree_violation(tree_record)
+            else:
+                vtype, path, detail = classify_violation(violation_str)
+            _append_record(
+                records,
+                seen,
+                violation_type=vtype,
+                path=path,
+                detail=detail,
+                source="finding_ledger",
+                amendment_id=(
+                    finding.source_statute if phase in {"post_amendment", "process_muutoslaki.post_apply"} else ""
+                ),
+                adj_kind=barrier_code,
+                phase=phase,
+                severity="violation",
+            )
+            continue
+
+        if finding_kind in _LINT_FINDING_KINDS:
+            raw_detail = finding.detail
+            lint_kind = str(raw_detail.get("kind") or finding_kind)
+            path = str(raw_detail.get("path") or "")
+            node_kind = str(raw_detail.get("node_kind") or "")
+            detail = f"{node_kind}:{lint_kind}" if node_kind else lint_kind
+            _append_record(
+                records,
+                seen,
+                violation_type=lint_kind,
+                path=path,
+                detail=detail,
+                source="finding_ledger_lint",
+                adj_kind=finding_kind,
+                phase=str(raw_detail.get("phase") or "materialized"),
+                severity="warning",
+            )
+
     return records
 
 
@@ -482,6 +502,7 @@ def records_to_audit_rows(
         rows.append(
             {
                 "statute_id": statute_id,
+                "amendment_id": record.amendment_id,
                 "audit_status": "violation" if record.severity == "violation" else "warning",
                 "violation_type": record.violation_type,
                 "path": record.path,
@@ -519,7 +540,7 @@ def records_to_self_consistency_rows(
         rows.append(
             {
                 "statute_id": statute_id,
-                "amendment_id": "",
+                "amendment_id": record.amendment_id,
                 "signal_type": signal_type,
                 "category": record.violation_type,
                 "description": description,

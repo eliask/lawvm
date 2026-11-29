@@ -74,7 +74,6 @@ from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.observation_registry import FINDING_REGISTRY, FindingSpec
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
-from lawvm.core.tree_ops import check_invariants
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayExecutor
 from lawvm.finland.compile_amendment import compile_amendment_ops
@@ -125,7 +124,6 @@ from lawvm.finland.process_temporal_authority import (
 from lawvm.finland.johtolause.api import parse_clause
 from lawvm.finland.replay_pipeline import (
     ReplayPlan,
-    build_tree_invariant_finding,
     execute_replay_plan,
 )
 from lawvm.finland.replay_entrypoint import replay_xml
@@ -165,7 +163,7 @@ def _drill_replay_plan() -> ReplayPlan:
     """Minimal but real ReplayPlan for driving ``execute_replay_plan``.
 
     The plan carries one amendment id. The production replay fold, the
-    production tree-invariant guard (``check_invariants``), and the production
+    production tree-invariant guard (``iter_tree_invariant_violations``), and the production
     finding projection (``build_tree_invariant_finding``) are all exercised by
     ``execute_replay_plan`` itself — the drills only supply the tree state that
     a real amendment apply would have produced.
@@ -216,7 +214,6 @@ def _run_replay_fold(process_muutoslaki: Callable[..., PhaseResult]) -> list[Fin
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         findings_out=findings,
     )
     return findings
@@ -249,16 +246,7 @@ def _verdict_barrier_codes_from_findings(
 # ---------------------------------------------------------------------------
 
 
-def drill_tree_invariant_violation_duplicate_label() -> None:
-    """APPLY.TREE_INVARIANT_VIOLATION reaches the replay finding ledger.
-
-    Production lane: ``execute_replay_plan`` post-processes the fold, runs the
-    real ``check_invariants`` guard, and projects a duplicate-label violation
-    through ``build_tree_invariant_finding`` onto the finding ledger. The drill
-    supplies the duplicate-label tree state an amendment apply would have left
-    behind; the guard + projection are production code.
-    """
-
+def _duplicate_section_replay_findings() -> list[Finding]:
     def process_muutoslaki(
         request: Any,
         sinks: Any,
@@ -272,7 +260,20 @@ def drill_tree_invariant_violation_duplicate_label() -> None:
         )
         return PhaseResult(output=request.state.with_ir(duplicated))
 
-    findings = _run_replay_fold(process_muutoslaki)
+    return _run_replay_fold(process_muutoslaki)
+
+
+def drill_tree_invariant_violation_duplicate_label() -> None:
+    """APPLY.TREE_INVARIANT_VIOLATION reaches the replay finding ledger.
+
+    Production lane: ``execute_replay_plan`` post-processes the fold, runs the
+    real ``iter_tree_invariant_violations`` guard, and projects a duplicate-label violation
+    through ``build_tree_invariant_finding`` onto the finding ledger. The drill
+    supplies the duplicate-label tree state an amendment apply would have left
+    behind; the guard + projection are production code.
+    """
+
+    findings = _duplicate_section_replay_findings()
     hits = [f for f in findings if f.kind == "APPLY.TREE_INVARIANT_VIOLATION"]
     assert hits, "duplicate-label tree invariant did not reach the finding ledger"
     finding = hits[0]
@@ -288,13 +289,7 @@ def drill_tree_invariant_violation_verdict_barrier() -> None:
     ``strict_fail_reasons_from_finding_ledger`` -> ``compute_verdict_from_registry``
     and surfaces in the consumer-visible ``CompileVerdict.barrier_codes``.
     """
-    finding = build_tree_invariant_finding(
-        violation="body: duplicate section:1 (2 times)",
-        source_statute="1991/1",
-        phase="replay_fold",
-        message="Replay tree invariant violated.",
-    )
-    barrier_codes = _verdict_barrier_codes_from_findings(findings=[finding])
+    barrier_codes = _verdict_barrier_codes_from_findings(findings=_duplicate_section_replay_findings())
     assert "APPLY.TREE_INVARIANT_VIOLATION" in barrier_codes
 
 
@@ -3583,7 +3578,6 @@ def drill_commencement_provision_saving_exception_unparsed_replay() -> None:
         pre_scan_repeal_targets=_pre_scan_repeal_targets,
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         findings_out=findings,
     )
     hits = [
@@ -10530,7 +10524,6 @@ def drill_chapter_seed_repair_execute_replay_lane() -> None:
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         findings_out=findings,
     )
 
@@ -10596,7 +10589,6 @@ def drill_chapter_seed_source_pathology_execute_replay_lane() -> None:
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         findings_out=findings,
     )
 

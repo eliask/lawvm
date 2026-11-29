@@ -2338,7 +2338,6 @@ def test_execute_replay_plan_empty_forward_unresolved_when_signals_grew(
     """
 
 
-    from lawvm.core.tree_ops import check_invariants
     from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
     from lawvm.core.semantic_types import IRNodeKind
     from lawvm.finland.apply_events import ApplyMutationEvent
@@ -2493,7 +2492,6 @@ def test_execute_replay_plan_empty_forward_unresolved_when_signals_grew(
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         signal_buffers=signals,
         retain_history_composition_process_evidence=True,
     )

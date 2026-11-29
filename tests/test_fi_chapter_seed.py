@@ -8,7 +8,6 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.tree_ops import check_invariants
 from lawvm.corpus_store import CorpusStore
 from lawvm.finland.chapter_seed import (
     ChapterSeedDiagnostic,
@@ -520,7 +519,6 @@ def test_execute_replay_plan_surfaces_refused_ambiguous_chapter_seed() -> None:
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         findings_out=findings,
         compiled_ops_out=compiled_ops,
     )

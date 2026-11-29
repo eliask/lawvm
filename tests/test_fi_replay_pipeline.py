@@ -575,7 +575,6 @@ def test_execute_replay_plan_records_post_amendment_tree_invariant_findings() ->
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         findings_out=findings,
         checkpoint_callback=lambda checkpoint: None,
     )
@@ -720,7 +719,6 @@ def test_execute_replay_plan_collects_phase_result_findings() -> None:
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         findings_out=findings,
     )
 
@@ -787,7 +785,6 @@ def test_execute_replay_plan_records_chapter_seed_repair_findings() -> None:
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         findings_out=findings,
         compiled_ops_out=compiled_ops,
     )
@@ -866,7 +863,6 @@ def test_execute_replay_plan_records_chapter_seed_source_pathology_findings() ->
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         findings_out=findings,
     )
 
@@ -925,7 +921,6 @@ def test_execute_replay_plan_records_abridged_base_chapter_findings() -> None:
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         findings_out=findings,
     )
 
@@ -991,7 +986,6 @@ def test_execute_replay_plan_projects_vts_prescan_skipped_targets_as_findings() 
         pre_scan_repeal_targets=fake_pre_scan,
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         findings_out=findings,
     )
 
@@ -1052,7 +1046,6 @@ def test_execute_replay_plan_projects_vts_prescan_source_diagnostics_as_findings
         pre_scan_repeal_targets=fake_pre_scan,
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         findings_out=findings,
     )
 
@@ -1108,7 +1101,6 @@ def test_execute_replay_plan_projects_prescan_diagnostics_as_findings() -> None:
         pre_scan_repeal_targets=fake_pre_scan,
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         findings_out=findings,
     )
 
@@ -1208,7 +1200,6 @@ def test_execute_replay_plan_does_not_pass_internal_adjudication_sink() -> None:
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
     )
 
 
@@ -1259,7 +1250,6 @@ def test_execute_replay_plan_passes_mutation_events_sink_to_process_muutoslaki()
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         mutation_events_out=mutation_events,
     )
 
@@ -1315,7 +1305,6 @@ def test_execute_replay_plan_uses_replay_signal_buffers_for_process_sinks() -> N
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         signal_buffers=signals,
     )
 
@@ -1361,7 +1350,6 @@ def test_execute_replay_plan_passes_sparse_leftovers_sink_to_process_muutoslaki(
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         sparse_leftovers_out=leftovers,
     )
 
@@ -1409,7 +1397,6 @@ def test_execute_replay_plan_passes_regex_coverage_sink_to_process_muutoslaki() 
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         regex_recognition_coverage_out=coverage_rows,
     )
 
@@ -1457,7 +1444,6 @@ def test_execute_replay_plan_passes_sparse_slot_bindings_sink_to_process_muutosl
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         sparse_slot_bindings_out=bindings,
     )
 
@@ -1510,7 +1496,6 @@ def test_execute_replay_plan_collects_temporal_events_from_phase_result() -> Non
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         temporal_events_out=collected_events,
     )
 
@@ -1551,7 +1536,6 @@ def test_execute_replay_plan_handles_empty_temporal_events_without_side_channels
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         temporal_events_out=collected_events,
     )
 
@@ -1600,7 +1584,6 @@ def test_execute_replay_plan_collapses_exact_duplicate_source_effect_ids() -> No
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
         signal_buffers=signals,
     )
 
@@ -1649,7 +1632,6 @@ def test_execute_replay_plan_rejects_conflicting_duplicate_source_effect_ids() -
             pre_scan_repeal_targets=lambda request, sinks=None: [],
             future_repeals_for_index=lambda schedule: [],
             post_process_tree=lambda ir, normalize: ir,
-            check_tree_invariants=check_invariants,
         )
 
 
@@ -1697,7 +1679,6 @@ def test_execute_replay_plan_uses_phase_result_contract_without_optional_side_ba
         pre_scan_repeal_targets=lambda request, sinks=None: [],
         future_repeals_for_index=lambda schedule: [set() for _ in schedule],
         post_process_tree=lambda ir, normalize: ir,
-        check_tree_invariants=check_invariants,
     )
     assert final_state.ir.kind == IRNodeKind.BODY
 
