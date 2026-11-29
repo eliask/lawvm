@@ -534,3 +534,23 @@ def test_real_appendix_insert_with_map_stays_blocked_as_incomplete_text() -> Non
     ]
     assert refusal.detail["target_label"] == "30"
     assert "en ny bilaga, bilaga 30" in refusal.detail["clause_text"]
+
+
+@_needs_archive
+def test_real_undated_appendix_amendment_does_not_expose_a_mixed_word_patch() -> None:
+    from lawvm.sweden.fetch import _se_resolve_chain_step_effects, check_se_official_replay, open_se_archive
+
+    with open_se_archive(_ARCHIVE, readonly=True) as archive:
+        effects = _se_resolve_chain_step_effects(archive, "2000:906")
+        with pytest.raises(SeCapabilityGap) as report:
+            check_se_official_replay(archive, "2000:906")
+    assert not effects.ops_json
+    assert report.value.gap_code == "se_capability_gap__effect_plan_empty"
+    assert any(
+        row.blocking and row.detail.get("payload_kind") == "appendix"
+        for row in report.value.residuals
+    )
+    assert any(
+        row.blocking and row.detail.get("rule_id") == "se_official_word_substitution_not_lowered"
+        for row in report.value.residuals
+    )

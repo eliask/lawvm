@@ -13,6 +13,7 @@ from lawvm.core.ir_helpers import ir_statute_from_dict
 from lawvm.core.source_lane import SourceLaneSelectionEvidence, nest_source_lane_selection_detail
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.ir import (
+    TextOccurrenceSelection,
     TextPatchKindEnum,
     StructuralAction,
     IRNode,
@@ -4517,31 +4518,80 @@ def test_apply_se_ops_handles_repeal_renumber_replace_insert_family() -> None:
     assert "22a" not in section_map
 
 
-def test_sweden_legal_operation_roundtrips_typed_text_patch() -> None:
+@pytest.mark.parametrize("kind", list(TextPatchKindEnum))
+def test_sweden_legal_operation_roundtrips_typed_text_patch(kind: TextPatchKindEnum) -> None:
     op = LegalOperation(
         op_id="se-text-patch",
         sequence=1,
         action=StructuralAction.TEXT_PATCH,
         target=LegalAddress(path=(("section", "1"),)),
         text_patch=TextPatchSpec(
-            kind=TextPatchKindEnum.REPLACE,
-            selector=TextSelector(match_text="typed text", occurrence=3),
-            replacement="typed replacement",
+            kind=kind,
+            selector=TextSelector(
+                match_text="typed text", occurrence=3, end_match_text="end", end_occurrence=2,
+                occurrence_mode="Last", selection=TextOccurrenceSelection.NTH,
+            ),
+            replacement=None if kind is TextPatchKindEnum.DELETE else "typed replacement",
         ),
         source=OperationSource(statute_id="2015:284"),
     )
 
-    payload = se_legal_operation_to_dict(op)
+    payload = json.loads(json.dumps(se_legal_operation_to_dict(op)))
     assert "text_match" not in payload
     assert "text_replacement" not in payload
     assert "text_occurrence" not in payload
-    assert payload["text_patch"]["selector"]["match_text"] == "typed text"
+    assert payload["text_patch"]["kind"] == kind.value
+    assert se_legal_operation_from_dict(payload) == op
+    payload["text_patch"]["kind"] = str(kind)
+    assert se_legal_operation_from_dict(payload) == op
 
-    replayed = se_legal_operation_from_dict(payload)
-    assert replayed.text_patch is not None
-    assert replayed.text_patch.selector.match_text == "typed text"
-    assert replayed.text_patch.selector.occurrence == 3
-    assert replayed.text_patch.replacement == "typed replacement"
+
+def test_sweden_reads_legacy_flat_text_patch_rows() -> None:
+    for action, kind, replacement in (
+        ("text_replace", TextPatchKindEnum.REPLACE, "ny lydelse"),
+        ("text_repeal", TextPatchKindEnum.DELETE, None),
+    ):
+        op = se_legal_operation_from_dict({
+            "op_id": "se-legacy-patch", "action": action,
+            "target": {"path": [["section", "1"]]}, "text_match": "äldre lydelse",
+            "text_replacement": replacement, "text_occurrence": 2,
+        })
+        assert op.action is StructuralAction.TEXT_PATCH
+        assert op.text_patch == TextPatchSpec(
+            kind=kind, selector=TextSelector(match_text="äldre lydelse", occurrence=2),
+            replacement=replacement,
+        )
+
+
+def test_sweden_wire_selector_does_not_gain_a_legacy_occurrence() -> None:
+    from lawvm.sweden.grafter import apply_se_ops_conserved
+
+    base = IRStatute(
+        statute_id="2015:284", title="Selection control",
+        body=IRNode(kind=IRNodeKind.BODY, children=(
+            IRNode(kind=IRNodeKind.SECTION, label="1", text="Ord först, ord sist."),
+        )),
+    )
+    for selector in (
+        TextSelector(match_text="ord", occurrence_mode="Last", selection=TextOccurrenceSelection.FIRST),
+        TextSelector(match_text="ord", occurrence_mode="Last", end_match_text="sist"),
+    ):
+        op = LegalOperation(
+            op_id="se-scoped-typed-patch", sequence=1, action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "1"),)),
+            text_patch=TextPatchSpec(kind=TextPatchKindEnum.REPLACE, selector=selector, replacement="nytt"),
+        )
+        wire = se_legal_operation_from_dict(json.loads(json.dumps(se_legal_operation_to_dict(op))))
+        for candidate in (op, wire):
+            replay = apply_se_ops_conserved(base, (candidate,))
+            assert replay.statute.body is base.body
+            assert not replay.applied_ops
+            assert [skip.reason_code for skip in replay.skipped_items] == ["se_replay_text_replace_selection_mismatch"]
+
+    assert op.text_patch is not None
+    ordinary = replace(op, text_patch=replace(op.text_patch, selector=TextSelector(match_text="ord", occurrence_mode="Last")))
+    archived = se_legal_operation_from_dict(json.loads(json.dumps(se_legal_operation_to_dict(ordinary))))
+    assert se_section_text_map(apply_se_ops(base, (archived,)))["1"] == "Ord först, nytt sist."
 
 
 def test_sweden_operation_rows_preserve_every_typed_address_coordinate() -> None:
@@ -6478,6 +6528,25 @@ def test_publication_relative_clause_without_ikraft_date_is_not_a_publication_da
         _se_undated_replay_archive(clause=clause, date_target=False),
         raw_text=clause,
     )
+
+
+def test_publication_relative_word_substitution_keeps_the_old_text() -> None:
+    clause = (
+        "Denna förordning träder i kraft dagen efter den dag då förordningen "
+        "enligt uppgift på den utkommit från trycket."
+    )
+    archive = _se_undated_replay_archive(clause=clause, date_target=False)
+    locator = se_official_act_locator("2017:4")
+    stored = json.loads(archive.stored[locator])
+    stored["enacting_clause"] = (
+        "Regeringen föreskriver att i 1 § förordningen (2015:284) om något ordet ”Bas” ska bytas ut mot ”Ny”."
+    )
+    stored["provisions"] = []
+    archive.stored[locator] = json.dumps(stored, ensure_ascii=False).encode()
+    analysis = analyze_se_official_replay_feasibility(archive, "2017:4")
+    [patch] = analysis["ops_json"]
+    assert patch["text_patch"]["kind"] == "replace"
+    _assert_undated_act_does_not_mint_effective_date(archive, raw_text=clause)
 
 
 def test_absent_ikraft_clause_records_absence_instead_of_issued_date() -> None:

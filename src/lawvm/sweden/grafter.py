@@ -58,7 +58,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-from typing import Any, cast
+from typing import Any
 from urllib.parse import quote, urljoin
 
 from lawvm.contracts import WireValue
@@ -93,6 +93,7 @@ from lawvm.core.ir import (
     LegalOperation,
     OperationSource,
     ScopePredicate,
+    TextOccurrenceSelection,
     TextPatchSpec,
     TextSelector,
 )
@@ -1573,12 +1574,22 @@ def _se_official_appendix_text_to_dict(item: SEOfficialAppendixText) -> dict[str
 
 
 def _se_text_patch_spec_to_dict(text_patch: TextPatchSpec) -> dict[str, Any]:
+    selector = text_patch.selector
+    selection: dict[str, WireValue] = {
+        "match_text": selector.match_text,
+        "occurrence": selector.occurrence,
+    }
+    if selector.end_match_text is not None:
+        selection["end_match_text"] = selector.end_match_text
+    if selector.end_occurrence:
+        selection["end_occurrence"] = selector.end_occurrence
+    if selector.occurrence_mode != "Auto":
+        selection["occurrence_mode"] = selector.occurrence_mode
+    if selector.selection is not None:
+        selection["selection"] = selector.selection.value
     return {
-        "kind": str(text_patch.kind),
-        "selector": {
-            "match_text": text_patch.selector.match_text,
-            "occurrence": text_patch.selector.occurrence,
-        },
+        "kind": text_patch.kind.value,
+        "selector": selection,
         "replacement": text_patch.replacement,
     }
 
@@ -1816,20 +1827,14 @@ def se_legal_operation_to_dict(op: LegalOperation) -> dict[str, Any]:
         ],
         "provenance_tags": list(op.provenance_tags),
         "group_id": op.group_id,
-        "text_patch": (
-            {
-                "kind": str(patch.kind),
-                "selector": {
-                    "match_text": patch.selector.match_text,
-                    "occurrence": patch.selector.occurrence,
-                },
-                "replacement": patch.replacement,
-            }
-            if patch is not None
-            else None
-        ),
+        "text_patch": _se_text_patch_spec_to_dict(patch) if patch is not None else None,
     }
     return data
+
+
+# Earlier Sweden rows serialized Python Enum display names. Keep that exact
+# wire spelling readable alongside the current values and older flat rows.
+_SE_HISTORICAL_TEXT_PATCH_KINDS = {str(kind): kind.value for kind in TextPatchKindEnum}
 
 
 def se_legal_operation_from_dict(data: dict[str, Any]) -> LegalOperation:
@@ -1856,17 +1861,20 @@ def se_legal_operation_from_dict(data: dict[str, Any]) -> LegalOperation:
         selector_data = selector_raw if isinstance(selector_raw, dict) else {}
         match_text = str(selector_data.get("match_text") or "")
         if match_text:
-            kind = str(text_patch_data.get("kind") or "replace")
-            replacement = text_patch_data.get("replacement")
-            if kind == "delete":
-                replacement = None
+            stored_kind = str(text_patch_data.get("kind") or "replace")
+            kind = TextPatchKindEnum(_SE_HISTORICAL_TEXT_PATCH_KINDS.get(stored_kind, stored_kind))
+            stored_selection = selector_data.get("selection")
             text_patch = TextPatchSpec(
-                kind=cast(Any, kind),
+                kind=kind,
                 selector=TextSelector(
                     match_text=match_text,
                     occurrence=int(selector_data.get("occurrence") or 0),
+                    end_match_text=selector_data.get("end_match_text"),
+                    end_occurrence=int(selector_data.get("end_occurrence") or 0),
+                    occurrence_mode=selector_data.get("occurrence_mode", "Auto"),
+                    selection=TextOccurrenceSelection(stored_selection) if stored_selection is not None else None,
                 ),
-                replacement=replacement,
+                replacement=None if kind is TextPatchKindEnum.DELETE else text_patch_data.get("replacement"),
             )
     if text_patch is None:
         legacy_match = str(data.get("text_match") or "")
@@ -2392,6 +2400,8 @@ def _se_admitted_match_indexes(
     is not that selection. A positive ``occurrence`` is 1-based and admits
     that one hit, or the inclusive range through ``end_occurrence`` when set.
     """
+    if selector.selection is not None or selector.end_match_text is not None:
+        return "selection_mismatch", ()
     if match_count <= 0:
         return "no_match", ()
     if selector.occurrence_mode == "First":
@@ -3884,7 +3894,7 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
             covered_section_labels.add(normalized_label)
     # A word substitution lowers only as the clause's sole effect; beside
     # other effects or payload it is accounted as not lowered.
-    if not items and not payload_surface.provisions:
+    if not items and not (payload_surface.provisions or payload_surface.appendices):
         word_substitution = _admit_se_official_word_substitution(
             surface.enacting_clause, surface.affected_section_labels
         )
@@ -6068,6 +6078,8 @@ def apply_se_ops(
                                 "occurrence": patch.selector.occurrence,
                                 "end_occurrence": patch.selector.end_occurrence,
                                 "occurrence_mode": patch.selector.occurrence_mode,
+                                "selection": patch.selector.selection.value if patch.selector.selection is not None else None,
+                                "end_match_text": patch.selector.end_match_text,
                             },
                         )
                         return
