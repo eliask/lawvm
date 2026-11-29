@@ -26,7 +26,7 @@ from lawvm.core.timeline_occurrence import (
     _iter_timeline_base_seed_nodes,
     _timeline_base_seed_rows,
 )
-from lawvm.corpus_store import get_corpus_store
+from lawvm.corpus_store import get_corpus_store, resolve_data_path
 from lawvm.finland.independent_predecessor_capture.carriers import (
     AssessedSourceHorizon,
     CaptureAccounting,
@@ -323,6 +323,9 @@ def bind_precommit_record_digest(
     return relative, digest
 
 
+_FINLEX_ARCHIVE_REFERENCE = "data/finlex.farchive"
+
+
 def project_retained_byte_custody(
     store: _ArchiveBackedStore,
     *,
@@ -394,8 +397,13 @@ def project_retained_byte_custody(
                 f"locator={locator!r}"
             ),
         )
+    canonical = resolve_data_path("finlex.farchive")
+    recorded_path = (
+        _FINLEX_ARCHIVE_REFERENCE if canonical.is_file() and canonical.samefile(archive_path)
+        else str(Path(archive_path).absolute())
+    )
     return RetainedByteCustody(
-        archive_path=archive_path,
+        archive_path=recorded_path,
         member_locator=locator,
         member_content_digest=archive_digest,
         archive_entry_name=entry_name,
@@ -426,7 +434,10 @@ def verify_retained_byte_custody(
                 f"expected={expected_byte_digest}"
             ),
         )
-    archive_path = Path(custody.archive_path)
+    archive_path = (
+        resolve_data_path("finlex.farchive") if custody.archive_path == _FINLEX_ARCHIVE_REFERENCE
+        else Path(custody.archive_path)
+    )
     if not archive_path.is_file():
         return CustodyBindFailure(
             "custody_archive_unrecoverable",

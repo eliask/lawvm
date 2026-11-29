@@ -363,6 +363,16 @@ def test_live_capture_matches_banked_primary_under_cache_only() -> None:
     assert live.artifact_digest == banked.artifact_digest
 
 
+def test_banked_member_reopens_from_outside_the_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    capture = read_banked_capture(PRIMARY_WORK_ID)
+    custody = capture.source_basis.retained_byte_custody
+    assert custody is not None
+    assert custody.archive_path == "data/finlex.farchive"
+    monkeypatch.chdir(tmp_path)
+    reread = read_banked_capture(PRIMARY_WORK_ID)
+    assert reread.artifact_digest == capture.artifact_digest
+
+
 def test_missing_work_retains_named_phase_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
