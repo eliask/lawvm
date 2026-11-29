@@ -311,6 +311,56 @@ def test_real_chapter_heading_does_not_replay_at_a_date_from_its_payload() -> No
 
 
 @_needs_archive
+def test_real_appendix_apply_requires_the_requested_compartment_and_exact_label() -> None:
+    import json
+
+    from lawvm.sweden.fetch import _se_resolve_chain_step_effects, open_se_archive
+    from lawvm.sweden.grafter import (
+        apply_se_ops_conserved,
+        se_legal_operation_from_dict,
+        se_legal_operation_to_dict,
+    )
+
+    with open_se_archive(_ARCHIVE, readonly=True) as archive:
+        effects = _se_resolve_chain_step_effects(archive, "2026:290")
+    [appendix] = [
+        op for op in map(se_legal_operation_from_dict, effects.ops_json or ()) if op.target.leaf_kind() == "appendix"
+    ]
+    assert appendix.target == LegalAddress(path=(("appendix", "3"),), root="supplements")
+    assert appendix.payload is not None
+    occupied = IRNode(kind=IRNodeKind.APPENDIX, label="3", text="Oberoende äldre lydelse.")
+    section = IRNode(kind=IRNodeKind.SECTION, label="2", text="Gällande bestämmelse.")
+    statute = IRStatute(
+        statute_id="2023:676", title="Replay control", body=IRNode(kind=IRNodeKind.BODY, children=(section,)),
+    )
+    bad_ordinal = replace(appendix, target=replace(appendix.target, ordinals=((0, 2),)))
+    bad_payload = replace(appendix, payload=replace(appendix.payload, label="9"))
+    wrong_compartment = replace(
+        appendix, action=StructuralAction.REPLACE, target=LegalAddress(path=(("section", "2"),), root="unknown"),
+        payload=replace(section, text="Otillåten lydelse."),
+    )
+    for operation, base, reason in (
+        (appendix, statute, ""),
+        (appendix, replace(statute, supplements=(occupied,)), "se_replay_unsupported_action"),
+        (bad_ordinal, statute, "se_replay_target_not_found"),
+        (bad_payload, statute, "se_replay_payload_missing"),
+        (wrong_compartment, statute, "se_replay_unsupported_target_kind"),
+    ):
+        wire = se_legal_operation_from_dict(json.loads(json.dumps(se_legal_operation_to_dict(operation))))
+        assert wire.target == operation.target
+        for selected in (operation, wire):
+            replay = apply_se_ops_conserved(base, (selected,))
+            assert replay.statute.body is base.body
+            if reason:
+                assert replay.statute.supplements == base.supplements
+                assert not replay.applied_ops
+                assert [row.reason_code for row in replay.skipped_items] == [reason]
+            else:
+                assert replay.statute.supplements == (appendix.payload,)
+                assert replay.applied_ops == (selected,)
+
+
+@_needs_archive
 def test_real_unscoped_heading_is_served_by_official_replay() -> None:
     from lawvm.sweden.fetch import check_se_official_replay, open_se_archive
 

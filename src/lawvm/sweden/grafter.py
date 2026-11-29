@@ -5633,14 +5633,14 @@ def apply_se_ops(
             nonlocal supplements
 
             appendix_label = _label_norm(op.target.leaf_label())
-            existing_index = next(
-                (
-                    idx
-                    for idx, supplement in enumerate(supplements)
-                    if supplement.kind is IRNodeKind.APPENDIX and _label_norm(supplement.label or "") == appendix_label
-                ),
-                None,
-            )
+            matches = [
+                index for index, supplement in enumerate(supplements)
+                if supplement.kind is IRNodeKind.APPENDIX and _label_norm(supplement.label or "") == appendix_label
+            ]
+            if len(matches) > 1:
+                _refuse_placement("se_replay_target_ambiguous", "Sweden appendix placement is ambiguous.")
+                return
+            existing_index = matches[0] if matches else None
             if op.action is StructuralAction.REPEAL:
                 if existing_index is None:
                     _append_se_replay_adjudication(
@@ -5654,11 +5654,14 @@ def apply_se_ops(
                 supplements.pop(existing_index)
                 _mark_applied()
                 return
-            if op.payload is None or op.payload.kind is not IRNodeKind.APPENDIX:
+            if (
+                op.payload is None or op.payload.kind is not IRNodeKind.APPENDIX
+                or _label_norm(op.payload.label or "") != appendix_label
+            ):
                 _append_se_replay_adjudication(
                     adjudications_out,
                     kind="se_replay_payload_missing",
-                    message="Sweden appendix replay skipped: payload missing or wrong kind.",
+                    message="Sweden appendix replay requires payload for the named appendix.",
                     op=op,
                     detail={"action": op.action, "target": appendix_label},
                 )
@@ -5707,20 +5710,27 @@ def apply_se_ops(
             purely control-flow; the mutation semantics are byte-identical."""
             nonlocal body, supplements, applied_op_count, _se_op_applied
 
-            # ── Compartment-root dispatch (§5.3 / §7 delta #6). ──────────────
-            # WHICH address root the op targets is a property of the ADDRESS
-            # (``op.target.root_kind()``), not a leaf-kind sniff. A
-            # ``supplements``-rooted op resolves against the ``supplements``
-            # compartment (SE bilaga); everything else resolves against the
-            # statute ``body``. This retires the former inline
-            # ``leaf_kind == "appendix"`` grafter branch that re-derived the
-            # compartment from the target's kind string — annex REPLACE/INSERT/
-            # REPEAL is now ordinary root-selected resolution. Byte-identical:
-            # the only ``supplements``-rooted ops SE mints are the appendix ops
-            # (``root="supplements"`` at the mint site), and the only
-            # body-rooted ops carry ``root=None``, so the op→lane partition is
-            # exactly as before.
-            if op.target.root_kind() == "supplements":
+            root = op.target.root_kind()
+            if any(address.ordinals for address in (op.target, op.anchor, op.destination) if address is not None):
+                _refuse_placement("se_replay_target_not_found", "Sweden replay cannot resolve an ordinal address.")
+                return
+            if (
+                root not in {None, "supplements"}
+                or any(address.root is not None for address in (op.anchor, op.destination) if address is not None)
+            ):
+                _refuse_placement(
+                    "se_replay_unsupported_target_kind", "Sweden replay cannot place this operation in its named compartment.",
+                )
+                return
+            if root == "supplements":
+                if (
+                    op.target.depth() != 1 or op.target.leaf_kind() != "appendix"
+                    or not op.target.leaf_label() or op.target.special is not None
+                ):
+                    _refuse_placement(
+                        "se_replay_unsupported_target_kind", "Sweden supplements replay requires a whole named appendix.",
+                    )
+                    return
                 _dispatch_supplements()
                 return
             leaf_kind = op.target.leaf_kind()
