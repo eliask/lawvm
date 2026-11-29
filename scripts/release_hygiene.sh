@@ -104,12 +104,13 @@ stage_package_build() (
         exit 1
     }
     # Explicit status check: run_stage invokes this under `if`, which disables set -e.
-    if ! python3 - "$build_log" "$tmp_build_dir" <<'PY'
+    if ! uv run python - "$build_log" "$tmp_build_dir" <<'PY'
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 import tarfile
+import tomllib
 import zipfile
 
 log_path = Path(sys.argv[1])
@@ -145,14 +146,21 @@ with zipfile.ZipFile(wheel_paths[0]) as wheel:
     entry_points_name = next(name for name in wheel_names if name.endswith(".dist-info/entry_points.txt"))
     entry_points = wheel.read(entry_points_name).decode("utf-8")
 
+locked_versions = {
+    package["version"] for package in tomllib.loads(Path("uv.lock").read_text())["package"]
+    if package["name"] == "farchive"
+}
+if len(locked_versions) != 1:
+    raise SystemExit("FAIL: expected one locked farchive version")
 required_metadata = (
     "License-Expression: MIT",
-    "Requires-Dist: farchive==3.1.1",
+    f"Requires-Dist: farchive=={locked_versions.pop()}",
     'Provides-Extra: analytics',
     'Requires-Dist: duckdb>=1.0; extra == "analytics"',
     'Requires-Dist: pyarrow>=15.0; extra == "analytics"',
 )
-missing_metadata = [line for line in required_metadata if line not in metadata]
+metadata_headers = metadata.partition("\n\n")[0].splitlines()
+missing_metadata = [line for line in required_metadata if line not in metadata_headers]
 if missing_metadata:
     raise SystemExit("FAIL: wheel metadata missing: " + ", ".join(missing_metadata))
 
@@ -269,8 +277,9 @@ for raw in subprocess.check_output(("git", "ls-files", "-z")).split(b"\0"):
     except UnicodeDecodeError:
         continue
     for line_no, line in enumerate(text.splitlines(), start=1):
-        if developer_path_re.search(line):
-            offenders.append(f"{path}:{line_no}: {line.strip()}")
+        match = developer_path_re.search(line)
+        if match:
+            offenders.append(f"{path}:{line_no}:{match.start() + 1}: developer-local path")
 if offenders:
     print("\n".join(offenders))
     raise SystemExit("FAIL: developer-local path found in tracked files")

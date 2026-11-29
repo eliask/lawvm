@@ -91,12 +91,21 @@ if [[ "${LAWVM_CI_SYSTEMD_SCOPE:-}" != "$CI_MEMCAP" ]]; then
                     forwarded_env+=("$env_name=${!env_name}")
                 fi
                 ;;
-            UV_NO_SYNC|UV_OFFLINE|UV_LOCKED|UV_PROJECT_ENVIRONMENT|PYTHONPATH)
+            UV_NO_SYNC|UV_OFFLINE|UV_LOCKED|UV_PROJECT_ENVIRONMENT|UV_CACHE_DIR|PYTHONPATH)
                 forwarded_env+=("$env_name=${!env_name}")
                 ;;
         esac
     done < <(compgen -e | LC_ALL=C sort)
+    # Offline builds use the index identity attached to their cached wheels.
+    # Inherit its value by name so credentials stay out of the command line.
+    index_env=()
+    for env_name in UV_DEFAULT_INDEX UV_INDEX_URL; do
+        if [[ -v "$env_name" ]]; then
+            index_env+=("--setenv=$env_name")
+        fi
+    done
     exec systemd-run --user --wait --collect --pipe \
+        "${index_env[@]}" \
         --property="MemoryMax=${CI_MEMCAP}" \
         --property="MemoryHigh=${memory_high}" \
         --property="MemorySwapMax=2G" \
