@@ -458,6 +458,42 @@ def test_archived_przepis_art_target_reaches_replay_and_day_mismatch_stays_withh
     )
 
 
+def test_archived_quoted_act_title_and_original_publication_reach_their_own_target() -> None:
+    if not _ARCHIVE.is_file():
+        pytest.skip("Poland archive unavailable")
+    from farchive import Farchive
+
+    with Farchive(_ARCHIVE, readonly=True) as archive:
+        supported = compile_poland_archive_pilot(
+            archive, source_work_id="DU/2016/1750", target_work_id="DU/2015/1581", strict=True,
+        )
+        unresolved = compile_poland_archive_pilot(
+            archive, source_work_id="DU/1951/108", target_work_id="DU/1926/568", strict=True,
+        )
+
+    assert supported.disposition is PLArchivePilotDisposition.COMPILED
+    assert supported.operation_count == supported.replay_applied_count == 1
+    assert supported.extraction is not None and supported.compilation is not None
+    (clause,) = supported.extraction.clauses
+    span = clause.quoted_act_span
+    assert span is not None
+    assert "„Wsparcie inwestycji w przetwarzanie produktów rolnych, obrót nimi lub ich rozwój”" in clause.text[span.start:span.end]
+    assert clause.text[span.end:].lstrip().startswith("( Dz. U. poz. 1581 oraz z 2016 r. poz. 1191 )")
+    (step,) = supported.compilation.replay.steps
+    assert str(step.operation.target) == "section:32a"
+    assert str(step.operation.anchor) == "section:32"
+    added = next(node for node in supported.compilation.replay.state.children if node.label == "32a")
+    assert "upływa z dniem 31 stycznia 2017 r." in added.text
+
+    assert unresolved.operation_count == unresolved.replay_applied_count == 0
+    assert any(
+        issue.rule_id == "POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED" and issue.blocking
+        and "„Polskie Koleje Państwowe”" in issue.snippet
+        and "z 1948 r. Nr 43, poz. 312" in issue.snippet
+        for issue in unresolved.residuals
+    )
+
+
 def test_ambiguous_receipt_path_is_a_blocking_residual_without_state_change() -> None:
     if not _ARCHIVE.is_file():
         pytest.skip("Poland archive unavailable")

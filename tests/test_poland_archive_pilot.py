@@ -570,6 +570,82 @@ def test_named_act_kind_and_issuer_must_agree_with_the_original_journal(
 
 
 @pytest.mark.parametrize(
+    ("title", "journal", "target_title", "compiled"),
+    [
+        ("o pierwszym celu „dopisek”", " (Dz. U. z 2019 r. poz. 1)", 'o pierwszym celu "dopisek"', True),
+        ("o „celu w art. 9 otrzymuje brzmienie”", "", 'o "celu w art. 9 otrzymuje brzmienie"', True),
+        ("o «pierwszym celu»", " (Dz. U. z 2019 r. poz. 1)", 'o "pierwszym celu"', True),
+        ("o „Dz. U. z 2018 r. poz. 900”", " (Dz. U. z 2019 r. poz. 1)", 'o "Dz. U. z 2018 r. poz. 900"', True),
+        ("o pierwszym celu „dopisek”", " (Dz. U. z 2018 r. Nr 8, poz. 900)", 'o pierwszym celu "dopisek"', False),
+        ("o pierwszym celu „dopisek”", " (Dz. U. z 2018 r. Nr 8, poz. 900)", "o pierwszym celu", False),
+        ("o pierwszym celu „dopisek”", "", "o pierwszym celu", False),
+        ("o pierwszym celu w art. 9 „dopisek”", "", "o pierwszym celu", False),
+        ("o pierwszym celu „dopisek", "", 'o pierwszym celu "dopisek"', False),
+    ],
+)
+def test_complete_quoted_act_name_and_journal_govern_strict_replay(
+    title: str, journal: str, target_title: str, compiled: bool,
+) -> None:
+    archive = _compound_target_archive()
+    source = "https://api.sejm.gov.pl/eli/acts/DU/2020/100"
+    target = "https://api.sejm.gov.pl/eli/acts/DU/2019/1"
+    archive.payloads[source] = _metadata("DU/2020/100", target_id="DU/2019/1")
+    archive.payloads[target] = _metadata("DU/2019/1", title=f"Ustawa z dnia 1 stycznia 2019 r. {target_title}")
+    cited_name = f"ustawy z dnia 1 stycznia 2019 r. {title}"
+    clause = f"W art. 2 {cited_name}{journal} otrzymuje brzmienie: „ 2. Zmieniona. ”"
+    archive.payloads[source + "/text.html"] = (
+        f"<div id='arti_1'><div id='arti_1-pass_1'>{clause}</div>"
+        "<div id='arti_1-pass_2'>Treść.</div></div>"
+    ).encode()
+    result = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2020/100", target_work_id="DU/2019/1", strict=True,
+    )
+    assert result.operation_count == result.replay_applied_count == int(compiled)
+    assert result.extraction is not None
+    if not compiled:
+        assert result.compilation is None
+        assert any(
+            issue.rule_id == "POLAND.EXTRACTION.UNIT_TARGET_SCOPE_UNRESOLVED"
+            and issue.blocking and issue.snippet == clause
+            for issue in result.residuals
+        )
+        return
+
+    assert result.compilation is not None
+    step, = result.compilation.replay.steps
+    assert step.operation.raw_text == clause
+    assert str(step.operation.target) == "section:2"
+    assert "2. Zmieniona." in result.compilation.replay.state.children[0].text
+    source_clause, = result.extraction.clauses
+    cite_span = source_clause.quoted_act_span
+    assert cite_span is not None
+    assert source_clause.text[cite_span.start:cite_span.end].strip() == cited_name
+
+
+def test_quoted_act_words_are_separate_from_the_governed_text_edit() -> None:
+    archive = _compound_target_archive()
+    source = "https://api.sejm.gov.pl/eli/acts/DU/2020/100"
+    target = "https://api.sejm.gov.pl/eli/acts/DU/2019/1"
+    archive.payloads[source] = _metadata("DU/2020/100", target_id="DU/2019/1")
+    archive.payloads[target] = _metadata("DU/2019/1", title='Ustawa z dnia 1 stycznia 2019 r. o "drogach"')
+    clause = (
+        "W art. 2 ustawy z dnia 1 stycznia 2019 r. o „drogach” "
+        "wyrazy „Existing” zastępuje się wyrazami „Nowe”."
+    )
+    archive.payloads[source + "/text.html"] = (
+        f"<div id='arti_1'><div id='arti_1-pass_1'>{clause}</div><div id='arti_1-pass_2'>Treść.</div></div>"
+    ).encode()
+    result = compile_poland_archive_pilot(
+        archive, source_work_id="DU/2020/100", target_work_id="DU/2019/1", strict=True,
+    )
+    assert result.operation_count == result.replay_applied_count == 1
+    assert result.compilation is not None
+    step, = result.compilation.replay.steps
+    assert step.operation.raw_text == clause
+    assert result.compilation.replay.state.children[0].text == "Art. 2. Nowe."
+
+
+@pytest.mark.parametrize(
     "operand",
     [
         "Art. 2 ustawy z dnia 2 lutego 2018 r. o trzecim celu",

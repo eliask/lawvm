@@ -28,6 +28,7 @@ from lawvm.poland.amendment_parser import (
     poland_amendment_marker_start,
     parse_poland_amendment_clause,
     parse_poland_declared_scope,
+    poland_source_quotations,
 )
 from lawvm.poland.amendatory import PLLoweringContext
 from lawvm.poland.eli_api import (
@@ -123,10 +124,18 @@ _DIRECT_NAMED_PROVISION_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="pl.archive_pilot.direct_named_provision",
 )
-_ACT_TITLE_END_RE = compile_classifier_regex(
-    r"(?:^| )(?:w|we|po|do) (?:art|artykule|§|ust|ustępie|pkt|punkcie|lit)(?: |\Z)"
-    r"|(?:^| )(?:wyraz|wyrazy|wyrażenie|określenie|słowo|słowa|zwrot|zdanie|tekst)\Z",
-    classifier_id="pl.archive_pilot.act_title_end",
+_ACT_TITLE_SCOPE_RE = compile_classifier_regex(
+    r"\b(?:w|we|po|do) (?:(?:art\.?|artykule|§|ust\.?|ustępie|pkt\.?|punkcie)"
+    r" ?[0-9]{1,4}[a-z]?|lit\.? [a-z])(?!\w)",
+    re.IGNORECASE, classifier_id="pl.archive_pilot.act_title_scope",
+)
+_ACT_TITLE_TEXT_OPERAND_RE = compile_classifier_regex(
+    r"\b(?:po )?(?:wyraz(?:y|ie|ach)?|wyrażenie|określenie|słowo|słowa|zwrot|zdanie|tekst)[: ]{0,4}\Z",
+    re.IGNORECASE, classifier_id="pl.archive_pilot.act_title_text_operand",
+)
+_OPERATIVE_TEXT_EDIT_RE = compile_classifier_regex(
+    r"(?:zast[eę]puje|skre[sś]la|wstawia|dodaje) si[eę]\b",
+    re.IGNORECASE, classifier_id="pl.archive_pilot.operative_text_edit",
 )
 _INTRODUCES_CHANGES_RE = compile_classifier_regex(
     r"wprowadza\s+si[eę]", re.IGNORECASE,
@@ -166,6 +175,15 @@ class _PLOriginalJournal:
             and metadata.act_id.position == self.position
             and (self.issue is None or metadata.volume == self.issue)
         )
+
+
+@dataclass(frozen=True, slots=True)
+class _PLGoverningCitation:
+    target_ids: frozenset[str] = frozenset()
+    quoted_act_span: PLSourceSpan | None = None
+
+
+_UNRESOLVED_GOVERNING_CITATION = _PLGoverningCitation()
 
 
 @dataclass(frozen=True, slots=True)
@@ -485,27 +503,28 @@ def _act_prefix_agrees(printed: str, archived: str, *, inflected_statute: bool) 
 
 def _governing_citations(
     text: str, targets: dict[str, PolandActMetadata],
-) -> set[str] | None:
+) -> _PLGoverningCitation | None:
     """Bind the printed date, complete title and original journal in one operand.
 
-    None denotes a leaf with no act citation of its own. An empty result
-    denotes an explicit citation that did not establish one related act.
+    None denotes a leaf with no act citation of its own. An empty target set
+    denotes an explicit citation that did not establish any related act.
     """
-    prefix = text[:poland_amendment_marker_start(text)]
-    introduces_changes = _INTRODUCES_CHANGES_RE.search(prefix)
-    if introduces_changes is not None:
-        prefix = prefix[:introduces_changes.start()]
-    quote_openers = [prefix.find(opener) for opener in ("„", '"', "«") if opener in prefix]
-    if quote_openers:
-        prefix = prefix[:min(quote_openers)]
-    prefix = _normalise_text(prefix)
+    raw = _normalise_text(text)
+    frame, quotations = poland_source_quotations(raw)
+    verb = poland_amendment_marker_start(frame)
+    introduces_changes = _INTRODUCES_CHANGES_RE.search(frame, 0, verb if verb is not None else len(frame))
+    boundary = introduces_changes.start() if introduces_changes is not None else verb
+    prefix = frame[:boundary]
+    quotes = tuple(quote for quote in quotations if quote.end <= len(prefix))
     introductions = (
         match for pattern in (_DIRECT_NAMED_PROVISION_RE, _OPERATIVE_TARGET_INTRO_RE)
         if (match := pattern.search(prefix)) is not None
     )
     intro = min(introductions, key=lambda match: match.start(), default=None)
     if intro is None:
-        return set() if _NAMED_ACT_DATE_RE.search(prefix) and _OPERATIVE_ACT_NAME_RE.search(prefix) else None
+        if _NAMED_ACT_DATE_RE.search(prefix) and _OPERATIVE_ACT_NAME_RE.search(prefix):
+            return _UNRESOLVED_GOVERNING_CITATION
+        return None
 
     publication = _PUBLICATION_MARKER_RE.search(prefix, intro.end())
     operand_end = len(prefix)
@@ -514,37 +533,55 @@ def _governing_citations(
         operand_end = prefix.rfind("(", intro.end(), publication.start())
         publication_end = prefix.find(")", publication.end())
         if operand_end < 0 or publication_end < 0 or prefix[operand_end + 1:publication.start()].strip():
-            return set()
+            return _UNRESOLVED_GOVERNING_CITATION
         after_journal = prefix[publication_end + 1:]
         if _OPERATIVE_ACT_NAME_RE.search(after_journal) or _PUBLICATION_MARKER_RE.search(after_journal):
-            return set()
-    name = prefix[intro.start():operand_end]
-    named_act = _OPERATIVE_ACT_NAME_RE.search(name)
-    named_date = _NAMED_ACT_DATE_RE.search(name, named_act.end() if named_act is not None else 0)
-    if named_act is not None and intro.start() + named_act.start() > intro.end():
-        if prefix[intro.end():intro.start() + named_act.start()].strip():
-            return set()
-    title = qualifier = ""
-    title_end = None
-    if named_date is not None or named_act is not None:
-        subject = named_date if named_date is not None else named_act
-        assert subject is not None
-        tail = _normalise_title_for_match(name[subject.end():])
-        title_end = _ACT_TITLE_END_RE.search(tail) if publication is None else None
-        title = tail[:title_end.start()].rstrip() if title_end is not None else tail
-        if named_date is not None and named_act is not None:
-            qualifier = _normalise_title_for_match(name[named_act.end():named_date.start()])
+            return _UNRESOLVED_GOVERNING_CITATION
+    named_act = _OPERATIVE_ACT_NAME_RE.search(prefix, intro.start(), operand_end)
+    named_date = _NAMED_ACT_DATE_RE.search(prefix, named_act.end() if named_act is not None else intro.start(), operand_end)
+    if named_act is not None and named_act.start() > intro.end() and raw[intro.end():named_act.start()].strip():
+        return _UNRESOLVED_GOVERNING_CITATION
+
+    subject = named_date or named_act
+    subject_end = subject.end() if subject is not None else intro.end()
+    title_end = operand_end
+    if publication is None:
+        if verb is not None and _OPERATIVE_TEXT_EDIT_RE.match(frame, verb):
+            cue_ends = (quote.start for quote in reversed(quotes)) if quotes else (len(prefix),)
+            for cue_end in cue_ends:
+                cue = _ACT_TITLE_TEXT_OPERAND_RE.search(prefix[subject_end:cue_end].rstrip())
+                if cue is not None:
+                    title_end = subject_end + cue.start()
+                    break
+        scope = _ACT_TITLE_SCOPE_RE.search(prefix, subject_end, title_end)
+        if scope is not None and not any(scope.end() <= quote.start < title_end for quote in quotes):
+            title_end = scope.start()
+    title = _normalise_title_for_match(raw[subject_end:title_end]) if subject is not None else ""
+    qualifier = (
+        _normalise_title_for_match(raw[named_act.end():named_date.start()])
+        if named_date is not None and named_act is not None else ""
+    )
+    quoted_act_span = None
+    if any(delimiter in prefix[intro.end():title_end] for delimiter in ('"', '„', '”', '«', '»')):
+        return _UNRESOLVED_GOVERNING_CITATION
+    title_quote = next((quote for quote in quotes if intro.end() <= quote.start < title_end), None)
+    if title_quote is not None:
+        if named_act is None:
+            if not raw[intro.end():title_quote.start].strip(" ,:."):
+                return _UNRESOLVED_GOVERNING_CITATION
+        else:
+            quoted_act_span = PLSourceSpan(named_act.start(), title_end)
 
     journal = None
     if publication is not None:
-        if named_act is None and name.strip() != intro.group().strip():
-            return set()
+        if named_act is None and raw[intro.start():operand_end].strip() != intro.group().strip():
+            return _UNRESOLVED_GOVERNING_CITATION
         journal = _read_original_journal(prefix[publication.end():publication_end], named_date=named_date)
         if journal is None:
-            return set()
+            return _UNRESOLVED_GOVERNING_CITATION
     elif not title:
-        if named_date is not None or (quote_openers and named_act is not None and title_end is None):
-            return set()
+        if named_date is not None or quoted_act_span is not None:
+            return _UNRESOLVED_GOVERNING_CITATION
         return None
 
     candidates: set[str] = set()
@@ -583,7 +620,7 @@ def _governing_citations(
             if title != target_title:
                 continue
         candidates.add(target_work_id)
-    return candidates
+    return _PLGoverningCitation(frozenset(candidates), quoted_act_span)
 
 
 def _relation_targets(metadata: PolandActMetadata) -> tuple[str, ...]:
@@ -804,11 +841,11 @@ def _leaf_related_targets(
     document: PLStructureDocument,
     targets: dict[str, PolandActMetadata],
     eligible_leaves: set[str],
-) -> dict[str, set[str] | None]:
+) -> dict[str, _PLGoverningCitation | None]:
     """Bind each leaf to its governing citation or its structural parent's chapeau."""
-    by_leaf: dict[str, set[str] | None] = {}
+    by_leaf: dict[str, _PLGoverningCitation | None] = {}
 
-    def visit(node: PLStructureNode, inherited: set[str] | None) -> None:
+    def visit(node: PLStructureNode, inherited: _PLGoverningCitation | None) -> None:
         if not node.children:
             if node.element_id in eligible_leaves:
                 local = _governing_citations(node.html_text, targets)
@@ -821,7 +858,7 @@ def _leaf_related_targets(
             if found:
                 citation = _governing_citations(prefix, targets)
                 if citation is not None:
-                    local = citation
+                    local = _PLGoverningCitation(citation.target_ids)
         for child in node.children:
             visit(child, local)
 
@@ -1077,6 +1114,7 @@ def _build_extraction_report(
     pdf_correspondence_status: str = "",
     official_pdf_residuals: tuple[PLArchivePilotResidual, ...] = (),
     selected_element_ids: tuple[str, ...],
+    quoted_act_spans: dict[str, PLSourceSpan],
     article_target_map: tuple[tuple[str, str], ...],
     scope_residuals: tuple[PLArchivePilotResidual, ...],
     units: tuple[PLAmendmentExtractionUnit, ...],
@@ -1093,6 +1131,7 @@ def _build_extraction_report(
             scope=unit.scope,
             source_heading=unit.source_heading,
             quoted_paragraph_spans=unit.quoted_paragraph_spans,
+            quoted_act_span=quoted_act_spans.get(unit.element_id),
         )
         for unit in units
         if (
@@ -1267,16 +1306,19 @@ def extract_poland_amendment_clauses_from_archive(
     by_leaf = _leaf_related_targets(
         document, target_detail_by_id, {unit.element_id for unit in candidate_units},
     )
-    single_related = set(relation_targets) if len(relation_targets) == 1 else set()
+    single_related = frozenset(relation_targets) if len(relation_targets) == 1 else frozenset()
+    quoted_act_spans: dict[str, PLSourceSpan] = {}
     for unit in candidate_units:
         cited = by_leaf[unit.element_id]
-        possible = single_related if cited is None else cited
+        possible = single_related if cited is None else cited.target_ids
         if len(possible) == 1:
             owner = next(iter(possible))
             if len(relation_targets) > 1:
                 article_target_pairs.add((unit.article_label, owner))
             if owner == target_work_id:
                 selected_element_ids.add(unit.element_id)
+                if cited is not None and cited.quoted_act_span is not None:
+                    quoted_act_spans[unit.element_id] = cited.quoted_act_span
         elif relation_targets and (not possible or target_work_id in possible):
             scope_residuals.append(
                 PLArchivePilotResidual(
@@ -1310,6 +1352,7 @@ def extract_poland_amendment_clauses_from_archive(
         pdf_correspondence_status=official_pdf.correspondence_status,
         official_pdf_residuals=official_pdf.residuals,
         selected_element_ids=tuple(sorted(selected_element_ids)),
+        quoted_act_spans=quoted_act_spans,
         article_target_map=tuple(sorted(article_target_pairs)),
         scope_residuals=tuple(scope_residuals),
         units=extraction_units,

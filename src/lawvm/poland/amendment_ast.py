@@ -640,6 +640,8 @@ class PLSourceClause:
     source_heading: PLTargetRef | None = None
     # Independently marked members inside one quotation, relative to `text`.
     quoted_paragraph_spans: tuple[PLSourceSpan, ...] = ()
+    # The admitted act name is source evidence separate from the action operands.
+    quoted_act_span: PLSourceSpan | None = None
 
     def __post_init__(self) -> None:
         if not self.source_work_id.strip():
@@ -650,9 +652,13 @@ class PLSourceClause:
             self.source_heading, PLTargetRef
         ):
             raise TypeError("PLSourceClause.source_heading must be PLTargetRef or None")
+        if self.quoted_act_span is not None and (
+            self.quoted_act_span.unit != "char" or self.quoted_act_span.end > len(self.text)
+        ):
+            raise ValueError("PLSourceClause quoted act span must lie in its source text")
 
     def to_jsonable(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "source_work_id": self.source_work_id,
             "target_work_id": self.target_work_id,
             "text": self.text,
@@ -665,6 +671,9 @@ class PLSourceClause:
                 else None
             ),
         }
+        if self.quoted_act_span is not None:
+            payload["quoted_act_span"] = self.quoted_act_span.to_jsonable()
+        return payload
 
 
 @dataclass(frozen=True, slots=True)

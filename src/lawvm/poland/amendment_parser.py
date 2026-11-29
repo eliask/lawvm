@@ -100,6 +100,8 @@ _QUOTED_RE = compile_classifier_regex(
     r"„(?P<polish>[^”]{1,400})”|\"(?P<ascii>[^\"]{1,400})\"",
     classifier_id="pl.amendment_parser.quoted_payload",
 )
+_SOURCE_QUOTE_RE = compile_classifier_regex(r'[„"«]', classifier_id="pl.amendment_parser.source_quote")
+_SOURCE_QUOTE_END = {"„": "”", '"': '"', "«": "»"}
 _REPLACE_WORDS_RE = compile_classifier_regex(
     # ``wstawia się ... słowa`` is the same exact-text replacement family as
     # ``zastępuje się wyrazy``; the typed quoted-payload branch still admits
@@ -765,6 +767,40 @@ def _quoted_payloads(text: str) -> tuple[PLTextPayload, ...]:
     return tuple(payloads)
 
 
+def _source_quote_end(text: str, start: int) -> int | None:
+    opening = text[start]
+    closing = _SOURCE_QUOTE_END[opening]
+    depth = 1
+    for index in range(start + 1, len(text)):
+        character = text[index]
+        if character == closing:
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        elif character == opening:
+            depth += 1
+    return None
+
+
+def poland_source_quotations(text: str) -> tuple[str, tuple[PLSourceSpan, ...]]:
+    """Retain quotation boundaries while masking their words for source syntax."""
+    chunks: list[str] = []
+    quotes: list[PLSourceSpan] = []
+    cursor = 0
+    while (opening := _SOURCE_QUOTE_RE.search(text, cursor)) is not None:
+        start = opening.start()
+        end = _source_quote_end(text, start)
+        chunks.append(text[cursor:start])
+        if end is None:
+            chunks.append(text[start] + " " * (len(text) - start - 1))
+            return "".join(chunks), tuple(quotes)
+        chunks.append(" " * (end - start))
+        quotes.append(PLSourceSpan(start, end))
+        cursor = end
+    chunks.append(text[cursor:])
+    return "".join(chunks), tuple(quotes)
+
+
 def _outer_polish_quoted_payload(
     text: str,
     *,
@@ -783,21 +819,11 @@ def _outer_polish_quoted_payload(
     opening = text.find("„", start)
     if opening < 0:
         return None
-    depth = 0
-    for index in range(opening, len(text)):
-        character = text[index]
-        if character == "„":
-            depth += 1
-        elif character == "”":
-            depth -= 1
-            if depth == 0:
-                payload = text[opening + 1 : index]
-                if not payload.strip():
-                    return None
-                return payload, PLSourceSpan(opening, index + 1)
-            if depth < 0:
-                return None
-    return None
+    end = _source_quote_end(text, opening)
+    if end is None:
+        return None
+    payload = text[opening + 1 : end - 1]
+    return (payload, PLSourceSpan(opening, end)) if payload.strip() else None
 
 
 def _plain_delete_words_list(text: str, marker_end: int) -> tuple[PLTextPayload, ...] | None:
@@ -4703,8 +4729,12 @@ def parse_poland_amendment_program(
             raise PLAmendmentParseError(
                 "program source_work_id does not match a clause source_work_id"
             )
+        operand = clause.quoted_act_span
+        parser_text = clause.text if operand is None else (
+            clause.text[:operand.start] + " " * (operand.end - operand.start) + clause.text[operand.end:]
+        )
         result = parse_poland_amendment_clause(
-            clause.text,
+            parser_text,
             source_work_id=source_work_id,
             target_work_id=target_work_id,
             source_span=clause.span,
@@ -4714,9 +4744,13 @@ def parse_poland_amendment_program(
             quoted_paragraph_spans=clause.quoted_paragraph_spans,
         )
         if result.instruction is not None:
-            changes.append(result.instruction)
+            changes.append(result.instruction if operand is None else replace(result.instruction, source_text=clause.text))
         elif result.residual is not None:
-            residuals.append(result.residual)
+            residual = result.residual
+            if operand is not None:
+                reason = residual.reason.removesuffix(f"; source={result.source_text[:400]!r}")
+                residual = replace(residual, source_text=clause.text, reason=f"{reason}; source={clause.text[:400]!r}")
+            residuals.append(residual)
         else:
             raise AssertionError("parser result lost its typed carrier")
         if clause.span is not None:
