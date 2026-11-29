@@ -927,6 +927,26 @@ def has_only_leaf_stable_scope_renumbers(
     return True
 
 
+def interacting_migration_dates(
+    events: tuple[MigrationEvent, ...], *, as_of: str = ""
+) -> frozenset[str]:
+    """Find waves with independently addressed enclosing and specific moves."""
+    scopes = {
+        (event.effective, event.from_address)
+        for event in events if not as_of or not event.effective or event.effective <= as_of
+    }
+    dates: set[str] = set()
+    for event in events:
+        for address in (event.from_address, event.to_address):
+            ancestor = address.parent()
+            while ancestor is not None:
+                if (event.effective, ancestor) in scopes:
+                    dates.add(event.effective)
+                    break
+                ancestor = ancestor.parent()
+    return frozenset(dates)
+
+
 def choose_materialization_lineage_decision(
     *,
     raw_timelines: dict[LegalAddress, ProvisionTimeline],
@@ -952,6 +972,17 @@ def choose_materialization_lineage_decision(
 
     Callers may still own the predicate classification itself.
     """
+    if interacting_migration_dates(migration_events):
+        # Moving the rows first loses the pre-wave source and destination
+        # occupancy needed by the dated materializer.
+        return MaterializationLineageDecision(
+            timelines=raw_timelines,
+            timeline_source="raw",
+            lineage_plan=MaterializationLineagePlan(
+                mode="raw_with_migrations", migration_events=migration_events,
+            ),
+            reason=destination_occupancy_reason,
+        )
     if native_rebirth_after_renumber:
         return MaterializationLineageDecision(
             timelines=rekeyed_timelines,
