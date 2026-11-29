@@ -90,8 +90,7 @@ def _normalize_kumottu(t: str) -> str:
 
     Repeal placeholders (which carry no editorial "on kumottu" text) then
     compare correctly against oracle sections that do carry the attribution
-    (e.g. "1 § on kumottu A:lla 18.2.2000/172."), and a former-wording block
-    ("Aiempi sanamuoto kuuluu: ...") is not scored as current text.
+    (e.g. "1 § on kumottu A:lla 18.2.2000/172.").
     """
     return normalize_finlex_oracle_comparison_text(t, strip_editorial=True)
 

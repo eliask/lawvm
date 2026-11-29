@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 from lxml import etree
 
 from lawvm.core.ir import IRNode
@@ -141,3 +143,22 @@ def test_diff_sync_compares_materialized_pit_ir(monkeypatch, capsys) -> None:
     )
 
     assert captured["replay_ir"] is materialized_ir
+
+
+@pytest.mark.parametrize(
+    ("text", "scored"),
+    [
+        # The scored key is unchanged from the former diff-only normalizer;
+        # former wording after the banner stays in the key.
+        ("Uusi teksti (1.2.2020/55) Aiempi sanamuoto kuuluu: Vanha teksti.", "uusitekstivanhateksti"),
+        ("1 § on kumottu A:lla 18.2.2000/172.", ""),
+        ("Teksti. 3 momentti on kumottu L:lla 1.1.2020/5. Muu teksti.", "tekstimuuteksti"),
+        ("Maksu on 10 euroa ........ 20 euroa.", "maksuon10euroa20euroa"),
+        ("12 a § oli väliaikaisesti voimassa 1.1.2012–31.12.2012.", ""),
+    ],
+)
+def test_diff_scores_oracle_text_with_the_bench_normalizer(text: str, scored: str) -> None:
+    from lawvm.tools import bench, diff
+
+    assert diff._clean(text) == scored
+    assert diff._clean(text) == bench._clean(text)
