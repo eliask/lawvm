@@ -3738,6 +3738,48 @@ def _extract_old_format_commencement_effects(
         text = re.sub(r"<[^>]+>", " ", text)
         return re.sub(r"\s+", " ", text).strip()
 
+    def _structured_commencement_sources(para: XmlElement) -> list[str]:
+        """Read commencement exceptions in publisher blocks and explicit continuations."""
+        blocks = [para.text or ""]
+        for element in para:
+            role = element.tag.rsplit("}", 1)[-1]
+            if role == "loige":
+                blocks.append(element.text or "")
+                for child in element:
+                    if child.tag.rsplit("}", 1)[-1] not in {"loigeNr", "kuvatavNr", "muutmismarge"}:
+                        blocks.append(" ".join(child.itertext()))
+                    blocks.append(child.tail or "")
+            elif role not in {"paragrahvNr", "kuvatavNr", "paragrahvPealkiri", "muutmismarge"}:
+                blocks.append(" ".join(element.itertext()))
+            blocks.append(element.tail or "")
+        selected: list[str] = []
+        previous = ""
+        for raw_block in blocks:
+            block = _plain_html_text(raw_block)
+            if not block:
+                continue
+            # An unfinished prose block, or an explicit continuation, may
+            # straddle markup. A completed clause cannot acquire an exception
+            # from independent prose, editorial metadata or a later annex.
+            folded = block.casefold().lstrip(",; ")
+            if previous and (
+                not previous.endswith((".", "!", "?"))
+                or folded.startswith("välja arvatud")
+            ):
+                if _EE_ACT_COMMENCEMENT_CUE_RE.search(previous):
+                    combined = f"{previous} {block}"
+                    if "välja arvatud" in combined.casefold():
+                        selected.append(combined)
+                        previous = block
+                        continue
+            for projection in (block, _strip_ee_quoted_payload_spans(block)):
+                cue = _EE_ACT_COMMENCEMENT_CUE_RE.search(projection)
+                if cue is not None and "välja arvatud" in projection[cue.end():].casefold():
+                    selected.append(block)
+                    break
+            previous = block
+        return selected
+
     def _record_inline_commencement_group(sentence: str) -> str:
         nonlocal inline_clause
         if inline := _EE_INLINE_COMMENCEMENT_EXCEPTION_START_RE.search(sentence):
@@ -3835,6 +3877,7 @@ def _extract_old_format_commencement_effects(
         for para in body if para.tag.rsplit("}", 1)[-1] == "paragrahv"
     }
     inline_source = ""
+    structured_sources: list[str] = []
     for para in root.iter():
         if para.tag.rsplit("}", 1)[-1] != "paragrahv":
             continue
@@ -3856,6 +3899,7 @@ def _extract_old_format_commencement_effects(
                 content.append(child)
             body.append(child.tail or "")
         published_groups.append(_plain_html_text(" ".join(body)))
+        structured_sources.extend(_structured_commencement_sources(para))
         # The closed grant is witnessed in ordinary prose directly inside a
         # published commencement section. A wrapped or quoted subtree does
         # not establish the same source role by having identical text.
@@ -3893,23 +3937,20 @@ def _extract_old_format_commencement_effects(
         if html_texts:
             legacy_groups.append(" ".join(html_texts))
 
-    structured_exception = enabling_exception = False
-    for group in (*published_groups, *legacy_groups):
-        cue = _EE_ACT_COMMENCEMENT_CUE_RE.search(group)
-        if cue is None:
-            continue
-        exceptions = group[cue.end():].casefold().split("välja arvatud")[1:]
-        if structured:
-            structured_exception |= bool(exceptions)
-        else:
-            enabling_exception |= any(_EE_COMMENCEMENT_ENABLING_EXCEPTION_RE.search(tail) for tail in exceptions)
-    if structured_exception or enabling_exception:
+    enabling_exception = False
+    if not structured:
+        for group in (*published_groups, *legacy_groups):
+            cue = _EE_ACT_COMMENCEMENT_CUE_RE.search(group)
+            if cue is not None:
+                exceptions = group[cue.end():].casefold().split("välja arvatud")[1:]
+                enabling_exception |= any(_EE_COMMENCEMENT_ENABLING_EXCEPTION_RE.search(tail) for tail in exceptions)
+    if structured_sources or enabling_exception:
         # Only the entire authored group can bind the exception. The legacy
         # projection detects candidates but may have deleted scope or conditions.
-        if structured_exception and len(published_groups) == 1 and inline_source:
+        if structured_sources and len(published_groups) == 1 and inline_source:
             whole_act_effective = _record_inline_commencement_group(inline_source)
         if not whole_act_effective:
-            unqualified_clause = " ".join(published_groups or legacy_groups)
+            unqualified_clause = " ".join(structured_sources or published_groups or legacy_groups)
     else:
         for group in legacy_groups:
             clauses = re.findall(

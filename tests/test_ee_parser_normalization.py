@@ -395,6 +395,10 @@ def test_published_inline_commencement_exception_dates_its_own_amendment_item() 
         ),
         (original.replace(old_boundary, b"25. jaanuaril; "), "25. jaanuaril;"),
         (original.replace(old_boundary, b"25. jaanuaril, kuid "), "kuid välja arvatud"),
+        (
+            original.replace(old_boundary, b"25. jaanuaril,</tavatekst></sisuTekst><sisuTekst><tavatekst>"),
+            "25. jaanuaril, välja arvatud",
+        ),
         (original.replace(old_subject, "üksnes § 1 punkt 3, mis".encode()), "üksnes"),
         (original.replace(old_subject, "§ 1 lõike 3 punkt 3, mis".encode()), "§ 1 lõike 3 punkt 3"),
         *(
@@ -411,6 +415,20 @@ def test_published_inline_commencement_exception_dates_its_own_amendment_item() 
             and restriction in _payload(op).text
             for op in conditional
         )
+
+
+@pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
+def test_commencement_exception_cannot_be_borrowed_from_an_adjacent_annex_or_subsection() -> None:
+    from contextlib import closing
+
+    with closing(open_rt_archive(readonly=True)) as archive:
+        for source_id, action, address in (
+            ("101062013027", StructuralAction.REPLACE, (("section", "148"), ("subsection", "1"))),
+            ("118082020001", StructuralAction.REPEAL, ()),
+        ):
+            ops = parse_ee_amendment_ops(fetch_rt_xml(source_id, archive), f"ee/{source_id}")
+            assert any(op.action is action and op.target.path == address for op in ops)
+            assert all(op.witness_rule_id != "ee_old_format_commencement_group_unresolved" for op in ops)
 
 
 @pytest.mark.skipif(not _DEFAULT_RT_DB.exists(), reason="Riigi Teataja Farchive absent")
