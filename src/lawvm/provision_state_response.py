@@ -23,6 +23,7 @@ from lawvm.core.ir import (
     LegalAddress,
     ProvisionTimeline,
     ProvisionVersion,
+    ProvisionWriteOrigin,
 )
 from lawvm.core.ir_helpers import irnode_content_hash, irnode_to_text
 from lawvm.core.phase_result import Finding
@@ -72,7 +73,7 @@ from lawvm.roman import arabic_to_roman
 from lawvm.timeline_integrity import (
     TimelineBreak,
     break_governs_as_of,
-    break_matches_section,
+    break_matches_address,
     sorted_breaks,
 )
 
@@ -389,6 +390,7 @@ def build_provision_state_response(
     relevant_breaks = _relevant_timeline_breaks(
         timeline_breaks,
         address=resolution.address,
+        candidates=resolution.candidates,
         requested=provision,
         as_of=as_of,
     )
@@ -861,52 +863,30 @@ def _relevant_timeline_breaks(
     timeline_breaks: tuple[TimelineBreak, ...],
     *,
     address: LegalAddress | None,
+    candidates: tuple[LegalAddress, ...],
     requested: str,
     as_of: str,
 ) -> tuple[TimelineBreak, ...]:
     """Statute-scoped breaks always apply; address-scoped only on target match."""
     if not timeline_breaks:
         return ()
-    section_label, chapter_label = _query_section_labels(address, requested)
+    if address is not None:
+        candidates = (address,)
+    unresolved_suffix = not candidates
+    if unresolved_suffix:
+        requested_address = _parse_addr(requested)
+        if requested_address is not None:
+            candidates = (requested_address,)
     relevant = []
     for item in timeline_breaks:
         if item.scope == "statute":
             relevant.append(item)
-        elif item.scope == "window":
-            # A window break is a localized claim about a single bounded
-            # interval, not a permanent defect: outside the window the timeline
-            # IS materialized correctly, so surfacing a non-governing window
-            # marker would be a false positive. Unlike statute/address breaks
-            # (whose warning marker stays visible for non-governing as_of), a
-            # window break drops out entirely outside its window — keeping
-            # outside-window responses byte-identical to the no-break baseline.
-            if break_matches_section(
-                item, section_label=section_label, chapter_label=chapter_label
-            ) and break_governs_as_of(item, as_of):
-                relevant.append(item)
-        elif break_matches_section(
-            item, section_label=section_label, chapter_label=chapter_label
+        elif (item.scope != "window" or break_governs_as_of(item, as_of)) and any(
+            break_matches_address(item, candidate, unresolved_suffix=unresolved_suffix)
+            for candidate in candidates
         ):
             relevant.append(item)
     return sorted_breaks(relevant)
-
-
-def _query_section_labels(
-    address: LegalAddress | None,
-    requested: str,
-) -> tuple[str, str]:
-    """Extract (section_label, chapter_label) from the resolved or requested address."""
-    target = address if address is not None else _parse_addr(requested)
-    if target is None:
-        return "", ""
-    section_label = ""
-    chapter_label = ""
-    for kind, label in target.path:
-        if kind == "section":
-            section_label = label
-        elif kind == "chapter":
-            chapter_label = label
-    return section_label, chapter_label
 
 
 def _timeline_integrity_payloads(
@@ -939,13 +919,28 @@ def _relevant_temporal_schedule_deltas(
     *,
     address: LegalAddress,
     as_of: str,
+    version: ProvisionVersion | None,
 ) -> tuple[TemporalScheduleDelta, ...]:
+    if (
+        not deltas or version is None or version.source is None or version.content is None
+        or type(version.replay_origin) is not ProvisionWriteOrigin
+    ):
+        return ()
+    origin = version.replay_origin
+    content_hash = irnode_content_hash(version.content)
     relevant = []
     for delta in deltas:
         interval = delta.interval
-        if interval.target_address != address:
-            continue
-        if interval.effective <= as_of and (not interval.expires or as_of < interval.expires):
+        if (
+            interval.target_address == address == origin.landed_target
+            and interval.op_id == origin.op_id
+            and interval.fold_sequence == version.operation_sequence
+            and interval.source_work_id == version.source.statute_id
+            and interval.effective == version.effective <= as_of < interval.expires == version.expires
+            and interval.enacted == version.enacted
+            and interval.variant_kind == version.variant_kind
+            and interval.payload_hash == content_hash
+        ):
             relevant.append(delta)
     return tuple(relevant)
 
@@ -2083,6 +2078,7 @@ def _selected_response(
             temporal_schedule_deltas,
             address=address,
             as_of=query["as_of"],
+            version=payload_version if status == "selected" else None,
         )
     )
     if temporal_schedule is not None:

@@ -19,13 +19,24 @@ from lawvm.core.ir import (
     IRNode,
     LegalAddress,
     LegalOperation,
-    OperationSource,
     ProvisionTimeline,
     ProvisionVersion,
-    ScopePredicate,
+    ProvisionWriteOrigin,
 )
 from lawvm.core.ir_helpers import irnode_content_hash
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.temporal import _validate_optional_iso_date, _validate_required_iso_date
+from lawvm.core.timeline_temporal_events import TemporalOperationSelectorKey
+
+type OccupancyObservationKey = tuple[LegalAddress, TemporalOperationSelectorKey]
+
+
+def occupancy_observation_key(
+    address: LegalAddress | None, source: str, op_id: object,
+) -> OccupancyObservationKey | None:
+    if address is None or not source or type(op_id) is not str or not op_id or op_id != op_id.strip():
+        return None
+    return address, TemporalOperationSelectorKey(source_statute=source, operation_id=op_id)
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TemporalWriteInterval:
@@ -105,7 +116,7 @@ class TemporalWindowPayload:
 
     interval: TemporalWriteInterval
     payload: IRNode
-    applicability: tuple[ScopePredicate, ...]
+    operation: LegalOperation
 
 
 @runtime_checkable
@@ -117,7 +128,17 @@ class _TimelineBreakLike(Protocol):
     @property
     def scope(self) -> str: ...
     @property
-    def target_section(self) -> str: ...
+    def target_address(self) -> LegalAddress | None: ...
+    @property
+    def op_id(self) -> str: ...
+    @property
+    def observed_action(self) -> str: ...
+    @property
+    def occupant_address(self) -> LegalAddress | None: ...
+    @property
+    def occupant_op_id(self) -> str: ...
+    @property
+    def reconciles_occupancy(self) -> bool: ...
     @property
     def reason(self) -> str: ...
     @property
@@ -132,7 +153,7 @@ class _TimelineBreakLike(Protocol):
     def rule_id(self) -> str: ...
 
 
-def _is_timeline_break_like(item) -> TypeIs[_TimelineBreakLike]:
+def _is_timeline_break_like(item: object) -> TypeIs[_TimelineBreakLike]:
     return isinstance(item, _TimelineBreakLike)
 
 
@@ -150,67 +171,118 @@ def materialize_temporal_write_windows(
     """
 
     op_list = tuple(ops)
-    next_timelines: dict[LegalAddress, ProvisionTimeline] = dict(timelines)
+    breaks = tuple(dict.fromkeys(timeline_breaks))
+    windows_by_address: dict[LegalAddress, list[_TimelineBreakLike]] = {}
+    violations: dict[OccupancyObservationKey, list[_TimelineBreakLike]] = {}
+    for item in breaks:
+        if not _is_timeline_break_like(item):
+            continue
+        if item.scope == "window" and item.target_address is not None:
+            windows_by_address.setdefault(item.target_address, []).append(item)
+        if item.diagnostic_code == "APPLY.OCCUPANCY_POLICY_VIOLATION":
+            key = occupancy_observation_key(item.target_address, item.amendment_id, item.op_id)
+            if key is not None:
+                violations.setdefault(key, []).append(item)
+
+    next_timelines = dict(timelines)
     deltas: list[TemporalScheduleDelta] = []
-    unresolved: list[JsonValue] = []
-    for item in timeline_breaks:
-        if not _is_timeline_break_like(item) or str(item.scope or "") != "window":
+    unresolved: list[_TimelineBreakLike] = []
+    settled: set[OccupancyObservationKey] = set()
+    for item in breaks:
+        if not _is_timeline_break_like(item) or item.scope != "window":
             unresolved.append(item)
             continue
-        interval_and_payload = _interval_for_window(item, op_list)
-        if interval_and_payload is None:
+        window = _interval_for_window(item, op_list)
+        if window is None:
             unresolved.append(item)
             continue
-        candidate = next_timelines.get(interval_and_payload.interval.target_address)
-        if candidate is None or not _window_has_deferred_occupant(item, candidate):
+        interval = window.interval
+        target = interval.target_address
+        timeline = next_timelines.get(target)
+        key = occupancy_observation_key(target, item.amendment_id, item.op_id)
+        original = violations.get(key, ()) if key is not None else ()
+        if item.reconciles_occupancy and (
+            len(original) != 1
+            or original[0].reason != "substantive"
+            or original[0].observed_action != "INSERT"
+        ):
             unresolved.append(item)
             continue
-        timeline: ProvisionTimeline = candidate
-        interval = interval_and_payload.interval
-        if not (interval.effective and interval.expires and interval.effective < interval.expires):
+        if (
+            timeline is None
+            or timeline.address != target
+            or _competing_window(item, windows_by_address[target])
+            or not _window_has_deferred_occupant(item, timeline, op_list)
+        ):
             unresolved.append(item)
             continue
-        occupant_effective = str(item.occupant_effective or "")
-        if occupant_effective and interval.expires > occupant_effective:
-            unresolved.append(item)
-            continue
-        if _timeline_already_has_interval(timeline, interval):
-            continue
+
         version = ProvisionVersion(
             effective=interval.effective,
             enacted=interval.enacted,
             expires=interval.expires,
             variant_kind="temporary",
-            content=interval_and_payload.payload,
-            source=_matching_source(interval, op_list),
-            applicability=list(interval_and_payload.applicability),
+            content=window.payload,
+            source=window.operation.source,
+            operation_sequence=window.operation.sequence,
+            applicability=window.operation.applicability,
             content_hash=interval.payload_hash,
+            replay_origin=ProvisionWriteOrigin.from_operation(
+                window.operation, target, resolved_effective=interval.effective,
+            ),
         )
-        scheduled_versions = [*timeline.versions, version]
-        scheduled_versions.sort(
-            key=lambda v: (
-                v.effective,
-                v.expires or "9999-99-99",
-                v.variant_kind,
-                _version_source_id(v),
-                v.content_hash,
+        overlaps = tuple(v for v in timeline.versions if _competes_with_window(v, interval))
+        if overlaps and (
+            len(overlaps) != 1 or not _same_temporary_write(overlaps[0], version)
+        ):
+            unresolved.append(item)
+            continue
+        if not overlaps:
+            scheduled_versions = sorted(
+                (*timeline.versions, version),
+                key=lambda v: (
+                    v.effective,
+                    v.expires or "9999-99-99",
+                    v.variant_kind,
+                    _version_source_id(v),
+                    v.content_hash,
+                ),
             )
-        )
-        next_timelines[interval.target_address] = replace(timeline, versions=scheduled_versions)
+            next_timelines[target] = replace(timeline, versions=scheduled_versions)
         deltas.append(
             TemporalScheduleDelta(
                 schedule_status="materialized",
                 scheduled_version_id=_scheduled_version_id(interval),
                 interval=interval,
-                diagnostic_code=str(item.diagnostic_code or ""),
-                occupant_source_work_id=str(item.occupant_source_statute or ""),
-                occupant_effective=occupant_effective,
+                diagnostic_code=item.diagnostic_code,
+                occupant_source_work_id=item.occupant_source_statute,
+                occupant_effective=item.occupant_effective,
             )
         )
+        if item.reconciles_occupancy and key is not None:
+            settled.add(key)
+
     return TemporalScheduleResult(
         timelines=next_timelines,
         deltas=tuple(deltas),
-        unresolved_breaks=tuple(unresolved),
+        unresolved_breaks=tuple(
+            item for item in unresolved
+            if item.diagnostic_code != "APPLY.OCCUPANCY_POLICY_VIOLATION"
+            or occupancy_observation_key(item.target_address, item.amendment_id, item.op_id) not in settled
+        ),
+    )
+
+
+def _competing_window(item: _TimelineBreakLike, claims: list[_TimelineBreakLike]) -> bool:
+    return any(
+        other != item
+        and (
+            (other.amendment_id == item.amendment_id and other.op_id == item.op_id)
+            or not other.window_start
+            or not other.window_end
+            or (item.window_start < other.window_end and other.window_start < item.window_end)
+        )
+        for other in claims
     )
 
 
@@ -218,37 +290,43 @@ def _interval_for_window(
     item: _TimelineBreakLike,
     ops: tuple[LegalOperation, ...],
 ) -> TemporalWindowPayload | None:
-    source_work_id = str(item.amendment_id or "")
-    target_section = str(item.target_section or "")
-    effective = str(item.window_start or "")
-    expires = str(item.window_end or "")
-    rule_id = str(item.rule_id or "") or str(item.reason or "")
-    if not (source_work_id and target_section and effective and expires):
+    source_work_id = item.amendment_id
+    target = item.target_address
+    effective = item.window_start
+    expires = item.window_end
+    rule_id = item.rule_id
+    if (
+        item.diagnostic_code != "TEMPORAL.WINDOW_UNMATERIALIZED"
+        or rule_id != "temporally_disjoint_twin_insert"
+        or not source_work_id or not item.op_id or target is None
+        or target.leaf_kind() != "section" or target.special is not None
+        or not effective or not expires or not effective < expires == item.occupant_effective
+    ):
         return None
-    candidates = [
-        op
-        for op in ops
-        if _op_source_id(op) == source_work_id
-        and _label_key(op.target.leaf_label()) == _label_key(target_section)
-        and op.target.leaf_kind() == "section"
-        and op.payload is not None
-        and op.action in {StructuralAction.INSERT, StructuralAction.REPLACE}
-    ]
+    try:
+        _validate_required_iso_date(effective, field="temporary window start")
+        _validate_required_iso_date(expires, field="temporary window end")
+    except ValueError:
+        return None
     exact = [
         op
-        for op in candidates
-        if op.source is not None
+        for op in ops
+        if op.target == target
+        and op.action in {StructuralAction.INSERT, StructuralAction.REPLACE}
+        and op.source is not None
+        and op.source.statute_id == source_work_id
         and op.source.effective == effective
         and op.source.expires == expires
-        and isinstance(op.payload, IRNode)
     ]
-    if len(exact) != 1:
+    if len(exact) != 1 or exact[0].op_id != item.op_id:
         return None
     op = exact[0]
-    if op.source is None:
-        raise ValueError("temporal write interval requires an exact source binding")
-    if not isinstance(op.payload, IRNode):
-        raise TypeError("temporal write interval requires an IRNode payload")
+    if op.source is None or not isinstance(op.payload, IRNode) or op.payload.kind is not IRNodeKind.SECTION:
+        return None
+    try:
+        _validate_optional_iso_date(op.source.enacted, field="temporary window enactment")
+    except (TypeError, ValueError):
+        return None
     payload_hash = irnode_content_hash(op.payload)
     interval = TemporalWriteInterval(
         write_id=_write_id(op, payload_hash),
@@ -270,52 +348,68 @@ def _interval_for_window(
     return TemporalWindowPayload(
         interval=interval,
         payload=op.payload,
-        applicability=tuple(op.applicability),
+        operation=op,
     )
 
 
-def _window_has_deferred_occupant(item: _TimelineBreakLike, timeline: ProvisionTimeline) -> bool:
-    occupant_effective = str(item.occupant_effective or "")
-    occupant_source = str(item.occupant_source_statute or "")
-    if not occupant_effective:
-        return False
-    for version in timeline.versions:
-        if version.effective != occupant_effective:
-            continue
-        if occupant_source and _version_source_id(version) != occupant_source:
-            continue
-        if version.content is None:
-            continue
-        return True
-    return False
-
-
-def _timeline_already_has_interval(
-    timeline: ProvisionTimeline,
-    interval: TemporalWriteInterval,
+def _window_has_deferred_occupant(
+    item: _TimelineBreakLike, timeline: ProvisionTimeline, ops: tuple[LegalOperation, ...],
 ) -> bool:
-    def _version_hash(version: ProvisionVersion) -> str:
-        if version.content_hash:
-            return version.content_hash
-        if version.content is None:
-            return ""
-        return irnode_content_hash(version.content)
-
-    return any(
-        version.effective == interval.effective
-        and version.expires == interval.expires
-        and version.variant_kind == interval.variant_kind
-        and _version_source_id(version) == interval.source_work_id
-        and _version_hash(version) == interval.payload_hash
-        for version in timeline.versions
+    if not item.occupant_source_statute or not item.occupant_op_id or item.occupant_address is None:
+        return False
+    permanent = [
+        version for version in timeline.versions
+        if version.effective == item.occupant_effective and version.variant_kind == "permanent"
+    ]
+    if len(permanent) != 1:
+        return False
+    occupant = permanent[0]
+    if (
+        occupant.content is None or occupant.expires or occupant.source is None
+        or occupant.source.statute_id != item.occupant_source_statute
+        or type(occupant.replay_origin) is not ProvisionWriteOrigin
+    ):
+        return False
+    participants = [
+        op for op in ops
+        if op.target in {item.occupant_address, timeline.address}
+        and op.action in {StructuralAction.INSERT, StructuralAction.REPLACE}
+        and op.source is not None
+        and op.source.effective == item.occupant_effective
+        and not op.source.expires
+    ]
+    if len(participants) != 1:
+        return False
+    participant = participants[0]
+    return (
+        participant.target == item.occupant_address
+        and participant.op_id == item.occupant_op_id
+        and participant.source == occupant.source
+        and participant.sequence == occupant.operation_sequence
+        and participant.payload == occupant.content
+        and occupant.replay_origin == ProvisionWriteOrigin.from_operation(
+            participant, timeline.address, resolved_effective=occupant.effective,
+        )
     )
 
 
-def _matching_source(interval: TemporalWriteInterval, ops: tuple[LegalOperation, ...]) -> OperationSource | None:
-    for op in ops:
-        if op.op_id == interval.op_id and _op_source_id(op) == interval.source_work_id:
-            return op.source
-    return None
+def _competes_with_window(version: ProvisionVersion, interval: TemporalWriteInterval) -> bool:
+    if version.variant_kind == "permanent":
+        return interval.effective <= version.effective < interval.expires
+    return (
+        version.effective < interval.expires
+        and (not version.expires or interval.effective < version.expires)
+    )
+
+
+def _same_temporary_write(existing: ProvisionVersion, proposed: ProvisionVersion) -> bool:
+    # Only snapshot bookkeeping and an empty cached content hash may differ.
+    # Complete structural payload, source/origin, dates and applicability bind.
+    return replace(
+        existing,
+        snapshot_ownership=proposed.snapshot_ownership,
+        content_hash=existing.content_hash or proposed.content_hash,
+    ) == proposed
 
 
 def _op_source_id(op: LegalOperation) -> str:
@@ -328,10 +422,6 @@ def _version_source_id(version: ProvisionVersion) -> str:
 
 def _action_value(action: StructuralAction) -> str:
     return action.value
-
-
-def _label_key(label: str) -> str:
-    return str(label or "").replace(" ", "").replace("§", "").lower()
 
 
 def _write_id(op: LegalOperation, payload_hash: str) -> str:

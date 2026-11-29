@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 from collections.abc import Callable
 
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
+from lawvm.core.temporal_scheduler import OccupancyObservationKey, occupancy_observation_key
+from lawvm.core.effect_lifecycle import legal_address_wire
 from lawvm.core.ir import LegalAddress, OperationSource
 from lawvm.core.provenance import SourceAnchor
 from lawvm.core.ir import LegalOperation as _LegalOperation
@@ -22,6 +24,7 @@ from lawvm.core.compile_result import StrictProfile
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.tree_ops import normalized_label_key
+from lawvm.finland.apply_policy import FiTemporalOccupancyExceptionKind, _temporal_exception_kind
 from lawvm.finland.johtolause import extract_law_level_text_patch_los as _extract_law_level_patch_los
 from lawvm.finland.johtolause.grammar.sections import NumericSectionInterval
 from lawvm.finland.kumotaan import (
@@ -64,6 +67,11 @@ from lawvm.finland.temporal_rewrites import (
     _rebind_base_temporal_events_to_scoped_operations,
     _scoped_commencement_group_id,
     _rewrite_temporal_event_expiry_for_addresses,
+)
+from lawvm.timeline_integrity import (
+    DISJOINT_INSERT_KIND,
+    OCCUPANCY_VIOLATION_KIND,
+    occupancy_address_from_detail,
 )
 
 if TYPE_CHECKING:
@@ -1098,211 +1106,112 @@ def _kumotaan_override_scope(
     return EffectLifecycleOverrideScope.mixed(labels=uncovered_labels, addresses=addresses)
 
 
-def _section_key(address: LegalAddress) -> tuple[tuple[str, str], ...]:
-    return tuple((kind, normalized_label_key(label)) for kind, label in address.path)
-
-
-def _section_label(address: LegalAddress) -> str:
-    return next((label for kind, label in reversed(address.path) if kind == "section"), "")
-
-
-def _chapter_label(address: LegalAddress) -> str:
-    return next((label for kind, label in reversed(address.path) if kind == "chapter"), "")
-
-
-def _chapter_from_ctx_label(ctx_label: str) -> str:
-    if " luku " not in ctx_label:
-        return ""
-    prefix = ctx_label.split(" luku ", 1)[0].strip()
-    if not prefix:
-        return ""
-    return prefix.rsplit(maxsplit=1)[-1].strip()
-
-
-def _temporary_occupant_for_prior_history(
-    lo_ops: list[_LegalOperation],
-    *,
-    before_index: int,
-    target: LegalAddress,
-) -> tuple[str, str] | None:
-    key = _section_key(target)
-    for prior in reversed(lo_ops[:before_index]):
-        if prior.target is None or prior.source is None:
-            continue
-        if prior.action not in {StructuralAction.INSERT, StructuralAction.REPLACE}:
-            continue
-        if _section_key(prior.target) != key:
-            continue
-        if not prior.source.effective:
-            return None
-        return prior.source.effective, prior.source.statute_id
-    return None
-
-
-@dataclass(frozen=True, slots=True)
-class _OccupancyViolationSeed:
-    section_norm: str
-    chapter_norm: str
-    target_label: str
-    target_chapter: str
-    ctx_label: str
-    legacy_action: str
-    op_id: str
-
-
-def _occupancy_violation_seeds(
-    findings: list[Finding],
-    *,
-    amendment_id: str,
-) -> tuple[_OccupancyViolationSeed, ...]:
-    seeds: list[_OccupancyViolationSeed] = []
-    for finding in findings:
-        if finding.kind != "APPLY.OCCUPANCY_POLICY_VIOLATION":
-            continue
-        if finding.source_statute != amendment_id:
-            continue
-        detail = finding.detail
-        if detail.get("allowed_non_primary"):
-            continue
-        target_label = str(detail.get("target_label") or "")
-        if not target_label:
-            continue
-        target_chapter = str(detail.get("target_chapter") or "")
-        if not target_chapter:
-            target_chapter = _chapter_from_ctx_label(str(detail.get("ctx_label") or ""))
-        seeds.append(
-            _OccupancyViolationSeed(
-                section_norm=normalized_label_key(target_label),
-                chapter_norm=normalized_label_key(target_chapter),
-                target_label=target_label,
-                target_chapter=target_chapter,
-                ctx_label=str(detail.get("ctx_label") or ""),
-                legacy_action=str(detail.get("legacy_action") or ""),
-                op_id=str(detail.get("op_id") or ""),
-            )
-        )
-    return tuple(seeds)
-
-
-def _matching_occupancy_violation_seed(
-    seeds: tuple[_OccupancyViolationSeed, ...],
-    *,
-    target_label: str,
-    target_chapter: str,
-) -> _OccupancyViolationSeed | None:
-    target_norm = normalized_label_key(target_label)
-    chapter_norm = normalized_label_key(target_chapter)
-    for seed in seeds:
-        if seed.section_norm != target_norm:
-            continue
-        if seed.chapter_norm and seed.chapter_norm != chapter_norm:
-            continue
-        return seed
-    return None
-
-
 def _temporal_occupancy_reconciliation_findings(
     lo_ops_out: list[_LegalOperation] | None,
     process_findings: list[Finding],
     *,
     amendment_id: str,
 ) -> tuple[Finding, ...]:
-    """Reconcile early occupancy observations after per-section expiry rewrites.
+    """Propose a window for an exact observation after section expiry rewrites.
 
-    Apply-time occupancy runs before Finland commencement/expiry postprocessing
-    stamps section-specific temporary windows onto LegalOperation sources. When
-    a same-slot insert was recorded as an occupancy concern and the final
-    operation stream proves a finite temporary window with a prior occupant,
-    emit the same typed temporal-window observation the apply lane would have
-    emitted had those bounds already been available.
+    The original observation remains in the findings. Read-time scheduling
+    must independently verify the proposed participants before retiring it.
     """
     if not lo_ops_out:
         return ()
-    violation_seeds = _occupancy_violation_seeds(
-        process_findings,
-        amendment_id=amendment_id,
-    )
-    if not violation_seeds:
-        return ()
-
-    already_recorded: set[tuple[str, str, str, str]] = set()
+    violations: dict[OccupancyObservationKey, Finding] = {}
+    contested: set[OccupancyObservationKey] = set()
+    observed_windows: set[tuple[OccupancyObservationKey, tuple[str, str]]] = set()
     for finding in process_findings:
-        if finding.kind != "APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT":
+        if finding.source_statute != amendment_id or finding.kind not in {
+            OCCUPANCY_VIOLATION_KIND, DISJOINT_INSERT_KIND,
+        }:
             continue
         detail = finding.detail
-        already_recorded.add(
-            (
-                finding.source_statute,
-                normalized_label_key(str(detail.get("target_label") or "")),
-                str(detail.get("incoming_effective") or ""),
-                str(detail.get("incoming_expires") or ""),
-            )
+        key = occupancy_observation_key(
+            occupancy_address_from_detail(detail),
+            finding.source_statute,
+            detail.get("op_id"),
         )
+        if key is None:
+            continue
+        if finding.kind == DISJOINT_INSERT_KIND:
+            observed_windows.add(
+                (
+                    key,
+                    (str(detail.get("incoming_effective") or ""), str(detail.get("incoming_expires") or "")),
+                )
+            )
+        elif (
+            not detail.get("allowed_non_primary")
+            and detail.get("legacy_action") == "INSERT"
+            and detail.get("current_occupancy") == "substantive"
+        ):
+            if key in violations and violations[key] != finding:
+                contested.add(key)
+            violations[key] = finding
+    if not violations:
+        return ()
 
+    latest_installations: dict[LegalAddress, _LegalOperation] = {}
     notes: list[Finding] = []
-    for index, lo in enumerate(lo_ops_out):
-        source = lo.source
-        if source is None or source.statute_id != amendment_id:
+    for lo in lo_ops_out:
+        target = lo.target
+        if target.leaf_kind() != "section" or target.special is not None:
             continue
-        if lo.target is None or lo.target.special is not None:
-            continue
+        if lo.action is StructuralAction.REPEAL:
+            latest_installations.pop(target, None)
         if lo.action not in {StructuralAction.INSERT, StructuralAction.REPLACE}:
             continue
-        target_label = _section_label(lo.target)
-        target_chapter = _chapter_label(lo.target)
-        violation_seed = _matching_occupancy_violation_seed(
-            violation_seeds,
-            target_label=target_label,
-            target_chapter=target_chapter,
+        prior = latest_installations.get(target)
+        latest_installations[target] = lo
+        source = lo.source
+        if source is None or source.statute_id != amendment_id or prior is None:
+            continue
+        key = occupancy_observation_key(target, amendment_id, lo.op_id)
+        if key is None or key not in violations or key in contested:
+            continue
+        occupant = prior.source
+        if occupant is None or not prior.op_id:
+            continue
+        temporal_kind = _temporal_exception_kind(
+            source.effective, source.expires, occupant.effective, occupant.expires,
         )
-        if violation_seed is None:
+        if temporal_kind not in {
+            FiTemporalOccupancyExceptionKind.FORWARD_TWIN,
+            FiTemporalOccupancyExceptionKind.BOUNDED_OVERLAY,
+        }:
             continue
-        if not source.effective or not source.expires or source.expires <= source.effective:
+        window = (key, (source.effective, source.expires))
+        if window in observed_windows:
             continue
-        occupant = _temporary_occupant_for_prior_history(
-            lo_ops_out,
-            before_index=index,
-            target=lo.target,
-        )
-        if occupant is None:
-            continue
-        occupant_effective, occupant_statute = occupant
-        if not (
-            (source.effective < occupant_effective and source.expires <= occupant_effective)
-            or source.effective == occupant_effective
-        ):
-            continue
-        key = (amendment_id, violation_seed.section_norm, source.effective, source.expires)
-        if key in already_recorded:
-            continue
-        already_recorded.add(key)
+        observed_windows.add(window)
         rule_id = (
             "temporally_bounded_overlay_insert"
-            if source.effective == occupant_effective
+            if temporal_kind is FiTemporalOccupancyExceptionKind.BOUNDED_OVERLAY
             else "temporally_disjoint_twin_insert"
         )
         notes.append(
             Finding(
-                kind="APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT",
+                kind=DISJOINT_INSERT_KIND,
                 role="observation",
                 stage="process_muutoslaki",
                 source_statute=amendment_id,
                 detail={
-                    "message": (
-                        "Post-temporal expiry rewrite proved a bounded same-slot "
-                        "temporary window for an earlier occupancy observation."
-                    ),
-                    "ctx_label": violation_seed.ctx_label,
-                    "op_id": violation_seed.op_id,
-                    "legacy_action": violation_seed.legacy_action,
-                    "target_label": violation_seed.target_label,
-                    "target_chapter": violation_seed.target_chapter,
+                    "message": "Section expiry resolved a proposed temporary occupancy window.",
+                    "ctx_label": str(violations[key].detail.get("ctx_label") or ""),
+                    "op_id": lo.op_id,
+                    "legacy_action": "INSERT",
+                    "target_address": legal_address_wire(target),
                     "incoming_effective": source.effective,
                     "incoming_expires": source.expires,
-                    "occupant_effective": occupant_effective,
-                    "occupant_source_statute": occupant_statute,
+                    "occupant_effective": occupant.effective,
+                    "occupant_source_statute": occupant.statute_id,
+                    "occupant_op_id": prior.op_id,
+                    "occupant_address": legal_address_wire(prior.target),
+                    "temporal_exception_kind": temporal_kind.value,
                     "rule_id": rule_id,
-                    "reconciles_finding": "APPLY.OCCUPANCY_POLICY_VIOLATION",
+                    "reconciles_finding": OCCUPANCY_VIOLATION_KIND,
                 },
                 blocking=False,
             )

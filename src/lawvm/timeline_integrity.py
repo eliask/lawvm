@@ -55,6 +55,9 @@ from dataclasses import dataclass, replace
 from typing import Any
 from collections.abc import Iterable, Mapping
 
+from lawvm.core.effect_lifecycle import legal_address_from_wire
+from lawvm.core.ir import LegalAddress
+from lawvm.core.temporal import _validate_optional_iso_date
 from lawvm.finland.helpers import _norm_num_token
 
 
@@ -89,6 +92,14 @@ class TimelineBreak:
     occupant_source_statute: str = ""
     occupant_effective: str = ""
     rule_id: str = ""
+    # The finding can identify the exact address even when its operation
+    # cannot be identified. Legacy label-only records cannot prove a splice.
+    target_address: LegalAddress | None = None
+    op_id: str = ""
+    observed_action: str = ""
+    occupant_address: LegalAddress | None = None
+    occupant_op_id: str = ""
+    reconciles_occupancy: bool = False
 
     def to_wire(self) -> dict[str, Any]:
         wire: dict[str, Any] = {
@@ -114,12 +125,48 @@ class TimelineBreak:
         return wire
 
 
+def occupancy_address_from_detail(
+    detail: Mapping[str, object], member: str = "target_address",
+) -> LegalAddress | None:
+    value = detail.get(member)
+    if value is None:
+        return None
+    try:
+        address = legal_address_from_wire(value)
+    except ValueError:
+        # A malformed retained witness is unknown scope. It cannot name an
+        # operation or authorize a splice, but its finding remains a break.
+        return None
+    return address if address.leaf_kind() == "section" else None
+
+
+def occupancy_display_labels(
+    detail: Mapping[str, object], address: LegalAddress | None,
+) -> tuple[str, str]:
+    if address is None:
+        return str(detail.get("target_label") or ""), str(detail.get("target_chapter") or "")
+    chapter = next((label for kind, label in reversed(address.path) if kind == "chapter"), "")
+    return address.leaf_label(), chapter
+
+
+def _finding_date(value: object) -> str:
+    if type(value) is not str:
+        return ""
+    try:
+        _validate_optional_iso_date(value, field="occupancy evidence date")
+    except ValueError:
+        return ""
+    return value
+
+
+def _finding_operation_id(value: object) -> str:
+    return value if type(value) is str and value.strip() == value else ""
+
+
 def timeline_breaks_from_findings(findings: Iterable[Any]) -> tuple[TimelineBreak, ...]:
     """Classify replay findings into typed timeline breaks (dates unfilled)."""
-    findings_tuple = tuple(findings)
-    reconciled_occupancy_keys = _reconciled_occupancy_keys(findings_tuple)
     breaks: list[TimelineBreak] = []
-    for finding in findings_tuple:
+    for finding in findings:
         kind = str(getattr(finding, "kind", "") or "")
         detail: Mapping[str, Any] = getattr(finding, "detail", None) or {}
         source_statute = str(getattr(finding, "source_statute", "") or "")
@@ -128,16 +175,8 @@ def timeline_breaks_from_findings(findings: Iterable[Any]) -> tuple[TimelineBrea
                 # Allowed-but-non-primary occupancy note: legitimate lane
                 # (e.g. reenactment onto a tombstone), not a break.
                 continue
-            target_section = str(detail.get("target_label") or "")
-            target_chapter = str(detail.get("target_chapter") or "")
-            if not target_chapter:
-                target_chapter = _chapter_from_ctx_label(str(detail.get("ctx_label") or ""))
-            if (
-                source_statute,
-                norm_section_label(target_section),
-                norm_section_label(target_chapter),
-            ) in reconciled_occupancy_keys:
-                continue
+            address = occupancy_address_from_detail(detail)
+            target_section, target_chapter = occupancy_display_labels(detail, address)
             breaks.append(
                 TimelineBreak(
                     amendment_id=source_statute,
@@ -147,6 +186,9 @@ def timeline_breaks_from_findings(findings: Iterable[Any]) -> tuple[TimelineBrea
                     target_section=target_section,
                     target_chapter=target_chapter,
                     reason=str(detail.get("current_occupancy") or ""),
+                    target_address=address,
+                    op_id=_finding_operation_id(detail.get("op_id")),
+                    observed_action=str(detail.get("legacy_action") or ""),
                 )
             )
         elif kind == FAILED_OPERATION_KIND:
@@ -169,21 +211,36 @@ def timeline_breaks_from_findings(findings: Iterable[Any]) -> tuple[TimelineBrea
             # ``effective`` is seeded to the window start so the break sorts
             # and dedups like any other; window blocking uses the half-open
             # interval below, not this one-sided date.
-            window_start = str(detail.get("incoming_effective") or "")
+            window_start = _finding_date(detail.get("incoming_effective"))
+            window_end = _finding_date(detail.get("incoming_expires"))
+            if window_start and window_end and window_start >= window_end:
+                window_end = ""
+            address = occupancy_address_from_detail(detail)
+            target_section, target_chapter = occupancy_display_labels(detail, address)
+            named_source = detail.get("incoming_source_statute", source_statute)
             breaks.append(
                 TimelineBreak(
                     amendment_id=source_statute,
                     diagnostic_code=WINDOW_UNMATERIALIZED_CODE,
                     scope="window",
                     target_unit_kind="section",
-                    target_section=str(detail.get("target_label") or ""),
+                    target_section=target_section,
+                    target_chapter=target_chapter,
                     effective=window_start,
                     reason=str(detail.get("rule_id") or ""),
                     window_start=window_start,
-                    window_end=str(detail.get("incoming_expires") or ""),
+                    window_end=window_end,
                     occupant_source_statute=str(detail.get("occupant_source_statute") or ""),
-                    occupant_effective=str(detail.get("occupant_effective") or ""),
+                    occupant_effective=_finding_date(detail.get("occupant_effective")),
                     rule_id=str(detail.get("rule_id") or ""),
+                    target_address=address,
+                    op_id=(
+                        _finding_operation_id(detail.get("op_id"))
+                        if named_source == source_statute else ""
+                    ),
+                    occupant_address=occupancy_address_from_detail(detail, "occupant_address"),
+                    occupant_op_id=_finding_operation_id(detail.get("occupant_op_id")),
+                    reconciles_occupancy=detail.get("reconciles_finding") == OCCUPANCY_VIOLATION_KIND,
                 )
             )
         elif detail.get("timeline_fatal") is True:
@@ -198,36 +255,6 @@ def timeline_breaks_from_findings(findings: Iterable[Any]) -> tuple[TimelineBrea
     return tuple(breaks)
 
 
-def _reconciled_occupancy_keys(findings: Iterable[Any]) -> set[tuple[str, str, str]]:
-    """Return occupancy-violation keys consumed by a temporal-window proof."""
-    keys: set[tuple[str, str, str]] = set()
-    for finding in findings:
-        kind = str(getattr(finding, "kind", "") or "")
-        if kind != DISJOINT_INSERT_KIND:
-            continue
-        detail: Mapping[str, Any] = getattr(finding, "detail", None) or {}
-        if detail.get("reconciles_finding") != OCCUPANCY_VIOLATION_KIND:
-            continue
-        keys.add(
-            (
-                str(getattr(finding, "source_statute", "") or ""),
-                norm_section_label(str(detail.get("target_label") or "")),
-                norm_section_label(str(detail.get("target_chapter") or "")),
-            )
-        )
-    return keys
-
-
-def _chapter_from_ctx_label(ctx_label: str) -> str:
-    """Extract a Finnish ``N luku`` chapter from an apply-policy context label."""
-    if " luku " not in ctx_label:
-        return ""
-    prefix = ctx_label.split(" luku ", 1)[0].strip()
-    if not prefix:
-        return ""
-    return prefix.rsplit(maxsplit=1)[-1].strip()
-
-
 def attach_effective_dates(
     breaks: Iterable[TimelineBreak],
     lineage_records: Iterable[Mapping[str, Any]],
@@ -239,7 +266,7 @@ def attach_effective_dates(
     }
     return tuple(
         replace(item, effective=effective_by_id.get(item.amendment_id, ""))
-        if not item.effective
+        if not item.effective and item.scope != "window"
         else item
         for item in breaks
     )
@@ -270,7 +297,7 @@ def break_governs_as_of(item: TimelineBreak, as_of: str) -> bool:
         # the fold-materialized permanent text is correct, so the guard lifts
         # exactly there. An undatable window (missing either bound) governs
         # always (conservative).
-        if not item.window_start or not item.window_end:
+        if not item.window_start or not item.window_end or item.window_start >= item.window_end:
             return True
         return item.window_start <= as_of < item.window_end
     if not item.effective:
@@ -305,6 +332,28 @@ def break_matches_section(
     return True
 
 
+def break_matches_address(
+    item: TimelineBreak, address: LegalAddress | None, *, unresolved_suffix: bool = False,
+) -> bool:
+    if address is None:
+        return False
+    if item.target_address is not None:
+        if address.has_prefix(item.target_address):
+            return True
+        if not unresolved_suffix or address.root is not None or address.ordinals:
+            return False
+        # A request without a resolved candidate may omit enclosing units.
+        # Compare its section suffix without inventing an exact match.
+        section_depth = next(
+            (depth for depth, (kind, _) in enumerate(address.path, 1) if kind == "section"),
+            0,
+        )
+        return bool(section_depth) and item.target_address.path[-section_depth:] == address.path[:section_depth]
+    section = next((label for kind, label in reversed(address.path) if kind == "section"), "")
+    chapter = next((label for kind, label in reversed(address.path) if kind == "chapter"), "")
+    return break_matches_section(item, section_label=section, chapter_label=chapter)
+
+
 __all__ = [
     "TimelineBreak",
     "WINDOW_UNMATERIALIZED_CODE",
@@ -314,4 +363,5 @@ __all__ = [
     "sorted_breaks",
     "break_governs_as_of",
     "break_matches_section",
+    "break_matches_address",
 ]

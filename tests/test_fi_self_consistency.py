@@ -244,11 +244,9 @@ def test_occupancy_category_unknown_action_defaults_to_of() -> None:
     assert _occupancy_category("", "absent") == "op-of-absent"
 
 
-def test_occupancy_scope_parses_chapter_and_section() -> None:
-    assert _occupancy_scope("[1992/1439] INSERT 2 luku 17 §", "17") == "2 luku 17 §"
-    assert _occupancy_scope("[1992/1167] REPEAL 136a §", "136a") == "136a §"
-    # Fallback to the typed target label when the ctx_label carries no §.
-    assert _occupancy_scope("[2000/1] something", "10a") == "10a §"
+def test_occupancy_scope_renders_the_reported_chapter_and_section() -> None:
+    assert _occupancy_scope("2", "17") == "2 luku 17 §"
+    assert _occupancy_scope("", "136a") == "136a §"
 
 
 def test_occupancy_rows_from_findings_projects_violation() -> None:

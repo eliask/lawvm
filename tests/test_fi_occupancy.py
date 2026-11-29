@@ -192,7 +192,7 @@ def _body(*children: IRNode) -> IRNode:
     return IRNode(kind=IRNodeKind.BODY, children=tuple(children))
 
 
-def _replace_intent():
+def _replace_intent(address: LegalAddress | None = None):
     from lawvm.core.canonical_intent import (
         CoverageMode,
         ExecutionContract,
@@ -202,7 +202,8 @@ def _replace_intent():
         Replace,
     )
 
-    address = LegalAddress(path=(("section", "75"),))
+    if address is None:
+        address = LegalAddress(path=(("section", "75"),))
     return Replace(
         kind=IntentKind.REPLACE,
         target=NodeTarget(address=address),
@@ -264,6 +265,26 @@ def test_occupancy_flags_replace_on_absent_with_no_substantive_payload() -> None
     )
     assert [f.kind for f in findings] == ["APPLY.OCCUPANCY_POLICY_VIOLATION"]
     assert findings[0].detail["current_occupancy"] == "absent"
+
+
+def test_absent_section_observation_uses_the_bound_chapter_in_both_readers() -> None:
+    from lawvm.timeline_integrity import break_matches_section, timeline_breaks_from_findings
+    from lawvm.tools.self_consistency import _occupancy_rows_from_findings
+
+    address = LegalAddress(path=(("chapter", "2"), ("section", "75")))
+    rop = _fake_replace_rop(muutos_ir=_section("75"))
+    rop.resolved_target_address = address
+    findings: list[Finding] = []
+    _check_occupancy_policy(
+        ReplayState(ir=_body()), rop, _replace_intent(address), None,
+        "[1922/144] REPLACE 9 luku 75 §", findings_out=findings,
+    )
+    row, = _occupancy_rows_from_findings("1920/1", "1922/144", findings)
+    assert row["target_scope"] == "2 luku 75 §"
+    assert row["description"] == "REPLACE 2 luku 75 §"
+    issue, = timeline_breaks_from_findings(findings)
+    assert break_matches_section(issue, section_label="75", chapter_label="2")
+    assert not break_matches_section(issue, section_label="75", chapter_label="9")
 
 
 def test_occupancy_not_flagged_when_apply_resolves_substantive_via_fallback() -> None:

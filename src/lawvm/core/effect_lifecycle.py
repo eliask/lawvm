@@ -15,6 +15,7 @@ from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import OperationSource
+from lawvm.core.semantic_types import FacetKind
 from lawvm.core.statute_validity import expires_on_from_valid_until
 from lawvm.core.temporal import (
     ActivationRule,
@@ -783,6 +784,50 @@ def legal_address_wire(address: LegalAddress | None) -> dict[str, WireValue] | N
     if address.ordinals:
         payload["ordinals"] = [list(frame) for frame in address.ordinals]
     return _wire_mapping(payload, path="legal_address_wire")
+
+
+def legal_address_from_wire(value: object) -> LegalAddress:
+    """Read the effect address projection without inferring scope from labels."""
+    if not isinstance(value, Mapping) or "path" not in value:
+        raise ValueError("legal address requires a structured path")
+    if set(value) - {"path", "special", "ordinals", "root"}:
+        raise ValueError("legal address has unrecognized members")
+    path_rows = value["path"]
+    if not isinstance(path_rows, (list, tuple)):
+        raise ValueError("legal address path must be a list")
+    path: list[tuple[str, str]] = []
+    for row in path_rows:
+        if not isinstance(row, Mapping) or set(row) != {"kind", "label"}:
+            raise ValueError("legal address step requires kind and label")
+        kind, label = row["kind"], row["label"]
+        if type(kind) is not str or type(label) is not str:
+            raise ValueError("legal address step members must be exact strings")
+        path.append((kind, label))
+    ordinal_rows = value.get("ordinals", ())
+    if not isinstance(ordinal_rows, (list, tuple)):
+        raise ValueError("legal address ordinals must be a list")
+    ordinals: list[tuple[int, int]] = []
+    for row in ordinal_rows:
+        if (
+            not isinstance(row, (list, tuple))
+            or len(row) != 2
+            or type(row[0]) is not int
+            or type(row[1]) is not int
+        ):
+            raise ValueError("legal address ordinal requires an exact integer pair")
+        ordinals.append((row[0], row[1]))
+    root = value.get("root")
+    special = value.get("special")
+    if ("root" in value and type(root) is not str) or (
+        "special" in value and type(special) is not str
+    ):
+        raise ValueError("legal address root and facet must be strings when present")
+    return LegalAddress(
+        path=tuple(path),
+        ordinals=tuple(ordinals),
+        root=root,
+        special=FacetKind(special) if special is not None else None,
+    )
 
 
 def source_instrument_wire(instrument: SourceInstrumentRef) -> dict[str, WireValue]:
