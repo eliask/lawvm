@@ -11,9 +11,11 @@ from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, assert_never
 from collections.abc import Iterable
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.evidence_contracts import CorpusOperationEvidenceRow, CorpusRowStatus
 from lawvm.core.target_resolution import (
     SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
@@ -85,6 +87,8 @@ class NZTextSubstitutionStatus(StrEnum):
     BLOCKED_STRUCTURAL_REPLACEMENT_PAYLOAD = "blocked_structural_replacement_payload"
     BLOCKED_TARGET_CITATION_MISMATCH = "blocked_target_citation_mismatch"
     BLOCKED_TEXT_SUBSTITUTION_PARSE_FAILED = "blocked_text_substitution_parse_failed"
+    BLOCKED_TEXT_SUBSTITUTION_AMBIGUOUS_SPLIT = "blocked_text_substitution_ambiguous_split"
+    BLOCKED_OMITTING_SUBSTITUTING_AMBIGUOUS_SPLIT = "blocked_omitting_substituting_ambiguous_split"
     BLOCKED_TYPED_AMEND_IN_AMBIGUOUS_TARGET = "blocked_typed_amend_in_ambiguous_target"
     BLOCKED_TYPED_AMEND_IN_INSERT_ANCHOR_UNPARSED = "blocked_typed_amend_in_insert_anchor_unparsed"
     BLOCKED_TYPED_AMEND_IN_NOT_SUBSTITUTION_VERB = "blocked_typed_amend_in_not_substitution_verb"
@@ -137,6 +141,9 @@ class NZTextSubstitutionScope(StrEnum):
     NONE = ""
     INLINE_TEXT_SINGLE_OCCURRENCE = "inline_text_single_occurrence"
     INLINE_TEXT_EACH_PLACE = "inline_text_each_place"
+    # An occurrence-scope phrase sits inside the old or new text instead of at
+    # the instruction's own scope position, so the scope cannot be read.
+    INLINE_TEXT_SCOPE_AMBIGUOUS = "inline_text_scope_ambiguous"
 
 
 class NZTargetCitationStatus(StrEnum):
@@ -863,6 +870,21 @@ def _classify_typed_amend_in_text_substitution(
             target_citation_status=NZTargetCitationStatus.MATCHED,
         )
     instruction = matched[0]
+    if any(
+        _IN_EACH_PLACE_PHRASE.search(payload) is not None
+        for payload in (instruction.old_text, instruction.new_text, instruction.anchor_text)
+    ):
+        # "in each place" is an instruction phrase; inside an ``<amend.in>`` or
+        # ``<quote.in>`` span it marks a markup slip, so the scope is refused.
+        return _TextSubstitutionCandidate(
+            substitution_status=NZTextSubstitutionStatus.BLOCKED_MULTIPLE_OCCURRENCE_TEXT_SUBSTITUTION,
+            rule_id="nz_instruction_semantics_blocked_multiple_occurrence_text_substitution",
+            explicit_target_citation=instruction.target_citation,
+            target_citation_status=NZTargetCitationStatus.MATCHED,
+            old_text=" ".join(instruction.old_text.split()),
+            new_text=" ".join(instruction.new_text.split()),
+            scope=NZTextSubstitutionScope.INLINE_TEXT_SCOPE_AMBIGUOUS,
+        )
     if instruction.verb == "omitting" and instruction.omit_only:
         return _classify_typed_omit_only(instruction)
     if instruction.verb == "inserting":
@@ -1062,8 +1084,14 @@ def _classify_direct_single_text_substitution(
             rule_id="nz_instruction_semantics_blocked_text_substitution_parse_failed",
             clause_count=clause_count,
         )
-    explicit_target_citation, old_text, new_text = pieces
-    cleaned_new_text, occurrence_scope = _text_substitution_scope(new_text)
+    if isinstance(pieces, _AmbiguousSubstitutionSplit):
+        return _ambiguous_replace_with_split(
+            pieces,
+            clause_count=clause_count,
+            target_citation_status=_target_citation_status(pieces.explicit_target_citation, target_address),
+        )
+    explicit_target_citation, old_text, new_text = pieces.explicit_target_citation, pieces.old_text, pieces.new_text
+    cleaned_new_text, occurrence_scope = _text_substitution_scope(old_text, new_text)
     if not _target_citation_matches(explicit_target_citation, target_address):
         return _TextSubstitutionCandidate(
             substitution_status=NZTextSubstitutionStatus.BLOCKED_TARGET_CITATION_MISMATCH,
@@ -1151,7 +1179,13 @@ def _classify_omitting_substituting_text_substitution(
             rule_id="nz_instruction_semantics_blocked_omitting_substituting_parse_failed",
             clause_count=clause_count,
         )
-    explicit_target_citation, old_text, new_text = pieces
+    if isinstance(pieces, _AmbiguousSubstitutionSplit):
+        return _ambiguous_omitting_substituting_split(
+            pieces,
+            clause_count=clause_count,
+            target_citation_status=_target_citation_status(pieces.explicit_target_citation, target_address),
+        )
+    explicit_target_citation, old_text, new_text = pieces.explicit_target_citation, pieces.old_text, pieces.new_text
     if _looks_structural_omitting_substituting_payload(old_text, new_text):
         return _TextSubstitutionCandidate(
             substitution_status=NZTextSubstitutionStatus.BLOCKED_STRUCTURAL_OMITTING_SUBSTITUTING_PAYLOAD,
@@ -1427,13 +1461,12 @@ def _classify_multi_clause_omitting_substituting_text_substitution(
             rule_id="nz_instruction_semantics_blocked_omitting_substituting_parse_failed",
             clause_count=clause_count,
         )
-    matches: list[tuple[str, str, str]] = []
+    matches: list[_SubstitutionPieces | _AmbiguousSubstitutionSplit] = []
     for clause in clauses:
         pieces = _extract_omitting_substituting_pieces(clause)
         if pieces is None:
             continue
-        explicit_target_citation, _old_text, _new_text = pieces
-        if _target_citation_matches(explicit_target_citation, target_address):
+        if _target_citation_matches(pieces.explicit_target_citation, target_address):
             matches.append(pieces)
     if not matches:
         return _TextSubstitutionCandidate(
@@ -1449,7 +1482,14 @@ def _classify_multi_clause_omitting_substituting_text_substitution(
             clause_count=clause_count,
             target_citation_status=NZTargetCitationStatus.AMBIGUOUS,
         )
-    explicit_target_citation, old_text, new_text = matches[0]
+    match = matches[0]
+    if isinstance(match, _AmbiguousSubstitutionSplit):
+        return _ambiguous_omitting_substituting_split(
+            match,
+            clause_count=clause_count,
+            target_citation_status=NZTargetCitationStatus.MATCHED_IN_MULTI_CLAUSE_PAYLOAD,
+        )
+    explicit_target_citation, old_text, new_text = match.explicit_target_citation, match.old_text, match.new_text
     if _looks_structural_omitting_substituting_payload(old_text, new_text):
         return _TextSubstitutionCandidate(
             substitution_status=NZTextSubstitutionStatus.BLOCKED_STRUCTURAL_OMITTING_SUBSTITUTING_PAYLOAD,
@@ -1513,13 +1553,12 @@ def _classify_multi_clause_direct_text_substitution(
             rule_id="nz_instruction_semantics_blocked_multi_clause_payload",
             clause_count=clause_count,
         )
-    matches: list[tuple[str, str, str]] = []
+    matches: list[_SubstitutionPieces | _AmbiguousSubstitutionSplit] = []
     for clause in clauses:
         pieces = _extract_replace_with_pieces(clause)
         if pieces is None:
             continue
-        explicit_target_citation, _old_text, _new_text = pieces
-        if _target_citation_matches(explicit_target_citation, target_address):
+        if _target_citation_matches(pieces.explicit_target_citation, target_address):
             matches.append(pieces)
     if not matches:
         return _TextSubstitutionCandidate(
@@ -1535,8 +1574,15 @@ def _classify_multi_clause_direct_text_substitution(
             clause_count=clause_count,
             target_citation_status=NZTargetCitationStatus.AMBIGUOUS,
         )
-    explicit_target_citation, old_text, new_text = matches[0]
-    cleaned_new_text, occurrence_scope = _text_substitution_scope(new_text)
+    match = matches[0]
+    if isinstance(match, _AmbiguousSubstitutionSplit):
+        return _ambiguous_replace_with_split(
+            match,
+            clause_count=clause_count,
+            target_citation_status=NZTargetCitationStatus.MATCHED_IN_MULTI_CLAUSE_PAYLOAD,
+        )
+    explicit_target_citation, old_text, new_text = match.explicit_target_citation, match.old_text, match.new_text
+    cleaned_new_text, occurrence_scope = _text_substitution_scope(old_text, new_text)
     if occurrence_scope != NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE:
         if occurrence_scope == NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE:
             return _TextSubstitutionCandidate(
@@ -1768,7 +1814,80 @@ def _numbered_instruction_clauses(text: str) -> tuple[str, ...]:
     return tuple(clauses)
 
 
-def _extract_replace_with_pieces(text: str) -> tuple[str, str, str] | None:
+@dataclass(frozen=True, slots=True)
+class _SubstitutionPieces:
+    """Target citation and old/new text split from one prose substitution clause."""
+
+    explicit_target_citation: str
+    old_text: str
+    new_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class _AmbiguousSubstitutionSplit:
+    """A prose substitution clause whose old/new boundary cannot be placed.
+
+    The separator word ("with", or "and substituting") occurs more than once
+    outside quoted text, or the clause's double quotes are unbalanced. Taking
+    the first occurrence would let the old text end early and the new text
+    absorb the remainder, so the clause is refused with its target citation.
+    """
+
+    explicit_target_citation: str
+    unquoted_separator_count: int
+
+
+# Flattened NZ payload prose carries no ``<amend.in>`` delimiters; double quotes
+# are the only quoting a prose clause can still show.
+_DOUBLE_QUOTE_CLOSERS = MappingProxyType({"“": "”", '"': '"'})
+_REPLACE_WITH_SEPARATOR = ("with",)
+_OMITTING_SUBSTITUTING_SEPARATOR = ("and", "substituting")
+
+
+def _split_on_unquoted_separator(
+    text: str,
+    separator: tuple[str, ...],
+) -> tuple[str, str] | int:
+    """Split ``text`` at its one separator occurrence outside double quotes.
+
+    ``text`` is whitespace-normalized. A separator occurrence needs at least one
+    token on each side. A colon-ended separator ("with:") introduces a
+    structural replacement: it counts as an occurrence but is never a split
+    point. Returns the ``(before, after)`` pair when exactly one occurrence lies
+    outside quotes; otherwise the number of such occurrences (``0`` for none,
+    ``>1`` for ambiguous) or ``-1`` when the quotes do not balance, because
+    quoted spans then cannot be told apart from prose.
+    """
+    tokens = text.split(" ")
+    width = len(separator)
+    colon_separator = (*separator[:-1], separator[-1] + ":")
+    hits: list[int] = []
+    colon_hits = 0
+    closer = ""
+    for index, token in enumerate(tokens):
+        if not closer and 0 < index and index + width < len(tokens):
+            words = tuple(part.lower() for part in tokens[index : index + width])
+            if words == separator:
+                hits.append(index)
+            elif words == colon_separator:
+                colon_hits += 1
+        for char in token:
+            if closer:
+                if char == closer:
+                    closer = ""
+            elif char in _DOUBLE_QUOTE_CLOSERS:
+                closer = _DOUBLE_QUOTE_CLOSERS[char]
+            elif char == "”":
+                return -1
+    if closer:
+        return -1
+    if len(hits) != 1 or colon_hits:
+        return len(hits) + colon_hits if hits else 0
+    index = hits[0]
+    return " ".join(tokens[:index]), " ".join(tokens[index + width :])
+
+
+def _extract_replace_with_pieces(text: str) -> _SubstitutionPieces | _AmbiguousSubstitutionSplit | None:
     normalized = " ".join(text.split())
     in_match = re.search(
         r"\bin\s+(?P<target>section\s+\S+)\s*,\s*replace\s+(?P<old>.+?)\s+with\s+(?P<new>.+?)(?:\s*\.\s*)?$",
@@ -1777,26 +1896,34 @@ def _extract_replace_with_pieces(text: str) -> tuple[str, str, str] | None:
     )
     if in_match is not None:
         explicit_target_citation = in_match.group("target").strip(" ,;")
-        old_text = in_match.group("old").strip(" ,;")
-        new_text = in_match.group("new").strip(" ,;.")
+        split = _split_on_unquoted_separator(normalized[in_match.start("old") :], _REPLACE_WITH_SEPARATOR)
+        if isinstance(split, int):
+            return _AmbiguousSubstitutionSplit(explicit_target_citation, split)
+        old_text = split[0].strip(" ,;")
+        new_text = split[1].strip(" ,;.")
         if old_text and new_text:
-            return explicit_target_citation, old_text, new_text
+            return _SubstitutionPieces(explicit_target_citation, old_text, new_text)
     match = re.search(r"\breplace\s+(?P<body>.+?)\s+with\s+(?P<new>.+?)(?:\s*\.\s*)?$", normalized, re.IGNORECASE)
     if match is None:
         return None
-    body = match.group("body").strip(" ,;")
-    new_text = match.group("new").strip(" ,;.")
-    body_tokens = body.split()
-    if len(body_tokens) < 3 or body_tokens[0].lower() != "section":
+    lead_tokens = match.group("body").strip(" ,;").split()
+    if len(lead_tokens) < 3 or lead_tokens[0].lower() != "section":
         return None
-    explicit_target_citation = " ".join(body_tokens[:2]).strip()
+    explicit_target_citation = " ".join(lead_tokens[:2]).strip()
+    split = _split_on_unquoted_separator(normalized[match.start("body") :], _REPLACE_WITH_SEPARATOR)
+    if isinstance(split, int):
+        return _AmbiguousSubstitutionSplit(explicit_target_citation, split)
+    body_tokens = split[0].strip(" ,;").split()
+    new_text = split[1].strip(" ,;.")
+    if len(body_tokens) < 3:
+        return None
     old_text = " ".join(body_tokens[2:]).strip(" ,;")
     if not old_text or not new_text:
         return None
-    return explicit_target_citation, old_text, new_text
+    return _SubstitutionPieces(explicit_target_citation, old_text, new_text)
 
 
-def _extract_omitting_substituting_pieces(text: str) -> tuple[str, str, str] | None:
+def _extract_omitting_substituting_pieces(text: str) -> _SubstitutionPieces | _AmbiguousSubstitutionSplit | None:
     normalized = " ".join(text.split())
     match = re.search(
         r"\bomitting\s+(?P<body>.+?)\s+and\s+substituting\s+(?P<new>.+?)(?:\s*\.\s*)?$",
@@ -1806,13 +1933,29 @@ def _extract_omitting_substituting_pieces(text: str) -> tuple[str, str, str] | N
     if match is None:
         return None
     prefix = normalized[: match.start()].strip(" ,;-")
-    body = match.group("body").strip(" ,;")
-    new_text = match.group("new").strip(" ,;.")
+    prefix_citation = _last_section_citation(prefix)
+    split = _split_on_unquoted_separator(normalized[match.start("body") :], _OMITTING_SUBSTITUTING_SEPARATOR)
+    if isinstance(split, int):
+        leading = _leading_section_citation(match.group("body").strip(" ,;"))
+        citation = prefix_citation or (leading[0] if leading is not None else "")
+        return _AmbiguousSubstitutionSplit(citation, split) if citation else None
+    body = split[0].strip(" ,;")
+    new_text = split[1].strip(" ,;.")
     if not body or not new_text:
         return None
-    prefix_citation = _last_section_citation(prefix)
     if prefix_citation:
-        return prefix_citation, body, new_text
+        return _SubstitutionPieces(prefix_citation, body, new_text)
+    leading = _leading_section_citation(body)
+    if leading is None:
+        return None
+    explicit_target_citation, old_text = leading
+    if not old_text:
+        return None
+    return _SubstitutionPieces(explicit_target_citation, old_text, new_text)
+
+
+def _leading_section_citation(body: str) -> tuple[str, str] | None:
+    """Split ``"[section] 21(2) old text"`` into ``("section 21(2)", "old text")``."""
     citation_match = re.match(
         r"(?:section\s+)?(?P<citation>\d+[A-Za-z]*(?:\([^)]+\))*)\s+(?P<old>.+)$",
         body,
@@ -1820,11 +1963,43 @@ def _extract_omitting_substituting_pieces(text: str) -> tuple[str, str, str] | N
     )
     if citation_match is None:
         return None
-    explicit_target_citation = "section " + citation_match.group("citation")
-    old_text = citation_match.group("old").strip(" ,;")
-    if not old_text:
-        return None
-    return explicit_target_citation, old_text, new_text
+    return "section " + citation_match.group("citation"), citation_match.group("old").strip(" ,;")
+
+
+def _ambiguous_replace_with_split(
+    split: _AmbiguousSubstitutionSplit,
+    *,
+    clause_count: int,
+    target_citation_status: NZTargetCitationStatus,
+) -> _TextSubstitutionCandidate:
+    return _TextSubstitutionCandidate(
+        substitution_status=NZTextSubstitutionStatus.BLOCKED_TEXT_SUBSTITUTION_AMBIGUOUS_SPLIT,
+        rule_id="nz_instruction_semantics_blocked_text_substitution_ambiguous_split",
+        clause_count=clause_count,
+        explicit_target_citation=split.explicit_target_citation,
+        target_citation_status=target_citation_status,
+    )
+
+
+def _ambiguous_omitting_substituting_split(
+    split: _AmbiguousSubstitutionSplit,
+    *,
+    clause_count: int,
+    target_citation_status: NZTargetCitationStatus,
+) -> _TextSubstitutionCandidate:
+    return _TextSubstitutionCandidate(
+        substitution_status=NZTextSubstitutionStatus.BLOCKED_OMITTING_SUBSTITUTING_AMBIGUOUS_SPLIT,
+        rule_id="nz_instruction_semantics_blocked_omitting_substituting_ambiguous_split",
+        clause_count=clause_count,
+        explicit_target_citation=split.explicit_target_citation,
+        target_citation_status=target_citation_status,
+    )
+
+
+def _target_citation_status(explicit_target_citation: str, target_address: str) -> NZTargetCitationStatus:
+    if _target_citation_matches(explicit_target_citation, target_address):
+        return NZTargetCitationStatus.MATCHED
+    return NZTargetCitationStatus.MISMATCH
 
 
 def _last_section_citation(text: str) -> str:
@@ -1861,22 +2036,61 @@ def _target_citation_matches(explicit_target_citation: str, target_address: str)
     return bool(expected) and _citation_key(explicit_target_citation) == _citation_key(expected)
 
 
-def _text_substitution_scope(new_text: str) -> tuple[str, NZTextSubstitutionScope]:
+# Occurrence scope is an instruction word: "replace X with Y in each place" ends
+# the clause with it, and "omitting X in each place where it appears and
+# substituting in each case Y" puts it after the old text. The same phrase
+# anywhere else lies inside the old or new text, where it cannot be told apart
+# from statute words, so the scope is refused as ambiguous.
+_IN_EACH_PLACE_PHRASE = compile_classifier_regex(
+    r"\bin each place\b",
+    re.IGNORECASE,
+    classifier_id="nz.instruction_workqueue.in_each_place_phrase",
+    enable_prefilter=False,
+)
+_EACH_PLACE_PHRASE = compile_classifier_regex(
+    r"\bin each place\b|\bwherever\b",
+    re.IGNORECASE,
+    classifier_id="nz.instruction_workqueue.each_place_phrase",
+    enable_prefilter=False,
+)
+_EACH_PLACE_OLD_TEXT_TAIL = compile_classifier_regex(
+    r" in each place(?: where (?:it appears|they appear))?$",
+    re.IGNORECASE,
+    classifier_id="nz.instruction_workqueue.each_place_old_text_tail",
+    enable_prefilter=False,
+)
+_EACH_CASE_NEW_TEXT_HEAD = compile_classifier_regex(
+    r"^in each case ",
+    re.IGNORECASE,
+    classifier_id="nz.instruction_workqueue.each_case_new_text_head",
+    enable_prefilter=False,
+)
+
+
+def _text_substitution_scope(old_text: str, new_text: str) -> tuple[str, NZTextSubstitutionScope]:
     normalized = " ".join(new_text.split()).strip(" ,;.")
     suffix = " in each place"
+    scope = NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE
     if normalized.lower().endswith(suffix):
-        return normalized[: -len(suffix)].strip(" ,;."), NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE
-    return normalized, NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE
+        normalized = normalized[: -len(suffix)].strip(" ,;.")
+        scope = NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE
+    if _IN_EACH_PLACE_PHRASE.search(old_text) is not None or _IN_EACH_PLACE_PHRASE.search(normalized) is not None:
+        scope = NZTextSubstitutionScope.INLINE_TEXT_SCOPE_AMBIGUOUS
+    return normalized, scope
 
 
 def _omitting_substitution_scope(old_text: str, new_text: str) -> tuple[str, str, NZTextSubstitutionScope]:
     cleaned_old = " ".join(old_text.split()).strip(" ,;.")
     cleaned_new = " ".join(new_text.split()).strip(" ,;.")
-    if re.search(r"\bin each place\b|\bwherever\b", cleaned_old, re.IGNORECASE):
-        cleaned_old = re.sub(r"\s+in each place(?: where it appears)?\b.*$", "", cleaned_old, flags=re.IGNORECASE)
-        cleaned_new = re.sub(r"^in each case\s+", "", cleaned_new, flags=re.IGNORECASE)
-        return cleaned_old.strip(" ,;."), cleaned_new.strip(" ,;."), NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE
-    return cleaned_old, cleaned_new, NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE
+    scope = NZTextSubstitutionScope.INLINE_TEXT_SINGLE_OCCURRENCE
+    tail = _EACH_PLACE_OLD_TEXT_TAIL.search(cleaned_old)
+    if tail is not None:
+        cleaned_old = cleaned_old[: tail.start()].strip(" ,;.")
+        cleaned_new = _EACH_CASE_NEW_TEXT_HEAD.sub("", cleaned_new).strip(" ,;.")
+        scope = NZTextSubstitutionScope.INLINE_TEXT_EACH_PLACE
+    if _EACH_PLACE_PHRASE.search(cleaned_old) is not None or _IN_EACH_PLACE_PHRASE.search(cleaned_new) is not None:
+        scope = NZTextSubstitutionScope.INLINE_TEXT_SCOPE_AMBIGUOUS
+    return cleaned_old, cleaned_new, scope
 
 
 def _citation_from_target_address(target_address: str) -> str:

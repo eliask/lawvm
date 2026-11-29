@@ -2098,10 +2098,12 @@ def test_build_instruction_workqueue_blocks_flattened_structural_tail_after_omit
     report = build_instruction_workqueue(operation_surface, payload_surface)
     row = report.rows[0]
 
-    assert row.instruction_subfamily_status == "blocked_structural_omitting_substituting_payload"
-    assert row.instruction_subfamily_rule_id == "nz_instruction_semantics_blocked_structural_omitting_substituting_payload"
+    # The flattened tail repeats "and substituting", so the old/new boundary
+    # cannot be placed: the clause is refused before any old/new text is read.
+    assert row.instruction_subfamily_status == "blocked_omitting_substituting_ambiguous_split"
+    assert row.instruction_subfamily_rule_id == "nz_instruction_semantics_blocked_omitting_substituting_ambiguous_split"
     assert row.explicit_target_citation == "section 78B(1)(a)"
-    assert "2 is amended" in row.new_text
+    assert (row.old_text, row.new_text) == ("", "")
 
 
 def test_write_instruction_workqueue_evidence_jsonl_is_report_query_compatible(tmp_path) -> None:

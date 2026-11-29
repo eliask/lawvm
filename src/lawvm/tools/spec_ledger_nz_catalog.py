@@ -511,13 +511,25 @@ _EXTRA_NZ_RULE_SPECS: dict[str, str] = {
         "Refusal: the substitute/replace-with phrase shape could not be parsed (the operative text does "
         "not match the recognized drafting idiom); lowering is blocked, never guessed (§1.11)."
     ),
+    "nz_instruction_semantics_blocked_text_substitution_ambiguous_split": (
+        "Refusal: the replace-with clause names its separator 'with' more than once outside quoted "
+        "text (or its quotes do not balance), so the old/new boundary cannot be placed; the first "
+        "'with' is not taken (§1.7)."
+    ),
+    "nz_instruction_semantics_blocked_omitting_substituting_ambiguous_split": (
+        "Refusal: the omitting/substituting clause names 'and substituting' more than once outside "
+        "quoted text (or its quotes do not balance), so the old/new boundary cannot be placed; the "
+        "first occurrence is not taken (§1.7)."
+    ),
     "nz_instruction_semantics_blocked_target_citation_mismatch": (
         "Refusal: the explicit target citation in the operative phrase does not match the resolved "
         "target address — the lowering refuses rather than silently rebinding to a different target (§1.1)."
     ),
     "nz_instruction_semantics_blocked_multiple_occurrence_text_substitution": (
         "Refusal: the occurrence scope is ambiguous (neither a single-occurrence nor an explicitly "
-        "each-place scope) — ambiguity is refused rather than resolved by parser order (§1.7)."
+        "each-place scope; e.g. 'in each place' or 'wherever' inside the old or new text rather than "
+        "at the instruction's scope position) — ambiguity is refused rather than resolved by parser "
+        "order (§1.7)."
     ),
     "nz_instruction_semantics_blocked_structural_replacement_payload": (
         "Refusal: the payload is a structural replacement ('replace with:' whole-provision shape) that "

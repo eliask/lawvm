@@ -2658,7 +2658,8 @@ def _amend_instructions(node: etree._Element) -> tuple[NZAmendInstruction, ...]:
     """Read typed ``<amend.in>``/citation instructions from an amending node.
 
     Each ``<text>`` descendant that carries one or more ``<amend.in>`` elements
-    is one instruction. We classify the prose verb and, for the
+    is one instruction. We classify the verb from the instruction's own words
+    (the ``<text>`` flow without its quoted payload) and, for the
     omit/substitute shape with exactly the paired ``<amend.in>`` arity, return
     the exact old/new text and the ``<extref>``/``linkcontent`` target. Every
     other shape (insert, omit-only, structural, odd arity) is still returned as
@@ -2688,10 +2689,10 @@ def _amend_instructions_from_text_nodes(
         ]
         if not amend_ins:
             continue
-        flat = _node_text(text_node)
-        verb = _amend_instruction_verb(flat)
+        instruction_words = _instruction_words_text(text_node)
+        verb = _amend_instruction_verb(instruction_words)
         target_citation = _amend_instruction_target(text_node)
-        each_place = bool(re.search(r"\bin each place\b|\bwherever\b", flat, re.IGNORECASE))
+        each_place = _EACH_PLACE_INSTRUCTION_WORDS.search(instruction_words) is not None
         old_text = ""
         new_text = ""
         anchor_text = ""
@@ -2708,7 +2709,9 @@ def _amend_instructions_from_text_nodes(
             old_text = _node_text(amend_ins[0])
             omit_only = True
         elif verb == "inserting":
-            anchor_text, new_text, insert_position = _insert_after_anchor_payload(text_node, amend_ins)
+            anchor_text, new_text, insert_position = _insert_after_anchor_payload(
+                text_node, amend_ins, instruction_words
+            )
         instructions.append(
             NZAmendInstruction(
                 target_citation=target_citation,
@@ -2727,6 +2730,7 @@ def _amend_instructions_from_text_nodes(
 def _insert_after_anchor_payload(
     text_node: etree._Element,
     amend_ins: list[etree._Element],
+    instruction_words: str,
 ) -> tuple[str, str, str]:
     """Extract (anchor, new_text, position) for an ``inserting`` instruction.
 
@@ -2734,7 +2738,10 @@ def _insert_after_anchor_payload(
     "amended by inserting, after the word <quote.in>ANCHOR</quote.in>, the words
     <amend.in>NEW</amend.in>". The anchor (existing text the insertion is keyed
     to) lives in ``<quote.in>``; the new text lives in a single ``<amend.in>``.
-    ``position`` is ``"after"`` or ``"before"`` read from the prose.
+    ``position`` is ``"after"`` or ``"before"`` read from the instruction's own
+    words (``instruction_words``, the prose with the quoted payload removed), so
+    an "after" or "before" inside the anchor or the new text never decides it.
+    Instruction words naming both positions, or neither, are refused.
 
     Returns empty strings (no payload) for any other shape — notably the older
     two-``<amend.in>`` form ("inserting X after Y") whose element order is not a
@@ -2748,18 +2755,52 @@ def _insert_after_anchor_payload(
     ]
     if len(quote_ins) != 1 or len(amend_ins) != 1:
         return "", "", ""
-    flat = _node_text(text_node).lower()
-    if re.search(r"\bafter\b", flat):
-        position = "after"
-    elif re.search(r"\bbefore\b", flat):
-        position = "before"
-    else:
+    positions = {match.group(0).lower() for match in _INSERT_POSITION_WORD.finditer(instruction_words)}
+    if len(positions) != 1:
         return "", "", ""
+    position = positions.pop()
     anchor = _node_text(quote_ins[0])
     new_text = _node_text(amend_ins[0])
     if not anchor or not new_text:
         return "", "", ""
     return anchor, new_text, position
+
+
+# ``<amend.in>`` carries new or omitted text and ``<quote.in>`` quotes existing
+# text: both are payload. The verb, occurrence scope and insert position are
+# instruction words, so they are read from the ``<text>`` flow with these spans
+# removed: a "replace", "wherever" or "after" inside quoted statute text must
+# not decide them.
+_INSTRUCTION_PAYLOAD_TAGS = frozenset({"amend.in", "quote.in"})
+_EACH_PLACE_INSTRUCTION_WORDS = compile_classifier_regex(
+    r"\bin each place\b|\bwherever\b",
+    re.IGNORECASE,
+    classifier_id="nz.source_tree.each_place_instruction_words",
+    enable_prefilter=False,
+)
+_INSERT_POSITION_WORD = compile_classifier_regex(
+    r"\b(?:after|before)\b",
+    re.IGNORECASE,
+    classifier_id="nz.source_tree.insert_position_word",
+    enable_prefilter=False,
+)
+
+
+def _instruction_words_text(text_node: etree._Element) -> str:
+    """Return the ``<text>`` flow with every quoted payload span replaced by a space."""
+    pieces: list[str] = []
+    _collect_instruction_words(text_node, pieces)
+    return _normalize_text(" ".join(pieces))
+
+
+def _collect_instruction_words(element: etree._Element, pieces: list[str]) -> None:
+    if element.text:
+        pieces.append(element.text)
+    for child in element:
+        if isinstance(child.tag, str) and _localname_of_tag(child.tag) not in _INSTRUCTION_PAYLOAD_TAGS:
+            _collect_instruction_words(child, pieces)
+        if child.tail:
+            pieces.append(child.tail)
 
 
 def _amend_instruction_verb(flat_text: str) -> str:
