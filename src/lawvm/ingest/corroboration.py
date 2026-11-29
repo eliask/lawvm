@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from collections.abc import Callable, Iterable
 
+from lawvm.core.op_equivalence import DEFAULT_FOLD_PROFILE, FoldProfile
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
 from lawvm.ingest.suspect_region import (
     AgreementResult,
@@ -302,6 +303,7 @@ def corroborate(
     witness_prompt: str = "",
     witness_model: str = "",
     witness_vocab: Iterable[str] = (),
+    fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE,
 ) -> CorroborationReceipt | None:
     """Drive one escalation-pending through an injected vision witness → a receipt (or None).
 
@@ -349,7 +351,7 @@ def corroborate(
     if not vision_read.strip():
         return None
     candidate = pending.candidate_text or ""
-    result = classify_reads(vision_read, candidate)
+    result = classify_reads(vision_read, candidate, fold_profile=fold_profile)
     return CorroborationReceipt(
         unit_id=pending.unit_id,
         kind=pending.kind,

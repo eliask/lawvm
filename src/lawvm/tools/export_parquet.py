@@ -26,6 +26,7 @@ from collections.abc import Mapping
 from concurrent.futures import as_completed
 from pathlib import Path
 from typing import Any, Literal, cast
+from lawvm.finland.ctsf_fi_rules import fi_printed_ordinal_wording
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.corpus_store import resolve_farchive_path
 
@@ -385,7 +386,7 @@ def _project_one_statute(
             oracle_node = oracle_sections.get(key)
             replay_sem = semantic_structure_from_ir(replay_node) if replay_node is not None else None
             oracle_sem = semantic_structure_from_oracle(oracle_node) if oracle_node is not None else None
-            support = build_semantic_support(replay_sem, oracle_sem)
+            support = build_semantic_support(replay_sem, oracle_sem, ordinal_reader=fi_printed_ordinal_wording)
 
             sd = support.get("semantic_diff", {}) if support else {}
             diff_kind = sd.get("kind", "unknown") if sd else "unknown"

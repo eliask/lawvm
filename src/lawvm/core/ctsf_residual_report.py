@@ -27,7 +27,7 @@ from lawvm.contracts import WireValue
 
 from lawvm.core.ctsf import (
     CTSFResidual,
-    CTSFWordingElider,
+    CTSFWordingRules,
     collect_residuals,
     ctsf_equal,
     to_ctsf,
@@ -114,7 +114,7 @@ def residual_set_report(
     sid: str = "",
     replay_index: StateIndex | None = None,
     oracle_index: StateIndex | None = None,
-    wording_elisions: tuple[CTSFWordingElider, ...] = (),
+    wording_elisions: CTSFWordingRules = (),
 ) -> CTSFResidualReport:
     """Run commensurability-first → CTSF → typed residual inventory for one pair.
 

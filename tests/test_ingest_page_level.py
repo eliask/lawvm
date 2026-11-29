@@ -766,6 +766,22 @@ class _FakeTextpage:
         return ""
 
 
+def test_pdf_reading_profile_controls_compound_hyphens_in_lines_and_rects() -> None:
+    from lawvm.finland.op_equivalence import FI_FOLD_PROFILE
+    from lawvm.ingest.page_elements import PageElementProducer
+
+    text = "kauppa\ufffealus"
+    rect = (72.0, 780.0, 500.0, 792.0)
+    page = _FakeTextpage([text], [(text, rect)])
+    for reader, expected in (
+        (PageElementProducer(), "kauppaalus"),
+        (PageElementProducer(fold_profile=FI_FOLD_PROFILE), "kauppa-alus"),
+    ):
+        lines, geometry, _ = reader._extract_lines_with_geometry(page, page_h=842.0)
+        assert lines == (expected,)
+        assert [(line.text, line.bbox) for line in geometry] == [(expected, BBox(*rect))]
+
+
 def test_rect_line_count_mismatch_preserves_per_line_geometry() -> None:
     # 3 rects vs 2 lines (a stray rect the splitter merged/dropped): the OLD code
     # discarded ALL geometry → un-croppable page. The fix aligns by text overlap so

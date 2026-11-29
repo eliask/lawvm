@@ -4,8 +4,7 @@
 every wording facet: the "Aiempi sanamuoto kuuluu:" former-wording banner, a
 momentti's own "N." ordinal, and a flat digit-item's own "N)" prefix.  Those are
 facts about the Finnish language and the Finlex consolidation renderer, so the
-kernel no longer knows them.  It takes an ordered tuple of frontend wording
-elisions (default empty) and treats each verdict as opaque; Finland supplies
+Finland supplies the ordered wording elisions and printed-ordinal reader in
 :data:`FI_CTSF_WORDING_ELISIONS` at its CTSF call sites.
 
 The rule ids are unchanged, so FI elision witnesses and the spec-ledger lens
@@ -14,9 +13,11 @@ rows keep their names.  Their admission control pairs live in
 """
 
 import re
+from dataclasses import dataclass, field
 
-from lawvm.core.ctsf import CTSFWordingElider, CTSFWordingElision
+from lawvm.core.ctsf import CTSFWordingElision, CTSFWordingProfile
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.semantic_event_account import SemanticEventAccount
 
 FORMER_WORDING_RULE_ID = "ctsf.text.aiempi_sanamuoto_elision"
 MOMENTTI_ORDINAL_RULE_ID = "ctsf.text.momentti_ordinal_elision"
@@ -38,6 +39,11 @@ _MOMENTTI_ORDINAL_PREFIX_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="finland.ctsf_fi_rules.momentti_ordinal_prefix",
 )
+_SEMANTIC_ORDINAL_PREFIX_RE = compile_classifier_regex(
+    r"^\s*([0-9]+[a-zäöå]?)\.\s+",
+    re.IGNORECASE,
+    classifier_id="finland.ctsf_fi_rules.semantic_ordinal_prefix",
+)
 
 # A flat Finlex digit-item ("N) <text>"); LawVM renests these into
 # item children carrying the number in the label only.
@@ -56,6 +62,25 @@ def fi_former_wording_elision(text: str, label: str) -> CTSFWordingElision | Non
     return CTSFWordingElision(rule_id=FORMER_WORDING_RULE_ID, remaining=remaining)
 
 
+def fi_printed_ordinal_wording(text: str, label: str, match_basis: str = "") -> str:
+    """Read the printed dot ordinal on a Finlex unit or an aligned list entry."""
+    match = _SEMANTIC_ORDINAL_PREFIX_RE.match(text)
+    if match is not None and (
+        match[1].casefold() == label.casefold()
+        or match_basis in {"content_anchor", "sequence_alignment"}
+    ):
+        return text[match.end():]
+    return text
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlexSemanticEventAccount(SemanticEventAccount):
+    """Preserve the historical normalized event witnesses on the Finlex comparison route."""
+
+    rule_id: str = field(init=False, default="core.semantic_event_account.ctsf.v1")
+    _ordinal_reader = staticmethod(fi_printed_ordinal_wording)
+
+
 def fi_label_redundant_ordinal_elision(
     text: str, label: str
 ) -> CTSFWordingElision | None:
@@ -68,19 +93,18 @@ def fi_label_redundant_ordinal_elision(
     """
     if not label:
         return None
-    for pattern, rule_id in (
-        (_MOMENTTI_ORDINAL_PREFIX_RE, MOMENTTI_ORDINAL_RULE_ID),
-        (_DIGIT_ITEM_PREFIX_RE, DIGIT_ITEM_RENESTING_RULE_ID),
-    ):
-        m = pattern.match(text)
-        if m and m.group(1).lower() == label.lower():
-            return CTSFWordingElision(rule_id=rule_id, remaining=text[m.end():])
+    match = _MOMENTTI_ORDINAL_PREFIX_RE.match(text)
+    if match and match[1].lower() == label.lower():
+        return CTSFWordingElision(rule_id=MOMENTTI_ORDINAL_RULE_ID, remaining=text[match.end():])
+    match = _DIGIT_ITEM_PREFIX_RE.match(text)
+    if match and match[1].casefold() == label.casefold():
+        return CTSFWordingElision(rule_id=DIGIT_ITEM_RENESTING_RULE_ID, remaining=text[match.end():])
     return None
 
 
-FI_CTSF_WORDING_ELISIONS: tuple[CTSFWordingElider, ...] = (
-    fi_former_wording_elision,
-    fi_label_redundant_ordinal_elision,
+FI_CTSF_WORDING_ELISIONS = CTSFWordingProfile(
+    elisions=(fi_former_wording_elision, fi_label_redundant_ordinal_elision),
+    ordinal_reader=fi_printed_ordinal_wording,
 )
 
 

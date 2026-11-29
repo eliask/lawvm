@@ -21,8 +21,16 @@ def _event(**overrides: object) -> SemanticDiffEvent:
     return SemanticDiffEvent(**fields)  # type: ignore[arg-type]
 
 
-def test_shared_event_account_uses_ctsf_label_elision() -> None:
-    account = account_semantic_event(_event())
+def test_finlex_event_accounts_for_its_printed_ordinal() -> None:
+    from lawvm.finland.ctsf_fi_rules import FinlexSemanticEventAccount
+
+    literal = account_semantic_event(_event())
+    assert literal.left_ctsf_text == "1. Vanha sanamuoto"
+    assert literal.ctsf_edit_mass == 3
+    account = FinlexSemanticEventAccount.from_event(_event())
+    assert account.rule_id != literal.rule_id
+    with pytest.raises(ValueError, match="canonical CTSF witness"):
+        replace(account, left_ctsf_text="forged")
 
     assert account.raw_edit_mass > 0
     assert account.ctsf_edit_mass == 0
@@ -92,14 +100,14 @@ def test_shared_event_account_rejects_forged_ctsf_accounting() -> None:
         replace(account, left_ctsf_text="forged")
 
     with pytest.raises(ValueError, match="ctsf_equal"):
-        replace(account, ctsf_equal=False)
+        replace(account, ctsf_equal=not account.ctsf_equal)
 
     with pytest.raises(ValueError, match="ctsf_edit_mass"):
         replace(account, ctsf_edit_mass=account.ctsf_edit_mass + 1)
 
 
-def test_shared_event_account_rejects_blank_rule_id() -> None:
+def test_shared_event_account_rejects_another_readers_rule_id() -> None:
     account = account_semantic_event(_event())
 
-    with pytest.raises(ValueError, match="rule_id"):
-        replace(account, rule_id=" ")
+    with pytest.raises(TypeError, match="rule_id"):
+        replace(account, rule_id="core.semantic_event_account.ctsf.v1")

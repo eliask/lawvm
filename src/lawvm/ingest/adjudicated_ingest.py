@@ -34,6 +34,7 @@ and tier assignment are pure and testable without a server.
 from dataclasses import dataclass
 from typing import Protocol
 
+from lawvm.core.op_equivalence import DEFAULT_FOLD_PROFILE, FoldProfile
 from lawvm.core.source_document.adjudication import Adjudicator
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.composition import ComposedDocument, compose_pages
@@ -44,7 +45,9 @@ from lawvm.core.source_document.ir import (
     SourceDocumentNodeKind,
 )
 
-def reading_order_pages_from_pdf(pdf_bytes: bytes, *, max_pages: int = 500) -> list[str]:
+def reading_order_pages_from_pdf(
+    pdf_bytes: bytes, *, max_pages: int = 500, fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE
+) -> list[str]:
     """Per-page reading-order text (pypdfium2) — the independent cross-witness.
 
     Discretionary/soft hyphens at line breaks (which pypdfium2 emits as U+FFFE /
@@ -65,7 +68,7 @@ def reading_order_pages_from_pdf(pdf_bytes: bytes, *, max_pages: int = 500) -> l
         doc = pdfium.PdfDocument(pdf_bytes)
         try:
             return [
-                dehyphenate(doc[i].get_textpage().get_text_range())
+                dehyphenate(doc[i].get_textpage().get_text_range(), fold_profile.compound_seams)
                 for i in range(min(len(doc), max_pages))
             ]
         finally:

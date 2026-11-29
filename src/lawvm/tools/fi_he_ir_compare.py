@@ -74,6 +74,7 @@ import re
 from dataclasses import dataclass, replace
 from collections.abc import Callable
 
+from lawvm.finland.op_equivalence import FI_FOLD_PROFILE
 from lawvm.core.source_document.disposition import (
     Disposition,
     Unresolved,
@@ -1849,6 +1850,7 @@ def _maybe_corroborate(
         vision_reader=vision_reader,
         witness_prompt=witness_prompt,
         witness_model=witness_model,
+        fold_profile=FI_FOLD_PROFILE,
     )
     return replace(result, escalation_pending=pending, corroboration_receipt=receipt)
 

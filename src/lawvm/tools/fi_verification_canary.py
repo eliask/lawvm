@@ -55,7 +55,8 @@ import argparse
 import json
 from dataclasses import dataclass
 
-from lawvm.core.op_equivalence import text_equivalence
+from lawvm.finland.op_equivalence import FI_FOLD_PROFILE
+from lawvm.finland.op_equivalence import text_equivalence
 from lawvm.ingest.llm_backends.mineru_producer import (
     MineruCell,
     MineruTable,
@@ -390,7 +391,7 @@ def run_mineru_table_suite() -> ErrorClassReport:
             MineruCell(0, 2, 1, 1, "kuitupuu 9999"),  # 180 → 9999: a fabricated figure
         )
     )
-    v_wrong = verify_mineru_table_textlayer(wrong, _MINERU_REGION_TEXT)
+    v_wrong = verify_mineru_table_textlayer(wrong, _MINERU_REGION_TEXT, fold_profile=FI_FOLD_PROFILE)
     outcomes.append(
         SeedOutcome(
             name="wrong_cell_text_layer_disagrees",
@@ -409,7 +410,7 @@ def run_mineru_table_suite() -> ErrorClassReport:
             # the "kuitupuu 180" cell has been DROPPED entirely
         )
     )
-    v_omit = verify_mineru_table_textlayer(omitted, _MINERU_REGION_TEXT)
+    v_omit = verify_mineru_table_textlayer(omitted, _MINERU_REGION_TEXT, fold_profile=FI_FOLD_PROFILE)
     outcomes.append(
         SeedOutcome(
             name="omitted_cell_dropped_from_grid",

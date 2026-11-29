@@ -1,4 +1,4 @@
-'Substrate⊥engine import firewall — the "make-the-split-cheap" ratchet (T1.4).\n\nThis ratchet is the bridge that keeps\nthe in-place lawvm substrate import-clean today so the future port stays a move.\n\nIT DOES NOT MOVE ANYTHING. This\nfile is purely a one-way import boundary ratchet, in the family of\n``tests/test_module_role_consistency.py`` and the determinism firewall in\n``scripts/inventory_module_roles.py`` (whole-import-graph scan -> invariant ->\nfail on violation).\n\n\n  * ``src/lawvm/ingest/**``            — every ingest module (born-digital text\n                                          extraction, corroboration, suspect\n                                          regions, text-layer repair, coverage\n                                          census, the llm_backends producers, ...).\n  * ``src/lawvm/core/source_document/**`` — the SourceDocument IR + its\n                                          extraction / anchors / composition /\n                                          coverage / adjudication / proposal /\n                                          validation apparatus.\n  * ``src/lawvm/core/op_equivalence.py`` — the jurisdiction-neutral inert-encoding\n                                          fold algebra + ``text_equivalence`` (the\n                                          fidelity text comparator).\n\nTHE RULE (default-deny)\n-----------------------\nA substrate module may import a ``lawvm.*`` target ONLY if the target is:\n  (1) itself a substrate module (intra-substrate is always fine), OR\n  (2) in ``ALLOWED_CORE_LEAVES`` — the explicit allowlist of shared, engine-free\n      leaf utilities under ``lawvm.core`` (declared below, one reason per leaf), OR\n  (3) a bare package-namespace marker (``ALLOWED_PACKAGE_MARKERS`` — namespace\n      ``__init__`` packages that carry no engine code), OR\n  (4) a declared, reasoned entry in ``KNOWN_NONENGINE_IMPORTS`` (the audited\n      non-engine cross-package edges that the extraction will re-point / relocate;\n      these are NOT engine coupling — see each reason).\n\nANY other ``lawvm.*`` import from a substrate module FAILS — in particular any\n``lawvm.core.*`` engine module NOT on the leaf allowlist, or any\n``lawvm.finland.*`` / ``lawvm.uk_legislation.*`` / ``lawvm.eu.*`` / ... amendment\nengine module. Static, ``TYPE_CHECKING``, lazy function-body, and\n``importlib.import_module("...")`` imports all count (the graph builder folds them\ntogether) — a lazily-reached engine module is still a dependency the extraction\nwould have to carry.\n\nThe allowlists are DECLARED constants: adding a leaf or a cross-import exception\nlater is a conscious, reviewed edit (like ``DEAD_ALLOWLIST`` in\n``test_module_role_consistency.py``), never a silent widening.\n\nCOUPLING AUDIT (2026-08-09, re-verified by scan here)\n-----------------------------------------------------\nThe substrate imports ZERO amendment/PIT/dimension ENGINE code. Its only\nnon-substrate ``lawvm.core`` imports are the five leaf utilities on\n``ALLOWED_CORE_LEAVES`` plus the generic frozen-value and projection-row\nvalidators added for typed source/document carriers. Two non-engine\ncross-package edges exist (both from the\nOPTIONAL, firewalled ``mineru_producer`` table backend) and are declared in\n``KNOWN_NONENGINE_IMPORTS`` with the one-line extraction fix each needs.\n'
+'Substrate⊥engine import firewall — the "make-the-split-cheap" ratchet (T1.4).\n\nThis ratchet is the bridge that keeps\nthe in-place lawvm substrate import-clean today so the future port stays a move.\n\nIT DOES NOT MOVE ANYTHING. This\nfile is purely a one-way import boundary ratchet, in the family of\n``tests/test_module_role_consistency.py`` and the determinism firewall in\n``scripts/inventory_module_roles.py`` (whole-import-graph scan -> invariant ->\nfail on violation).\n\n\n  * ``src/lawvm/ingest/**``            — every ingest module (born-digital text\n                                          extraction, corroboration, suspect\n                                          regions, text-layer repair, coverage\n                                          census, the llm_backends producers, ...).\n  * ``src/lawvm/core/source_document/**`` — the SourceDocument IR + its\n                                          extraction / anchors / composition /\n                                          coverage / adjudication / proposal /\n                                          validation apparatus.\n  * ``src/lawvm/core/op_equivalence.py`` — the jurisdiction-neutral inert-encoding\n                                          fold algebra + ``text_equivalence`` (the\n                                          fidelity text comparator).\n\nTHE RULE (default-deny)\n-----------------------\nA substrate module may import a ``lawvm.*`` target ONLY if the target is:\n  (1) itself a substrate module (intra-substrate is always fine), OR\n  (2) in ``ALLOWED_CORE_LEAVES`` — the explicit allowlist of shared, engine-free\n      leaf utilities under ``lawvm.core`` (declared below, one reason per leaf), OR\n  (3) a bare package-namespace marker (``ALLOWED_PACKAGE_MARKERS`` — namespace\n      ``__init__`` packages that carry no engine code), OR\n  (4) a declared, reasoned entry in ``KNOWN_NONENGINE_IMPORTS`` (the audited\n      non-engine cross-package edges that the extraction will re-point / relocate;\n      these are NOT engine coupling — see each reason).\n\nANY other ``lawvm.*`` import from a substrate module FAILS — in particular any\n``lawvm.core.*`` engine module NOT on the leaf allowlist, or any\n``lawvm.finland.*`` / ``lawvm.uk_legislation.*`` / ``lawvm.eu.*`` / ... amendment\nengine module. Static, ``TYPE_CHECKING``, lazy function-body, and\n``importlib.import_module("...")`` imports all count (the graph builder folds them\ntogether) — a lazily-reached engine module is still a dependency the extraction\nwould have to carry.\n\nThe allowlists are DECLARED constants: adding a leaf or a cross-import exception\nlater is a conscious, reviewed edit (like ``DEAD_ALLOWLIST`` in\n``test_module_role_consistency.py``), never a silent widening.\n\nCOUPLING AUDIT (2026-08-09, re-verified by scan here)\n-----------------------------------------------------\nThe substrate imports ZERO amendment/PIT/dimension ENGINE code. Its only\nnon-substrate ``lawvm.core`` imports are the five leaf utilities on\n``ALLOWED_CORE_LEAVES`` plus the generic frozen-value and projection-row\nvalidators added for typed source/document carriers. Frontends supply their reading profile at the substrate boundary.\n'
 from pathlib import Path
 from typing import Any
 
@@ -102,23 +102,8 @@ ALLOWED_PACKAGE_MARKERS: frozenset[str] = frozenset(
     }
 )
 
-#: Audited NON-ENGINE cross-package edges present on the current tree. Both come
-#: from the OPTIONAL, firewalled ``mineru_producer`` external table backend, and
-#: neither is amendment/PIT/dimension engine code. They are declared here (not
-#: silently swept) with the exact one-line move the extraction needs, so the
-#: ratchet stays GREEN while these two known warts remain VISIBLE and any NEW
-#: non-allowed import still FAILS. Removing an entry once its edge is gone is a
-#: conscious edit.
+#: The optional table reader uses this appendix tool for cell evidence.
 KNOWN_NONENGINE_IMPORTS: dict[str, str] = {
-    "lawvm.finland.op_equivalence": (
-        "NOT engine code: a 35-line PURE RE-EXPORT shim of the substrate's own "
-        "`lawvm.core.op_equivalence` (it re-exports `text_equivalence` / the fold "
-        "API unchanged). `mineru_producer` imports `text_equivalence` through this "
-        "finland-namespaced alias. EXTRACTION FIX (one line): re-point "
-        "`mineru_producer` to `from lawvm.core.op_equivalence import "
-        "text_equivalence`. Guarded by `test_finland_op_equivalence_is_substrate_"
-        "reexport` so a future engine-ward repurposing of this module trips."
-    ),
     "lawvm.tools.fi_appendix_structure": (
         "NOT engine code: the FI appendix-TABLE structure-recovery / verification "
         "tool. It is itself reading/verification-domain (its own imports are all "
@@ -255,32 +240,6 @@ class TestSubstrateBoundary:
             "KNOWN_NONENGINE_IMPORTS with a reason + the extraction fix.\n"
             "Do NOT add an amendment/PIT/dimension engine module to any allowlist."
         )
-
-    def test_finland_op_equivalence_is_substrate_reexport(self) -> None:
-        """The `lawvm.finland.op_equivalence` KNOWN_NONENGINE_IMPORTS entry is only
-        safe because that module is a PURE RE-EXPORT of the substrate's own
-        `lawvm.core.op_equivalence`. Pin that assumption: its direct lawvm imports
-        must be lawvm.core.op_equivalence ONLY (no engine). If someone repurposes
-        the finland shim to carry engine logic, this fails and forces a re-audit."""
-        edges = _STATE["edges"]
-        finland_shim = "lawvm.finland.op_equivalence"
-        assert finland_shim in _STATE["all_mods"]
-        # Exclude the shim's own ancestor package markers (synthetic parent-package
-        # edges added by build_import_graph: lawvm, lawvm.finland).
-        shim_parts = finland_shim.split(".")
-        ancestors = {".".join(shim_parts[:i]) for i in range(1, len(shim_parts))}
-        lawvm_targets = {
-            t
-            for t in edges.get(finland_shim, ())
-            if t.startswith("lawvm.") and t not in ancestors
-        }
-        assert lawvm_targets == {"lawvm.core.op_equivalence"}, (
-            f"{finland_shim} is allowlisted as a substrate re-export shim, but it "
-            f"now imports {sorted(lawvm_targets)} (expected only "
-            "{'lawvm.core.op_equivalence'}). Re-audit before keeping its "
-            "KNOWN_NONENGINE_IMPORTS entry."
-        )
-
 
 # ---------------------------------------------------------------------------
 # Guard liveness — drive SYNTHETIC edges through the production classifier so the

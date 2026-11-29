@@ -13,7 +13,7 @@ from lawvm.finland.he_branch_parser import (
     _element_text,
 )
 from lawvm.finland.provenance_tail import HISTORY_MARKER_RE
-from lawvm.core.dehyphenate import dehyphenate
+from lawvm.finland.op_equivalence import dehyphenate
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.ingest.source_semantic_split import (
     SemanticSplitFinding,

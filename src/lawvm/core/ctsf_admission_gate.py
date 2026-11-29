@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 
 from lawvm.core.ctsf import (
     CTSFNode,
-    CTSFWordingElider,
+    CTSFWordingRules,
     collect_elisions,
     ctsf_equal,
     to_ctsf,
@@ -97,7 +97,7 @@ class CTSFEditorialRule:
     quoted_payload_control_pairs: tuple[ControlPair, ...] = ()
     congruence_cases: tuple[CongruenceCase, ...] = ()
     witness_cases: tuple[WitnessCase, ...] = ()
-    wording_elisions: tuple[CTSFWordingElider, ...] = ()
+    wording_elisions: CTSFWordingRules = ()
     # Set True for a rule that legitimately has no quoted-payload analogue
     # (e.g. a heading-only or structure-only editorial rule).  Documented, not
     # a silent skip.
@@ -112,7 +112,7 @@ class AdmissionResult:
 
 
 def _check_pair(
-    pair: ControlPair, elisions: tuple[CTSFWordingElider, ...]
+    pair: ControlPair, elisions: CTSFWordingRules
 ) -> str | None:
     left = to_ctsf(pair.left, wording_elisions=elisions)
     right = to_ctsf(pair.right, wording_elisions=elisions)
@@ -124,7 +124,7 @@ def _check_pair(
 
 
 def _check_congruence(
-    case: CongruenceCase, elisions: tuple[CTSFWordingElider, ...]
+    case: CongruenceCase, elisions: CTSFWordingRules
 ) -> str | None:
     # project-then-apply
     route_a = case.apply_ctsf(to_ctsf(case.pre, wording_elisions=elisions))
@@ -139,7 +139,7 @@ def _check_congruence(
 
 
 def _check_witness(
-    case: WitnessCase, elisions: tuple[CTSFWordingElider, ...]
+    case: WitnessCase, elisions: CTSFWordingRules
 ) -> str | None:
     node = to_ctsf(case.node, wording_elisions=elisions)
     if not collect_elisions(node):

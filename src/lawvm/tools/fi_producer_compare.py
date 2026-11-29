@@ -85,6 +85,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 from collections.abc import Mapping, Sequence
 
+from lawvm.finland.op_equivalence import FI_FOLD_PROFILE
 from lawvm.core.source_document.adjudication import assurance_for
 from lawvm.core.source_document.extraction import SourceManifestation
 from lawvm.corpus_store import resolve_farchive_path
@@ -637,7 +638,7 @@ def _load_pages(manifestation: SourceManifestation, max_pages: int) -> list[Any]
     from lawvm.ingest.page_elements import PageElementProducer
     from lawvm.ingest.visual import PDFIUM_LOCK
 
-    producer = PageElementProducer()
+    producer = PageElementProducer(fold_profile=FI_FOLD_PROFILE)
     pages: list[Any] = []
     with PDFIUM_LOCK:
         pdfium = importlib.import_module("pypdfium2")

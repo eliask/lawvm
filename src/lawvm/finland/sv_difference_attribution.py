@@ -15,9 +15,9 @@ import re
 
 from lawvm.core.effect_lifecycle import EffectRef
 from lawvm.core.ir import LegalAddress
+from lawvm.finland.ctsf_fi_rules import FinlexSemanticEventAccount
 from lawvm.core.semantic_event_account import (
     SemanticEventAccount,
-    account_semantic_event,
 )
 from lawvm.substrate.canonical_json import JsonValue
 
@@ -1571,7 +1571,7 @@ def attribute_sv_difference_events(
     coordinate = state_coordinate.strip() or evidence.observed_sv_comparison_state or "unknown"
     for raw_event in events:
         event = _coerce_event(raw_event)
-        account = account_semantic_event(event)
+        account = FinlexSemanticEventAccount.from_event(event)
         cause = _classify_event(
             event,
             evidence=evidence,

@@ -9,15 +9,9 @@ carry no legal meaning. This module owns that quotient for EVERY jurisdiction.
 Mechanism vs surface (the generality split)
 -------------------------------------------
 The fold ALGEBRA — which typographic classes are inert, and in what order they are
-folded — is jurisdiction-NEUTRAL and lives here unconditionally. Only the concrete
-punctuation / range-separator GLYPH SETS a given legal surface uses differ, and those
-are INJECTED through a :class:`FoldProfile` (see :func:`make_fold_profile`). The
-default profile (:data:`DEFAULT_FOLD_PROFILE`) reproduces the Finnish statute surface
-the folds were empirically derived on, so an FI caller passing no profile gets the
-exact historical behaviour; a different jurisdiction supplies its own separator set
-and reuses the SAME algebra rather than forking a worse one. No FI assumption is baked
-into the algebra itself — the only surface-specific datum is the profile's glyph sets
-(e.g. the section-sign ``§`` that anchors a clitic colon in Finnish).
+folded — is jurisdiction-NEUTRAL and lives here unconditionally. A surface supplies its punctuation and separator glyphs and its
+compound-seam lexicon through a :class:`FoldProfile`. The default profile
+uses the historical punctuation sets and an empty compound-seam lexicon.
 
 Design stance (deliberately minimal — see the discovery loop below)
 ------------------------------------------------------------------
@@ -250,7 +244,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 from lawvm.core.unicode_folds import CF_FORMAT_CPS, ZS_NON_ASCII_SPACE_CPS
-from lawvm.core.dehyphenate import dehyphenate
+from lawvm.core.dehyphenate import CompoundSeamLexicon, EMPTY_COMPOUND_SEAMS, dehyphenate
 from lawvm.core.regex_safety import compile_classifier_regex
 
 # Translation tables built once. Cf-format codepoints are DELETED (mapped to None);
@@ -335,7 +329,7 @@ _LINEBREAK_HYPHEN_MARK_RE = compile_classifier_regex(
 # range/citation marks whose adjacent space WHITESPACE_SEP folds regardless of surface.
 _SEP_DASH_SLASH = r"/‒-―"
 
-def _rejoin_linebreak_hyphens(text: str) -> str:
+def _rejoin_linebreak_hyphens(text: str, lexicon: CompoundSeamLexicon) -> str:
     """Resolve a whitespace-collapsed ASCII line-break hyphen by REUSING ``dehyphenate``.
 
     ``lawvm.core.dehyphenate.dehyphenate`` resolves a ``word-\\n word`` wrap at the READING layer —
@@ -352,7 +346,7 @@ def _rejoin_linebreak_hyphens(text: str) -> str:
     if "- " not in text:
         return text
     marked = _LINEBREAK_HYPHEN_MARK_RE.sub("-\n", text)
-    return _WS_RUN.sub(" ", dehyphenate(marked)).strip()
+    return _WS_RUN.sub(" ", dehyphenate(marked, lexicon)).strip()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -370,8 +364,7 @@ class FoldProfile:
         digit, anchor a clitic colon whose trailing space is folded (WHITESPACE_SEP). For
         Finnish this is the section sign ``§``.
 
-    Build one with :func:`make_fold_profile`; :data:`DEFAULT_FOLD_PROFILE` reproduces the
-    Finnish statute surface the folds were empirically derived on (the historical behaviour).
+    Build one with :func:`make_fold_profile`. The default lexicon is empty.
     """
 
     punct_before: str
@@ -379,6 +372,7 @@ class FoldProfile:
     clitic_colon_anchors: str
     ws_punct_re: re.Pattern[str]
     ws_sep_re: re.Pattern[str]
+    compound_seams: CompoundSeamLexicon = EMPTY_COMPOUND_SEAMS
 
 
 def make_fold_profile(
@@ -386,10 +380,11 @@ def make_fold_profile(
     punct_before: str = ":;,.)",
     punct_after_open: str = "(",
     clitic_colon_anchors: str = "§",
+    compound_seams: CompoundSeamLexicon = EMPTY_COMPOUND_SEAMS,
 ) -> FoldProfile:
     """Build a :class:`FoldProfile` from a surface's punctuation / separator glyph sets.
 
-    The defaults reproduce the Finnish statute surface exactly (:data:`DEFAULT_FOLD_PROFILE`).
+    The defaults use the historical separator glyphs and an empty compound-seam lexicon.
     A different jurisdiction passes its own ``punct_before`` / ``punct_after_open`` /
     ``clitic_colon_anchors`` and reuses the same fold algebra. Each glyph set is inserted into
     a character class via ``re.escape``, so no member needs to be regex-safe.
@@ -432,13 +427,10 @@ def make_fold_profile(
         clitic_colon_anchors=clitic_colon_anchors,
         ws_punct_re=ws_punct_re,
         ws_sep_re=ws_sep_re,
+        compound_seams=compound_seams,
     )
 
 
-# The default profile reproduces the Finnish statute surface the folds were empirically
-# derived on: a space is folded BEFORE ``:;,.)`` and AFTER ``(`` (WHITESPACE_PUNCT), and the
-# clitic-colon anchor is the section sign ``§`` (WHITESPACE_SEP). An FI caller passing no
-# profile gets the exact historical behaviour.
 DEFAULT_FOLD_PROFILE = make_fold_profile()
 
 
@@ -557,7 +549,7 @@ def _canonicalize_text(
     """
     fired: set[EncodingFold] = set()
 
-    dehyph = dehyphenate(text)
+    dehyph = dehyphenate(text, profile.compound_seams)
     if dehyph != text:
         fired.add(EncodingFold.SOFT_HYPHEN_JOIN)
 
@@ -657,8 +649,8 @@ def text_equivalence(
             # two witnesses become equal; because the rejoin needs a hyphen ADJACENT to a space, a
             # TIGHT compound hyphen ("osa-alue", "Internet-tieto") is never a candidate and its
             # difference stays a residual. Each artifact is credited only when it materially fired.
-            left_lh = _rejoin_linebreak_hyphens(left_canon)
-            right_lh = _rejoin_linebreak_hyphens(right_canon)
+            left_lh = _rejoin_linebreak_hyphens(left_canon, profile.compound_seams)
+            right_lh = _rejoin_linebreak_hyphens(right_canon, profile.compound_seams)
             left_both = _MIDWORD_SPACE_RE.sub("", left_lh)
             right_both = _MIDWORD_SPACE_RE.sub("", right_lh)
             if left_both == right_both and (

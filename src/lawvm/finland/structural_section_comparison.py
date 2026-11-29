@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from lxml import etree
 
+from lawvm.finland.ctsf_fi_rules import fi_printed_ordinal_wording
 from lawvm.semantic.model import SemanticDiffEvent, SemanticStructureNode
 from lawvm.corpus_store import CorpusStore
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
@@ -204,9 +205,9 @@ def compute_statute_section_comparisons(
             else None
         )
         if support_mode == "full":
-            item = build_semantic_support(replay_sem, oracle_sem)
+            item = build_semantic_support(replay_sem, oracle_sem, ordinal_reader=fi_printed_ordinal_wording)
         elif support_mode == "diff_only":
-            item = build_semantic_diff_support(replay_sem, oracle_sem)
+            item = build_semantic_diff_support(replay_sem, oracle_sem, ordinal_reader=fi_printed_ordinal_wording)
         else:
             raise ValueError(f"unsupported structural diff support mode: {support_mode}")
         if item:
@@ -273,7 +274,7 @@ def compute_statute_section_comparisons(
                         item["seg_displacement_match"] = True
             from lawvm.semantic.diff import semantic_diff, semantic_diff_events
 
-            diff_result = semantic_diff(replay_sem, oracle_sem)
+            diff_result = semantic_diff(replay_sem, oracle_sem, ordinal_reader=fi_printed_ordinal_wording)
             semantic_diff_payload = (
                 item["semantic_diff"] if "semantic_diff" in item else None
             )
@@ -281,7 +282,7 @@ def compute_statute_section_comparisons(
                 key=key,
                 replay=replay_sem,
                 oracle=oracle_sem,
-                events=semantic_diff_events(replay_sem, oracle_sem),
+                events=semantic_diff_events(replay_sem, oracle_sem, ordinal_reader=fi_printed_ordinal_wording),
                 diff_kind=diff_result.kind,
                 diff_summary=diff_result.summary,
                 support=item,

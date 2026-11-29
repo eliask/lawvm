@@ -39,6 +39,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from lawvm.core.op_equivalence import DEFAULT_FOLD_PROFILE, FoldProfile
+from lawvm.core.prompt_fingerprint import prompt_fingerprint
 from lawvm.core.source_document.extraction import SourceManifestation
 from lawvm.core.source_document.ir import SourceDocumentNode
 from lawvm.ingest.farchive_paths import resolve_farchive_path
@@ -381,6 +383,7 @@ class PipelineSpec:
     # defacsimile lane, Level 2 degrades to the deterministic ``compose_pages``
     # fallback (Decision 8) — a typed method, not a route switch.
     defacsimile_adjudicator: object = None
+    fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE
 
 
 class _TolerantVision:
@@ -611,6 +614,7 @@ def resolve_pipeline(
     vision_max_tokens: int = 3000,
     adjudicator_max_tokens: int = 2000,
     transcription_modality: str = "struct_span",
+    fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE,
 ) -> PipelineSpec:
     """Resolve the adjudicated parse route. RAISES ``ParseBackendUnavailable`` if
     the LLM server is unreachable — parsing requires it, there is no fallback.
@@ -660,6 +664,10 @@ def resolve_pipeline(
         f"+verify={int(verify_pass)}"
         f"{modality_tag}+{ADJUDICATED_COMPOSE_VERSION}"
     )
+    # Archive records bind the source-reading vocabulary as well as the model.
+    seams = fold_profile.compound_seams
+    vocabulary = json.dumps([sorted(seams.conjunctions), sorted(seams.vowels)], ensure_ascii=False)
+    version += f"+seams={prompt_fingerprint(vocabulary)}"
     # The converged de-facsimile lane resolves a Level-2 ``DeFacsimileAdjudicator``
     # and composes the version tag with its model id (Decision 10). UNLIKE the L1
     # vision backend, the L2 adjudicator does NOT fail-loud when unreachable: Level 2
@@ -684,7 +692,7 @@ def resolve_pipeline(
     if transcription_modality in STRUCT_BUILD_MODALITIES:
         from lawvm.ingest.page_elements import PageElementProducer
 
-        page_producer = PageElementProducer(rasterize_dpi=RASTERIZE_DPI)
+        page_producer = PageElementProducer(rasterize_dpi=RASTERIZE_DPI, fold_profile=fold_profile)
     return PipelineSpec(
         pipeline_id=ADJUDICATED_PIPELINE_ID,
         version=version,
@@ -692,6 +700,7 @@ def resolve_pipeline(
         adjudicator=_TolerantAdjudicator(adjudicator),
         transcription_modality=transcription_modality,
         page_element_producer=page_producer,
+        fold_profile=fold_profile,
         defacsimile_adjudicator=defacsimile_adjudicator,
     )
 
@@ -886,7 +895,7 @@ def parse_defacsimile_pdf_to_ir(
     from lawvm.ingest.page_level import build_page_simulacra
 
     digest = manifestation.artifact_digest
-    ro_pages = reading_order_pages_from_pdf(manifestation.source_bytes, max_pages=max_pages)
+    ro_pages = reading_order_pages_from_pdf(manifestation.source_bytes, max_pages=max_pages, fold_profile=spec.fold_profile)
 
     # -- Level 1: faithful per-page simulacra (persisted immutable evidence). --
     simulacra = build_page_simulacra(

@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 from collections.abc import Mapping
 
+from lawvm.finland.ctsf_fi_rules import fi_printed_ordinal_wording
 from lawvm.core.regex_safety import compile_classifier_regex
 
 if TYPE_CHECKING:
@@ -3413,6 +3414,7 @@ def _semantic_section_score(
             replay_sem,
             oracle_sem,
             event_identity_context=event_identity_context,
+            ordinal_reader=fi_printed_ordinal_wording,
         )
         sd = support.get("semantic_diff")
         if not isinstance(sd, dict):

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from collections.abc import Sequence
 
-from lawvm.finland.op_equivalence import text_equivalence
+from lawvm.core.op_equivalence import DEFAULT_FOLD_PROFILE, FoldProfile, text_equivalence
 
 ROUTE_SELF_VERIFIED = "self_verified"
 ROUTE_VISION_ESCALATE = "vision_escalate"
@@ -147,6 +147,7 @@ def _union_run_bbox(
 def recover_cell_bboxes_from_runs(
     cells: Sequence[tuple[int, int, str]],
     runs: Sequence[TextRun],
+    *, fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE,
 ) -> dict[tuple[int, int], tuple[float, float, float, float]]:
     page_tokens = _page_word_tokens(runs)
     token_texts = [t for t, _ in page_tokens]
@@ -167,7 +168,7 @@ def recover_cell_bboxes_from_runs(
             hits = [
                 i
                 for i in range(n - k + 1)
-                if text_equivalence(" ".join(token_texts[i : i + k]), text).equal
+                if text_equivalence(" ".join(token_texts[i : i + k]), text, fold_profile).equal
             ]
         if len(hits) != 1:
             continue

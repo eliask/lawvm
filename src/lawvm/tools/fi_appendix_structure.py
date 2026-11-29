@@ -59,6 +59,7 @@ from typing import (
 )
 from collections.abc import Callable, Iterable, Sequence
 
+from lawvm.finland.op_equivalence import FI_FOLD_PROFILE
 from lawvm.core.source_document.ir import SourceDocumentNode, SourceDocumentNodeKind
 from lawvm.finland.op_equivalence import EncodingFold, text_equivalence
 from lawvm.ingest.appendix_table_ir import (
@@ -3226,6 +3227,7 @@ def _corroboration_receipts(
             vision_reader=lambda _p, _v=vision_read: _v,
             witness_prompt=_APPENDIX_VISION_WITNESS_TAG,
             witness_model=witness_model,
+            fold_profile=FI_FOLD_PROFILE,
         )
         if receipt is not None:
             receipts.append(receipt)
@@ -3950,6 +3952,7 @@ def run_mineru_lane(
                     locator=locator,
                     page_offset=page_index + 1,  # align page_num with THIS page's runs/text
                     runs=runs_by_index.get(page_index, ()),
+                    fold_profile=FI_FOLD_PROFILE,
                 )
                 for table, verif, route, rec in zip(
                     structured, verifications, routes, recoveries, strict=True

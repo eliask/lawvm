@@ -54,7 +54,8 @@ from collections.abc import Callable, Sequence
 from lawvm.core.source_document.anchors import BBox
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.ingest.defacsimile import _numeric_tokens
-from lawvm.ingest.page_elements import PageElements, PageLine, dehyphenate
+from lawvm.ingest.page_elements import PageElements, PageLine
+from lawvm.finland.op_equivalence import FI_FOLD_PROFILE, dehyphenate
 from lawvm.ingest.suspect_region import (
     cross_reader_disagrees,
     lexical_implausibility,
@@ -1409,7 +1410,7 @@ def _load_live_pages(
     manifestation = load_manifestation_from_farchive(
         locator, farchive_path=finlex_path, source_role="attachment"
     )
-    producer = PageElementProducer()
+    producer = PageElementProducer(fold_profile=FI_FOLD_PROFILE)
     pages: list[PageElements] = []
     # Every pdfium touch (page-count probe + per-page parse) is single-flighted
     # through the process-global lock — pdfium's C state is not thread-safe.

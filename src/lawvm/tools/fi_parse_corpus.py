@@ -44,6 +44,7 @@ from dataclasses import asdict, dataclass, fields
 from typing import Any
 from collections.abc import Iterator
 
+from lawvm.finland.op_equivalence import FI_FOLD_PROFILE
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.source_document import FI_PARSED_STORE
 from lawvm.tools.fi_parse_compare import (
@@ -200,7 +201,7 @@ def _defacsimile_ab_locator_for(source_digest: str, gold_digest: str) -> str:
     single durable ledger (no side checkpoint file)."""
     from lawvm.ingest.parsed_store import defacsimile_ab_locator, resolve_pipeline
 
-    spec = resolve_pipeline(transcription_modality="defacsimile", vision_max_tokens=3000)
+    spec = resolve_pipeline(transcription_modality="defacsimile", vision_max_tokens=3000, fold_profile=FI_FOLD_PROFILE)
     return defacsimile_ab_locator(source_digest, spec.pipeline_id, spec.version, gold_digest)
 
 
@@ -608,7 +609,7 @@ def main(args: argparse.Namespace) -> None:
     # rather than turning every row into a typed failure (matches the
     # fi-parse-attachments discipline).
     try:
-        resolve_pipeline(transcription_modality=modality)
+        resolve_pipeline(transcription_modality=modality, fold_profile=FI_FOLD_PROFILE)
     except ParseBackendUnavailable as exc:
         raise SystemExit(f"fi-parse-corpus: {exc}") from exc
 

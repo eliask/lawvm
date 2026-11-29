@@ -106,7 +106,7 @@ from typing import TYPE_CHECKING, cast
 from collections.abc import Sequence
 
 from lawvm.ingest.farchive_paths import resolve_farchive_path
-from lawvm.finland.op_equivalence import text_equivalence
+from lawvm.core.op_equivalence import DEFAULT_FOLD_PROFILE, FoldProfile, text_equivalence
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
 
 if TYPE_CHECKING:  # types-only; imported lazily at runtime (offline-importable)
@@ -476,7 +476,7 @@ class BboxRecovery:
 
 
 def recover_mineru_table_bboxes(
-    table: MineruTable, runs: "Sequence[TextRun]"
+    table: MineruTable, runs: "Sequence[TextRun]", *, fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE
 ) -> BboxRecovery:
     """Re-derive each MinerU cell's bbox from the page text-layer runs (PURE census).
 
@@ -489,7 +489,7 @@ def recover_mineru_table_bboxes(
     from lawvm.ingest.appendix_table_ir import recover_cell_bboxes_from_runs
 
     triples = [(c.row, c.col, c.text) for c in table.cells]
-    bbox_by_origin = recover_cell_bboxes_from_runs(triples, runs)
+    bbox_by_origin = recover_cell_bboxes_from_runs(triples, runs, fold_profile=fold_profile)
     n_recovered = len(bbox_by_origin)
     n_empty = sum(1 for c in table.cells if not c.text.strip())
     n_cells = len(table.cells)
@@ -750,7 +750,7 @@ class MineruTableVerification:
 
 
 def _matching_windows(
-    region_tokens: Sequence[str], cell_text: str
+    region_tokens: Sequence[str], cell_text: str, fold_profile: FoldProfile
 ) -> list[tuple[int, int]]:
     """The ``(start, width)`` token windows of ``region_tokens`` that equal ``cell_text`` (PURE).
 
@@ -771,7 +771,7 @@ def _matching_windows(
         hits = [
             i
             for i in range(n - k + 1)
-            if text_equivalence(" ".join(region_tokens[i : i + k]), cell_text).equal
+            if text_equivalence(" ".join(region_tokens[i : i + k]), cell_text, fold_profile).equal
         ]
     return [(i, k) for i in hits]
 
@@ -800,6 +800,7 @@ def verify_mineru_table_textlayer(
     table: MineruTable,
     region_text: str,
     *,
+    fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE,
     runs: "Sequence[TextRun] | None" = None,
     bbox_by_origin: dict[tuple[int, int], tuple[float, float, float, float]] | None = None,
 ) -> MineruTableVerification:
@@ -848,7 +849,7 @@ def verify_mineru_table_textlayer(
                         c.row, c.col, CELL_OWNERSHIP_CONFLICT, c.text, witness
                     )
                 )
-            elif text_equivalence(c.text, witness).equal:
+            elif text_equivalence(c.text, witness, fold_profile).equal:
                 claimed_runs.update(run_idxs)  # claim this occurrence (one-to-one)
                 verdicts.append(
                     MineruCellVerdict(
@@ -864,7 +865,7 @@ def verify_mineru_table_textlayer(
                 )
             continue
         # REGION LANE (no recovered bbox): position-FREE anywhere check → DEFERRED at best.
-        windows = _matching_windows(region_tokens, c.text)
+        windows = _matching_windows(region_tokens, c.text, fold_profile)
         if not windows:
             verdicts.append(MineruCellVerdict(c.row, c.col, CELL_TEXT_ABSENT, c.text))
             continue
@@ -1185,6 +1186,7 @@ def mineru_tables_for_page(
     *,
     locator: str,
     page_offset: int = 1,
+    fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE,
     runs: "Sequence[TextRun] | None" = None,
 ):  # noqa: ANN201 (returns lane IR tuples)
     """Lower + VERIFY + BBOX-RECOVER one page's MinerU tables (PURE; the additive-lane core).
@@ -1208,7 +1210,7 @@ def mineru_tables_for_page(
         content_list, locator=locator, page_offset=page_offset
     )
     page_runs = runs or ()
-    recoveries = tuple(recover_mineru_table_bboxes(t, page_runs) for t in tables)
+    recoveries = tuple(recover_mineru_table_bboxes(t, page_runs, fold_profile=fold_profile) for t in tables)
     structured = tuple(
         lower_mineru_table(t, rec.as_map())
         for t, rec in zip(tables, recoveries, strict=True)
@@ -1218,7 +1220,7 @@ def mineru_tables_for_page(
     # bbox-less cell falls back to the DEFERRED anywhere-in-region check (never the headline).
     verifications = tuple(
         verify_mineru_table_textlayer(
-            t, region_text, runs=page_runs, bbox_by_origin=rec.as_map()
+            t, region_text, runs=page_runs, bbox_by_origin=rec.as_map(), fold_profile=fold_profile
         )
         for t, rec in zip(tables, recoveries, strict=True)
     )

@@ -1,33 +1,47 @@
-"""FI-facing re-export of the op-equivalence quotient.
-
-The inert-encoding fold algebra is jurisdiction-NEUTRAL and now lives in
-:mod:`lawvm.core.op_equivalence` (parameterised by a :class:`~lawvm.core.op_equivalence.FoldProfile`
-that injects the surface's punctuation/separator glyph sets). It was promoted out of
-``finland/`` so EE/EU/US/NZ/UK reuse the SAME fold algebra instead of forking a worse one.
-
-This module re-exports the full public API unchanged, and additionally the private
-``_canonicalize_text`` helper, so every existing FI caller and test keeps importing
-``from lawvm.finland.op_equivalence import ...`` with no edit. The FI default profile
-(:data:`~lawvm.core.op_equivalence.DEFAULT_FOLD_PROFILE`) reproduces the exact historical
-Finnish behaviour, so ``text_equivalence(a, b)`` here is byte-identical to before.
-"""
-from lawvm.core.op_equivalence import *  # noqa: F401,F403  (re-export the public fold API)
+"""Finnish reading and comparison folds for discretionary compound hyphens."""
+from lawvm.core.dehyphenate import CompoundSeamLexicon, dehyphenate as _core_dehyphenate
 from lawvm.core.op_equivalence import (  # noqa: F401  explicit names (incl. non-public helper)
     NON_MASKING_FOLDS,
-    DEFAULT_FOLD_PROFILE,
     EncodingFold,
     FoldProfile,
     MASKING_RISK_FOLDS,
     TextEquivalence,
-    _canonicalize_text,
+    _canonicalize_text as _core_canonicalize,
     non_masking_equivalence,
     non_masking_fold_set_fingerprint,
     make_fold_profile,
     masking_risk_folds_fired,
-    text_equivalence,
+    text_equivalence as _core_equivalence,
 )
 
+FI_FOLD_PROFILE = make_fold_profile(
+    compound_seams=CompoundSeamLexicon(
+        conjunctions=frozenset({"ja", "tai", "sekä", "eikä", "että"}),
+        vowels=frozenset("aeiouyäö"),
+    )
+)
+DEFAULT_FOLD_PROFILE = FI_FOLD_PROFILE
+
+
+def dehyphenate(text: str) -> str:
+    return _core_dehyphenate(text, FI_FOLD_PROFILE.compound_seams)
+
+
+def _canonicalize_text(
+    text: str, profile: FoldProfile = FI_FOLD_PROFILE
+) -> tuple[str, frozenset[EncodingFold]]:
+    return _core_canonicalize(text, profile)
+
+
+def text_equivalence(
+    left: str, right: str, profile: FoldProfile = FI_FOLD_PROFILE
+) -> TextEquivalence:
+    return _core_equivalence(left, right, profile)
+
+
 __all__ = [
+    "FI_FOLD_PROFILE",
+    "dehyphenate",
     "NON_MASKING_FOLDS",
     "DEFAULT_FOLD_PROFILE",
     "EncodingFold",

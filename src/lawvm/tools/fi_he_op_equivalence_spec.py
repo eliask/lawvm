@@ -42,7 +42,7 @@ import hashlib
 from dataclasses import dataclass
 from collections.abc import Callable
 
-from lawvm.core.op_equivalence import EncodingFold, text_equivalence
+from lawvm.finland.op_equivalence import EncodingFold, text_equivalence
 from lawvm.core.source_document.disposition import (
     compose_equivalence,
     prose_inert_equivalence,

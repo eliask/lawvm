@@ -52,15 +52,20 @@ def test_kernel_without_frontend_elisions_keeps_label_equal_item_prefix() -> Non
     )
 
 
-def test_shared_normalizer_still_strips_label_equal_dot_ordinal() -> None:
-    """Remaining leak, pinned: semantic.diff._normalize_wording_for_diff (which
-    to_ctsf uses for every jurisdiction) strips a leading "N." equal to the unit
-    label, so the kernel equates these without any frontend elision.  When that
-    strip moves to the FI rules this test flips."""
-    clean = to_ctsf(_unit("subsection", "2", "momentin teksti"))
-    ordinal = to_ctsf(_unit("subsection", "2", "2. momentin teksti"))
-    assert ctsf_equal(clean, ordinal)
-    assert [e.rule_id for e in ordinal.elisions] == ["ctsf.text.grammar_normalization"]
+def test_literal_ordinal_survives_shared_semantic_comparison_and_ctsf() -> None:
+    from lawvm.finland.ctsf_fi_rules import fi_printed_ordinal_wording
+    from lawvm.semantic.contracts import build_semantic_diff_support
+
+    clean = _unit("subsection", "2", "Payment is due")
+    printed = _unit("subsection", "2", "2. Payment is due")
+    assert not ctsf_equal(to_ctsf(clean), to_ctsf(printed))
+    assert to_ctsf(printed).normalized_text == "2. Payment is due"
+    diff = build_semantic_diff_support(clean, printed)["semantic_diff"]
+    assert diff["text"] and diff["events"][0]["right_text"] == "2. Payment is due"
+    fi_diff = build_semantic_diff_support(clean, printed, ordinal_reader=fi_printed_ordinal_wording)["semantic_diff"]
+    assert fi_diff["text"] == 0
+    assert fi_diff["events"] == []
+    assert ctsf_equal(to_ctsf(clean), to_ctsf(printed, wording_elisions=FI_CTSF_WORDING_ELISIONS))
 
 
 def test_fi_elisions_cut_banner_with_witness_of_pre_cut_wording() -> None:
@@ -90,6 +95,24 @@ def test_fi_ordinal_elision_cuts_at_most_one_label_equal_prefix() -> None:
     other = to_ctsf(_unit("subsection", "2", "1. tammikuuta"), wording_elisions=FI_CTSF_WORDING_ELISIONS)
     assert other.normalized_text == "1. tammikuuta"
     assert other.elisions == ()
+
+
+def test_finlex_keeps_historical_ordinal_witness_order() -> None:
+    for label, text, witnesses in (
+        ("2", "2 a. teksti", [(MOMENTTI_ORDINAL_RULE_ID, "2 a. teksti")]),
+        ("2b", "2b. teksti.", [("ctsf.text.grammar_normalization", "2b. teksti.")]),
+        ("2", "2. 2. teksti.", [
+            (MOMENTTI_ORDINAL_RULE_ID, "2. 2. teksti."),
+            ("ctsf.text.grammar_normalization", "2. teksti."),
+        ]),
+    ):
+        unit = _unit("subsection", label, text)
+        projected = to_ctsf(unit, wording_elisions=FI_CTSF_WORDING_ELISIONS)
+        assert projected.normalized_text == "teksti"
+        assert [(e.rule_id, e.witness) for e in projected.elisions] == [
+            (rule, ctsf_witness(before)) for rule, before in witnesses
+        ]
+        assert to_ctsf(unit).normalized_text.startswith("2")
 
 
 def test_residual_report_bills_banner_only_without_fi_elisions() -> None:

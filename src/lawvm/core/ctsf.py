@@ -50,6 +50,7 @@ from typing import Literal
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.contracts import WireValue
 from lawvm.semantic.diff import (
+    PrintedOrdinalReader,
     _is_editorial_or_empty_shell,
     _is_repeal_indicator,
     _normalize_heading_for_diff,
@@ -240,10 +241,21 @@ class CTSFWordingElision:
 type CTSFWordingElider = Callable[[str, str], CTSFWordingElision | None]
 
 
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class CTSFWordingProfile:
+    """Frontend wording cuts and the reader used by the final grammar normalization."""
+
+    elisions: tuple[CTSFWordingElider, ...]
+    ordinal_reader: PrintedOrdinalReader
+
+
+type CTSFWordingRules = tuple[CTSFWordingElider, ...] | CTSFWordingProfile
+
+
 def to_ctsf(
     node: SemanticStructureNode,
     *,
-    wording_elisions: tuple[CTSFWordingElider, ...] = (),
+    wording_elisions: CTSFWordingRules = (),
     _path: str = "",
 ) -> CTSFNode:
     """Project a logical IR node into its Canonical Text-State Form.
@@ -301,7 +313,13 @@ def to_ctsf(
         )
     elif raw_wording:
         stripped = raw_wording
-        for elide in wording_elisions:
+        if isinstance(wording_elisions, CTSFWordingProfile):
+            eliders = wording_elisions.elisions
+            reader = wording_elisions.ordinal_reader
+        else:
+            eliders = wording_elisions
+            reader = None
+        for elide in eliders:
             cut = elide(stripped, node.label)
             if cut is None:
                 continue
@@ -313,7 +331,7 @@ def to_ctsf(
                 )
             )
             stripped = cut.remaining
-        normalized_text = _normalize_wording_for_diff(stripped, node.label)
+        normalized_text = _normalize_wording_for_diff(stripped, node.label, reader)
         if normalized_text != stripped:
             elisions.append(
                 CTSFElisionWitness(
@@ -385,7 +403,9 @@ def ctsf_equal(left: CTSFNode, right: CTSFNode) -> bool:
     return left._equality_key() == right._equality_key()
 
 
-def ctsf_normalize_wording(text: str, *, label: str = "") -> str:
+def ctsf_normalize_wording(
+    text: str, *, label: str = "", ordinal_reader: PrintedOrdinalReader | None = None,
+) -> str:
     """Apply the CTSF wording normalization used by semantic text-state.
 
     Comparison adapters must not grow private "CNF" normalizers that silently
@@ -396,7 +416,7 @@ def ctsf_normalize_wording(text: str, *, label: str = "") -> str:
 
     if type(text) is not str or type(label) is not str:
         raise TypeError("ctsf_normalize_wording expects text and label strings")
-    return _normalize_wording_for_diff(text, label)
+    return _normalize_wording_for_diff(text, label, ordinal_reader)
 
 
 def ctsf_normalize_heading(text: str) -> str:
@@ -412,6 +432,7 @@ def ctsf_normalize_event_text(
     *,
     heading: bool = False,
     label: str = "",
+    ordinal_reader: PrintedOrdinalReader | None = None,
 ) -> str:
     """Normalize a comparison event's text witness through CTSF rules.
 
@@ -424,7 +445,7 @@ def ctsf_normalize_event_text(
     if type(text) is not str or type(heading) is not bool or type(label) is not str:
         raise TypeError("ctsf_normalize_event_text received an invalid field type")
     normalized = ctsf_normalize_heading(text) if heading else text
-    return ctsf_normalize_wording(normalized, label=label)
+    return ctsf_normalize_wording(normalized, label=label, ordinal_reader=ordinal_reader)
 
 
 def collect_residuals(node: CTSFNode) -> tuple[CTSFResidual, ...]:
@@ -479,7 +500,7 @@ def ctsf_telemetry(
     replay: SemanticStructureNode | None,
     oracle: SemanticStructureNode | None,
     *,
-    wording_elisions: tuple[CTSFWordingElider, ...] = (),
+    wording_elisions: CTSFWordingRules = (),
 ) -> CTSFTelemetry:
     """Project BOTH sides to CTSF and report equality + typed residual inventory.
 

@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from functools import lru_cache
 import re
 
@@ -37,12 +38,6 @@ _ORDINAL_LABEL_RE = compile_classifier_regex(
 _SECTION_LABEL_SPACING_RE = compile_classifier_regex(
     r"§\s+",
     classifier_id="semantic.diff.section_label_spacing",
-    enable_prefilter=False,
-)
-_MOMENTTI_ORDINAL_PREFIX_RE = compile_classifier_regex(
-    r"^\s*([0-9]+[a-zäöå]?)\.\s+",
-    re.IGNORECASE,
-    classifier_id="semantic.diff.momentti_ordinal_prefix",
     enable_prefilter=False,
 )
 _SECTION_SIGN_SPACING_RE = compile_classifier_regex(
@@ -161,35 +156,16 @@ def _normalize_heading_for_diff(text: str) -> str:
     return text.rstrip(". ")
 
 
-def _strip_momentti_ordinal_prefix(text: str, label: str) -> str:
-    """Strip a leading momentti ordinal prefix that duplicates the unit's own label.
-
-    Finlex renders a momentti's wording with its own ordinal number prefixed
-    (``"1. <text>"``) while LawVM replay carries that number only in the label /
-    badge.  The prefix is therefore presentational noise redundant with the
-    momentti label, which is compared separately.
-
-    Label-aware on purpose: strips only when the leading ``N.`` (or ``N a.``)
-    exactly equals ``label``.  This avoids masking a genuine leading number — a
-    date like ``"1. tammikuuta"`` or a list item ``"3. kohta"`` under a
-    differently-numbered momentti — which would NOT match the unit's own label.
-    """
-    if not label:
-        return text
-    m = _MOMENTTI_ORDINAL_PREFIX_RE.match(text)
-    if m and m.group(1).lower() == label.lower():
-        return text[m.end():]
-    return text
+type PrintedOrdinalReader = Callable[[str, str, str], str]
 
 
 @lru_cache(maxsize=8192)
-def _normalize_wording_for_diff(text: str, label: str = "") -> str:
+def _normalize_wording_for_diff(
+    text: str, label: str = "", ordinal_reader: PrintedOrdinalReader | None = None, match_basis: str = "",
+) -> str:
     """Normalize encoding artifacts for wording comparison.
 
     Normalizes:
-    - Leading momentti ordinal prefix that duplicates the unit's own ``label``
-      (Finlex renders ``"1. <text>"``; LawVM carries the number in the badge only).
-      Label-aware: stripped only when the leading number equals ``label``.
     - Unicode dash variants → ASCII hyphen (em-dash, en-dash, etc. are equivalent)
     - Space around § signs (5§:ssä vs 5 §:ssä)
     - Presentation spaces in § inflection suffixes and numeric citations
@@ -207,7 +183,8 @@ def _normalize_wording_for_diff(text: str, label: str = "") -> str:
 
     Preserves verbatim text in emitted diff events.
     """
-    text = _strip_momentti_ordinal_prefix(text, label)
+    if ordinal_reader is not None:
+        text = ordinal_reader(text, label, "")
     text = _DASH_VARIANTS_RE.sub("-", text)
     text = _SECTION_SIGN_SPACING_RE.sub(" § ", text)
     text = _SECTION_SUFFIX_SPACING_RE.sub(r"§:\1", text)
@@ -242,22 +219,10 @@ def _normalize_wording_for_diff(text: str, label: str = "") -> str:
     text = _COMPOUND_HYPHEN_RE.sub(r"\1\2", text)
     text = _HEADING_ATTRIBUTION_RE.sub("", text)
     text = text.rstrip(". ")  # trailing period presence varies between sources
-    return text.strip()
-
-
-def _normalize_aligned_wording(text: str, label: str, match_basis: str) -> str:
-    """Normalize wording after a comparison-only content/sequence pairing.
-
-    A malformed oracle list may retain a printed ordinal in the wording while
-    replay stores it in the structural label.  The alignment basis is the
-    typed witness that permits removing that one presentation prefix; ordinary
-    exact-label comparisons remain label-aware and unchanged.
-    """
-
-    normalized = _normalize_wording_for_diff(text, label)
-    if match_basis in {"content_anchor", "sequence_alignment"}:
-        normalized = _MOMENTTI_ORDINAL_PREFIX_RE.sub("", normalized, count=1)
-    return normalized
+    text = text.strip()
+    if ordinal_reader is not None and match_basis in {"content_anchor", "sequence_alignment"}:
+        text = ordinal_reader(text, "", match_basis)
+    return text
 
 
 _REPEAL_LABEL_BASES = frozenset({"editorial_repeal_notice", "repeal_placeholder"})
@@ -386,6 +351,7 @@ def _is_presentation_artifact(node: SemanticStructureNode) -> bool:
 def semantic_diff_stats(
     left: SemanticStructureNode | None,
     right: SemanticStructureNode | None,
+    *, ordinal_reader: PrintedOrdinalReader | None = None,
 ) -> SemanticDiffStats:
     structural = 0
     label = 0
@@ -448,8 +414,8 @@ def semantic_diff_stats(
                 lt = _normalize_heading_for_diff(lt)
                 rt = _normalize_heading_for_diff(rt)
             else:
-                lt = _normalize_wording_for_diff(lt, lhs.label)
-                rt = _normalize_wording_for_diff(rt, rhs.label)
+                lt = _normalize_wording_for_diff(lt, lhs.label, ordinal_reader)
+                rt = _normalize_wording_for_diff(rt, rhs.label, ordinal_reader)
             if lt != rt:
                 text += 1
         left_wording = _node_wording_facet(lhs)
@@ -459,8 +425,8 @@ def semantic_diff_stats(
         elif (
             left_wording is not None
             and right_wording is not None
-            and _normalize_wording_for_diff(left_wording.text, lhs.label)
-            != _normalize_wording_for_diff(right_wording.text, rhs.label)
+            and _normalize_wording_for_diff(left_wording.text, lhs.label, ordinal_reader)
+            != _normalize_wording_for_diff(right_wording.text, rhs.label, ordinal_reader)
         ):
             text += 1
         for child in node.children:
@@ -508,8 +474,9 @@ def semantic_diff_summary(stats: SemanticDiffStats) -> str:
 def semantic_diff(
     left: SemanticStructureNode | None,
     right: SemanticStructureNode | None,
+    *, ordinal_reader: PrintedOrdinalReader | None = None,
 ) -> SemanticDiffResult:
-    stats = semantic_diff_stats(left, right)
+    stats = semantic_diff_stats(left, right, ordinal_reader=ordinal_reader)
     return SemanticDiffResult(
         stats=stats,
         kind=semantic_diff_kind(stats),
@@ -520,6 +487,7 @@ def semantic_diff(
 def semantic_diff_events(
     left: SemanticStructureNode | None,
     right: SemanticStructureNode | None,
+    *, ordinal_reader: PrintedOrdinalReader | None = None,
 ) -> tuple[SemanticDiffEvent, ...]:
     events: list[SemanticDiffEvent] = []
 
@@ -720,8 +688,8 @@ def semantic_diff_events(
                 lt = _normalize_heading_for_diff(lt)
                 rt = _normalize_heading_for_diff(rt)
             else:
-                lt = _normalize_aligned_wording(lt, node.left.label, node.match_basis)
-                rt = _normalize_aligned_wording(rt, node.right.label, node.match_basis)
+                lt = _normalize_wording_for_diff(lt, node.left.label, ordinal_reader, node.match_basis)
+                rt = _normalize_wording_for_diff(rt, node.right.label, ordinal_reader, node.match_basis)
             if lt != rt:
                 events.append(
                     SemanticDiffEvent(
@@ -743,11 +711,11 @@ def semantic_diff_events(
             or (
                 left_wording is not None
                 and right_wording is not None
-                and _normalize_aligned_wording(
-                    left_wording.text, node.left.label, node.match_basis
+                and _normalize_wording_for_diff(
+                    left_wording.text, node.left.label, ordinal_reader, node.match_basis
                 )
-                != _normalize_aligned_wording(
-                    right_wording.text, node.right.label, node.match_basis
+                != _normalize_wording_for_diff(
+                    right_wording.text, node.right.label, ordinal_reader, node.match_basis
                 )
             )
         ):

@@ -35,6 +35,7 @@ from collections.abc import Iterable
 
 import lxml.etree as etree
 
+from lawvm.finland.ctsf_fi_rules import fi_printed_ordinal_wording
 from lawvm.core.xml_parse import parse_corpus_xml
 
 # ---------------------------------------------------------------------------
@@ -204,7 +205,7 @@ def score_pit_vs_oracle_tree(
         oracle_sem = (
             semantic_structure_from_oracle(oracle_node) if oracle_node is not None else None
         )
-        item = build_semantic_diff_support(replay_sem, oracle_sem)
+        item = build_semantic_diff_support(replay_sem, oracle_sem, ordinal_reader=fi_printed_ordinal_wording)
         if not item:
             continue
         amb_witness = (

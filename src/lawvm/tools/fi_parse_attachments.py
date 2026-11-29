@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from collections.abc import Iterator
 
+from lawvm.finland.op_equivalence import FI_FOLD_PROFILE
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.finland.source_document import FI_PARSED_STORE
 from lawvm.ingest.parsed_store import (
@@ -134,7 +135,7 @@ def parse_attachments_into_store(
     the build-script leaf-content lane (``struct_span`` default; also
     ``struct_full`` / ``struct_auto`` / ``struct_patch``).
     """
-    spec = resolve_pipeline(transcription_modality=modality)  # raises if backend down
+    spec = resolve_pipeline(transcription_modality=modality, fold_profile=FI_FOLD_PROFILE)  # raises if backend down
     if verbose:
         print(f"  route: {spec.pipeline_id} ({spec.version}) | workers={workers}", flush=True)
 

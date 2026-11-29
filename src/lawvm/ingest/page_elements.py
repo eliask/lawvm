@@ -35,6 +35,7 @@ from collections.abc import Mapping, Sequence
 if TYPE_CHECKING:
     from PIL import Image
 
+from lawvm.core.op_equivalence import DEFAULT_FOLD_PROFILE, FoldProfile
 from lawvm.core.source_document.anchors import BBox
 from lawvm.ingest.struct_wire import ImageElement
 from lawvm.ingest.visual import PDFIUM_LOCK
@@ -774,7 +775,8 @@ class PageElementProducer:
     seam methods to avoid the PDF lib entirely.
     """
 
-    def __init__(self, *, rasterize_dpi: int = RASTERIZE_DPI) -> None:
+    def __init__(self, *, rasterize_dpi: int = RASTERIZE_DPI, fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE) -> None:
+        self.fold_profile = fold_profile
         self._dpi = rasterize_dpi
         self._typography_failures: list[TypographyReadFailure] = []
 
@@ -905,7 +907,7 @@ class PageElementProducer:
         rect API is unavailable the geometry lane degrades to empty ``page_lines``
         with a typed note (the model-facing lines are unaffected).
         """
-        text = dehyphenate(textpage.get_text_range())  # ty: ignore[unresolved-attribute]
+        text = dehyphenate(textpage.get_text_range(), self.fold_profile.compound_seams)  # ty: ignore[unresolved-attribute]
         lines = tuple(ln.strip() for ln in text.splitlines() if ln.strip())
         geom = self._line_rects(textpage, page_h)
         if geom is None:
@@ -982,7 +984,7 @@ class PageElementProducer:
                 raw = textpage.get_text_bounded(  # ty: ignore[unresolved-attribute]
                     left=left, bottom=bottom, right=right, top=top
                 )
-                cell = dehyphenate(str(raw)).strip()
+                cell = dehyphenate(str(raw), self.fold_profile.compound_seams).strip()
                 if not cell:
                     continue
                 rows.append((cell, BBox(x0=x0, y0=y0, x1=x1, y1=y1)))

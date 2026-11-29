@@ -137,17 +137,15 @@ def test_default_corpus_cache_preserves_legitimate_none_result() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_frozen_corpus_scores_clean_baseline():
-    """The frozen baseline corpus has NO billable (replay_bug/unknown) residual —
-    it is the clean set the gate diffs against."""
+def test_frozen_corpus_preserves_the_literal_ordinal_difference():
     rs = score_corpus()
-    billable = [
-        f"{sid}:{fam}"
+    billable = {
+        (sid, family): count
         for sid, families in rs.items()
-        for fam in families
-        if fam in FAIL_FAMILIES
-    ]
-    assert billable == [], f"frozen baseline corpus is not clean: {billable}"
+        for family, count in families.items()
+        if family in FAIL_FAMILIES
+    }
+    assert billable == {("ctsf_gate/momentti_ordinal", "unknown"): 1}
     # It DOES exercise the typed non-billable lanes (state_index + cnf_unsupported),
     # so the WARN path is over real fixtures, not empty.
     all_fams = {fam for families in rs.values() for fam in families}

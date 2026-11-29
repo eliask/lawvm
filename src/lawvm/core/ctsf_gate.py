@@ -129,14 +129,12 @@ def frozen_gate_corpus() -> tuple[GateAnchor, ...]:
     Explicit in-code so the gate has NO hidden input: each anchor is a fixed
     (replay, oracle) pair chosen to exercise every verdict lane the gate reasons
     over — a clean CTSF-equal pass, a state-index short-circuit (typed, non-billable),
-    an editorial-elision agreement (dot-leaders / label-redundant ordinal), a
+    an editorial-elision agreement (dot-leaders), a literal ordinal difference, and a
     capability-gap (CNF_UNSUPPORTED) row. The baseline snapshots THIS corpus's
     typed-residual set; the gate re-scores it and diffs.
 
-    Deliberately NO ``unknown``/``replay_bug`` row in the baseline corpus: the
-    frozen baseline is the "clean" residual set, so the gate's FAIL lane is proven
-    by INJECTING a synthetic new billable residual in the tests, not baked into the
-    baseline.
+    Without a publisher-specific reader, the leading ordinal in the second
+    anchor remains literal. Its wording difference is part of this fixture.
     """
     anchors: list[GateAnchor] = [
         # 1. CTSF-equal after editorial normalization (dot-leaders elided) — no
@@ -146,9 +144,7 @@ def frozen_gate_corpus() -> tuple[GateAnchor, ...]:
             replay=_sec("5", text="maksu 20"),
             oracle=_sec("5", text="maksu.......... 20"),
         ),
-        # 2. Label-redundant leading ordinal — CTSF-equal through the shared
-        #    wording normalization (semantic.diff strips a leading "N." equal to
-        #    the unit label); still no residual (agreement).
+        # 2. Preserve the printed ordinal when no frontend elision is supplied.
         GateAnchor(
             sid="ctsf_gate/momentti_ordinal",
             replay=SemanticStructureNode(

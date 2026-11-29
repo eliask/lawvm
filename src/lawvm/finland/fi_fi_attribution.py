@@ -45,7 +45,6 @@ from lawvm.core.provenance import MigrationEvent, SourceAnchor
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_event_account import (
     SemanticEventAccount,
-    account_semantic_event,
 )
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.table_model import TableBody, TableRow
@@ -53,7 +52,7 @@ from lawvm.core.timeline_results import TombstoneRecord
 from lawvm.core.timeline_selection import VersionSelectionAmbiguityError
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
-from lawvm.finland.ctsf_fi_rules import FI_CTSF_WORDING_ELISIONS
+from lawvm.finland.ctsf_fi_rules import FI_CTSF_WORDING_ELISIONS, FinlexSemanticEventAccount, fi_printed_ordinal_wording
 from lawvm.finland.fi_fi_checkpoints import (
     FiFiCheckpointCapture,
     FiFiCheckpointResidual,
@@ -3854,7 +3853,7 @@ def _semantic_node_value(node: SemanticStructureNode) -> str:
     wording = next((facet for facet in node.facets if facet.kind == "wording"), None)
     return ctsf_normalize_wording(
         wording.text if wording is not None else node.text,
-        label=node.label,
+        label=node.label, ordinal_reader=fi_printed_ordinal_wording,
     )
 
 
@@ -4708,7 +4707,7 @@ def attribute_fi_fi_comparisons(
             else:
                 event_groups[fingerprint] = (prior[0], prior[1] + 1)
         for fingerprint, (event, occurrence_count) in event_groups.items():
-            event_account = account_semantic_event(event)
+            event_account = FinlexSemanticEventAccount.from_event(event)
             left_text = event_account.left_text
             right_text = event_account.right_text
             (

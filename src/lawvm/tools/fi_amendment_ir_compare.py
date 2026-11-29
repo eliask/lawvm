@@ -632,7 +632,7 @@ def _pdf_body_payloads(reading_text: str) -> "dict[str, str]":
     and thus type-deferred. First-wins on a duplicate label.
     """
     from lawvm.finland.helpers import _normalize_source_section_num
-    from lawvm.ingest.page_elements import dehyphenate
+    from lawvm.finland.op_equivalence import dehyphenate
 
     text = dehyphenate(reading_text or "")
     term = _SEURAAVASTI_RE.search(text)
@@ -928,7 +928,7 @@ def extract_operative_johtolause(text: str) -> str:
     FIRST operative verb anchors it.  Raises :class:`OperativeClauseNotFound` when
     no ``... seuraavasti`` clause is present (e.g. an annex-only media PDF).
     """
-    from lawvm.ingest.page_elements import dehyphenate
+    from lawvm.finland.op_equivalence import dehyphenate
 
     flat = re.sub(r"[ \t\r\n­]+", " ", dehyphenate(text)).strip()
     verb = _OPERATIVE_VERB_RE.search(flat)

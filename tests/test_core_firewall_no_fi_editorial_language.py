@@ -77,7 +77,6 @@ _TOKEN_ALLOWANCE: dict[str, int] = {
     "core/akn_projection.py": 1,
     "core/claim_assumption_binding.py": 7,
     # Elliptic-compound conjunctions; moves behind a FoldProfile lexicon.
-    "core/dehyphenate.py": 3,
     "core/legal_surface_tokens.py": 15,
     "core/observation_registry.py": 6,
     "core/op_equivalence.py": 2,

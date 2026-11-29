@@ -2,7 +2,7 @@ import json
 from typing import Any
 
 from lawvm.semantic.align import align_semantic_trees
-from lawvm.semantic.diff import semantic_diff, semantic_diff_events
+from lawvm.semantic.diff import PrintedOrdinalReader, semantic_diff, semantic_diff_events
 from lawvm.semantic.event_identity import (
     SemanticDiffEventIdentityContext,
     semantic_diff_event_id,
@@ -69,6 +69,7 @@ def build_semantic_support(
     replay_semantic: Any,
     oracle_semantic: Any,
     *,
+    ordinal_reader: PrintedOrdinalReader | None = None,
     section_oracle_diagnosis: str = "",
     event_identity_context: SemanticDiffEventIdentityContext | None = None,
 ) -> dict[str, Any]:
@@ -81,8 +82,8 @@ def build_semantic_support(
         item["oracle"] = oracle_structure
     if replay_semantic is not None or oracle_semantic is not None:
         aligned = align_semantic_trees(replay_semantic, oracle_semantic)
-        diff = semantic_diff(replay_semantic, oracle_semantic)
-        events = semantic_diff_events(replay_semantic, oracle_semantic)
+        diff = semantic_diff(replay_semantic, oracle_semantic, ordinal_reader=ordinal_reader)
+        events = semantic_diff_events(replay_semantic, oracle_semantic, ordinal_reader=ordinal_reader)
         if section_oracle_diagnosis:
             events = _annotate_events_with_oracle_diagnosis(events, section_oracle_diagnosis)
         if aligned is not None:
@@ -103,14 +104,15 @@ def build_semantic_diff_support(
     replay_semantic: Any,
     oracle_semantic: Any,
     *,
+    ordinal_reader: PrintedOrdinalReader | None = None,
     section_oracle_diagnosis: str = "",
     event_identity_context: SemanticDiffEventIdentityContext | None = None,
 ) -> dict[str, Any]:
     """Build the semantic-diff subset of the support contract."""
     item: dict[str, Any] = {"semantic_contract_version": SEMANTIC_CONTRACT_VERSION}
     if replay_semantic is not None or oracle_semantic is not None:
-        diff = semantic_diff(replay_semantic, oracle_semantic)
-        events = semantic_diff_events(replay_semantic, oracle_semantic)
+        diff = semantic_diff(replay_semantic, oracle_semantic, ordinal_reader=ordinal_reader)
+        events = semantic_diff_events(replay_semantic, oracle_semantic, ordinal_reader=ordinal_reader)
         if section_oracle_diagnosis:
             events = _annotate_events_with_oracle_diagnosis(events, section_oracle_diagnosis)
         item["semantic_diff"] = {

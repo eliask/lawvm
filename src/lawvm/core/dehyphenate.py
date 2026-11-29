@@ -10,6 +10,8 @@ corpus's soft hyphen at a line break; that is a reading-layer encoding fact,
 not PDF I/O.
 """
 
+from dataclasses import dataclass
+
 from lawvm.core.regex_safety import compile_classifier_regex
 
 # Discretionary hyphenation points from PDF text extraction, in extraction order:
@@ -28,21 +30,17 @@ DISCRETIONARY_HYPHENS = ("￾", "­")
 _DISCRETIONARY_GLYPH = "￾"  # U+FFFE
 _SOFT_HYPHEN = "­"  # U+00AD
 
-# Vowels (Finnish + ASCII). A long vowel / diphthong is NEVER split for hyphenation,
-# so a REPEATED vowel across a line break is a compound seam, not a soft break.
-_HYPHEN_VOWELS = frozenset("aeiouyäöAEIOUYÄÖ")
 
-# Conjunctions that follow an ELLIPTICAL compound hyphen ("sosiaali- ja terveys-
-# ministeriö", "tulo- tai", "kunta- sekä"): the shared head is elided and the two
-# left-members are coordinated by a bare conjunction. A hyphen before one of these
-# is a REAL compound hyphen to PRESERVE (with its space). Whole-word match only
-# (lookahead), so "-ja" partitive/agent endings ("kirja", "puheenjohtaja") do not
-# match here — and are further guarded by the corroboration check below. Flat
-# alternation of literals + a lookahead: no nested quantifier (perf gate FW-07).
-_ELLIPTIC_CONJ_RE = compile_classifier_regex(
-    r"(?:ja|tai|sekä|eikä|että)(?=\s|$)",
-    classifier_id="core.dehyphenate.elliptic_conjunction",
-)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class CompoundSeamLexicon:
+    """Words and repeated vowels that preserve a compound hyphen at a line break."""
+
+    conjunctions: frozenset[str] = frozenset()
+    vowels: frozenset[str] = frozenset()
+
+
+EMPTY_COMPOUND_SEAMS = CompoundSeamLexicon()
+
 
 # Any word immediately before a REAL hyphen-minus anywhere in the text. Used to
 # CORROBORATE an elliptical left-member: "sosiaali-" recurs with a real hyphen in a
@@ -66,11 +64,14 @@ def _trailing_word(out: list[str]) -> str:
     return "".join(chars)
 
 
-def _hyphen_break_repl(preword: str, prechar: str, post: str, lefts: set[str]) -> str:
+def _hyphen_break_repl(
+    preword: str, prechar: str, text: str, post_start: int,
+    lefts: set[str], lexicon: CompoundSeamLexicon,
+) -> str:
     """Decide what a line-break hyphen becomes: fuse ("") / keep ("-") / elliptical ("- ").
 
     Given the word ``preword`` (and its last char ``prechar``) BEFORE the hyphen and the
-    text ``post`` immediately AFTER (the consumed line break already stripped), return the
+    text starting at ``post_start`` AFTER the consumed line break, return the
     replacement text for the hyphen glyph itself. Precision-first (a genuine soft break is
     the default fuse; a real compound hyphen is preserved only on a defensible signal):
 
@@ -86,12 +87,18 @@ def _hyphen_break_repl(preword: str, prechar: str, post: str, lefts: set[str]) -
 
     Otherwise a genuine soft/discretionary break → fuse ("").
     """
-    postchar = post[:1]
+    postchar = text[post_start:post_start + 1]
     # (a) elliptical compound, corroborated left-member (guards "-ja" partitive/agent endings).
-    if len(preword) >= 3 and preword.lower() in lefts and _ELLIPTIC_CONJ_RE.match(post.lstrip()):
-        return "-" if postchar.isspace() else "- "
+    if lexicon.conjunctions and len(preword) >= 3 and preword.lower() in lefts:
+        start = post_start
+        while start < len(text) and text[start].isspace():
+            start += 1
+        for word in lexicon.conjunctions:
+            end = start + len(word)
+            if word and text.startswith(word, start) and (end == len(text) or text[end].isspace()):
+                return "-" if postchar.isspace() else "- "
     # (b) identical-vowel compound seam.
-    if prechar in _HYPHEN_VOWELS and postchar in _HYPHEN_VOWELS and prechar.lower() == postchar.lower():
+    if prechar.lower() in lexicon.vowels and prechar.lower() == postchar.lower():
         return "-"
     # (c) proper-noun / acronym / numeric seam.
     if (
@@ -104,7 +111,7 @@ def _hyphen_break_repl(preword: str, prechar: str, post: str, lefts: set[str]) -
     return ""
 
 
-def dehyphenate(text: str) -> str:
+def dehyphenate(text: str, lexicon: CompoundSeamLexicon = EMPTY_COMPOUND_SEAMS) -> str:
     """Join words split by a discretionary/soft hyphen at a line break — preserving REAL ones.
 
     ``kriisinrat\\ufffekaisusta`` → ``kriisinratkaisusta`` (genuine soft break, fused). The
@@ -148,6 +155,6 @@ def dehyphenate(text: str) -> str:
         elif text[j : j + 1] == "\n":
             j += 1
         prechar = out[-1] if out else ""
-        out.append(_hyphen_break_repl(_trailing_word(out), prechar, text[j : j + 24], lefts))
+        out.append(_hyphen_break_repl(_trailing_word(out), prechar, text, j, lefts, lexicon))
         i = j
     return "".join(out)

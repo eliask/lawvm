@@ -36,6 +36,7 @@ import hashlib
 from dataclasses import dataclass
 from collections.abc import Mapping, Sequence
 
+from lawvm.core.op_equivalence import DEFAULT_FOLD_PROFILE, FoldProfile
 from lawvm.core.source_document.anchors import BBox, SourceAnchor
 from lawvm.core.source_document.ir import (
     AssuranceTier,
@@ -714,6 +715,7 @@ def census_born_digital_coverage(
     born_pages: Sequence[BornDigitalPage | None],
     *,
     recurrence: Mapping[str, int] | None = None,
+    fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE,
 ):
     """OPT-IN omission verify pass over the born-digital lane's output (ADDITIVE).
 
@@ -736,6 +738,7 @@ def census_born_digital_coverage(
         sims,
         artifact_digest=manifestation.artifact_digest,
         recurrence=recurrence,
+        fold_profile=fold_profile,
     )
     return ledger
 

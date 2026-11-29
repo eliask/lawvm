@@ -44,7 +44,7 @@ from typing import Any
 from lawvm.core.source_document.extraction import SourceManifestation
 from lawvm.core.source_document.ir import SourceDocumentNode, SourceDocumentNodeKind
 from lawvm.corpus_store import resolve_farchive_path
-from lawvm.ingest.page_elements import dehyphenate
+from lawvm.finland.op_equivalence import FI_FOLD_PROFILE, dehyphenate
 
 _GOV_FARCHIVE = str(
     resolve_farchive_path(
@@ -198,7 +198,7 @@ def _struct_lane_report(
     result = struct_document_ingest(
         manifestation,
         vision=vision,
-        page_element_producer=PageElementProducer(rasterize_dpi=RASTERIZE_DPI),
+        page_element_producer=PageElementProducer(rasterize_dpi=RASTERIZE_DPI, fold_profile=FI_FOLD_PROFILE),
         adjudicator=adjudicator if adjudicator.is_available() else None,
         max_pages=max_pages,
         transcription_modality=modality,
@@ -650,7 +650,7 @@ def _lane_reconstructed_text(manifestation: SourceManifestation, max_pages: int)
         resolve_pipeline,
     )
 
-    spec = resolve_pipeline(transcription_modality="struct_span", vision_max_tokens=3000)
+    spec = resolve_pipeline(transcription_modality="struct_span", vision_max_tokens=3000, fold_profile=FI_FOLD_PROFILE)
     store = ParsedIrStore(FI_PARSED_STORE)
     try:
         rec = parse_struct_and_cache(
@@ -678,7 +678,7 @@ def _defacsimile_reconstructed_text(manifestation: SourceManifestation, max_page
         resolve_pipeline,
     )
 
-    spec = resolve_pipeline(transcription_modality="defacsimile", vision_max_tokens=3000)
+    spec = resolve_pipeline(transcription_modality="defacsimile", vision_max_tokens=3000, fold_profile=FI_FOLD_PROFILE)
     store = ParsedIrStore(FI_PARSED_STORE)
     try:
         rec = parse_defacsimile_and_cache(

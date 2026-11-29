@@ -218,7 +218,7 @@ def test_node_and_text_patch_coexist_in_one_wire() -> None:
 
 
 def test_dehyphenate_joins_discretionary_hyphens_not_real_ones() -> None:
-    from lawvm.ingest.page_elements import dehyphenate
+    from lawvm.finland.op_equivalence import dehyphenate
 
     # pypdfium2 emits U+FFFE (and U+00AD) for a soft/discretionary hyphen; join it.
     assert dehyphenate("kriisinrat￾kaisusta") == "kriisinratkaisusta"
@@ -232,7 +232,7 @@ def test_dehyphenate_joins_discretionary_hyphens_not_real_ones() -> None:
 def test_dehyphenate_preserves_real_compound_hyphens_at_a_line_break() -> None:
     """U+FFFE (and a real hyphen+newline) is AMBIGUOUS — a real compound hyphen that fell
     at the line break must be PRESERVED, not fused into a corrupted word."""
-    from lawvm.ingest.page_elements import dehyphenate
+    from lawvm.finland.op_equivalence import dehyphenate
 
     # (a) ELLIPTICAL compound: hyphen + a bare conjunction whose left-member is
     # corroborated by a real hyphen elsewhere → keep the hyphen AND the space.
@@ -245,6 +245,10 @@ def test_dehyphenate_preserves_real_compound_hyphens_at_a_line_break() -> None:
     # But an UN-corroborated "-ja" is a partitive/agent-noun ending, NOT elliptical → fuse.
     assert dehyphenate("puheenjohta￾ja valittiin") == "puheenjohtaja valittiin"
     assert dehyphenate("asiakir￾ja") == "asiakirja"
+    # A long indent must neither truncate the conjunction nor turn a prefix into a word.
+    indent = " " * 22
+    assert dehyphenate(f"sosiaali-ala: sosiaali￾{indent}ja terveys") == f"sosiaali-ala: sosiaali-{indent}ja terveys"
+    assert dehyphenate(f"sosiaali-ala: sosiaali￾{indent}jatkuu") == f"sosiaali-ala: sosiaali{indent}jatkuu"
 
     # (b) LEXICAL compound, identical-vowel seam — kept, both glyph forms.
     assert dehyphenate("kauppa￾alusluettelo") == "kauppa-alusluettelo"
@@ -594,6 +598,9 @@ def test_resolve_pipeline_version_folds_every_output_determining_input(monkeypat
     for token in ("vision=vlm-A", "adjudicator=llm_workflow:adj-A", "scale=2.0",
                   "vtok=3000", "atok=2000", "verify=0", "+wire=structbuild."):
         assert token in base, token
+
+    from lawvm.finland.op_equivalence import FI_FOLD_PROFILE
+    assert _version(fold_profile=FI_FOLD_PROFILE) != base
 
     # (a) token budgets — folded as resolve_pipeline params.
     assert _version(vision_max_tokens=9999) != base

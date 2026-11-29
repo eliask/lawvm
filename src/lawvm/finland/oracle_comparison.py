@@ -22,6 +22,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, cast
 
+from lawvm.finland.ctsf_fi_rules import fi_printed_ordinal_wording
 from lawvm.core.comparison_normalization import ComparisonNormalizationRule, normalize_comparison_text
 from lawvm.core.regex_safety import compile_classifier_regex
 
@@ -1440,13 +1441,13 @@ def segmentation_displacement_pairs(events: list[dict[str, Any]]) -> list[dict[s
     # never eligible (an empty unit is not a content displacement).
     right_buckets: dict[str, list[dict[str, Any]]] = {}
     for e in right_only:
-        norm = _normalize_wording_for_diff(e.get("right_text") or "", e.get("unit_label") or "")
+        norm = _normalize_wording_for_diff(e.get("right_text") or "", e.get("unit_label") or "", ordinal_reader=fi_printed_ordinal_wording)
         if norm:
             right_buckets.setdefault(norm, []).append(e)
 
     pairs: list[dict[str, str]] = []
     for left in left_only:
-        norm = _normalize_wording_for_diff(left.get("left_text") or "", left.get("unit_label") or "")
+        norm = _normalize_wording_for_diff(left.get("left_text") or "", left.get("unit_label") or "", ordinal_reader=fi_printed_ordinal_wording)
         if not norm:
             continue
         bucket = right_buckets.get(norm)

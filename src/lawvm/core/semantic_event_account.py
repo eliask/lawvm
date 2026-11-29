@@ -9,15 +9,17 @@ The carrier is evidence/projection data only.  It cannot authorize replay and
 does not decide a cause, target, operation, or oracle disposition.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import ClassVar
 
 from rapidfuzz.distance import Indel
 
 from lawvm.contracts import WireValue
 from lawvm.core.ctsf import ctsf_normalize_event_text
+from lawvm.semantic.diff import PrintedOrdinalReader
 from lawvm.semantic.model import SemanticDiffEvent, SemanticPath
 
-SEMANTIC_EVENT_ACCOUNT_RULE_ID = "core.semantic_event_account.ctsf.v1"
+SEMANTIC_EVENT_ACCOUNT_RULE_ID = "core.semantic_event_account.literal_ordinal.v1"
 
 
 def _indel_edit_mass(left: str, right: str) -> int:
@@ -55,7 +57,9 @@ class SemanticEventAccount:
     ctsf_edit_mass: int
     ctsf_equal: bool
     replay_authorized: bool = False
-    rule_id: str = SEMANTIC_EVENT_ACCOUNT_RULE_ID
+    rule_id: str = field(init=False, default=SEMANTIC_EVENT_ACCOUNT_RULE_ID)
+
+    _ordinal_reader: ClassVar[PrintedOrdinalReader | None] = None
 
     @classmethod
     def from_event(cls, event: SemanticDiffEvent) -> SemanticEventAccount:
@@ -68,11 +72,13 @@ class SemanticEventAccount:
             event.left_text,
             heading=heading,
             label=event.unit_label,
+            ordinal_reader=cls._ordinal_reader,
         )
         right_ctsf_text = ctsf_normalize_event_text(
             event.right_text,
             heading=heading,
             label=event.unit_label,
+            ordinal_reader=cls._ordinal_reader,
         )
         return cls(
             event_kind=event.kind,
@@ -128,11 +134,13 @@ class SemanticEventAccount:
             self.left_text,
             heading=heading,
             label=self.unit_label,
+            ordinal_reader=type(self)._ordinal_reader,
         )
         expected_right_ctsf_text = ctsf_normalize_event_text(
             self.right_text,
             heading=heading,
             label=self.unit_label,
+            ordinal_reader=type(self)._ordinal_reader,
         )
         if self.left_ctsf_text != expected_left_ctsf_text:
             raise ValueError(

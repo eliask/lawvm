@@ -57,7 +57,7 @@ _DEFAULT_HE_FARCHIVE = str(
     )[0]
 )
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
-from lawvm.ingest.page_elements import dehyphenate
+from lawvm.finland.op_equivalence import dehyphenate
 from lawvm.ingest.suspect_region import (
     DEFAULT_LEXICAL_PROFILE,
     garble_signature,

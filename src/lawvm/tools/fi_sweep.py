@@ -55,6 +55,7 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 from collections.abc import Callable, Sequence
 
+from lawvm.finland.op_equivalence import FI_FOLD_PROFILE
 from lawvm.corpus_store import resolve_farchive_path
 from lawvm.tools.fi_parse_corpus import (
     _DEFAULT_WORKERS,
@@ -725,7 +726,7 @@ def main(args: argparse.Namespace) -> None:
 
     modality = "struct_span"
     try:
-        resolve_pipeline(transcription_modality=modality)
+        resolve_pipeline(transcription_modality=modality, fold_profile=FI_FOLD_PROFILE)
     except ParseBackendUnavailable as exc:
         raise SystemExit(f"fi-sweep: {exc}") from exc
 

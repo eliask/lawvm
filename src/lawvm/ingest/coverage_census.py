@@ -45,6 +45,7 @@ from collections.abc import Iterable, Mapping, Sequence
 if TYPE_CHECKING:
     from collections import Counter
 
+from lawvm.core.op_equivalence import DEFAULT_FOLD_PROFILE, FoldProfile
 from lawvm.core.source_document.anchors import BBox, SourceAnchor
 from lawvm.core.source_document.coverage import (
     RegionOwnership,
@@ -696,7 +697,7 @@ def hierarchy_omission_residuals(
     return tuple(residuals)
 
 
-def _content_bag(text: str) -> "Counter[str]":
+def _content_bag(text: str, fold_profile: FoldProfile) -> "Counter[str]":
     """Order-independent conservation key: the token multiset of a text, folded.
 
     Whitespace-tokenized and each token reduced to its inert-encoding canonical form
@@ -714,7 +715,7 @@ def _content_bag(text: str) -> "Counter[str]":
     for tok in text.split():
         # Canonicalize the lone token via the shared kernel (compare against itself is a
         # no-op that returns the folded left form); cheap + reuses the audited folds.
-        canon = text_equivalence(tok, tok).left_canon or tok
+        canon = text_equivalence(tok, tok, fold_profile).left_canon or tok
         if canon:
             bag[canon] += 1
     return bag
@@ -738,6 +739,7 @@ def parent_child_reconciliation_residuals(
     artifact_digest: str,
     page_num: int,
     min_coverage: float = _MIN_COVERAGE,
+    fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE,
 ) -> tuple[Residual, ...]:
     """Type a parent↔child text-CONSERVATION mismatch (a real drop, not a reflow).
 
@@ -764,10 +766,10 @@ def parent_child_reconciliation_residuals(
     # (1) page ↔ source-line conservation (the doc→page→line spine).
     emitted_bag: "Counter[str]" = Counter()
     for txt in _leaf_texts(simulacrum.nodes):
-        emitted_bag += _content_bag(txt)
+        emitted_bag += _content_bag(txt, fold_profile)
     source_bag: "Counter[str]" = Counter()
     for i in _content_indexes(ink_regions):
-        source_bag += _content_bag(ink_regions[i].text)
+        source_bag += _content_bag(ink_regions[i].text, fold_profile)
     source_only = source_bag - emitted_bag
     if source_only:
         missing = " ".join(sorted(source_only.elements()))
@@ -793,10 +795,10 @@ def parent_child_reconciliation_residuals(
     for node in _walk_nodes(simulacrum.nodes):
         if not node.children or not node.text.strip():
             continue
-        parent_bag = _content_bag(node.text)
+        parent_bag = _content_bag(node.text, fold_profile)
         child_bag: "Counter[str]" = Counter()
         for txt in _leaf_texts(node.children):
-            child_bag += _content_bag(txt)
+            child_bag += _content_bag(txt, fold_profile)
         if parent_bag == child_bag:
             continue
         residuals.append(
@@ -827,6 +829,7 @@ def run_census(
     recurrence: Mapping[str, int] | None = None,
     min_coverage: float = _MIN_COVERAGE,
     max_gap_span: int = _MAX_GAP_SPAN,
+    fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE,
 ) -> CensusLedger:
     """Run the full coverage census over a document's pages + produced simulacra.
 
@@ -896,6 +899,7 @@ def run_census(
                     artifact_digest=artifact_digest,
                     page_num=pe.page_num,
                     min_coverage=min_coverage,
+                    fold_profile=fold_profile,
                 )
             )
     seq: list[Residual] = []
