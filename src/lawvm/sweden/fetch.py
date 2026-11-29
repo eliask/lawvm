@@ -49,7 +49,11 @@ from lawvm.sweden.se_overwrite_event_ledger import (
     SEOverwriteEvent,
     se_store_with_overwrite_event,
 )
-from lawvm.sweden.official_pdf_body import _se_independently_printed_sections, _se_printed_body_disagreement
+from lawvm.sweden.official_pdf_body import (
+    _se_independently_printed_appendix_labels,
+    _se_independently_printed_sections,
+    _se_printed_body_disagreement,
+)
 from lawvm.sweden.grafter import (
     SEOfficialActCompilation,
     SeCapabilityGap,
@@ -74,7 +78,8 @@ from lawvm.sweden.grafter import (
     _build_se_official_compilation_plan,
     _se_has_chapter_heading_context,
     _se_has_plain_commencement,
-    _se_chapter_insertions_match_published_work,
+    _se_declared_work_matches_published_title,
+    _extract_appendix_clauses,
     _se_independent_chapter_insertions,
     _se_independent_unscoped_insert_labels,
     _infer_amended_act_sfs_id_from_clause,
@@ -1967,7 +1972,11 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
         source_excerpt = retained.printed_wrapped_replacement_clause
     printed_heading_context = _se_has_chapter_heading_context(parsed.enacting_clause)
     archive_heading_context = _se_has_chapter_heading_context(old_clause)
-    if not source_excerpt and not (printed_heading_context or archive_heading_context):
+    heading_context = printed_heading_context or archive_heading_context
+    appendix_labels = (
+        _extract_appendix_clauses(parsed).inserted if parsed.appendices and original_text else ()
+    )
+    if not source_excerpt and not (heading_context or appendix_labels):
         return archived
 
     heading = raw_pdf_text.removeprefix("\ufeff").lstrip().partition("\f")[0].splitlines()
@@ -1993,41 +2002,42 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
                     pdf_locator=se_official_pdf_locator(sfs_id), clause_text=parsed.enacting_clause[:400],
                 ),
             ))
-        apparent_day = _parse_swedish_date_text(parsed.effective_clause)
-        archived_day = _parse_swedish_date_text(str(act.get("effective_clause") or ""))
-        lines = raw_pdf_text.splitlines()
-        commencements = {
-            _parse_swedish_date_text(line): index for index, line in enumerate(lines)
-            if _se_has_plain_commencement(line.strip().removeprefix("1. "), parsed.act_type)
-        }
-        commencement_index = max(commencements.values(), default=None)
-        ordinary_day = _parse_swedish_date_text(lines[commencement_index]) if commencement_index is not None else ""
-        if len(commencements) > 1 or any(
-            day and (
-                (ordinary_day and day != ordinary_day)
-                or (parsed.issued_date and day < parsed.issued_date)
-            )
-            for day in (apparent_day, archived_day)
-        ):
-            kind = "se_official_effect_plan_unsupported"
-            # A dated citation in operative text cannot displace the actual
-            # commencing clause, regardless of which side of issue it falls.
-            commencement = (
-                " ".join(" ".join(lines[commencement_index:commencement_index + 8]).split())
-                if commencement_index is not None else parsed.effective_clause
-            )
-            return _SEArchivedOfficialAct(act, CompileAdjudication(
-                kind=kind,
-                message="The Sweden amendment has no established commencement date for these effects.",
-                source_statute=f"se/{sfs_id}", blocking=True, phase="extract",
-                detail=diagnostic_detail(
-                    rule_id=kind, phase="extract", family="replay_conservation", blocking=True,
-                    pdf_locator=se_official_pdf_locator(sfs_id), clause_text=commencement[:400],
-                    frontier_detail=_SE_UNPROVED_HEADING_COMMENCEMENT,
-                    extracted_date=apparent_day, archived_date=archived_day,
-                    printed_commencement_date=ordinary_day, issued_date=parsed.issued_date,
-                ),
-            ))
+        if heading_context:
+            apparent_day = _parse_swedish_date_text(parsed.effective_clause)
+            archived_day = _parse_swedish_date_text(str(act.get("effective_clause") or ""))
+            lines = raw_pdf_text.splitlines()
+            commencements = {
+                _parse_swedish_date_text(line): index for index, line in enumerate(lines)
+                if _se_has_plain_commencement(line.strip().removeprefix("1. "), parsed.act_type)
+            }
+            commencement_index = max(commencements.values(), default=None)
+            ordinary_day = _parse_swedish_date_text(lines[commencement_index]) if commencement_index is not None else ""
+            if len(commencements) > 1 or any(
+                day and (
+                    (ordinary_day and day != ordinary_day)
+                    or (parsed.issued_date and day < parsed.issued_date)
+                )
+                for day in (apparent_day, archived_day)
+            ):
+                kind = "se_official_effect_plan_unsupported"
+                # A dated citation in operative text cannot displace the actual
+                # commencing clause, regardless of which side of issue it falls.
+                commencement = (
+                    " ".join(" ".join(lines[commencement_index:commencement_index + 8]).split())
+                    if commencement_index is not None else parsed.effective_clause
+                )
+                return _SEArchivedOfficialAct(act, CompileAdjudication(
+                    kind=kind,
+                    message="The Sweden amendment has no established commencement date for these effects.",
+                    source_statute=f"se/{sfs_id}", blocking=True, phase="extract",
+                    detail=diagnostic_detail(
+                        rule_id=kind, phase="extract", family="replay_conservation", blocking=True,
+                        pdf_locator=se_official_pdf_locator(sfs_id), clause_text=commencement[:400],
+                        frontier_detail=_SE_UNPROVED_HEADING_COMMENCEMENT,
+                        extracted_date=apparent_day, archived_date=archived_day,
+                        printed_commencement_date=ordinary_day, issued_date=parsed.issued_date,
+                    ),
+                ))
         if (
             original_text and not retained_disagrees
             and cleaned_pdf_text.partition("\n")[0].casefold() == "svensk författningssamling"
@@ -2037,7 +2047,11 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
         ):
             if not _se_has_plain_commencement(parsed.effective_clause, parsed.act_type):
                 return archived
-            if parsed.printed_chapter_heading_target is not None:
+            if appendix_labels and pdf is not None:
+                parsed = replace(parsed, printed_appendix_labels=_se_independently_printed_appendix_labels(
+                    pdf, parsed, appendix_labels,
+                ))
+            if not heading_context or parsed.printed_chapter_heading_target is not None:
                 return _SEArchivedOfficialAct(act, printed_act=parsed)
             # The first section is coupled to its heading. Require a
             # separately closed printed body for each interior member.
@@ -2046,7 +2060,7 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
                 LegalAddress(path=(("section", label),))
                 for label in _se_independent_unscoped_insert_labels(parsed, original_heading)
             )
-            if _se_chapter_insertions_match_published_work(parsed):
+            if _se_declared_work_matches_published_title(parsed):
                 independent = _se_independent_chapter_insertions(parsed.enacting_clause)[1:-1] or independent
             if independent and pdf is not None:
                 proven = _se_independently_printed_sections(pdf, parsed)
@@ -2054,7 +2068,8 @@ def _se_read_archived_official_act(archive: _ArchiveLike, sfs_id: str) -> _SEArc
                     target for target in independent
                     if proven.get(target.leaf_label()) == (target.path[0][1] if target.depth() > 1 else "")
                 )
-                return _SEArchivedOfficialAct(act, printed_act=replace(parsed, printed_independent_insertions=targets))
+                parsed = replace(parsed, printed_independent_insertions=targets)
+            return _SEArchivedOfficialAct(act, printed_act=parsed)
         return archived
     # The older "Utkom från trycket" layout left the structured date blank.
     # A printed day may fill that gap, but must agree with any recorded day.
@@ -2191,7 +2206,7 @@ def _se_compile_official_ops_to_archive(
     adjudications: list[CompileAdjudication] = []
     effects_plan = _build_se_official_compilation_plan(
         act, sfs_id, adjudications, load_official_text=lambda sid: _load_se_official_pdf_text(archive, sid),
-        printed_act=archived.printed_act,
+        printed_act=archived.printed_act, require_archived_appendices=True,
     )
     elaboration = effects_plan.elaboration
     assert elaboration is not None
@@ -3352,6 +3367,7 @@ def _se_resolve_chain_step_effects(
         plan = _build_se_official_compilation_plan(
             act, sfs_id, residuals, load_official_text=load_official_text,
             printed_act=archived.printed_act if source_context_matches else None,
+            require_archived_appendices=True,
         )
         compilation = _compile_se_official_effects_plan(plan, sfs_id, residuals)
     except SeCapabilityGap as exc:

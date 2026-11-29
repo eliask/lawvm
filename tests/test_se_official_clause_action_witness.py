@@ -439,3 +439,98 @@ def test_real_heading_anchor_section_is_not_planned_as_replace() -> None:
     }
     assert [row.detail["section_label"] for row in _section_without_action_rows(rows)] == ["3"]
     assert [row for row in rows if row.detail.get("rule_id") == "se_official_effect_payload_not_found"] == []
+
+
+@_needs_archive
+def test_real_mixed_appendix_actions_account_for_declared_labels_and_tables() -> None:
+    from lawvm.sweden.fetch import _se_resolve_chain_step_effects, check_se_official_replay, open_se_archive
+    from lawvm.sweden.grafter import apply_se_ops_conserved, se_legal_operation_from_dict
+
+    with open_se_archive(_ARCHIVE, readonly=True) as archive:
+        effects = _se_resolve_chain_step_effects(archive, "2006:927")
+        report = check_se_official_replay(archive, "2006:927")
+    ops = tuple(map(se_legal_operation_from_dict, effects.ops_json or ()))
+    assert ops and all(op.target.leaf_kind() == "section" for op in ops)
+    inserts = [
+        row for row in effects.residuals or ()
+        if row.blocking and row.detail.get("item_kind") == "insert_appendix"
+    ]
+    assert [row.detail["target_label"] for row in inserts] == ["4", "5"]
+    assert all(row.detail["rule_id"] == "se_official_effect_payload_not_found" for row in inserts)
+    assert all("två nya bilagor, bilaga 4 och bilaga 5" in row.detail["clause_text"] for row in inserts)
+    replaced = [
+        row for row in effects.residuals or ()
+        if row.blocking and row.detail.get("item_kind") == "replace_appendix"
+    ]
+    assert [row.detail["target_label"] for row in replaced] == ["2", "3"]
+    assert all("bilaga 2 och bilaga 3 skall ha följande lydelse" in row.detail["clause_text"] for row in replaced)
+    assert {
+        row.detail["payload_label"] for row in effects.residuals or ()
+        if row.blocking and row.detail.get("payload_kind") == "appendix"
+    } == {"214", "315"}
+
+    occupied = tuple(IRNode(kind=IRNodeKind.APPENDIX, label=label, text="Äldre lydelse.") for label in ("2", "3"))
+    statute = IRStatute(
+        statute_id="2001:1080", title="Replay control", supplements=occupied,
+        body=IRNode(kind=IRNodeKind.BODY, children=tuple(
+            IRNode(kind=IRNodeKind.SECTION, label=label, text="Äldre lydelse.") for label in ("2", "23")
+        )),
+    )
+    folded = apply_se_ops_conserved(statute, ops, emit_receipts=True)
+    assert folded.applied_ops == ops
+    assert folded.statute.supplements == occupied
+    assert report["outcome"] == "precondition_issues_blocking"
+    assert report["reason_code"] == "se_replay_effect_population_unaccounted"
+    assert report["match_count"] == 0
+
+
+@_needs_archive
+@pytest.mark.parametrize(("sfs_id", "ghost"), [("2001:283", "52"), ("2004:382", "35"), ("2007:125", "124")])
+def test_real_appendix_replacements_never_insert_footnote_labels(sfs_id: str, ghost: str) -> None:
+    from lawvm.sweden.fetch import _se_resolve_chain_step_effects, check_se_official_replay, open_se_archive
+
+    with open_se_archive(_ARCHIVE, readonly=True) as archive:
+        effects = _se_resolve_chain_step_effects(archive, sfs_id)
+        report = check_se_official_replay(archive, sfs_id)
+    assert not any(op["target"]["path"][0][0] == "appendix" for op in effects.ops_json or ())
+    [row] = [
+        row for row in effects.residuals or ()
+        if row.blocking and row.detail.get("payload_label") == ghost
+    ]
+    assert "följande lydelse" in row.detail["clause_text"]
+    assert report["outcome"] == "precondition_issues_blocking"
+    assert report["reason_code"] == "se_replay_effect_population_unaccounted"
+
+
+def test_appendix_insertion_cannot_escape_an_unproved_coordinated_clause() -> None:
+    act = _act(
+        "2020:1",
+        "Regeringen föreskriver i fråga om förordningen (1999:1) dels att det ska införas en ny bilaga, "
+        "bilaga 3, av följande lydelse, dels att detta endast ska tillämpas på äldre beslut.",
+        [],
+    )
+    act["appendices"] = [{"label": "3", "title": "", "text": "En bilaga."}]
+    findings: list[CompileAdjudication] = []
+    with pytest.raises(SeCapabilityGap):
+        compile_se_official_act_compilation(act, source_id="2020:1", adjudications_out=findings)
+    assert any(
+        row.blocking and row.detail.get("payload_label") == "3"
+        and "endast ska tillämpas" in row.detail["clause_text"]
+        for row in findings
+    )
+
+
+@_needs_archive
+def test_real_appendix_insert_with_map_stays_blocked_as_incomplete_text() -> None:
+    from lawvm.sweden.fetch import _se_resolve_chain_step_effects, open_se_archive
+
+    with open_se_archive(_ARCHIVE, readonly=True) as archive:
+        effects = _se_resolve_chain_step_effects(archive, "2018:312")
+    assert effects.population_gap()
+    assert not any(op["target"]["path"][0][0] == "appendix" for op in effects.ops_json or ())
+    [refusal] = [
+        row for row in effects.residuals or ()
+        if row.blocking and row.detail.get("item_kind") == "insert_appendix"
+    ]
+    assert refusal.detail["target_label"] == "30"
+    assert "en ny bilaga, bilaga 30" in refusal.detail["clause_text"]

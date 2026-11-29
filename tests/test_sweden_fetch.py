@@ -1804,7 +1804,7 @@ def test_parse_se_official_act_text_extracts_heading_and_appendix_for_mixed_act(
     assert "1. Om produkten har visuella driftslägen" in act.appendices[0].text
 
 
-def test_parse_and_compile_se_official_act_text_recovers_unlabeled_appendix_payload() -> None:
+def test_parse_and_compile_se_official_act_text_withholds_unlabeled_appendix_payload() -> None:
     text = (
         "Svensk författningssamling\n"
         "Förordning\n"
@@ -1828,7 +1828,7 @@ def test_parse_and_compile_se_official_act_text_recovers_unlabeled_appendix_payl
 
     act = parse_se_official_act_text(text, sfs_id="2026:290")
     plan = _build_se_official_effects_plan(_build_se_official_elaboration(act))
-    ops = compile_se_official_act_ops(se_official_act_text_to_dict(act), source_id="2026:290")
+    compilation = compile_se_official_act_compilation(se_official_act_text_to_dict(act), source_id="2026:290")
 
     assert act.appendices[0].label == ""
     assert act.appendices[0].title == "Kriterier för funktionsprestanda"
@@ -1841,13 +1841,16 @@ def test_parse_and_compile_se_official_act_text_recovers_unlabeled_appendix_payl
         "insert_appendix",
     ]
     assert [item.target_label for item in plan.planned_items] == ["2", "7a", "7a", "3"]
-    assert len(ops) == 4
-    assert ops[-1].action is StructuralAction.INSERT
-    assert ops[-1].target.leaf_label() == "3"
-    assert ops[-1].payload is not None and ops[-1].payload.kind is IRNodeKind.APPENDIX
+    assert len(compilation.operations) == 3
+    assert all(op.target.leaf_kind() != "appendix" for op in compilation.operations)
+    assert any(
+        row.blocking and row.detail.get("target_label") == "3"
+        and row.detail.get("rule_id") == "se_official_effect_payload_not_found"
+        for row in compilation.residuals
+    )
 
 
-def test_parse_and_compile_se_official_act_text_recovers_embedded_labeled_appendix_payload() -> None:
+def test_parse_and_compile_se_official_act_text_withholds_embedded_appendix_replacement() -> None:
     text = (
         "Svensk författningssamling\n"
         "Förordning\n"
@@ -1865,15 +1868,21 @@ def test_parse_and_compile_se_official_act_text_recovers_embedded_labeled_append
 
     act = parse_se_official_act_text(text, sfs_id="2002:10")
     plan = _build_se_official_effects_plan(_build_se_official_elaboration(act))
-    ops = compile_se_official_act_ops(se_official_act_text_to_dict(act), source_id="2002:10")
+    findings: list[CompileAdjudication] = []
+    with pytest.raises(SeCapabilityGap):
+        compile_se_official_act_compilation(
+            se_official_act_text_to_dict(act), source_id="2002:10", adjudications_out=findings,
+        )
 
     assert [appendix.label for appendix in act.appendices] == ["A"]
     assert act.appendices[0].title == "Förteckning över icke-statliga anställningar"
-    assert plan.frontier_classification == "supported"
-    assert [item.kind for item in plan.planned_items] == ["insert_appendix"]
-    assert ops[0].action is StructuralAction.INSERT
-    assert ops[0].target.leaf_kind() == "appendix"
-    assert ops[0].target.leaf_label() == "A"
+    assert plan.frontier_classification == "empty_effect_plan_with_payload"
+    assert not plan.planned_items
+    assert any(
+        row.blocking and row.detail.get("payload_label") == "A"
+        and row.detail.get("rule_id") == "se_official_effect_plan_unclaimed_payload"
+        for row in findings
+    )
 
 
 def test_parse_and_compile_se_official_act_text_recovers_ocr_marked_appendix_payload() -> None:
@@ -1895,15 +1904,21 @@ def test_parse_and_compile_se_official_act_text_recovers_ocr_marked_appendix_pay
 
     act = parse_se_official_act_text(text, sfs_id="2002:60")
     plan = _build_se_official_effects_plan(_build_se_official_elaboration(act))
-    ops = compile_se_official_act_ops(se_official_act_text_to_dict(act), source_id="2002:60")
+    findings: list[CompileAdjudication] = []
+    with pytest.raises(SeCapabilityGap):
+        compile_se_official_act_compilation(
+            se_official_act_text_to_dict(act), source_id="2002:60", adjudications_out=findings,
+        )
 
     assert [appendix.label for appendix in act.appendices] == ["1"]
     assert act.appendices[0].title == "Följande kommuner eller delar av kommuner är omarronderingsområden"
-    assert plan.frontier_classification == "supported"
-    assert [item.kind for item in plan.planned_items] == ["insert_appendix"]
-    assert ops[0].action is StructuralAction.INSERT
-    assert ops[0].target.leaf_kind() == "appendix"
-    assert ops[0].target.leaf_label() == "1"
+    assert plan.frontier_classification == "empty_effect_plan_with_payload"
+    assert not plan.planned_items
+    assert any(
+        row.blocking and row.detail.get("payload_label") == "1"
+        and row.detail.get("rule_id") == "se_official_effect_plan_unclaimed_payload"
+        for row in findings
+    )
 
 
 def test_parse_se_official_act_text_classifies_label_less_appendix_frontier_detail() -> None:
@@ -6005,7 +6020,7 @@ def test_check_se_official_replay_matches_inline_numbering_before_capital_letter
     assert section_row["classification"] != "content_mismatch", section_row["classification"]
 
 
-def test_check_se_official_replay_refuses_occupied_section_in_mixed_heading_and_appendix_act() -> None:
+def test_check_se_official_replay_refuses_occupied_section_in_mixed_heading_act() -> None:
     # This fixture intentionally exercises a preexisting insert-target mismatch.
     # Under the strict replay contract, that is a hard precondition block rather
     # than something to recover through compatibility behavior.
@@ -6027,8 +6042,6 @@ def test_check_se_official_replay_refuses_occupied_section_in_mixed_heading_and_
                 "Kriterier för funktionsprestanda /Träder i kraft I:2026-05-01/\n\n"
                 "7 a § En befintlig paragraf med en annan lydelse. Förordning (2025:1).\n\n"
                 "8 § Efterföljande paragraf.\n\n"
-                "Bilaga 3 /Träder i kraft I:2026-05-01/\nKriterier för funktionsprestanda\n\n"
-                "1. Ett krav.\n"
             ),
         },
         "publiceradDateTime": "2023-06-30T00:00:00",
@@ -6045,7 +6058,7 @@ def test_check_se_official_replay_refuses_occupied_section_in_mixed_heading_and_
         "enacting_clause": (
             "Regeringen föreskriver i fråga om förordningen (2023:676) om vissa produkters och tjänsters "
             "tillgänglighet dels att 2 § ska ha följande lydelse, dels att det ska införas en ny paragraf, 7 a §, "
-            "en ny bilaga, bilaga 3, och närmast före 7 a § en ny rubrik av följande lydelse."
+            "och närmast före 7 a § en ny rubrik av följande lydelse."
         ),
         "effective_clause": "Denna förordning träder i kraft den 1 maj 2026.",
         "affected_section_labels": ["2"],
@@ -6054,7 +6067,6 @@ def test_check_se_official_replay_refuses_occupied_section_in_mixed_heading_and_
             {"label": "7a", "text": "De kriterier för funktionsprestanda som anges i bilaga 3 ska användas."},
         ],
         "inserted_headings": [{"before_label": "7a", "text": "Kriterier för funktionsprestanda"}],
-        "appendices": [{"label": "3", "title": "Kriterier för funktionsprestanda", "text": "1. Ett krav."}],
         "signatories": [],
         "footnotes": [],
     }
@@ -9244,3 +9256,40 @@ def test_undated_affecting_act_withholds_older_base_completeness() -> None:
     }
     with pytest.raises(SeCapabilityGap, match="unresolved effective date"):
         rebuild_se_older_base_from_official_chain(undated, "2018:1381", plan=forged)
+
+
+def test_real_appendix_replay_needs_the_same_wording_in_the_archived_original() -> None:
+    from lawvm.sweden.fetch import _default_sweden_archive, open_se_archive
+
+    archive_path = _default_sweden_archive()
+    if not archive_path.exists():
+        pytest.skip("sweden.farchive not available")
+    sid = "2026:290"
+    act_locator = se_official_act_locator(sid)
+    pdf_locator = se_official_pdf_locator(sid)
+    base_locator = se_rk_current_json_locator("2023:676")
+    with open_se_archive(archive_path, readonly=True) as real:
+        original = real.get(pdf_locator)
+        stored = real.get(act_locator)
+        base = real.get(base_locator)
+    assert original is not None and stored is not None and base is not None
+    archive = _FakeArchive(stored={pdf_locator: original, act_locator: stored, base_locator: base})
+    positive = check_se_official_replay(archive, sid)
+    assert positive["outcome"] == "replay_feasible"
+    assert positive["match_count"] == positive["target_count"] == 4
+    [appendix] = [row for row in positive["rows"] if row["target_kind"] == "appendix"]
+    assert appendix["appendix"] == "3"
+    assert "ska den ha minst ett driftsläge som inte kräver syn" in appendix["replay_text"]
+
+    tampered = json.loads(stored)
+    tampered["appendices"][0]["text"] = "Ändrad cachetext som aldrig stod i den tryckta bilagan."
+    archive.stored[act_locator] = json.dumps(tampered).encode()
+    refused = check_se_official_replay(archive, sid)
+    assert refused["outcome"] == "precondition_issues_blocking"
+    assert refused["reason_code"] == "se_replay_effect_population_unaccounted"
+    assert not refused.get("rows")
+    assert any(
+        row["blocking"] and row["detail"].get("target_label") == "3"
+        and row["detail"].get("rule_id") == "se_official_effect_payload_not_found"
+        for row in refused["adjudications"]
+    )

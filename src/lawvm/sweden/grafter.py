@@ -438,6 +438,7 @@ class SEOfficialActText:
     wrapped_body_needs_layout: bool = False
     printed_chapter_heading_target: LegalAddress | None = None
     printed_independent_insertions: tuple[LegalAddress, ...] = ()
+    printed_appendix_labels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -467,6 +468,7 @@ class SEOfficialClauseSurface:
     replace_section_ranges: tuple[_SEOfficialReplacementRange, ...] = ()
     inserted_section_labels: tuple[str, ...] = ()
     inserted_appendix_labels: tuple[str, ...] = ()
+    replaced_appendix_labels: tuple[str, ...] = ()
     effective_date: str = ""
 
 
@@ -493,6 +495,7 @@ class SEOfficialElaboratedIntent:
     interstitial_replacements: tuple[_SEOfficialInterstitialReplacement, ...] = ()
     printed_chapter_heading_target: LegalAddress | None = None
     printed_independent_insertions: tuple[LegalAddress, ...] = ()
+    archived_appendix_labels: tuple[str, ...] | None = None
     chapter_insert_range: tuple[LegalAddress, ...] = ()
 
 
@@ -1067,22 +1070,134 @@ def _extract_inserted_section_labels_from_clause(clause: str) -> tuple[str, ...]
     return tuple(out)
 
 
-# ``bilaga 2015:284`` is an act serial, not appendix 2015. ``bilaga 2`` still is.
-_SE_INSERTED_APPENDIX_LABEL_RE = compile_classifier_regex(
-    r"ny\s+bilaga,\s*bilaga\s+(\d+[a-z]?|[A-Z])\b(?!:)",
-    re.IGNORECASE,
-    classifier_id="sweden.grafter.module.986",
-    enable_prefilter=True,
+# The insertion verb governs the complete authored list. Appendix numbers
+# elsewhere in the clause can belong to replacements or quoted language.
+_SE_APPENDIX_INSERT_COUNTS = {"en ny bilaga": 1, "två nya bilagor": 2, "tre nya bilagor": 3, "fyra nya bilagor": 4}
+_SE_APPENDIX_NAMED_LABEL_RE = compile_classifier_regex(
+    r"bilaga (?P<label>[0-9]{1,5}[a-z]?|[a-z])",
+    classifier_id="sweden.grafter.appendix_named_label",
+    enable_prefilter=False,
+)
+_SE_SECTION_AND_APPENDIX_INSERT_RE = compile_classifier_regex(
+    r"en ny paragraf, [0-9]{1,4} ?[a-z]? §, och en ny bilaga, bilaga (?P<appendix>[0-9]{1,5}[a-z]?|[a-z]),",
+    classifier_id="sweden.grafter.section_and_appendix_insert",
+    enable_prefilter=False,
+)
+_SE_APPENDIX_WITH_SECTION_INSERT_RE = compile_classifier_regex(
+    r"en ny paragraf, (?P<section>[0-9]{1,4} ?[a-z]?) §, "
+    r"en ny bilaga, bilaga (?P<appendix>[0-9]{1,5}[a-z]?|[a-z]), "
+    r"och närmast före (?P<anchor>[0-9]{1,4} ?[a-z]?) § en ny rubrik",
+    classifier_id="sweden.grafter.appendix_insert_with_section",
+    enable_prefilter=False,
 )
 
 
-def _extract_inserted_appendix_labels_from_clause(clause: str) -> tuple[str, ...]:
-    out: list[str] = []
-    for match in _SE_INSERTED_APPENDIX_LABEL_RE.finditer(clause):
-        label = _label_norm(match.group(1))
-        if label and label not in out:
-            out.append(label)
-    return tuple(out)
+_SE_COORDINATED_ISSUER_RE = compile_classifier_regex(
+    r"(?:enligt riksdagens beslut[0-9]{0,2} föreskrivs[0-9]{0,2}|regeringen föreskriver[0-9]{0,2})",
+    classifier_id="sweden.grafter.coordinated_issuer",
+    enable_prefilter=False,
+)
+
+
+def _se_published_amendment_work(act: SEOfficialActText) -> str:
+    title = _normalize_space(act.title).casefold().removeprefix(f"sfs {act.sfs_id} ")
+    return title.partition(" utkom från trycket ")[0].partition(" om ändring i ")[2].removesuffix(";")
+
+
+def _se_named_appendix_list(text: str) -> tuple[str, ...]:
+    if len(text) > 80 or text.count(" och ") > 1 or ", och " in text:
+        return ()
+    initial, conjunction, last = text.rpartition(" och ")
+    if conjunction and "," in last:
+        return ()
+    terms = initial.split(", ") + [last] if conjunction else [text]
+    matches = tuple(_SE_APPENDIX_NAMED_LABEL_RE.fullmatch(term) for term in terms)
+    return tuple(match["label"] for match in matches if match is not None) if all(matches) else ()
+
+
+@dataclass(frozen=True)
+class _SEAppendixClauses:
+    inserted: tuple[str, ...] = ()
+    replaced: tuple[str, ...] = ()
+
+
+def _extract_appendix_clauses(act: SEOfficialActText) -> _SEAppendixClauses:
+    if len(act.enacting_clause) > 1200:
+        return _SEAppendixClauses()
+    clause = _normalize_space(act.enacting_clause).casefold().removesuffix(".")
+    if " bilaga" not in clause:
+        return _SEAppendixClauses()
+    coordinated = " dels att " in clause
+    published = _se_published_amendment_work(act)
+    if not published or not act.amended_act_sfs_id or _SE_SFS_ID_RE.findall(published) != [act.amended_act_sfs_id]:
+        return _SEAppendixClauses()
+    if coordinated:
+        if (
+            _SE_COORDINATED_ISSUER_RE.fullmatch(clause.partition(" i fråga om ")[0]) is None
+            or not _se_declared_work_matches_published_title(act)
+        ):
+            return _SEAppendixClauses()
+        clauses = clause.partition(" dels att ")[2].split(", dels att ")
+    else:
+        issuer = _SE_REPLACEMENT_ISSUER_RE.match(clause)
+        if issuer is None:
+            return _SEAppendixClauses()
+        clauses = [clause[issuer.end():]]
+    permitted_works = {f"i {published}"}
+    if coordinated:
+        permitted_works.add("")
+        work_kind = {"lag": "lagen", "förordning": "förordningen", "kungörelse": "kungörelsen"}.get(act.act_type)
+        if work_kind and published.split(" ", 1)[0].endswith(work_kind):
+            permitted_works.add(f"i {work_kind}")
+    inserted: list[str] = []
+    replaced: list[str] = []
+    unresolved_sibling = False
+    for instruction in clauses:
+        replacement = next((terminal for terminal in _SE_REPLACEMENT_TERMINALS if
+            instruction.endswith(terminal.removesuffix("."))), "")
+        if replacement:
+            subject = instruction.removesuffix(replacement.removesuffix("."))
+            if coordinated:
+                section_labels, section_mark, tail = subject.partition(" §")
+                if section_mark and tail in {"", "§"} and all(
+                    _SE_CLOSED_REPLACEMENT_TERM_RE.fullmatch(term)
+                    for term in section_labels.replace(" och ", ", ").split(", ")
+                ):
+                    continue
+            else:
+                subject, binding, work = subject.partition(" till ")
+                if not binding or work != published:
+                    subject = ""
+            if labels := _se_named_appendix_list(subject):
+                replaced.extend(labels)
+                continue
+        subject, verb, body = instruction.partition(" införas ")
+        items, terminal, rest = body.partition(" av följande lydelse")
+        if verb and terminal and not rest and subject.startswith("det "):
+            work, _, modal = subject.removeprefix("det ").rpartition(" ")
+            if modal in {"ska", "skall"} and work in permitted_works:
+                count_text, _, list_text = items.partition(", ")
+                if count := _SE_APPENDIX_INSERT_COUNTS.get(count_text):
+                    labels = _se_named_appendix_list(list_text.removesuffix(","))
+                    if len(labels) == count:
+                        inserted.extend(labels)
+                        continue
+                elif (match := _SE_APPENDIX_WITH_SECTION_INSERT_RE.fullmatch(items)) and (
+                    _label_norm(match["section"]) == _label_norm(match["anchor"])
+                ):
+                    inserted.append(_label_norm(match["appendix"]))
+                    continue
+                elif match := _SE_SECTION_AND_APPENDIX_INSERT_RE.fullmatch(items):
+                    inserted.append(_label_norm(match["appendix"]))
+                    continue
+        unresolved_sibling = True
+    if unresolved_sibling:
+        inserted.clear()
+    counts = Counter(inserted)
+    return _SEAppendixClauses(
+        inserted=tuple(label for label in counts if counts[label] == 1 and label not in replaced),
+        replaced=tuple(dict.fromkeys(replaced)),
+    )
 
 
 def _extract_inserted_point_labels_from_clause(clause: str) -> tuple[str, ...]:
@@ -1508,6 +1623,7 @@ def se_official_clause_surface_to_dict(clause_surface: SEOfficialClauseSurface) 
         "replace_section_labels": list(clause_surface.replace_section_labels),
         "inserted_section_labels": list(clause_surface.inserted_section_labels),
         "inserted_appendix_labels": list(clause_surface.inserted_appendix_labels),
+        "replaced_appendix_labels": list(clause_surface.replaced_appendix_labels),
         "effective_date": clause_surface.effective_date,
     }
 
@@ -2878,10 +2994,10 @@ def _se_independent_chapter_insertions(clause: str) -> tuple[LegalAddress, ...]:
     )
 
 
-def _se_chapter_insertions_match_published_work(act: SEOfficialActText) -> bool:
+def _se_declared_work_matches_published_title(act: SEOfficialActText) -> bool:
     opening = _normalize_space(act.enacting_clause).casefold()
     declared = opening.partition(" i fråga om ")[2].partition(" dels att ")[0]
-    published = act.title.casefold().partition(" om ändring i ")[2].removesuffix(";")
+    published = _se_published_amendment_work(act)
     note = declared.removeprefix(published)
     return (
         bool(published) and _SE_SFS_ID_RE.findall(published) == [act.amended_act_sfs_id]
@@ -3414,6 +3530,7 @@ def _build_se_official_clause_surface(act: SEOfficialActText) -> SEOfficialClaus
         if label:
             inserted_section_label_list.append(label)
     inserted_section_labels = tuple(sorted(dict.fromkeys(inserted_section_label_list), key=_se_label_sort_key))
+    appendix_clauses = _extract_appendix_clauses(act)
     # A section is replaced only where a ``följande lydelse`` clause names it.
     # A label the clause mentions without any action phrase is not a replace.
     return SEOfficialClauseSurface(
@@ -3429,7 +3546,8 @@ def _build_se_official_clause_surface(act: SEOfficialActText) -> SEOfficialClaus
         replace_section_labels=replace_labels,
         replace_section_ranges=replace_ranges,
         inserted_section_labels=inserted_section_labels,
-        inserted_appendix_labels=_extract_inserted_appendix_labels_from_clause(enacting_clause),
+        inserted_appendix_labels=appendix_clauses.inserted,
+        replaced_appendix_labels=appendix_clauses.replaced,
         effective_date=_parse_swedish_date_text(act.effective_clause) if act.effective_clause else "",
     )
 
@@ -3560,6 +3678,7 @@ def _prove_se_interstitial_replacements(
 def _build_se_official_elaboration(
     act: SEOfficialActText, load_official_text: Callable[[str], str | None] | None = None,
     printed_act: SEOfficialActText | None = None,
+    require_archived_appendices: bool = False,
 ) -> SEOfficialElaboratedIntent:
     """Combine the clause and payload waists into a typed elaboration object."""
     clause_surface = _build_se_official_clause_surface(act)
@@ -3587,12 +3706,19 @@ def _build_se_official_elaboration(
     )
     chapter_heading = None
     independent_insertions: tuple[LegalAddress, ...] = ()
+    archived_appendix_labels: tuple[str, ...] | None = () if require_archived_appendices else None
     if (
         printed_act is not None and printed_act.sfs_id == act.sfs_id
         and printed_act.amended_act_sfs_id == clause_surface.amended_act_sfs_id
         and _normalize_space(printed_act.enacting_clause) == _normalize_space(act.enacting_clause)
         and _normalize_space(printed_act.effective_clause) == _normalize_space(act.effective_clause)
     ):
+        if require_archived_appendices:
+            archived_appendix_labels = tuple(
+                label for label in printed_act.printed_appendix_labels
+                if tuple(p for p in printed_act.appendices if _label_norm(p.label) == label)
+                == tuple(p for p in payload_surface.appendices if _label_norm(p.label) == label)
+            )
         independent: list[LegalAddress] = []
         for target in printed_act.printed_independent_insertions:
             label = target.leaf_label()
@@ -3625,6 +3751,7 @@ def _build_se_official_elaboration(
         printed_chapter_heading_target=chapter_heading,
         printed_independent_insertions=independent_insertions,
         chapter_insert_range=chapter_insert_range,
+        archived_appendix_labels=archived_appendix_labels,
     )
 
 
@@ -3723,16 +3850,9 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
                 kind="insert_heading", target_label=label, payload_label=label, target_address=anchor,
                 heading_scope_unproved=True,
             ))
-    unlabeled_appendix_count = sum(1 for appendix in payload_surface.appendices if not _label_norm(appendix.label))
-    inferred_appendix_label = ""
-    if unlabeled_appendix_count == 1 and len(surface.inserted_appendix_labels) == 1:
-        inferred_appendix_label = surface.inserted_appendix_labels[0]
-    for appendix in payload_surface.appendices:
-        label = _label_norm(appendix.label)
-        if not label and inferred_appendix_label:
-            label = inferred_appendix_label
-        if not label:
-            continue
+    for label in surface.replaced_appendix_labels:
+        items.append(SEOfficialEffectPlanItem(kind="replace_appendix", target_label=label, payload_label=label))
+    for label in surface.inserted_appendix_labels:
         items.append(SEOfficialEffectPlanItem(kind="insert_appendix", target_label=label, payload_label=label))
     # A typed lydelse or insert target stays planned when a sibling section
     # already has a payload and this member's payload is absent. The clause
@@ -4084,7 +4204,7 @@ def _append_se_official_lowering_adjudication(
         frontier_classification=plan.frontier_classification,
         frontier_detail=plan.frontier_detail,
     )
-    if item.heading_scope_unproved:
+    if item.heading_scope_unproved or item.kind in {"insert_appendix", "replace_appendix"}:
         detail["clause_text"] = _normalize_space(plan.enacting_clause)[:400]
     adjudications_out.append(
         CompileAdjudication(
@@ -4193,7 +4313,7 @@ def _append_se_official_unclaimed_payload_adjudications(
     planned_appendix_labels = {
         item.payload_label or item.target_label
         for item in plan.planned_items
-        if item.kind == "insert_appendix"
+        if item.kind in {"insert_appendix", "replace_appendix"}
     }
     diagnostics: list[dict[str, object]] = []
     planned_section_labels = {
@@ -4223,17 +4343,14 @@ def _append_se_official_unclaimed_payload_adjudications(
                 "payload_text": _normalize_space(heading.text),
             }
         )
-    unlabeled_appendix_count = sum(1 for appendix in payload_surface.appendices if not _label_norm(appendix.label))
-    inferred_appendix_label = ""
-    if unlabeled_appendix_count == 1 and len(intent.clause_surface.inserted_appendix_labels) == 1:
-        inferred_appendix_label = intent.clause_surface.inserted_appendix_labels[0]
     for appendix in payload_surface.appendices:
-        label = _label_norm(appendix.label) or inferred_appendix_label
+        label = _label_norm(appendix.label)
         if label and label in planned_appendix_labels:
             continue
         diagnostics.append(
             {
                 "payload_kind": "appendix",
+                "clause_text": _normalize_space(plan.enacting_clause)[:400],
                 "payload_label": label,
                 "payload_text": _normalize_space(appendix.title or appendix.text),
             }
@@ -4437,33 +4554,27 @@ def _lower_se_official_effect_plan_item(
             group_id=f"se_official_act::{surface.sfs_id}",
         )
         return [op], sequence + 1
-    if item.kind == "insert_appendix":
-        appendix = next(
-            (
-                appendix
-                for appendix in payload_surface.appendices
-                if _label_norm(appendix.label) == item.payload_label or _label_norm(appendix.label) == item.target_label
-            ),
-            None,
+    if item.kind == "replace_appendix":
+        _append_se_official_lowering_adjudication(
+            adjudications_out, plan=plan, item=item, reason_code="se_official_effect_plan_unsupported",
+            message="Sweden official appendix replacement could not be lowered.",
         )
-        if appendix is None:
-            unlabeled_appendices = [
-                appendix for appendix in payload_surface.appendices if not _label_norm(appendix.label)
-            ]
-            if len(unlabeled_appendices) == 1 and (item.payload_label or item.target_label):
-                appendix = unlabeled_appendices[0]
-        if appendix is None:
+        return [], sequence
+    if item.kind == "insert_appendix":
+        label = item.target_label
+        candidates = tuple(appendix for appendix in payload_surface.appendices if _label_norm(appendix.label) == label)
+        if len(candidates) != 1 or not (candidates[0].text.strip() or candidates[0].title.strip()) or (
+            intent.archived_appendix_labels is not None and label not in intent.archived_appendix_labels
+        ):
             _append_se_official_lowering_adjudication(
                 adjudications_out,
                 plan=plan,
                 item=item,
                 reason_code="se_official_effect_payload_not_found",
-                message="Sweden official-act lowering skipped planned appendix insert: appendix payload not found.",
+                message="Sweden appendix insertion has no uniquely verified wording at the named label.",
             )
             return [], sequence
-        label = _label_norm(appendix.label)
-        if not label:
-            label = item.payload_label or item.target_label
+        (appendix,) = candidates
         op = LegalOperation(
             op_id=f"se_official_insert_appendix_{surface.sfs_id}_{label}",
             sequence=sequence,
@@ -4970,6 +5081,7 @@ def _build_se_official_compilation_plan(
     *,
     load_official_text: Callable[[str], str | None] | None = None,
     printed_act: SEOfficialActText | None = None,
+    require_archived_appendices: bool = False,
 ) -> SEOfficialEffectsPlan:
     payload_row_diagnostics: list[dict[str, Any]] = []
     act = _coerce_official_act(payload, diagnostics_out=payload_row_diagnostics)
@@ -4987,7 +5099,9 @@ def _build_se_official_compilation_plan(
             source_id,
         ),
     )
-    return _build_se_official_effects_plan(_build_se_official_elaboration(act, load_official_text, printed_act))
+    return _build_se_official_effects_plan(_build_se_official_elaboration(
+        act, load_official_text, printed_act, require_archived_appendices,
+    ))
 
 
 def compile_se_official_act_compilation(
