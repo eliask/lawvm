@@ -1041,7 +1041,7 @@ def test_real_mixed_chapter_insert_continuation_is_owned_by_chapter_payload() ->
     grammar_declines = [
         finding.detail
         for finding in phase.finding_ledger
-        if finding.kind == "PARSE.FRONTEND_DIAGNOSTIC"
+        if finding.kind == "PARSE.FRONTEND_BLOCKING_DIAGNOSTIC"
         and finding.detail.get("diagnostic_id") == "fi-johtolause-grammar-decline"
     ]
     assert len(grammar_declines) == 1
@@ -1086,7 +1086,7 @@ def test_real_cross_verb_pykala_insert_lands_the_declared_new_subsection() -> No
 
     assert not any(
         finding.source_statute == "1988/1272"
-        and finding.kind == "PARSE.FRONTEND_DIAGNOSTIC"
+        and finding.kind in {"PARSE.FRONTEND_DIAGNOSTIC", "PARSE.FRONTEND_BLOCKING_DIAGNOSTIC"}
         for finding in facade.finding_ledger
     )
     applied = [
