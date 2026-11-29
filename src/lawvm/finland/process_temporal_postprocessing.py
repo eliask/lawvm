@@ -1098,10 +1098,6 @@ def _kumotaan_override_scope(
     return EffectLifecycleOverrideScope.mixed(labels=uncovered_labels, addresses=addresses)
 
 
-def _section_key(address: LegalAddress) -> tuple[tuple[str, str], ...]:
-    return tuple((kind, normalized_label_key(label)) for kind, label in address.path)
-
-
 def _section_label(address: LegalAddress) -> str:
     return next((label for kind, label in reversed(address.path) if kind == "section"), "")
 
@@ -1110,28 +1106,18 @@ def _chapter_label(address: LegalAddress) -> str:
     return next((label for kind, label in reversed(address.path) if kind == "chapter"), "")
 
 
-def _chapter_from_ctx_label(ctx_label: str) -> str:
-    if " luku " not in ctx_label:
-        return ""
-    prefix = ctx_label.split(" luku ", 1)[0].strip()
-    if not prefix:
-        return ""
-    return prefix.rsplit(maxsplit=1)[-1].strip()
-
-
 def _temporary_occupant_for_prior_history(
     lo_ops: list[_LegalOperation],
     *,
     before_index: int,
     target: LegalAddress,
 ) -> tuple[str, str] | None:
-    key = _section_key(target)
     for prior in reversed(lo_ops[:before_index]):
         if prior.target is None or prior.source is None:
             continue
         if prior.action not in {StructuralAction.INSERT, StructuralAction.REPLACE}:
             continue
-        if _section_key(prior.target) != key:
+        if prior.target != target:
             continue
         if not prior.source.effective:
             return None
@@ -1165,11 +1151,10 @@ def _occupancy_violation_seeds(
         if detail.get("allowed_non_primary"):
             continue
         target_label = str(detail.get("target_label") or "")
-        if not target_label:
+        op_id = str(detail.get("op_id") or "")
+        if not target_label or not op_id or "target_chapter" not in detail or detail.get("unrepresented_section_scope"):
             continue
         target_chapter = str(detail.get("target_chapter") or "")
-        if not target_chapter:
-            target_chapter = _chapter_from_ctx_label(str(detail.get("ctx_label") or ""))
         seeds.append(
             _OccupancyViolationSeed(
                 section_norm=normalized_label_key(target_label),
@@ -1178,7 +1163,7 @@ def _occupancy_violation_seeds(
                 target_chapter=target_chapter,
                 ctx_label=str(detail.get("ctx_label") or ""),
                 legacy_action=str(detail.get("legacy_action") or ""),
-                op_id=str(detail.get("op_id") or ""),
+                op_id=op_id,
             )
         )
     return tuple(seeds)
@@ -1187,15 +1172,16 @@ def _occupancy_violation_seeds(
 def _matching_occupancy_violation_seed(
     seeds: tuple[_OccupancyViolationSeed, ...],
     *,
+    op_id: str,
     target_label: str,
     target_chapter: str,
 ) -> _OccupancyViolationSeed | None:
     target_norm = normalized_label_key(target_label)
     chapter_norm = normalized_label_key(target_chapter)
     for seed in seeds:
-        if seed.section_norm != target_norm:
+        if seed.op_id != op_id or seed.section_norm != target_norm:
             continue
-        if seed.chapter_norm and seed.chapter_norm != chapter_norm:
+        if seed.chapter_norm != chapter_norm:
             continue
         return seed
     return None
@@ -1225,7 +1211,7 @@ def _temporal_occupancy_reconciliation_findings(
     if not violation_seeds:
         return ()
 
-    already_recorded: set[tuple[str, str, str, str]] = set()
+    already_recorded: set[tuple[str, str, str, str, str, str]] = set()
     for finding in process_findings:
         if finding.kind != "APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT":
             continue
@@ -1233,7 +1219,9 @@ def _temporal_occupancy_reconciliation_findings(
         already_recorded.add(
             (
                 finding.source_statute,
+                str(detail.get("op_id") or ""),
                 normalized_label_key(str(detail.get("target_label") or "")),
+                normalized_label_key(str(detail.get("target_chapter") or "")),
                 str(detail.get("incoming_effective") or ""),
                 str(detail.get("incoming_expires") or ""),
             )
@@ -1250,8 +1238,14 @@ def _temporal_occupancy_reconciliation_findings(
             continue
         target_label = _section_label(lo.target)
         target_chapter = _chapter_label(lo.target)
+        section_path = (("section", target_label),)
+        if target_chapter:
+            section_path = (("chapter", target_chapter), *section_path)
+        if lo.target != LegalAddress(path=section_path):
+            continue
         violation_seed = _matching_occupancy_violation_seed(
             violation_seeds,
+            op_id=lo.op_id,
             target_label=target_label,
             target_chapter=target_chapter,
         )
@@ -1272,7 +1266,10 @@ def _temporal_occupancy_reconciliation_findings(
             or source.effective == occupant_effective
         ):
             continue
-        key = (amendment_id, violation_seed.section_norm, source.effective, source.expires)
+        key = (
+            amendment_id, lo.op_id, violation_seed.section_norm, violation_seed.chapter_norm,
+            source.effective, source.expires,
+        )
         if key in already_recorded:
             continue
         already_recorded.add(key)

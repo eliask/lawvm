@@ -1002,13 +1002,14 @@ def test_status_relation_accepts_each_honest_producer_shape(
 
 
 def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity() -> None:
-    address = LegalAddress(path=(("section", "7"),))
+    address = LegalAddress(path=(("chapter", "2"), ("section", "7")))
     timeline_break = TimelineBreak(
         amendment_id="2020/900",
         diagnostic_code="TEMPORAL.WINDOW_UNMATERIALIZED",
         scope="window",
         target_unit_kind="section",
         target_section="7",
+        target_chapter="2",
         effective="2020-06-01",
         reason="temporally_bounded_overlay_insert",
         window_start="2020-06-01",
@@ -1026,7 +1027,7 @@ def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
         },
         statute_id="2000/1",
         jurisdiction="fi",
-        provision="section:7",
+        provision="chapter:2/section:7",
         as_of="2020-07-01",
         timeline_breaks=(timeline_break,),
     )
@@ -1035,6 +1036,7 @@ def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
         "source_refs": ["fi.finlex.alkup.2020.900"],
         "detail": {
             "target_label": "7",
+            "target_chapter": "2",
             "incoming_source_statute": "2020/900",
             "incoming_effective": "2020-06-01",
             "incoming_expires": "2021-01-01",
@@ -1052,7 +1054,7 @@ def test_timeline_projection_bundle_ledger_match_requires_exact_window_identity(
         finding_rows=[owner_finding],
         residual_rows=[],
     )
-    owner_finding["detail"]["target_label"] = "8"
+    owner_finding["detail"]["target_chapter"] = "9"
     assert not _projection_status_matches_bundle_ledger(
         payload,
         finding_rows=[owner_finding],

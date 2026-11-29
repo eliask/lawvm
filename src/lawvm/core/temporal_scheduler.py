@@ -105,6 +105,7 @@ class TemporalWindowPayload:
 
     interval: TemporalWriteInterval
     payload: IRNode
+    source: OperationSource
     applicability: tuple[ScopePredicate, ...]
 
 
@@ -118,6 +119,10 @@ class _TimelineBreakLike(Protocol):
     def scope(self) -> str: ...
     @property
     def target_section(self) -> str: ...
+    @property
+    def target_chapter(self) -> str: ...
+    @property
+    def window_op_id(self) -> str: ...
     @property
     def reason(self) -> str: ...
     @property
@@ -182,7 +187,7 @@ def materialize_temporal_write_windows(
             expires=interval.expires,
             variant_kind="temporary",
             content=interval_and_payload.payload,
-            source=_matching_source(interval, op_list),
+            source=interval_and_payload.source,
             applicability=list(interval_and_payload.applicability),
             content_hash=interval.payload_hash,
         )
@@ -223,26 +228,24 @@ def _interval_for_window(
     effective = str(item.window_start or "")
     expires = str(item.window_end or "")
     rule_id = str(item.rule_id or "") or str(item.reason or "")
-    if not (source_work_id and target_section and effective and expires):
+    if not (source_work_id and item.window_op_id and target_section and effective and expires):
         return None
-    candidates = [
-        op
-        for op in ops
-        if _op_source_id(op) == source_work_id
-        and _label_key(op.target.leaf_label()) == _label_key(target_section)
-        and op.target.leaf_kind() == "section"
-        and op.payload is not None
-        and op.action in {StructuralAction.INSERT, StructuralAction.REPLACE}
-    ]
+    path = (("section", target_section),)
+    if item.target_chapter:
+        path = (("chapter", item.target_chapter), *path)
+    target = LegalAddress(path=path)
     exact = [
         op
-        for op in candidates
-        if op.source is not None
+        for op in ops
+        if op.target == target
+        and _op_source_id(op) == source_work_id
+        and op.action in {StructuralAction.INSERT, StructuralAction.REPLACE}
+        and op.source is not None
         and op.source.effective == effective
         and op.source.expires == expires
         and isinstance(op.payload, IRNode)
     ]
-    if len(exact) != 1:
+    if len(exact) != 1 or exact[0].op_id != item.window_op_id:
         return None
     op = exact[0]
     if op.source is None:
@@ -270,6 +273,7 @@ def _interval_for_window(
     return TemporalWindowPayload(
         interval=interval,
         payload=op.payload,
+        source=op.source,
         applicability=tuple(op.applicability),
     )
 
@@ -277,17 +281,20 @@ def _interval_for_window(
 def _window_has_deferred_occupant(item: _TimelineBreakLike, timeline: ProvisionTimeline) -> bool:
     occupant_effective = str(item.occupant_effective or "")
     occupant_source = str(item.occupant_source_statute or "")
-    if not occupant_effective:
+    if not occupant_effective or not occupant_source:
         return False
-    for version in timeline.versions:
-        if version.effective != occupant_effective:
-            continue
-        if occupant_source and _version_source_id(version) != occupant_source:
-            continue
-        if version.content is None:
-            continue
-        return True
-    return False
+    permanent = [
+        version for version in timeline.versions
+        if version.effective == occupant_effective and version.variant_kind == "permanent"
+    ]
+    if len(permanent) != 1:
+        return False
+    occupant = permanent[0]
+    return (
+        occupant.content is not None
+        and not occupant.expires
+        and _version_source_id(occupant) == occupant_source
+    )
 
 
 def _timeline_already_has_interval(
@@ -311,13 +318,6 @@ def _timeline_already_has_interval(
     )
 
 
-def _matching_source(interval: TemporalWriteInterval, ops: tuple[LegalOperation, ...]) -> OperationSource | None:
-    for op in ops:
-        if op.op_id == interval.op_id and _op_source_id(op) == interval.source_work_id:
-            return op.source
-    return None
-
-
 def _op_source_id(op: LegalOperation) -> str:
     return str(op.source.statute_id if op.source is not None else "")
 
@@ -328,10 +328,6 @@ def _version_source_id(version: ProvisionVersion) -> str:
 
 def _action_value(action: StructuralAction) -> str:
     return action.value
-
-
-def _label_key(label: str) -> str:
-    return str(label or "").replace(" ", "").replace("§", "").lower()
 
 
 def _write_id(op: LegalOperation, payload_hash: str) -> str:

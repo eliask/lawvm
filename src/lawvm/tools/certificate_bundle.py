@@ -3763,17 +3763,6 @@ def _finding_work_ids(row: Mapping[str, Any]) -> frozenset[str]:
     return frozenset(work_ids)
 
 
-def _timeline_finding_chapter(detail: Mapping[str, object]) -> str:
-    target_chapter = str(detail.get("target_chapter") or "")
-    if target_chapter:
-        return target_chapter
-    context = str(detail.get("ctx_label") or "")
-    if " luku " not in context:
-        return ""
-    prefix = context.split(" luku ", 1)[0].strip()
-    return prefix.rsplit(maxsplit=1)[-1].strip() if prefix else ""
-
-
 def _timeline_break_matches_finding(
     timeline_break: Mapping[str, object],
     finding: Mapping[str, Any],
@@ -3809,7 +3798,7 @@ def _timeline_break_matches_finding(
             "scope": "window",
             "target_unit_kind": "section",
             "target_section": str(detail_map.get("target_label") or ""),
-            "target_chapter": "",
+            "target_chapter": str(detail_map.get("target_chapter") or ""),
             "effective": expected_window["start"],
             "reason": expected_window["rule_id"],
             "window": expected_window,
@@ -3827,7 +3816,7 @@ def _timeline_break_matches_finding(
                 timeline_break.get("target_unit_kind") == "section",
                 timeline_break.get("target_section") == target_section,
                 timeline_break.get("target_chapter")
-                == _timeline_finding_chapter(detail_map),
+                == str(detail_map.get("target_chapter") or ""),
                 timeline_break.get("reason")
                 == str(detail_map.get("current_occupancy") or ""),
             )

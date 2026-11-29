@@ -89,6 +89,9 @@ class TimelineBreak:
     occupant_source_statute: str = ""
     occupant_effective: str = ""
     rule_id: str = ""
+    # The scheduler joins the originating operation before emitting a write.
+    # Its public interval already carries that operation id.
+    window_op_id: str = ""
 
     def to_wire(self) -> dict[str, Any]:
         wire: dict[str, Any] = {
@@ -130,10 +133,9 @@ def timeline_breaks_from_findings(findings: Iterable[Any]) -> tuple[TimelineBrea
                 continue
             target_section = str(detail.get("target_label") or "")
             target_chapter = str(detail.get("target_chapter") or "")
-            if not target_chapter:
-                target_chapter = _chapter_from_ctx_label(str(detail.get("ctx_label") or ""))
-            if (
+            if "target_chapter" in detail and not detail.get("unrepresented_section_scope") and (
                 source_statute,
+                str(detail.get("op_id") or ""),
                 norm_section_label(target_section),
                 norm_section_label(target_chapter),
             ) in reconciled_occupancy_keys:
@@ -177,6 +179,7 @@ def timeline_breaks_from_findings(findings: Iterable[Any]) -> tuple[TimelineBrea
                     scope="window",
                     target_unit_kind="section",
                     target_section=str(detail.get("target_label") or ""),
+                    target_chapter=str(detail.get("target_chapter") or ""),
                     effective=window_start,
                     reason=str(detail.get("rule_id") or ""),
                     window_start=window_start,
@@ -184,6 +187,10 @@ def timeline_breaks_from_findings(findings: Iterable[Any]) -> tuple[TimelineBrea
                     occupant_source_statute=str(detail.get("occupant_source_statute") or ""),
                     occupant_effective=str(detail.get("occupant_effective") or ""),
                     rule_id=str(detail.get("rule_id") or ""),
+                    window_op_id=(
+                        str(detail.get("op_id") or "")
+                        if "target_chapter" in detail and not detail.get("unrepresented_section_scope") else ""
+                    ),
                 )
             )
         elif detail.get("timeline_fatal") is True:
@@ -198,34 +205,29 @@ def timeline_breaks_from_findings(findings: Iterable[Any]) -> tuple[TimelineBrea
     return tuple(breaks)
 
 
-def _reconciled_occupancy_keys(findings: Iterable[Any]) -> set[tuple[str, str, str]]:
+def _reconciled_occupancy_keys(findings: Iterable[Any]) -> set[tuple[str, str, str, str]]:
     """Return occupancy-violation keys consumed by a temporal-window proof."""
-    keys: set[tuple[str, str, str]] = set()
+    keys: set[tuple[str, str, str, str]] = set()
     for finding in findings:
         kind = str(getattr(finding, "kind", "") or "")
         if kind != DISJOINT_INSERT_KIND:
             continue
         detail: Mapping[str, Any] = getattr(finding, "detail", None) or {}
-        if detail.get("reconciles_finding") != OCCUPANCY_VIOLATION_KIND:
+        op_id = str(detail.get("op_id") or "")
+        if (
+            detail.get("reconciles_finding") != OCCUPANCY_VIOLATION_KIND
+            or not op_id or "target_chapter" not in detail or detail.get("unrepresented_section_scope")
+        ):
             continue
         keys.add(
             (
                 str(getattr(finding, "source_statute", "") or ""),
+                op_id,
                 norm_section_label(str(detail.get("target_label") or "")),
                 norm_section_label(str(detail.get("target_chapter") or "")),
             )
         )
     return keys
-
-
-def _chapter_from_ctx_label(ctx_label: str) -> str:
-    """Extract a Finnish ``N luku`` chapter from an apply-policy context label."""
-    if " luku " not in ctx_label:
-        return ""
-    prefix = ctx_label.split(" luku ", 1)[0].strip()
-    if not prefix:
-        return ""
-    return prefix.rsplit(maxsplit=1)[-1].strip()
 
 
 def attach_effective_dates(

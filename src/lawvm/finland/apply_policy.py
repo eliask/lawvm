@@ -1523,6 +1523,25 @@ def _check_occupancy_policy(
     )
     if evaluation.disposition is FiOccupancyPolicyEvaluationDisposition.NOT_APPLICABLE:
         return
+    target_path = evaluation.evaluated_path
+    if target_path is None and rop.resolved_target_address is not None:
+        target_path = rop.resolved_target_address.path
+    target_label = next(
+        (label for kind, label in reversed(target_path or ()) if kind == "section"),
+        rop.target_norm,
+    )
+    target_detail = {"target_label": target_label}
+    if target_path:
+        chapter = _chapter_from_section_path(target_path) or ""
+        target_detail["target_chapter"] = chapter
+        section_path = (("section", target_label),)
+        if chapter:
+            section_path = (("chapter", chapter), *section_path)
+        declared = rop.resolved_target_address
+        if target_path != section_path or (
+            declared is not None and (declared.ordinals or declared.root or declared.special)
+        ):
+            target_detail["unrepresented_section_scope"] = "full target exceeds chapter and section"
     if evaluation.rule_id == "section_move_replace_destination_rebind":
         logger.debug(
             "  %s → occupancy evaluated at move-rider bound slot %s "
@@ -1560,7 +1579,7 @@ def _check_occupancy_policy(
                         "incoming_source_statute": rop.resolved_source_statute,
                         "disposition": evaluation.disposition.value,
                         "legacy_action": rop.resolved_action_type,
-                        "target_label": rop.target_norm,
+                        **target_detail,
                         "observed_occupancy": (
                             evaluation.observed.value
                             if evaluation.observed is not None
@@ -1612,7 +1631,7 @@ def _check_occupancy_policy(
                         "ctx_label": ctx_label,
                         "op_id": rop.op_id,
                         "legacy_action": rop.resolved_action_type,
-                        "target_label": rop.target_norm,
+                        **target_detail,
                         "current_occupancy": current.value,
                         "allowed_from": allowed_from,
                         "primary_expected_from": sorted(c.value for c in policy.primary_expected_from),
@@ -1643,7 +1662,7 @@ def _check_occupancy_policy(
                         "ctx_label": ctx_label,
                         "op_id": rop.op_id,
                         "legacy_action": rop.resolved_action_type,
-                        "target_label": rop.target_norm,
+                        **target_detail,
                         "current_occupancy": current.value,
                         "allowed_from": sorted(c.value for c in policy.allowed_from),
                         "primary_expected_from": sorted(

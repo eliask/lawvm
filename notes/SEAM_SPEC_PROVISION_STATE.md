@@ -714,9 +714,12 @@ diagnostic as a discovery signal, but attempts a narrow legal-time scheduler
 splice before answering:
 
 - **Proved scheduler path.** If the compiled `LegalOperation` stream contains
-  exactly one same-slot operation from the temporary act, with an `IRNode`
-  payload, matching `effective` and `expires` bounds, and the existing timeline
-  contains the deferred permanent occupant at `occupant_effective`, the seam
+  exactly one insert or replacement from the temporary act at the observed
+  section address, its ID must match the observation, its payload must be an
+  `IRNode`, and its source must give the observed effective and expiry dates.
+  If the timeline at that address also contains exactly one
+  permanent version at `occupant_effective`, with content, no expiry and the
+  observed occupant's source act, the seam
   appends a `variant_kind="temporary"` `ProvisionVersion` for the half-open
   interval. In-window PIT queries then return `status="selected"` with the
   temporary text.

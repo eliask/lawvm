@@ -8,7 +8,7 @@ missing, but materializes a temporary ``ProvisionVersion`` when the compiled op,
 window bounds, and deferred occupant agree exactly.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pytest
 from typing import Any, cast
@@ -123,7 +123,7 @@ def _disjoint_finding(
     incoming_effective: str = "2021-01-01",
     incoming_expires: str = "2021-07-01",
     source_statute: str = "2020/900",
-    target_chapter: str = "",
+    target_chapter: str = "1",
     occupant_effective: str = "2021-07-01",
     occupant_source_statute: str = "2020/901",
     reconciles: bool = False,
@@ -164,6 +164,7 @@ def _occupancy_violation_finding(
         source_statute=source_statute,
         detail={
             "ctx_label": f"[{source_statute}] INSERT 1 luku {target_label} §",
+            "op_id": "op_0",
             "legacy_action": "INSERT",
             "target_label": target_label,
             "target_chapter": "1",
@@ -264,6 +265,76 @@ def test_post_temporal_reconciliation_emits_bounded_window_observation() -> None
     assert notes[0].detail["reconciles_finding"] == "APPLY.OCCUPANCY_POLICY_VIOLATION"
 
 
+@pytest.mark.parametrize("qualifier", ["ordinal", "root", "part", "subsection"])
+def test_prior_occupant_on_a_different_address_cannot_prove_a_window(qualifier: str) -> None:
+    prior = _permanent_occupant_op()
+    address = prior.target
+    if qualifier == "ordinal":
+        address = replace(address, ordinals=((1, 2),))
+    elif qualifier == "root":
+        address = replace(address, root="supplements")
+    elif qualifier == "part":
+        address = LegalAddress(path=(("part", "I"), *address.path))
+    else:
+        address = LegalAddress(path=(*address.path, ("subsection", "1")))
+    qualified = replace(prior, target=address)
+    assert _temporal_occupancy_reconciliation_findings(
+        [qualified, _temporary_window_op()], [_occupancy_violation_finding()], amendment_id="2020/900",
+    ) == ()
+    assert _temporal_occupancy_reconciliation_findings(
+        [qualified, replace(_temporary_window_op(), target=address)],
+        [_occupancy_violation_finding()], amendment_id="2020/900",
+    ) == ()
+
+
+def test_window_reconciles_only_the_observed_operation() -> None:
+    observed = _occupancy_violation_finding()
+    other = replace(observed, detail={**observed.detail, "op_id": "elsewhere"})
+    ops = [_permanent_occupant_op(), _temporary_window_op()]
+    assert _temporal_occupancy_reconciliation_findings(
+        ops, [other], amendment_id="2020/900",
+    ) == ()
+    notes = _temporal_occupancy_reconciliation_findings(
+        ops, [observed, other], amendment_id="2020/900",
+    )
+    assert [item.scope for item in timeline_breaks_from_findings([observed, other, *notes])] == ["address", "window"]
+
+
+@pytest.mark.parametrize("alteration", ["chapter", "operation", "missing_chapter"])
+def test_wrong_window_owner_cannot_install_a_temporary_version(alteration: str) -> None:
+    observed = _disjoint_finding()
+    detail = dict(observed.detail)
+    if alteration == "missing_chapter":
+        del detail["target_chapter"]
+    elif alteration == "chapter":
+        detail["target_chapter"] = "2"
+    else:
+        detail["op_id"] = "elsewhere"
+    breaks = timeline_breaks_from_findings([replace(observed, detail=detail)])
+    result = materialize_temporal_write_windows(
+        _timeline_with_deferred_occupant(), [_temporary_window_op()], breaks,
+    )
+    assert result.deltas == ()
+    assert result.unresolved_breaks == breaks
+
+
+@pytest.mark.parametrize("chapter", ["2", "", None])
+def test_other_or_missing_chapter_never_reconciles_from_display_text(chapter: str | None) -> None:
+    original = _occupancy_violation_finding()
+    detail = dict(original.detail)
+    if chapter is None:
+        del detail["target_chapter"]
+    else:
+        detail["target_chapter"] = chapter
+    finding = replace(original, detail=detail)
+    notes = _temporal_occupancy_reconciliation_findings(
+        [_permanent_occupant_op(), _temporary_window_op()], [finding], amendment_id="2020/900",
+    )
+    assert notes == ()
+    issue, = timeline_breaks_from_findings([finding])
+    assert issue.target_chapter == (chapter or "")
+
+
 # --- seam blocking ---------------------------------------------------------
 
 
@@ -315,6 +386,25 @@ def test_temporal_scheduler_materializes_proved_window() -> None:
     assert "timeline_integrity" not in payload
     assert payload["temporal_schedule"]["scheduler"] == "temporal_write_interval_stage_1"
     assert payload["temporal_schedule"]["deltas"][0]["interval"]["source_work_id"] == "2020/900"
+
+
+@pytest.mark.parametrize("kind", ["unknown_source", "temporary_only", "finite_occupant", "two_permanent_occupants"])
+def test_window_requires_an_identified_deferred_permanent_occupant(kind: str) -> None:
+    timelines = _timeline_with_deferred_occupant()
+    (address, timeline), = timelines.items()
+    window = _window_break()
+    if kind == "unknown_source":
+        window = replace(window, occupant_source_statute="")
+    elif kind == "temporary_only":
+        timelines[address] = replace(timeline, versions=[replace(timeline.versions[0], variant_kind="temporary")])
+    elif kind == "finite_occupant":
+        timelines[address] = replace(timeline, versions=[replace(timeline.versions[0], expires="2021-07-20")])
+    else:
+        rival = replace(timeline.versions[0], content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Other"))
+        timelines[address] = replace(timeline, versions=[*timeline.versions, rival])
+    result = materialize_temporal_write_windows(timelines, [_temporary_window_op()], [window])
+    assert result.deltas == ()
+    assert result.unresolved_breaks == (window,)
 
 
 def test_temporal_scheduler_keeps_break_when_payload_is_missing() -> None:
