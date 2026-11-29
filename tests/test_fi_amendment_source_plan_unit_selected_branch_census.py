@@ -171,7 +171,7 @@ _LEGACY_BASE_IR_KEY = (
 _LEGACY_BASE_IR_WITNESSES = _PROVED_NONFIRING_TEMPORAL_STATE_WITNESSES
 
 _LEGACY_REWRITE_HELPERS: tuple[str, ...] = (
-    "_rewrite_lo_op_source_effective",
+    "_bind_scoped_commencement",
     "_rewrite_lo_op_source_effective_for_chapters",
 )
 
@@ -179,7 +179,7 @@ _LEGACY_FORWARD_HELPER_BY_METHOD: dict[str, str] = {
     "apply_chapter_commencement_overrides": (
         "_rewrite_lo_op_source_effective_for_chapters"
     ),
-    "apply_section_commencement_overrides": "_rewrite_lo_op_source_effective",
+    "apply_section_commencement_overrides": "_bind_scoped_commencement",
 }
 
 # Closed receiving-module AST pins (sha256 of whole-module ast.dump without
@@ -258,8 +258,8 @@ _LEGACY_RECEIVING_CHAIN_BODY_PINS: dict[str, str] = {
     "_commence_event": (
         "8f9c0e906bb9fd1779a61823345c6f8468521ba8829fdf179c1d7f8e4b0fe2e9"
     ),
-    "_rewrite_lo_op_source_effective": (
-        "3c069475aff97073152c2d26b15862ebc02cf689100cb06a1d4967477ae119a8"
+    "_bind_scoped_commencement": (
+        "63e191beebf159322eb6662a99922e2b66a989682adc8eb45999c443b00f7e1d"
     ),
     "_rewrite_lo_op_source_effective_for_chapters": (
         "697de6f53250237afd0cf22035a607b41212f91f9f1774b0aab1a0dc166df0d3"
@@ -4035,7 +4035,7 @@ def _run_legacy_base_ir_profile_case(
     }
 
     original_run = _temporal_postprocess.ProcessTemporalPostprocessContext.run
-    original_section = _temporal_postprocess._rewrite_lo_op_source_effective
+    original_section = _temporal_postprocess._bind_scoped_commencement
     original_chapter = (
         _temporal_postprocess._rewrite_lo_op_source_effective_for_chapters
     )
@@ -4080,7 +4080,7 @@ def _run_legacy_base_ir_profile_case(
     )
     monkeypatch.setattr(
         _temporal_postprocess,
-        "_rewrite_lo_op_source_effective",
+        "_bind_scoped_commencement",
         wrapped_section,
     )
     monkeypatch.setattr(
@@ -4606,12 +4606,10 @@ def test_legacy_hostile_helper_locals_concealment_fails_receiving_chain(
             raise _LegacyBaseIrTouched(name)
 
     with pytest.raises(_LegacyBaseIrTouched, match="kind"):
-        if helper_name == "_rewrite_lo_op_source_effective":
+        if helper_name == "_bind_scoped_commencement":
             replacement(
-                _legacy_synthetic_section_ops(),
-                "1995/454",
-                dt.date(1995, 5, 1),
-                chapter_section_map={None: {"4a"}},
+                _legacy_synthetic_section_ops()[0],
+                _legacy_synthetic_section_commencement(),
                 base_ir=Unreadable(),
             )
         else:
@@ -4950,12 +4948,10 @@ def test_legacy_hostile_duplicate_helper_definition_fails_receiving_chain(
             raise _LegacyBaseIrTouched(name)
 
     with pytest.raises(_LegacyBaseIrTouched, match="kind"):
-        if helper_name == "_rewrite_lo_op_source_effective":
+        if helper_name == "_bind_scoped_commencement":
             replacement(
-                _legacy_synthetic_section_ops(),
-                "1995/454",
-                dt.date(1995, 5, 1),
-                chapter_section_map={None: {"4a"}},
+                _legacy_synthetic_section_ops()[0],
+                _legacy_synthetic_section_commencement(),
                 base_ir=Unreadable(),
             )
         else:
@@ -5036,12 +5032,10 @@ def test_legacy_hostile_helper_assignment_rebind_fails_receiving_chain(
             raise _LegacyBaseIrTouched(name)
 
     with pytest.raises(_LegacyBaseIrTouched, match="kind"):
-        if helper_name == "_rewrite_lo_op_source_effective":
+        if helper_name == "_bind_scoped_commencement":
             replacement(
-                _legacy_synthetic_section_ops(),
-                "1995/454",
-                dt.date(1995, 5, 1),
-                chapter_section_map={None: {"4a"}},
+                _legacy_synthetic_section_ops()[0],
+                _legacy_synthetic_section_commencement(),
                 base_ir=Unreadable(),
             )
         else:
@@ -5197,12 +5191,10 @@ def test_legacy_hostile_helper_conditional_rebind_fails_receiving_chain(
             raise _LegacyBaseIrTouched(name)
 
     with pytest.raises(_LegacyBaseIrTouched, match="kind"):
-        if helper_name == "_rewrite_lo_op_source_effective":
+        if helper_name == "_bind_scoped_commencement":
             replacement(
-                _legacy_synthetic_section_ops(),
-                "1995/454",
-                dt.date(1995, 5, 1),
-                chapter_section_map={None: {"4a"}},
+                _legacy_synthetic_section_ops()[0],
+                _legacy_synthetic_section_commencement(),
                 base_ir=Unreadable(),
             )
         else:
@@ -5293,7 +5285,7 @@ def test_legacy_hostile_helper_same_import_alias_rebind_fails_receiving_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Duplicate alias in one temporal_rewrites import fails sole binding."""
-    helper_name = "_rewrite_lo_op_source_effective"
+    helper_name = "_bind_scoped_commencement"
     tip_temporal = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
     tip_rewrites = _TEMPORAL_REWRITES.read_text(encoding="utf-8")
     mutated_temporal, mutated_rewrites = (
@@ -5356,10 +5348,8 @@ def test_legacy_hostile_helper_same_import_alias_rebind_fails_receiving_chain(
 
     with pytest.raises(_LegacyBaseIrTouched, match="kind"):
         replacement(
-            _legacy_synthetic_section_ops(),
-            "1995/454",
-            dt.date(1995, 5, 1),
-            chapter_section_map={None: {"4a"}},
+            _legacy_synthetic_section_ops()[0],
+            _legacy_synthetic_section_commencement(),
             base_ir=Unreadable(),
         )
 
@@ -5587,7 +5577,7 @@ def test_legacy_hostile_helper_expression_walrus_rebind_fails_receiving_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Expr walrus helper rebind fails closed whole-module receiving pin."""
-    helper_name = "_rewrite_lo_op_source_effective"
+    helper_name = "_bind_scoped_commencement"
     tip = _TEMPORAL_REWRITES.read_text(encoding="utf-8")
     mutated = _legacy_mutate_helper_expression_walrus_rebind_source(
         tip, helper_name
@@ -5646,10 +5636,8 @@ def test_legacy_hostile_helper_expression_walrus_rebind_fails_receiving_chain(
 
     with pytest.raises(_LegacyBaseIrTouched, match="kind"):
         replacement(
-            _legacy_synthetic_section_ops(),
-            "1995/454",
-            dt.date(1995, 5, 1),
-            chapter_section_map={None: {"4a"}},
+            _legacy_synthetic_section_ops()[0],
+            _legacy_synthetic_section_commencement(),
             base_ir=Unreadable(),
         )
 
@@ -5658,7 +5646,7 @@ def test_legacy_hostile_helper_assignment_rhs_walrus_rebind_fails_receiving_chai
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Assignment-RHS walrus helper rebind fails closed whole-module pin."""
-    helper_name = "_rewrite_lo_op_source_effective"
+    helper_name = "_bind_scoped_commencement"
     tip = _TEMPORAL_REWRITES.read_text(encoding="utf-8")
     mutated = _legacy_mutate_helper_assignment_rhs_walrus_rebind_source(
         tip, helper_name
@@ -5717,10 +5705,8 @@ def test_legacy_hostile_helper_assignment_rhs_walrus_rebind_fails_receiving_chai
 
     with pytest.raises(_LegacyBaseIrTouched, match="kind"):
         replacement(
-            _legacy_synthetic_section_ops(),
-            "1995/454",
-            dt.date(1995, 5, 1),
-            chapter_section_map={None: {"4a"}},
+            _legacy_synthetic_section_ops()[0],
+            _legacy_synthetic_section_commencement(),
             base_ir=Unreadable(),
         )
 
@@ -5729,7 +5715,7 @@ def test_legacy_hostile_helper_import_reroute_fails_receiving_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Import alias reroute under watched local name fails whole-module pin."""
-    helper_name = "_rewrite_lo_op_source_effective"
+    helper_name = "_bind_scoped_commencement"
     tip_temporal = _PROCESS_TEMPORAL.read_text(encoding="utf-8")
     tip_rewrites = _TEMPORAL_REWRITES.read_text(encoding="utf-8")
     mutated_temporal, mutated_rewrites = (
@@ -5796,10 +5782,8 @@ def test_legacy_hostile_helper_import_reroute_fails_receiving_chain(
 
     with pytest.raises(_LegacyBaseIrTouched, match="kind"):
         replacement(
-            _legacy_synthetic_section_ops(),
-            "1995/454",
-            dt.date(1995, 5, 1),
-            chapter_section_map={None: {"4a"}},
+            _legacy_synthetic_section_ops()[0],
+            _legacy_synthetic_section_commencement(),
             base_ir=Unreadable(),
         )
 
@@ -6033,12 +6017,12 @@ def test_legacy_hostile_pipeline_local_constructor_shadow_fails_receiving_chain(
         replacement(ctx)
 
 
-def _legacy_synthetic_section_commencement() -> ScopedCommencementOverrides:
+def _legacy_synthetic_section_commencement(label: str = "4a") -> ScopedCommencementOverrides:
     return ScopedCommencementOverrides(
         sections=(
             SectionCommencementOverride(
                 target_statute="1995/454",
-                chapter_sections=((None, frozenset({"4a"})),),
+                chapter_sections=((None, frozenset({label})),),
                 effective_date=dt.date(1995, 5, 1),
             ),
         ),
@@ -6105,23 +6089,15 @@ def test_legacy_synthetic_section_override_rejects_extra_base_ir_argument() -> N
     """Synthetic control: honest section rewrite needs no carried base_ir tree."""
     ops = _legacy_synthetic_section_ops()
     section_rewrite = cast(
-        Any, _temporal_rewrites._rewrite_lo_op_source_effective
+        Any, _temporal_rewrites._bind_scoped_commencement
     )
     with pytest.raises(TypeError, match="base_ir"):
         section_rewrite(
-            ops,
-            "1995/454",
-            dt.date(1995, 5, 1),
-            chapter_section_map={None: {"4a"}},
-            base_ir=object(),
+            ops[0], _legacy_synthetic_section_commencement(), base_ir=object(),
         )
-    changed = _temporal_rewrites._rewrite_lo_op_source_effective(
-        ops,
-        "1995/454",
-        dt.date(1995, 5, 1),
-        chapter_section_map={None: {"4a"}},
+    ops[0] = _temporal_rewrites._bind_scoped_commencement(
+        ops[0], _legacy_synthetic_section_commencement(),
     )
-    assert changed is True
     assert ops[0].source is not None
     assert ops[0].source.effective == "1995-05-01"
     assert ops[0].action is StructuralAction.REPLACE
@@ -6178,7 +6154,7 @@ def test_legacy_synthetic_section_override_deliberate_tree_read_trips(
     for node in ast.walk(method):
         if (
             isinstance(node, ast.Call)
-            and ast.unparse(node.func) == "_rewrite_lo_op_source_effective"
+            and ast.unparse(node.func) == "_bind_scoped_commencement"
         ):
             node.keywords.append(
                 ast.keyword(
@@ -6243,27 +6219,17 @@ def test_legacy_synthetic_section_override_deliberate_tree_read_trips(
         is not original_forwarder
     )
 
-    # Active honest control remains green on the tip helper.
-    ops = _legacy_synthetic_section_ops()
-    assert (
-        _temporal_rewrites._rewrite_lo_op_source_effective(
-            ops,
-            "1995/454",
-            dt.date(1995, 5, 1),
-            chapter_section_map={None: {"4a"}},
-        )
-        is True
+    draft = _legacy_synthetic_section_ops()[0]
+    bound = _temporal_rewrites._bind_scoped_commencement(
+        draft, _legacy_synthetic_section_commencement(),
     )
-    no_match = _legacy_synthetic_section_ops()
-    assert (
-        _temporal_rewrites._rewrite_lo_op_source_effective(
-            no_match,
-            "1995/454",
-            dt.date(1995, 5, 1),
-            chapter_section_map={None: {"no-such-section"}},
-        )
-        is False
-    )
+    assert bound.source is not None and bound.source.effective == "1995-05-01"
+    assert _temporal_rewrites._bind_scoped_commencement(
+        bound, _legacy_synthetic_section_commencement(),
+    ) is bound
+    assert _temporal_rewrites._bind_scoped_commencement(
+        draft, _legacy_synthetic_section_commencement("no-such-section"),
+    ) is draft
 
 
 def test_legacy_synthetic_chapter_override_deliberate_tree_read_trips(

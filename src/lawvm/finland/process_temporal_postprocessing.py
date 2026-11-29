@@ -52,17 +52,17 @@ from lawvm.finland.effect_lifecycle_signals import (
 )
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.temporal_rewrites import (
+    _bind_scoped_commencement,
     _rewrite_compiled_op_activation_rule_effective,
     _rewrite_compiled_op_activation_rule_effective_for_chapters,
     _rewrite_compiled_op_activation_rule_effective_for_addresses,
     _rewrite_compiled_op_activation_rule_effective_for_address_suffixes,
     _rewrite_later_effective_lo_groups,
-    _rewrite_lo_op_group_id,
-    _rewrite_lo_op_source_effective,
     _rewrite_lo_op_source_effective_for_chapters,
     _rewrite_lo_op_source_effective_for_address_suffixes,
     _rewrite_lo_op_source_expiry,
     _rebind_base_temporal_events_to_scoped_operations,
+    _scoped_commencement_group_id,
     _rewrite_temporal_event_expiry_for_addresses,
 )
 
@@ -337,25 +337,20 @@ class ProcessTemporalPostprocessContext:
 
     def apply_section_commencement_overrides(self) -> None:
         readings = self.scoped_commencement
+        grouped_addresses: dict[str, dict[LegalAddress, None]] = {}
+        if self.lo_ops_out is not None and (readings.sections or readings.exact_addresses):
+            for index, operation in enumerate(self.lo_ops_out):
+                bound = _bind_scoped_commencement(operation, readings)
+                if bound is not operation:
+                    self.lo_ops_out[index] = bound
+                if bound.group_id:
+                    grouped_addresses.setdefault(bound.group_id, {})[bound.target] = None
         for index, section_override in enumerate(readings.sections, start=1):
             target_mid = section_override.target_statute
             effective = section_override.effective_date
             chapter_section_map = section_override.chapter_section_map()
-            lo_updated = _rewrite_lo_op_source_effective(
-                self.lo_ops_out,
-                target_mid,
-                effective,
-                chapter_section_map=chapter_section_map,
-            )
-            scoped_group_id = f"finland-johto:{self.amendment_id}:section_commencement"
-            if index > 1:
-                scoped_group_id = f"{scoped_group_id}:{index}"
-            scoped_addresses = _rewrite_lo_op_group_id(
-                self.lo_ops_out,
-                target_mid,
-                scoped_group_id,
-                chapter_section_map=chapter_section_map,
-            )
+            scoped_group_id = _scoped_commencement_group_id(target_mid, index, "section")
+            scoped_addresses = tuple(grouped_addresses.get(scoped_group_id, ()))
             compiled_updated = _rewrite_compiled_op_activation_rule_effective(
                 self.compiled_ops_out,
                 target_mid,
@@ -368,7 +363,7 @@ class ProcessTemporalPostprocessContext:
                     exact_addresses=scoped_addresses,
                     effective=effective,
                 )
-            if lo_updated or compiled_updated:
+            if scoped_addresses or compiled_updated:
                 scope = sorted(
                     f"{chap + '/' if chap else ''}{sec}"
                     for chap, sections in chapter_section_map.items()
@@ -392,16 +387,8 @@ class ProcessTemporalPostprocessContext:
             target_mid = exact_override.target_statute
             address_suffixes = exact_override.addresses
             effective = exact_override.effective_date
-            scoped_group_id = f"finland-johto:{self.amendment_id}:subsection_commencement"
-            if index > 1:
-                scoped_group_id = f"{scoped_group_id}:{index}"
-            scoped_addresses = _rewrite_lo_op_source_effective_for_address_suffixes(
-                self.lo_ops_out,
-                target_mid,
-                effective,
-                address_suffixes=address_suffixes,
-                new_group_id=scoped_group_id,
-            )
+            scoped_group_id = _scoped_commencement_group_id(target_mid, index, "subsection")
+            scoped_addresses = tuple(grouped_addresses.get(scoped_group_id, ()))
             compiled_updated = _rewrite_compiled_op_activation_rule_effective_for_address_suffixes(
                 self.compiled_ops_out,
                 target_mid,

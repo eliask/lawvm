@@ -4586,6 +4586,24 @@ def _process_muutoslaki_resolved_body(
 
         _stage_open_selected_terminal(outcome=SelectedSourceCompilationOutcome.COMPILATION_UNAVAILABLE, detail=message)
         return _finish_and_publish_selected(state)
+    if should_apply and (unit := scoped_commencement.source_unit) is not None:
+        source_digest = source_model.source_digest
+        if source_digest is None:
+            raise RuntimeError("FI_SCOPED_COMMENCEMENT_SOURCE_DIGEST_UNAVAILABLE")
+        record_process_finding(
+            kind="TIME.SCOPED_COMMENCEMENT_SOURCE_BOUNDARY",
+            message="A separate enacted commencement paragraph was bound to this amendment.",
+            source_statute=amendment_id,
+            detail={
+                "rule_id": unit.rule_id,
+                "source_locator": unit.source_locator,
+                "source_sha256": source_digest.digest,
+                "excluded_from_section": unit.payload_section,
+                "clause_text": unit.text[:400],
+            },
+            role="observation",
+            blocking=False,
+        )
     ops: list[AmendmentOp] = []
     vts_ops_enrich_done = False
     if not should_apply:

@@ -228,6 +228,10 @@ def emit_apply_group_snapshot_if_allowed(
     amendment_effective_date = request.amendment_effective_date
     migration_ledger = request.migration_ledger
     source_model = request.source_model
+    scoped_commencement = (
+        source_model.scoped_commencement_effective_overrides(amendment_id)
+        if source_model is not None else None
+    )
 
     def _capture_uncovered_rows(rows: list[LegalOperation]) -> None:
         captures_out = (
@@ -241,6 +245,7 @@ def emit_apply_group_snapshot_if_allowed(
             tuple(group.member_evidence),
             rows,
             captures_out,
+            scoped_commencement=scoped_commencement,
         )
 
     if (lo_ops_out is None) != (source_pathologies_out is None):
@@ -426,6 +431,7 @@ def emit_apply_group_snapshot_if_allowed(
             apply_evidence=tuple(exact_group.member_evidence),
             path_hint=group.group_path_hint,
             source_pathologies_out=source_pathologies_out,
+            scoped_commencement=scoped_commencement,
         )
         if not exact_lane_owned:
             raise RuntimeError(
@@ -540,6 +546,7 @@ def emit_apply_group_snapshot_if_allowed(
                 if sinks is not None
                 else None
             ),
+            scoped_commencement=scoped_commencement,
         )
         if exact_members and not exact_lane_owned:
             raise RuntimeError(

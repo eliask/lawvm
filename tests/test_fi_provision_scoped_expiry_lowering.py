@@ -6,6 +6,8 @@ an ``expire`` temporal event for the whole amendment group.  A clause such as
 typed ``PARSE.PROVISION_SCOPED_EXPIRY_UNLOWERED`` residual.
 """
 
+import hashlib
+
 import lxml.etree as etree
 import pytest
 
@@ -153,7 +155,9 @@ def test_real_johtolause_naming_a_provision_emits_no_expire_event(
     assert named_provision in str(residuals[0].detail["raw_text"])
 
 
-def _process_archived_amendment(parent: str, amendment: str, *, strict: bool = False):
+def _process_archived_amendment(
+    parent: str, amendment: str, *, strict: bool = False, retain_captures: bool = False,
+):
     store = get_corpus_store(readonly=True)
     raw = store.read_source(parent)
     assert raw is not None
@@ -169,6 +173,7 @@ def _process_archived_amendment(parent: str, amendment: str, *, strict: bool = F
             replay_mode="legal_pit",
             corpus=store,
             explicit_outside_selected_family_compatibility=True,
+            retain_history_composition_process_evidence=retain_captures,
             strict_profile=FINLAND_INGESTION_V1 if strict else None,
         ),
         ProcessAmendmentSinks(lo_ops_out=operations),
@@ -177,12 +182,21 @@ def _process_archived_amendment(parent: str, amendment: str, *, strict: bool = F
 
 
 def test_archived_2021_632_defers_each_member_of_the_section_range() -> None:
-    ctx, result, operations = _process_archived_amendment("2016/66", "2021/632")
+    ctx, result, operations = _process_archived_amendment("2016/66", "2021/632", retain_captures=True)
     expected = {"chapter:4/section:19", "chapter:4/section:19a", "chapter:4/section:19b", "chapter:4/section:19c"}
     assert {str(op.target) for op in operations if op.source and op.source.effective == "2023-01-01"} == expected
     assert {op.source.effective for op in operations if op.source and str(op.target) not in expected} == {"2021-07-01"}
     [scoped] = [event for event in result.temporal_events if event.effective == "2023-01-01"]
     assert {str(address) for address in scoped.scope.exact_addresses} == expected
+    [process] = result.composition_process_evidence
+    [captured] = [
+        capture.emitted_operation for capture in process.member_emission_captures
+        if str(capture.emitted_operation.target) == "chapter:4/section:19"
+    ]
+    assert captured.source is not None and captured.source.effective == "2023-01-01"
+    assert any(operation is captured for operation in operations)
+    assert any(operation is captured for operation in process.emitted_operations)
+    assert any(operation is captured for operation in process.candidate_admission.input_items)
     timelines = compile_timelines(
         IRStatute(statute_id="2016/66", title=ctx.title, body=ctx.base_ir),
         operations,
@@ -203,6 +217,67 @@ def test_archived_2021_632_defers_each_member_of_the_section_range() -> None:
         assert after is not None and after.source is not None
         assert after.effective == "2023-01-01"
         assert after.source.statute_id == "2021/632"
+
+
+def test_archived_2013_546_reads_commencement_after_the_horizontal_separator() -> None:
+    _, result, operations = _process_archived_amendment("2003/352", "2013/546")
+    assert {
+        (str(op.target), op.action.value, op.source.effective) for op in operations if op.source
+    } == {
+        ("chapter:1/section:1", "repeal", "2014-01-01"),
+        ("chapter:3/section:6", "repeal", "2014-01-01"),
+        ("chapter:3/section:9", "repeal", "2014-01-01"),
+        ("chapter:4/section:13", "repeal", "2014-01-01"),
+    }
+    [boundary] = [finding for finding in result.findings() if finding.kind == "TIME.SCOPED_COMMENCEMENT_SOURCE_BOUNDARY"]
+    assert boundary.detail["excluded_from_section"] is None
+    assert "Asetuksen 25 § tulee kuitenkin voimaan" in boundary.detail["clause_text"]
+
+
+def test_archived_2018_1309_keeps_commencement_out_of_the_last_replacement_payload() -> None:
+    source = get_corpus_store(readonly=True).read_source("2018/1309")
+    assert source is not None
+    _, result, operations = _process_archived_amendment("2007/893", "2018/1309", retain_captures=True)
+    [process] = result.composition_process_evidence
+    [delayed] = [op for op in operations if op.source and op.source.effective == "2019-01-01"]
+    assert str(delayed.target) == "chapter:6/section:21/subsection:3"
+    assert any(capture.emitted_operation is delayed for capture in process.member_emission_captures)
+    assert any(candidate is delayed for candidate in process.candidate_admission.input_items)
+    [last] = [op for op in operations if str(op.target) == "chapter:9/section:38"]
+    assert last.source is not None and last.source.effective == "2018-12-31"
+    assert last.payload is not None
+    rendered = irnode_to_text(last.payload)
+    assert "umpirenkain tai telaketjuin varustettu" in rendered
+    assert "tulee voimaan" not in rendered
+    [boundary] = [finding for finding in result.findings() if finding.kind == "TIME.SCOPED_COMMENCEMENT_SOURCE_BOUNDARY"]
+    assert boundary.detail["excluded_from_section"] == "38"
+    assert boundary.detail["source_sha256"] == hashlib.sha256(source).hexdigest()
+
+
+def test_nonterminal_scope_paragraph_withholds_instead_of_cutting_payload(monkeypatch) -> None:
+    store = get_corpus_store(readonly=True)
+    raw = store.read_source("2018/1309")
+    assert raw is not None
+    root = etree.fromstring(raw)
+    [last] = [node for node in root.iterfind(".//{*}section") if node.findtext("./{*}num") == "38 §"]
+    trailer = last[-1]
+    last.remove(trailer)
+    last.insert(len(last) - 1, trailer)
+    replacement = etree.tostring(root)
+    original_read = type(store)._read_source_bytes
+
+    def read_varying_source(self, sid: str):
+        if sid == "2018/1309":
+            return replacement
+        return original_read(self, sid)
+
+    monkeypatch.setattr(type(store), "_read_source_bytes", read_varying_source)
+    ctx, result, operations = _process_archived_amendment("2007/893", "2018/1309", strict=True)
+    assert operations == []
+    assert result.output.ir == ctx.base_ir
+    [refusal] = [finding for finding in result.findings() if finding.kind == "TIME.SCOPED_COMMENCEMENT_REFUSED"]
+    assert refusal.blocking
+    assert refusal.detail["reason"] == "scoped_commencement_source_boundary_unproved"
 
 
 @pytest.mark.parametrize("strict", [False, True])

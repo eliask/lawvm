@@ -8,7 +8,7 @@ operation/report lists, but do not apply legal tree mutations themselves.
 import datetime as dt
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace as dc_replace
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core import tree_ops as _tops
@@ -25,6 +25,9 @@ from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
 )
 from lawvm.finland.metadata import _expiry_date_precedes_effective_date
+
+if TYPE_CHECKING:
+    from lawvm.finland.metadata import ScopedCommencementOverrides
 
 _FI_SCOPED_TEMPORAL_EVENT_GROUP_MIGRATION_RULE_ID = (
     "fi.temporal_event.scoped_operation_group_migration_v1"
@@ -321,87 +324,52 @@ def _rewrite_temporal_event_expiry_for_addresses(
     return rewritten
 
 
-def _rewrite_lo_op_source_effective(
-    lo_ops_out: list[_LegalOperation] | None,
-    target_source_statute: str,
-    effective_date: dt.date,
-    *,
-    chapter_section_map: dict[str | None, set[str]] | None = None,
-    exact_addresses: tuple[LegalAddress, ...] = (),
+def _address_matches_section_scope(
+    address: LegalAddress, chapter_section_map: dict[str | None, set[str]],
 ) -> bool:
-    """Update effective on lo_ops whose source matches the scoped override."""
-    if lo_ops_out is None:
-        return False
-    effective_iso = effective_date.isoformat()
-    updated = False
-    exact_section_paths = {
-        path
-        for address in exact_addresses
-        if (path := _section_address_prefix(address)) is not None
-    }
-    for i, lo in enumerate(lo_ops_out):
-        src = lo.source
-        if src is None or src.statute_id != target_source_statute:
-            continue
-        if exact_section_paths and (
-            _section_address_prefix(lo.target) not in exact_section_paths
-        ):
-            continue
-        if chapter_section_map is not None:
-            target_path = list(lo.target.path)
-            sec_label = next((v for k, v in reversed(target_path) if k == "section"), "")
-            chap_label = next((v for k, v in reversed(target_path) if k == "chapter"), None)
-            chap_label_norm = chap_label.lower() if chap_label else None
-            global_secs = (chapter_section_map[None] if None in chapter_section_map else set())
-            chap_secs = (chapter_section_map[chap_label_norm] if chap_label_norm in chapter_section_map else set()) if chap_label_norm else set()
-            if sec_label.lower() not in (global_secs | chap_secs):
-                continue
-        lo_ops_out[i] = dc_replace(
-            lo,
-            source=dc_replace(src, effective=effective_iso),
-        )
-        updated = True
-    return updated
+    section = next((label.lower() for kind, label in reversed(address.path) if kind == "section"), "")
+    chapter = next((label.lower() for kind, label in reversed(address.path) if kind == "chapter"), None)
+    return section in chapter_section_map.get(None, ()) or section in chapter_section_map.get(chapter, ())
 
 
-def _rewrite_lo_op_group_id(
-    lo_ops_out: list[_LegalOperation] | None,
-    target_source_statute: str,
-    new_group_id: str,
-    *,
-    chapter_section_map: dict[str | None, set[str]] | None = None,
-    exact_addresses: tuple[LegalAddress, ...] = (),
-) -> tuple[LegalAddress, ...]:
-    """Retarget matching lo_ops to a scoped temporal group and return addresses."""
-    if lo_ops_out is None:
-        return ()
-    touched: list[LegalAddress] = []
-    exact_section_paths = {
-        path
-        for address in exact_addresses
-        if (path := _section_address_prefix(address)) is not None
-    }
-    for i, lo in enumerate(lo_ops_out):
-        src = lo.source
-        if src is None or src.statute_id != target_source_statute:
-            continue
-        if exact_section_paths and (
-            _section_address_prefix(lo.target) not in exact_section_paths
+def _scoped_commencement_group_id(
+    source_statute: str, index: int, level: Literal["section", "subsection"]
+) -> str:
+    group_id = f"finland-johto:{source_statute}:{level}_commencement"
+    return f"{group_id}:{index}" if index > 1 else group_id
+
+
+def _bind_scoped_commencement(
+    operation: _LegalOperation, readings: "ScopedCommencementOverrides | None",
+) -> _LegalOperation:
+    """Bind effective date and group before the operation's evidence is captured."""
+    source = operation.source
+    if source is None or readings is None or readings.refusals:
+        return operation
+    # The source reader has withheld any contradictory dates. Overlapping
+    # equivalent scopes retain the narrower exact-address event binding.
+    for index in range(len(readings.exact_addresses), 0, -1):
+        reading = readings.exact_addresses[index - 1]
+        if reading.target_statute == source.statute_id and any(
+            _op_carries_commencement_suffix(operation, suffix, include_payload_carriers=False)
+            for suffix in reading.addresses
         ):
-            continue
-        if chapter_section_map is not None:
-            target_path = list(lo.target.path)
-            sec_label = next((v for k, v in reversed(target_path) if k == "section"), "")
-            chap_label = next((v for k, v in reversed(target_path) if k == "chapter"), None)
-            chap_label_norm = chap_label.lower() if chap_label else None
-            global_secs = (chapter_section_map[None] if None in chapter_section_map else set())
-            chap_secs = (chapter_section_map[chap_label_norm] if chap_label_norm in chapter_section_map else set()) if chap_label_norm else set()
-            if sec_label.lower() not in (global_secs | chap_secs):
-                continue
-        lo_ops_out[i] = dc_replace(lo, group_id=new_group_id)
-        if lo.target not in touched:
-            touched.append(lo.target)
-    return tuple(touched)
+            group_id = _scoped_commencement_group_id(source.statute_id, index, "subsection")
+            break
+    else:
+        for index in range(len(readings.sections), 0, -1):
+            reading = readings.sections[index - 1]
+            if reading.target_statute == source.statute_id and _address_matches_section_scope(
+                operation.target, reading.chapter_section_map(),
+            ):
+                group_id = _scoped_commencement_group_id(source.statute_id, index, "section")
+                break
+        else:
+            return operation
+    effective = reading.effective_date.isoformat()
+    if source.effective == effective and operation.group_id == group_id:
+        return operation
+    return dc_replace(operation, source=dc_replace(source, effective=effective), group_id=group_id)
 
 
 def _rewrite_lo_op_source_effective_for_chapters(

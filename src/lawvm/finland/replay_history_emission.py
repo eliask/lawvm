@@ -118,10 +118,12 @@ from lawvm.finland.sparse_omission_recovery_projection import (
     sparse_omission_item_merge_projection_failure_reason,
 )
 from lawvm.finland.timeline_export_plan import resolve_exact_descendant_target
+from lawvm.finland.temporal_rewrites import _bind_scoped_commencement
 
 if TYPE_CHECKING:
     from lawvm.core.compile_result import SourcePathology
     from lawvm.finland.migration_ledger import MigrationLedger
+    from lawvm.finland.metadata import ScopedCommencementOverrides
     from lawvm.finland.source_model import AmendmentSourceModel
     from lawvm.finland.statute import ReplayState
 
@@ -514,6 +516,8 @@ def emit_uncovered_section_replace_member_captures(
     member_evidence: tuple[AppliedGroupMemberEvidence, ...],
     rows: list[_LegalOperation],
     captures_out: list[FiAppliedMemberEmissionCapture],
+    *,
+    scoped_commencement: "ScopedCommencementOverrides | None" = None,
 ) -> None:
     """Bind uncovered whole-section recovery members to their snapshot rows."""
 
@@ -542,8 +546,8 @@ def emit_uncovered_section_replace_member_captures(
             else None
         )
         matches = [
-            row
-            for row in rows
+            (index, row)
+            for index, row in enumerate(rows)
             if row.op_id.startswith("snapshot_")
             and row.target.path == exact_state.path
             and row.action is StructuralAction.REPLACE
@@ -558,11 +562,15 @@ def emit_uncovered_section_replace_member_captures(
         ]
         if len(matches) != 1:
             continue
+        index, draft = matches[0]
+        emitted = _bind_scoped_commencement(draft, scoped_commencement)
+        if emitted is not draft:
+            rows[index] = emitted
         capture = _member_emission_capture(
             evidence,
-            matches[0],
+            emitted,
             target_path=exact_state.path,
-            canonical_payload=matches[0].payload,
+            canonical_payload=emitted.payload,
             path_state=exact_state,
             carried_heading_projection=None,
         )
@@ -2854,6 +2862,8 @@ def emit_granular_subsection_timeline_ops(
     path_hint: tuple[tuple[str, str], ...] | None = None,
     source_pathologies_out: list[SourcePathology] | None = None,
     member_emission_captures_out: list[FiAppliedMemberEmissionCapture] | None = None,
+    *,
+    scoped_commencement: "ScopedCommencementOverrides | None" = None,
 ) -> bool:
     """Own pure descendant groups with exact rows or a typed non-emission.
 
@@ -2977,7 +2987,7 @@ def emit_granular_subsection_timeline_ops(
             raise RuntimeError(
                 "FI_TIMELINE_EXPORT_CANONICAL_TEMPLATE_VALIDATION_LOST"
             )
-        return dc_replace(
+        draft = dc_replace(
             template,
             op_id=op_id,
             sequence=sequence,
@@ -2992,6 +3002,7 @@ def emit_granular_subsection_timeline_ops(
             execution_authorization=template.execution_authorization,
             parse_witness=template.parse_witness,
         )
+        return _bind_scoped_commencement(draft, scoped_commencement)
 
     for rop in group_rops:
         exact_target = resolve_exact_descendant_target(rop)
@@ -9859,6 +9870,10 @@ def emit_landed_exact_timeline_ops(
 
     if not group_rops:
         return frozenset()
+    scoped_commencement = (
+        source_model.scoped_commencement_effective_overrides(amendment_id)
+        if source_model is not None else None
+    )
     group_source = _snapshot_op_source(
         group_rops,
         amendment_id,
@@ -10973,6 +10988,7 @@ def emit_landed_exact_timeline_ops(
                 snapshot_ownership=named_export_ownership,
                 execution_authorization=rop.op.lo.execution_authorization,
             )
+        emitted_row = _bind_scoped_commencement(emitted_row, scoped_commencement)
         rows.append(emitted_row)
         if member_emission_captures_out is not None:
             capture = _member_emission_capture(

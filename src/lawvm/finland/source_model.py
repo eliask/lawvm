@@ -1944,6 +1944,12 @@ class AmendmentSourceModel:
         init=False,
         repr=False,
     )
+    _scoped_commencement_cache: tuple[str, "ScopedCommencementOverrides"] | None = field(
+        default=None, init=False, repr=False,
+    )
+    _scoped_commencement_payload_tree: etree._Element | None = field(
+        default=None, init=False, repr=False,
+    )
 
     def __post_init__(self) -> None:
         # Intrinsic content identity: present whenever bytes are present.
@@ -2167,7 +2173,24 @@ class AmendmentSourceModel:
     @property
     def _payload_muutos_tree(self) -> etree._Element:
         """Return the body-bearing expression tree owned by this model."""
-        return self.payload_tree if self.payload_tree is not None else self.muutos_tree
+        if self.payload_tree is not None:
+            return self.payload_tree
+        reading = self.scoped_commencement_effective_overrides(self.source_ref)
+        unit = reading.source_unit
+        if reading.refusals or unit is None or unit.payload_section is None:
+            return self.muutos_tree
+        if self._scoped_commencement_payload_tree is None:
+            detached = copy.deepcopy(self.muutos_tree)
+            matched = detached.findall(unit.source_locator)
+            if len(matched) != 1:
+                raise RuntimeError("FI_SCOPED_COMMENCEMENT_PAYLOAD_SOURCE_CHANGED")
+            trailer = matched[0]
+            parent = trailer.getparent()
+            if parent is None:
+                raise RuntimeError("FI_SCOPED_COMMENCEMENT_PAYLOAD_SOURCE_CHANGED")
+            parent.remove(trailer)
+            self._scoped_commencement_payload_tree = detached
+        return self._scoped_commencement_payload_tree
 
     def _payload_body_with_orphans(self) -> etree._Element | None:
         """Return the model-local read-only body view used by payload indexes.
@@ -9078,9 +9101,23 @@ class AmendmentSourceModel:
         source_statute_id: str,
     ) -> "ScopedCommencementOverrides":
         """Return every scoped-commencement sentence, honoured or refused."""
-        from lawvm.finland.metadata import _scoped_commencement_effective_overrides
+        from lawvm.finland.metadata import (
+            ScopedCommencementOverrides,
+            ScopedCommencementRefusal,
+            _scoped_commencement_effective_overrides,
+        )
 
-        return _scoped_commencement_effective_overrides(self.muutos_tree, source_statute_id)
+        cached = self._scoped_commencement_cache
+        if cached is not None and cached[0] == source_statute_id:
+            return cached[1]
+        reading = _scoped_commencement_effective_overrides(self.muutos_tree, source_statute_id)
+        unit = reading.source_unit
+        if self.payload_tree is not None and unit is not None and unit.payload_section is not None:
+            reading = ScopedCommencementOverrides(refusals=(ScopedCommencementRefusal(
+                "scoped_commencement_payload_boundary_unproved", unit.text[:400],
+            ),))
+        self._scoped_commencement_cache = (source_statute_id, reading)
+        return reading
 
     def chapter_commencement_effective_overrides(
         self,

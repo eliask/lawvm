@@ -152,7 +152,7 @@ from lawvm.finland.merge import (
     _merge_sparse_alakohta_replace_ir,
     _sparse_alakohta_insert_payload,
 )
-from lawvm.finland.metadata import get_johtolause
+from lawvm.finland.metadata import ScopedCommencementOverrides, SectionCommencementOverride, get_johtolause
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.normalize import (
     _dedupe_fallback_ops_ir,
@@ -205,7 +205,7 @@ from lawvm.finland.standalone_targets import (
 from lawvm.finland.temporal_rewrites import (
     _rewrite_compiled_op_activation_rule_effective_for_addresses,
     _rewrite_later_effective_lo_groups,
-    _rewrite_lo_op_source_effective,
+    _bind_scoped_commencement,
 )
 from lawvm.finland.payload_normalize import (
     _container_pruning_is_expected_heading_only,
@@ -17828,7 +17828,7 @@ def test_replay_xml_2014_834_voimaantulo_only_amendment_keeps_section_7a() -> No
     assert sections is not None, "Section 7a must be present in official_consolidation replay"
 
 
-def test_rewrite_lo_op_source_effective_preserves_action_for_scoped_snapshot() -> None:
+def test_bind_scoped_commencement_preserves_action_for_scoped_snapshot() -> None:
     prior_section = IRNode(
         kind=IRNodeKind.SECTION,
         label="4a",
@@ -17890,14 +17890,12 @@ def test_rewrite_lo_op_source_effective_preserves_action_for_scoped_snapshot() -
         ),
     ]
 
-    changed = _rewrite_lo_op_source_effective(
-        lo_ops,
-        "1995/454",
-        dt.date(1995, 5, 1),
-        chapter_section_map={None: {"4a"}},
-    )
+    reading = ScopedCommencementOverrides(sections=(SectionCommencementOverride(
+        target_statute="1995/454", chapter_sections=((None, frozenset({"4a"})),),
+        effective_date=dt.date(1995, 5, 1),
+    ),))
+    lo_ops = [_bind_scoped_commencement(operation, reading) for operation in lo_ops]
 
-    assert changed is True
     section_snapshot = lo_ops[2]
     subsection_snapshot = lo_ops[3]
     assert section_snapshot.source is not None
@@ -17908,7 +17906,7 @@ def test_rewrite_lo_op_source_effective_preserves_action_for_scoped_snapshot() -
     assert subsection_snapshot.action is StructuralAction.REPLACE
 
 
-def test_rewrite_lo_op_source_effective_keeps_replace_for_base_owned_snapshot() -> None:
+def test_bind_scoped_commencement_keeps_replace_for_base_owned_snapshot() -> None:
     lo_ops = [
         LegalOperation(
             op_id="snapshot_section_4a",
@@ -17921,14 +17919,12 @@ def test_rewrite_lo_op_source_effective_keeps_replace_for_base_owned_snapshot() 
         ),
     ]
 
-    changed = _rewrite_lo_op_source_effective(
-        lo_ops,
-        "1995/454",
-        dt.date(1995, 5, 1),
-        chapter_section_map={None: {"4a"}},
-    )
+    reading = ScopedCommencementOverrides(sections=(SectionCommencementOverride(
+        target_statute="1995/454", chapter_sections=((None, frozenset({"4a"})),),
+        effective_date=dt.date(1995, 5, 1),
+    ),))
+    lo_ops = [_bind_scoped_commencement(operation, reading) for operation in lo_ops]
 
-    assert changed is True
     assert lo_ops[0].source is not None
     assert lo_ops[0].source.effective == "1995-05-01"
     assert lo_ops[0].action is StructuralAction.REPLACE

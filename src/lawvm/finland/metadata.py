@@ -3778,6 +3778,7 @@ FI_SCOPED_COMMENCEMENT_SCOPE_RULE_ID = "fi.metadata.scoped_commencement_scope.v1
 
 ScopedCommencementRefusalReason = Literal[
     "scoped_commencement_source_boundary_unproved",
+    "scoped_commencement_payload_boundary_unproved",
     "scoped_commencement_date_unparsed",
     "scoped_commencement_subject_unparsed",
     "scoped_commencement_tail_unparsed",
@@ -3820,6 +3821,116 @@ class ScopedCommencementOverrides:
     sections: tuple[SectionCommencementOverride, ...] = ()
     exact_addresses: tuple[ExactAddressCommencementOverride, ...] = ()
     refusals: tuple[ScopedCommencementRefusal, ...] = ()
+    source_unit: "EnactedScopedCommencementUnit | None" = None
+
+
+@dataclass(frozen=True, slots=True)
+class EnactedScopedCommencementUnit:
+    """Source-owned untagged commencement outside the operative payload."""
+
+    text: str
+    source_locator: str
+    payload_section: str | None = None
+    rule_id: str = "fi.metadata.enacted_scoped_commencement_source.v1"
+
+
+def _untagged_enacted_scoped_commencement_unit(
+    tree: "etree._Element",
+) -> EnactedScopedCommencementUnit | None:
+    """Select a bounded trailer separated from the numbered payload."""
+    if tree.find('.//{*}hcontainer[@name="entryIntoForce"]') is not None:
+        return None
+    namespace = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
+    if tree.tag != f"{{{namespace}}}akomaNtoso":
+        return None
+    wrappers = tree.findall(
+        './akn:act[@name="main"][@contains="originalVersion"]/akn:body/'
+        'akn:hcontainer[@name="statuteProvisionsWrapper"]',
+        namespaces={"akn": namespace},
+    )
+    if len(wrappers) != 1:
+        return None
+    formula = get_johtolause_from_tree(tree)
+    if not finlex_formula_has_operative_cue(formula) or "voimaantulo" in formula.casefold():
+        return None
+    wrapper = wrappers[0]
+    members = list(wrapper)
+    separators = [
+        index for index, node in enumerate(members)
+        if node.tag == f"{{{namespace}}}hcontainer"
+        and dict(node.attrib) == {"name": "horizontalRule"}
+        and not len(node) and not (node.text or "").strip()
+    ]
+    if len(separators) == 1 and 0 < separators[0] < len(members) - 1:
+        index = separators[0]
+        if _section_label_for_source_ref(members[index - 1]):
+            trailer = members[index + 1:]
+            paragraphs = tuple(_unnumbered_plain_subsection_text(node) for node in trailer)
+            if all(paragraphs) and _starts_with_own_fixed_commencement(paragraphs[0]):
+                text = " ".join(paragraphs)
+                if _scoped_commencement_guard(text):
+                    return EnactedScopedCommencementUnit(
+                        text=text, source_locator=tree.getroottree().getelementpath(trailer[0]),
+                    )
+        return None
+    if separators or not members:
+        return None
+    final = members[-1]
+    heading = final.findtext("./{*}heading") or ""
+    if (
+        final.tag != f"{{{namespace}}}section"
+        or not _section_label_for_source_ref(final)
+        or len(final) < 4
+        or not heading.strip()
+        or "voimaantulo" in heading.casefold()
+        or "siirtymäsäännö" in heading.casefold()
+        or final[-2].tag != f"{{{namespace}}}subsection"
+        or final[-2].find("./{*}paragraph/{*}num") is None
+    ):
+        return None
+    substantive = _WHITESPACE_RE.sub(
+        " ", etree.tostring(final[-2], method="text", encoding="unicode")
+    ).strip()
+    paragraph = _unnumbered_plain_subsection_text(final[-1])
+    if not substantive.endswith(".") or not _starts_with_own_fixed_commencement(paragraph):
+        return None
+    remainder = paragraph.partition(".")[2].strip()
+    # The final numbered provision carries a separate unnumbered paragraph
+    # with the enactment's fixed date followed only by scoped date sentences.
+    # Keep prose outside that closed construction in the undecided population.
+    if not remainder or _scoped_commencement_sentence_candidates(remainder) != tuple(
+        sentence.strip() for sentence in re.split(r"(?<=[.!?])\s+", remainder)
+    ):
+        return None
+    locator = tree.getroottree().getelementpath(final[-1])
+    return EnactedScopedCommencementUnit(
+        text=paragraph, source_locator=locator,
+        payload_section=_norm_num_token(_section_label_for_source_ref(final)),
+    )
+
+
+def _unnumbered_plain_subsection_text(node: "etree._Element") -> str:
+    if not isinstance(node.tag, str):
+        return ""
+    namespace = etree.QName(node).namespace
+    if node.tag != f"{{{namespace}}}subsection" or node.attrib or len(node) != 1:
+        return ""
+    content = node[0]
+    if content.tag != f"{{{namespace}}}content" or content.attrib or len(content) != 1:
+        return ""
+    paragraph = content[0]
+    if paragraph.tag != f"{{{namespace}}}p" or paragraph.attrib or len(paragraph):
+        return ""
+    return _WHITESPACE_RE.sub(" ", _normalize_fi_parse_text(paragraph.text or "")).strip()
+
+
+def _starts_with_own_fixed_commencement(text: str) -> bool:
+    first, stop, _ = text.partition(".")
+    # lawvm-regex: owning_parser locate the complete law-wide date clause.
+    return bool(
+        stop and _EFFECTIVE_DATE_RE.fullmatch(first)
+        and match_fi_date(first, forms={FiDateForm.ESSIVE}) is not None
+    )
 
 
 def _scoped_commencement_effective_overrides(
@@ -3838,6 +3949,11 @@ def _scoped_commencement_effective_overrides(
     ...``), or when two sentences give one section different dates.
     """
     eit_text = _normalized_entry_into_force_text(tree, fallback_full_text="")
+    source_unit = None
+    if not eit_text:
+        source_unit = _untagged_enacted_scoped_commencement_unit(tree)
+        if source_unit is not None:
+            eit_text = source_unit.text
     if not eit_text:
         text = _normalized_tree_text(tree)
         if not _scoped_commencement_guard(text):
@@ -3934,12 +4050,23 @@ def _scoped_commencement_effective_overrides(
             )
         else:
             kept.append(sentence)
+    if source_unit is not None and source_unit.payload_section is not None and (
+        not kept or any(
+            label == source_unit.payload_section
+            for sentence in kept for address in sentence.addresses
+            for kind, label in address.path if kind == "section"
+        )
+    ):
+        refusals.append(ScopedCommencementRefusal(
+            "scoped_commencement_payload_boundary_unproved", source_unit.text[:400],
+        ))
     return ScopedCommencementOverrides(
         sections=tuple(s.sections for s in kept if s.sections is not None),
         exact_addresses=tuple(
             s.exact_addresses for s in kept if s.exact_addresses is not None
         ),
         refusals=tuple(refusals),
+        source_unit=source_unit,
     )
 
 

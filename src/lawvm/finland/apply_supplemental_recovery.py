@@ -755,6 +755,9 @@ def run_apply_supplemental_recovery(
             )
             if lo_ops_out is not None:
                 snapshot_group = rop.resolved_group_key_view
+                scoped_commencement = request.source_model.scoped_commencement_effective_overrides(
+                    request.amendment_id,
+                )
                 if not emit_granular_subsection_timeline_ops(
                     state,
                     [rop],
@@ -764,6 +767,7 @@ def run_apply_supplemental_recovery(
                     request.amendment_issue_date,
                     request.amendment_effective_date,
                     source_pathologies_out=sinks.source_pathologies_out,
+                    scoped_commencement=scoped_commencement,
                 ):
                     _emit_section_snapshot(
                         state,
@@ -838,6 +842,9 @@ def run_apply_supplemental_recovery(
                     (member_evidence,),
                     lo_ops_out,
                     sinks.member_emission_captures_out,
+                    scoped_commencement=request.source_model.scoped_commencement_effective_overrides(
+                        request.amendment_id,
+                    ),
                 )
             if rop.is_replace_action:
                 replaced_labels.append(rop.target_norm)
