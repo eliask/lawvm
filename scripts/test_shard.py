@@ -3675,6 +3675,15 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/typed_carrier_boundary_ratchet_baseline.json": (
         "core_discipline_gates",
     ),
+    "tests/data/typed_carrier_boundary_approved_adapters.json": ("core_discipline_gates",),
+    "tests/data/typed_carrier_boundary_witness_manifest.json": ("core_discipline_gates",),
+    "scripts/inventory_deprecated_callsites.py": ("core_ir_contracts",),
+    "scripts/capture_gold.py": ("tools_runtime_io", "finland_replay_compile"),
+    "tests/data/fi_retired_surface_parser_golden.json": ("finland_parse_payload",),
+    "tests/fixtures/fi_retired_surface_parser.py": ("finland_parse_payload",),
+    "tests/fixtures/fi_curated_cases.py": (
+        "finland_parse_payload", "finland_sources", "core_surface_semantic",
+    ),
     "tests/data/core_reflection_ratchet_baseline.json": (
         "core_discipline_gates",
     ),
